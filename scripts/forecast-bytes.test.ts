@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { classify } from './forecast-bytes';
+import { classify, overBudget, parseLimits } from './forecast-bytes';
 
 const run = 'https://api.example/v1/models/gfs/runs/b1';
 
@@ -20,4 +20,13 @@ it('ignores everything else', () => {
   expect(classify('https://tiles.example/basemap/2/1/1.pbf')).toBeNull();
   expect(classify('https://preview.example/assets/index-abc.js')).toBeNull();
   expect(classify('not a url')).toBeNull();
+});
+
+it('reports each phase over its wire limit', () => {
+  const rows = [{ phase: 'load' as const, kind: 'overview', requests: 2, decodedBytes: 900, wireBytes: 300 }, { phase: 'load' as const, kind: 'fine', requests: 1, decodedBytes: 500, wireBytes: 250 }, { phase: 'pan' as const, kind: 'fine', requests: 1, decodedBytes: 9, wireBytes: 9 }];
+  expect(overBudget(rows, { load: 550, pan: 9 })).toEqual([]);
+  expect(overBudget(rows, { load: 549, step: 0 })).toEqual(['load: 550 B on the wire, limit 549 B']);
+  expect(parseLimits(['--url', 'x', '--max', 'load=1500000', '--max', 'step=0'])).toEqual({ load: 1500000, step: 0 });
+  expect(() => parseLimits(['--max', 'zoom=1'])).toThrow('Invalid --max zoom=1');
+  expect(() => parseLimits(['--max', 'load=1.5'])).toThrow('Invalid --max');
 });

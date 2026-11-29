@@ -1,5 +1,7 @@
 // Forecast bytes by kind for load, three time steps and one pan against a running preview.
-// Usage: pnpm bytes --url https://windy-av-preview.pages.dev/ --out output/forecast-bytes.json
+// Usage: pnpm bytes --url https://windy-av-preview.pages.dev/ --out output/forecast-bytes.json [--max load=1500000 --max step=300000]
+// Each request counts in the phase it started in. `--max` limits a phase's wire bytes; the run fails over a
+// limit or when the load shows no forecast data.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,7 +23,28 @@ export function classify(url: string): string | null {
   return null;
 }
 
+/** One message per phase whose wire bytes pass its limit. */
+export function overBudget(rows: readonly ByteRow[], limits: Readonly<Partial<Record<Phase, number>>>): string[] {
+  return (Object.entries(limits) as [Phase, number][]).flatMap(([phase, limit]) => {
+    const total = rows.filter(row => row.phase === phase).reduce((sum, row) => sum + row.wireBytes, 0);
+    return total > limit ? [`${phase}: ${total} B on the wire, limit ${limit} B`] : [];
+  });
+}
+
+/** `--max phase=bytes` pairs. */
+export function parseLimits(argv: readonly string[]): Partial<Record<Phase, number>> {
+  const limits: Partial<Record<Phase, number>> = {};
+  argv.forEach((value, index) => {
+    if (value !== '--max') return;
+    const [phase, bytes] = (argv[index + 1] ?? '').split('='), limit = Number(bytes);
+    if ((phase !== 'load' && phase !== 'step' && phase !== 'pan') || !Number.isSafeInteger(limit) || limit < 0) throw new Error(`Invalid --max ${argv[index + 1] ?? ''}`);
+    limits[phase] = limit;
+  });
+  return limits;
+}
+
 async function main(): Promise<void> {
+  const limits = parseLimits(process.argv);
   const arg = (name: string, fallback: string) => { const index = process.argv.indexOf(name); return index < 0 ? fallback : process.argv[index + 1] ?? fallback; };
   const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
   const browser = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
@@ -29,13 +52,16 @@ async function main(): Promise<void> {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const rows = new Map<string, ByteRow>(), pending: Promise<void>[] = [];
     let phase: Phase = 'load';
+    const started = new WeakMap<object, Phase>();
+    page.on('request', request => { started.set(request, phase); });
     page.on('requestfinished', request => {
-      const kind = classify(request.url()), at = phase;
+      const kind = classify(request.url()), at = started.get(request) ?? phase;
       if (!kind) return;
       pending.push((async () => {
         // `responseBodySize` is the body as it crossed the wire; the body buffer is what the page decoded.
         const sizes = await request.sizes().catch(() => null), response = await request.response();
-        const body = await response?.body().catch(() => null);
+        if (response?.status() !== 200) return;
+        const body = await response.body().catch(() => null);
         const key = `${at}:${kind}`, row = rows.get(key) ?? { phase: at, kind, requests: 0, decodedBytes: 0, wireBytes: 0 };
         row.requests++; row.wireBytes += sizes?.responseBodySize ?? 0; row.decodedBytes += body?.length ?? 0;
         rows.set(key, row);
@@ -56,6 +82,9 @@ async function main(): Promise<void> {
     await writeFile(out, `${JSON.stringify({ url: arg('--url', 'http://localhost:5173/'), heapBytes: heap, rows: table }, null, 1)}\n`);
     console.table(table);
     console.log(`JS heap ${heap ?? 'n/a'} B. Report: ${out}`);
+    const problems = overBudget(table, limits);
+    if (!table.some(row => row.phase === 'load' && row.kind !== 'metadata')) problems.push('load: no forecast data requested');
+    if (problems.length) { for (const problem of problems) console.error(`FAIL ${problem}`); process.exitCode = 1; }
   } finally { await browser.close(); }
 }
 
