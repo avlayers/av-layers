@@ -157,7 +157,7 @@ Little-endian binary chunk layouts:
   13-byte upper-air records (`f32 heightMsl`, `f32 u`, `f32 v`, `u8 status`).
 - `fine`: `fineTileSize²` 10-byte cells (`i16 terrainM`, `u16 liftMsl`, `u16 liftAgl`,
   `u8 mslFlags`, `u8 aglFlags`, `u8 packed = terrainStatus | (outputBit << 4)`, `u8 0`).
-  Stored lift is `round(metres) + 1000` and 0 when the status is unavailable or
+  Stored lift is `round(metres) + LIFT_VALUE_OFFSET` (1000) and 0 when the status is unavailable or
   outside; each flags byte holds the status in bits 0–1 and support bits 2–7. A
   lift or terrain value the encoding cannot hold is written as unavailable.
 - `lift-{stride}`: doubling strides from 2 until one tile covers the fine grid. Each
@@ -174,6 +174,10 @@ Little-endian binary chunk layouts:
   stored when it covers any stored fine tile. Level 2 tiles are the fine tiles,
   so level 2 never carries a `mask` and uses `fineMask`; higher levels carry
   their own `mask` when they are sparse.
+  The preview's lift map reads the coarsest level whose cells are at most two
+  screen pixels (fine tiles when no `lift-{stride}` level is that fine), keeps a
+  level up to 2.5 pixels a cell while zooming, and steps coarser while the
+  fetched set would pass 1 MiB or the mosaic 2 MiB.
 - `overview-{stride}`: `32 × 32` coarse cells × `12` vertical modes (`surface`,
   fixed AGL heights `20, 100, 300, 600, 1000, 1500, 2000, 3000, 4000, 5000 m`,
   and `lift`) × 9-byte vector (`f32 u`, `f32 v`, `u8 status`, `108` bytes/cell).

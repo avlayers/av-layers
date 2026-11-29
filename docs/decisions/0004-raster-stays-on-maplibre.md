@@ -42,3 +42,16 @@ The tile transport's retries move to `p-retry` (ADR 0002).
 The batch publishes value-encoded tiles, or deck.gl's tile layer can share a
 memory budget with wind and report per-frame readiness. Then the overlay,
 overview, remap worker and raster budget can go in one change.
+
+## Revisited, 2026-11-29
+
+[PR #172](https://github.com/avlayers/av-layers/pull/172) publishes value data
+for lift: map-data v4 fine cells carry stored MSL and AGL lift, and a lift
+pyramid (`lift-{stride}`) covers lower zooms. Lift now renders from those
+numeric mosaics on a deck.gl layer in the MapLibre context
+([lift-map-layer.ts](../../apps/preview/src/features/lift-map/lift-map-layer.ts)),
+coloured per theme by one shader, and shares the preparation budget and
+request scheduler with wind. Rain stays on palette rasters through
+`RasterOverlay`, which also draws lift for builds without readable map-data.
+Builds keep publishing the lift raster tiles, v4 included: the preview offers a
+lift layer only when the build has its raster template.

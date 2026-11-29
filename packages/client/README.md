@@ -23,6 +23,14 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 - [`@av/client/wind`](src/client-wind.ts) loads one bounded wind viewport and
   samples Surface, AGL or Top-of-lift vectors. Dispose it when its view closes.
 
+`LiftMapSource` (from [`@av/client`](src/client-lift-map.ts)) loads one view of
+stored MSL and AGL lift as a mosaic: fine cells or a `lift-{stride}` pyramid
+level, chosen so a cell is at most two screen pixels and the fetched set stays
+within 1 MiB. It reads through the shared wind cache, request scheduler and
+preparation budget; call
+`release()` on each mosaic when it is no longer drawn. `unsupported(buildId)`
+reports builds whose map-data it cannot read.
+
 Use `await source.prepareAsync(height, { signal })` for interactive wind grids.
 It yields between short row batches and releases unfinished work on cancellation,
 another preparation, a new load or disposal. `prepare(height)` shares the same
