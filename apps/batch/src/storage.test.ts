@@ -15,13 +15,13 @@ const issuer = { ...env, R2_BUCKET: 'bucket', FORECAST_SHARD_CREDENTIAL_KEY: 'ab
 const shard = { CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID, R2_BUCKET: 'bucket', FORECAST_SHARD_CREDENTIAL_KEY: issuer.FORECAST_SHARD_CREDENTIAL_KEY };
 const makeStore = (value: typeof plan | (Omit<typeof plan, 'deadlineAt'> & { deadlineAt: string | undefined })) => r2ShardStorage(shard, value, Buffer.from(sealShardCredentials(issuer, value)));
 async function withBackoff<T>(start: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   let settled = false;
   const pending = start().then(value => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
   void pending.then(() => { settled = true; }, () => { settled = true; });
   try {
     // SDK setup timers and the faked backoff have to run on alternate turns.
-    for (let step = 0; step < 40 && !settled; step++) {
+    for (let step = 0; step < 120 && !settled; step++) {
       await vi.advanceTimersByTimeAsync(250);
       if (!settled) await new Promise(resolve => { setImmediate(resolve); });
     }
@@ -401,7 +401,7 @@ describe('R2 S3 client configuration', () => {
     } finally { send.mockRestore(); }
   });
 
-  it.each([true, false])('shares three attempts across transport and partial-body failures (metered: %s)', async metered => {
+  it.each([true, false])('shares the attempt budget across transport and partial-body failures (metered: %s)', async metered => {
     const order: string[] = [], failed = Readable.from((async function* () { yield Uint8Array.of(99); throw Object.assign(new Error('aborted'), { code: 'ECONNRESET' }); })());
     const send = vi.spyOn(S3Client.prototype, 'send').mockImplementationOnce(async () => { order.push('send'); throw Object.assign(new Error('reset'), { code: 'ECONNRESET' }); })
       .mockImplementationOnce(async () => { order.push('send'); return { ContentLength: 2, ETag: 'etag', Body: failed } as never; })
@@ -449,13 +449,18 @@ describe('R2 S3 client configuration', () => {
     } finally { send.mockRestore(); }
   });
 
-  it('stops after three failed budgeted transport attempts', async () => {
-    const send = vi.spyOn(S3Client.prototype, 'send').mockRejectedValue(Object.assign(new Error('unavailable'), { $metadata: { httpStatusCode: 503 } }));
+  it('stops after five failed budgeted transport attempts spread over at least 15 seconds', async () => {
+    const sentAt: number[] = [];
+    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementation(async () => {
+      sentAt.push(Date.now());
+      throw Object.assign(new Error('unavailable'), { $metadata: { httpStatusCode: 503 } });
+    });
     const onRetry = vi.fn();
     try {
       await expect(withBackoff(() => r2Storage({ ...env, R2_BUCKET: 'test' }).get('tile', undefined, 2, undefined, onRetry))).rejects.toThrow('unavailable');
-      expect(send).toHaveBeenCalledTimes(3);
-      expect(onRetry).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenCalledTimes(5);
+      expect(onRetry).toHaveBeenCalledTimes(4);
+      expect(sentAt.at(-1)! - sentAt[0]!).toBeGreaterThanOrEqual(15_000);
     } finally { send.mockRestore(); }
   });
 
@@ -506,7 +511,7 @@ describe('R2 S3 client configuration', () => {
     try {
       await expect(withBackoff(() => r2Storage({ ...env, R2_BUCKET: 'test' }).get('terrain/tile.tif', { offset: 7, length: 2 }, 2)))
         .rejects.toMatchObject({ message: 'R2 GET terrain/tile.tif (bytes 7–8): aborted [ECONNRESET]', cause: failure });
-      expect(send).toHaveBeenCalledTimes(3);
+      expect(send).toHaveBeenCalledTimes(5);
       expect(bodies.every(body => body.destroyed)).toBe(true);
     } finally { send.mockRestore(); }
   });
@@ -521,7 +526,7 @@ describe('R2 S3 client configuration', () => {
       const pending = r2Storage({ ...env, R2_BUCKET: 'test' }).get('terrain/tile.tif');
       await nextTurn();
       await vi.advanceTimersByTimeAsync(30_000);
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(2_000);
       expect([...(await pending)!.bytes]).toEqual([1, 2]);
       expect(stalled.destroyed).toBe(true);
       expect(send).toHaveBeenCalledTimes(2);
@@ -588,6 +593,56 @@ describe('R2 S3 client configuration', () => {
     try {
       const store = r2Storage({ ...env, R2_BUCKET: 'test' });
       await expect(store.head('terrain/checkpoints/window.bin', controller.signal)).rejects.toBe(reason);
+      expect(send).toHaveBeenCalledOnce();
+    } finally { send.mockRestore(); }
+  });
+
+  it('backs off HEAD 503s on the GET schedule', async () => {
+    const original = S3Client.prototype.send, sentAt: number[] = [];
+    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementation(function (this: S3Client, command, options) {
+      this.config.requestHandler = { handle: async () => {
+        sentAt.push(Date.now());
+        return { response: sentAt.length < 5
+          ? { statusCode: 503, headers: {}, body: Readable.from([]) }
+          : { statusCode: 200, headers: { 'content-length': '2', etag: 'etag' }, body: Readable.from([]) } };
+      } } as typeof this.config.requestHandler;
+      return Reflect.apply(original, this, [command, options]) as never;
+    } as typeof S3Client.prototype.send);
+    try {
+      expect(await withBackoff(() => r2Storage({ ...env, R2_BUCKET: 'test' }).head('tile'))).toMatchObject({ size: 2, etag: 'etag' });
+      expect(sentAt).toHaveLength(5);
+      expect(sentAt.at(-1)! - sentAt[0]!).toBeGreaterThanOrEqual(15_000);
+    } finally { send.mockRestore(); }
+  });
+
+  it('gives every call in a sustained 503 burst its full attempt budget', async () => {
+    const send = vi.spyOn(S3Client.prototype, 'send').mockRejectedValue(Object.assign(new Error('unavailable'), { $metadata: { httpStatusCode: 503 } }));
+    try {
+      const store = r2Storage({ ...env, R2_BUCKET: 'test' });
+      const outcomes = await withBackoff(() => Promise.allSettled(Array.from({ length: 20 }, (_, i) => store.head(`tile-${i}`))));
+      expect(outcomes.every(outcome => outcome.status === 'rejected')).toBe(true);
+      expect(send).toHaveBeenCalledTimes(100);
+      expect(await (send.mock.contexts[0] as S3Client).config.maxAttempts()).toBe(1);
+    } finally { send.mockRestore(); }
+  });
+
+  it.each(['head', 'list', 'delete'] as const)('cancels a %s retry during backoff', async method => {
+    const controller = new AbortController(), reason = new Error('cancel maintenance');
+    const send = vi.spyOn(S3Client.prototype, 'send').mockRejectedValue(Object.assign(new Error('unavailable'), { $metadata: { httpStatusCode: 503 } }));
+    try {
+      const store = r2Storage({ ...env, R2_BUCKET: 'test' });
+      const pending = method === 'head' ? store.head('tile', controller.signal) : method === 'list' ? store.list('builds/', controller.signal) : store.delete(['tile'], controller.signal);
+      await nextTurn();
+      controller.abort(reason);
+      await expect(pending).rejects.toBe(reason);
+      expect(send).toHaveBeenCalledOnce();
+    } finally { send.mockRestore(); }
+  });
+
+  it('returns a missing HEAD without retrying', async () => {
+    const send = vi.spyOn(S3Client.prototype, 'send').mockRejectedValue(Object.assign(new Error('missing'), { $metadata: { httpStatusCode: 404 } }));
+    try {
+      expect(await r2Storage({ ...env, R2_BUCKET: 'test' }).head('tile')).toBeNull();
       expect(send).toHaveBeenCalledOnce();
     } finally { send.mockRestore(); }
   });

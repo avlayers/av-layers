@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { addAbortSignal, Readable } from 'node:stream';
-import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, paginateListObjectsV2, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import pRetry from 'p-retry';
 import { BUILD_BUDGETS, forecastPlanDeadline } from './capacity.js';
 import type { BuildPlan } from './parallel.js';
@@ -8,7 +8,12 @@ import { pinnedSourcePrefix } from './source.js';
 import { getProduct } from '@av/contracts/models';
 
 const R2_BODY_TIMEOUT_MS = 30_000;
-const R2_MAX_ATTEMPTS = 3;
+/**
+ * Every R2 call retries here with SDK retries off: R2 503/429 bursts outlast sub-second backoff, and the
+ * SDK's shared retry quota and unabortable sleeps fail or stall calls in a sustained burst.
+ * Jittered 1, 2, 4, 8 s waits span 15-22 s; no retry starts after 30 s.
+ */
+const R2_BACKOFF = { retries: 4, minTimeout: 1_000, factor: 2, maxTimeout: 8_000, maxRetryTime: 30_000, randomize: true } as const;
 const MAX_SHARD_TTL_SECONDS = Math.ceil(BUILD_BUDGETS.elapsedMs / 1000);
 
 /** SDK retries stop at response headers; a fresh GET must replace an interrupted body. */
@@ -71,7 +76,7 @@ export function r2ClientOptions(env: NodeJS.ProcessEnv = process.env): NonNullab
   if (!CLOUDFLARE_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) throw new Error('CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are required');
   return {
     region: 'auto',
-    maxAttempts: R2_MAX_ATTEMPTS,
+    maxAttempts: 1,
     requestHandler: { connectionTimeout: 10_000, requestTimeout: 30_000, socketTimeout: 30_000 },
     endpoint: `https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY, ...(R2_SESSION_TOKEN ? { sessionToken: R2_SESSION_TOKEN } : {}) },
@@ -209,23 +214,24 @@ export function r2ShardStorage(env: NodeJS.ProcessEnv, plan: ShardPlan, envelope
 export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
   const { R2_BUCKET } = env;
   if (!R2_BUCKET) throw new Error('R2_BUCKET is required');
-  const config = r2ClientOptions(env), client = new S3Client(config);
-  let getClient: S3Client | undefined;
+  const client = new S3Client(r2ClientOptions(env));
+  /** GET retries in its own loop because a fresh request must replace a failed body. */
+  const retried = <T>(request: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    pRetry(request, { ...R2_BACKOFF, signal, shouldRetry: ({ error }) => retryableRequestError(error) });
   async function* listing(prefix: string, signal: AbortSignal | undefined, budget: { pages: number }, delimiter?: string) {
     const seen = new Set<string>();
-    const overBudget = () => { if (budget.pages >= 1000) throw new Error('Object listing exceeds page budget'); };
-    overBudget();
-    for await (const page of paginateListObjectsV2({ client }, { Bucket: R2_BUCKET, Prefix: prefix, Delimiter: delimiter }, { abortSignal: signal })) {
+    let token: string | undefined;
+    do {
+      if (budget.pages >= 1000) throw new Error('Object listing exceeds page budget');
+      const input = { Bucket: R2_BUCKET, Prefix: prefix, Delimiter: delimiter, ContinuationToken: token };
+      const page = await retried(() => client.send(new ListObjectsV2Command(input), { abortSignal: signal }), signal);
       signal?.throwIfAborted();
       budget.pages++;
-      const token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
       if (page.IsTruncated && (!token || seen.has(token))) throw new Error('Invalid or repeated listing continuation token');
       if (token) seen.add(token);
       yield page;
-      // The paginator follows any NextContinuationToken; IsTruncated ends the listing.
-      if (!token) return;
-      overBudget();
-    }
+    } while (token);
   }
   function listed(contents: Array<{ Key?: string; LastModified?: Date; Size?: number }>, prefix: string): ListedObject[] {
     return contents.map(object => {
@@ -250,7 +256,6 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
         const transient = new WeakSet<object>();
         return await pRetry(async attempt => {
           if (attempt > 1) onRetry?.();
-          const requestClient = getClient ??= new S3Client({ ...config, maxAttempts: 1 });
           const maximum = Math.min(range?.length ?? maxBytes, maxBytes);
           const command = new GetObjectCommand({ Bucket: R2_BUCKET, Key: key, IfMatch: identity?.etag,
             Range: range ? `bytes=${range.offset}-${range.offset + range.length - 1}` : undefined });
@@ -285,7 +290,7 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
             return result;
           }, { step: 'deserialize', priority: 'low', name: 'boundedR2ErrorBody' });
           let result;
-          try { result = await requestClient.send(command, { abortSignal: signal }); }
+          try { result = await client.send(command, { abortSignal: signal }); }
           catch (error) { if (retryableRequestError(error)) transient.add(error as object); throw error; }
           if (!(result.Body instanceof Readable) || !result.ETag) {
             if (result.Body instanceof Readable) result.Body.destroy();
@@ -306,7 +311,7 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
           if (bytes.length !== result.ContentLength) throw new Error(`Incorrect object response length for ${key}`);
           if (range && bytes.length !== range.length) throw new Error(`Incorrect range length for ${key}`);
           return { bytes, etag: result.ETag };
-        }, { retries: R2_MAX_ATTEMPTS - 1, minTimeout: 250, signal, shouldRetry: ({ error }) => transient.has(error) });
+        }, { ...R2_BACKOFF, signal, shouldRetry: ({ error }) => transient.has(error) });
       } catch (error) {
         signal?.throwIfAborted();
         if ((error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode === 404) return null;
@@ -317,7 +322,7 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
     async head(key, signal) {
       signal?.throwIfAborted();
       try {
-        const result = await client.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }), { abortSignal: signal });
+        const result = await retried(() => client.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }), { abortSignal: signal }), signal);
         if (result.ContentLength === undefined || !result.ETag) throw new Error(`Incomplete response for ${key}`);
         return { size: result.ContentLength, etag: result.ETag, ...(result.Metadata ? { metadata: result.Metadata } : {}) };
       } catch (error) {
@@ -327,7 +332,7 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
       }
     },
     async put(key, bytes, condition, contentType, contentMd5, metadata) {
-      await client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: bytes, IfMatch: condition.ifMatch, IfNoneMatch: condition.ifNoneMatch, ContentType: contentType, ContentMD5: contentMd5, Metadata: metadata }));
+      await retried(() => client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: bytes, IfMatch: condition.ifMatch, IfNoneMatch: condition.ifNoneMatch, ContentType: contentType, ContentMD5: contentMd5, Metadata: metadata })));
     },
     list: (prefix, signal) => collect(prefix, signal, { pages: 0 }),
     async *listBuilds(prefix, signal) {
@@ -351,7 +356,8 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
     async delete(keys, signal) {
       for (let i = 0; i < keys.length; i += 1000) {
         signal?.throwIfAborted();
-        const result = await client.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET, Delete: { Objects: keys.slice(i, i + 1000).map(Key => ({ Key })), Quiet: true } }), { abortSignal: signal });
+        const Delete = { Objects: keys.slice(i, i + 1000).map(Key => ({ Key })), Quiet: true };
+        const result = await retried(() => client.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET, Delete }), { abortSignal: signal }), signal);
         if (result.Errors?.length) throw new Error(`Object deletion failed: ${JSON.stringify(result.Errors)}`);
       }
     }
