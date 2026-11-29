@@ -22,7 +22,8 @@ import { createPageLifecycle } from './page-lifecycle';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
-import { apiBaseUrl, offlineFixture } from './startup';
+import { apiBaseUrl, offlineFixture, type Services } from './services';
+import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
 
@@ -38,12 +39,12 @@ export interface PreviewApp {
  * the map, its channels (basemap, lift raster, sky weather, wind), the timeline, the point card
  * and the shortcuts. Behaviour lives in the wiring modules; this file connects them.
  */
-export function createPreviewApp(): PreviewApp {
-  const ctx = createPreviewContext();
+export function createPreviewApp(options: { services?: Services; handoff?: DiscoveryHandoff } = {}): PreviewApp {
+  const ctx = createPreviewContext(options.services);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
   const ops = {} as PreviewOps;
   Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));
-  ctx.forecastSession = createForecastWiring(ctx, ops);
+  ctx.forecastSession = createForecastWiring(ctx, ops, options.handoff ?? null);
   const commands = createCommands(ctx, ops);
   const page = createPageLifecycle(ctx, ops);
 

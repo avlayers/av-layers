@@ -43,12 +43,14 @@ Viewport overviews showed all 39 requested times during both cold desktop sweeps
 at a 40 ms response floor. Fine detail follows separately; preparation transfers
 additional coarse data and can delay cold refinement.
 
-[Preview build checks](../apps/preview/vite.config.ts) cap the startup JavaScript
-bundle (MapLibre GL, DEM/OpenFreeMap soaring basemap, raster previews, numeric wind, and
-the pinned `@deck.gl/*`/`@luma.gl/*` renderer set) at
-**735,000 B gzip** and the lazy chunks together (the on-demand `@av/windgram` renderer and wind
-controls) at **120,000 B gzip**, about 10% over the 24 November 2026 build (666,048 B startup,
-109,200 B lazy).
+[Preview build checks](../apps/preview/vite.config.ts) cap three gzip totals. The
+entry chunk (services and the first discovery request, started before the map bundle
+loads; it may not include MapLibre GL) is capped at **85,000 B** (80,226 B on 29 November
+2026, mostly `zod` and `@av/client`). The first forecast (entry plus the dynamically
+imported app: MapLibre GL, DEM/OpenFreeMap soaring basemap, raster previews, numeric wind,
+and the pinned `@deck.gl/*`/`@luma.gl/*` renderer set) is capped at **735,000 B**
+(682,657 B). The lazy chunks together (the on-demand `@av/windgram` renderer and wind
+controls) are capped at **120,000 B** (112,187 B).
 The 16 November 2026 baseline measured 391,946 B startup and 27,336 B lazy before
 the renderer migration. The timeline
 figures below remain the 13 November capture.

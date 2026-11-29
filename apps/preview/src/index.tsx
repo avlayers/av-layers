@@ -1,30 +1,34 @@
 import { render } from 'preact';
-import { App } from './app';
-import { createPreviewApp, type PreviewApp } from './app/create-preview-app';
-import type { ModelId } from '@av/contracts/publication';
+import type { PreviewApp } from './app/create-preview-app';
+import { startDiscovery } from './app/discovery-handoff';
+import { createServices, fixtureModel, initialModel, offlineFixture } from './app/services';
+import { previewQuery } from './features/navigation/url-state';
 import './styles/tokens.css';
 import './styles/app.css';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing element #app');
 
-const offline = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
-const fixtureModel = (import.meta.env.VITE_MODEL ?? 'gfs') as ModelId;
-
 let activeApp: PreviewApp | null = null;
 
-try {
-  const app = createPreviewApp();
-  activeApp = app;
-  render(<App store={app.store} commands={app.commands} offline={offline} fixtureModel={fixtureModel} />, root);
-  app.start(root);
-} catch (error) {
+function showError(error: unknown): void {
   const box = document.createElement('p');
   box.className = 'toast error';
   box.setAttribute('role', 'alert');
   box.textContent = error instanceof Error ? error.message : String(error);
-  root.append(box);
+  root!.append(box);
 }
+
+// Discovery starts before the map bundle downloads; the forecast session consumes the handoff.
+try {
+  const services = createServices();
+  const handoff = startDiscovery(services, initialModel(previewQuery(location.search, offlineFixture).model));
+  const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
+  const app = createPreviewApp({ services, handoff });
+  activeApp = app;
+  render(<App store={app.store} commands={app.commands} offline={offlineFixture} fixtureModel={fixtureModel} />, root);
+  app.start(root);
+} catch (error) { showError(error); }
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {

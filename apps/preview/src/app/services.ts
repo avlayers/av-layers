@@ -1,0 +1,31 @@
+import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController } from '@av/client';
+import type { ModelId } from '@av/contracts/publication';
+import { WindDataCache } from '@av/client/wind';
+import { preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from '../features/raster/raster-budget';
+
+export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
+export const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
+export const fixtureModel = (import.meta.env.VITE_MODEL ?? 'gfs') as ModelId;
+
+/** The model a page load opens: the URL's valid `model`, else the offline fixture model or Auto. */
+export const initialModel = (queryModel: ModelId | null, offline = offlineFixture): ModelId => queryModel ?? (offline ? fixtureModel : AUTO_MODEL_ID);
+
+/** Request scheduling, memory budget, API and caches: everything the app builds before the map. Loads before the map bundle. */
+export function createServices() {
+  const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const preparationBudget = createPreparationBudget(preparationBudgetBytes(deviceMemory), { foregroundReserveBytes: 24 * 1024 * 1024 });
+  const maxActive = Number(import.meta.env.VITE_FORECAST_REQUESTS ?? 24);
+  if (![16, 24, 32].includes(maxActive)) throw new Error('Invalid forecast request profile');
+  const requestLimits = { maxActive, maxPrefetchActive: maxActive - 4 };
+  const forecastScheduler = createForecastRequestScheduler({
+    budget: preparationBudget, maxActive, maxBackgroundActive: requestLimits.maxPrefetchActive,
+    maxInFlightBytes: maxActive * 1024 * 1024, maxBackgroundBytes: requestLimits.maxPrefetchActive * 1024 * 1024
+  });
+  const api = new ApiClient({ baseUrl: apiBaseUrl, fetchImpl: forecastScheduler.fetch, budget: preparationBudget });
+  return {
+    preparationBudget, requestLimits, forecastScheduler, api,
+    pointSeries: new PointSeriesController(api),
+    windCache: new WindDataCache(WIND_CACHE_CAPACITY_BYTES, 4096, preparationBudget)
+  };
+}
+export type Services = ReturnType<typeof createServices>;

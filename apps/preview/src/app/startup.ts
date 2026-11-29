@@ -1,6 +1,5 @@
-import { AUTO_MODEL_ID, browserTimeZone, type UnitSystem } from '@av/client';
+import { browserTimeZone, type UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
-import type { ModelId } from '@av/contracts/publication';
 import { DEFAULT_DOCK_VIEW, isDockViewId, type DockViewId } from '../features/controls/bottom-dock-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import { previewQuery } from '../features/navigation/url-state';
@@ -14,10 +13,8 @@ import {
 } from '../features/wind/wind-model';
 import { visibleCustomLayer } from '../features/forecast/forecast-model';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
+import { initialModel, offlineFixture } from './services';
 
-export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
-export const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
-const fixtureModel = (import.meta.env.VITE_MODEL ?? 'gfs') as ModelId;
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -90,13 +87,13 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); }
   };
   const query = previewQuery(search, offline), storedWind = preferences.wind(), display = resolveDisplay(query, preferences);
-  const initialModel = query.model ?? (offline ? fixtureModel : AUTO_MODEL_ID);
+  const model = initialModel(query.model, offline);
   const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';
   const initialFixedHeight = typeof display.windHeight === 'number' ? display.windHeight : storedWind?.fixedHeight ?? WIND_STOPS[0];
   const browserZone = browserTimeZone();
   const initial: PreviewInitialState = {
     intent: {
-      model: initialModel, reference: query.reference, customLayer: visibleCustomLayer(query.layer), ...display, peeking: false,
+      model, reference: query.reference, customLayer: visibleCustomLayer(query.layer), ...display, peeking: false,
       windVisibleOverride: query.windVisible, windPaused: false, fixedWindHeight: initialFixedHeight,
       pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime
     },
