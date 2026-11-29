@@ -1,15 +1,15 @@
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
-import { decodeLift, FINE_CELL, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, windOverviewLayout } from '@av/contracts/wind-data';
-import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_CUMULUS } from '@av/contracts/layers';
+import { decodeLift, FINE_CELL, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, windOverviewLayout } from '@av/contracts/wind-data';
+import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { createWindDataWriter, encodeFineTargets, localWindData } from './wind-data.js';
+import { aggregateLift, createWindDataWriter, encodeFineTargets, localWindData } from './wind-data.js';
 
 it('admits the complete encoded, index and descriptor estimate before creating artifacts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wind-budget-'));
@@ -245,4 +245,106 @@ it('omits all-outside wind and fine tiles with sparse masks and preserves coasta
     const ref = await writer.finish();
     expect((await localWindData(root, manifest))!.reference).toEqual(ref);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+describe('lift pyramid', () => {
+  const cell = (status: number, value = 0, support = 0) => ({ value, flags: status | support });
+  const valid = (value: number, support = 0) => cell(STATUS_VALID, value, support);
+
+  it('aggregates each status branch, its ties and the support majority', () => {
+    expect(aggregateLift([valid(100), valid(201), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE)])).toEqual(valid(151));
+    expect(aggregateLift([valid(100), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE)])).toEqual(cell(STATUS_OUTSIDE));
+    expect(aggregateLift([])).toEqual(cell(STATUS_OUTSIDE));
+    expect(aggregateLift([valid(100), cell(STATUS_NO_LIFT, 50)])).toEqual(valid(100));
+    expect(aggregateLift([valid(100), cell(STATUS_NO_LIFT, 50), cell(STATUS_NO_LIFT, 70)])).toEqual(cell(STATUS_NO_LIFT, 60));
+    expect(aggregateLift([cell(STATUS_NO_LIFT, 40), cell(STATUS_UNAVAILABLE)])).toEqual(cell(STATUS_NO_LIFT, 40));
+    expect(aggregateLift([cell(STATUS_NO_LIFT, 40), cell(STATUS_UNAVAILABLE), cell(STATUS_UNAVAILABLE)])).toEqual(cell(STATUS_UNAVAILABLE));
+    expect(aggregateLift([cell(STATUS_UNAVAILABLE), cell(STATUS_OUTSIDE)])).toEqual(cell(STATUS_UNAVAILABLE));
+    expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1, SUPPORT_CUMULUS), valid(1), valid(1, SUPPORT_CUMULUS)]).flags).toBe(SUPPORT_CUMULUS);
+    expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1), valid(1)]).flags).toBe(STATUS_VALID);
+    expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1)]).flags).toBe(SUPPORT_CUMULUS);
+  });
+
+  it('writes a sparse pyramid that decodes at every level and ends in one tile', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'av-lift-pyramid-'));
+    try {
+      const fine = { kind: 'regular-latlon' as const, width: 300, height: 200, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+      const native = { ...fine, width: 75, height: 50, dx: 1, dy: 1 }, plan = { native, fine };
+      // Output in fine tiles (0,0) and (1,0) only: x < 128, y < 64.
+      const cells = fine.width * fine.height, output = new Uint8Array(Math.ceil(cells / 8));
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) { const i = y * fine.width + x; output[i >> 3] |= 1 << (i & 7); }
+      const coverage = sparseCoverageFromDense({ width: fine.width, height: fine.height, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo: new Uint8Array(output.length) });
+      const stored = coverage.blockIds.length * 256;
+      const msl = { values: new Float32Array(stored).fill(1500), flags: new Uint8Array(stored) };
+      const agl = { values: new Float32Array(stored).fill(700), flags: new Uint8Array(stored) };
+      const activeIndices = Uint32Array.from({ length: 32 * 16 }, (_, i) => Math.floor(i / 32) * native.width + (i % 32));
+      const n = activeIndices.length, values = (v: number) => new Float32Array(n).fill(v), zeros = () => new Uint8Array(n);
+      const aux = (v: number) => ({ values: values(v), missing: zeros() });
+      const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
+        missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
+      const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
+      const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
+      await writer.writeFrame(frame, 'f1', { msl, agl }, prepared, { elevationM: new Float32Array(cells), valid: new Uint8Array(cells).fill(1) });
+      const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
+      expect(descriptor.lift.map((level: { stride: number }) => level.stride)).toEqual(liftOverviewStrides(fine));
+      // Level 2 tiles equal fine tiles: 2 of 5 × 4 stored. Level 4: 1 of 3 × 2. Level 8 and up: one tile.
+      expect(descriptor.lift.map((level: { shards: { count: number }[] }) => level.shards[0]!.count)).toEqual([2, 1, 1, 1]);
+      expect(descriptor.lift[0].mask).toBe(descriptor.fineMask);
+      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const at = (view: DataView, tile: number, x: number, y: number) => ({ msl: decodeLift(view.getUint16(tile * 6144 + (y * 32 + x) * 6, true)),
+        agl: decodeLift(view.getUint16(tile * 6144 + (y * 32 + x) * 6 + 2, true)), mslFlags: view.getUint8(tile * 6144 + (y * 32 + x) * 6 + 4) });
+      for (const stride of liftOverviewStrides(fine)) expect(at(await read(stride), 0, 0, 0)).toEqual({ msl: 1500, agl: 700, mslFlags: STATUS_VALID });
+      // Level 8 cell 16 covers fine x 128..135: outside coverage.
+      expect(at(await read(8), 0, 16, 0).mslFlags).toBe(STATUS_OUTSIDE);
+      const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }], surfaces: [{ kind: 'native', grid: native }, { kind: 'fine', grid: fine }] } as ManifestV5;
+      writer.finishShard();
+      const ref = await writer.finish();
+      expect((await localWindData(root, manifest))!.reference).toEqual(ref);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('reads stored children by slot when slots differ from tile indices', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'av-lift-slots-'));
+    try {
+      const fine = { kind: 'regular-latlon' as const, width: 300, height: 200, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+      const native = { ...fine, width: 75, height: 50, dx: 1, dy: 1 }, plan = { native, fine };
+      // Output in fine tiles 7 (2,1) and 14 (4,2) of a 5 × 4 grid: stored in slots 0 and 1.
+      const cells = fine.width * fine.height, output = new Uint8Array(Math.ceil(cells / 8));
+      const mark = (tx: number, ty: number) => { for (let y = ty * 64; y < Math.min(fine.height, ty * 64 + 64); y++) for (let x = tx * 64; x < Math.min(fine.width, tx * 64 + 64); x++) { const i = y * fine.width + x; output[i >> 3] |= 1 << (i & 7); } };
+      mark(2, 1); mark(4, 2);
+      const coverage = sparseCoverageFromDense({ width: fine.width, height: fine.height, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo: new Uint8Array(output.length) });
+      const stored = coverage.blockIds.length * 256;
+      const msl = { values: new Float32Array(stored), flags: new Uint8Array(stored) }, agl = { values: new Float32Array(stored).fill(700), flags: new Uint8Array(stored) };
+      for (let y = 0; y < fine.height; y++) for (let x = 0; x < fine.width; x++) {
+        const hit = sparseCoverageLookup(coverage, x, y);
+        if (hit) msl.values[hit.offset] = x < 256 ? 1000 : 2000;
+      }
+      const activeIndices = Uint32Array.from({ length: native.width * native.height }, (_, i) => i);
+      const n = activeIndices.length, values = (v: number) => new Float32Array(n).fill(v), zeros = () => new Uint8Array(n);
+      const aux = (v: number) => ({ values: values(v), missing: zeros() });
+      const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
+        missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
+      const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
+      const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
+      await writer.writeFrame(frame, 'f1', { msl, agl }, prepared, { elevationM: new Float32Array(cells), valid: new Uint8Array(cells).fill(1) });
+      const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
+      // Level 4 tiles 1 and 5 of 3 × 2; level 8 covers both of its 2 × 1 tiles, so it has no mask.
+      expect(descriptor.lift.map((level: { shards: { count: number }[] }) => level.shards[0]!.count)).toEqual([2, 2, 2, 1]);
+      expect(descriptor.lift[2].mask).toBeUndefined();
+      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const at = (view: DataView, slot: number, x: number, y: number) => ({ msl: decodeLift(view.getUint16(slot * 6144 + (y * 32 + x) * 6, true)), mslFlags: view.getUint8(slot * 6144 + (y * 32 + x) * 6 + 4) });
+      const lift2 = await read(2), lift4 = await read(4), lift8 = await read(8);
+      expect(at(lift2, 0, 0, 0)).toEqual({ msl: 1000, mslFlags: STATUS_VALID });
+      expect(at(lift2, 1, 0, 0)).toEqual({ msl: 2000, mslFlags: STATUS_VALID });
+      // Level 4 tile 1 starts at fine x 128: fine tile 7 is its cells y 16..31. Tile 5 starts at fine tile 14.
+      expect(at(lift4, 0, 0, 16)).toEqual({ msl: 1000, mslFlags: STATUS_VALID });
+      expect(at(lift4, 0, 0, 0).mslFlags).toBe(STATUS_OUTSIDE);
+      expect(at(lift4, 1, 0, 0)).toEqual({ msl: 2000, mslFlags: STATUS_VALID });
+      // Level 8 tile 0 spans fine x 0..255 (tile 7 at cells 16..23, 8..15); tile 1 has fine tile 14 at y 16.
+      expect(at(lift8, 0, 16, 8)).toEqual({ msl: 1000, mslFlags: STATUS_VALID });
+      expect(at(lift8, 1, 0, 16)).toEqual({ msl: 2000, mslFlags: STATUS_VALID });
+      writer.finishShard();
+      await writer.finish();
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });

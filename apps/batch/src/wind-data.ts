@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, writeFile } from 'node:fs/promises';
+import { mkdir, open, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FINE_CELL, WIND_FRAME_VERSION, encodeLift, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, WIND_OVERVIEW_VALUES, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_VALUE_OFFSET, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, WIND_OVERVIEW_VALUES, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -87,9 +87,9 @@ const INT16_MIN = -32768, INT16_MAX = 32767;
 function liftCell(field: GridField, offset: number | undefined): { stored: number; flags: number } {
   if (offset === undefined) return { stored: 0, flags: STATUS_OUTSIDE };
   const value = field.values[offset]!, flags = field.flags[offset]!, status = flags & STATUS_MASK;
-  const stored = Number.isFinite(value) ? Math.round(value) + 1000 : -1;
+  const stored = Number.isFinite(value) ? Math.round(value) + LIFT_VALUE_OFFSET : -1;
   if (stored < 0 || stored > 0xffff) return { stored: 0, flags: (flags & SUPPORT_MASK) | STATUS_UNAVAILABLE };
-  return { stored: status >= STATUS_UNAVAILABLE ? 0 : encodeLift(value), flags };
+  return { stored: status >= STATUS_UNAVAILABLE ? 0 : stored, flags };
 }
 
 /** One v4 fine tile: int16 terrain, uint16 MSL and AGL lift, both flag bytes and the packed terrain status. */
@@ -111,6 +111,124 @@ export function encodeFineTargets(prepared: Pick<WholeDomainPrepared, 'plan' | '
     view.setUint8(pos + FINE_CELL.packed, terrainStatus | (cell?.output ? 16 : 0));
   }
   return data;
+}
+
+/** One lift layer of a pyramid cell: decoded metres and the flags byte. */
+interface LiftCell { value: number; flags: number }
+const SUPPORT_SCRATCH = new Uint8Array(8);
+
+/**
+ * Aggregates up to four inputs of one lift layer. Outside or missing inputs win when they
+ * outnumber covered ones; valid wins ties with no-lift, no-lift wins ties with unavailable.
+ */
+export function aggregateLift(inputs: readonly LiftCell[], count = inputs.length): LiftCell {
+  let valid = 0, noLift = 0, unavailable = 0, outside = 0, validSum = 0, noLiftSum = 0;
+  const support = SUPPORT_SCRATCH.fill(0);
+  for (let i = 0; i < count; i++) {
+    const input = inputs[i]!;
+    const status = input.flags & STATUS_MASK;
+    if (status === STATUS_VALID) {
+      valid++; validSum += input.value;
+      for (let bit = 2; bit < 8; bit++) if (input.flags & (1 << bit)) support[bit]++;
+    } else if (status === STATUS_NO_LIFT) { noLift++; noLiftSum += input.value; }
+    else if (status === STATUS_UNAVAILABLE) unavailable++;
+    else outside++;
+  }
+  const covered = valid + noLift + unavailable;
+  if (covered === 0 || covered < outside) return { value: 0, flags: STATUS_OUTSIDE };
+  if (valid > 0 && valid >= noLift) {
+    let flags = STATUS_VALID;
+    for (let bit = 2; bit < 8; bit++) if (support[bit]! >= Math.ceil(valid / 2)) flags |= 1 << bit;
+    return { value: Math.round(validSum / valid), flags: flags & (STATUS_MASK | SUPPORT_MASK) };
+  }
+  if (noLift > 0 && noLift >= unavailable) return { value: Math.round(noLiftSum / noLift), flags: STATUS_NO_LIFT };
+  return { value: 0, flags: STATUS_UNAVAILABLE };
+}
+
+/** Level tiles that cover any stored fine tile; a level tile spans `stride / 2` fine tiles a side. */
+function selectLiftTiles(fine: WholeDomainGrid['fine'], stride: number, fineSel: TileSelection): TileSelection {
+  const layout = liftOverviewLayout(fine, stride);
+  if (!fineSel.tiles) return { total: layout.total, count: layout.total };
+  const fineColumns = Math.ceil(fine.width / 64), span = stride / 2, present = new Uint8Array(Math.ceil(layout.total / 8));
+  for (const tile of fineSel.tiles) {
+    const t = Math.floor(Math.floor(tile / fineColumns) / span) * layout.columns + Math.floor((tile % fineColumns) / span);
+    present[t >> 3] |= 1 << (t & 7);
+  }
+  const tiles: number[] = [];
+  for (let t = 0; t < layout.total; t++) if (present[t >> 3]! & (1 << (t & 7))) tiles.push(t);
+  if (tiles.length === layout.total) return { total: layout.total, count: layout.total };
+  return { total: layout.total, count: tiles.length, tiles, mask: encodeTileMask(present, layout.total) };
+}
+
+/** Storage slot of a logical tile, or -1; sparse selections list tiles in ascending order. */
+function slotOf(sel: TileSelection, tile: number): number {
+  const tiles = sel.tiles;
+  if (!tiles) return tile < sel.total ? tile : -1;
+  let lo = 0, hi = tiles.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (tiles[mid]! < tile) lo = mid + 1; else hi = mid; }
+  return tiles[lo] === tile ? lo : -1;
+}
+
+const storedLift = (cell: LiftCell): number => (cell.flags & STATUS_MASK) < STATUS_UNAVAILABLE ? encodeLift(cell.value) : 0;
+const OUTSIDE_CELL: LiftCell = { value: 0, flags: STATUS_OUTSIDE };
+
+/** Writes one 6-byte pyramid cell. */
+function setLiftCell(view: DataView, pos: number, msl: LiftCell, agl: LiftCell): void {
+  view.setUint16(pos, storedLift(msl), true);
+  view.setUint16(pos + 2, storedLift(agl), true);
+  view.setUint8(pos + 4, msl.flags);
+  view.setUint8(pos + 5, agl.flags);
+}
+
+const setOutside = (cell: LiftCell): void => { cell.value = 0; cell.flags = STATUS_OUTSIDE; };
+
+/** Reads a fine cell's two lift layers into `msl` and `agl`; halo cells (no output bit) count as outside. */
+function fineLift(view: DataView, pos: number, msl: LiftCell, agl: LiftCell): void {
+  if ((view.getUint8(pos + FINE_CELL.packed) & 16) === 0) { setOutside(msl); setOutside(agl); return; }
+  msl.value = decodeLift(view.getUint16(pos + FINE_CELL.liftMsl, true)); msl.flags = view.getUint8(pos + FINE_CELL.mslFlags);
+  agl.value = decodeLift(view.getUint16(pos + FINE_CELL.liftAgl, true)); agl.flags = view.getUint8(pos + FINE_CELL.aglFlags);
+}
+
+function liftChild(view: DataView, pos: number, msl: LiftCell, agl: LiftCell): void {
+  msl.value = decodeLift(view.getUint16(pos, true)); msl.flags = view.getUint8(pos + 4);
+  agl.value = decodeLift(view.getUint16(pos + 2, true)); agl.flags = view.getUint8(pos + 5);
+}
+
+/**
+ * One lift pyramid tile. Level 2 aggregates 2×2 cells of the one fine tile under it; higher
+ * levels aggregate 2×2 cells of the level below. `read` returns a stored child tile or null.
+ */
+async function encodeLiftTile(fine: WholeDomainGrid['fine'], stride: number, tx: number, ty: number,
+  read: (kind: string, tile: number) => Promise<DataView | null>, signal?: AbortSignal): Promise<Uint8Array> {
+  const size = LIFT_OVERVIEW_TILE_SIZE, bytes = new Uint8Array(size * size * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
+  const level = liftOverviewLayout(fine, stride);
+  const child = stride === 2
+    ? { kind: 'fine', size: 64, width: fine.width, height: fine.height, cellBytes: WIND_FINE_CELL_BYTES, decode: fineLift }
+    : { kind: `lift-${stride / 2}`, size, ...liftOverviewLayout(fine, stride / 2), cellBytes: LIFT_OVERVIEW_CELL_BYTES, decode: liftChild };
+  const columns = Math.ceil(child.width / child.size), rows = Math.ceil(child.height / child.size);
+  const tiles = new Map<number, DataView | null>();
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+    const cx = stride === 2 ? tx : tx * 2 + dx, cy = stride === 2 ? ty : ty * 2 + dy;
+    if (cx >= columns || cy >= rows) continue;
+    const tile = cy * columns + cx;
+    if (!tiles.has(tile)) tiles.set(tile, await read(child.kind, tile));
+  }
+  // Scratch cells reused for every output cell; the pyramid touches tens of millions per frame.
+  const msl: LiftCell[] = Array.from({ length: 4 }, () => ({ value: 0, flags: 0 })), agl: LiftCell[] = Array.from({ length: 4 }, () => ({ value: 0, flags: 0 }));
+  for (let i = 0; i < size * size; i++) {
+    if ((i & 1023) === 0) signal?.throwIfAborted();
+    const x = tx * size + i % size, y = ty * size + Math.floor(i / size), pos = i * LIFT_OVERVIEW_CELL_BYTES;
+    if (x >= level.width || y >= level.height) { setLiftCell(view, pos, OUTSIDE_CELL, OUTSIDE_CELL); continue; }
+    let n = 0;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++, n++) {
+      const cx = x * 2 + dx, cy = y * 2 + dy;
+      const data = cx < child.width && cy < child.height ? tiles.get(Math.floor(cy / child.size) * columns + Math.floor(cx / child.size)) : null;
+      if (data) child.decode(data, ((cy % child.size) * child.size + cx % child.size) * child.cellBytes, msl[n]!, agl[n]!);
+      else { setOutside(msl[n]!); setOutside(agl[n]!); }
+    }
+    setLiftCell(view, pos, aggregateLift(msl, n), aggregateLift(agl, n));
+  }
+  return bytes;
 }
 
 function columnWind(column: ReturnType<typeof normalizedWindColumn>, height: number | 'surface') {
@@ -254,13 +372,28 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       while (lo < hi) { const mid = (lo + hi) >>> 1; if (slots[mid] < index) lo = mid + 1; else hi = mid; }
       return slots[lo] === index ? lo : -1;
     };
-    const writeGrid = async (kind: 'wind' | 'fine' | `overview-${number}`, stride?: number): Promise<WindFrame['wind']> => {
-      const overview = stride === undefined ? undefined : windOverviewLayout(plan.native, stride);
-      const sel = overview ? undefined : kind === 'wind' ? windSel : fineSel;
-      const size = overview ? WIND_OVERVIEW_TILE_SIZE : kind === 'wind' ? tileSize : 64;
-      const grid = overview ?? (kind === 'wind' ? prepared.plan.native : prepared.plan.fine);
+    const liftSels = new Map(liftOverviewStrides(plan.fine).map(stride => [stride, selectLiftTiles(plan.fine, stride, fineSel)] as const));
+    // Read handles for pyramid children, closed when the frame ends.
+    const readers = new Map<string, Promise<FileHandle>>();
+    const readChild = async (kind: string, tile: number): Promise<DataView | null> => {
+      const sel = kind === 'fine' ? fineSel : liftSels.get(Number(kind.slice(5)))!, slot = slotOf(sel, tile);
+      if (slot < 0) return null;
+      const chunkBytes = kind === 'fine' ? 64 * 64 * WIND_FINE_CELL_BYTES : LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
+      const name = `${kind}-${Math.floor(slot / WIND_INDEX_ENTRIES)}.bin`;
+      let handle = readers.get(name);
+      if (!handle) { handle = open(resolve(directory, id, name), 'r'); readers.set(name, handle); }
+      const data = new Uint8Array(chunkBytes), { bytesRead } = await (await handle).read(data, 0, chunkBytes, slot % WIND_INDEX_ENTRIES * chunkBytes);
+      if (bytesRead !== chunkBytes) throw new Error('Lift pyramid child missing');
+      return new DataView(data.buffer);
+    };
+    const writeGrid = async (kind: 'wind' | 'fine' | `overview-${number}` | `lift-${number}`, stride?: number): Promise<WindFrame['wind']> => {
+      const liftLayout = kind.startsWith('lift-') ? liftOverviewLayout(plan.fine, stride!, liftSels.get(stride!)!.count) : undefined;
+      const overview = stride === undefined || liftLayout ? undefined : windOverviewLayout(plan.native, stride);
+      const sel = overview ? undefined : liftLayout ? liftSels.get(stride!) : kind === 'wind' ? windSel : fineSel;
+      const size = overview || liftLayout ? WIND_OVERVIEW_TILE_SIZE : kind === 'wind' ? tileSize : 64;
+      const grid = liftLayout ?? overview ?? (kind === 'wind' ? prepared.plan.native : prepared.plan.fine);
       const width = Math.ceil(grid.width / size);
-      const { count, pageCount } = overview ?? windLayout(grid.width, grid.height, size, kind === 'wind' ? frame.hgtM.length + 1 : undefined, sel?.count);
+      const { count, pageCount } = liftLayout ?? overview ?? windLayout(grid.width, grid.height, size, kind === 'wind' ? frame.hgtM.length + 1 : undefined, sel?.count);
       const shards: WindFrame['wind'] = [];
       for (let first = 0, page = 0; first < count; first += WIND_INDEX_ENTRIES, page++) {
         signal?.throwIfAborted();
@@ -272,7 +405,8 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
             signal?.throwIfAborted();
             const logicalTile = sel?.tiles ? sel.tiles[first + n]! : first + n;
             const x0 = (logicalTile % width) * size, y0 = Math.floor(logicalTile / width) * size;
-            const data = overview ? await encodeOverview(directory, id, stride!, x0, y0, frame, prepared, terrain, lift.msl, slotFor, signal) : kind === 'wind' ? encodeWindColumns(Array.from({ length: size * size }, (_, i) => {
+            const data = liftLayout ? await encodeLiftTile(plan.fine, stride!, logicalTile % width, Math.floor(logicalTile / width), readChild, signal)
+              : overview ? await encodeOverview(directory, id, stride!, x0, y0, frame, prepared, terrain, lift.msl, slotFor, signal) : kind === 'wind' ? encodeWindColumns(Array.from({ length: size * size }, (_, i) => {
               const x = x0 + i % size, y = y0 + Math.floor(i / size);
               const slot = x < grid.width && y < grid.height ? slotFor(y * grid.width + x) : -1;
               return slot < 0 ? null : normalizedWindColumn(frame, slot);
@@ -293,12 +427,15 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       }
       return shards;
     };
-    const wind = await writeGrid('wind'), fine = await writeGrid('fine'), overview = [];
+    const wind = await writeGrid('wind'), fine = await writeGrid('fine'), overview = [], liftLevels = [];
     for (const stride of overviewStrides(plan.native)) overview.push({ stride, shards: await writeGrid(`overview-${stride}`, stride) });
+    try {
+      for (const [stride, sel] of liftSels) liftLevels.push({ stride, ...(sel.mask ? { mask: sel.mask } : {}), shards: await writeGrid(`lift-${stride}`, stride) });
+    } finally { await Promise.all([...readers.values()].map(handle => handle.then(file => file.close(), () => undefined))); }
     const data = windFrameSchema.parse({
       version: WIND_FRAME_VERSION, frame: id, levels: frame.hgtM.length + 1, tileSize, fineTileSize: 64,
       ...(windSel.mask ? { windMask: windSel.mask } : {}), ...(fineSel.mask ? { fineMask: fineSel.mask } : {}),
-      wind, fine, overview
+      wind, fine, overview, lift: liftLevels
     });
     signal?.throwIfAborted();
     const bytes = encodeBoundedJson(data, WIND_FRAME_LIMIT);
