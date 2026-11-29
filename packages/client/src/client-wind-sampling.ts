@@ -1,6 +1,6 @@
 import { normalizeLon, prepareGridGeometry, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { WIND_FINE_CELL_BYTES, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, type TileMask } from '@av/contracts/wind-data';
 import { nearerContributor, type SamplePlan } from '@av/forecast/sampler';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
 
@@ -107,12 +107,33 @@ export function overviewCoordinate(point: number, length: number, stride: number
   return (point - center) / stride;
 }
 
+/** A lift flags byte: status bits 0–1 and support bits 2–7; outside carries no support. */
+const validLiftFlags = (flags: number): boolean => (flags & ~(STATUS_MASK | SUPPORT_MASK)) === 0 && ((flags & STATUS_MASK) !== STATUS_OUTSIDE || flags === STATUS_OUTSIDE);
+
+/** A v4 fine cell: packed uses bits 0–1 and 4 only, terrain is never no-lift, both lift flag bytes are valid. */
+export function validFineCell(view: DataView, pos: number): boolean {
+  const packed = view.getUint8(pos + FINE_CELL.packed);
+  return (packed & ~(STATUS_MASK | 16)) === 0 && (packed & STATUS_MASK) !== STATUS_NO_LIFT && view.getUint8(pos + 9) === 0
+    && validLiftFlags(view.getUint8(pos + FINE_CELL.mslFlags)) && validLiftFlags(view.getUint8(pos + FINE_CELL.aglFlags));
+}
+
+/** A lift pyramid tile: 32×32 six-byte cells with valid flag bytes. */
+function validateLiftChunk(bytes: Uint8Array): DataView {
+  if (bytes.length !== LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES) throw new Error('Invalid lift chunk size');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < bytes.length; i += LIFT_OVERVIEW_CELL_BYTES) {
+    if (!validLiftFlags(view.getUint8(i + 4)) || !validLiftFlags(view.getUint8(i + 5))) throw new Error('Invalid lift chunk');
+  }
+  return view;
+}
+
 export function validateChunk(kind: string, bytes: Uint8Array, tileSize: number, levels: number, isOverview: boolean): PackedWindChunk | DataView {
   if (kind === 'wind') {
     const columns = decodePackedWindChunk(bytes);
     if (columns.count !== tileSize ** 2 || columns.levels !== levels) throw new Error('Numeric chunk dimensions mismatch');
     return columns;
   }
+  if (kind.startsWith('lift-')) return validateLiftChunk(bytes);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (isOverview) {
     for (let i = 0; i < bytes.length; i += 9) {
@@ -121,11 +142,6 @@ export function validateChunk(kind: string, bytes: Uint8Array, tileSize: number,
     }
     return view;
   }
-  for (let i = 0; i < bytes.length; i += WIND_FINE_CELL_BYTES) {
-    const packed = view.getUint8(i + 8), support = view.getUint8(i + 9), terrain = packed & STATUS_MASK, lift = (packed >> 2) & STATUS_MASK;
-    if ((packed & 0xe0) !== 0 || (support & ~SUPPORT_MASK) !== 0 || terrain === STATUS_NO_LIFT
-      || (terrain === STATUS_VALID && !Number.isFinite(view.getFloat32(i, true)))
-      || (lift <= STATUS_NO_LIFT && !Number.isFinite(view.getFloat32(i + 4, true)))) throw new Error('Invalid numeric companion');
-  }
+  for (let i = 0; i < bytes.length; i += WIND_FINE_CELL_BYTES) if (!validFineCell(view, i)) throw new Error('Invalid numeric companion');
   return view;
 }

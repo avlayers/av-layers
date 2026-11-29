@@ -1,6 +1,7 @@
 import { locateSampleCell, nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, windLayout } from '@av/contracts/wind-data';
+import { validFineCell } from './client-wind-sampling.ts';
+import { STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, windLayout } from '@av/contracts/wind-data';
 import type { GeoPoint, PinnedBuild, PointTerrain } from './client-types.ts';
 
 interface Contributor {
@@ -30,21 +31,6 @@ function planFineContributors(grid: Grid, geometry: GridGeometry, lat: number, l
 function createFineCompanionView(bytes: Uint8Array, expectedBytes: number): DataView {
   if (bytes.byteLength !== expectedBytes) throw new Error('Fine terrain chunk length mismatch');
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-}
-
-function validateFineCompanionCell(view: DataView, pos: number, packed: number, elevation: number): void {
-  const support = view.getUint8(pos + 9);
-  const terrain = packed & STATUS_MASK;
-  const lift = (packed >> 2) & STATUS_MASK;
-  if (
-    (packed & 0xe0) !== 0 ||
-    (support & ~SUPPORT_MASK) !== 0 ||
-    terrain === STATUS_NO_LIFT ||
-    (terrain === STATUS_VALID && !Number.isFinite(elevation)) ||
-    (lift <= STATUS_NO_LIFT && !Number.isFinite(view.getFloat32(pos + 4, true)))
-  ) {
-    throw new Error('Invalid fine terrain companion chunk');
-  }
 }
 
 async function readBoundedBytes(
@@ -131,9 +117,9 @@ export function evaluateFineTerrainContributors(args: {
       const view = tiles.get(slot);
       if (!view) return { elevationM: null, status: 'unavailable', interpolated: false, ...meta };
       const pos = ((item.row % fineTileSize) * fineTileSize + (item.column % fineTileSize)) * WIND_FINE_CELL_BYTES;
-      packed = view.getUint8(pos + 8);
-      elevation = view.getFloat32(pos, true);
-      validateFineCompanionCell(view, pos, packed, elevation);
+      if (!validFineCell(view, pos)) throw new Error('Invalid fine terrain companion chunk');
+      packed = view.getUint8(pos + FINE_CELL.packed);
+      elevation = view.getInt16(pos + FINE_CELL.terrain, true);
     }
     elevations[i] = elevation;
     terrainStatuses[i] = packed & STATUS_MASK;

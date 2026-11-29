@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
-import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
+import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, decodeLift, encodeLift, liftOverviewLayout, liftOverviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, windTargetHeight } from '@av/forecast/wind';
 import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
@@ -23,15 +23,34 @@ function build() {
 }
 const column = { surface: { u: 1, v: 2 }, levels: [{ height: 100, wind: { u: 2, v: 4 } }, { height: 1000, wind: { u: 4, v: 8 } }] };
 const wind = encodeWindColumns(Array.from({ length: 256 }, (_, index) => index % 16 < 2 && Math.floor(index / 16) < 2 ? column : null));
+/** Writes one v4 fine cell: `packed` is the terrain status plus the output bit, `liftFlags` both lift flag bytes. */
+function setFine(view: DataView, pos: number, terrain: number, lift: number, packed = 16, liftFlags = STATUS_VALID) {
+  const stored = (liftFlags & STATUS_MASK) >= STATUS_UNAVAILABLE ? 0 : encodeLift(lift);
+  view.setInt16(pos + FINE_CELL.terrain, terrain, true);
+  view.setUint16(pos + FINE_CELL.liftMsl, stored, true);
+  view.setUint16(pos + FINE_CELL.liftAgl, stored && encodeLift(lift - terrain), true);
+  view.setUint8(pos + FINE_CELL.mslFlags, liftFlags); view.setUint8(pos + FINE_CELL.aglFlags, liftFlags);
+  view.setUint8(pos + FINE_CELL.packed, packed);
+}
+const fineTile = (terrain: number, lift: number) => {
+  const bytes = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), cells = new DataView(bytes.buffer);
+  for (let i = 0; i < 64 * 64; i++) setFine(cells, i * WIND_FINE_CELL_BYTES, terrain, lift);
+  return bytes;
+};
+/** Lift pyramid levels for a fine grid: level 2 stores `fineCount` tiles (the fine mask's), the rest are dense. */
+const liftLevels = (grid: { width: number; height: number }, fineCount?: number) => liftOverviewStrides(grid).map(stride => {
+  const layout = liftOverviewLayout(grid, stride, stride === 2 ? fineCount : undefined);
+  return { stride, shards: Array.from({ length: layout.pages }, (_, page) => ({ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.pageCount(page), bytes: layout.pageCount(page) * layout.chunkBytes })) };
+});
 const fine = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), view = new DataView(fine.buffer);
 for (let i = 0; i < 64 * 64; i++) {
   const inside = i % 64 < 2 && Math.floor(i / 64) < 2;
-  view.setFloat32(i * WIND_FINE_CELL_BYTES, inside ? 100 : 0, true); view.setFloat32(i * WIND_FINE_CELL_BYTES + 4, inside ? 550 : 0, true);
-  view.setUint8(i * WIND_FINE_CELL_BYTES + 8, inside ? 16 : 15);
+  if (inside) setFine(view, i * WIND_FINE_CELL_BYTES, 100, 550);
+  else setFine(view, i * WIND_FINE_CELL_BYTES, 0, 0, STATUS_OUTSIDE, STATUS_OUTSIDE);
 }
-const descriptor = (frame: string) => JSON.stringify({ version: 3, frame, levels: 2, tileSize: 16, fineTileSize: 64,
+const descriptor = (frame: string) => JSON.stringify({ version: 4, frame, levels: 2, tileSize: 16, fineTileSize: 64,
   wind: [{ sha256: 'a'.repeat(64), bytes: wind.length, indexSha256: 'b'.repeat(64), count: 1 }],
-  fine: [{ sha256: 'c'.repeat(64), bytes: fine.length, indexSha256: 'd'.repeat(64), count: 1 }] });
+  fine: [{ sha256: 'c'.repeat(64), bytes: fine.length, indexSha256: 'd'.repeat(64), count: 1 }], lift: liftLevels({ width: 2, height: 2 }) });
 function layoutDescriptor(pinned: ReturnType<typeof build>, metadata: ReturnType<typeof JSON.parse>) {
   for (const [kind, size, levels] of [['wind', metadata.tileSize, metadata.levels], ['fine', metadata.fineTileSize, undefined]] as const) {
     const grid = pinned.manifest.surfaces.find(surface => surface.kind === (kind === 'wind' ? 'native' : 'fine'))!.grid;
@@ -43,6 +62,7 @@ function layoutDescriptor(pinned: ReturnType<typeof build>, metadata: ReturnType
     const layout = windOverviewLayout(grid, level.stride);
     level.shards = Array.from({ length: layout.pages }, (_, page) => ({ ...level.shards[0], count: layout.pageCount(page), bytes: layout.pageCount(page) * layout.chunkBytes }));
   }
+  metadata.lift = liftLevels(pinned.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid);
   return JSON.stringify(metadata);
 }
 const reply = (bytes: Uint8Array) => new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'application/octet-stream' } });
@@ -301,7 +321,7 @@ it('refetches malformed chunks instead of retaining failed validation in the sha
   source.dispose();
 });
 
-it('preserves fractional AGL and lift targets beside missing vertical brackets', async () => {
+it('preserves AGL and lift targets beside missing vertical brackets', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const gapped = encodeWindColumns(Array.from({ length: 256 }, () => ({
     surface: { u: 1, v: 2 }, levels: [
@@ -310,7 +330,7 @@ it('preserves fractional AGL and lift targets beside missing vertical brackets',
     ]
   })));
   const companion = Uint8Array.from(fine), targets = new DataView(companion.buffer);
-  targets.setFloat32(0, 99.6, true); targets.setFloat32(4, 299.6, true);
+  setFine(targets, 0, 99, 299);
   const metadata = JSON.parse(descriptor(frame));
   metadata.levels = 4; metadata.wind[0].bytes = gapped.length;
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
@@ -324,9 +344,9 @@ it('preserves fractional AGL and lift targets beside missing vertical brackets',
   source.dispose();
 });
 
-it.each([0, 4])('rejects nonfinite companion targets at byte %s', async offset => {
+it.each([FINE_CELL.mslFlags, FINE_CELL.aglFlags, FINE_CELL.packed, 9])('rejects invalid companion flags at byte %s', async offset => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, companion = Uint8Array.from(fine);
-  new DataView(companion.buffer).setFloat32(offset, NaN, true);
+  companion[offset] = 0xff;
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
     ? new Response(layoutDescriptor(pinned, JSON.parse(descriptor(frame))), { headers: { 'content-type': 'application/json' } })
     : reply(String(url).includes('/wind/') ? wind : companion));
@@ -391,7 +411,7 @@ function globalBuild(wrapLongitude: boolean) {
 const globalWind = encodeWindColumns(Array.from({ length: 256 }, () => column));
 const globalFine = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), globalFineView = new DataView(globalFine.buffer);
 for (let i = 0; i < 64 * 64; i++) {
-  globalFineView.setFloat32(i * WIND_FINE_CELL_BYTES, 100, true); globalFineView.setFloat32(i * WIND_FINE_CELL_BYTES + 4, 550, true); globalFineView.setUint8(i * WIND_FINE_CELL_BYTES + 8, 16);
+  setFine(globalFineView, i * WIND_FINE_CELL_BYTES, 100, 550);
 }
 
 it('loads both seam edges for wrapping grids and keeps regional grids unwrapped', async () => {
@@ -522,15 +542,15 @@ it('matches the reference sampler for mixed fine statuses and contributor counts
     pinned.manifest.tool.useStoredMslNoLift = true;
     for (let i = 0; i < 4; i++) {
       const pos = (Math.floor(i / 2) * 64 + i % 2) * WIND_FINE_CELL_BYTES;
-      fineView.setFloat32(pos, 100 + i * 20, true); fineView.setFloat32(pos + 4, 400 + i * 100, true);
-      fineView.setUint8(pos + 8, 16 | (pattern[i] & 3 ? 2 : 0) | ((pattern[i] & 3) << 2)); fineView.setUint8(pos + 9, pattern[i] & ~3);
+      setFine(fineView, pos, 100 + i * 20, 400 + i * 100, 16 | (pattern[i] & 3 ? 2 : 0), pattern[i]);
     }
     expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
     for (const [lat, lon] of [[0, 0], [0, 0.5], [0.5, 0.5], [0.2, 0.7]]) for (const height of [450, 'lift'] as const) {
       const plan = planSample(grid, lat, lon)!;
       const cells = plan.contributors.map(item => {
-        const pos = (item.row * 64 + item.column) * WIND_FINE_CELL_BYTES, packed = fineView.getUint8(pos + 8);
-        return { value: fineView.getFloat32(pos + (height === 'lift' ? 4 : 0), true), flags: height === 'lift' ? ((packed >> 2) & 3) | fineView.getUint8(pos + 9) : packed & 3 };
+        const pos = (item.row * 64 + item.column) * WIND_FINE_CELL_BYTES, packed = fineView.getUint8(pos + FINE_CELL.packed);
+        return height === 'lift' ? { value: decodeLift(fineView.getUint16(pos + FINE_CELL.liftMsl, true)), flags: fineView.getUint8(pos + FINE_CELL.mslFlags) }
+          : { value: fineView.getInt16(pos + FINE_CELL.terrain, true), flags: packed & 3 };
       });
       const selected = windTargetHeight(plan, cells, height === 'lift' ? { lift: true } : { agl: height });
       let expected;
@@ -601,7 +621,7 @@ it('registers averaged overview centers and partial edge cells to the source gri
   const metadata = JSON.parse(descriptor(frame)), layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
   metadata.levels = 77;
   metadata.wind[0].count = 17; metadata.wind[0].bytes = 17 * (12 + 256 * (9 + 13 * 77));
-  metadata.fine[0].count = 5; metadata.fine[0].bytes = 5 * fine.length;
+  metadata.fine[0].count = 5; metadata.fine[0].bytes = 5 * fine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
   metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
   const fetcher = vi.fn<typeof fetch>(async url => {
     if (String(url).endsWith(`/data/${frame}`)) return new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
@@ -638,7 +658,7 @@ it('reserves descriptor memory while replacing a viewport near the numeric byte 
     const metadata = JSON.parse(descriptor(path.split('/').at(-1)!));
     metadata.levels = 41;
     metadata.wind[0].count = 28; metadata.wind[0].bytes = 28 * columns.length;
-    metadata.fine[0].count = 7; metadata.fine[0].bytes = 7 * fine.length;
+    metadata.fine[0].count = 7; metadata.fine[0].bytes = 7 * fine.length; metadata.lift = liftLevels(grid);
     metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
     return new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
   });
@@ -717,8 +737,7 @@ it('skips outside sparse wind/fine tiles during admission, aligns 8-tile spans, 
   const maskBits = Uint8Array.of(0x80);
   const b64 = btoa(String.fromCharCode(...maskBits));
   const islandWind = encodeWindColumns(Array.from({ length: 256 }, () => column));
-  const islandFine = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), fv = new DataView(islandFine.buffer);
-  for (let i = 0; i < 64 * 64; i++) { fv.setFloat32(i * WIND_FINE_CELL_BYTES, 100, true); fv.setFloat32(i * WIND_FINE_CELL_BYTES + 4, 550, true); fv.setUint8(i * WIND_FINE_CELL_BYTES + 8, 16); }
+  const islandFine = fineTile(100, 550);
   const ovLayout = windOverviewLayout(pinned.manifest.surfaces[0]!.grid, 2);
   const ovBytes = new Uint8Array(ovLayout.chunkBytes), ovView = new DataView(ovBytes.buffer);
   for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_VALUES; mode++) {
@@ -726,7 +745,7 @@ it('skips outside sparse wind/fine tiles during admission, aligns 8-tile spans, 
     ovView.setFloat32(off, 7, true); ovView.setFloat32(off + 4, 9, true);
   }
   const sparseDesc = JSON.stringify({
-    version: 3, frame, levels: 2, tileSize: 16, fineTileSize: 64, windMask: b64, fineMask: b64,
+    version: 4, frame, levels: 2, tileSize: 16, fineTileSize: 64, windMask: b64, fineMask: b64, lift: liftLevels(pinned.manifest.surfaces[1]!.grid, 1),
     wind: [{ sha256: 'a'.repeat(64), bytes: islandWind.length, indexSha256: 'b'.repeat(64), count: 1 }],
     fine: [{ sha256: 'c'.repeat(64), bytes: islandFine.length, indexSha256: 'd'.repeat(64), count: 1 }],
     overview: [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: ovLayout.count, bytes: ovLayout.count * ovLayout.chunkBytes }] }]
@@ -825,11 +844,10 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
     surface: { u, v: -2 },
     levels: Array.from({ length: 40 }, (_, i) => ({ height: 50 + i * 100, wind: { u, v: -2 } }))
   })));
-  const regionalFine = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), rfv = new DataView(regionalFine.buffer);
-  for (let i = 0; i < 64 * 64; i++) { rfv.setFloat32(i * WIND_FINE_CELL_BYTES, 100, true); rfv.setFloat32(i * WIND_FINE_CELL_BYTES + 4, 1500, true); rfv.setUint8(i * WIND_FINE_CELL_BYTES + 8, 16); }
+  const regionalFine = fineTile(100, 1500);
   const firstWind = makeRegionalWind(windSpeed);
   const noOverviewDesc = (f: string) => JSON.stringify({
-    version: 3, frame: f, levels: 40, tileSize: 16, fineTileSize: 64,
+    version: 4, frame: f, levels: 40, tileSize: 16, fineTileSize: 64, lift: liftLevels(regional.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid),
     wind: [{ sha256: 'a'.repeat(64), bytes: 55 * firstWind.length, indexSha256: 'b'.repeat(64), count: 55 }],
     fine: [{ sha256: 'c'.repeat(64), bytes: 6 * regionalFine.length, indexSha256: 'd'.repeat(64), count: 6 }]
   });
@@ -1072,7 +1090,7 @@ it('binds scheduler span limits to the sum of validated tile lengths', async () 
   for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.wind[0].count = 8; metadata.wind[0].bytes = 8 * globalWind.length;
-  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length;
+  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
   const requests: ForecastRequestSpec[] = [];
   const request = (spec: ForecastRequestSpec): ForecastRequestHandle => {
     requests.push(spec);
@@ -1120,7 +1138,7 @@ it('promotes active and queued handles and future chunks without restarting a lo
   for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.wind[0].count = 8; metadata.wind[0].bytes = 8 * globalWind.length;
-  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length;
+  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const requests: Array<{ spec: ForecastRequestSpec; promote: ReturnType<typeof vi.fn> }> = [];
@@ -1155,7 +1173,7 @@ it('does not allocate or fetch overlapping pending tiles twice across spans', as
   for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.wind[0].count = 8; metadata.wind[0].bytes = 8 * globalWind.length;
-  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length;
+  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const fetcher = vi.fn<typeof fetch>(async url => {

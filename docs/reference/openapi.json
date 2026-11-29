@@ -3366,7 +3366,7 @@
                 }
               }
             },
-            "description": "Verified numeric wind, fine companion, or overview chunk (single tile or start-end span)"
+            "description": "Verified numeric wind, fine, overview or lift chunk (single tile or start-end span)"
           },
           "400": {
             "content": {

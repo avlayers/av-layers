@@ -1,6 +1,6 @@
 import { normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_HEIGHTS, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, WIND_OVERVIEW_VALUES, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, decodeLift, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_HEIGHTS, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, WIND_OVERVIEW_VALUES, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
 import { nearerContributor } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
 import type { PinnedBuild } from './client-types.ts';
@@ -344,16 +344,16 @@ export class WindDataSource {
       const item = finePlan.contributors[i], best = finePlan.contributors[nearest], size = current.fineTileSize;
       const logical = Math.floor(item.row / size) * Math.ceil(current.fineGrid.width / size) + Math.floor(item.column / size);
       const slot = current.fineMask ? current.fineMask.slot(logical) : logical;
-      let packed = STATUS_OUTSIDE | (STATUS_OUTSIDE << 2), support = 0, val = 0;
+      let packed = STATUS_OUTSIDE, liftFlags = STATUS_OUTSIDE, val = 0;
       if (slot >= 0) {
         const view = current.fine.get(slot);
         if (!view) return empty('unavailable');
         const pos = ((item.row % size) * size + item.column % size) * WIND_FINE_CELL_BYTES;
-        packed = view.getUint8(pos + 8); support = view.getUint8(pos + 9);
-        val = view.getFloat32(pos + (height === 'lift' ? 4 : 0), true);
+        packed = view.getUint8(pos + FINE_CELL.packed); liftFlags = view.getUint8(pos + FINE_CELL.mslFlags);
+        val = height === 'lift' ? decodeLift(view.getUint16(pos + FINE_CELL.liftMsl, true)) : view.getInt16(pos + FINE_CELL.terrain, true);
       }
       values[i] = val;
-      flags[i] = height === 'lift' ? ((packed >> 2) & STATUS_MASK) | support : packed & STATUS_MASK;
+      flags[i] = height === 'lift' ? liftFlags : packed & STATUS_MASK;
       if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) { nearest = i; nearestOutput = (packed >> 4) & 1; }
     }
     if (!nearestOutput) return empty('outside');

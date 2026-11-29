@@ -115,12 +115,14 @@ it('models the published RRFS layout and computes viewport tiles using the clien
   expect(windLayout(fine.width, fine.height, 64).chunkBytes).toBe(40960);
   for (const frame of frames) {
     const json = JSON.stringify(fixture.descriptor(frame.id));
-    expect(Buffer.byteLength(json)).toBe(5614);
+    expect(Buffer.byteLength(json)).toBe(7610);
     const descriptor = parseWindFrame(new TextEncoder().encode(json));
     expect(() => assertWindFrameLayout(descriptor, { native, fine })).not.toThrow();
     expect(descriptor.wind.reduce((total, shard) => total + shard.count, 0)).toBe(5624);
     expect(descriptor.fine.reduce((total, shard) => total + shard.count, 0)).toBe(1476);
     expect(descriptor.overview?.map(level => [level.stride, level.shards[0].count])).toEqual([[2, 493], [4, 135], [8, 40], [16, 12], [32, 4], [64, 1]]);
+    expect(descriptor.lift.map(level => [level.stride, level.shards.reduce((total, shard) => total + shard.count, 0), Boolean(level.mask)])).toEqual([[2, 1476, false], [4, 387, true], [8, 112, true], [16, 38, true], [32, 12, false], [64, 4, false], [128, 1, false]]);
+    expect(descriptor.lift[0]!.mask).toBeUndefined();
   }
   const lat = 40, lon = -100, world = 512 * 2 ** 8.17, y = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
   const latitude = (value: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * value))) * 180 / Math.PI;
@@ -172,11 +174,13 @@ it('matches the published GFS layout and plans the supplied viewport through the
   expect(windLayout(fine.width, fine.height, 64).chunkBytes).toBe(40960);
   for (const frame of build.manifest.frames) {
     const json = JSON.stringify(fixture.descriptor(frame.id));
-    expect(Buffer.byteLength(json)).toBe(8576);
+    expect(Buffer.byteLength(json)).toBe(14037);
     const descriptor = parseWindFrame(new TextEncoder().encode(json));
     expect(() => assertWindFrameLayout(descriptor, { native, fine })).not.toThrow();
     expect(descriptor.wind.map(shard => shard.count)).toEqual([512, 503]);
     expect(descriptor.fine.map(shard => shard.count)).toEqual([...Array(9).fill(512), 59]);
+    expect(descriptor.lift.map(level => [level.stride, level.shards.reduce((total, shard) => total + shard.count, 0), Boolean(level.mask)])).toEqual([[2, 4667, false], [4, 1429, true], [8, 488, true], [16, 185, true], [32, 70, true], [64, 24, true], [128, 8, false], [256, 2, false], [512, 1, false]]);
+    expect(descriptor.lift[0]!.mask).toBeUndefined();
     expect(descriptor.overview?.map(level => [level.stride, level.shards[0].count, windOverviewLayout(native, level.stride).chunkBytes])).toEqual([[2, 276, 110592], [4, 72, 110592], [8, 18, 110592], [16, 6, 110592], [32, 2, 110592], [64, 1, 110592]]);
   }
   const lat = 40.4895, lon = 45.1123, world = 512 * 2 ** 8.17, y = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
