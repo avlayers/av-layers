@@ -6,7 +6,7 @@ import type { createLocationController } from '../features/location/location-con
 import type { CoverageSeam } from '../features/map/coverage-seam';
 import type { MapCamera, maplibregl } from '../features/map/map-controller';
 import { createHistoryController } from '../features/navigation/history-controller';
-import type { RasterOverlay } from '../features/raster/raster-overlay';
+import type { LiftSurface } from '../channels/lift-surface';
 import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
@@ -19,7 +19,7 @@ import type { WindWiring } from './wind-wiring';
 interface LiveParts {
   map: maplibregl.Map | null;
   camera: MapCamera | null;
-  overlay: RasterOverlay | null;
+  overlay: LiftSurface | null;
   sky: SkyComposite | null;
   seam: CoverageSeam | null;
   wind: WindWiring | null;
