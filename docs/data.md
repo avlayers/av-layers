@@ -145,7 +145,8 @@ builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}` returns raw
   `application/octet-stream` bytes for `kind` in `wind`, `fine`,
   `overview-{stride}` or `lift-{stride}`. `{tile}` is either a single compact
-  slot (`0`) or a contiguous single-page inclusive span (`start-end`, up to `1 MiB`).
+  slot (`0`) or a contiguous single-page inclusive span (`start-end`, up to `1 MiB`
+  and `64` chunks). A `200` chunk response is gzip-compressed on send.
   Each page stores up to `512` equal-sized chunks in `{kind}-{page}.bin` paired
   with `512 × 32`-byte SHA-256 digests in `{kind}-{page}.idx`.
 
@@ -182,9 +183,12 @@ Little-endian binary chunk layouts:
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
   Chunk id is `mode × tiles + tile`, so a client fetches only the height it
-  draws. Each chunk is three planes: `i16` u, `i16` v (little-endian,
+  draws; `tiles` is `⌈⌈width / stride⌉ / 32⌉ × ⌈⌈height / stride⌉ / 32⌉` of the
+  native grid. Each chunk is three planes: `i16` u, `i16` v (little-endian,
   `0.01 m/s`) and a `u8` status plane, `5,120` bytes. A valid value outside
-  `±327.67 m/s` is stored as unavailable.
+  `±327.67 m/s` is stored as unavailable. Status uses the layer status codes
+  (`0` valid, `1` no lift, `2` unavailable, `3` outside), and a cell that is not
+  valid holds zero for u and v.
 
 ## Colour and interpolation
 

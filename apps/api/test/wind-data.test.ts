@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
-import { LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES } from '@av/contracts/wind-data';
+import { LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
@@ -67,6 +67,13 @@ it('serves verified overview ranges and rejects unknown levels without reading p
   const chunk = await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', 0, ctx, signal);
   expect(chunk.length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
   expect(store.reads.filter(read => read.length)).toEqual([expect.objectContaining({ key: expect.stringMatching(/overview-2-0\.bin$/), length: chunk.length })]);
+  // The last height's chunk sits past the first height's tiles in the same level.
+  const last = result.descriptor.overview![0].shards.reduce((total, shard) => total + shard.count, 0) - 1;
+  expect(last).toBeGreaterThanOrEqual(WIND_OVERVIEW_MODES - 1);
+  const lift = await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', last, ctx, signal);
+  expect(lift.length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
+  expect(Buffer.compare(lift, chunk)).not.toBe(0);
+  await expect(windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', last + 1, ctx, signal)).rejects.toMatchObject({ status: 404 });
   const reads = store.reads.length;
   for (const [kind, tile] of [['overview-3', 0], ['overview-2', 1_000_000], ['unknown', 0]] as const) {
     await expect(windChunk(store.bucket, local.manifest, entry(), frame, kind, tile, ctx, signal)).rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
@@ -344,8 +351,14 @@ it('sets edge cache revalidation on frame descriptors and validates multi-tile c
   expect(frameRes.headers.get('etag')).toBeTruthy();
   const spanRes = await app.fetch(new Request(`${base}/wind/0-0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
   expect(spanRes.status).toBe(200);
+  // Chunks leave marked for compression on send; the descriptor and errors do not.
+  expect(spanRes.headers.get('content-encoding')).toBe('gzip');
+  expect(spanRes.headers.get('vary')).toContain('Accept-Encoding');
+  expect(spanRes.headers.has('content-length')).toBe(false);
+  expect(frameRes.headers.has('content-encoding')).toBe(false);
   const badSpan = await app.fetch(new Request(`${base}/wind/2-1`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
   expect(badSpan.status).toBe(400);
+  expect(badSpan.headers.has('content-encoding')).toBe(false);
   const liftRes = await app.fetch(new Request(`${base}/lift-2/0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
   expect(liftRes.status).toBe(200);
   expect((await liftRes.arrayBuffer()).byteLength).toBe(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES);
