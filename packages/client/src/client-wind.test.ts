@@ -673,6 +673,24 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
       expect(small.hasPrepared(500, 8)).toBe(false);
       expect(small.sample(0.5, 0, 'lift')).toEqual({ status: 'valid', u: 11.25, v: -11 });
     } finally { small.dispose(); tight.clear(); }
+    // An older height's fetch that runs out of room must not evict the height asked for after it.
+    const stalled: (() => void)[] = [];
+    const slow = vi.fn<typeof fetch>(async (url, init) => {
+      const id = Number(String(url).split('/').at(-1));
+      if (String(url).includes('/overview-2/') && Math.floor(id / layout.tiles) === 6) await new Promise<void>(resolve => { stalled.push(resolve); });
+      return fetcher(url, init);
+    });
+    const roomy = new WindDataCache(one + 2 * tiles * layout.chunkBytes - 1), racing = new WindDataSource('https://api.test', { fetchImpl: slow, cache: roomy });
+    try {
+      expect(await racing.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
+      const stale = racing.loadHeight(1000);
+      await vi.waitFor(() => expect(stalled.length).toBeGreaterThan(0));
+      expect(await racing.prepareAsync('lift', { size: 8 })).not.toBeNull();
+      const release = setInterval(() => { for (const resume of stalled.splice(0)) resume(); }, 1);
+      await stale.catch(error => { expect(error).toBeInstanceOf(WindCapacityError); }).finally(() => clearInterval(release));
+      expect(racing.hasHeight('lift')).toBe(true);
+      expect(racing.hasPrepared('lift', 8)).toBe(true);
+    } finally { racing.dispose(); roomy.clear(); }
   } finally { source.dispose(); cache.clear(); }
 });
 

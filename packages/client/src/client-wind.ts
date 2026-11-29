@@ -23,7 +23,7 @@ type WindHeight = 'surface' | number | 'lift';
  * One overview level over the loaded tiles. Each published chunk holds one wind height (mode),
  * so `modes` fills as heights are asked for: mode → tile → chunk.
  */
-interface Overview { stride: number; width: number; height: number; tilesAcross: number; tileCount: number; tiles: number[]; root: string; modes: Map<number, Map<number, DataView>>; loading: Map<number, Promise<void>> }
+interface Overview { stride: number; width: number; height: number; tilesAcross: number; tileCount: number; tiles: number[]; root: string; modes: Map<number, Map<number, DataView>>; loading: Map<number, Promise<void>>; /** Mode asked for last. */ wanted?: number }
 const empty = (status: WindStatus): WindSample => ({ status, u: null, v: null });
 const DETAIL_MAX_BYTES = WIND_NUMERIC_BYTES / 2 - WIND_FRAME_LIMIT, SINGLE_VIEW_MAX_BYTES = WIND_NUMERIC_BYTES - WIND_FRAME_LIMIT;
 const FIELD_SLOTS = 8192;
@@ -153,6 +153,7 @@ export class WindDataSource {
   }
 
   prepare(height: WindHeight, size = DEFAULT_PREPARED_GRID_SIZE): WindPreparedGrid | null {
+    this.aimHorizon(height);
     const task = this.beginPreparation(height, size);
     return task && 'step' in task ? finishPreparation(task) : task;
   }
@@ -200,6 +201,7 @@ export class WindDataSource {
   private aimHorizon(height: WindHeight): void {
     const current = this.current, overview = current?.overview, mode = overviewMode(height);
     if (!current || !overview || !overview.modes.has(mode)) return;
+    overview.wanted = mode;
     const kind = `overview-${overview.stride}`, bytes = windOverviewLayout(current.native, overview.stride).chunkBytes;
     this.horizonResources = { root: overview.root, tasks: overview.tiles.map(tile => ({ kind, tile: overviewChunkId(mode, tile, overview.tileCount), bytes })) };
   }
@@ -520,7 +522,9 @@ export class WindDataSource {
    */
   async loadHeight(height: WindHeight, signal?: AbortSignal): Promise<void> {
     const current = this.current, overview = current?.overview, mode = overviewMode(height), controller = this.controller;
-    if (!current || !overview || !controller || mode < 0 || overview.modes.has(mode)) return;
+    if (!current || !overview || !controller || mode < 0) return;
+    overview.wanted = mode;
+    if (overview.modes.has(mode)) return;
     let loading = overview.loading.get(mode);
     if (!loading) {
       const layout = windOverviewLayout(current.native, overview.stride), kind = `overview-${overview.stride}`;
@@ -528,7 +532,8 @@ export class WindDataSource {
       const fetch = () => this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (_, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true));
       loading = fetch().catch(error => {
         // A full budget still holds the heights this one replaces: give them back and ask once more.
-        if (!(error instanceof WindCapacityError) || this.current !== current || overview.modes.size === 0) throw error;
+        // Only the height asked for last may do that: an older fetch still in flight must not evict the one in use.
+        if (!(error instanceof WindCapacityError) || this.current !== current || overview.modes.size === 0 || overview.wanted !== mode) throw error;
         this.dropModes(mode); this.cache.evictUnreferenced();
         return fetch();
       }).then(chunks => {
