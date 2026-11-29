@@ -6,6 +6,7 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
 import { committedFrame, LIFT_LAYERS, resumeModelFor } from './forecast-model';
+import { traceMark } from '../../platform/trace';
 
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
 /** How often an open session asks the catalog whether a newer run of the pinned model exists. */
@@ -101,6 +102,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       cachedBuilds.set(next.manifest.model, { build: next, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
     }
     writer.forecast({ build: next, selectedFrame: frame, expired: false });
+    traceMark('av:metadata-ready', { frame, layer: null, buildId: next.manifest.buildId });
     writer.notices({ newRun: '' }); lastRunCheck = now;
   }
   function clearBuild(): void {

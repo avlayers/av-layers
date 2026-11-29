@@ -59,6 +59,22 @@ pnpm bench:preview --baseline 2f34b65 --channel chrome --frames 40 --scenario co
 pnpm bench:preview --baseline 2f34b65 --channel chrome --scenario smoke --frames 6 --transparent --opacity 0.7 --out output/timeline-alpha.json
 ```
 
+## Render quality and readiness marks
+
+Automated browsers draw wind with the reduced particle profile. Pass
+`--render-quality full` (the page's `?renderQuality=full`) to measure the production
+profile; the report records `renderQuality` and the effective particle count, trail
+steps and prewarm steps. The preview marks each selection with
+[`traceMark`](../apps/preview/src/platform/trace.ts) (`av:requested`,
+`av:metadata-ready`, `av:bytes-ready`, `av:prepared`, `av:uploaded`, `av:presented`);
+`presentedLatency` reports p50/p95 of `av:presented − av:requested` for each variant (`all`)
+and for each page, keyed by the summary scenarios that page produced. `particles` is the
+profile the variant's own wind layer chose (null for a revision without it).
+
+```sh
+pnpm bench:preview --baseline e03515e --scenario interaction --model gfs --render-quality full --out output/a1-baseline.json
+```
+
 ## Measurement boundary
 
 The [harness](../scripts/preview-layer-bench.ts) mounts each revision's real preview

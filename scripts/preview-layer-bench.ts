@@ -34,9 +34,10 @@ const viewport = focused ? { width: mobile ? 390 : 1394, height: mobile ? 844 : 
 const detailZoom = focused ? 9 : DETAIL_ZOOM;
 const warmMs = Number(option('--warm-ms', '30000'));
 const observerMode = option('--observer', 'instrumented');
+const renderQuality = option('--render-quality', 'reduced');
 const forecastRequests = Number(option('--forecast-requests', process.env.VITE_FORECAST_REQUESTS ?? '24'));
 if (!Number.isInteger(repeats) || repeats < 1 || repeats > (scenario === 'interaction' ? 30 : 200) || !Number.isInteger(tileDelayMs) || tileDelayMs < 0 || tileDelayMs > 1000 ||
-  !Number.isInteger(frameCount) || frameCount < 2 || frameCount > 48 || !['all', 'cold', 'smoke', 'viewport-warm', 'contention', 'pointer-smoke', 'device-sim', 'interaction'].includes(scenario) || (focused && frameCount !== (model === 'av-wrf' ? 48 : 40)) || !['gfs', 'rrfs', 'av-wrf'].includes(model) || ((model !== 'gfs' || mobile) && !focused) || ![1, 2, 3].includes(dpr) || ![2, 4, 8].includes(deviceMemory) || !Number.isInteger(warmMs) || warmMs < 0 || warmMs > 300000 || ![16, 24, 32].includes(forecastRequests) || !['instrumented', 'control'].includes(observerMode) || !['both', 'baseline', 'changed'].includes(variant) || ![0.7, 1].includes(opacity)) throw new Error('Invalid benchmark options');
+  !Number.isInteger(frameCount) || frameCount < 2 || frameCount > 48 || !['all', 'cold', 'smoke', 'viewport-warm', 'contention', 'pointer-smoke', 'device-sim', 'interaction'].includes(scenario) || (focused && frameCount !== (model === 'av-wrf' ? 48 : 40)) || !['gfs', 'rrfs', 'av-wrf'].includes(model) || ((model !== 'gfs' || mobile) && !focused) || ![1, 2, 3].includes(dpr) || ![2, 4, 8].includes(deviceMemory) || !Number.isInteger(warmMs) || warmMs < 0 || warmMs > 300000 || ![16, 24, 32].includes(forecastRequests) || !['instrumented', 'control'].includes(observerMode) || !['both', 'baseline', 'changed'].includes(variant) || ![0.7, 1].includes(opacity) || !['reduced', 'full'].includes(renderQuality)) throw new Error('Invalid benchmark options');
 await mkdir(dirname(output), { recursive: true });
 const scratch = await mkdtemp(join(tmpdir(), 'av-preview-bench-')), baselineRoot = join(scratch, 'baseline');
 const workspacePackages = new Map<string, Record<string, string>>();
@@ -46,7 +47,7 @@ const tls = { key: await readFile(privateKey), cert: await readFile(certificate)
 const sourceDirectories = ['packages', 'apps/preview/src'];
 await mkdir(baselineRoot);
 const baselineRevision = execFileSync('git', ['rev-parse', baseline], { cwd: root, encoding: 'utf8' }).trim();
-const archive = execFileSync('git', ['archive', baselineRevision, ...sourceDirectories, 'apps/preview/index.html'], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
+const archive = execFileSync('git', ['archive', baselineRevision, ...sourceDirectories, 'apps/preview/index.html'], { cwd: root, maxBuffer: 128 * 1024 * 1024 });
 execFileSync('tar', ['-xf', '-', '-C', baselineRoot], { input: archive });
 await symlink(join(root, 'node_modules'), join(baselineRoot, 'node_modules'));
 await symlink(join(root, 'apps/preview/node_modules'), join(baselineRoot, 'apps/preview/node_modules'));
@@ -76,6 +77,23 @@ function tileImage(layer: string, frame: string, z: number, x: number, y: number
   const image = encodeWebp(rgba); images.set(key, image); return image;
 }
 type Sample = Awaited<ReturnType<PreviewBench['select']>>;
+type Mark = { name: string; startTime: number; detail: { frame: string | null; layer: string | null; buildId: string | null } | null };
+/** p50/p95 of `av:presented − av:requested` for requests presented (same frame, layer and build) before the next request. */
+function presentedLatency(pages: Mark[][]) {
+  const times: number[] = [];
+  let superseded = 0;
+  for (const marks of pages) {
+    let pending = null as { key: string; at: number } | null;
+    for (const mark of marks) {
+      const key = `${mark.detail?.buildId}|${mark.detail?.layer}|${mark.detail?.frame}`;
+      if (mark.name === 'av:requested') { if (pending && pending.key !== key) superseded++; if (pending?.key !== key) pending = { key, at: mark.startTime }; }
+      else if (mark.name === 'av:presented' && pending?.key === key) { times.push(mark.startTime - pending.at); pending = null; }
+    }
+    if (pending) superseded++;
+  }
+  times.sort((a, b) => a - b);
+  return { count: times.length, p50Ms: times[Math.floor((times.length - 1) * 0.5)] ?? null, p95Ms: times[Math.ceil(times.length * 0.95) - 1] ?? null, superseded };
+}
 function summarize(samples: Sample[]) {
   const times = (field: 'sceneMs' | 'firstCorrectMs' | 'detailedMs' | 'combinedMs', inputs = samples) => {
     const sorted = inputs.flatMap(sample => sample[field] === null ? [] : [sample[field]!]).sort((a, b) => a - b);
@@ -221,36 +239,22 @@ try {
     if (!hmrAddress || typeof hmrAddress === 'string') throw new Error('Missing HMR listener');
     const benchEntry = join(root, 'apps/preview/bench.ts');
     const vite = await createVite({ configFile: false, root: join(codeRoot, 'apps/preview'), cacheDir: join(scratch, name, 'vite'), logLevel: 'error',
-      server: { hmr: { server: hmr, protocol: 'wss', host: '127.0.0.1', clientPort: hmrAddress.port }, middlewareMode: true, fs: { allow: [root, scratch] } }, optimizeDeps: { noDiscovery: true },
+      server: { hmr: { server: hmr, protocol: 'wss', host: '127.0.0.1', clientPort: hmrAddress.port }, middlewareMode: true, fs: { allow: [root, scratch] } }, optimizeDeps: { noDiscovery: true, include: ['@deck.gl/layers > earcut', '@av/client > @photostructure/tz-lookup'] },
       define: { 'import.meta.env.AV_API_BASE': JSON.stringify(base), 'import.meta.env.VITE_OFFLINE_FIXTURE': '"true"', ...(name === 'changed' ? { 'import.meta.env.VITE_FORECAST_REQUESTS': JSON.stringify(String(forecastRequests)) } : {}) },
       esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
       resolve: { alias: [{ find: /^maplibre-gl\//, replacement: `${maplibreDirectory}/` }] },
       plugins: [
         { name: 'bench-viewport-policy', enforce: 'pre', resolveId(id, importer) { if (id === './src/features/map/viewport-policy' && importer === benchEntry) return join(codeRoot, 'apps/preview/src/features/map/viewport-policy.ts'); } },
-        { name: 'observe-wind-identity', enforce: 'pre', transform(code, id) {
-          if (!wind || name !== 'baseline' || !id.endsWith('/features/wind/wind-session.ts')) return;
-          const anchor = '\n  return {\n    update, reconcile, clear';
-          if (code.split(anchor).length !== 2) throw new Error('Wind session observer anchor is missing or ambiguous');
-          const old = code.includes('const windHeld = new Map<string, WindRequest>();') && code.includes('get installed() { return installedWind && windDisplayed');
-          const current = code.includes('const jobs = new Map<string, WindJob>()') && code.includes('get installed() { return installed ?');
-          if (old === current) throw new Error('Unknown or ambiguous wind session observer version');
-          const view = old ? 'installedWind && windDisplayed ? { view: installedWind, height: installedHeight } : null' : 'installed ? { view: installed, height: installedHeight } : null';
-          const lifecycle = old ? '!destroyed && s.visible && s.mapReady && !s.expired && !s.mapFailed && !s.aborted && !!s.build && s.build.expiresAtMs > Date.now()' : 'active()';
-          const ready = old
-            ? "[...windHeld.values()].filter(held => held === installedWind && windDisplayed && installedHeight === s.height && held.build === s.build && coversBounds(held.bounds, cameraBounds(map)) && (held.source.isOverview !== true || map.getZoom() <= held.zoom) && held.source.hasPrepared(s.height) && held.source.sample(LAT, LON, s.height).status === 'valid').map(held => held.frame)"
-            : "[...jobs.values()].filter(job => job.build === s.build && coversBounds(job.bounds, cameraBounds(map)) && (job.source.isOverview !== true || map.getZoom() <= job.zoom) && readyAt(job, s.height) && job.source.sample(LAT, LON, s.height).status === 'valid').map(job => job.frame)";
-          const expression = ready.replace('LAT', String(viewport.lat)).replace('LON', String(viewport.lon));
-          return code.replace(anchor, `\n  window.__benchWindState = () => { const s = state(), usable = ${lifecycle}, observation = usable ? (${view}) : null; return { height: s.height, ready: usable ? ${expression} : [], installed: observation ? { frame: observation.view.frame, height: observation.height, sample: observation.view.source.sample(${viewport.lat}, ${viewport.lon}, observation.height) } : null }; };${anchor}`);
-        } },
         { name: 'observe-raster-readiness', enforce: 'pre', transform(code, id) {
           if (!id.endsWith('/features/raster/raster-overview.ts')) return;
           const anchor = 'this.transport = this.supported ? protocol.createSource(false) : null;';
           if (code.split(anchor).length !== 2 || !code.includes('ready(build: PinnedBuild, layer: LayerId, frame: string)')) throw new Error('Raster readiness observer anchor is missing or ambiguous');
           const current = code.includes('private readonly natives = new globalThis.Map<string, Image>()');
           const old = code.includes('private readonly images = new globalThis.Map<string, ImageBitmap>()');
-          if (old === current) throw new Error('Unknown or ambiguous raster readiness observer version');
+          const previewOnly = code.includes('private readonly previews = new globalThis.Map<string, Image>()');
+          if (Number(old) + Number(current) + Number(previewOnly) !== 1) throw new Error('Unknown or ambiguous raster readiness observer version');
           const preview = 'context.frames.filter(frame => this.ready(context.build, context.layer, frame))';
-          const native = old ? 'context.geometry.zoom >= context.requiredZoom ? preview : []' : 'context.frames.filter(frame => this.natives.has(frame) && this.nativeCovers())';
+          const native = old ? 'context.geometry.zoom >= context.requiredZoom ? preview : []' : current ? 'context.frames.filter(frame => this.natives.has(frame) && this.nativeCovers())' : '[]';
           return code.replace(anchor, `${anchor} window.__benchRasterReady = () => { const context = this.context; if (!context || this.disposed || context.build.expiresAtMs <= Date.now()) return { preview: [], native: [] }; const preview = ${preview}, native = ${native}; return { preview, native }; };`);
         } },
         { name: 'observe-timeline', enforce: 'pre', transform(code, id) {
@@ -270,16 +274,16 @@ try {
           return code.replace(render, `${render} window.__benchTimelineSelected?.(selectedIndex);`).replace(anchor, `  window.__benchTimelinePosition = (index: number) => { const frame = frames[index]; if (!frame) return null; const local = localTimeFromMs(Date.parse(frame.validTime), offsetMinutes); const rect = track.getBoundingClientRect(); if (!local || !rect.width) return null; return { day: local.day, x: rect.left + minuteToX(currentScale(rect.width), local.hour * 60 + local.minute), y: rect.top + rect.height / 2 }; };\n${anchor}`);
         } },
         { name: 'observe-scene-commit', enforce: 'pre', transform(code, id) {
-          if (!id.endsWith('/app/create-preview-app.ts')) return;
-          const anchor = 'forecastSession.commitFrame(frame.id, frame.validTime);';
-          if (code.split(anchor).length !== 2 || !/function selectIndex\(index: number, history: 'none' \| 'push' \| 'replace'(?:, fromTimeline = false)?\): void \{/.test(code)) throw new Error('Scene commit observer anchor is missing or ambiguous');
-          code = code.replace(anchor, `${anchor} window.__benchSceneCommit?.(index, frame.id);`);
-          if (name === 'changed' && wind) {
-            const begin = 'windSession = createWindSession({', end = 'replacementFailed: () => view.overlay.value.replacementFailed\n    });';
-            if (code.split(begin).length !== 2 || code.split(end).length !== 2) throw new Error('Public wind session observer anchor is missing or ambiguous');
-            code = code.replace(end, `${end} window.__benchWindState = () => { const session = windSession, height = intent().windHeight, installed = session?.installed; return { height, ready: session ? [...session.ready].filter(([, heights]) => heights.has(height)).map(([frame]) => frame) : [], preparation: session?.preparation, memory: session?.memory, rendered: windOverlay?.renderState ?? null, installed: installed ? { frame: installed.frame, height: installed.height, sample: installed.source.sample(${viewport.lat}, ${viewport.lon}, installed.height), isOverview: installed.isOverview } : null }; };`);
-          }
-          return code;
+          if (!id.endsWith('/app/display-ops.ts')) return;
+          const anchor = 'ctx.forecastSession.commitFrame(frame.id, frame.validTime);';
+          if (code.split(anchor).length !== 2 || !code.includes('selectIndex(index, mode, fromTimeline = false) {')) throw new Error('Scene commit observer anchor is missing or ambiguous');
+          return code.replace(anchor, `${anchor} window.__benchSceneCommit?.(index, frame.id);`);
+        } },
+        { name: 'observe-wind-state', enforce: 'pre', transform(code, id) {
+          if (!wind || !id.endsWith('/app/wind-wiring.ts')) return;
+          const end = 'replacementFailed: () => view.overlay.value.replacementFailed\n  });';
+          if (code.split(end).length !== 2) throw new Error('Wind session observer anchor is missing or ambiguous');
+          return code.replace(end, `${end} window.__benchWindState = () => { const height = intent().windHeight, installed = session?.installed; return { height, ready: session ? [...session.ready].filter(([, heights]) => heights.has(height)).map(([frame]) => frame) : [], preparation: session?.preparation, memory: session?.memory, rendered: overlay?.renderState ?? null, installed: installed ? { frame: installed.frame, height: installed.height, sample: installed.source.sample(${viewport.lat}, ${viewport.lon}, installed.height), isOverview: installed.isOverview } : null }; };`);
         } },
         { name: 'observe-scheduler', enforce: 'pre', transform(code, id) {
           if (!id.endsWith('/client-request-scheduler.ts')) return;
@@ -350,7 +354,7 @@ try {
       page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigation.push(frame.url()); });
       page.on('console', message => { if (message.type() === 'error' || message.text().includes('[vite]')) consoleErrors.push(message.text()); });
       if (wind) await page.addInitScript(() => localStorage.setItem('av.wind-controls.v1', JSON.stringify({ style: 'hybrid', visible: true, height: 1500, fixedHeight: 1500 })));
-      await page.goto(`${base}/?model=${model}&ref=agl&opacity=${opacity}&lat=${viewport.lat}&lon=${viewport.lon}&z=${viewport.zoom}&benchObserver=${observerMode}&t=${encodeURIComponent(build.manifest.frames[0].validTime)}`);
+      await page.goto(`${base}/?model=${model}&ref=agl&opacity=${opacity}&lat=${viewport.lat}&lon=${viewport.lon}&z=${viewport.zoom}&benchObserver=${observerMode}&t=${encodeURIComponent(build.manifest.frames[0].validTime)}${renderQuality === 'full' ? '&renderQuality=full' : ''}`);
       await page.waitForFunction(() => !!window.bench);
       try { await page.evaluate(() => Promise.race([window.bench.ready, new Promise((_, reject) => setTimeout(() => reject(new Error('Initial preview did not render')), 30000))])); }
       catch (error) { throw new Error(`Initial preview failed; navigations=${JSON.stringify(navigation)} pageErrors=${JSON.stringify(errors)} console=${JSON.stringify(consoleErrors)}`, { cause: error }); }
@@ -424,7 +428,20 @@ try {
       }, index);
       if (await page.evaluate(() => window.bench.camera().height) !== height) throw new Error(`Wind height did not commit ${height}`);
     }
-    const samples: Record<string, Sample[]> = {}, summary: Record<string, unknown> = {}, memoryPlateau = [];
+    const samples: Record<string, Sample[]> = {}, summary: Record<string, unknown> = {}, memoryPlateau = [], marks: { label: string; marks: Mark[] }[] = [];
+    const labelled = new Set<string>();
+    let particles: unknown = null;
+    // Each page's marks are labelled with the summary keys it produced, so latency is reported per scenario.
+    const readMarks = async (page: Page) => {
+      const label = Object.keys(summary).filter(key => !labelled.has(key)).join('+') || `page${marks.length}`;
+      for (const key of Object.keys(summary)) labelled.add(key);
+      // The variant's own particle profile; null for a revision without the export.
+      particles ??= await page.evaluate(path => import(/* @vite-ignore */ path)
+        .then((module: { particleProfile?: (reduced: boolean, count: number) => unknown; isSoftwareOrAutomatedRenderer?: () => boolean; DEFAULT_PARTICLES?: number }) =>
+          module.particleProfile && module.isSoftwareOrAutomatedRenderer && module.DEFAULT_PARTICLES ? module.particleProfile(module.isSoftwareOrAutomatedRenderer(), module.DEFAULT_PARTICLES) : null)
+        .catch(() => null), '/src/features/wind/wind-particle-layer.ts');
+      marks.push({ label, marks: await page.evaluate(() => performance.getEntriesByType('mark').filter(entry => entry.name.startsWith('av:')).map(entry => ({ name: entry.name, startTime: entry.startTime, detail: (entry as PerformanceMark).detail ?? null }))) });
+    };
     let environment, finalEnvironment, initialHeap, finalHeap;
     try {
       for (const prepared of focused ? [] : scenario === 'smoke' ? [false] : [false, true]) for (const intervalMs of scenario === 'smoke' ? [120] : [120, 60]) {
@@ -442,7 +459,7 @@ try {
             endMs: timing.finishedAt === undefined ? null : timing.finishedAt - finalInput.inputEpochMs }));
           summary[key] = { ...summarize(result.samples), staleFramePaints: result.staleFramePaints, lastTarget: result.lastTarget, initial, preparation, interaction: since(before), targetHttp, telemetry: await page.evaluate(() => window.bench.telemetry()) };
           finalEnvironment = await page.evaluate(() => window.bench.snapshot());
-        } finally { await context.close(); }
+        } finally { await readMarks(page).catch(() => undefined); await context.close(); }
       }
       if (scenario === 'pointer-smoke') {
         const { context, page, initial } = await openPage();
@@ -454,7 +471,7 @@ try {
           samples.pointerSmoke = attributeInputs(result.inputs);
           finalEnvironment = await page.evaluate(() => window.bench.snapshot());
           summary.pointerSmoke = { initial, attempts: attempts.length, actions: result.actions, commits: result.commits, telemetry: await page.evaluate(() => window.bench.telemetry()) };
-        } finally { await context.close(); }
+        } finally { await readMarks(page).catch(() => undefined); await context.close(); }
       }
       if (scenario === 'device-sim') {
         const { context, page, initial } = await openPage();
@@ -486,7 +503,7 @@ try {
           finalEnvironment = await page.evaluate(() => window.bench.snapshot());
           summary.deviceSim = { simulated: true, deviceMemoryHint: await page.evaluate(() => (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null), dpr: await page.evaluate(() => devicePixelRatio), initial, waitMs: Date.now() - warmStart, fullAxisReadyBeforeSecondHeightSequence: ready,
             boundsAreaOwner: 'viewport-policy.ts boundsAreaKm2(cameraBounds(map))', steps, telemetry: await page.evaluate(() => window.bench.telemetry()), expiryClock: 'not simulated' };
-        } finally { await context.close(); }
+        } finally { await readMarks(page).catch(() => undefined); await context.close(); }
       }
       if (scenario === 'interaction') {
         const { context, page, initial } = await openPage();
@@ -531,7 +548,7 @@ try {
           finalEnvironment = delivery.state;
           summary.interaction = { simulated: true, initial, steps, settled, transport: since(start), recoverySweep: finalSweep.actions,
             recovery: delivery.recovery, recovered: delivery.recovered, recoveryWaitMs: delivery.elapsedMs, final: finalEnvironment, telemetry: await page.evaluate(() => window.bench.telemetry()) };
-        } finally { await context.close(); }
+        } finally { await readMarks(page).catch(() => undefined); await context.close(); }
       }
       if (scenario === 'viewport-warm') {
         const { context, page, initial } = await openPage();
@@ -570,7 +587,7 @@ try {
           }
           finalEnvironment = await page.evaluate(() => window.bench.snapshot());
           summary.viewportWarm = { initial, preparation, final: finalEnvironment, telemetry: await page.evaluate(() => window.bench.telemetry()) };
-        } finally { await context.close(); }
+        } finally { await readMarks(page).catch(() => undefined); await context.close(); }
       }
       if (scenario === 'contention') {
         const { context, page, initial } = await openPage();
@@ -590,7 +607,7 @@ try {
           const activeAtInput = inputAt === null ? [] : events.filter(event => event.startedAt <= inputAt && (event.finishedAt === undefined || event.finishedAt > inputAt));
           summary.contention = { initial, activeAtAttempt, selectionAttemptAt, inputAt, targetSeen: result !== null, activeAtInput: inputAt === null ? null : activeAtInput.length, nonTargetActiveRequests: inputAt === null ? null : activeAtInput.filter(event => event.frame !== 'f060').length, jump, result, failedWind, delayedTile, ...since(before), final: finalEnvironment, telemetry: await page.evaluate(() => window.bench.telemetry()),
             events: events.filter(event => event.startedAt >= selectionAttemptAt || (event.finishedAt ?? Infinity) >= (inputAt ?? selectionAttemptAt)).map(event => ({ ...event, startedAt: event.startedAt - (inputAt ?? selectionAttemptAt), finishedAt: event.finishedAt === undefined ? null : event.finishedAt - (inputAt ?? selectionAttemptAt) })) };
-        } finally { await context.close(); }
+        } finally { await readMarks(page).catch(() => undefined); await context.close(); }
       }
       if (scenario === 'all') {
         const { context, page } = await openPage();
@@ -631,7 +648,7 @@ try {
           await cdp.send('HeapProfiler.collectGarbage'); finalHeap = await cdp.send('Runtime.getHeapUsage');
           finalEnvironment = await page.evaluate(() => window.bench.snapshot());
           await page.screenshot({ path: output.replace(/\.json$/, `-${name}.png`) });
-        } finally { await context.close(); }
+        } finally { await readMarks(page).catch(() => undefined); await context.close(); }
       }
       if (sourceSha256 !== await sourceHash(codeRoot)) throw new Error('Benchmark sources changed during the run; repeat with stable sources');
       const loaded = (await Promise.all([...vite.moduleGraph.idToModuleMap.keys()].map(async id => {
@@ -644,7 +661,7 @@ try {
       for (const file of [...new Set(loaded)].sort()) { loadedHash.update(relative(codeRootReal, file)); loadedHash.update(await readFile(file)); }
       const sourceIsolation = { codeRoot: codeRootReal, probes, loadedFiles: new Set(loaded).size, loadedSha256: loadedHash.digest('hex') };
       if (errors.length) throw new Error(errors.join('\n'));
-      results.push({ name, revision: name === 'baseline' ? baselineRevision : 'working-tree', forecastRequestProfile: name === 'baseline' ? { historical: true, overrideApplied: false } : { historical: false, maxActive: forecastRequests, overrideApplied: true }, sourceSha256, sourceIsolation, environment, finalEnvironment, summary, samples, memoryPlateau,
+      results.push({ name, renderQuality, particles, presentedLatency: { all: presentedLatency(marks.map(page => page.marks)), ...Object.fromEntries(marks.map(page => [page.label, presentedLatency([page.marks])])) }, revision: name === 'baseline' ? baselineRevision : 'working-tree', forecastRequestProfile: name === 'baseline' ? { historical: true, overrideApplied: false } : { historical: false, maxActive: forecastRequests, overrideApplied: true }, sourceSha256, sourceIsolation, environment, finalEnvironment, summary, samples, memoryPlateau,
         rasterTileStarts: requests, uniqueTileURLs: urls.size, rasterQueuedBodyBytes: bytes, rasterOverviewStarts: overviewRequests, rasterOverviewQueuedBodyBytes: overviewBytes, windRouteStarts: windRequests, windQueuedBodyBytes: windBytes, transport: since({ at: 0 }), maxImageReadyMs, httpVersions: [...protocols], peakTileAndWindHTTPRequests: peakActive, initialHeap, finalHeap });
       console.log(JSON.stringify({ name, scenario, peakTileAndWindHTTPRequests: peakActive }));
     } finally { await vite.close(); hmr.closeAllConnections(); await new Promise<void>(resolve => hmr.close(() => resolve())); for (const session of sessions) session.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); }

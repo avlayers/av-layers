@@ -7,6 +7,7 @@ import { themeOption } from '../themes/registry';
 import type { PreviewContext } from './context';
 import { effect, untracked } from '@preact/signals';
 import { overlayNotices, shownTimeNote } from './overlay-status';
+import { traceMark } from '../platform/trace';
 
 /** The operations the wiring modules call on each other, resolved at call time. */
 export interface PreviewOps {
@@ -130,6 +131,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updateOverlay() {
       const current = ctx.build(), frame = ctx.selectedFrame(), selected = ctx.layer();
       if (!ctx.forecast().mapReady || !current || !frame || !selected || !ctx.forecastSession.ensureLive()) return;
+      traceMark('av:requested', { frame, layer: selected, buildId: current.manifest.buildId });
       ops.updateWind();
       writer.notices({ error: '' }); state.selectingOverlay = true;
       try {

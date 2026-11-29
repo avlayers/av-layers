@@ -7,7 +7,7 @@ import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, type WindSpeedSystem } from 
 import { encodeWindByte } from '@av/contracts/wind-data';
 import type { Map } from 'maplibre-gl';
 import { BARB_ICON_SIZE, CALM_BARB_KEY, LABEL_ICON_SIZE, WindBarbAtlas } from './wind-barbs-atlas';
-import { WindParticleLayer } from './wind-particle-layer';
+import { DEFAULT_PARTICLES, WindParticleLayer } from './wind-particle-layer';
 
 export interface WindField { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } }
 export interface WindDeckOptions { style: 'trails' | 'barbs' | 'hybrid'; visible: boolean; paused: boolean; units: WindSpeedSystem; darkChrome?: boolean }
@@ -62,7 +62,7 @@ export class WindDeck {
   private labeledFeatures: BarbFeature[] = [];
   private barbWindow: BarbWindow | null = null;
   private renderedEmpty = false;
-  private particles = 1408;
+  private particles = DEFAULT_PARTICLES;
   private lease: PreparationLease | null = null;
   private destroyed = false;
 

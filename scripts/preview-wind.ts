@@ -15,8 +15,17 @@ export function configureGfsWindGrid(manifest: ManifestV5) {
   if (fine.grid.kind !== 'regular-latlon') throw new Error('Expected a regular GFS grid');
   fine.grid = { ...fine.grid, width: 14400, height: 7201, lon0: -180, lat0: 90, dx: 0.025, dy: -0.025, wrapLongitude: true, earthRadiusM: 6371229 };
   const count = Math.ceil(fine.grid.width / SAMPLE_BLOCK_SIZE) * Math.ceil(fine.grid.height / SAMPLE_BLOCK_SIZE);
-  fine.samples.blockCount = count; fine.samples.storedCells = count;
-  const shard = fine.samples.shards[0]; shard.blockCount = count; shard.storedCells = count; shard.bytes = count * fine.samples.channelCount * CELL_BYTES;
+  sampleShards(fine, count);
+}
+
+/** Splits a surface's samples into block shards within the 64 MiB shard limit. */
+function sampleShards(surface: ManifestV5['surfaces'][number], count: number) {
+  surface.samples.blockCount = count; surface.samples.storedCells = count;
+  const template = surface.samples.shards[0], blockBytes = surface.samples.channelCount * CELL_BYTES, perShard = Math.floor(64 * 1024 * 1024 / blockBytes);
+  surface.samples.shards = Array.from({ length: Math.ceil(count / perShard) }, (_, index) => {
+    const blockCount = Math.min(perShard, count - index * perShard);
+    return { ...template, blockShard: index, firstBlock: index * perShard, blockCount, storedCells: blockCount, bytes: blockCount * blockBytes, key: template.key.replace(/-b0\.bin$/, `-b${index}.bin`) };
+  });
 }
 
 export function configureRrfsWindGrid(manifest: ManifestV5) {
@@ -25,8 +34,7 @@ export function configureRrfsWindGrid(manifest: ManifestV5) {
   for (const surface of manifest.surfaces) {
     surface.grid = surface.kind === 'native' ? { ...base, width: 1799, height: 1059, dxM: 3000, dyM: 3000 } : { ...base, width: 3597, height: 2117, dxM: 1500, dyM: 1500 };
     const count = Math.ceil(surface.grid.width / SAMPLE_BLOCK_SIZE) * Math.ceil(surface.grid.height / SAMPLE_BLOCK_SIZE);
-    surface.samples.blockCount = count; surface.samples.storedCells = count;
-    const shard = surface.samples.shards[0]; shard.blockCount = count; shard.storedCells = count; shard.bytes = count * surface.samples.channelCount * CELL_BYTES;
+    sampleShards(surface, count);
   }
 }
 

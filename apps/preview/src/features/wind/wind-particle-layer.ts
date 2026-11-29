@@ -42,15 +42,31 @@ interface DrawUniforms {
   pad1: number;
 }
 
+/** Particles drawn at full quality before memory pressure lowers them. */
+export const DEFAULT_PARTICLES = 1408;
 const DEFAULT_TRAIL_STEPS = 68;
 const STEP_SEC = 0.035;
 const PREWARM_STEPS = 54;
 const RENDERED_LINE_WIDTH = WIND_TRAIL_WIDTH * 1.42;
 
-function isSoftwareOrAutomatedRenderer(): boolean {
+// Read at load: the app rewrites the URL without this bench-only parameter.
+const FULL_RENDER_QUALITY = new URLSearchParams(globalThis.location?.search ?? '').get('renderQuality') === 'full';
+
+/** Reduced particles for automation and software GL; `?renderQuality=full` measures the production profile. */
+export function isSoftwareOrAutomatedRenderer(): boolean {
+  if (FULL_RENDER_QUALITY) return false;
   if (typeof navigator !== 'undefined' && navigator.webdriver) return true;
   const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
   return env?.VITE_OFFLINE_FIXTURE === 'true';
+}
+
+/**
+ * Particle count, trail length and first-upload prewarm steps for the requested profile.
+ * The preview bench imports it in the page to record each variant's own profile.
+ * @public
+ */
+export function particleProfile(reduced: boolean, numParticles: number, trailSteps = DEFAULT_TRAIL_STEPS): { numParticles: number; trailSteps: number; prewarmSteps: number } {
+  return reduced ? { numParticles: Math.min(numParticles, 64), trailSteps: Math.min(trailSteps, 8), prewarmSteps: 2 } : { numParticles, trailSteps, prewarmSteps: PREWARM_STEPS };
 }
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
@@ -351,7 +367,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     prepared: { type: 'object', value: null, compare: false },
     gridBounds: { type: 'array', value: [-180, -85, 180, 85], compare: true },
     spawnBounds: { type: 'array', value: [-180, -85, 180, 85], compare: true },
-    numParticles: { type: 'number', value: 1408 },
+    numParticles: { type: 'number', value: DEFAULT_PARTICLES },
     trailSteps: { type: 'number', value: DEFAULT_TRAIL_STEPS },
     paused: { type: 'boolean', value: false },
     darkChrome: { type: 'boolean', value: false },
@@ -376,10 +392,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   override updateState(params: UpdateParameters<Layer<WindParticleLayerProps>>): void {
     super.updateState(params);
     const { props } = params;
-    const throttled = isSoftwareOrAutomatedRenderer();
-    const numParticles = throttled ? Math.min(props.numParticles, 64) : props.numParticles;
-    const steps = throttled ? Math.min(props.trailSteps ?? DEFAULT_TRAIL_STEPS, 8) : (props.trailSteps ?? DEFAULT_TRAIL_STEPS);
-    const prewarmSteps = throttled ? 2 : PREWARM_STEPS;
+    const { numParticles, trailSteps: steps, prewarmSteps } = particleProfile(isSoftwareOrAutomatedRenderer(), props.numParticles, props.trailSteps);
     if (!props.prepared || !props.visible || numParticles <= 0) {
       this.destroyResources();
       return;
