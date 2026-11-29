@@ -12,6 +12,22 @@ export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
 export const WIND_FINE_CELL_BYTES = 10;
+/** Map-data frame descriptor version. Version 4 carries both lift layers and the lift pyramid. */
+export const WIND_FRAME_VERSION = 4;
+/** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
+export const LIFT_VALUE_OFFSET = 1000;
+export const LIFT_OVERVIEW_TILE_SIZE = 32;
+/** uint16 MSL, uint16 AGL, uint8 MSL flags, uint8 AGL flags. */
+export const LIFT_OVERVIEW_CELL_BYTES = 6;
+/** Byte offsets inside one 10-byte v4 fine cell (little-endian; byte 9 is reserved). */
+export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
+
+export const encodeLift = (metres: number): number => {
+  const stored = Math.round(metres) + LIFT_VALUE_OFFSET;
+  if (!Number.isFinite(metres) || stored < 0 || stored > 0xffff) throw new RangeError(`Lift ${metres} m is outside the stored range`);
+  return stored;
+};
+export const decodeLift = (stored: number): number => stored - LIFT_VALUE_OFFSET;
 
 /** Rendered wind lattice encoding shared by the client preparation and the GL uploader. */
 export const encodeWindByte = (v: number): number => Math.max(0, Math.min(255, Math.round((v / 100 + 1) * 127.5)));
@@ -81,11 +97,13 @@ const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive(
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
   frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256)
 });
-export const windFrameSchema = z.strictObject({ version: z.literal(3), frame: z.string(), levels: z.number().int().min(1).max(256),
+export const windFrameSchema = z.strictObject({ version: z.literal(WIND_FRAME_VERSION), frame: z.string(), levels: z.number().int().min(1).max(256),
   tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(64),
   windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
   wind: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES),
-  overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional()
+  overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
+  lift: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), mask: z.string().min(4).max(8192).optional(),
+    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16)
 });
 export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
@@ -121,6 +139,38 @@ export function assertWindFrameLayout(frame: WindFrame, grids: { native: Pick<Gr
       if (shard.count !== expected || shard.bytes !== expected * layout.chunkBytes) throw new Error('Wind overview shard layout mismatch');
     }
   }
+  const strides = liftOverviewStrides(grids.fine);
+  if (frame.lift.length !== strides.length || frame.lift.some((level, index) => level.stride !== strides[index])) throw new Error('Lift overview stride mismatch');
+  for (const level of frame.lift) {
+    // Level 2 tiles are the fine tiles, so level 2 reuses the fine mask and never carries its own.
+    if (level.stride === 2 && level.mask !== undefined) throw new Error('Lift overview mask mismatch');
+    const total = liftOverviewLayout(grids.fine, level.stride).total;
+    const mask = level.stride === 2 ? frame.fineMask : level.mask;
+    const layout = liftOverviewLayout(grids.fine, level.stride, decodeTileMask(mask, total)?.count);
+    if (level.shards.length !== layout.pages) throw new Error('Lift overview layout mismatch');
+    for (const [page, shard] of level.shards.entries()) {
+      const expected = layout.pageCount(page);
+      if (shard.count !== expected || shard.bytes !== expected * layout.chunkBytes) throw new Error('Lift overview shard layout mismatch');
+    }
+  }
+}
+
+/** Lift pyramid level `stride`: tiles of 32×32 cells, each covering stride×stride fine cells (aggregated 2×2 per level). */
+export function liftOverviewLayout(fine: Pick<Grid, 'width' | 'height'>, stride: number, storedCount?: number) {
+  const width = Math.ceil(fine.width / stride), height = Math.ceil(fine.height / stride);
+  const columns = Math.ceil(width / LIFT_OVERVIEW_TILE_SIZE), rows = Math.ceil(height / LIFT_OVERVIEW_TILE_SIZE), total = columns * rows, count = storedCount ?? total;
+  return { width, height, columns, rows, total, count, chunkBytes: LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+}
+
+/** Doubling lift strides from 2. The last level fits in one tile. */
+export function liftOverviewStrides(fine: Pick<Grid, 'width' | 'height'>): number[] {
+  const strides: number[] = [];
+  for (let stride = 2; strides.length < 16; stride *= 2) {
+    strides.push(stride);
+    const { width, height } = liftOverviewLayout(fine, stride);
+    if (Math.max(width, height) <= LIFT_OVERVIEW_TILE_SIZE) return strides;
+  }
+  return strides;
 }
 
 export function windOverviewLayout(grid: Pick<Grid, 'width' | 'height'>, stride: number) {
@@ -141,5 +191,6 @@ export function overviewStrides(grid: Pick<Grid, 'width' | 'height'>): number[] 
 }
 
 export function windFrameParts(frame: WindFrame): Array<{ kind: string; shards: WindFrame['wind'] }> {
-  return [{ kind: 'wind', shards: frame.wind }, { kind: 'fine', shards: frame.fine }, ...(frame.overview ?? []).map(level => ({ kind: `overview-${level.stride}`, shards: level.shards }))];
+  return [{ kind: 'wind', shards: frame.wind }, { kind: 'fine', shards: frame.fine }, ...(frame.overview ?? []).map(level => ({ kind: `overview-${level.stride}`, shards: level.shards })),
+    ...frame.lift.map(level => ({ kind: `lift-${level.stride}`, shards: level.shards }))];
 }

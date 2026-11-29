@@ -1415,6 +1415,68 @@
             "minimum": 1,
             "type": "integer"
           },
+          "lift": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "mask": {
+                  "maxLength": 8192,
+                  "minLength": 4,
+                  "type": "string"
+                },
+                "shards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bytes": {
+                        "exclusiveMinimum": true,
+                        "maximum": 268435456,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "count": {
+                        "exclusiveMinimum": true,
+                        "maximum": 512,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "indexSha256": {
+                        "pattern": "^[a-f0-9]{64}$",
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "pattern": "^[a-f0-9]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "sha256",
+                      "bytes",
+                      "indexSha256",
+                      "count"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 128,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "stride": {
+                  "maximum": 65536,
+                  "minimum": 2,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "stride",
+                "shards"
+              ],
+              "type": "object"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
           "overview": {
             "items": {
               "additionalProperties": false,
@@ -1478,7 +1540,7 @@
           },
           "version": {
             "enum": [
-              3
+              4
             ],
             "type": "number"
           },
@@ -1532,7 +1594,8 @@
           "tileSize",
           "fineTileSize",
           "wind",
-          "fine"
+          "fine",
+          "lift"
         ],
         "type": "object"
       }
