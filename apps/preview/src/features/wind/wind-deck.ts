@@ -64,11 +64,18 @@ export class WindDeck {
   private renderedEmpty = false;
   private particles = DEFAULT_PARTICLES;
   private lease: PreparationLease | null = null;
+  private unsubscribeRelease: (() => void) | null = null;
   private destroyed = false;
 
-  constructor(private readonly map: Map, budget?: PreparationBudget) {
+  /**
+   * Mounts once the display lease is held. With a full budget it asks `relieve` to free
+   * `DISPLAY_BYTES`, at construction and again with each field while still refused, and
+   * mounts on the next release (the raster may not exist yet when the deck is built).
+   */
+  constructor(private readonly map: Map, private readonly budget?: PreparationBudget, private readonly relieve?: (bytes: number) => void) {
     this.lease = budget?.reserve('wind-display-gl', DISPLAY_BYTES, 'foreground') ?? null;
-    this.overlay = this.mount(true) ?? this.mount(false);
+    if (budget && !this.lease) { this.unsubscribeRelease = budget.onRelease(this.retryLease); relieve?.(DISPLAY_BYTES); }
+    else this.overlay = this.mount(true) ?? this.mount(false);
     map.on('style.load', this.restore);
     map.on('load', this.ensureAttached);
     map.on('idle', this.ensureAttached);
@@ -84,6 +91,7 @@ export class WindDeck {
 
   setData(field: WindField | null, prepared: WindPreparedGrid | null, frame: string | null, options: WindDeckOptions): void {
     if (this.destroyed) return;
+    if (this.budget && !this.lease && field) this.relieve?.(DISPLAY_BYTES);
     this.field = field;
     this.prepared = prepared;
     this.fallbackPrepared = null;
@@ -134,6 +142,7 @@ export class WindDeck {
     this.map.off('style.load', this.restore);
     this.map.off('load', this.ensureAttached);
     this.map.off('idle', this.ensureAttached);
+    this.unsubscribeRelease?.(); this.unsubscribeRelease = null;
     try { if (this.overlay) this.map.removeControl(this.overlay); this.overlay?.finalize(); } catch { /* map already removed the control */ }
     this.overlay = null;
     this.lease?.release();
@@ -152,10 +161,21 @@ export class WindDeck {
     }
   };
 
+  private readonly retryLease = (): void => {
+    if (this.destroyed || this.lease || !this.budget) return;
+    this.lease = this.budget.reserve('wind-display-gl', DISPLAY_BYTES, 'foreground');
+    if (!this.lease) return;
+    this.unsubscribeRelease?.(); this.unsubscribeRelease = null;
+    this.overlay = this.mount(true) ?? this.mount(false);
+    this.renderedEmpty = false;
+    this.render();
+  };
+
   private readonly restore = (): void => {
     if (this.destroyed) return;
     this.renderedEmpty = false;
     if (!this.overlay) {
+      if (this.budget && !this.lease) return;
       this.overlay = this.mount(true) ?? this.mount(false);
       if (this.overlay) this.render();
       return;
