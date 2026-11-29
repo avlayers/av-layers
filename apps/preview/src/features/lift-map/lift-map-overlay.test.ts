@@ -1,0 +1,368 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { LiftMapSource, LiftMosaic, LiftViewRequest, PinnedBuild } from '@av/client';
+import type { Map } from 'maplibre-gl';
+import { WindCapacityError } from '@av/client/wind';
+import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import type { OverlayState } from '../raster/overlay-state';
+import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
+
+vi.mock('../map/map-deck', () => ({ mapDeck: () => { throw new Error('tests use a stub host'); } }));
+
+interface Pending { request: LiftViewRequest; resolve: (value: LiftMosaic | 'unavailable') => void; reject: (error: unknown) => void }
+
+function mosaic(frame: string, stride = 1, width = 4): LiftMosaic & { released: number } {
+  const n = width * width;
+  const item = {
+    buildId: 'b', frame, stride, originX: 0, originY: 0, width, height: width,
+    msl: new Uint16Array(n), agl: new Uint16Array(n), mslFlags: new Uint8Array(n), aglFlags: new Uint8Array(n), bytes: n * 6, released: 0,
+    release() { item.released++; }
+  };
+  return item;
+}
+
+function fixture(options: LiftMapOverlayOptions = {}) {
+  const handlers = new globalThis.Map<string, Set<() => void>>();
+  let bounds = { west: -118, east: -117, south: 32, north: 33 }, zoom = 8, moving = false;
+  const map = {
+    on: (name: string, listener: () => void) => { const set = handlers.get(name) ?? new Set(); set.add(listener); handlers.set(name, set); },
+    off: (name: string, listener: () => void) => handlers.get(name)?.delete(listener),
+    getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }),
+    getZoom: () => zoom,
+    getCenter: () => ({ lng: (bounds.west + bounds.east) / 2, lat: (bounds.south + bounds.north) / 2 }),
+    isMoving: () => moving
+  };
+  const pending: Pending[] = [], warms: LiftViewRequest[] = [];
+  const source = {
+    load: vi.fn((request: LiftViewRequest) => new Promise<LiftMosaic | 'unavailable'>((resolve, reject) => { pending.push({ request, resolve, reject }); })),
+    warm: vi.fn(async (request: LiftViewRequest) => { warms.push(request); }),
+    unsupported: vi.fn(() => false),
+    dispose: vi.fn()
+  };
+  const shown: Parameters<LiftLayerHost['show']>[0][] = [];
+  let hosted = true;
+  const host: LiftLayerHost = { show: props => { shown.push(props); return hosted || !props?.mosaic; }, destroy: vi.fn() };
+  const states: OverlayState[] = [];
+  const overlay = new LiftMapOverlay(map as unknown as Map, source as unknown as LiftMapSource, state => states.push(state), { host, ...options });
+  const last = () => shown.at(-1) ?? null;
+  /** Reports the layer's current mosaic as drawn, as deck.gl does after the frame. */
+  const draw = async () => { const props = last(); if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); await Promise.resolve(); await Promise.resolve(); };
+  const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const emit = (name: string) => { if (name === 'movestart') moving = true; if (name === 'moveend') moving = false; for (const handler of handlers.get(name) ?? []) handler(); };
+  return { failHost: () => { hosted = false; }, overlay, source, pending, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
+}
+
+let build: PinnedBuild, frames: string[];
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z'));
+  build = fixtureBuild(); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 }; frames = build.manifest.frames.map(frame => frame.id);
+});
+afterEach(() => { vi.useRealTimers(); });
+
+it('displays only the last of overlapping selections and releases the superseded mosaics', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  f.overlay.select(build, 'usable-lift-msl', frames[2]!);
+  expect(f.pending.map(item => item.request.signal.aborted)).toEqual([true, true, false]);
+  const a = mosaic(frames[0]!), b = mosaic(frames[1]!), c = mosaic(frames[2]!);
+  f.pending[1]!.resolve(b); f.pending[0]!.resolve(a); f.pending[2]!.resolve(c);
+  await f.settle(); await f.draw();
+  expect(f.state().displayed?.frame).toBe(frames[2]);
+  expect(f.last()?.mosaic).toBe(c);
+  expect(a.released).toBe(1); expect(b.released).toBe(1); expect(c.released).toBe(0);
+});
+
+it('calls beforeReveal before the displayed frame changes and marks pending until drawn', async () => {
+  const order: string[] = [];
+  const f = fixture({
+    beforeReveal: selection => order.push(`reveal:${selection.frame}:${f.state()?.displayed?.frame ?? 'none'}`),
+    onSelectedPending: (pending, selection) => order.push(`pending:${pending}:${selection?.frame}`)
+  });
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle();
+  expect(f.state().displayed).toBeNull();
+  await f.draw();
+  expect(order).toEqual([`pending:true:${frames[0]}`, `reveal:${frames[0]}:none`, `pending:false:${frames[0]}`]);
+  expect(f.state().displayed?.frame).toBe(frames[0]);
+});
+
+it('changes theme, opacity and MSL/AGL without loading', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const shown = mosaic(frames[0]!);
+  f.pending[0]!.resolve(shown); await f.settle(); await f.draw();
+  const before = f.last()!;
+  f.overlay.setTheme('slate');
+  expect(f.last()!.rampSerial).toBe(before.rampSerial + 1);
+  f.overlay.setOpacity(0.3);
+  expect(f.last()!.opacity).toBe(0.3);
+  f.overlay.select(build, 'usable-lift-agl', frames[0]!);
+  expect(f.last()!.layer).toBe('usable-lift-agl');
+  expect(f.last()!.mosaic).toBe(shown);
+  await f.draw();
+  expect(f.state().displayed?.layer).toBe('usable-lift-agl');
+  expect(f.source.load).toHaveBeenCalledTimes(1);
+  expect(f.source.warm).not.toHaveBeenCalled();
+});
+
+it('reloads after a camera move past the padded view and keeps the old scene until the new one draws', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const old = mosaic(frames[0]!);
+  f.pending[0]!.resolve(old); await f.settle(); await f.draw();
+  // A small pan stays inside the 25% padding: no reload.
+  f.setBounds({ west: -117.9, east: -116.9, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.source.load).toHaveBeenCalledTimes(1);
+  f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.source.load).toHaveBeenCalledTimes(2);
+  expect(f.pending[1]!.request.priority).toBe('foreground');
+  expect(f.last()!.mosaic).toBe(old);
+  expect(f.state().displayed?.frame).toBe(frames[0]);
+  const next = mosaic(frames[0]!);
+  f.pending[1]!.resolve(next); await f.settle();
+  expect(old.released).toBe(0);
+  await f.draw();
+  expect(f.last()!.mosaic).toBe(next);
+  expect(old.released).toBe(1);
+});
+
+it('loads the horizon in intent order, then warms the rest', async () => {
+  const f = fixture();
+  f.overlay.preferPreviewFrames([frames[3]!, frames[1]!, frames[4]!, frames[2]!, frames[5]!]);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  for (const frame of [frames[3], frames[1], frames[4]]) {
+    const item = f.pending.at(-1)!;
+    expect(item.request.frame).toBe(frame);
+    expect(item.request.priority).toBe('background');
+    item.resolve(mosaic(frame!)); await f.settle();
+  }
+  await f.settle();
+  expect(f.warms.map(item => item.frame)).toEqual([frames[2], frames[5]]);
+  expect(f.overlay.isPrepared(build, 'usable-lift-agl', frames[1]!)).toBe(true);
+  expect(f.overlay.isPrepared(build, 'usable-lift-agl', frames[2]!)).toBe(false);
+  expect(f.state().previewReadyFrames).toEqual([frames[0], frames[1], frames[3], frames[4]]);
+  expect(f.state().overviewReady).toBe(6);
+  // A retained frame reveals at once.
+  f.overlay.select(build, 'usable-lift-msl', frames[3]!);
+  expect(f.source.load).toHaveBeenCalledTimes(4);
+  await f.draw();
+  expect(f.state().displayed?.frame).toBe(frames[3]);
+});
+
+it('relieves pressure from retained mosaics but never the one on screen', async () => {
+  const f = fixture();
+  f.overlay.preferPreviewFrames([frames[1]!]);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const current = mosaic(frames[0]!), neighbour = mosaic(frames[1]!);
+  f.pending[0]!.resolve(current); await f.settle(); await f.draw();
+  f.pending[1]!.resolve(neighbour); await f.settle();
+  expect(f.overlay.relievePressure(1e9)).toBe(true);
+  expect(neighbour.released).toBe(1); expect(current.released).toBe(0);
+  expect(f.overlay.relievePressure(1e9)).toBe(false);
+  expect(f.last()!.mosaic).toBe(current);
+});
+
+it('keeps at most the retained cap of mosaics', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  const made: ReturnType<typeof mosaic>[] = [];
+  for (const frame of frames.slice(1, LIFT_RETAINED_MOSAICS + 3)) {
+    f.overlay.prepare('usable-lift-msl', frame);
+    const item = mosaic(frame); made.push(item);
+    f.pending.at(-1)!.resolve(item); await f.settle();
+  }
+  expect(f.state().previewReadyFrames).toHaveLength(LIFT_RETAINED_MOSAICS);
+  expect(made.filter(item => item.released).length).toBe(made.length + 1 - LIFT_RETAINED_MOSAICS);
+  expect(f.overlay.isPrepared(build, 'usable-lift-msl', frames[0]!)).toBe(true);
+});
+
+it('reports a frame it cannot draw as a failed replacement without giving up on the build', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve('unavailable'); await f.settle();
+  expect(f.state()).toMatchObject({ requested: { frame: frames[0] }, displayed: null, replacementFailed: true });
+  expect(f.overlay.unavailable(build)).toBe(false);
+  f.source.unsupported.mockReturnValue(true);
+  expect(f.overlay.unavailable(build)).toBe(true);
+  expect(f.overlay.unavailable(fixtureBuild())).toBe(true);
+});
+
+it('gives up on every build when the map cannot host the layer', async () => {
+  const f = fixture();
+  f.failHost();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle();
+  expect(f.state().replacementFailed).toBe(true);
+  expect(f.overlay.unavailable(build)).toBe(true);
+});
+
+it('keeps a view reload running when the frame on screen is selected again', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.overlay.select(build, 'usable-lift-agl', frames[0]!);
+  expect(f.source.load).toHaveBeenCalledTimes(2);
+  expect(f.pending[1]!.request.signal.aborted).toBe(false);
+  expect(f.state().viewLoading).toBe(true);
+  const next = mosaic(frames[0]!);
+  f.pending[1]!.resolve(next); await f.settle(); await f.draw();
+  expect(f.last()).toMatchObject({ mosaic: next, layer: 'usable-lift-agl' });
+});
+
+it('restarts the horizon from a new intent and keeps loading neighbours after many visited frames', async () => {
+  const base = fixtureBuild().manifest.frames[0]!, cycle = Date.parse(base.validTime) - 3 * 3_600_000;
+  const hourly = Array.from({ length: 16 }, (_, i) => {
+    const at = (hour: number) => new Date(cycle + hour * 3_600_000).toISOString();
+    return { ...base, id: `f${String(3 * (i + 1)).padStart(3, '0')}`, validTime: at(3 * (i + 1)), intervalStart: at(3 * i), intervalEnd: at(3 * (i + 1)) };
+  });
+  build = fixtureBuild({ frames: hourly }); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 }; frames = hourly.map(frame => frame.id);
+  const f = fixture();
+  const resolveAll = async () => { for (let i = 0; i < 20; i++) { const open = f.pending.filter(item => !item.request.signal.aborted && !(item as { done?: boolean }).done); if (!open.length) break; for (const item of open) { (item as { done?: boolean }).done = true; item.resolve(mosaic(item.request.frame)); } await f.settle(); await f.draw(); } };
+  for (const frame of frames.slice(0, 10)) { f.overlay.select(build, 'usable-lift-msl', frame); await resolveAll(); }
+  f.overlay.preferPreviewFrames([frames[11]!, frames[12]!]);
+  await f.settle();
+  expect(f.pending.at(-1)!.request).toMatchObject({ frame: frames[11], priority: 'background' });
+  // A newer intent aborts the walk and starts from its own front.
+  f.overlay.preferPreviewFrames([frames[13]!]);
+  expect(f.pending.find(item => item.request.frame === frames[11])!.request.signal.aborted).toBe(true);
+  expect(f.pending.at(-1)!.request.frame).toBe(frames[13]);
+  await resolveAll();
+  expect(f.overlay.isPrepared(build, 'usable-lift-msl', frames[13]!)).toBe(true);
+  expect(f.state().previewReadyFrames).toHaveLength(LIFT_RETAINED_MOSAICS);
+});
+
+it('reveals an empty view at once', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!, 1, 0)); await f.settle();
+  expect(f.state().displayed?.frame).toBe(frames[0]);
+});
+
+it('releases everything on clear and disposes the source on destroy', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const shown = mosaic(frames[0]!);
+  f.pending[0]!.resolve(shown); await f.settle(); await f.draw();
+  f.overlay.clear();
+  expect(shown.released).toBe(1);
+  expect(f.last()).toBeNull();
+  expect(f.state()).toMatchObject({ displayed: null, requested: null });
+  f.overlay.destroy();
+  expect(f.source.dispose).toHaveBeenCalled();
+});
+
+it('pads the camera view and measures metres per pixel at its centre', () => {
+  const at = (west: number, east: number, zoom: number) => liftViewOf({
+    getBounds: () => ({ getWest: () => west, getEast: () => east, getSouth: () => -10, getNorth: () => 10 }),
+    getZoom: () => zoom, getCenter: () => ({ lng: (west + east) / 2, lat: 0 })
+  } as never)!;
+  const view = at(170, 190, 2);
+  expect(view.bounds).toEqual([165, -15, -165, 15]);
+  expect(view.metresPerPixel).toBeCloseTo(40075016.686 / 2048, 3);
+  expect(at(-180, 180, 0).bounds).toEqual([-180, -15, 180, 15]);
+  expect(viewCovers(view, at(172, 192, 2))).toBe(true);
+  expect(viewCovers(view, at(-188, -168, 2))).toBe(true);
+  expect(viewCovers(view, at(172, 192, 3))).toBe(false);
+  expect(viewCovers(view, at(150, 170, 2))).toBe(false);
+});
+
+it('crops the visible box in texel space, across the seam on wrapped grids', () => {
+  const grid = { kind: 'regular-latlon' as const, width: 360, height: 181, lon0: -180, lat0: 90, dx: 1, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
+  const fine = { ...mosaic('f', 1, 40), originX: 340, originY: 70 };
+  expect(mosaicCrop(fine, grid, [170, -10, -170, 10])).toEqual({ x: 10.5, y: 10.5, width: 20, height: 20 });
+  const coarse = { ...mosaic('f', 2, 20), originX: 170, originY: 35 };
+  expect(mosaicCrop(coarse, grid, [170, -10, -170, 10])).toEqual({ x: 5.25, y: 5.25, width: 10, height: 10 });
+});
+
+it('holds the scene on screen and stops its loads while another surface takes over', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const shown = mosaic(frames[0]!);
+  f.pending[0]!.resolve(shown); await f.settle(); await f.draw();
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  f.overlay.hold();
+  expect(f.pending[1]!.request.signal.aborted).toBe(true);
+  expect(f.last()!.mosaic).toBe(shown);
+  expect(f.state()).toMatchObject({ displayed: { frame: frames[0] }, requested: { frame: frames[0] }, viewLoading: false });
+});
+
+it('starts nothing while held, even after a pan or a late draw', async () => {
+  const f = fixture();
+  f.overlay.preferPreviewFrames([frames[2]!]);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  f.pending[1]!.resolve(mosaic(frames[2]!)); await f.settle();
+  // Frame 2 is retained, so it reveals at once; the hold lands before deck reports the draw.
+  f.overlay.select(build, 'usable-lift-msl', frames[2]!);
+  const calls = f.source.load.mock.calls.length;
+  f.overlay.hold();
+  await f.draw();
+  expect(f.state()).toMatchObject({ displayed: { frame: frames[2] }, requested: { frame: frames[2] } });
+  f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  f.overlay.preferPreviewFrames([frames[3]!]);
+  await f.settle();
+  expect(f.source.load).toHaveBeenCalledTimes(calls);
+  // The next select reloads for the new view.
+  f.overlay.select(build, 'usable-lift-msl', frames[2]!);
+  expect(f.source.load).toHaveBeenCalledTimes(calls + 1);
+});
+
+it('keeps the loaded view through a small pan while held, so the next pan past it still reloads', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  f.overlay.hold();
+  f.setBounds({ west: -117.9, east: -116.9, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  // Inside the padding of the replaced view, but past the view the mosaic was loaded for.
+  f.setBounds({ west: -117.7, east: -116.7, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  const calls = f.source.load.mock.calls.length;
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  expect(f.source.load).toHaveBeenCalledTimes(calls + 1);
+});
+
+it('restarts the horizon when the frame on screen is selected again after a hold', async () => {
+  const f = fixture();
+  f.overlay.preferPreviewFrames([frames[1]!]);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  expect(f.pending[1]!.request.frame).toBe(frames[1]);
+  f.overlay.hold();
+  expect(f.pending[1]!.request.signal.aborted).toBe(true);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  expect(f.pending.at(-1)!.request).toMatchObject({ frame: frames[1], priority: 'background' });
+  expect(f.pending.at(-1)!.request.signal.aborted).toBe(false);
+});
+
+it('reports why the selected frame failed', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve('unavailable'); await f.settle();
+  expect(f.overlay.lastFailure).toBe('frame');
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  expect(f.overlay.lastFailure).toBeNull();
+  f.pending[1]!.reject(new Error('Numeric chunk missing')); await f.settle();
+  expect(f.overlay.lastFailure).toBe('frame');
+  f.overlay.select(build, 'usable-lift-msl', frames[3]!);
+  f.pending.at(-1)!.reject(new DOMException('Numeric request timed out', 'TimeoutError')); await f.settle();
+  expect(f.overlay.lastFailure).toBe('transient');
+  f.overlay.select(build, 'usable-lift-msl', frames[2]!);
+  f.pending.at(-1)!.reject(new WindCapacityError()); await f.settle();
+  expect(f.overlay.lastFailure).toBe('transient');
+  expect(f.state().limited).toBe(true);
+});
+
+it('clears a failure once a reload for a new view draws', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.reject(new WindCapacityError()); await f.settle();
+  expect(f.state().replacementFailed).toBe(true);
+  f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.state().replacementFailed).toBe(false);
+  f.pending.at(-1)!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  expect(f.state()).toMatchObject({ displayed: { frame: frames[0] }, replacementFailed: false, limited: false });
+  expect(f.overlay.lastFailure).toBeNull();
+});

@@ -7,7 +7,7 @@ import { LIFT_VALUE_OFFSET } from '@av/contracts/wind-data';
 import { MAX_LIFT_VAL, STOP_RAMP_SIZE } from '../raster/tile-remap-core';
 import type { Rgba } from './lift-colour';
 
-interface LiftMapLayerProps {
+export interface LiftMapLayerProps {
   mosaic: LiftMosaic | null;
   /** Changes exactly when the mosaic's contents change. */
   mosaicSerial: number;

@@ -1,4 +1,3 @@
-import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { IconLayer } from '@deck.gl/layers';
 import { windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
 import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
@@ -8,6 +7,7 @@ import { encodeWindByte } from '@av/contracts/wind-data';
 import type { Map } from 'maplibre-gl';
 import { BARB_ICON_SIZE, CALM_BARB_KEY, LABEL_ICON_SIZE, WindBarbAtlas } from './wind-barbs-atlas';
 import { DEFAULT_PARTICLES, WindParticleLayer } from './wind-particle-layer';
+import { mapDeck, type MapDeck } from '../map/map-deck';
 
 export interface WindField { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } }
 export interface WindDeckOptions { style: 'trails' | 'barbs' | 'hybrid'; visible: boolean; paused: boolean; units: WindSpeedSystem; darkChrome?: boolean }
@@ -44,8 +44,9 @@ const worldShift = (bounds: readonly [number, number, number, number], centerLon
 
 /** deck.gl wind renderer: GPU Transform-Feedback streamlines plus 4x supersampled premultiplied barbs and labels. */
 export class WindDeck {
-  private overlay: MapLibreOverlay | null = null;
-  private interleaved = false;
+  private readonly deck: MapDeck;
+  private attached = false;
+  private readonly unsubscribeRender: () => void;
   private readonly atlas = new WindBarbAtlas();
   private field: WindField | null = null;
   private prepared: WindPreparedGrid | null = null;
@@ -73,9 +74,11 @@ export class WindDeck {
    * mounts on the next release (the raster may not exist yet when the deck is built).
    */
   constructor(private readonly map: Map, private readonly budget?: PreparationBudget, private readonly relieve?: (bytes: number) => void) {
+    this.deck = mapDeck(map);
+    this.unsubscribeRender = this.deck.onAfterRender(() => { this.renderedGeneration = this.installedGeneration; });
     this.lease = budget?.reserve('wind-display-gl', DISPLAY_BYTES, 'foreground') ?? null;
     if (budget && !this.lease) { this.unsubscribeRelease = budget.onRelease(this.retryLease); relieve?.(DISPLAY_BYTES); }
-    else this.overlay = this.mount(true) ?? this.mount(false);
+    else this.attached = this.deck.attach('wind');
     map.on('style.load', this.restore);
     map.on('load', this.ensureAttached);
     map.on('idle', this.ensureAttached);
@@ -143,14 +146,15 @@ export class WindDeck {
     this.map.off('load', this.ensureAttached);
     this.map.off('idle', this.ensureAttached);
     this.unsubscribeRelease?.(); this.unsubscribeRelease = null;
-    try { if (this.overlay) this.map.removeControl(this.overlay); this.overlay?.finalize(); } catch { /* map already removed the control */ }
-    this.overlay = null;
+    this.unsubscribeRender();
+    if (this.attached) this.deck.detach('wind');
+    this.attached = false;
     this.lease?.release();
     this.lease = null;
   }
 
   private readonly ensureAttached = (): void => {
-    if (this.destroyed || !this.overlay || !this.interleaved) return;
+    if (this.destroyed || !this.attached || !this.deck.interleaved) return;
     if (!this.map.isStyleLoaded?.()) return;
     const beforeId = windInsertBefore(this.map);
     const groupId = beforeId ? `deck-maplibre-layer-group-before:${beforeId}` : 'deck-maplibre-layer-group-last';
@@ -166,7 +170,7 @@ export class WindDeck {
     this.lease = this.budget.reserve('wind-display-gl', DISPLAY_BYTES, 'foreground');
     if (!this.lease) return;
     this.unsubscribeRelease?.(); this.unsubscribeRelease = null;
-    this.overlay = this.mount(true) ?? this.mount(false);
+    this.attached = this.deck.attach('wind');
     this.renderedEmpty = false;
     this.render();
   };
@@ -174,33 +178,11 @@ export class WindDeck {
   private readonly restore = (): void => {
     if (this.destroyed) return;
     this.renderedEmpty = false;
-    if (!this.overlay) {
-      if (this.budget && !this.lease) return;
-      this.overlay = this.mount(true) ?? this.mount(false);
-      if (this.overlay) this.render();
-      return;
-    }
-    try {
-      if (!this.map.hasControl(this.overlay)) this.map.addControl(this.overlay);
-      this.render();
-    } catch { /* style replacement in progress */ }
+    if (this.budget && !this.lease) return;
+    if (!this.attached || !this.deck.mounted) this.attached = this.deck.attach('wind');
+    else this.deck.restore();
+    if (this.attached) this.render();
   };
-
-  private mount(interleaved: boolean): MapLibreOverlay | null {
-    try {
-      const overlay = new MapLibreOverlay({
-        interleaved,
-        layers: [],
-        onAfterRender: () => { this.renderedGeneration = this.installedGeneration; },
-        onError: () => {}
-      });
-      this.map.addControl(overlay);
-      this.interleaved = interleaved;
-      return overlay;
-    } catch {
-      return null;
-    }
-  }
 
   private activePrepared(): WindPreparedGrid | null {
     if (this.prepared) return this.prepared;
@@ -277,7 +259,7 @@ export class WindDeck {
   }
 
   private render(): void {
-    if (!this.overlay) return;
+    if (!this.attached) return;
     const visible = this.options.visible;
     const barbs = visible && this.options.style !== 'trails';
     const trails = visible && this.options.style !== 'barbs';
@@ -286,13 +268,13 @@ export class WindDeck {
     if (!hasSomething) {
       if (!this.renderedEmpty) {
         this.renderedEmpty = true;
-        this.overlay.setProps({ layers: [] });
+        this.deck.setLayers('wind', []);
       }
       return;
     }
     this.renderedEmpty = false;
 
-    const beforeId = this.interleaved ? windInsertBefore(this.map) : undefined;
+    const beforeId = this.deck.interleaved ? windInsertBefore(this.map) : undefined;
     const boundsInfo = prepared ? this.computeBounds(prepared) : null;
 
     const layers = [
@@ -360,7 +342,7 @@ export class WindDeck {
         })
       ] : [])
     ];
-    this.overlay.setProps({ layers });
+    this.deck.setLayers('wind', layers);
   }
 
   private refreshBarbs(force: boolean): void {

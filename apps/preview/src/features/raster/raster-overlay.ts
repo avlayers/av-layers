@@ -5,7 +5,8 @@ import { renderedFrames } from '@av/contracts/publication';
 import { removeProtocol } from 'maplibre-gl';
 import { canRetainRasterOverview, MAX_RASTER_SOURCES } from './raster-budget';
 import { FOCUS_DWELL_MS, RasterOverview, type PreviewDraw } from './raster-overview';
-import type { ChannelView, MapChannel } from '../../channels/channel';
+import type { ChannelView } from '../../channels/channel';
+import type { LiftSurface } from '../../channels/lift-surface';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { coveredTileKeys, DetailTracker } from './detail-readiness';
 import { sameOverlayState, type OverlayState } from './overlay-state';
@@ -25,7 +26,7 @@ export interface RasterOverlayOptions { budget?: PreparationBudget; protectedByt
  * Slots and budget live in `SlotPool`, the overview/detail paint handoff in `RasterStaging`, tile
  * accounting in `DetailTracker` and byte warming in `BytePrefetcher`; this class sequences them.
  */
-export class RasterOverlay implements MapChannel {
+export class RasterOverlay implements LiftSurface {
   private protocol: RasterTileSourceProtocol | null = null;
   private readonly pool: SlotPool;
   private readonly prefetch: BytePrefetcher;
