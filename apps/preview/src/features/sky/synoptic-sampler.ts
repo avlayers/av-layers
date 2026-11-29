@@ -138,6 +138,7 @@ export class SynopticSampler {
   private readonly fgInflight = new Map<string, { promise: Promise<SynopticField | null>; controller: AbortController }>();
   private warmAbort: AbortController | null = null;
   private warmToken = 0;
+  private preferred: readonly string[] = [];
   private active: SynopticField | null = null;
 
   constructor(private readonly api: ApiClient) {}
@@ -260,6 +261,9 @@ export class SynopticSampler {
     return controller.signal.aborted ? undefined : field;
   }
 
+  /** The app's frame intent (selected first); `warmHorizon` follows it while it leads with the anchor frame. */
+  preferFrames(frames: readonly string[]): void { this.preferred = [...frames]; }
+
   /**
    * Politely warms multi-frame synoptic batches across the forecast horizon in pilot scrub order
    * so subsequent hour drags and multi-day jumps resolve synchronously in `0 ms` from RAM.
@@ -284,7 +288,7 @@ export class SynopticSampler {
 
     const box = scaleAdaptiveSampleBox(raw);
     const buildId = build.manifest.buildId;
-    const candidateFrames = pilotHorizonFrameOrder(build, anchorFrame);
+    const candidateFrames = this.preferred[0] === anchorFrame ? this.preferred.slice(1) : pilotHorizonFrameOrder(build, anchorFrame);
     const missing = candidateFrames.filter(f => {
       const existing = this.cache.get(`${buildId}:${f}:${box.key}`);
       if (existing && fieldSatisfies(existing, wantClouds, wantMslp)) return false;

@@ -74,7 +74,9 @@ export function createPreviewContext() {
   const state = {
     admissionEpoch: 0, rasterPending: false, windPending: false,
     lastTimelineLat: Number.NaN, lastTimelineLng: Number.NaN,
-    urlReady: false, selectingOverlay: false, destroyed: false
+    urlReady: false, selectingOverlay: false, destroyed: false,
+    /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
+    scrubDirection: 1 as -1 | 1
   };
   const lifecycle = new AbortController();
   const intent = () => view.intent.value;

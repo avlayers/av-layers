@@ -14,6 +14,7 @@ import type { PreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
+import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
@@ -127,11 +128,13 @@ export function createPreviewApp(): PreviewApp {
           return drawn;
         },
         prefer(indices) {
-          const current = ctx.build();
-          if (!current) return;
-          if (!ctx.intent().liftVisible) { overlay.preferPreviewFrames([]); return; }
-          const frames = renderedFrames(current.manifest);
-          overlay.preferPreviewFrames(indices.flatMap(index => frames[index]?.id ?? []));
+          const current = ctx.build(), selected = ctx.selectedFrame();
+          if (!current || !selected) return;
+          const frames = renderedFrames(current.manifest).map(frame => frame.id);
+          const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []));
+          overlay.preferPreviewFrames(intent);
+          live.wind?.session.preferFrames(intent);
+          live.sky?.preferFrames(intent);
         }
       }
     });

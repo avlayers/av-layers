@@ -14,6 +14,8 @@ export interface PreviewOps {
   syncChannels(): void;
   syncSky(revealing?: { build: PinnedBuild; frame: string } | null): void;
   clearForecast(): void;
+  /** Drops the frame-intent hint; the timeline sends a fresh one for the next build. */
+  clearFrameIntent(): void;
   syncLayers(): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;
@@ -64,7 +66,12 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (shown.build !== current || shown.frame !== frame) live.sky.prepare(current, frame);
     },
 
+    clearFrameIntent() {
+      live.overlay?.preferPreviewFrames([]); live.wind?.session.preferFrames([]); live.sky?.preferFrames([]);
+    },
+
     clearForecast() {
+      ops.clearFrameIntent();
       live.wind?.session.clear(); live.point?.close();
       for (const channel of [...live.channels].reverse()) channel.clear();
       live.seam?.sync(null, null); ops.updateTimeUi();
@@ -164,6 +171,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const frame = current ? renderedFrames(current.manifest)[index] : undefined;
       if (!frame) return;
       if (!fromTimeline) live.timeline?.cancelGesture();
+      const previous = renderedFrames(current!.manifest).findIndex(item => item.id === ctx.selectedFrame());
+      if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
       ops.updateTimeUi(); live.point?.feature.followMapFrame(frame.id); ops.updateOverlay(); live.point?.feature.syncSelection();

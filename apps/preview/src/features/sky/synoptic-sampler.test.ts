@@ -45,3 +45,22 @@ describe('SynopticSampler eviction', () => {
     expect(await first).toBeUndefined();
   });
 });
+
+describe('SynopticSampler horizon order', () => {
+  it('warms frames in the app frame intent when it leads with the anchor', async () => {
+    const frames = ['f0', 'f1', 'f2', 'f3'].map((id, hour) => ({ id, validTime: new Date(Date.UTC(2026, 0, 1, hour)).toISOString() }));
+    const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 4, descriptors: { maxSampleValues: 1 } } } as unknown as PinnedBuild;
+    const requested: string[] = [];
+    const api = {
+      samples: async (_build: PinnedBuild, request: { points: unknown[]; frames: string[] }) => {
+        requested.push(...request.frames);
+        return { points: request.points.map(() => ({ sample: { frames: request.frames.map(id => ({ id, layers: {} })) } })) };
+      }
+    } as unknown as ApiClient;
+    const subject = new SynopticSampler(api);
+    subject.preferFrames(['f0', 'f3', 'f1', 'f2']);
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(requested).toEqual(['f3', 'f1', 'f2']);
+  });
+});

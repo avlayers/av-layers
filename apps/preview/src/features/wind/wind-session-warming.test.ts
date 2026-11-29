@@ -54,3 +54,30 @@ it('warms the full rendered axis for wide and small viewports', async () => {
   expect(new Set(wind.prepared).size).toBeGreaterThanOrEqual(8);
   session.destroy();
 });
+
+it('warms the horizon in the order of the app frame intent', async () => {
+  vi.useFakeTimers();
+  wind.loads.length = 0; wind.prepared.length = 0;
+  const build = fixtureBuild({ buildId: `20260101T000000Z-${'c'.repeat(36)}` });
+  (build as { expiresAtMs: number }).expiresAtMs = Date.now() + 86_400_000;
+  (build.manifest as unknown as { mapData: { sha256: string; bytes: number } }).mapData = { sha256: 'a', bytes: 1 };
+  const frames = build.manifest.frames.map(frame => frame.id), selected = frames[0]!;
+  const session = createWindSession({
+    apiBaseUrl: 'https://api.test', lowMemory: false,
+    map: { getZoom: () => 5, getBounds: () => ({ getWest: () => WIDE.west, getEast: () => WIDE.east, getSouth: () => WIDE.south, getNorth: () => WIDE.north }) },
+    scheduler: { fetch: vi.fn() as unknown as typeof fetch },
+    cache: { isBuildUnavailable: () => false, allocatedBytes: 0, clear: vi.fn() },
+    overlay: { setWindActive: vi.fn() },
+    field: { setField: vi.fn(), setPrepared: vi.fn(), clear: vi.fn() },
+    publish: { status: vi.fn(), quality: vi.fn(), displayed: vi.fn(), reservation: vi.fn(), pointWind: vi.fn() },
+    state: () => ({ build, selectedFrame: selected, height: 'surface', visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
+    displayedRaster: () => null,
+    replacementFailed: () => false
+  });
+  const hint = [selected, ...frames.slice(1).reverse()];
+  session.preferFrames(hint);
+  session.update();
+  await vi.advanceTimersByTimeAsync(1_200);
+  expect(wind.loads.slice(0, 3)).toEqual(hint.slice(0, 3));
+  session.destroy();
+});

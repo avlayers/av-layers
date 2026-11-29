@@ -30,6 +30,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps): Retu
       },
       onBuild(next) {
         state.urlReady = true;
+        ops.clearFrameIntent();
         writer.forecast({ layers: layerOptions(next) });
         const customLayer = validatedCustomLayer(next, ctx.intent().customLayer);
         if (customLayer !== ctx.intent().customLayer) writer.intent({ customLayer });
