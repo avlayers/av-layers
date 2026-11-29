@@ -9,5 +9,5 @@ export * from './client-view.ts';
 export * from './client-raster.ts';
 export * from './client-seam.ts';
 
-export type { ForecastRequestHandle, ForecastRequestSpec } from './client-request-scheduler.ts';
+export { ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
 export { createPreparationBudget, type PreparationBudget, type PreparationLease } from './client-preparation-budget.ts';

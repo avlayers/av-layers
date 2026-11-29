@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiClient, ExpiredBuildError, InvalidApiResponseError, type LatestPayload } from './index';
+import { ApiClient, ExpiredBuildError, ForecastCapacityError, InvalidApiResponseError, type LatestPayload } from './index';
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest } from '../../../tests/forecast-fixture';
 import { createPreparationBudget } from './client-preparation-budget';
 import { createForecastRequestScheduler } from './client-request-scheduler';
@@ -381,5 +381,55 @@ describe('shared JSON preparation budget', () => {
       await Promise.allSettled(requests); scheduler.dispose();
       await vi.waitFor(() => expect(budget.used).toBe(0));
     }
+  });
+});
+
+describe('request priority', () => {
+  it('carries background priority to the scheduler and every JSON budget reservation', async () => {
+    const budget = createPreparationBudget(4 * 1024 * 1024), priorities: string[] = [], inits: Array<RequestInit & { priority?: string }> = [];
+    const reserve = budget.reserve.bind(budget);
+    vi.spyOn(budget, 'reserve').mockImplementation((category, bytes, priority) => { priorities.push(priority ?? 'foreground'); return reserve(category, bytes, priority); });
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).includes('/latest')) return jsonResponse(latestPayload());
+      inits.push(init as RequestInit & { priority?: string });
+      return jsonResponse({ type: 'urn:windy-av:not-found', title: 'missing' }, 404);
+    });
+    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, budget, now: () => Date.parse(created) });
+    const build = await client.latest('gfs');
+    priorities.length = 0;
+    await expect(client.samples(build, { points: [{ lat: 1, lon: 1 }], frames: [frames[0]!.id], layers: [layerIds[0]!], priority: 'background', now: Date.parse(created) })).rejects.toThrow('missing');
+    expect(inits.map(init => init.priority)).toEqual(['low']);
+    expect(priorities.length).toBeGreaterThan(0);
+    expect(new Set(priorities)).toEqual(new Set(['background']));
+  });
+
+  it('lets foreground JSON proceed while background JSON waits on the foreground floor', async () => {
+    const MiB = 1024 * 1024, budget = createPreparationBudget(4 * MiB, { foregroundReserveBytes: 3 * MiB });
+    const started: string[] = [];
+    const fetchImpl = vi.fn<typeof fetch>(async input => { started.push(String(input)); return jsonResponse(latestPayload()); });
+    const scheduler = createForecastRequestScheduler({ budget, fetchImpl });
+    const held = budget.reserve('other', MiB, 'background')!;
+    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: scheduler.fetch, budget, now: () => Date.parse(created) });
+    const background = new AbortController();
+    const waiting = client.catalog({ priority: 'background', signal: background.signal }).catch(() => 'aborted');
+    await client.latest('gfs');
+    expect(started.some(url => url.includes('/latest'))).toBe(true);
+    expect(started.some(url => url.includes('/catalog'))).toBe(false);
+    background.abort(); await waiting; held.release(); scheduler.dispose();
+  });
+  it('refuses a background body it could not parse before downloading it', async () => {
+    const KiB = 1024, budget = createPreparationBudget(4096 * KiB, { foregroundReserveBytes: 3584 * KiB });
+    let pulled = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async input => {
+      if (String(input).includes('/latest')) return jsonResponse(latestPayload());
+      const body = new ReadableStream<Uint8Array>({ pull(controller) { pulled++; controller.enqueue(new Uint8Array(1024)); } });
+      return new Response(body, { headers: { 'content-type': 'application/json', 'content-length': String(64 * KiB) } });
+    });
+    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, budget, now: () => Date.parse(created) });
+    const build = await client.latest('gfs');
+    pulled = 0;
+    const request = { points: [{ lat: 1, lon: 1 }], frames: [frames[0]!.id], layers: [layerIds[0]!], now: Date.parse(created) };
+    await expect(client.samples(build, { ...request, priority: 'background' })).rejects.toBeInstanceOf(ForecastCapacityError);
+    expect(pulled).toBeLessThanOrEqual(1);
   });
 });

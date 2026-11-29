@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { ApiClient, normalizePoint, type PinnedBuild } from '@av/client';
+import { ApiClient, ForecastCapacityError, normalizePoint, type PinnedBuild, type RequestPriority } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
@@ -314,11 +314,14 @@ export class SynopticSampler {
           return !cur || !fieldSatisfies(cur, wantClouds, wantMslp);
         });
         if (!batch.length) continue;
-        const ok = await this.fetchBatch(build, batch, box, {
-          fetchClouds: wantClouds,
-          hasLow: wantClouds && hasLow,
-          fetchMslp: wantMslp
-        }, controller.signal);
+        let ok: SynopticField[];
+        try {
+          ok = await this.fetchBatch(build, batch, box, {
+            fetchClouds: wantClouds,
+            hasLow: wantClouds && hasLow,
+            fetchMslp: wantMslp
+          }, controller.signal, 'background');
+        } catch { return; } // Background capacity is exhausted; later batches would fail the same way.
         if (!ok.length && controller.signal.aborted) return;
       }
     })();
@@ -344,7 +347,8 @@ export class SynopticSampler {
     frames: readonly string[],
     box: ViewportBounds & { readonly key: string },
     spec: { fetchClouds: boolean; hasLow: boolean; fetchMslp: boolean },
-    signal: AbortSignal
+    signal: AbortSignal,
+    priority: RequestPriority = 'foreground'
   ): Promise<SynopticField[]> {
     const layers: LayerId[] = [];
     if (spec.fetchClouds) {
@@ -368,7 +372,8 @@ export class SynopticSampler {
         points,
         frames,
         layers,
-        signal
+        signal,
+        priority
       });
       if (signal.aborted) return [];
 
@@ -444,7 +449,8 @@ export class SynopticSampler {
         out.push(field);
       }
       return out;
-    } catch {
+    } catch (error) {
+      if (priority === 'background' && error instanceof ForecastCapacityError) throw error;
       return [];
     }
   }

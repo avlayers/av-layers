@@ -42,6 +42,9 @@ requests separately from the frame count. The day view uses the rendered map
 frame prefix.
 [`PointSeriesController`](src/point-series-controller.ts) owns the open point,
 selected hour and current request for each map. Close it to dispose the loader.
+`RequestOptions.priority` marks speculative JSON as `background`: the scheduler sends it
+as a low-priority fetch, it cannot use the foreground reserve, and a background body whose
+declared size the budget cannot hold through parsing is cancelled before download.
 The [browser bundle check](../../tests/browser-client-bundle.integration.test.ts) measures `ApiClient`
 with runtime response validation.
 The health probe uses `ApiClient.onMetric` to count retries and time JSON reads.

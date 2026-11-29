@@ -9,6 +9,7 @@ import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerr
 import { createPointSeriesLoader, fieldSeriesPages } from './client-point.ts';
 import { PointTerrainCache } from './client-point-terrain.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
+import type { RequestPriority } from './client-request-scheduler.ts';
 import { ForecastCapacityError, schedulerFetchBudget } from './client-request-scheduler.ts';
 
 const JSON_PARSED_ESTIMATE_PER_BYTE = 16;
@@ -16,6 +17,8 @@ const JSON_UTF16_BYTES_PER_BYTE = 2;
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Scheduler and budget class; speculative warming passes `background`. */
+  priority?: RequestPriority;
 }
 
 export interface SampleRequest extends RequestOptions {
@@ -88,11 +91,11 @@ export function assertNotExpired(expiresAt: string, now = Date.now()): void {
   if (expiryTime(expiresAt) <= now) throw new ExpiredBuildError(expiresAt);
 }
 
-async function readError(response: Response, signal?: AbortSignal, budget?: PreparationBudget): Promise<ApiError> {
+async function readError(response: Response, signal?: AbortSignal, budget?: PreparationBudget, priority: RequestPriority = 'foreground'): Promise<ApiError> {
   let code = `http-${response.status}`;
   let detail = response.statusText || `HTTP ${response.status}`;
   try {
-    const result = await readJsonBounded(response, 64 * 1024, signal, budget);
+    const result = await readJsonBounded(response, 64 * 1024, signal, budget, priority);
     try {
       const body = result.value as { code?: unknown; type?: unknown; detail?: unknown; title?: unknown };
       if (typeof body.code === 'string') code = body.code;
@@ -118,22 +121,28 @@ function requireString(value: unknown, name: string): string {
   return value;
 }
 
-function reserveJson(budget: PreparationBudget | undefined, category: string, bytes: number): PreparationLease | undefined {
+function reserveJson(budget: PreparationBudget | undefined, category: string, bytes: number, priority: RequestPriority): PreparationLease | undefined {
   if (!budget) return undefined;
-  const lease = budget.reserve(category, bytes);
+  const lease = budget.reserve(category, bytes, priority);
   if (!lease) throw new ForecastCapacityError('capacity', 'JSON preparation budget exhausted');
   return lease;
 }
 
-async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BYTES, signal?: AbortSignal, budget?: PreparationBudget): Promise<{ value: unknown; release(): void }> {
+async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BYTES, signal?: AbortSignal, budget?: PreparationBudget, priority: RequestPriority = 'foreground'): Promise<{ value: unknown; release(): void }> {
   const length = response.headers.get('content-length');
   if (length && Number(length) > limit) {
     await response.body?.cancel().catch(() => {});
     throw new InvalidApiResponseError('Response exceeds byte budget');
   }
   if (!response.body) throw new InvalidApiResponseError('Response body is missing');
-  const reader = response.body.getReader();
   const declaredBytes = Number(length);
+  // Background bodies reserve without the foreground reserve; refuse before downloading one that cannot be parsed.
+  const peak = declaredBytes * (1 + JSON_PARSED_ESTIMATE_PER_BYTE + JSON_UTF16_BYTES_PER_BYTE);
+  if (budget && priority === 'background' && declaredBytes > 0 && !budget.canReserve(peak, 'background')) {
+    await response.body.cancel().catch(() => {});
+    throw new ForecastCapacityError('capacity', 'JSON preparation budget exhausted');
+  }
+  const reader = response.body.getReader();
   let bufferLease: PreparationLease | undefined, cancellation: Promise<void> | undefined;
   const abort = () => { cancellation ??= reader.cancel(signal?.reason).catch(() => {}); };
   if (signal?.aborted) abort();
@@ -141,7 +150,7 @@ async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BY
   let total = 0, chunks = 0;
   try {
     const initial = Number.isSafeInteger(declaredBytes) && declaredBytes > 0 ? declaredBytes : Math.min(1024, limit);
-    bufferLease = reserveJson(budget, 'json-buffer', initial);
+    bufferLease = reserveJson(budget, 'json-buffer', initial, priority);
     let bytes = new Uint8Array(initial);
     signal?.throwIfAborted();
     for (;;) {
@@ -152,7 +161,7 @@ async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BY
       if (total + value.length > limit) throw new InvalidApiResponseError('Response exceeds byte budget');
       if (total + value.length > bytes.length) {
         const size = Math.min(limit, Math.max(total + value.length, bytes.length * 2));
-        const grownLease = reserveJson(budget, 'json-buffer', size);
+        const grownLease = reserveJson(budget, 'json-buffer', size, priority);
         try {
           const grown = new Uint8Array(size);
           grown.set(bytes.subarray(0, total));
@@ -163,9 +172,9 @@ async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BY
       bytes.set(value, total);
       total += value.length;
     }
-    const parsedLease = reserveJson(budget, 'json-parsed', total * JSON_PARSED_ESTIMATE_PER_BYTE);
+    const parsedLease = reserveJson(budget, 'json-parsed', total * JSON_PARSED_ESTIMATE_PER_BYTE, priority);
     try {
-      const textLease = reserveJson(budget, 'json-text', total * JSON_UTF16_BYTES_PER_BYTE);
+      const textLease = reserveJson(budget, 'json-text', total * JSON_UTF16_BYTES_PER_BYTE, priority);
       try {
         let value: unknown;
         try { value = JSON.parse(new TextDecoder().decode(bytes.subarray(0, total))); }
@@ -226,7 +235,7 @@ export class ApiClient {
     if (!(this.requestTimeoutMs > 0) || !Number.isFinite(this.requestTimeoutMs) || this.retryDelayMs < 0 || !Number.isFinite(this.retryDelayMs)) throw new RangeError('Invalid request timing budget');
   }
 
-  private async getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown) => T): Promise<T> {
+  private async getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown) => T, priority: RequestPriority = 'foreground'): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
     let attempts = 0, outcome: ApiClientMetric['outcome'] = 'failure';
@@ -241,10 +250,10 @@ export class ApiClient {
         attempts++;
         let responseLease: PreparationLease | undefined;
         try {
-          if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES);
-          const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept: 'application/json' }, signal: controller.signal });
-          if (!response.ok) throw await readError(response, controller.signal, this.budget);
-          const result = await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, controller.signal, this.budget);
+          if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
+          const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept: 'application/json' }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
+          if (!response.ok) throw await readError(response, controller.signal, this.budget, priority);
+          const result = await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, controller.signal, this.budget, priority);
           try { return validate(result.value); } finally { result.release(); }
         } catch (error) {
           controller.signal.throwIfAborted();
@@ -275,13 +284,13 @@ export class ApiClient {
 
   /** The catalog with the Worker deployment that built it (absent from unmarked local Workers). */
   async catalogResponse(options: RequestOptions = {}): Promise<{ models: CatalogModelEntry[]; deploymentId?: string }> {
-    const parsed = await this.getJson('catalog', '/v1/catalog', options.signal, value => admit(() => catalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'));
+    const parsed = await this.getJson('catalog', '/v1/catalog', options.signal, value => admit(() => catalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'), options.priority);
     if (!parsed.success) throw new InvalidApiResponseError('catalog response does not match contract schema');
     return parsed.data;
   }
 
   async latest(model: ModelId, options: RequestOptions & { requireLive?: boolean } = {}): Promise<PinnedBuild> {
-    const parsed = await this.getJson('latest', `/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`, options.signal, value => clientLatestSchema.safeParse(value));
+    const parsed = await this.getJson('latest', `/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`, options.signal, value => clientLatestSchema.safeParse(value), options.priority);
     if (!parsed.success) throw new InvalidApiResponseError('latest response does not match contract schema');
     const raw = parsed.data;
     const pointer = raw.pointer;
@@ -311,7 +320,8 @@ export class ApiClient {
     };
   }
 
-  async pointTerrain(build: PinnedBuild, point: GeoPoint, options: RequestOptions = {}): Promise<PointTerrain | null> {
+  /** Terrain for an open point; always foreground, and shared loads are deduplicated across callers. */
+  async pointTerrain(build: PinnedBuild, point: GeoPoint, options: Pick<RequestOptions, 'signal'> = {}): Promise<PointTerrain | null> {
     assertNotExpired(build.manifest.expiresAt, this.now());
     validatePoint(point);
     const result = await this.terrainCache.read(this.baseUrl, this.fetchImpl, build, point, {
@@ -351,7 +361,7 @@ export class ApiClient {
       layers: layers.join(',')
     });
     const path = `${pointPath(build, 'sample')}?${params}`;
-    const parsed = await this.getJson('sample', path, request.signal, value => admit(() => sampleResponseV5Schema.safeParse(projectKnownResponse(value, build.publication)), 'sample response does not match contract schema'));
+    const parsed = await this.getJson('sample', path, request.signal, value => admit(() => sampleResponseV5Schema.safeParse(projectKnownResponse(value, build.publication)), 'sample response does not match contract schema'), request.priority);
     if (build.expiresAtMs <= this.now()) throw new ExpiredBuildError(build.manifest.expiresAt);
     if (!parsed.success) throw new InvalidApiResponseError('sample response does not match contract schema');
     const payload = parsed.data;
@@ -384,7 +394,7 @@ export class ApiClient {
     for (const point of request.points) validatePoint(point);
     const { expectedFrames, layers, frameQuery } = sampleSelection(build, request, build.manifest.layers, request.points.length);
     const params = new URLSearchParams({ points: request.points.map(point => `${point.lat},${point.lon}`).join(';'), frame: frameQuery, layers: layers.join(',') });
-    const parsed = await this.getJson('samples', `${pointPath(build, 'samples')}?${params}`, request.signal, value => admit(() => multiPointSampleResponseSchema.safeParse(projectKnownResponse(value, build.publication)), 'multi-point sample response does not match contract schema'));
+    const parsed = await this.getJson('samples', `${pointPath(build, 'samples')}?${params}`, request.signal, value => admit(() => multiPointSampleResponseSchema.safeParse(projectKnownResponse(value, build.publication)), 'multi-point sample response does not match contract schema'), request.priority);
     assertNotExpired(build.manifest.expiresAt, this.now());
     if (!parsed.success) throw new InvalidApiResponseError('multi-point sample response does not match contract schema');
     const payload = parsed.data;
@@ -408,7 +418,7 @@ export class ApiClient {
     if (layers.some(layer => !native.layers.includes(layer))) throw new RangeError('Profile layers must belong to the native surface');
     if (estimateProfileResponseBytes(expectedFrames.length, native.profiles.levelCount, layers.length) > MAX_POINT_RESPONSE_BYTES) throw new RangeError('Selected profile response exceeds byte budget');
     const params = new URLSearchParams({ lat: String(request.lat), lon: String(request.lon), frame: frameQuery, layers: layers.join(',') });
-    const parsed = await this.getJson('profile', `${pointPath(build, 'profile')}?${params}`, request.signal, value => profileResponseSchema.safeParse(value));
+    const parsed = await this.getJson('profile', `${pointPath(build, 'profile')}?${params}`, request.signal, value => profileResponseSchema.safeParse(value), request.priority);
     assertNotExpired(build.manifest.expiresAt, this.now());
     if (!parsed.success) throw new InvalidApiResponseError('profile response does not match contract schema');
     const payload = parsed.data;
