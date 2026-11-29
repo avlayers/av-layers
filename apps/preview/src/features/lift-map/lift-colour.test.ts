@@ -1,0 +1,68 @@
+import { expect, it } from 'vitest';
+import type { LiftMosaic } from '@av/client';
+import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { encodeLift } from '@av/contracts/wind-data';
+import { MAP_THEMES } from '../../themes/registry';
+import { colourLiftMosaic, colourLiftTexel, liftNoLiftColour, liftRamp, type Rgba } from './lift-colour';
+
+/** A mosaic from rows of [msl, mslStatus, agl, aglStatus]. */
+function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosaic {
+  const height = rows.length, width = rows[0]!.length, n = width * height;
+  const msl = new Uint16Array(n), agl = new Uint16Array(n), mslFlags = new Uint8Array(n), aglFlags = new Uint8Array(n);
+  rows.flat().forEach(([m, ms, a, as], i) => { msl[i] = ms >= STATUS_UNAVAILABLE ? 0 : encodeLift(m); agl[i] = as >= STATUS_UNAVAILABLE ? 0 : encodeLift(a); mslFlags[i] = ms; aglFlags[i] = as; });
+  return { buildId: 'b', frame: 'f', stride: 1, originX: 0, originY: 0, width, height, msl, agl, mslFlags, aglFlags, bytes: n * 6, release() {} };
+}
+const hex = (colour: string) => [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
+const colour = (m: LiftMosaic, layer: 'usable-lift-msl' | 'usable-lift-agl', x: number, y: number, ramp: Uint8Array, noLift: Rgba = [0, 0, 0, 0]) => {
+  const out = new Uint8Array(4); colourLiftTexel(m, layer, x, y, ramp, noLift, out); return [...out];
+};
+const at = (ramp: Uint8Array, value: number) => { const i = Math.round(value / 6700 * 1023) * 4; return [...ramp.subarray(i, i + 4)]; };
+
+it('builds a 1024-entry ramp per theme and keeps the published bins for Classic', () => {
+  for (const theme of MAP_THEMES) expect(liftRamp(theme)).toHaveLength(1024 * 4);
+  const classic = liftRamp('classic');
+  for (let bin = 0; bin < LIFT_COLORS.length; bin++) {
+    const mid = (LIFT_EDGES[bin]! + LIFT_EDGES[bin + 1]!) / 2;
+    expect(at(classic, mid).slice(0, 3)).toEqual(hex(LIFT_COLORS[bin]!));
+  }
+  expect(liftNoLiftColour('usable-lift-msl')).toEqual([0, 0, 0, 0]);
+  expect(liftNoLiftColour('usable-lift-agl')[3]).toBe(0);
+});
+
+it('colours every status branch like the lift map shader', () => {
+  const ramp = new Uint8Array(1024 * 4);
+  // A ramp whose red channel is the index / 4 and which is transparent below 100 m.
+  for (let i = 0; i < 1024; i++) ramp.set([i >> 2, 7, 9, i / 1023 * 6700 < 100 ? 0 : 255], i * 4);
+  const v = STATUS_VALID, n = STATUS_NO_LIFT, u = STATUS_UNAVAILABLE, o = STATUS_OUTSIDE;
+  const grid = mosaic([
+    [[1000, v, 400, v], [2000, v, 800, v], [3000, n, 0, n], [500, v, 0, n]],
+    [[1000, v, 400, v], [2000, v, 800, v], [3000, u, 0, u], [500, v, 0, n]],
+    [[50, v, -20, v], [50, v, -20, v], [3000, o, 0, o], [3000, o, 0, o]]
+  ]);
+  // Texel centre: the texel's own value; a ramp position of 1000 / 6700 × 1023 = 152.69.
+  expect(colour(grid, 'usable-lift-msl', 0.5, 0.5, ramp)).toEqual([38, 7, 9, 255]);
+  // Halfway between 1000 and 2000 m: bilinear 1500 m.
+  const position = 1500 / 6700 * 1023, low = Math.floor(position), red = (low >> 2) + (((low + 1) >> 2) - (low >> 2)) * (position - low);
+  expect(colour(grid, 'usable-lift-msl', 1, 0.5, ramp)[0]).toBe(Math.round(red));
+  // MSL no-lift is a value; AGL no-lift over half the weight takes the no-lift colour.
+  expect(colour(grid, 'usable-lift-msl', 3, 0.5, ramp)[3]).toBe(255);
+  expect(colour(grid, 'usable-lift-agl', 3.5, 0.5, ramp, [1, 2, 3, 200])).toEqual([1, 2, 3, 200]);
+  expect(colour(grid, 'usable-lift-agl', 3.5, 0.5, ramp)).toEqual([0, 0, 0, 0]);
+  // An unavailable neighbour switches to the nearest texel; a nearest gap discards.
+  expect(colour(grid, 'usable-lift-msl', 1.9, 1.5, ramp)).toEqual(colour(grid, 'usable-lift-msl', 1.5, 1.5, ramp));
+  expect(colour(grid, 'usable-lift-msl', 2.1, 1.5, ramp)).toEqual([0, 0, 0, 0]);
+  expect(colour(grid, 'usable-lift-msl', 2.5, 2.5, ramp)).toEqual([0, 0, 0, 0]);
+  // AGL at or below 0 m is clear; a transparent ramp entry is clear.
+  expect(colour(grid, 'usable-lift-agl', 0.5, 2.5, ramp)).toEqual([0, 0, 0, 0]);
+  expect(colour(grid, 'usable-lift-msl', 0.5, 2.5, ramp)).toEqual([0, 0, 0, 0]);
+  expect(colour(grid, 'usable-lift-agl', 0.5, 0.5, ramp)).toEqual([15, 7, 9, 255]);
+});
+
+it('colours a crop of the mosaic at each pixel centre', () => {
+  const ramp = liftRamp('classic'), grid = mosaic([[[1000, STATUS_VALID, 0, STATUS_VALID], [4000, STATUS_VALID, 0, STATUS_VALID]]]);
+  const target = { width: 2, height: 1, data: new Uint8ClampedArray(8) } as unknown as ImageData;
+  colourLiftMosaic(grid, 'usable-lift-msl', ramp, [0, 0, 0, 0], target, { x: 0, y: 0, width: 2, height: 1 });
+  expect([...target.data.subarray(0, 4)]).toEqual(colour(grid, 'usable-lift-msl', 0.5, 0.5, ramp));
+  expect([...target.data.subarray(4, 8)]).toEqual(colour(grid, 'usable-lift-msl', 1.5, 0.5, ramp));
+  expect(target.data[3]).toBe(255);
+});
