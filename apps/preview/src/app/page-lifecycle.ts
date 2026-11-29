@@ -21,7 +21,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
     cleanup([
       () => ctx.forecastSession.dispose(), () => ctx.lifecycle.abort(),
       () => live.timeline?.destroy(), () => live.locationController?.dispose(),
-      () => live.point?.marker.dispose(), () => live.point?.feature.dispose(), () => services.pointSeries.close(),
+      () => live.point?.marker.dispose(), () => live.point?.feature.dispose(), () => services.pointSeries.dispose(),
       () => live.wind?.destroyControls(), () => live.wind?.session.destroy(), () => services.windCache.clear(), () => live.seam?.destroy(),
       ...[...live.channels].reverse().map(channel => () => channel.destroy()),
       () => services.forecastScheduler.dispose(), () => live.map?.remove()

@@ -73,6 +73,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     clearForecast() {
       ops.clearFrameIntent();
       live.wind?.session.clear(); live.point?.close();
+      ctx.services.pointSeries.retainBuild(null);
       for (const channel of [...live.channels].reverse()) channel.clear();
       live.seam?.sync(null, null); ops.updateTimeUi();
     },

@@ -43,7 +43,7 @@ it('keeps the selected hour across horizons and drops callbacks from replaced an
 
   controller.close();
   expect(forecastSignal?.aborted).toBe(true);
-  expect(dispose).toHaveBeenCalledOnce();
+  expect(dispose).not.toHaveBeenCalled();
   controller.open(build, point);
   expect(controller.selectFrame(opened, first.id)).toBe(false);
   forecastOptions?.onProgress?.(series, 40, false);
@@ -98,11 +98,35 @@ it('closes a point while its chart is still preparing after the reads completed'
   const controller = new PointSeriesController({ pointSeries: () => ({ load, dispose }) });
   controller.open(retainedPointBuild(), point);
   const pending = controller.load('day', null, { ...adapter, prepare: () => chart.promise });
-  controller.close();
+  controller.dispose();
   await pending;
   expect(dispose).toHaveBeenCalledOnce();
   chart.resolve();
   await chart.promise;
   expect(adapter.onProgress).not.toHaveBeenCalled();
   expect(adapter.onError).not.toHaveBeenCalled();
+});
+
+it('reuses a recently closed loader for the same build and point', () => {
+  const build = retainedPointBuild(), other = { lat: 41, lon: -101 };
+  const pointSeries = vi.fn(() => ({ load: vi.fn<PointSeriesLoader['load']>(), dispose: vi.fn() }));
+  const controller = new PointSeriesController({ pointSeries });
+  controller.open(build, point); controller.open(build, other); controller.open(build, point);
+  expect(pointSeries).toHaveBeenCalledTimes(2);
+  controller.dispose();
+  for (const { value } of pointSeries.mock.results) expect(value.dispose).toHaveBeenCalledOnce();
+});
+
+it('drops retained loaders of other builds when the build changes', () => {
+  const build = retainedPointBuild(), next = { ...build, manifest: { ...build.manifest, buildId: `${build.manifest.buildId}-next` } };
+  const pointSeries = vi.fn(() => ({ load: vi.fn<PointSeriesLoader['load']>(), dispose: vi.fn() }));
+  const controller = new PointSeriesController({ pointSeries });
+  controller.open(build, point); controller.close();
+  const [retained] = pointSeries.mock.results.map(result => result.value);
+  controller.retainBuild(build.manifest.buildId);
+  expect(retained.dispose).not.toHaveBeenCalled();
+  controller.retainBuild(next.manifest.buildId);
+  expect(retained.dispose).toHaveBeenCalledOnce();
+  controller.open(next, point);
+  expect(pointSeries).toHaveBeenCalledTimes(2);
 });

@@ -21,9 +21,13 @@ function selectPointFrame(frames: readonly string[], preferred: string | null, f
   return frames[0] ?? null;
 }
 
-/** Own one open point's pinned loader, horizon, and selected hour. */
+const RECENT_LOADERS = 3;
+const loaderKey = (build: PinnedBuild, point: GeoPoint) => `${build.manifest.buildId}|${point.lat.toFixed(5)}|${point.lon.toFixed(5)}`;
+
+/** Own one open point's pinned loader, horizon, and selected hour; the last three closed loaders stay for reopening. */
 export class PointSeriesController {
-  private opened: { context: PointSeriesContext; loader: PointSeriesLoader } | null = null;
+  private opened: { context: PointSeriesContext; loader: PointSeriesLoader; key: string } | null = null;
+  private recent: Array<{ key: string; build: PinnedBuild; loader: PointSeriesLoader }> = [];
   private request: AbortController | null = null;
   private frames: readonly string[] = [];
   private selected: string | null = null;
@@ -36,8 +40,11 @@ export class PointSeriesController {
 
   open(build: PinnedBuild, point: GeoPoint): void {
     this.close();
-    const context = { build, point: { ...point } };
-    this.opened = { context, loader: this.api.pointSeries(build, context.point) };
+    const context = { build, point: { ...point } }, key = loaderKey(build, context.point);
+    this.retainBuild(build.manifest.buildId);
+    const index = this.recent.findIndex(entry => entry.key === key);
+    const loader = index >= 0 ? this.recent.splice(index, 1)[0]!.loader : this.api.pointSeries(build, context.point);
+    this.opened = { context, loader, key };
   }
 
   close(): void {
@@ -47,7 +54,22 @@ export class PointSeriesController {
     this.frames = [];
     this.selected = null;
     request?.abort();
-    opened?.loader.dispose();
+    if (!opened) return;
+    this.recent.push({ key: opened.key, build: opened.context.build, loader: opened.loader });
+    while (this.recent.length > RECENT_LOADERS) this.recent.shift()!.loader.dispose();
+  }
+
+  /** Disposes retained loaders of any other build (or all of them for `null`); the open point is untouched. */
+  retainBuild(buildId: string | null): void {
+    for (const stale of this.recent.filter(entry => entry.build.manifest.buildId !== buildId)) stale.loader.dispose();
+    this.recent = this.recent.filter(entry => entry.build.manifest.buildId === buildId);
+  }
+
+  /** Closes the open point and disposes every retained loader. */
+  dispose(): void {
+    this.close();
+    for (const entry of this.recent) entry.loader.dispose();
+    this.recent = [];
   }
 
   followMapFrame(id: string | null): void {
