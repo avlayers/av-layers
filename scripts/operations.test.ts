@@ -238,9 +238,18 @@ it('uses the authenticated canonical Pages hostname and rejects wrong destinatio
 
 describe('Pages deployment revision verification', () => {
   const deploymentId = `${'a'.repeat(40)}-12345-2`, marker = deploymentMarker(deploymentId);
-  it('accepts HTML with the exact marker for the deployed commit', async () => {
-    const fetchImpl = vi.fn(async () => new Response(`<meta ${marker} />`));
+  const html = (meta: string) => new Response(`<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`);
+  const immutable = () => new Response('', { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
+  const page = (meta: string, cacheControl = 'public, max-age=31536000, immutable') => vi.fn<typeof fetch>(async input => String(input).endsWith('.js')
+    ? new Response('', { headers: { 'cache-control': cacheControl } }) : html(meta));
+  it('accepts HTML with the exact marker for the deployed commit and immutable hashed assets', async () => {
+    const fetchImpl = page(marker);
     await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl })).resolves.toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
+  });
+
+  it('rejects hashed assets served without immutable caching', async () => {
+    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: page(marker, 'public, max-age=0, must-revalidate'), retries: 0 })).rejects.toThrow(/immutable/);
   });
 
   it('rejects stale, missing, quoted-mismatched and failed responses', async () => {
@@ -257,9 +266,9 @@ describe('Pages deployment revision verification', () => {
   it('retries a transient stale response and then succeeds', async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response('<meta name="build-deployment" content="stale" />'))
-      .mockResolvedValueOnce(new Response(`<meta ${marker} />`));
+      .mockResolvedValueOnce(html(marker)).mockResolvedValueOnce(immutable());
     await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, retries: 1, delayMs: 0 })).resolves.toBeUndefined();
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it('rejects identifiers that are not commit-run-attempt values', () => {
@@ -270,9 +279,9 @@ describe('Pages deployment revision verification', () => {
   it('retries a transient connection failure and reports exhausted retries', async () => {
     const fetchImpl = vi.fn()
       .mockRejectedValueOnce(new TypeError('connection reset'))
-      .mockResolvedValueOnce(new Response(`<meta ${marker} />`));
+      .mockResolvedValueOnce(html(marker)).mockResolvedValueOnce(immutable());
     await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, retries: 1, delayMs: 0 })).resolves.toBeUndefined();
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
     const failing = vi.fn().mockRejectedValue(new TypeError('connection reset'));
     await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: failing, retries: 1, delayMs: 0 })).rejects.toThrow(/Pages revision verification failed: connection reset/);
     expect(failing).toHaveBeenCalledTimes(2);
@@ -297,10 +306,10 @@ describe('Pages deployment revision verification', () => {
       expect(stalledSignal.aborted).toBe(true);
       expect(init!.signal).not.toBe(stalledSignal);
       expect(init!.signal!.aborted).toBe(false);
-      return new Response(`<meta ${marker} />`);
-    });
+      return html(marker);
+    }).mockImplementationOnce(async () => immutable());
     await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, retries: 1, delayMs: 0, timeoutMs: 20 })).resolves.toBeUndefined();
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
 });

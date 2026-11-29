@@ -100,7 +100,14 @@ export async function verifyPagesRevision(options: RetryOptions & {
   await retryProbe('Pages revision', async () => {
     const response = await (options.fetchImpl ?? fetch)(options.url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
     if (!response.ok) { await response.body?.cancel(); throw new Error(`status ${response.status}`); }
-    if (!new TextDecoder().decode(await readResponseBytes(response)).includes(marker)) throw new Error('served HTML does not contain the expected revision marker');
+    const html = new TextDecoder().decode(await readResponseBytes(response));
+    if (!html.includes(marker)) throw new Error('served HTML does not contain the expected revision marker');
+    const script = /\/assets\/[^"'\s]+\.js/.exec(html)?.[0];
+    if (!script) throw new Error('served HTML references no /assets/*.js bundle');
+    const asset = await (options.fetchImpl ?? fetch)(new URL(script, options.url), { signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
+    await asset.body?.cancel();
+    if (!asset.ok) throw new Error(`asset status ${asset.status}`);
+    if (!asset.headers.get('cache-control')?.includes('immutable')) throw new Error('hashed assets are not served immutable');
   }, options);
 }
 
