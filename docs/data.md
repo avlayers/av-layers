@@ -158,7 +158,8 @@ Little-endian binary chunk layouts:
 - `fine`: `fineTileSize²` 10-byte cells (`i16 terrainM`, `u16 liftMsl`, `u16 liftAgl`,
   `u8 mslFlags`, `u8 aglFlags`, `u8 packed = terrainStatus | (outputBit << 4)`, `u8 0`).
   Stored lift is `round(metres) + 1000` and 0 when the status is unavailable or
-  outside; each flags byte holds the status in bits 0–1 and support bits 2–7.
+  outside; each flags byte holds the status in bits 0–1 and support bits 2–7. A
+  lift or terrain value the encoding cannot hold is written as unavailable.
 - `lift-{stride}`: doubling strides from 2 until one tile covers the fine grid. Each
   tile is `32 × 32` cells of 6 bytes (`u16 liftMsl`, `u16 liftAgl`, `u8 mslFlags`,
   `u8 aglFlags`). A level-2 cell aggregates 2 × 2 fine cells; each higher level

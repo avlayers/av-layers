@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
-import { WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, windOverviewLayout } from '@av/contracts/wind-data';
+import { decodeLift, FINE_CELL, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { createWindDataWriter, localWindData } from './wind-data.js';
+import { createWindDataWriter, encodeFineTargets, localWindData } from './wind-data.js';
 
 it('admits the complete encoded, index and descriptor estimate before creating artifacts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wind-budget-'));
@@ -98,33 +98,43 @@ it('rejects an encoded object set that cannot fit its receipt before creating ar
     { mapFrames: 120, numericBytes: 0, estimatedPeakBytes: 0 })).toThrow('Wind objects exceed receipt budget');
 });
 
-it('preserves exact fine terrain and lift targets with statuses, support and coverage', async () => {
+it('encodes v4 fine cells with both lift layers, statuses, support and coverage', () => {
+  const grid = { kind: 'regular-latlon' as const, width: 8, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  const coverage = sparseCoverageFromDense({ width: 8, height: 1, wrapLongitude: false, gridHash: 'a'.repeat(64), output: Uint8Array.of(0x3f), halo: Uint8Array.of(0x40) });
+  const prepared = { plan: { native: grid, fine: grid }, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
+  // 0 valid, 1 no-lift (MSL = terrain, AGL = 0), 2 unavailable (NaN), 3 lift beyond uint16, 4 terrain beyond int16, 5 invalid terrain, 6 halo, 7 outside.
+  const terrain = { elevationM: Float32Array.of(123.4, 845.6, 10, 10, 40000, 21, 30), valid: Uint8Array.of(1, 1, 1, 1, 1, 0, 1) };
+  const msl = { values: Float32Array.of(1345.4, 845.6, NaN, 70000, 500, 600, 700), flags: Uint8Array.of(SUPPORT_CUMULUS, STATUS_NO_LIFT, SUPPORT_CUMULUS, 0, 0, 0, STATUS_UNAVAILABLE) };
+  const agl = { values: Float32Array.of(1222, 0, NaN, -2000, 490, 579, 0), flags: Uint8Array.of(0, STATUS_NO_LIFT, 0, 0, 0, 0, STATUS_UNAVAILABLE) };
+  const bytes = encodeFineTargets(prepared, terrain, { msl, agl }, 0, 0);
+  expect(bytes.length).toBe(64 * 64 * WIND_FINE_CELL_BYTES);
+  const view = new DataView(bytes.buffer), at = (i: number, field: keyof typeof FINE_CELL) => i * WIND_FINE_CELL_BYTES + FINE_CELL[field];
+  const cell = (i: number) => ({ terrain: view.getInt16(at(i, 'terrain'), true), msl: decodeLift(view.getUint16(at(i, 'liftMsl'), true)), agl: decodeLift(view.getUint16(at(i, 'liftAgl'), true)),
+    mslFlags: view.getUint8(at(i, 'mslFlags')), aglFlags: view.getUint8(at(i, 'aglFlags')), packed: view.getUint8(at(i, 'packed')), reserved: view.getUint8(i * WIND_FINE_CELL_BYTES + 9) });
+  expect(cell(0)).toEqual({ terrain: 123, msl: 1345, agl: 1222, mslFlags: SUPPORT_CUMULUS, aglFlags: 0, packed: 16, reserved: 0 });
+  expect(cell(1)).toEqual({ terrain: 846, msl: 846, agl: 0, mslFlags: STATUS_NO_LIFT, aglFlags: STATUS_NO_LIFT, packed: 16, reserved: 0 });
+  expect(cell(2)).toMatchObject({ msl: -1000, agl: -1000, mslFlags: SUPPORT_CUMULUS | STATUS_UNAVAILABLE, aglFlags: STATUS_UNAVAILABLE });
+  expect(cell(3)).toMatchObject({ msl: -1000, agl: -1000, mslFlags: STATUS_UNAVAILABLE, aglFlags: STATUS_UNAVAILABLE });
+  expect(cell(4)).toMatchObject({ terrain: 0, msl: 500, agl: 490, packed: 16 | STATUS_UNAVAILABLE });
+  expect(cell(5)).toMatchObject({ terrain: 0, msl: 600, agl: 579, packed: 16 | STATUS_UNAVAILABLE });
+  expect(cell(6)).toEqual({ terrain: 30, msl: -1000, agl: -1000, mslFlags: STATUS_UNAVAILABLE, aglFlags: STATUS_UNAVAILABLE, packed: 0, reserved: 0 });
+  expect(cell(7)).toEqual({ terrain: 0, msl: -1000, agl: -1000, mslFlags: STATUS_OUTSIDE, aglFlags: STATUS_OUTSIDE, packed: STATUS_OUTSIDE, reserved: 0 });
+  expect(cell(64)).toMatchObject({ mslFlags: STATUS_OUTSIDE, packed: STATUS_OUTSIDE });
+});
+
+it('writes and verifies a v4 frame through the local map-data reader', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wind-fine-'));
   try {
     const grid = { kind: 'regular-latlon' as const, width: 8, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
     const plan = { native: grid, fine: grid };
     const coverage = sparseCoverageFromDense({ width: 8, height: 1, wrapLongitude: false, gridHash: 'a'.repeat(64), output: Uint8Array.of(0x3f), halo: Uint8Array.of(0x40) });
     const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
-    const terrain = { elevationM: Float32Array.of(123.4, -45.6, 40000, -40000, NaN, Infinity, 21), valid: Uint8Array.of(1, 1, 1, 1, 1, 1, 0) };
-    const lift = { values: Float32Array.of(345.4, -20.6, 40000, -40000, NaN, Infinity, 22), flags: Uint8Array.of(0, STATUS_NO_LIFT | SUPPORT_CUMULUS, 0, 0, 0, 0, STATUS_UNAVAILABLE) };
+    const terrain = { elevationM: new Float32Array(7).fill(100), valid: new Uint8Array(7).fill(1) };
+    const field = { values: new Float32Array(7).fill(900), flags: new Uint8Array(7) };
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
     const frame = { hgtM: [new Float32Array()], activeIndices: new Uint32Array() } as unknown as NormalizedFrame;
-    await writer.writeFrame(frame, 'f1', lift, prepared, terrain);
-    const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/fine-0.bin'));
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const cell = (i: number) => ({ terrain: view.getFloat32(i * WIND_FINE_CELL_BYTES, true), lift: view.getFloat32(i * WIND_FINE_CELL_BYTES + 4, true), flags: view.getUint8(i * WIND_FINE_CELL_BYTES + 8), support: view.getUint8(i * WIND_FINE_CELL_BYTES + 9) });
-    expect(cell(0)).toEqual({ terrain: terrain.elevationM[0], lift: lift.values[0], flags: 16, support: 0 });
-    expect(cell(1)).toEqual({ terrain: terrain.elevationM[1], lift: lift.values[1], flags: 16 | (STATUS_NO_LIFT << 2), support: SUPPORT_CUMULUS });
-    for (const i of [0, 1]) {
-      expect(cell(i).terrain).toBe(terrain.elevationM[i]);
-      expect(cell(i).lift).toBe(lift.values[i]);
-    }
-    expect(cell(2)).toMatchObject({ terrain: 40000, lift: 40000 });
-    expect(cell(3)).toMatchObject({ terrain: -40000, lift: -40000 });
-    for (const i of [4, 5]) expect(cell(i)).toEqual({ terrain: 0, lift: 0, flags: 16 | STATUS_UNAVAILABLE | (STATUS_UNAVAILABLE << 2), support: 0 });
-    expect(cell(6)).toEqual({ terrain: 0, lift: 22, flags: STATUS_UNAVAILABLE | (STATUS_UNAVAILABLE << 2), support: 0 });
-    expect(cell(7)).toEqual({ terrain: 0, lift: 0, flags: STATUS_OUTSIDE | (STATUS_OUTSIDE << 2), support: 0 });
-    expect(JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8')).version).toBe(3);
+    await writer.writeFrame(frame, 'f1', { msl: field, agl: field }, prepared, terrain);
+    expect(JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8')).version).toBe(4);
     expect(writer.finishShard().frames).toHaveLength(1);
     const reference = await writer.finish(), controller = new AbortController();
     const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }],
@@ -151,7 +161,7 @@ it('aborts mid-frame without registering partial objects', async () => {
     const spy = vi.spyOn(AbortSignal.prototype, 'throwIfAborted').mockImplementation(function (this: AbortSignal) { if (++calls === 4) local.abort(new Error('cancelled')); check.call(this); });
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, controller.signal);
     const frame = { hgtM: [new Float32Array()], activeIndices: new Uint32Array() } as unknown as NormalizedFrame;
-    await expect(writer.writeFrame(frame, 'f1', { values: new Float32Array(), flags: new Uint8Array() }, { plan } as WholeDomainPrepared, { elevationM: new Float32Array(), valid: new Uint8Array() }, combined)).rejects.toThrow('cancelled');
+    await expect(writer.writeFrame(frame, 'f1', { msl: { values: new Float32Array(), flags: new Uint8Array() }, agl: { values: new Float32Array(), flags: new Uint8Array() } }, { plan } as WholeDomainPrepared, { elevationM: new Float32Array(), valid: new Uint8Array() }, combined)).rejects.toThrow('cancelled');
     expect((await stat(join(root, 'builds/gfs/build/map-data/f1/wind-0.bin'))).size).toBeGreaterThan(0);
     expect(() => writer.finishShard()).toThrow('Wind frame count differs');
     spy.mockRestore();
@@ -178,7 +188,7 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
     for (let y = 0; y < grid.height; y++) for (let x = 8; x < 16; x++) lift.flags[sparseCoverageLookup(coverage, x, y)!.offset] = STATUS_NO_LIFT;
     for (let y = 0; y < grid.height; y++) for (let x = 20; x < 23; x++) lift.flags[sparseCoverageLookup(coverage, x, y)!.offset] = STATUS_NO_LIFT;
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
-    await writer.writeFrame(frame, 'f1', lift, prepared, { elevationM: values(0), valid: new Uint8Array(cells).fill(1) });
+    await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: values(0), valid: new Uint8Array(cells).fill(1) });
     const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/overview-4-0.bin')), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const offset = (cell: number, mode: number) => cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
     expect(view.getUint8(offset(0, WIND_OVERVIEW_VALUES - 1) + 8)).toBe(0);
@@ -215,7 +225,7 @@ it('omits all-outside wind and fine tiles with sparse masks and preserves coasta
     const lift = { values: new Float32Array(storedCount), flags: new Uint8Array(storedCount).fill(STATUS_NO_LIFT) };
     const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
-    await writer.writeFrame(frame, 'f1', lift, prepared, { elevationM: new Float32Array(fineCells), valid: new Uint8Array(fineCells).fill(1) });
+    await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: new Float32Array(fineCells), valid: new Uint8Array(fineCells).fill(1) });
     const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
     expect(descriptor.wind).toHaveLength(1);
     expect(descriptor.wind[0].count).toBe(1);

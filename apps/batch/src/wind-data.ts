@@ -3,7 +3,7 @@ import { mkdir, open, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, WIND_OVERVIEW_VALUES, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FINE_CELL, WIND_FRAME_VERSION, encodeLift, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, WIND_OVERVIEW_VALUES, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -80,20 +80,35 @@ function admitWindData(maxLevels: number, plan: WindGrids, capacity: WindCapacit
   return estimateWindData(maxLevels, plan, capacity, sparsity).tileSize;
 }
 
-function encodeFineTargets(prepared: WholeDomainPrepared, terrain: WindTerrain, lift: GridField, x0: number, y0: number): Uint8Array {
+interface WindLift { msl: GridField; agl: GridField }
+
+const INT16_MIN = -32768, INT16_MAX = 32767;
+/** Stored lift and flags for one layer; a value the uint16 encoding cannot hold is unavailable. */
+function liftCell(field: GridField, offset: number | undefined): { stored: number; flags: number } {
+  if (offset === undefined) return { stored: 0, flags: STATUS_OUTSIDE };
+  const value = field.values[offset]!, flags = field.flags[offset]!, status = flags & STATUS_MASK;
+  const stored = Number.isFinite(value) ? Math.round(value) + 1000 : -1;
+  if (stored < 0 || stored > 0xffff) return { stored: 0, flags: (flags & SUPPORT_MASK) | STATUS_UNAVAILABLE };
+  return { stored: status >= STATUS_UNAVAILABLE ? 0 : encodeLift(value), flags };
+}
+
+/** One v4 fine tile: int16 terrain, uint16 MSL and AGL lift, both flag bytes and the packed terrain status. */
+export function encodeFineTargets(prepared: Pick<WholeDomainPrepared, 'plan' | 'fine'>, terrain: WindTerrain, lift: WindLift, x0: number, y0: number): Uint8Array {
   const grid = prepared.plan.fine, size = 64, data = new Uint8Array(size * size * WIND_FINE_CELL_BYTES);
   const view = new DataView(data.buffer);
   for (let i = 0; i < size * size; i++) {
     const x = x0 + i % size, y = y0 + Math.floor(i / size);
     const cell = x < grid.width && y < grid.height ? sparseCoverageLookup(prepared.fine.mask.coverage, x, y) : undefined;
-    const pos = i * WIND_FINE_CELL_BYTES, valid = cell != null && terrain.valid[cell.offset] === 1 && Number.isFinite(terrain.elevationM[cell.offset]);
-    const liftValid = cell != null && Number.isFinite(lift.values[cell.offset]);
+    const pos = i * WIND_FINE_CELL_BYTES, elevation = cell == null ? Number.NaN : Math.round(terrain.elevationM[cell.offset]!);
+    const valid = cell != null && terrain.valid[cell.offset] === 1 && elevation >= INT16_MIN && elevation <= INT16_MAX;
     const terrainStatus = cell == null ? STATUS_OUTSIDE : valid ? STATUS_VALID : STATUS_UNAVAILABLE;
-    const liftFlags = cell == null ? STATUS_OUTSIDE : liftValid ? lift.flags[cell.offset] : (lift.flags[cell.offset] & SUPPORT_MASK) | STATUS_UNAVAILABLE;
-    view.setFloat32(pos, valid ? terrain.elevationM[cell!.offset] : 0, true);
-    view.setFloat32(pos + 4, liftValid ? lift.values[cell!.offset] : 0, true);
-    view.setUint8(pos + 8, terrainStatus | ((liftFlags & STATUS_MASK) << 2) | (cell?.output ? 16 : 0));
-    view.setUint8(pos + 9, liftFlags & SUPPORT_MASK);
+    const msl = liftCell(lift.msl, cell?.offset), agl = liftCell(lift.agl, cell?.offset);
+    view.setInt16(pos + FINE_CELL.terrain, valid ? elevation : 0, true);
+    view.setUint16(pos + FINE_CELL.liftMsl, msl.stored, true);
+    view.setUint16(pos + FINE_CELL.liftAgl, agl.stored, true);
+    view.setUint8(pos + FINE_CELL.mslFlags, msl.flags);
+    view.setUint8(pos + FINE_CELL.aglFlags, agl.flags);
+    view.setUint8(pos + FINE_CELL.packed, terrainStatus | (cell?.output ? 16 : 0));
   }
   return data;
 }
@@ -224,7 +239,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
   const prefix = `builds/${model}/${buildId}/map-data`, directory = resolve(root, prefix);
   const frames: Array<{ id: string; bytes: number; sha256: string }> = [];
   const objects: WindObject[] = [];
-  async function writeFrame(frame: NormalizedFrame, id: string, lift: GridField, prepared: WholeDomainPrepared, terrain: WindTerrain, frameSignal?: AbortSignal) {
+  async function writeFrame(frame: NormalizedFrame, id: string, lift: WindLift, prepared: WholeDomainPrepared, terrain: WindTerrain, frameSignal?: AbortSignal) {
     const signal = frameSignal && signalOuter ? AbortSignal.any([signalOuter, frameSignal]) : frameSignal ?? signalOuter;
     signal?.throwIfAborted();
     if (frames.length >= capacity.mapFrames || frame.hgtM.length < 1 || frame.hgtM.length > maxLevels || !sameGrid(prepared.plan.native, plan.native) || !sameGrid(prepared.plan.fine, plan.fine)) throw new Error('Wind frame exceeds admitted capacity');
@@ -257,7 +272,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
             signal?.throwIfAborted();
             const logicalTile = sel?.tiles ? sel.tiles[first + n]! : first + n;
             const x0 = (logicalTile % width) * size, y0 = Math.floor(logicalTile / width) * size;
-            const data = overview ? await encodeOverview(directory, id, stride!, x0, y0, frame, prepared, terrain, lift, slotFor, signal) : kind === 'wind' ? encodeWindColumns(Array.from({ length: size * size }, (_, i) => {
+            const data = overview ? await encodeOverview(directory, id, stride!, x0, y0, frame, prepared, terrain, lift.msl, slotFor, signal) : kind === 'wind' ? encodeWindColumns(Array.from({ length: size * size }, (_, i) => {
               const x = x0 + i % size, y = y0 + Math.floor(i / size);
               const slot = x < grid.width && y < grid.height ? slotFor(y * grid.width + x) : -1;
               return slot < 0 ? null : normalizedWindColumn(frame, slot);
@@ -281,7 +296,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     const wind = await writeGrid('wind'), fine = await writeGrid('fine'), overview = [];
     for (const stride of overviewStrides(plan.native)) overview.push({ stride, shards: await writeGrid(`overview-${stride}`, stride) });
     const data = windFrameSchema.parse({
-      version: 3, frame: id, levels: frame.hgtM.length + 1, tileSize, fineTileSize: 64,
+      version: WIND_FRAME_VERSION, frame: id, levels: frame.hgtM.length + 1, tileSize, fineTileSize: 64,
       ...(windSel.mask ? { windMask: windSel.mask } : {}), ...(fineSel.mask ? { fineMask: fineSel.mask } : {}),
       wind, fine, overview
     });

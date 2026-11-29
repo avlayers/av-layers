@@ -148,7 +148,7 @@ describe('weather source selection', () => {
       const plan = { native: grid, fine: grid };
       const prepared = { plan, fine: { mask: { coverage: windCoverage } } } as unknown as WholeDomainPrepared;
       const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
-      await writer.writeFrame(windFrame, 'f1', { values: values(0), flags: missing() }, prepared, { elevationM: values(100), valid: Uint8Array.of(1) });
+      await writer.writeFrame(windFrame, 'f1', { msl: { values: values(0), flags: missing() }, agl: { values: values(0), flags: missing() } }, prepared, { elevationM: values(100), valid: Uint8Array.of(1) });
       const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/wind-0.bin'));
       const chunk = decodePackedWindChunk(bytes);
       const samplePlan = { contributors: [{ index: 0, row: 0, column: 0, weight: 1 }], byteRange: { offset: 0, length: 1 } };
