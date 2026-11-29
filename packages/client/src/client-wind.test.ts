@@ -654,10 +654,25 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
     expect(source.hasHeight('surface')).toBe(true);
     expect(cache.evictUnreferenced()).toBe(tiles * 2 * layout.chunkBytes);
     expect(cache.allocatedBytes).toBe(held - tiles * 2 * layout.chunkBytes);
+    // The horizon estimate follows the height in use, not the one fetched last.
+    expect(source.memoryUsage().horizonNumericRemaining).toBe(0);
     // A height the overview does not carry never fetches.
     await source.loadHeight(123);
     expect(source.sample(0.5, 0, 123).status).toBe('unavailable');
     expect(ids()).toHaveLength(tiles * 3);
+    // A budget with room for one height gives the old one back to fetch the new one.
+    const one = cache.allocatedBytes;
+    source.dispose(); cache.clear();
+    const tight = new WindDataCache(one + tiles * layout.chunkBytes - 1), small = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache: tight });
+    try {
+      expect(await small.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
+      expect(await small.prepareAsync(500, { size: 8 })).not.toBeNull();
+      expect(await small.prepareAsync('lift', { size: 8 })).not.toBeNull();
+      expect(small.hasHeight('lift')).toBe(true);
+      expect(small.hasHeight(500)).toBe(false);
+      expect(small.hasPrepared(500, 8)).toBe(false);
+      expect(small.sample(0.5, 0, 'lift')).toEqual({ status: 'valid', u: 11.25, v: -11 });
+    } finally { small.dispose(); tight.clear(); }
   } finally { source.dispose(); cache.clear(); }
 });
 

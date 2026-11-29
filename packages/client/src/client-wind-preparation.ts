@@ -27,6 +27,9 @@ export interface WindPreparationTask {
   cancel(reason?: unknown): void;
 }
 
+/** Writes one lattice row into `data`, byte for byte what sampling each point of that row writes. */
+export type WindRowFiller = (row: number, data: Uint8Array) => void;
+
 export const DEFAULT_PREPARED_GRID_SIZE = 128;
 export const WIND_PREPARED_GRID_BYTES = DEFAULT_PREPARED_GRID_SIZE * DEFAULT_PREPARED_GRID_SIZE * 4;
 const PREPARED_GRID_LIMIT = 4, PREPARATION_SLICE_MS = 4, PREPARATION_SLICE_ROWS = 8;
@@ -61,7 +64,8 @@ export class WindPreparedGrids {
    * The task throws an AbortError once `live()` turns false.
    */
   begin(key: string, height: WindHeight, size: number, bounds: GeographicBounds, priority: RequestPriority,
-    sample: (lat: number, lon: number) => { status: string; u: number | null; v: number | null }, live: () => boolean): WindPreparedGrid | WindPreparationTask {
+    sample: (lat: number, lon: number) => { status: string; u: number | null; v: number | null }, live: () => boolean,
+    rows?: (bounds: GeographicBounds, size: number) => WindRowFiller | null): WindPreparedGrid | WindPreparationTask {
     this.preparing?.cancel();
     const cached = this.grids.get(key);
     if (cached) return cached.grid;
@@ -80,7 +84,7 @@ export class WindPreparedGrids {
     };
     const [west, south, east, north] = preparedBounds(bounds);
     const span = east - west, controller = new AbortController();
-    let row = 0, settled = false;
+    let row = 0, settled = false, fill: WindRowFiller | null | undefined;
     const grid: WindPreparedGrid = { bounds: [west, south, east, north], data, size, height, key, serial: preparedGridSerial(), retain: () => {
       if (!references) throw new Error('Wind prepared grid is released');
       references++;
@@ -95,6 +99,8 @@ export class WindPreparedGrids {
       height, controller,
       step: () => {
         check();
+        if (fill === undefined) fill = rows?.([west, south, east, north], size) ?? null;
+        if (fill) { fill(row, data); return ++row < size; }
         const lat = south + (north - south) * (row + 0.5) / size;
         for (let x = 0; x < size; x++) {
           const point = sample(lat, normalizeLon(west + span * (x + 0.5) / size));

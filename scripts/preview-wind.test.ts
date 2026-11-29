@@ -6,6 +6,7 @@ import { fixtureProfileBuild } from '../tests/client-point-fixture';
 import { fixtureBuild } from '../tests/forecast-fixture';
 import { configureGfsWindGrid, configureRrfsWindGrid, previewWindFixture } from './preview-wind';
 import { measureWindCall } from './preview-observe';
+import { WindPreparedGrids, finishPreparation, type WindPreparationTask } from '../packages/client/src/client-wind-preparation.ts';
 import golden from './fixtures/gfs-wind-layout.json' with { type: 'json' };
 
 it('serves all 48 AV-WRF frames with the pilot Lambert geometry and 41 vertical levels', async () => {
@@ -242,5 +243,37 @@ it('matches the published GFS layout and plans the supplied viewport through the
     expect(overview.sample(lat, lon, 1500).status).toBe('valid');
     expect(overview.sample(lat, lon, 450).status).toBe('unavailable');
     overview.dispose();
+  }
+});
+
+it('prepares a regular-grid overview by rows with the bytes point sampling gives', async () => {
+  const build = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 2 });
+  build.expiresAtMs = Date.now() + 600_000; build.manifest.expiresAt = new Date(build.expiresAtMs).toISOString();
+  configureGfsWindGrid(build.manifest);
+  const fixture = previewWindFixture(build.manifest, true), frame = build.manifest.frames[0].id;
+  // Some cells unavailable, so the owner fallback and skipped cells are compared too.
+  const holes = (chunk: Uint8Array | null, kind: string) => {
+    if (chunk && kind.startsWith('overview-')) for (let cell = 0; cell < 1024; cell += 37) { chunk[4096 + cell] = 2; chunk.fill(0, cell * 2, cell * 2 + 2); chunk.fill(0, 2048 + cell * 2, 2048 + cell * 2 + 2); }
+    return chunk;
+  };
+  const fetchImpl: typeof fetch = async url => {
+    const parts = new URL(String(url)).pathname.split('/'), data = parts.indexOf('data'), id = parts[data + 1], kind = parts[data + 2];
+    if (!kind) return Response.json(fixture.descriptor(id));
+    const [first, last = first] = parts[data + 3].split('-').map(Number);
+    const chunks = Array.from({ length: last - first + 1 }, (_, index) => holes(fixture.chunk(id, kind, first + index), kind));
+    return chunks.some(chunk => !chunk) ? new Response(null, { status: 404 }) : new Response(Uint8Array.from(Buffer.concat(chunks as Uint8Array[])), { headers: { 'content-type': 'application/octet-stream' } });
+  };
+  const views: [number, number, number, number][] = [[-180, -60, 180, 80], [-130, 20, -60, 55], [150, -50, -150, 10], [-180, -90, 180, 90], [-12.3, 33.1, 41.7, 71.9]];
+  for (const bounds of views) for (const height of ['surface', 1500, 'lift'] as const) {
+    const source = new WindDataSource('https://api.test', { fetchImpl });
+    expect(await source.load({ build, frame, bounds, height })).toBe('ready');
+    expect(source.isOverview).toBe(true);
+    const fast = source.prepare(height)!;
+    const task = new WindPreparedGrids().begin('generic', height, fast.size, bounds, 'foreground', (lat, lon) => source.sample(lat, lon, height), () => true);
+    const generic = finishPreparation(task as WindPreparationTask);
+    expect(generic.bounds).toEqual(fast.bounds);
+    expect(fast.data.some(byte => byte !== 0)).toBe(true);
+    expect(Buffer.compare(fast.data, generic.data)).toBe(0);
+    source.dispose();
   }
 });

@@ -1,6 +1,6 @@
 import { normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, decodeLift, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, decodeLift, encodeWindByte, WIND_CHUNK_LIMIT, WIND_HEIGHTS, WIND_OVERVIEW_MODES, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
 import { nearerContributor } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
 import type { PinnedBuild } from './client-types.ts';
@@ -9,7 +9,7 @@ import type { RequestPriority } from './client-request-scheduler.ts';
 import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, validateChunk, values } from './client-wind-sampling.ts';
 import { WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 import { loadWindFrame } from './client-wind-descriptor.ts';
-import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid } from './client-wind-preparation.ts';
+import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid, type WindRowFiller } from './client-wind-preparation.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 export { isTransientNumericError } from './client-wind-transport.ts';
@@ -165,6 +165,7 @@ export class WindDataSource {
       await this.loadHeight(height, options.signal);
       options.signal?.throwIfAborted();
     }
+    this.aimHorizon(height);
     const task = this.beginPreparation(height, options.size ?? DEFAULT_PREPARED_GRID_SIZE);
     return task && 'step' in task ? finishPreparationSliced(task, options.signal) : task;
   }
@@ -173,9 +174,15 @@ export class WindDataSource {
   trimHeights(height: WindHeight): void {
     this.prepared.trim(height);
     for (const [key, item] of this.fields) if (key !== height) { item.dispose(); this.fields.delete(key); }
-    const overview = this.current?.overview, keep = overviewMode(height);
     // Other heights' overview chunks go back to the cache, unless `height` itself is not loaded yet.
-    if (overview?.modes.has(keep)) for (const mode of [...overview.modes.keys()]) {
+    if (this.current?.overview?.modes.has(overviewMode(height))) { this.dropModes(overviewMode(height)); this.aimHorizon(height); }
+  }
+
+  /** Releases every loaded overview height but `keep`, with its prepared grids and samplers. */
+  private dropModes(keep: number): void {
+    const overview = this.current?.overview;
+    if (!overview) return;
+    for (const mode of [...overview.modes.keys()]) {
       if (mode === keep) continue;
       overview.modes.delete(mode);
       const first = mode * overview.tileCount, prefix = `${overview.root}/overview-${overview.stride}/`;
@@ -184,6 +191,17 @@ export class WindDataSource {
         if (tile >= first && tile < first + overview.tileCount) this.transport.release(entry);
       }
     }
+    const kept = keep === 0 ? 'surface' : keep === WIND_OVERVIEW_MODES - 1 ? 'lift' : WIND_HEIGHTS[keep - 1];
+    this.prepared.trim(kept as WindHeight);
+    for (const [key, item] of this.fields) if (key !== kept) { item.dispose(); this.fields.delete(key); }
+  }
+
+  /** The horizon estimate follows the overview height in use. */
+  private aimHorizon(height: WindHeight): void {
+    const current = this.current, overview = current?.overview, mode = overviewMode(height);
+    if (!current || !overview || !overview.modes.has(mode)) return;
+    const kind = `overview-${overview.stride}`, bytes = windOverviewLayout(current.native, overview.stride).chunkBytes;
+    this.horizonResources = { root: overview.root, tasks: overview.tiles.map(tile => ({ kind, tile: overviewChunkId(mode, tile, overview.tileCount), bytes })) };
   }
 
   private beginPreparation(height: WindHeight, size: number): WindPreparedGrid | WindPreparationTask | null {
@@ -195,7 +213,68 @@ export class WindDataSource {
     if (overviewMode(height) >= 0 && !this.hasHeight(height)) return null;
     const generation = this.generation;
     return this.prepared.begin(`${generation}:${height}:${size}`, height, size, current.bounds, this.priority, (lat, lon) => this.sample(lat, lon, height),
-      () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now());
+      () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now(),
+      (bounds, lattice) => this.overviewRows(current, height, bounds, lattice));
+  }
+
+  /**
+   * Row filler for an overview on a regular lat/lon grid, where lattice columns and rows map to grid
+   * columns and rows independently. It applies the rules of `sample` and `sampleOverview` with the
+   * per-axis work done once, and writes the same bytes.
+   */
+  private overviewRows(current: NonNullable<WindDataSource['current']>, height: WindHeight, bounds: GeographicBounds, lattice: number): WindRowFiller | null {
+    const overview = current.overview, grid = current.native, data = overview?.modes.get(overviewMode(height));
+    if (!overview || !data || grid.kind !== 'regular-latlon') return null;
+    const [west, south, east, north] = bounds, span = east - west, { stride, width, height: rows, tilesAcross } = overview, size = WIND_OVERVIEW_TILE_SIZE;
+    const limits = [current.bounds, current.build.manifest.descriptors.bounds] as const;
+    // Each axis: 1 when the point passes the bounds and grid checks, then owner and donor cells and the blend fraction.
+    const axis = (count: number, cells: number, wrap: boolean, probe: (i: number) => { ok: boolean; point: number | undefined }, length: number) => {
+      const ok = new Uint8Array(count), owner = new Int32Array(count), lower = new Int32Array(count), upper = new Int32Array(count), fraction = new Float64Array(count);
+      for (let i = 0; i < count; i++) {
+        const { ok: inside, point } = probe(i);
+        if (!inside || point === undefined || point < 0 || (!wrap && point > length - 1)) continue;
+        ok[i] = 1;
+        owner[i] = wrap ? Math.floor((point + 0.5) / stride) % cells : Math.min(cells - 1, Math.floor((point + 0.5) / stride));
+        const position = overviewCoordinate(point, length, stride, wrap), base = Math.floor(position);
+        fraction[i] = position - base;
+        lower[i] = wrap ? (base % cells + cells) % cells : Math.max(0, Math.min(cells - 1, base));
+        upper[i] = wrap ? ((base + 1) % cells + cells) % cells : Math.max(0, Math.min(cells - 1, base + 1));
+      }
+      return { ok, owner, lower, upper, fraction };
+    };
+    const columns = axis(lattice, width, grid.wrapLongitude, x => {
+      const lon = normalizeLon(west + span * (x + 0.5) / lattice);
+      // Each box's own south edge is inside its latitude range, so only longitude decides here.
+      return { ok: limits.every(box => withinGeographicBounds(box?.[1] ?? 0, lon, box)), point: current.nativeGeometry.geographicToGrid(0, lon)?.x };
+    }, grid.width);
+    const lines = axis(lattice, rows, false, y => {
+      const lat = south + (north - south) * (y + 0.5) / lattice;
+      return { ok: limits.every(box => withinGeographicBounds(lat, box?.[0] ?? 0, box)), point: current.nativeGeometry.geographicToGrid(lat, grid.lon0)?.y };
+    }, grid.height);
+    const tile = (row: number, column: number) => data.get(Math.floor(row / size) * tilesAcross + Math.floor(column / size));
+    const cell = (row: number, column: number) => (row % size) * size + column % size;
+    return (row, out) => {
+      if (!lines.ok[row]) return;
+      const oy = lines.owner[row], fy = lines.fraction[row];
+      for (let x = 0; x < lattice; x++) {
+        if (!columns.ok[x]) continue;
+        const ox = columns.owner[x], owner = tile(oy, ox);
+        if (!owner) continue;
+        const own = cell(oy, ox);
+        if (overviewStatus(owner, own) !== STATUS_VALID) continue;
+        const fx = columns.fraction[x];
+        let u = 0, v = 0;
+        blend: for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
+          const weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
+          if (!weight) continue;
+          const r = dy ? lines.upper[row] : lines.lower[row], c = dx ? columns.upper[x] : columns.lower[x], donor = tile(r, c), pos = cell(r, c);
+          if (!donor || overviewStatus(donor, pos) !== STATUS_VALID) { u = overviewU(owner, own); v = overviewV(owner, own); break blend; }
+          u += overviewU(donor, pos) * weight; v += overviewV(donor, pos) * weight;
+        }
+        const offset = (row * lattice + x) * 4;
+        out[offset] = encodeWindByte(u); out[offset + 1] = encodeWindByte(v); out[offset + 3] = 255;
+      }
+    };
   }
 
   /** Bounds actually loaded. A padded request keeps the camera rectangle when the pad exceeds one view. */
@@ -446,12 +525,17 @@ export class WindDataSource {
     if (!loading) {
       const layout = windOverviewLayout(current.native, overview.stride), kind = `overview-${overview.stride}`;
       const tasks = overview.tiles.map(tile => ({ kind, tile: overviewChunkId(mode, tile, overview.tileCount), bytes: layout.chunkBytes }));
-      loading = this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (_, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true)).then(chunks => {
+      const fetch = () => this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (_, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true));
+      loading = fetch().catch(error => {
+        // A full budget still holds the heights this one replaces: give them back and ask once more.
+        if (!(error instanceof WindCapacityError) || this.current !== current || overview.modes.size === 0) throw error;
+        this.dropModes(mode); this.cache.evictUnreferenced();
+        return fetch();
+      }).then(chunks => {
         if (this.current !== current) return;
         overview.modes.set(mode, new Map(chunks.map(chunk => [chunk.tile - mode * overview.tileCount, chunk.decoded as DataView])));
         // A sampler made before the chunks arrived has cached unavailable cells.
         this.fields.get(height)?.dispose(); this.fields.delete(height);
-        this.horizonResources = { root: overview.root, tasks };
       }).finally(() => { overview.loading.delete(mode); });
       overview.loading.set(mode, loading);
       loading.catch(() => {});
