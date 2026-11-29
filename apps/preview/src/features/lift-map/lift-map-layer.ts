@@ -1,0 +1,300 @@
+import { Layer, project32, type LayerContext, type UpdateParameters } from '@deck.gl/core';
+import type { Texture } from '@luma.gl/core';
+import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
+import type { LiftLayer, LiftMosaic } from '@av/client';
+import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
+import { LIFT_VALUE_OFFSET } from '@av/contracts/wind-data';
+import { MAX_LIFT_VAL, STOP_RAMP_SIZE } from '../raster/tile-remap-core';
+import type { Rgba } from './lift-colour';
+
+interface LiftMapLayerProps {
+  mosaic: LiftMosaic | null;
+  /** Changes exactly when the mosaic's contents change. */
+  mosaicSerial: number;
+  layer: LiftLayer;
+  ramp: Uint8Array;
+  rampSerial: number;
+  noLift: Rgba;
+  opacity: number;
+  grid: Grid | null;
+  /**
+   * Called once per new `mosaicSerial`, from inside the draw that first draws it: defer any
+   * prop or layer change it makes, since the map is mid-render.
+   */
+  onDrawn?: (serial: number) => void;
+  /** Called once if the shader cannot link on this GPU, so nothing will ever draw. */
+  onFailed?: () => void;
+  beforeId?: string;
+}
+
+/** Vertices every 4 texels: the mesh follows map projection curvature without a vertex per texel. */
+const VERTEX_STEP = 4;
+const MAX_MERCATOR_LAT = 85.0511;
+
+interface LiftGeometry { positions: Float32Array; texCoords: Float32Array; indices: Uint32Array; key: string }
+
+/** Texel-edge offsets along one axis: −0.5, 3.5, … and finally `size − 0.5`. */
+function latticeOffsets(size: number): number[] {
+  const offsets: number[] = [];
+  for (let u = -0.5; u < size - 0.5; u += VERTEX_STEP) offsets.push(u);
+  offsets.push(size - 0.5);
+  return offsets;
+}
+
+/**
+ * The mesh for a mosaic: a vertex lattice in texel space, placed at the fine-grid position of
+ * each lattice point. Longitudes stay continuous across the antimeridian: regular lat/lon
+ * ones are not wrapped, and projected ones are unwrapped around the first projectable point.
+ * Projected grids drop triangles with an unprojectable corner.
+ */
+export function liftGeometry(mosaic: Pick<LiftMosaic, 'stride' | 'originX' | 'originY' | 'width' | 'height'>, grid: Grid): LiftGeometry {
+  const { stride, originX, originY } = mosaic, us = latticeOffsets(mosaic.width), vs = latticeOffsets(mosaic.height);
+  const columns = us.length, rows = vs.length, positions = new Float32Array(columns * rows * 2), texCoords = new Float32Array(columns * rows * 2);
+  const valid = new Uint8Array(columns * rows), geometry = grid.kind === 'regular-latlon' ? null : prepareGridGeometry(grid);
+  const fine = (node: number) => node * stride + (stride - 1) / 2;
+  let reference: number | null = null;
+  for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
+    const index = row * columns + column, u = us[column]!, v = vs[row]!, fx = fine(originX + u), fy = fine(originY + v);
+    let lon: number, lat: number;
+    if (grid.kind === 'regular-latlon') { lon = grid.lon0 + fx * grid.dx; lat = grid.lat0 + fy * grid.dy; }
+    else {
+      const point = geometry!.gridToGeographic(fx, fy);
+      if (!point) continue;
+      reference ??= point.lon;
+      lon = reference + (((point.lon - reference + 180) % 360) + 360) % 360 - 180; lat = point.lat;
+    }
+    valid[index] = 1;
+    positions[index * 2] = lon; positions[index * 2 + 1] = Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat));
+    texCoords[index * 2] = u + 0.5; texCoords[index * 2 + 1] = v + 0.5;
+  }
+  const indices: number[] = [];
+  for (let row = 0; row + 1 < rows; row++) for (let column = 0; column + 1 < columns; column++) {
+    const a = row * columns + column, b = a + 1, c = a + columns, d = c + 1;
+    if (valid[a] && valid[b] && valid[c] && valid[d]) indices.push(a, b, c, b, d, c);
+  }
+  return { positions, texCoords, indices: Uint32Array.from(indices), key: geometryKey(mosaic) };
+}
+
+const geometryKey = (mosaic: Pick<LiftMosaic, 'stride' | 'originX' | 'originY' | 'width' | 'height'>): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
+
+type LumaModule = NonNullable<ModelProps['modules']>[number];
+interface LiftUniforms { noLift: readonly [number, number, number, number]; agl: number; valueOffset: number; maxValue: number; opacity: number }
+
+const liftMapModule: LumaModule = {
+  name: 'liftMap',
+  fs: `\
+layout(std140) uniform liftMapUniforms {
+  vec4 noLift;
+  float agl;
+  float valueOffset;
+  float maxValue;
+  float opacity;
+} liftMap;
+`,
+  uniformTypes: { noLift: 'vec4<f32>', agl: 'f32', valueOffset: 'f32', maxValue: 'f32', opacity: 'f32' },
+  getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
+};
+
+const VS = `#version 300 es
+#define SHADER_NAME lift-map-vs
+precision highp float;
+in vec2 positions;
+in vec2 texCoords;
+out vec2 v_tex;
+void main(void) {
+  vec4 commonPosition;
+  gl_Position = project_position_to_clipspace(vec3(positions, 0.0), vec3(0.0), vec3(0.0), commonPosition);
+  v_tex = texCoords;
+}
+`;
+
+/** Mirrors colourLiftTexel (lift-colour.ts) exactly; the browser smoke compares the two. */
+const FS = `#version 300 es
+#define SHADER_NAME lift-map-fs
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+uniform usampler2D u_values;
+uniform usampler2D u_flags;
+uniform sampler2D u_ramp;
+in vec2 v_tex;
+out vec4 fragColor;
+
+void main(void) {
+  ivec2 size = textureSize(u_values, 0);
+  bool agl = liftMap.agl > 0.5;
+  vec2 p = v_tex - 0.5;
+  ivec2 i0 = ivec2(floor(p));
+  vec2 f = fract(p);
+  float value = 0.0, noLiftWeight = 0.0;
+  bool gap = false;
+  for (int corner = 0; corner < 4; corner++) {
+    ivec2 d = ivec2(corner & 1, corner >> 1);
+    ivec2 at = clamp(i0 + d, ivec2(0), size - 1);
+    uint status = texelFetch(u_flags, at, 0).r & 3u;
+    float w = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y);
+    if (status >= 2u) { gap = true; continue; }
+    float texel = float(texelFetch(u_values, at, 0).r) - liftMap.valueOffset;
+    if (status == 1u && agl) { texel = 0.0; noLiftWeight += w; }
+    value += w * texel;
+  }
+  if (gap) {
+    ivec2 n = clamp(ivec2(floor(v_tex)), ivec2(0), size - 1);
+    uint status = texelFetch(u_flags, n, 0).r & 3u;
+    if (status >= 2u) discard;
+    bool noLiftNearest = status == 1u && agl;
+    value = noLiftNearest ? 0.0 : float(texelFetch(u_values, n, 0).r) - liftMap.valueOffset;
+    noLiftWeight = noLiftNearest ? 1.0 : 0.0;
+  }
+  if (agl && noLiftWeight > 0.5) {
+    if (liftMap.noLift.a > 0.0) { fragColor = vec4(liftMap.noLift.rgb, liftMap.noLift.a * liftMap.opacity); return; }
+    discard;
+  }
+  if (agl && value <= 0.0) discard;
+  float t = clamp(value / liftMap.maxValue, 0.0, 1.0);
+  vec4 c = texture(u_ramp, vec2(t * ${(STOP_RAMP_SIZE - 1).toFixed(1)} / ${STOP_RAMP_SIZE.toFixed(1)} + 0.5 / ${STOP_RAMP_SIZE.toFixed(1)}, 0.5));
+  if (c.a <= 0.0) discard;
+  fragColor = vec4(c.rgb, c.a * liftMap.opacity);
+}
+`;
+
+interface LiftMapState {
+  model?: Model;
+  geometryKey?: string;
+  grid?: Grid;
+  values?: Texture;
+  flags?: Texture;
+  ramp?: Texture;
+  uploaded?: { serial: number; layer: LiftLayer };
+  rampSerial?: number;
+  drawnSerial?: number;
+  failed?: boolean;
+  uniforms: { noLift: [number, number, number, number]; agl: number; valueOffset: number; maxValue: number; opacity: number };
+  bindings?: { u_values: Texture; u_flags: Texture; u_ramp: Texture };
+}
+
+/**
+ * Draws a lift mosaic on the map: values and flags as integer textures, coloured in the
+ * fragment shader by the theme ramp. A theme, opacity or MSL/AGL change touches no network.
+ */
+export class LiftMapLayer extends Layer<LiftMapLayerProps> {
+  static override layerName = 'LiftMapLayer';
+  static override defaultProps = {
+    mosaic: { type: 'object', value: null, compare: false },
+    mosaicSerial: { type: 'number', value: 0 },
+    layer: { type: 'string', value: 'usable-lift-msl' },
+    ramp: { type: 'object', value: new Uint8Array(STOP_RAMP_SIZE * 4), compare: false },
+    rampSerial: { type: 'number', value: 0 },
+    noLift: { type: 'array', value: [0, 0, 0, 0], compare: true },
+    opacity: { type: 'number', value: 1 },
+    grid: { type: 'object', value: null, compare: false },
+    onDrawn: { type: 'function', value: undefined, compare: false },
+    onFailed: { type: 'function', value: undefined, compare: false },
+    // Layer parameters, not Model ones: deck.gl replaces a Model's parameters with the layer's on each draw.
+    parameters: {
+      depthWriteEnabled: false, depthCompare: 'always', cullMode: 'none', blend: true,
+      blendColorSrcFactor: 'src-alpha', blendColorDstFactor: 'one-minus-src-alpha',
+      blendAlphaSrcFactor: 'one', blendAlphaDstFactor: 'one-minus-src-alpha',
+      blendColorOperation: 'add', blendAlphaOperation: 'add'
+    }
+  };
+
+  declare state: Layer['state'] & LiftMapState;
+
+  override getShaders() {
+    return super.getShaders({ vs: VS, fs: FS, modules: [project32, liftMapModule] });
+  }
+
+  override initializeState(): void {
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], agl: 0, valueOffset: LIFT_VALUE_OFFSET, maxValue: MAX_LIFT_VAL, opacity: 1 } };
+  }
+
+  override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
+    super.updateState(params);
+    const { mosaic, grid } = params.props;
+    if (!mosaic || !grid || !mosaic.width || !mosaic.height) { this.destroyResources(); return; }
+    const key = geometryKey(mosaic);
+    if (this.state.geometryKey !== key || this.state.grid !== grid || !this.state.model) this.buildModel(liftGeometry(mosaic, grid), grid);
+    const { uploaded } = this.state, { mosaicSerial, layer } = params.props;
+    if (!uploaded || uploaded.serial !== mosaicSerial || uploaded.layer !== layer || !this.state.values) this.uploadMosaic(mosaic, layer, mosaicSerial);
+    if (this.state.rampSerial !== params.props.rampSerial || !this.state.ramp) this.uploadRamp(params.props.ramp, params.props.rampSerial);
+  }
+
+  override finalizeState(context: LayerContext): void {
+    this.destroyResources();
+    super.finalizeState(context);
+  }
+
+  override draw(): void {
+    const { model, values, flags, ramp, uploaded } = this.state;
+    if (!model || !values || !flags || !ramp || !uploaded) return;
+    const [r, g, b, a] = this.props.noLift, uniforms = this.state.uniforms;
+    uniforms.noLift[0] = r / 255; uniforms.noLift[1] = g / 255; uniforms.noLift[2] = b / 255; uniforms.noLift[3] = a / 255;
+    uniforms.agl = uploaded.layer === 'usable-lift-agl' ? 1 : 0; uniforms.opacity = this.props.opacity;
+    model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp });
+    model.shaderInputs.setProps({ liftMap: uniforms });
+    // A pipeline that failed to link, or is still compiling, draws nothing: report only real draws.
+    if (!model.draw(this.context.renderPass)) {
+      if (model.pipeline.isErrored && !this.state.failed) { this.state.failed = true; this.props.onFailed?.(); }
+      return;
+    }
+    if (this.state.drawnSerial !== uploaded.serial) {
+      this.state.drawnSerial = uploaded.serial;
+      this.props.onDrawn?.(uploaded.serial);
+    }
+  }
+
+  private buildModel(geometry: LiftGeometry, grid: Grid): void {
+    const mesh = new Geometry({
+      topology: 'triangle-list',
+      indices: geometry.indices,
+      attributes: { positions: { size: 2, value: geometry.positions }, texCoords: { size: 2, value: geometry.texCoords } }
+    });
+    if (this.state.model) { this.state.model.setGeometry(mesh); this.state.model.setVertexCount(geometry.indices.length); }
+    else {
+      this.state.model = new Model(this.context.device, {
+        ...this.getShaders(),
+        id: `${this.props.id}-mesh`,
+        bufferLayout: [{ name: 'positions', format: 'float32x2' }, { name: 'texCoords', format: 'float32x2' }],
+        geometry: mesh,
+        vertexCount: geometry.indices.length,
+        disableWarnings: true
+      });
+    }
+    this.state.geometryKey = geometry.key; this.state.grid = grid;
+  }
+
+  private texture(current: Texture | undefined, format: 'r16uint' | 'r8uint', width: number, height: number, data: Uint16Array | Uint8Array): Texture {
+    if (current && current.width === width && current.height === height) { current.copyImageData({ data, width, height }); return current; }
+    current?.destroy();
+    const texture = this.context.device.createTexture({ format, width, height, mipLevels: 1,
+      sampler: { magFilter: 'nearest', minFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' } });
+    texture.copyImageData({ data, width, height });
+    return texture;
+  }
+
+  private uploadMosaic(mosaic: LiftMosaic, layer: LiftLayer, serial: number): void {
+    const agl = layer === 'usable-lift-agl';
+    this.state.bindings = undefined;
+    this.state.values = this.texture(this.state.values, 'r16uint', mosaic.width, mosaic.height, agl ? mosaic.agl : mosaic.msl);
+    this.state.flags = this.texture(this.state.flags, 'r8uint', mosaic.width, mosaic.height, agl ? mosaic.aglFlags : mosaic.mslFlags);
+    if (this.state.uploaded?.serial !== serial) this.state.drawnSerial = undefined;
+    this.state.uploaded = { serial, layer };
+  }
+
+  private uploadRamp(ramp: Uint8Array, serial: number): void {
+    if (!this.state.ramp) this.state.bindings = undefined;
+    if (!this.state.ramp) this.state.ramp = this.context.device.createTexture({ format: 'rgba8unorm', width: STOP_RAMP_SIZE, height: 1, mipLevels: 1,
+      sampler: { magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' } });
+    this.state.ramp.copyImageData({ data: ramp, width: STOP_RAMP_SIZE, height: 1 });
+    this.state.rampSerial = serial;
+  }
+
+  private destroyResources(): void {
+    // luma's Model.destroy leaves its vertex array.
+    this.state.model?.vertexArray.destroy(); this.state.model?.destroy();
+    this.state.values?.destroy(); this.state.flags?.destroy(); this.state.ramp?.destroy();
+    this.state.model = undefined; this.state.values = undefined; this.state.flags = undefined; this.state.ramp = undefined;
+    this.state.geometryKey = undefined; this.state.grid = undefined; this.state.uploaded = undefined; this.state.rampSerial = undefined; this.state.bindings = undefined;
+  }
+}

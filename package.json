@@ -39,6 +39,7 @@
     "operations": "node --import tsx scripts/operations.ts",
     "bench:preview": "node --import tsx scripts/preview-layer-bench.ts",
     "smoke:wind": "node --import tsx scripts/wind-feature-smoke.ts",
+    "smoke:lift-map": "node --import tsx scripts/lift-map-smoke.ts",
     "health": "node --import tsx scripts/monitor-health.ts",
     "verify": "node scripts/setup-pmtiles.mjs --check && pnpm run \"/^(lint|typecheck|knip|docs:check|build)$/\" && vitest run && git diff --check",
     "test:frontend": "vitest run --project unit apps/preview packages/client packages/windgram",
