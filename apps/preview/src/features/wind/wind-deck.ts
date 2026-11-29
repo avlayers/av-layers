@@ -1,7 +1,7 @@
 import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { IconLayer } from '@deck.gl/layers';
 import { windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
-import type { WindPreparedGrid } from '@av/client/wind';
+import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, type WindSpeedSystem } from '@av/contracts/units';
 import { encodeWindByte } from '@av/contracts/wind-data';
@@ -222,7 +222,7 @@ export class WindDeck {
       }
     }
     this.fallbackKey = key;
-    this.fallbackPrepared = { key, height: 'surface', size, bounds: b, data };
+    this.fallbackPrepared = { key, serial: preparedGridSerial(), height: 'surface', size, bounds: b, data };
     return this.fallbackPrepared;
   }
 
@@ -277,8 +277,9 @@ export class WindDeck {
 
     const layers = [
       ...(trails && prepared && boundsInfo ? [new WindParticleLayer({
-        id: `av-wind-particles-${this.generation}`,
+        id: 'av-wind-particles',
         prepared,
+        fieldKey: `${this.frame ?? ''}|${prepared.height}`,
         gridBounds: boundsInfo.gridBounds,
         spawnBounds: boundsInfo.spawnBounds,
         numParticles: this.particles,

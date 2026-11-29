@@ -11,6 +11,8 @@ export interface WindPreparedGrid {
   readonly size: number;
   readonly height: WindHeight;
   readonly key: string;
+  /** Unique per grid object: equal keys can hold different bytes after a cache eviction. */
+  readonly serial: number;
   readonly retain?: () => () => void;
 }
 export interface WindPreparationOptions {
@@ -28,6 +30,8 @@ export interface WindPreparationTask {
 export const DEFAULT_PREPARED_GRID_SIZE = 128;
 export const WIND_PREPARED_GRID_BYTES = DEFAULT_PREPARED_GRID_SIZE * DEFAULT_PREPARED_GRID_SIZE * 4;
 const PREPARED_GRID_LIMIT = 4, PREPARATION_SLICE_MS = 4, PREPARATION_SLICE_ROWS = 8;
+let nextSerial = 1;
+export const preparedGridSerial = (): number => nextSerial++;
 
 /** Positive, unwrapped longitude interval aligned to the world copy nearest the window center. */
 export function preparedBounds(bounds: GeographicBounds): GeographicBounds {
@@ -77,7 +81,7 @@ export class WindPreparedGrids {
     const [west, south, east, north] = preparedBounds(bounds);
     const span = east - west, controller = new AbortController();
     let row = 0, settled = false;
-    const grid: WindPreparedGrid = { bounds: [west, south, east, north], data, size, height, key, retain: () => {
+    const grid: WindPreparedGrid = { bounds: [west, south, east, north], data, size, height, key, serial: preparedGridSerial(), retain: () => {
       if (!references) throw new Error('Wind prepared grid is released');
       references++;
       let retained = true;
