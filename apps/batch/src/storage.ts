@@ -11,9 +11,9 @@ const R2_BODY_TIMEOUT_MS = 30_000;
 /**
  * Every R2 call retries here with SDK retries off: R2 503/429 bursts outlast sub-second backoff, and the
  * SDK's shared retry quota and unabortable sleeps fail or stall calls in a sustained burst.
- * Jittered 1, 2, 4, 8 s waits span 15-22 s; no retry starts after 30 s.
+ * Jittered 1, 2, 4, 8 s waits span 15-22 s; attempts, request timeouts and the caller's signal bound the call.
  */
-const R2_BACKOFF = { retries: 4, minTimeout: 1_000, factor: 2, maxTimeout: 8_000, maxRetryTime: 30_000, randomize: true } as const;
+const R2_BACKOFF = { retries: 4, minTimeout: 1_000, factor: 2, maxTimeout: 8_000, randomize: true } as const;
 const MAX_SHARD_TTL_SECONDS = Math.ceil(BUILD_BUDGETS.elapsedMs / 1000);
 
 /** SDK retries stop at response headers; a fresh GET must replace an interrupted body. */
@@ -24,12 +24,14 @@ function retryableBodyError(error: unknown): boolean {
 
 function retryableRequestError(error: unknown, depth = 0, includeBody = false): boolean {
   if (!error || typeof error !== 'object' || depth > 10) return false;
-  const value = error as { name?: string; code?: string; $metadata?: { httpStatusCode?: number }; $retryable?: unknown; cause?: unknown };
+  const value = error as { name?: string; code?: string; $metadata?: { httpStatusCode?: number; clockSkewCorrected?: boolean }; $retryable?: unknown; cause?: unknown };
   const status = value.$metadata?.httpStatusCode;
+  // The SDK corrected its clock offset from this response; the next signed request can succeed.
+  if (value.$metadata?.clockSkewCorrected) return true;
   if (status === 403 || status === 404 || status === 412) return false;
   if (value.name === 'AbortError') return includeBody && retryableRequestError(value.cause, depth + 1, includeBody);
   return (includeBody && retryableBodyError(error)) || status === 429 || [500, 502, 503, 504].includes(status ?? 0) || value.$retryable !== undefined
-    || ['TimeoutError', 'RequestTimeout', 'RequestTimeoutException', 'SlowDown', 'Throttling', 'ThrottlingException', 'TooManyRequestsException'].includes(value.name ?? '')
+    || ['TimeoutError', 'RequestTimeout', 'RequestTimeoutException', 'SlowDown', 'Throttling', 'ThrottlingException', 'TooManyRequestsException', 'RequestThrottled', 'RequestThrottledException', 'RequestLimitExceeded', 'PriorRequestNotComplete', 'BandwidthLimitExceeded'].includes(value.name ?? '')
     || ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN'].includes(value.code ?? '')
     || retryableRequestError(value.cause, depth + 1, includeBody);
 }

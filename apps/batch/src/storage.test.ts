@@ -15,13 +15,13 @@ const issuer = { ...env, R2_BUCKET: 'bucket', FORECAST_SHARD_CREDENTIAL_KEY: 'ab
 const shard = { CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID, R2_BUCKET: 'bucket', FORECAST_SHARD_CREDENTIAL_KEY: issuer.FORECAST_SHARD_CREDENTIAL_KEY };
 const makeStore = (value: typeof plan | (Omit<typeof plan, 'deadlineAt'> & { deadlineAt: string | undefined })) => r2ShardStorage(shard, value, Buffer.from(sealShardCredentials(issuer, value)));
 async function withBackoff<T>(start: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
   let settled = false;
   const pending = start().then(value => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
   void pending.then(() => { settled = true; }, () => { settled = true; });
   try {
     // SDK setup timers and the faked backoff have to run on alternate turns.
-    for (let step = 0; step < 120 && !settled; step++) {
+    for (let step = 0; step < 240 && !settled; step++) {
       await vi.advanceTimersByTimeAsync(250);
       if (!settled) await new Promise(resolve => { setImmediate(resolve); });
     }
@@ -517,7 +517,7 @@ describe('R2 S3 client configuration', () => {
   });
 
   it('bounds a stalled response body even after the SDK returned its headers', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
     const stalled = new Readable({ read() {} });
     const send = vi.spyOn(S3Client.prototype, 'send')
       .mockResolvedValueOnce({ ContentLength: 2, ETag: 'etag', Body: stalled } as never)
@@ -636,6 +636,20 @@ describe('R2 S3 client configuration', () => {
       controller.abort(reason);
       await expect(pending).rejects.toBe(reason);
       expect(send).toHaveBeenCalledOnce();
+    } finally { send.mockRestore(); }
+  });
+
+  it.each([
+    ['a timed-out request', Object.assign(new Error('socket timeout'), { name: 'TimeoutError' })],
+    ['a clock-skew 403 the SDK corrected', Object.assign(new Error('RequestTimeTooSkewed'), { $metadata: { httpStatusCode: 403, clockSkewCorrected: true } })]
+  ])('retries a HEAD after %s', async (_, failure) => {
+    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementationOnce(async () => {
+      await new Promise(resolve => { setTimeout(resolve, 30_000); });
+      throw failure;
+    }).mockResolvedValueOnce({ ContentLength: 2, ETag: 'etag' } as never);
+    try {
+      expect(await withBackoff(() => r2Storage({ ...env, R2_BUCKET: 'test' }).head('tile'))).toMatchObject({ size: 2, etag: 'etag' });
+      expect(send).toHaveBeenCalledTimes(2);
     } finally { send.mockRestore(); }
   });
 
