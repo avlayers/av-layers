@@ -48,6 +48,15 @@ describe('lonWindow', () => {
     expect(tiny.east - tiny.west).toBeLessThan(0.2);
   });
 
+  it('keeps the snapped centre inside [-180, 180) near the antimeridian', () => {
+    expect(scaleAdaptiveSampleBox(lonWindow(170.1, 40, 189.7, 50))).toMatchObject({ west: -197.5, east: -162.5 });
+    for (let centre = 179; centre <= 181; centre += 0.0137) for (const span of [0.05, 0.4, 3, 19.6, 60]) {
+      const box = scaleAdaptiveSampleBox(lonWindow(centre - span / 2, 10, centre + span / 2, 10 + span / 2)), middle = (box.west + box.east) / 2;
+      expect(middle).toBeGreaterThanOrEqual(-180);
+      expect(middle).toBeLessThan(180);
+    }
+  });
+
   it('finds a cached field across the seam from either side', () => {
     const field = scaleAdaptiveSampleBox(lonWindow(172, 0, 188, 10));
     expect(synopticFieldCoversView(field, lonWindow(174, 2, 186, 8))).toBe(true);

@@ -57,6 +57,9 @@ export function scaleAdaptiveSampleBox(raw: ViewportBounds): ViewportBounds & { 
   const step = 2 ** Math.max(-7, Math.min(-1, Math.floor(Math.log2(Math.min(spanLon, spanLat) * 0.12))));
   let west = Math.floor(box.west / step) * step, east = Math.ceil(box.east / step) * step;
   if (east - west > 360) { west = -180; east = 180; }
+  // Unequal outward moves can carry the centre past ±180, which a MapLibre image source rejects; a whole turn keeps the lattice.
+  const turn = (west + east) / 2 >= 180 ? -360 : (west + east) / 2 < -180 ? 360 : 0;
+  west += turn; east += turn;
   const south = Math.max(-MAX_LAT, Math.floor(box.south / step) * step), north = Math.min(MAX_LAT, Math.ceil(box.north / step) * step);
   return { west, south, east, north, key: `${west},${south},${east},${north}` };
 }
