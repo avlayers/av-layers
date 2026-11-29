@@ -97,6 +97,9 @@ combined work across all grids selected by a request.
   point queries at 100,000 requests / 10 s). The
   [wind contract](../packages/contracts/src/wind-data.ts) bounds descriptors,
   pages and chunks; serving hashes the selected range against its verified index.
+  Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
+  admission reserves 17,140 B for the configured GFS coverage (the written
+  descriptor is about 14 KB); a dense GFS frame would need about 36 KiB.
 - **Manifest cache:** 64 entries, 8 MiB max, bounded by `expiresAt`; 4
   concurrent cold loads. Validated manifest bytes also use the Cache API through
   build expiry. Shared storage entries are scoped to the API origin; each read

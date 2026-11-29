@@ -61,19 +61,25 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   const fine = windLayout(plan.fine.width, plan.fine.height, 64, undefined, fineSel.count);
   const overviews = overviewStrides(plan.native).map(stride => windOverviewLayout(plan.native, stride));
   const overviewBytes = overviews.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
-  const windChunkBytes = wind.chunkBytes, fineChunkBytes = fine.chunkBytes, pages = wind.pages + fine.pages + overviews.reduce((sum, item) => sum + item.pages, 0);
+  const lifts = liftOverviewStrides(plan.fine).map(stride => {
+    const sel = selectLiftTiles(plan.fine, stride, fineSel);
+    return { ...liftOverviewLayout(plan.fine, stride, sel.count), mask: stride === 2 ? 0 : sel.mask?.length ?? 0 };
+  });
+  const liftBytes = lifts.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
+  const windChunkBytes = wind.chunkBytes, fineChunkBytes = fine.chunkBytes;
+  const pages = wind.pages + fine.pages + overviews.reduce((sum, item) => sum + item.pages, 0) + lifts.reduce((sum, item) => sum + item.pages, 0);
   const objects = capacity.mapFrames * (2 * pages + 1) + 1;
   if (capacity.mapFrames * (2 * pages + 1) > MAX_FORECAST_RECEIPT_ENTRIES) throw new Error('Wind objects exceed receipt budget');
-  const frameDescriptorBytes = 1024 + pages * 256 + (windSel.mask?.length ?? 0) + (fineSel.mask?.length ?? 0);
+  const frameDescriptorBytes = 1024 + pages * 256 + (windSel.mask?.length ?? 0) + (fineSel.mask?.length ?? 0) + lifts.reduce((sum, item) => sum + item.mask, 0);
   const rootDescriptorBytes = 1024 + capacity.mapFrames * 256;
-  const encodedBytes = capacity.mapFrames * (windSel.count * windChunkBytes + fineSel.count * fineChunkBytes + (windSel.count + fineSel.count) * 32 + overviewBytes + frameDescriptorBytes) + rootDescriptorBytes;
-  const shardBytes = Math.max(Math.min(windSel.count, WIND_INDEX_ENTRIES) * windChunkBytes, Math.min(fineSel.count, WIND_INDEX_ENTRIES) * fineChunkBytes, ...overviews.map(item => Math.min(item.count, WIND_INDEX_ENTRIES) * item.chunkBytes));
+  const encodedBytes = capacity.mapFrames * (windSel.count * windChunkBytes + fineSel.count * fineChunkBytes + (windSel.count + fineSel.count) * 32 + overviewBytes + liftBytes + frameDescriptorBytes) + rootDescriptorBytes;
+  const shardBytes = Math.max(Math.min(windSel.count, WIND_INDEX_ENTRIES) * windChunkBytes, Math.min(fineSel.count, WIND_INDEX_ENTRIES) * fineChunkBytes, ...overviews.map(item => Math.min(item.count, WIND_INDEX_ENTRIES) * item.chunkBytes), ...lifts.map(item => Math.min(item.count, WIND_INDEX_ENTRIES) * item.chunkBytes));
   const uploadBytes = 2 * shardBytes;
   // Sequential post-loop wind upload runs after archivesAndValidation frees its buffers.
   const postLoopOverlap = Math.min(uploadBytes, capacity.workingSet?.archivesAndValidation ?? 0);
   const peakWithWindBytes = capacity.estimatedPeakBytes + 8 * 1024 * 1024 + uploadBytes - postLoopOverlap;
   if (windChunkBytes > WIND_CHUNK_LIMIT || shardBytes > MAX_V5_SHARD_BYTES || frameDescriptorBytes > WIND_FRAME_LIMIT || rootDescriptorBytes > WIND_ROOT_LIMIT || !Number.isSafeInteger(encodedBytes) || !Number.isSafeInteger(capacity.numericBytes + encodedBytes) || capacity.numericBytes + encodedBytes > BUILD_BUDGETS.numericBytes || peakWithWindBytes > BUILD_BUDGETS.workingSetBytes) throw new Error('Wind data exceeds build capacity');
-  return { tileSize, encodedBytes, objects, shardBytes, peakWithWindBytes };
+  return { tileSize, encodedBytes, objects, shardBytes, peakWithWindBytes, frameDescriptorBytes };
 }
 
 function admitWindData(maxLevels: number, plan: WindGrids, capacity: WindCapacity, sparsity?: WindSparsity): number {
@@ -430,7 +436,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     const wind = await writeGrid('wind'), fine = await writeGrid('fine'), overview = [], liftLevels = [];
     for (const stride of overviewStrides(plan.native)) overview.push({ stride, shards: await writeGrid(`overview-${stride}`, stride) });
     try {
-      for (const [stride, sel] of liftSels) liftLevels.push({ stride, ...(sel.mask ? { mask: sel.mask } : {}), shards: await writeGrid(`lift-${stride}`, stride) });
+      for (const [stride, sel] of liftSels) liftLevels.push({ stride, ...(sel.mask && stride !== 2 ? { mask: sel.mask } : {}), shards: await writeGrid(`lift-${stride}`, stride) });
     } finally { await Promise.all([...readers.values()].map(handle => handle.then(file => file.close(), () => undefined))); }
     const data = windFrameSchema.parse({
       version: WIND_FRAME_VERSION, frame: id, levels: frame.hgtM.length + 1, tileSize, fineTileSize: 64,
