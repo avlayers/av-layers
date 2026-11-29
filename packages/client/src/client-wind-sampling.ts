@@ -131,7 +131,7 @@ export function validFineCell(view: DataView, pos: number): boolean {
 }
 
 /** A lift pyramid tile: 32×32 six-byte cells with valid flag bytes. */
-function validateLiftChunk(bytes: Uint8Array): DataView {
+export function validateLiftChunk(bytes: Uint8Array): DataView {
   if (bytes.length !== LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES) throw new Error('Invalid lift chunk size');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let i = 0; i < bytes.length; i += LIFT_OVERVIEW_CELL_BYTES) {

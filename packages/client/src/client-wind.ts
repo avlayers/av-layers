@@ -12,6 +12,7 @@ import { loadWindFrame } from './client-wind-descriptor.ts';
 import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid } from './client-wind-preparation.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
+export { isTransientNumericError } from './client-wind-transport.ts';
 export { WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 export { WIND_PREPARED_GRID_BYTES, preparedBounds, preparedGridSerial, type WindPreparationOptions, type WindPreparedGrid } from './client-wind-preparation.ts';
 

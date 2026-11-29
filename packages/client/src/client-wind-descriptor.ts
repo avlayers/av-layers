@@ -13,11 +13,21 @@ interface WindFrameLayout {
   readonly fineBytes: number;
 }
 
+/** A frame descriptor this client cannot read: bad JSON, an unknown version or a layout that does not match the grids. */
+export class WindFormatError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'Invalid numeric frame', { cause });
+    this.name = 'WindFormatError';
+  }
+}
+
 const validate = (bytes: Uint8Array, frame: string, grids: { native: Grid; fine: Grid }): WindFrame => {
-  const parsed = parseWindFrame(bytes);
-  if (parsed.frame !== frame) throw new Error('Numeric frame mismatch');
-  assertWindFrameLayout(parsed, grids);
-  return parsed;
+  try {
+    const parsed = parseWindFrame(bytes);
+    if (parsed.frame !== frame) throw new Error('Numeric frame mismatch');
+    assertWindFrameLayout(parsed, grids);
+    return parsed;
+  } catch (error) { throw new WindFormatError(error); }
 };
 
 /**

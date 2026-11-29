@@ -11,3 +11,4 @@ export * from './client-seam.ts';
 
 export { ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
 export { createPreparationBudget, type PreparationBudget, type PreparationLease } from './client-preparation-budget.ts';
+export { LIFT_VIEW_MAX_BYTES, LiftMapSource, fineCellMetres, selectLiftStride, type LiftLayer, type LiftMosaic, type LiftViewRequest } from './client-lift-map.ts';

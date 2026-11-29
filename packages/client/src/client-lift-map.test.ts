@@ -1,0 +1,334 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { Grid } from '@av/contracts/geometry';
+import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, windLayout } from '@av/contracts/wind-data';
+import { encodeWindColumns } from '@av/forecast/wind';
+import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
+import { LIFT_VIEW_MAX_BYTES, LiftMapSource, fineCellMetres, selectLiftStride } from './client-lift-map.ts';
+import { createPreparationBudget } from './client-preparation-budget.ts';
+import { WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+const regional: Grid = { kind: 'regular-latlon', width: 512, height: 256, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+const global: Grid = { kind: 'regular-latlon', width: 512, height: 256, lon0: -180, lat0: 90, dx: 360 / 512, dy: -180 / 256, earthRadiusM: 6371000, wrapLongitude: true };
+
+/** Fine cell (x, y): MSL 100 + x, AGL 50 + y. Level node (X, Y) of stride s: MSL 1000 s + X, AGL 1000 s + Y. */
+function mapData(fine: Grid, options: { fineTiles?: number[]; version?: number; halo?: number } = {}) {
+  const pinned = fixtureBuild();
+  pinned.expiresAtMs = Date.now() + 60_000; pinned.manifest.expiresAt = new Date(pinned.expiresAtMs).toISOString();
+  const native = { ...fine, width: fine.width / 4, height: fine.height / 4, dx: (fine as { dx: number }).dx * 4, dy: (fine as { dy: number }).dy * 4 } as Grid;
+  for (const surface of pinned.manifest.surfaces) surface.grid = surface.kind === 'native' ? native : fine;
+  pinned.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 512 };
+  const frame = pinned.manifest.frames[0]!.id, columns = Math.ceil(fine.width / 64), total = columns * Math.ceil(fine.height / 64);
+  const present = new Uint8Array(Math.ceil(total / 8));
+  for (const tile of options.fineTiles ?? Array.from({ length: total }, (_, i) => i)) present[tile >> 3] |= 1 << (tile & 7);
+  const fineMask = encodeTileMask(present, total), fineSlots = decodeTileMask(fineMask, total);
+  // Higher levels store every tile over a stored fine tile, as the batch writer does.
+  const liftMasks = new Map(liftOverviewStrides(fine).filter(stride => stride > 2).map(stride => {
+    const layout = liftOverviewLayout(fine, stride), bits = new Uint8Array(Math.ceil(layout.total / 8));
+    for (let tile = 0; tile < total; tile++) if (present[tile >> 3]! & (1 << (tile & 7))) {
+      const t = Math.floor(Math.floor(tile / columns) / (stride / 2)) * layout.columns + Math.floor((tile % columns) / (stride / 2));
+      bits[t >> 3] |= 1 << (t & 7);
+    }
+    return [stride, encodeTileMask(bits, layout.total)] as const;
+  }));
+  const logicalOf = (mask: string | undefined, count: number, slot: number) => { const decoded = decodeTileMask(mask, count); if (!decoded) return slot; for (let t = 0; t < count; t++) if (decoded.slot(t) === slot) return t; return -1; };
+  const fineLogical = (slot: number) => logicalOf(fineMask, total, slot);
+  const shards = (count: number, bytes: number) => Array.from({ length: Math.ceil(count / 512) }, (_, page) => {
+    const n = Math.min(512, count - page * 512);
+    return { sha256: 'b'.repeat(64), indexSha256: 'c'.repeat(64), count: n, bytes: n * bytes };
+  });
+  const wind = windLayout(native.width, native.height, 16, 1), fineCount = fineSlots?.count ?? total;
+  const descriptor = { version: options.version ?? 4, frame, levels: 1, tileSize: 16, fineTileSize: 64, ...(fineMask ? { fineMask } : {}),
+    wind: shards(wind.count, wind.chunkBytes), fine: shards(fineCount, 64 * 64 * WIND_FINE_CELL_BYTES),
+    lift: liftOverviewStrides(fine).map(stride => {
+      const mask = liftMasks.get(stride), layout = liftOverviewLayout(fine, stride);
+      return { stride, ...(mask ? { mask } : {}), shards: shards(stride === 2 ? fineCount : decodeTileMask(mask, layout.total)?.count ?? layout.total, 6144) };
+    }) };
+  const fineChunk = (slot: number) => {
+    const logical = fineLogical(slot), tx = logical % columns, ty = Math.floor(logical / columns);
+    const bytes = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), view = new DataView(bytes.buffer);
+    for (let i = 0; i < 64 * 64; i++) {
+      const pos = i * WIND_FINE_CELL_BYTES, x = tx * 64 + i % 64, y = ty * 64 + Math.floor(i / 64);
+      view.setUint16(pos + FINE_CELL.liftMsl, encodeLift(100 + x), true); view.setUint16(pos + FINE_CELL.liftAgl, encodeLift(50 + y), true);
+      view.setUint8(pos + FINE_CELL.packed, (logical === options.halo && i % 64 < 32 ? 0 : 16) | STATUS_VALID);
+    }
+    return bytes;
+  };
+  const liftChunk = (stride: number, slot: number) => {
+    const layout = liftOverviewLayout(fine, stride), logical = stride === 2 ? fineLogical(slot) : logicalOf(liftMasks.get(stride), layout.total, slot);
+    const tx = logical % layout.columns, ty = Math.floor(logical / layout.columns), bytes = new Uint8Array(6144), view = new DataView(bytes.buffer);
+    for (let i = 0; i < 32 * 32; i++) {
+      const pos = i * LIFT_OVERVIEW_CELL_BYTES, x = tx * 32 + i % 32, y = ty * 32 + Math.floor(i / 32);
+      view.setUint16(pos, encodeLift(1000 * stride + x), true); view.setUint16(pos + 2, encodeLift(1000 * stride + y), true);
+    }
+    return bytes;
+  };
+  const windChunk = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 1, v: 2 }, levels: [{ height: 100, wind: { u: 2, v: 4 } }] })));
+  const requests: string[] = [];
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    const url = String(input), path = new URL(url).pathname;
+    requests.push(path);
+    if (path.endsWith(`/data/${frame}`)) return new Response(JSON.stringify(descriptor), { headers: { 'content-type': 'application/json' } });
+    const [kind, tile] = path.split('/').slice(-2) as [string, string];
+    const bytes = kind === 'wind' ? windChunk : kind === 'fine' ? fineChunk(Number(tile)) : liftChunk(Number(kind.slice(5)), Number(tile));
+    return new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'application/octet-stream' } });
+  });
+  return { pinned, frame, fetchImpl, requests, chunkRequests: () => requests.filter(path => !path.endsWith(`/data/${frame}`)) };
+}
+
+const view = (fixture: ReturnType<typeof mapData>, bounds: readonly [number, number, number, number], metresPerPixel: number) =>
+  ({ build: fixture.pinned, frame: fixture.frame, bounds, metresPerPixel, priority: 'foreground' as const, signal: new AbortController().signal });
+const texel = (mosaic: Exclude<Awaited<ReturnType<LiftMapSource['load']>>, 'unavailable'>, x: number, y: number) => {
+  const i = (y - mosaic.originY) * mosaic.width + (x - mosaic.originX);
+  return { msl: decodeLift(mosaic.msl[i]!), agl: decodeLift(mosaic.agl[i]!), mslFlags: mosaic.mslFlags[i], aglFlags: mosaic.aglFlags[i] };
+};
+
+it('picks the coarsest level of at most two pixels a cell and holds a level through small zoom changes', () => {
+  const strides = [1, 2, 4, 8, 16], fine = fineCellMetres(regional);
+  expect(fine).toBeCloseTo(27_830);
+  expect(fineCellMetres({ kind: 'lambert-conformal', dxM: 3000 } as Grid)).toBe(3000);
+  expect(selectLiftStride(strides, fine, 20_000)).toBe(1);
+  expect(selectLiftStride(strides, fine, 60_000)).toBe(4);
+  expect(selectLiftStride(strides, fine, 1e7)).toBe(16);
+  // At 50 km a pixel the ideal level is 2, but level 4 (2.2 px a cell) is kept.
+  expect(selectLiftStride(strides, fine, 50_000)).toBe(2);
+  expect(selectLiftStride(strides, fine, 50_000, 4)).toBe(4);
+  expect(selectLiftStride(strides, fine, 40_000, 4)).toBe(2);
+  expect(selectLiftStride(strides, fine, 200_000, 2)).toBe(8);
+});
+
+it('builds a fine mosaic equal to the source cells and a coarse mosaic from the pyramid', async () => {
+  const fixture = mapData(regional), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const fine = await source.load(view(fixture, [20, 5, 30, 10], 20_000));
+  if (fine === 'unavailable') throw new Error('unavailable');
+  expect(fine).toMatchObject({ stride: 1, buildId: fixture.pinned.manifest.buildId, frame: fixture.frame });
+  expect(fine.bytes).toBe(fine.width * fine.height * 6);
+  for (const [x, y] of [[80, 20], [100, 40], [fine.originX, fine.originY], [fine.originX + fine.width - 1, fine.originY + fine.height - 1]] as const) {
+    expect(texel(fine, x, y)).toEqual({ msl: 100 + x, agl: 50 + y, mslFlags: STATUS_VALID, aglFlags: STATUS_VALID });
+  }
+  const coarse = await source.load(view(fixture, [0, 0, 120, 60], 1e7));
+  if (coarse === 'unavailable') throw new Error('unavailable');
+  // The 32 × 16 level fills one tile; the mosaic keeps only the level's own nodes.
+  expect(coarse).toMatchObject({ stride: 16, originX: 0, originY: 0, width: 32, height: 16 });
+  expect(texel(coarse, 5, 3)).toMatchObject({ msl: 16_005, agl: 16_003 });
+  expect(fixture.chunkRequests().filter(path => path.includes('/lift-16/'))).toHaveLength(1);
+  fine.release(); coarse.release();
+});
+
+it('moves to a coarser level when a view exceeds the 1 MiB cap', async () => {
+  const fixture = mapData(regional), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  // The whole grid needs 32 fine tiles (1.25 MiB) but 32 level-2 tiles (192 KiB).
+  expect(32 * 64 * 64 * WIND_FINE_CELL_BYTES).toBeGreaterThan(LIFT_VIEW_MAX_BYTES);
+  const mosaic = await source.load(view(fixture, [0, 0, 128, 64], 1));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(mosaic).toMatchObject({ stride: 2, width: 256, height: 128 });
+  expect(fixture.chunkRequests().every(path => path.includes('/lift-2/'))).toBe(true);
+  mosaic.release();
+});
+
+it('leaves tiles the mask omits outside and reads stored tiles by slot', async () => {
+  const fixture = mapData(regional, { fineTiles: [0, 2, 8, 9, 10] }), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  // Fine x 0..191, y 0..127: tiles 0, 1, 2 and 8, 9, 10; tile 1 is not stored.
+  const mosaic = await source.load(view(fixture, [1, 1, 47, 31], 5000));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(mosaic).toMatchObject({ stride: 1, originX: 0, originY: 0, width: 192, height: 128 });
+  expect(texel(mosaic, 100, 10)).toMatchObject({ mslFlags: STATUS_OUTSIDE, aglFlags: STATUS_OUTSIDE });
+  expect([mosaic.msl[10 * mosaic.width + 100], mosaic.agl[10 * mosaic.width + 100]]).toEqual([0, 0]);
+  expect(texel(mosaic, 150, 10)).toMatchObject({ msl: 250, agl: 60, mslFlags: STATUS_VALID });
+  expect(texel(mosaic, 100, 100)).toMatchObject({ msl: 200, agl: 150, mslFlags: STATUS_VALID });
+  expect(fixture.chunkRequests().map(path => path.split('/').slice(-2).join('/')).sort()).toEqual(['fine/0', 'fine/1', 'fine/2', 'fine/3', 'fine/4']);
+  mosaic.release();
+});
+
+it('keeps a wrapped view across the antimeridian in one contiguous box', async () => {
+  const fixture = mapData(global), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const mosaic = await source.load(view(fixture, [170, -10, -170, 10], 20_000));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(mosaic).toMatchObject({ stride: 1, originX: 448, width: 128 });
+  expect(texel(mosaic, 500, 128)).toMatchObject({ msl: 600 });
+  // Texel column 64 of the box is fine column 0 of the grid, past the seam.
+  expect(texel(mosaic, 512, 128)).toMatchObject({ msl: 100 });
+  mosaic.release();
+});
+
+it('remembers a build whose map-data this client cannot read', async () => {
+  const fixture = mapData(regional, { version: 3 }), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  expect(await source.load(view(fixture, [20, 5, 30, 10], 20_000))).toBe('unavailable');
+  expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(true);
+  const calls = fixture.fetchImpl.mock.calls.length;
+  expect(await source.load(view(fixture, [20, 5, 30, 10], 20_000))).toBe('unavailable');
+  expect(fixture.fetchImpl.mock.calls.length).toBe(calls);
+});
+
+it('shares chunks through the cache: warmed and previously loaded tiles are not fetched again', async () => {
+  const fixture = mapData(regional), cache = new WindDataCache();
+  const first = new LiftMapSource({ baseUrl: 'https://api.test', cache, fetchImpl: fixture.fetchImpl });
+  await first.warm(view(fixture, [20, 5, 30, 10], 20_000));
+  const warmed = fixture.chunkRequests().length;
+  expect(warmed).toBeGreaterThan(0);
+  const second = new LiftMapSource({ baseUrl: 'https://api.test', cache, fetchImpl: fixture.fetchImpl });
+  const mosaic = await second.load(view(fixture, [20, 5, 30, 10], 20_000));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(fixture.chunkRequests().length).toBe(warmed);
+  // Fine chunks use the same cache keys as the wind source's fine companion chunks.
+  expect(fixture.chunkRequests().every(path => /\/data\/[^/]+\/fine\/\d+$/.test(path))).toBe(true);
+  mosaic.release();
+});
+
+it('reserves mosaic bytes in the preparation budget and releases them once', async () => {
+  const fixture = mapData(regional), budget = createPreparationBudget(64 * 1024 * 1024);
+  const source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(undefined, undefined, budget), budget, fetchImpl: fixture.fetchImpl });
+  const mosaic = await source.load(view(fixture, [20, 5, 30, 10], 20_000));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(budget.snapshot()['lift-mosaic']).toBe(mosaic.bytes);
+  mosaic.release(); mosaic.release();
+  expect(budget.snapshot()['lift-mosaic'] ?? 0).toBe(0);
+  const tight = createPreparationBudget(2 * 1024 * 1024);
+  const limited = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(undefined, undefined, tight), budget: tight, fetchImpl: fixture.fetchImpl });
+  // Bytes already cached: only the mosaic allocation is left to refuse.
+  await limited.warm(view(fixture, [20, 5, 30, 10], 20_000));
+  const held = tight.reserve('other', tight.limit - tight.used - 10 * 1024)!;
+  expect(held).not.toBeNull();
+  await expect(limited.load(view(fixture, [20, 5, 30, 10], 20_000))).rejects.toBeInstanceOf(WindCapacityError);
+  held.release();
+});
+
+const wrapped = (width: number): Grid => ({ ...global, width, dx: 360 / width });
+const references = (cache: WindDataCache) => [...(cache as unknown as { entries: Map<string, { references: number }> }).entries.values()].reduce((sum, entry) => sum + entry.references, 0);
+
+it('wraps grids whose level width is not a whole number of tiles at the level width', async () => {
+  // 480 fine columns: 7.5 fine tiles; level 4 has 120 nodes, 3.75 tiles.
+  const fixture = mapData(wrapped(480)), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const fine = await source.load(view(fixture, [170, -10, -170, 10], 20_000));
+  if (fine === 'unavailable') throw new Error('unavailable');
+  expect(fine).toMatchObject({ stride: 1, originX: 448, width: 96 });
+  expect(texel(fine, 479, 128)).toMatchObject({ msl: 579 });
+  // Node 480 is grid column 0, straight after column 479.
+  expect(texel(fine, 480, 128)).toMatchObject({ msl: 100, mslFlags: STATUS_VALID });
+  const coarse = await source.load(view(fixture, [-180, -80, 180, 80], 250_000));
+  if (coarse === 'unavailable') throw new Error('unavailable');
+  // The whole world at level 4: 120 nodes, every column present, so nothing moves.
+  expect(coarse).toMatchObject({ stride: 4, originX: 0, width: 120, height: 64 });
+  fine.release(); coarse.release();
+});
+
+it('does not shift tiles on a wrapped grid when the view does not cross the seam', async () => {
+  const fixture = mapData(wrapped(480)), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  // Fine x 13 … 240: tiles 0 … 3 of 7.5, more than half of the tile columns but not across the seam.
+  const mosaic = await source.load(view(fixture, [-170, -10, 0, 10], 20_000));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(mosaic).toMatchObject({ originX: 0, width: 256 });
+  mosaic.release();
+});
+
+it('holds a level through small zoom changes across loads, and warming does not move it', async () => {
+  const fixture = mapData(regional), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const stride = async (metresPerPixel: number) => { const mosaic = await source.load(view(fixture, [20, 5, 30, 10], metresPerPixel)); if (mosaic === 'unavailable') throw new Error('unavailable'); mosaic.release(); return mosaic.stride; };
+  expect(await stride(60_000)).toBe(4);
+  expect(await stride(50_000)).toBe(4);
+  await source.warm({ ...view(fixture, [20, 5, 30, 10], 1e7) });
+  expect(await stride(50_000)).toBe(4);
+  expect(await stride(40_000)).toBe(2);
+});
+
+it('treats halo fine cells as outside and reads masked pyramid levels by slot', async () => {
+  const fixture = mapData(regional, { fineTiles: [2, 3, 10], halo: 3 }), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const fine = await source.load(view(fixture, [33, 1, 63, 31], 10_000));
+  if (fine === 'unavailable') throw new Error('unavailable');
+  expect(fine.originX).toBe(128);
+  expect(texel(fine, 200, 10)).toMatchObject({ mslFlags: STATUS_OUTSIDE });
+  expect(texel(fine, 230, 10)).toMatchObject({ msl: 330, mslFlags: STATUS_VALID });
+  fine.release();
+  // Level 4 stores only logical tile 1 (over fine tiles 2, 3 and 10), in slot 0.
+  const coarse = await source.load(view(fixture, [33, 1, 63, 31], 100_000));
+  if (coarse === 'unavailable') throw new Error('unavailable');
+  expect(coarse).toMatchObject({ stride: 4, originX: 32, originY: 0, width: 32, height: 32 });
+  expect(texel(coarse, 40, 10)).toMatchObject({ msl: 4040, agl: 4010 });
+  expect(texel(coarse, 40, 20)).toMatchObject({ msl: 4040, agl: 4020 });
+  expect(fixture.chunkRequests().filter(path => path.includes('/lift-4/')).map(path => path.split('/').at(-1))).toEqual(['0']);
+  coarse.release();
+});
+
+it('returns an empty mosaic for a view over no stored tile and releases every cache hold', async () => {
+  const cache = new WindDataCache(), fixture = mapData(regional, { fineTiles: [0] }), source = new LiftMapSource({ baseUrl: 'https://api.test', cache, fetchImpl: fixture.fetchImpl });
+  const empty = await source.load(view(fixture, [100, 40, 120, 60], 20_000));
+  if (empty === 'unavailable') throw new Error('unavailable');
+  expect([empty.width, empty.height, empty.bytes]).toEqual([0, 0, 0]);
+  expect(references(cache)).toBe(0);
+  const controller = new AbortController();
+  const aborted = source.load({ ...view(fixture, [1, 1, 10, 10], 20_000), signal: controller.signal });
+  controller.abort();
+  await expect(aborted).rejects.toBeDefined();
+  expect(references(cache)).toBe(0);
+});
+
+it('reuses the fine chunks a wind source already fetched', async () => {
+  const fixture = mapData(regional), cache = new WindDataCache();
+  const wind = new WindDataSource('https://api.test', { cache, fetchImpl: fixture.fetchImpl });
+  expect(await wind.load({ build: fixture.pinned, frame: fixture.frame, bounds: [20, 5, 30, 10] })).toBe('ready');
+  const windFine = fixture.chunkRequests().filter(path => path.includes('/fine/'));
+  expect(windFine.length).toBeGreaterThan(0);
+  const before = fixture.requests.length;
+  const source = new LiftMapSource({ baseUrl: 'https://api.test', cache, fetchImpl: fixture.fetchImpl });
+  const mosaic = await source.load(view(fixture, [20, 5, 30, 10], 20_000));
+  if (mosaic === 'unavailable') throw new Error('unavailable');
+  expect(fixture.requests.slice(before).filter(path => path.includes('/fine/'))).toEqual([]);
+  expect(texel(mosaic, 100, 30)).toMatchObject({ msl: 200 });
+  mosaic.release(); wind.dispose();
+});
+
+it('does not remember a transient descriptor failure as unsupported', async () => {
+  const fixture = mapData(regional);
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response('x', { status: 503 }));
+  const source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl, retries: 0 } as never);
+  await source.load(view(fixture, [20, 5, 30, 10], 20_000)).catch(() => undefined);
+  expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
+});
+
+it('stops a load disposed while its descriptor is pending, fetching no chunks and remembering nothing', async () => {
+  for (const version of [4, 3]) {
+    const fixture = mapData(regional, version === 3 ? { version: 3 } : undefined);
+    let open!: () => void;
+    const gate = new Promise<void>(resolve => { open = resolve; });
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => { await gate; return fixture.fetchImpl(input, init); });
+    const source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl });
+    const pending = source.load(view(fixture, [20, 5, 30, 10], 20_000));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    source.dispose(); open();
+    expect(await pending).toBe('unavailable');
+    expect(fixture.chunkRequests()).toHaveLength(0);
+    expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
+  }
+});
+
+it('keeps a wrapped lift level contiguous across the seam with a partial last tile', async () => {
+  const fixture = mapData(wrapped(480)), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const mosaic = await source.load(view(fixture, [150, -10, -150, 10], 200_000));
+  if (mosaic === 'unavailable') throw new Error('Expected a mosaic');
+  expect(mosaic.stride).toBeGreaterThan(1);
+  const across = Math.ceil(480 / mosaic.stride);
+  // Fixture lift is 1000 × stride plus the node column, so the seam steps from across − 1 back to 0.
+  expect(mosaic.originX).toBeLessThan(across);
+  expect(mosaic.originX + mosaic.width).toBeGreaterThan(across);
+  expect(texel(mosaic, across - 1, 30).msl).toBe(1000 * mosaic.stride + across - 1);
+  expect(texel(mosaic, across, 30).msl).toBe(1000 * mosaic.stride);
+  expect(texel(mosaic, across + 1, 30).msl).toBe(1000 * mosaic.stride + 1);
+});
+
+it('keeps the hysteresis of the latest foreground view when an older load finishes last', async () => {
+  const fixture = mapData(regional);
+  let open!: () => void, gated = true;
+  const gate = new Promise<void>(resolve => { open = resolve; });
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => { if (gated && String(input instanceof Request ? input.url : input).includes('/lift-')) { gated = false; await gate; } return fixture.fetchImpl(input, init); });
+  const source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl });
+  const older = source.load(view(fixture, [20, 5, 30, 10], 400_000));
+  await vi.waitFor(() => expect(gated).toBe(false));
+  const newer = await source.load(view(fixture, [20, 5, 30, 10], 1_000));
+  open();
+  const old = await older;
+  if (old === 'unavailable' || newer === 'unavailable') throw new Error('Expected mosaics');
+  expect(old.stride).not.toBe(newer.stride);
+  expect((source as unknown as { previousStride: Map<string, number> }).previousStride.get(fixture.pinned.manifest.buildId)).toBe(newer.stride);
+});
