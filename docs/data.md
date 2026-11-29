@@ -125,7 +125,7 @@ the 7-day `N` / `N-1` retention policy in
 | Scalar sample shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/samples/g{group}-b{shard}.bin` | `frame-group-block-shards-v1` | `16 × 16` blocks with `+1` right/bottom seam (`17 × 17` interior cells), 5-byte cell records (`f32 value`, `u8 flags`) across `group.frameCount × surface.layers.length` channels; [sample-pack.ts](../packages/forecast/src/sample-pack.ts) |
 | Native profile shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/profiles/g{group}-b{shard}.bin` | `native-column-profile-v1` | Same `16 × 16` block/seam geometry; `8 + 14 × levelCount` bytes per cell-frame (`i16 terrainM`, `u16 count`, `u8 status`, `u8 version = 1`, `u16 sfcPressureDecaPa`, and `levelCount` ascending 14-byte levels); [profile-pack.ts](../packages/forecast/src/profile-pack.ts) |
 | Map raster archives | `builds/{model}/{buildId}/{layer}/{frame}.pmtiles` | PMTiles v3 (`256 × 256` lossless WebP) | Rendered for `renderedLayers(manifest.layers)` across the `mapFrameCount` prefix; [render.ts](../apps/batch/src/render.ts) |
-| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 3` | Equal-sized `wind` (`WND2`), `fine`, and `overview-{2,4,8,16}` chunks with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
+| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 4` | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}` and `lift-{stride}` chunks with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
 
 ## Numeric wind map data
 
@@ -136,15 +136,17 @@ builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
 [wind-data.ts](../packages/contracts/src/wind-data.ts) owns the wire contract:
 
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}` returns a JSON
-  `WindFrameDescriptor` (`version: 3`, `tileSize: 16`, `fineTileSize: 64`,
-  `levels`, `wind`, `fine`, optional `overview`, and optional canonical base64
+  `WindFrameDescriptor` (`version: 4`, `tileSize: 16`, `fineTileSize: 64`,
+  `levels`, `wind`, `fine`, optional `overview`, the `lift` pyramid (each level with
+  `stride`, optional `mask` and `shards`), and optional canonical base64
   bitsets `windMask` / `fineMask`). When a mask is present, bit `i` (`bytes[i >> 3] & (1 << (i & 7))`)
   marks whether logical row-major tile `i` intersects active coverage; all-outside
   tiles are omitted and compact slot `s` maps to the `s`-th set bit.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}` returns raw
-  `application/octet-stream` bytes for `kind` in `wind`, `fine`, or
-  `overview-{stride}` (`2`, `4`, `8`, `16`). `{tile}` is either a single compact
-  slot (`0`) or a contiguous single-page inclusive span (`start-end`, up to `1 MiB`).
+  `application/octet-stream` bytes for `kind` in `wind`, `fine`,
+  `overview-{stride}` or `lift-{stride}`. `{tile}` is either a single compact
+  slot (`0`) or a contiguous single-page inclusive span (`start-end`, up to `1 MiB`
+  and `64` chunks). A `200` chunk response is gzip-compressed on send.
   Each page stores up to `512` equal-sized chunks in `{kind}-{page}.bin` paired
   with `512 × 32`-byte SHA-256 digests in `{kind}-{page}.idx`.
 
@@ -154,12 +156,39 @@ Little-endian binary chunk layouts:
   `u16 levels`, `u32 columns = tileSize²`), followed for each column by a 9-byte
   10 m surface vector (`f32 u`, `f32 v`, `u8 status`) and `levels` ascending
   13-byte upper-air records (`f32 heightMsl`, `f32 u`, `f32 v`, `u8 status`).
-- `fine`: `fineTileSize²` 10-byte cells (`f32 terrainM`, `f32 liftMslM`,
-  `u8 packedFlags = terrainStatus | (liftStatus << 2) | (outputBit << 4)`,
-  `u8 support`).
-- `overview-{stride}`: `32 × 32` coarse cells × `12` vertical modes (`surface`,
-  fixed AGL heights `20, 100, 300, 600, 1000, 1500, 2000, 3000, 4000, 5000 m`,
-  and `lift`) × 9-byte vector (`f32 u`, `f32 v`, `u8 status`, `108` bytes/cell).
+- `fine`: `fineTileSize²` 10-byte cells (`i16 terrainM`, `u16 liftMsl`, `u16 liftAgl`,
+  `u8 mslFlags`, `u8 aglFlags`, `u8 packed = terrainStatus | (outputBit << 4)`, `u8 0`).
+  Stored lift is `round(metres) + LIFT_VALUE_OFFSET` (1000) and 0 when the status is unavailable or
+  outside; each flags byte holds the status in bits 0–1 and support bits 2–7. A
+  lift or terrain value the encoding cannot hold is written as unavailable.
+- `lift-{stride}`: doubling strides from 2 until one tile covers the fine grid. Each
+  tile is `32 × 32` cells of 6 bytes (`u16 liftMsl`, `u16 liftAgl`, `u8 mslFlags`,
+  `u8 aglFlags`). A level-2 cell aggregates 2 × 2 fine cells; each higher level
+  aggregates 2 × 2 cells of the level below, so a cell is a mean of means, not
+  a direct mean over `stride × stride` fine cells. Each layer is aggregated on
+  its own: outside inputs (including halo fine cells without the output bit and
+  cells past the grid edge) win only when they outnumber covered ones. Among
+  covered inputs, valid wins unless no-lift inputs outnumber it; otherwise
+  no-lift wins unless unavailable inputs outnumber it; otherwise the cell is
+  unavailable. A valid cell keeps
+  the support bits held by at least half of its valid inputs. A level tile is
+  stored when it covers any stored fine tile. Level 2 tiles are the fine tiles,
+  so level 2 never carries a `mask` and uses `fineMask`; higher levels carry
+  their own `mask` when they are sparse.
+  The preview's lift map reads the coarsest level whose cells are at most two
+  screen pixels (fine tiles when no `lift-{stride}` level is that fine), keeps a
+  level up to 2.5 pixels a cell while zooming, and steps coarser while the
+  fetched set would pass 1 MiB or the mosaic 2 MiB.
+- `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
+  heights (modes) are `surface`, the fixed AGL heights
+  `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
+  Chunk id is `mode × tiles + tile`, so a client fetches only the height it
+  draws; `tiles` is `⌈⌈width / stride⌉ / 32⌉ × ⌈⌈height / stride⌉ / 32⌉` of the
+  native grid. Each chunk is three planes: `i16` u, `i16` v (little-endian,
+  `0.01 m/s`) and a `u8` status plane, `5,120` bytes. A valid value outside
+  `±327.67 m/s` is stored as unavailable. Status uses the layer status codes
+  (`0` valid, `1` no lift, `2` unavailable, `3` outside), and a cell that is not
+  valid holds zero for u and v.
 
 ## Colour and interpolation
 

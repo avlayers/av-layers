@@ -15,7 +15,7 @@ function build() {
   return fixtureBuild({ expiresAt: new Date(Date.now() + 86_400_000).toISOString(), createdAt: new Date().toISOString() });
 }
 
-function harness() {
+function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'] & { model: string }) {
   const builds = [build(), build()];
   const calls: string[] = [];
   const intent: PreviewIntent = {
@@ -31,7 +31,7 @@ function harness() {
   const latest = vi.fn(async (model: string) => { calls.push(model); return builds[0]!; });
   const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string }[]);
   const session = createForecastSession({
-    api: { latest, catalog } as unknown as ApiClient,
+    api: { latest, catalog } as unknown as ApiClient, handoff,
     writer: {
       forecast: update => { calls.push(`forecast:${JSON.stringify(update)}`); },
       intent: update => { current = { ...current, ...update }; calls.push(`intent:${JSON.stringify(update)}`); },
@@ -187,5 +187,66 @@ describe('forecast session', () => {
       expect(test.catalog).toHaveBeenCalledTimes(2);
       expect(test.calls.some(call => call.includes('"newRun":"A newer'))).toBe(false);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('discovery handoff', () => {
+  it('uses a matching handed-off latest request instead of a second call', async () => {
+    const handed = build(), controller = new AbortController();
+    const test = harness({ model: 'gfs', result: Promise.resolve(handed), controller });
+    await test.session.load('gfs');
+    expect(test.latest).not.toHaveBeenCalled();
+    expect(test.session.build).toBe(handed);
+    await test.session.updateRun();
+    expect(test.latest).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts a handoff for another model and fetches normally', async () => {
+    const controller = new AbortController();
+    const test = harness({ model: 'icon-eu', result: new Promise(() => undefined), controller });
+    await test.session.load('gfs');
+    expect(controller.signal.aborted).toBe(true);
+    expect(test.latest).toHaveBeenCalledWith('gfs', expect.anything());
+    expect(test.session.build).toBe(test.builds[0]);
+  });
+
+  it('reports a rejected handoff through the normal failure path', async () => {
+    const result = Promise.reject(new Error('latest unavailable')); result.catch(() => undefined);
+    const test = harness({ model: 'gfs', result, controller: new AbortController() });
+    await test.session.load('gfs');
+    expect(test.calls).toContain('cleared:latest unavailable');
+    expect(test.latest).not.toHaveBeenCalled();
+  });
+});
+
+describe('discovery handoff cancellation', () => {
+  it('cancels a handed latest request when its load is replaced', async () => {
+    const controller = new AbortController();
+    const test = harness({ model: 'gfs', result: new Promise(() => undefined), controller });
+    const first = test.session.load('gfs');
+    await Promise.resolve();
+    await test.session.load('icon-eu');
+    await first;
+    expect(controller.signal.aborted).toBe(true);
+    expect(test.latest).toHaveBeenCalledWith('icon-eu', expect.anything());
+  });
+
+  it('shares and caches a handed catalog across Auto attempts, whoever is waiting', async () => {
+    let resolve!: (models: never[]) => void;
+    const result = new Promise<never[]>(done => { resolve = done; });
+    const test = harness({ model: 'auto', result, controller: new AbortController() });
+    type AutoApi = { catalog(options?: { signal?: AbortSignal }): Promise<unknown> };
+    const apis: AutoApi[] = [];
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: AutoApi) => { apis.push(api); return null; });
+    await test.session.load('auto');
+    const aborted = new AbortController();
+    const first = apis[0]!.catalog({ signal: aborted.signal }).catch(error => error);
+    aborted.abort(new Error('moved'));
+    expect(await first).toEqual(new Error('moved'));
+    const second = apis[0]!.catalog({});
+    resolve([]);
+    expect(await second).toEqual([]);
+    expect(await apis[0]!.catalog({})).toEqual([]);
+    expect(test.catalog).not.toHaveBeenCalled();
   });
 });

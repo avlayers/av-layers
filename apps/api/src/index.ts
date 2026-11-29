@@ -33,7 +33,7 @@ import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError,
 import { WIND_INDEX_ENTRIES, windFrameSchema } from '@av/contracts/wind-data';
 import { windChunk, windFrame } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
-import { Problem, fail, query, response, json, finish, cached, validIp, validateId, canceledRequest, handleError } from './http';
+import { Problem, fail, query, response, json, finish, cached, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
 
 type Env = {
@@ -349,7 +349,7 @@ app.openAPIRegistry.registerPath(
     path: '/v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}',
     request: { params: z.object({ model: param, buildId: param, frame: param, kind: param, tile: param }), query: z.object({}) },
     responses: {
-      200: { description: 'Verified numeric wind, fine companion, or overview chunk (single tile or start-end span)', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
+      200: { description: 'Verified numeric wind, fine, overview or lift chunk (single tile or start-end span)', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
       ...problemResponses
     }
   })
@@ -370,14 +370,14 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame')), kind = requiredParam(c, 'kind'), span = /^(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(requiredParam(c, 'tile'));
   const start = span ? Number(span[1]) : -1, end = span ? Number(span[2] ?? span[1]) : -1;
-  if ((kind !== 'wind' && kind !== 'fine' && !/^overview-[1-9][0-9]{0,4}$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= 64 || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
+  if ((kind !== 'wind' && kind !== 'fine' && !/^(?:overview|lift)-[1-9][0-9]{0,4}$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= 64 || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
   const { entry, manifest: m } = await pinnedBuild(c);
   const result = await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, end - start + 1);
     return response(chunk as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, chunk.etag);
   });
   result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return result;
+  return gzipOnSend(result);
 });
 
 registerJsonRoute(

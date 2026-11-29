@@ -82,7 +82,7 @@ for (const testCase of realCases) it.skipIf(!testCase.enabled)(`round-trips real
       manifest.frames = [manifest.frames[0]]; manifest.mapFrameCount = 1;
       for (const surface of manifest.surfaces) surface.grid = grid;
       const writer = createWindDataWriter(out, manifest.model, manifest.buildId, provider.maxLevels, prepared.plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
-      await writer.writeFrame(cropped, manifest.frames[0].id, { values: Float32Array.from(frame.terrainM, value => value + 1000), flags: new Uint8Array(64) }, prepared, { elevationM: frame.terrainM, valid: Uint8Array.from(frame.missing.terrain, value => value ? 0 : 1) });
+      await writer.writeFrame(cropped, manifest.frames[0].id, { msl: { values: Float32Array.from(frame.terrainM, value => value + 1000), flags: new Uint8Array(64) }, agl: { values: new Float32Array(frame.terrainM.length).fill(1000), flags: new Uint8Array(64) } }, prepared, { elevationM: frame.terrainM, valid: Uint8Array.from(frame.missing.terrain, value => value ? 0 : 1) });
       const reference = await writer.finish(), data = await localWindData(out, manifest);
       expect(data?.reference).toEqual(reference);
       const bucket = { async get(key: string, options?: { range?: { offset: number; length: number } }) {

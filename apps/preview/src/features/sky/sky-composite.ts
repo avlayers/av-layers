@@ -129,6 +129,9 @@ export class SkyComposite implements MapChannel {
     this.syncActiveFrame();
   }
 
+  /** Frame intent for synoptic horizon warming; see `SynopticSampler.preferFrames`. */
+  preferFrames(frames: readonly string[]): void { this.sampler.preferFrames(frames); }
+
   /** Pre-fetches synoptic and/or rain data for an upcoming frame or hovered channel button. */
   prepare(build: PinnedBuild, frame: string, channel?: SkyChannel): void {
     if (!this.supported || this.disposed || build.expiresAtMs <= Date.now()) return;

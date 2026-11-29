@@ -5,7 +5,8 @@ import { renderedFrames } from '@av/contracts/publication';
 import { removeProtocol } from 'maplibre-gl';
 import { canRetainRasterOverview, MAX_RASTER_SOURCES } from './raster-budget';
 import { FOCUS_DWELL_MS, RasterOverview, type PreviewDraw } from './raster-overview';
-import type { ChannelView, MapChannel } from '../../channels/channel';
+import type { ChannelView } from '../../channels/channel';
+import type { LiftSurface } from '../../channels/lift-surface';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { coveredTileKeys, DetailTracker } from './detail-readiness';
 import { sameOverlayState, type OverlayState } from './overlay-state';
@@ -14,6 +15,7 @@ import { BytePrefetcher, predictSelections } from './raster-prefetch';
 import { registerRasterProtocol } from './raster-protocol';
 import { RasterStaging } from './raster-staging';
 import { matches, RasterBudgetError, releaseAll, SlotPool, type RasterSelection, type Slot } from './raster-slots';
+import { SelectionTrace } from '../../platform/trace';
 
 export type { OverlayState } from './overlay-state';
 type Selection = RasterSelection;
@@ -24,12 +26,13 @@ export interface RasterOverlayOptions { budget?: PreparationBudget; protectedByt
  * Slots and budget live in `SlotPool`, the overview/detail paint handoff in `RasterStaging`, tile
  * accounting in `DetailTracker` and byte warming in `BytePrefetcher`; this class sequences them.
  */
-export class RasterOverlay implements MapChannel {
+export class RasterOverlay implements LiftSurface {
   private protocol: RasterTileSourceProtocol | null = null;
   private readonly pool: SlotPool;
   private readonly prefetch: BytePrefetcher;
   private readonly detail = new DetailTracker();
   private readonly paint: RasterStaging;
+  private readonly trace = new SelectionTrace();
   private overview: RasterOverview | null = null;
   private refineTimer: ReturnType<typeof setTimeout> | null = null;
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -155,7 +158,7 @@ export class RasterOverlay implements MapChannel {
     if (this.paint.pendingOverview) {
       const step = this.paint.renderOverview(overviewPainted);
       if (step === 'stale') { this.refresh(); this.emit(); }
-      else if (step === 'committed') { this.emit(); this.advance(); }
+      else if (step === 'committed') { if (this.paint.coarse) this.trace.mark('av:uploaded', this.paint.coarse); this.emit(); this.advance(); }
       return;
     }
     const next = this.paint.pendingPaint;
@@ -163,7 +166,7 @@ export class RasterOverlay implements MapChannel {
     if (next.build.expiresAtMs <= Date.now()) { this.refresh(); return; }
     this.paint.pendingPaint = null;
     const previous = this.active;
-    this.pool.unwatch(); this.active = next; this.paint.coarse = null;
+    this.pool.unwatch(); this.active = next; this.paint.coarse = null; this.trace.mark('av:uploaded', next);
     next.transport.setInteractive(true);
     if (previous !== next) previous?.transport.setInteractive(false);
     this.replacementFailed = false; this.incomplete = this.pool.problem(next);
@@ -209,6 +212,7 @@ export class RasterOverlay implements MapChannel {
     return true;
   }
   private idle(): void {
+    this.trace.idle();
     if (this.settled()) return;
     this.advance();
     for (const slot of [...this.slots]) if (slot !== this.active) this.abandonEmpty(slot);
@@ -249,6 +253,7 @@ export class RasterOverlay implements MapChannel {
     this.replacementFailed = false; this.incomplete = this.pool.problem(this.active);
     if (matches(this.active, this.requested) && !this.active?.staleTheme) {
       for (const s of this.slots) if (s !== this.active) s.transport.setInteractive(false);
+      this.trace.shown(this.requested);
       this.prefetch.cancel(); this.advance(); this.emit(); return;
     }
     let target = this.slots.find(s => matches(s, this.requested) && !s.staleTheme);
@@ -261,7 +266,7 @@ export class RasterOverlay implements MapChannel {
     }
     if (target) { target.transport.setInteractive(true); this.prefetch.cancel(); this.emit(); this.advance(); return; }
     this.prefetch.cancel(this.requested); this.emit();
-    this.paint.stageOverview();
+    if (this.paint.stageOverview()) { this.trace.mark('av:bytes-ready', this.requested); this.trace.mark('av:prepared', this.requested); }
     if (this.overview?.state.total) { this.armDetail(this.requested); return; }
     this.loadDetail(this.requested);
   }
@@ -414,11 +419,12 @@ export class RasterOverlay implements MapChannel {
         this.pool.unwatch();
       }
       if (!next.successful) { this.abandon(next); return; }
+      this.trace.mark('av:bytes-ready', next);
       if (this.pool.problem(next) && this.overview?.ready(next.build, next.layer, next.frame)) { this.abandon(next); this.paint.stageOverview(); return; }
       if (!matches(this.paint.coarse ?? this.active, next)) this.options.beforeReveal?.(next);
       this.map.setPaintProperty(next.id, 'raster-opacity', this.effectiveOpacity());
       if (this.active && this.active !== next) this.map.setPaintProperty(this.active.id, 'raster-opacity', 0);
-      this.overview?.hide(); this.paint.pendingPaint = next; this.prefetch.cancel(); return;
+      this.overview?.hide(); this.paint.pendingPaint = next; this.trace.mark('av:prepared', next); this.prefetch.cancel(); return;
     }
     if (!this.paint.stageOverview()) this.prepareNext();
   }

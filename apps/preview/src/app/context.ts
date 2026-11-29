@@ -1,7 +1,4 @@
-import {
-  ApiClient, createForecastRequestScheduler, createPreparationBudget, PointSeriesController, type PinnedBuild
-} from '@av/client';
-import { WindDataCache } from '@av/client/wind';
+import type { PinnedBuild } from '@av/client';
 import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
 import type { createForecastSession } from '../features/forecast/forecast-session';
@@ -9,39 +6,20 @@ import type { createLocationController } from '../features/location/location-con
 import type { CoverageSeam } from '../features/map/coverage-seam';
 import type { MapCamera, maplibregl } from '../features/map/map-controller';
 import { createHistoryController } from '../features/navigation/history-controller';
-import { preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from '../features/raster/raster-budget';
-import type { RasterOverlay } from '../features/raster/raster-overlay';
+import type { LiftSurface } from '../channels/lift-surface';
 import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
 import type { PointWiring } from './point-wiring';
-import { apiBaseUrl, createStartup, offlineFixture, safeStorage } from './startup';
+import { createStartup, safeStorage } from './startup';
+import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
-
-/** Request scheduling, memory budget, API and caches: everything the app builds before the map. */
-function createServices() {
-  const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  const preparationBudget = createPreparationBudget(preparationBudgetBytes(deviceMemory), { foregroundReserveBytes: 24 * 1024 * 1024 });
-  const maxActive = Number(import.meta.env.VITE_FORECAST_REQUESTS ?? 24);
-  if (![16, 24, 32].includes(maxActive)) throw new Error('Invalid forecast request profile');
-  const requestLimits = { maxActive, maxPrefetchActive: maxActive - 4 };
-  const forecastScheduler = createForecastRequestScheduler({
-    budget: preparationBudget, maxActive, maxBackgroundActive: requestLimits.maxPrefetchActive,
-    maxInFlightBytes: maxActive * 1024 * 1024, maxBackgroundBytes: requestLimits.maxPrefetchActive * 1024 * 1024
-  });
-  const api = new ApiClient({ baseUrl: apiBaseUrl, fetchImpl: forecastScheduler.fetch, budget: preparationBudget });
-  return {
-    preparationBudget, requestLimits, forecastScheduler, api,
-    pointSeries: new PointSeriesController(api),
-    windCache: new WindDataCache(WIND_CACHE_CAPACITY_BYTES, 4096, preparationBudget)
-  };
-}
 
 /** The parts created on `start`, once the map exists; null before start and after disposal. */
 interface LiveParts {
   map: maplibregl.Map | null;
   camera: MapCamera | null;
-  overlay: RasterOverlay | null;
+  overlay: LiftSurface | null;
   sky: SkyComposite | null;
   seam: CoverageSeam | null;
   wind: WindWiring | null;
@@ -55,7 +33,7 @@ interface LiveParts {
  * Shared state of one preview app. The wiring modules in this folder each take the context and
  * the shared `ops` table, and call each other only through `ops`, so none of them owns another.
  */
-export function createPreviewContext() {
+export function createPreviewContext(given?: Services) {
   const startup = createStartup(window.location.search, safeStorage());
   const store = createPreviewStore(startup.initial);
   const { view } = store;
@@ -65,7 +43,7 @@ export function createPreviewContext() {
     push: url => window.history.pushState(null, '', url),
     replace: url => window.history.replaceState(null, '', url)
   }, offlineFixture);
-  const services = createServices();
+  const services = given ?? createServices();
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
     map: null, camera: null, overlay: null, sky: null, seam: null,
@@ -74,7 +52,9 @@ export function createPreviewContext() {
   const state = {
     admissionEpoch: 0, rasterPending: false, windPending: false,
     lastTimelineLat: Number.NaN, lastTimelineLng: Number.NaN,
-    urlReady: false, selectingOverlay: false, destroyed: false
+    urlReady: false, selectingOverlay: false, destroyed: false,
+    /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
+    scrubDirection: 1 as -1 | 1
   };
   const lifecycle = new AbortController();
   const intent = () => view.intent.value;

@@ -79,3 +79,43 @@ it('shares real R2 reads across disconnects and bounds cache responses', async (
     await deadline(server.close(), 4000, 'Worker shutdown');
   }
 }, 25_000);
+
+it('gzips marked responses on send, from a build and from the response cache', async () => {
+  const { request } = await import('node:http'), { gunzipSync } = await import('node:zlib');
+  const server = createTestHarness({ workers: [{ config: {
+    name: 'av-serving-gzip-test', main: fileURLToPath(new URL('./runtime-worker.ts', import.meta.url)),
+    compatibility_date: '2026-10-01', compatibility_flags: ['enable_request_signal'],
+    r2_buckets: [{ binding: 'BUCKET', bucket_name: 'local-runtime-test' }]
+  } }] });
+  try {
+    const { url: base } = await deadline(server.listen(), 8000, 'Worker boot');
+    /** The body exactly as it crossed the wire; `fetch` would decode it. */
+    const raw = (headers: Record<string, string>) => new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Buffer }>((resolve, reject) => {
+      const call = request(new URL('/gzip', base), { headers }, res => {
+        const parts: Buffer[] = [];
+        res.on('data', part => parts.push(part as Buffer));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(parts) }));
+        res.on('error', reject);
+      });
+      call.on('error', reject); call.setTimeout(4000, () => call.destroy(new Error('gzip request timed out'))); call.end();
+    });
+    const plain = Uint8Array.from({ length: 64 * 1024 }, (_, index) => (index >> 6) & 255);
+    const stats = async () => (await fetch(new URL('/stats', base), { signal: AbortSignal.timeout(4000) })).json() as Promise<{ gzipReady: boolean; gzipBuilds: number }>;
+    for (const source of ['build', 'cache'] as const) {
+      const wire = await raw({ 'accept-encoding': 'gzip' });
+      expect(wire.status).toBe(200);
+      expect(wire.headers['content-encoding']).toBe('gzip');
+      expect(wire.headers['content-length'] === undefined || Number(wire.headers['content-length']) === wire.body.length).toBe(true);
+      expect(wire.body.length).toBeLessThan(plain.length / 4);
+      expect(gunzipSync(wire.body).length, source).toBe(plain.length);
+      expect(new Uint8Array(gunzipSync(wire.body))).toEqual(plain);
+      if (source === 'build') await vi.waitFor(async () => { expect((await stats()).gzipReady).toBe(true); }, { timeout: 2500, interval: 10 });
+    }
+    expect((await stats()).gzipBuilds).toBe(1);
+    const again = await raw({ 'accept-encoding': 'gzip', 'if-none-match': 'W/"chunk-etag"' });
+    expect(again.status).toBe(304);
+    expect(again.body.length).toBe(0);
+  } finally {
+    await deadline(server.close(), 4000, 'Worker shutdown');
+  }
+}, 25_000);

@@ -1,15 +1,15 @@
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
-import { WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, windOverviewLayout } from '@av/contracts/wind-data';
-import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_CUMULUS } from '@av/contracts/layers';
+import { decodeLift, decodeTileMask, FINE_CELL, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, windOverviewLayout } from '@av/contracts/wind-data';
+import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { createWindDataWriter, localWindData } from './wind-data.js';
+import { aggregateLift, createWindDataWriter, estimateWindData, encodeFineTargets, localWindData } from './wind-data.js';
 
 it('admits the complete encoded, index and descriptor estimate before creating artifacts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wind-budget-'));
@@ -17,13 +17,14 @@ it('admits the complete encoded, index and descriptor estimate before creating a
     const grid = { kind: 'regular-latlon' as const, width: 2, height: 2, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
     const plan = { native: grid, fine: grid }, frames = 2, levels = 3;
     const chunkBytes = 12 + 16 * 16 * (9 + 13 * (levels + 1)), fineBytes = 64 * 64 * WIND_FINE_CELL_BYTES;
-    const overviewBytes = windOverviewLayout(grid, 2).chunkBytes;
-    const estimate = frames * (chunkBytes + fineBytes + overviewBytes + 3 * 32 + 1024 + 3 * 256) + 1024 + frames * 256;
+    // The overview publishes one chunk per mode, all in one shard.
+    const overview = windOverviewLayout(grid, 2), overviewBytes = overview.count * overview.chunkBytes, liftBytes = liftOverviewLayout(grid, 2).chunkBytes;
+    const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + (3 + overview.count) * 32 + 1024 + 4 * 256) + 1024 + frames * 256;
     const capacity = { mapFrames: frames, numericBytes: BUILD_BUDGETS.numericBytes - estimate, estimatedPeakBytes: 0 };
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, capacity)).not.toThrow();
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, numericBytes: capacity.numericBytes + 1 })).toThrow('Wind data exceeds build capacity');
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, estimatedPeakBytes: BUILD_BUDGETS.workingSetBytes })).toThrow('Wind data exceeds build capacity');
-    const reserved = 8 * 1024 * 1024 + 2 * Math.max(chunkBytes, fineBytes, overviewBytes);
+    const reserved = 8 * 1024 * 1024 + 2 * Math.max(chunkBytes, fineBytes, overviewBytes, liftBytes);
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, estimatedPeakBytes: BUILD_BUDGETS.workingSetBytes - reserved })).not.toThrow();
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, estimatedPeakBytes: BUILD_BUDGETS.workingSetBytes - reserved + 1 })).toThrow('Wind data exceeds build capacity');
     expect(await readdir(root)).toEqual([]);
@@ -65,8 +66,12 @@ it('admits the GFS sparse wind estimate with multi-level headroom alongside exis
 
 it.each(PRODUCTS)('admits actual full and partial shard pages for $modelId', product => {
   const plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor!);
-  expect(() => createWindDataWriter('.', product.modelId, 'build', product.capabilities.maxVerticalLevels, plan,
-    { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 })).not.toThrow();
+  const admit = () => createWindDataWriter('.', product.modelId, 'build', product.capabilities.maxVerticalLevels, plan,
+    { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
+  // A dense GFS frame (every fine tile, nine lift levels) needs about 36 KiB of descriptor; its
+  // configured sparse coverage needs 21 KiB (see the sparse admission test below).
+  if (product.modelId === 'gfs') expect(() => estimateWindData(product.capabilities.maxVerticalLevels, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 })).toThrow('Wind data exceeds build capacity');
+  else expect(admit).not.toThrow();
 });
 
 it.each(PRODUCTS)('admits sparse wind alongside configured whole-domain and shard capacity for $modelId', async product => {
@@ -98,33 +103,43 @@ it('rejects an encoded object set that cannot fit its receipt before creating ar
     { mapFrames: 120, numericBytes: 0, estimatedPeakBytes: 0 })).toThrow('Wind objects exceed receipt budget');
 });
 
-it('preserves exact fine terrain and lift targets with statuses, support and coverage', async () => {
+it('encodes v4 fine cells with both lift layers, statuses, support and coverage', () => {
+  const grid = { kind: 'regular-latlon' as const, width: 8, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  const coverage = sparseCoverageFromDense({ width: 8, height: 1, wrapLongitude: false, gridHash: 'a'.repeat(64), output: Uint8Array.of(0x3f), halo: Uint8Array.of(0x40) });
+  const prepared = { plan: { native: grid, fine: grid }, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
+  // 0 valid, 1 no-lift (MSL = terrain, AGL = 0), 2 unavailable (NaN), 3 lift beyond uint16, 4 terrain beyond int16, 5 invalid terrain, 6 halo, 7 outside.
+  const terrain = { elevationM: Float32Array.of(123.4, 845.6, 10, 10, 40000, 21, 30), valid: Uint8Array.of(1, 1, 1, 1, 1, 0, 1) };
+  const msl = { values: Float32Array.of(1345.4, 845.6, NaN, 70000, 500, 600, 700), flags: Uint8Array.of(SUPPORT_CUMULUS, STATUS_NO_LIFT, SUPPORT_CUMULUS, 0, 0, 0, STATUS_UNAVAILABLE) };
+  const agl = { values: Float32Array.of(1222, 0, NaN, -2000, 490, 579, 0), flags: Uint8Array.of(0, STATUS_NO_LIFT, 0, 0, 0, 0, STATUS_UNAVAILABLE) };
+  const bytes = encodeFineTargets(prepared, terrain, { msl, agl }, 0, 0);
+  expect(bytes.length).toBe(64 * 64 * WIND_FINE_CELL_BYTES);
+  const view = new DataView(bytes.buffer), at = (i: number, field: keyof typeof FINE_CELL) => i * WIND_FINE_CELL_BYTES + FINE_CELL[field];
+  const cell = (i: number) => ({ terrain: view.getInt16(at(i, 'terrain'), true), msl: decodeLift(view.getUint16(at(i, 'liftMsl'), true)), agl: decodeLift(view.getUint16(at(i, 'liftAgl'), true)),
+    mslFlags: view.getUint8(at(i, 'mslFlags')), aglFlags: view.getUint8(at(i, 'aglFlags')), packed: view.getUint8(at(i, 'packed')), reserved: view.getUint8(i * WIND_FINE_CELL_BYTES + 9) });
+  expect(cell(0)).toEqual({ terrain: 123, msl: 1345, agl: 1222, mslFlags: SUPPORT_CUMULUS, aglFlags: 0, packed: 16, reserved: 0 });
+  expect(cell(1)).toEqual({ terrain: 846, msl: 846, agl: 0, mslFlags: STATUS_NO_LIFT, aglFlags: STATUS_NO_LIFT, packed: 16, reserved: 0 });
+  expect(cell(2)).toMatchObject({ msl: -1000, agl: -1000, mslFlags: SUPPORT_CUMULUS | STATUS_UNAVAILABLE, aglFlags: STATUS_UNAVAILABLE });
+  expect(cell(3)).toMatchObject({ msl: -1000, agl: -1000, mslFlags: STATUS_UNAVAILABLE, aglFlags: STATUS_UNAVAILABLE });
+  expect(cell(4)).toMatchObject({ terrain: 0, msl: 500, agl: 490, packed: 16 | STATUS_UNAVAILABLE });
+  expect(cell(5)).toMatchObject({ terrain: 0, msl: 600, agl: 579, packed: 16 | STATUS_UNAVAILABLE });
+  expect(cell(6)).toEqual({ terrain: 30, msl: -1000, agl: -1000, mslFlags: STATUS_UNAVAILABLE, aglFlags: STATUS_UNAVAILABLE, packed: 0, reserved: 0 });
+  expect(cell(7)).toEqual({ terrain: 0, msl: -1000, agl: -1000, mslFlags: STATUS_OUTSIDE, aglFlags: STATUS_OUTSIDE, packed: STATUS_OUTSIDE, reserved: 0 });
+  expect(cell(64)).toMatchObject({ mslFlags: STATUS_OUTSIDE, packed: STATUS_OUTSIDE });
+});
+
+it('writes and verifies a v4 frame through the local map-data reader', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wind-fine-'));
   try {
     const grid = { kind: 'regular-latlon' as const, width: 8, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
     const plan = { native: grid, fine: grid };
     const coverage = sparseCoverageFromDense({ width: 8, height: 1, wrapLongitude: false, gridHash: 'a'.repeat(64), output: Uint8Array.of(0x3f), halo: Uint8Array.of(0x40) });
     const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
-    const terrain = { elevationM: Float32Array.of(123.4, -45.6, 40000, -40000, NaN, Infinity, 21), valid: Uint8Array.of(1, 1, 1, 1, 1, 1, 0) };
-    const lift = { values: Float32Array.of(345.4, -20.6, 40000, -40000, NaN, Infinity, 22), flags: Uint8Array.of(0, STATUS_NO_LIFT | SUPPORT_CUMULUS, 0, 0, 0, 0, STATUS_UNAVAILABLE) };
+    const terrain = { elevationM: new Float32Array(7).fill(100), valid: new Uint8Array(7).fill(1) };
+    const field = { values: new Float32Array(7).fill(900), flags: new Uint8Array(7) };
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
     const frame = { hgtM: [new Float32Array()], activeIndices: new Uint32Array() } as unknown as NormalizedFrame;
-    await writer.writeFrame(frame, 'f1', lift, prepared, terrain);
-    const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/fine-0.bin'));
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const cell = (i: number) => ({ terrain: view.getFloat32(i * WIND_FINE_CELL_BYTES, true), lift: view.getFloat32(i * WIND_FINE_CELL_BYTES + 4, true), flags: view.getUint8(i * WIND_FINE_CELL_BYTES + 8), support: view.getUint8(i * WIND_FINE_CELL_BYTES + 9) });
-    expect(cell(0)).toEqual({ terrain: terrain.elevationM[0], lift: lift.values[0], flags: 16, support: 0 });
-    expect(cell(1)).toEqual({ terrain: terrain.elevationM[1], lift: lift.values[1], flags: 16 | (STATUS_NO_LIFT << 2), support: SUPPORT_CUMULUS });
-    for (const i of [0, 1]) {
-      expect(cell(i).terrain).toBe(terrain.elevationM[i]);
-      expect(cell(i).lift).toBe(lift.values[i]);
-    }
-    expect(cell(2)).toMatchObject({ terrain: 40000, lift: 40000 });
-    expect(cell(3)).toMatchObject({ terrain: -40000, lift: -40000 });
-    for (const i of [4, 5]) expect(cell(i)).toEqual({ terrain: 0, lift: 0, flags: 16 | STATUS_UNAVAILABLE | (STATUS_UNAVAILABLE << 2), support: 0 });
-    expect(cell(6)).toEqual({ terrain: 0, lift: 22, flags: STATUS_UNAVAILABLE | (STATUS_UNAVAILABLE << 2), support: 0 });
-    expect(cell(7)).toEqual({ terrain: 0, lift: 0, flags: STATUS_OUTSIDE | (STATUS_OUTSIDE << 2), support: 0 });
-    expect(JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8')).version).toBe(3);
+    await writer.writeFrame(frame, 'f1', { msl: field, agl: field }, prepared, terrain);
+    expect(JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8')).version).toBe(4);
     expect(writer.finishShard().frames).toHaveLength(1);
     const reference = await writer.finish(), controller = new AbortController();
     const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }],
@@ -151,7 +166,7 @@ it('aborts mid-frame without registering partial objects', async () => {
     const spy = vi.spyOn(AbortSignal.prototype, 'throwIfAborted').mockImplementation(function (this: AbortSignal) { if (++calls === 4) local.abort(new Error('cancelled')); check.call(this); });
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, controller.signal);
     const frame = { hgtM: [new Float32Array()], activeIndices: new Uint32Array() } as unknown as NormalizedFrame;
-    await expect(writer.writeFrame(frame, 'f1', { values: new Float32Array(), flags: new Uint8Array() }, { plan } as WholeDomainPrepared, { elevationM: new Float32Array(), valid: new Uint8Array() }, combined)).rejects.toThrow('cancelled');
+    await expect(writer.writeFrame(frame, 'f1', { msl: { values: new Float32Array(), flags: new Uint8Array() }, agl: { values: new Float32Array(), flags: new Uint8Array() } }, { plan } as WholeDomainPrepared, { elevationM: new Float32Array(), valid: new Uint8Array() }, combined)).rejects.toThrow('cancelled');
     expect((await stat(join(root, 'builds/gfs/build/map-data/f1/wind-0.bin'))).size).toBeGreaterThan(0);
     expect(() => writer.finishShard()).toThrow('Wind frame count differs');
     spy.mockRestore();
@@ -178,20 +193,26 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
     for (let y = 0; y < grid.height; y++) for (let x = 8; x < 16; x++) lift.flags[sparseCoverageLookup(coverage, x, y)!.offset] = STATUS_NO_LIFT;
     for (let y = 0; y < grid.height; y++) for (let x = 20; x < 23; x++) lift.flags[sparseCoverageLookup(coverage, x, y)!.offset] = STATUS_NO_LIFT;
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
-    await writer.writeFrame(frame, 'f1', lift, prepared, { elevationM: values(0), valid: new Uint8Array(cells).fill(1) });
-    const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/overview-4-0.bin')), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const offset = (cell: number, mode: number) => cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
-    expect(view.getUint8(offset(0, WIND_OVERVIEW_VALUES - 1) + 8)).toBe(0);
-    expect(view.getFloat32(offset(0, WIND_OVERVIEW_VALUES - 1), true)).toBeGreaterThan(1);
-    expect(view.getUint8(offset(2, WIND_OVERVIEW_VALUES - 1) + 8)).toBe(STATUS_NO_LIFT);
-    expect(view.getUint8(offset(5, WIND_OVERVIEW_VALUES - 1) + 8)).toBe(STATUS_NO_LIFT);
-    expect(view.getFloat32(offset(5, WIND_OVERVIEW_VALUES - 1), true)).toBe(0);
-    expect(view.getUint8(offset(2, 0) + 8)).toBe(0);
-    expect(view.getFloat32(offset(2, 0), true)).toBe(1);
-    expect(view.getUint8(offset(0, 1) + 8)).toBe(0);
-    expect(view.getUint8(offset(0, WIND_OVERVIEW_VALUES - 2) + 8)).toBe(STATUS_UNAVAILABLE);
-    expect(view.getFloat32(offset(0, WIND_OVERVIEW_VALUES - 2), true)).toBe(0);
-    expect(view.getFloat32(2 * 32 * 32 * WIND_OVERVIEW_CELL_BYTES, true)).toBe(257);
+    await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: values(0), valid: new Uint8Array(cells).fill(1) });
+    const layout = windOverviewLayout(grid, 4), bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/overview-4-0.bin'));
+    expect(layout.tiles).toBe(3);
+    expect(bytes.length).toBe(layout.count * WIND_OVERVIEW_CHUNK_BYTES);
+    // One published chunk per mode and tile; tiles of one mode are consecutive.
+    const chunk = (mode: number, tile = 0) => new DataView(bytes.buffer, bytes.byteOffset + overviewChunkId(mode, tile, layout.tiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
+    const liftMode = chunk(WIND_OVERVIEW_MODES - 1), surface = chunk(0);
+    expect(overviewStatus(liftMode, 0)).toBe(0);
+    expect(overviewU(liftMode, 0)).toBeGreaterThan(1);
+    expect(overviewStatus(liftMode, 2)).toBe(STATUS_NO_LIFT);
+    expect(overviewStatus(liftMode, 5)).toBe(STATUS_NO_LIFT);
+    expect(overviewU(liftMode, 5)).toBe(0);
+    expect(overviewStatus(surface, 2)).toBe(0);
+    expect(overviewU(surface, 2)).toBe(1);
+    expect(overviewStatus(chunk(1), 0)).toBe(0);
+    expect(overviewStatus(chunk(WIND_OVERVIEW_MODES - 2), 0)).toBe(STATUS_UNAVAILABLE);
+    expect(overviewU(chunk(WIND_OVERVIEW_MODES - 2), 0)).toBe(0);
+    expect(overviewU(chunk(0, 2), 0)).toBe(257);
+    // The interleaved scratch tiles the next level read are not left behind.
+    expect((await readdir(join(root, 'builds/gfs/build/map-data/f1'))).filter(name => name.endsWith('.scratch'))).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -215,7 +236,7 @@ it('omits all-outside wind and fine tiles with sparse masks and preserves coasta
     const lift = { values: new Float32Array(storedCount), flags: new Uint8Array(storedCount).fill(STATUS_NO_LIFT) };
     const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
-    await writer.writeFrame(frame, 'f1', lift, prepared, { elevationM: new Float32Array(fineCells), valid: new Uint8Array(fineCells).fill(1) });
+    await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: new Float32Array(fineCells), valid: new Uint8Array(fineCells).fill(1) });
     const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
     expect(descriptor.wind).toHaveLength(1);
     expect(descriptor.wind[0].count).toBe(1);
@@ -226,13 +247,173 @@ it('omits all-outside wind and fine tiles with sparse masks and preserves coasta
     expect(descriptor.fineMask).toBe(expectedMask);
     // Stride-4 coastal cell ox=4 (native x=16..19, y=0..3) has only 4/16 no-lift cells and 12/16 outside ocean cells -> stays STATUS_OUTSIDE.
     const overview = await readFile(join(root, 'builds/gfs/build/map-data/f1/overview-4-0.bin'));
-    const ov = new DataView(overview.buffer, overview.byteOffset, overview.byteLength);
-    expect(ov.getUint8(3 * WIND_OVERVIEW_CELL_BYTES + (WIND_OVERVIEW_VALUES - 1) * 9 + 8)).toBe(STATUS_OUTSIDE);
-    expect(ov.getUint8(4 * WIND_OVERVIEW_CELL_BYTES + (WIND_OVERVIEW_VALUES - 1) * 9 + 8)).toBe(STATUS_OUTSIDE);
+    const ovTiles = windOverviewLayout(native, 4).tiles;
+    const ov = new DataView(overview.buffer, overview.byteOffset + overviewChunkId(WIND_OVERVIEW_MODES - 1, 0, ovTiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
+    expect(overviewStatus(ov, 3)).toBe(STATUS_OUTSIDE);
+    expect(overviewStatus(ov, 4)).toBe(STATUS_OUTSIDE);
     const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }],
       surfaces: [{ kind: 'native', grid: native }, { kind: 'fine', grid: fine }] } as ManifestV5;
     writer.finishShard();
     const ref = await writer.finish();
     expect((await localWindData(root, manifest))!.reference).toEqual(ref);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+describe('lift pyramid', () => {
+  const cell = (status: number, value = 0, support = 0) => ({ value, flags: status | support });
+  const valid = (value: number, support = 0) => cell(STATUS_VALID, value, support);
+
+  it('aggregates each status branch, its ties and the support majority', () => {
+    expect(aggregateLift([valid(100), valid(201), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE)])).toEqual(valid(151));
+    expect(aggregateLift([valid(100), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE)])).toEqual(cell(STATUS_OUTSIDE));
+    expect(aggregateLift([])).toEqual(cell(STATUS_OUTSIDE));
+    expect(aggregateLift([valid(100), cell(STATUS_NO_LIFT, 50)])).toEqual(valid(100));
+    expect(aggregateLift([valid(100), cell(STATUS_NO_LIFT, 50), cell(STATUS_NO_LIFT, 70)])).toEqual(cell(STATUS_NO_LIFT, 60));
+    expect(aggregateLift([cell(STATUS_NO_LIFT, 40), cell(STATUS_UNAVAILABLE)])).toEqual(cell(STATUS_NO_LIFT, 40));
+    expect(aggregateLift([cell(STATUS_NO_LIFT, 40), cell(STATUS_UNAVAILABLE), cell(STATUS_UNAVAILABLE)])).toEqual(cell(STATUS_UNAVAILABLE));
+    expect(aggregateLift([cell(STATUS_UNAVAILABLE), cell(STATUS_OUTSIDE)])).toEqual(cell(STATUS_UNAVAILABLE));
+    expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1, SUPPORT_CUMULUS), valid(1), valid(1, SUPPORT_CUMULUS)]).flags).toBe(SUPPORT_CUMULUS);
+    expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1), valid(1)]).flags).toBe(STATUS_VALID);
+    expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1)]).flags).toBe(SUPPORT_CUMULUS);
+  });
+
+  it('writes a sparse pyramid that decodes at every level and ends in one tile', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'av-lift-pyramid-'));
+    try {
+      const fine = { kind: 'regular-latlon' as const, width: 300, height: 200, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+      const native = { ...fine, width: 75, height: 50, dx: 1, dy: 1 }, plan = { native, fine };
+      // Output in fine tiles (0,0) and (1,0) only: x < 128, y < 64.
+      const cells = fine.width * fine.height, output = new Uint8Array(Math.ceil(cells / 8));
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) { const i = y * fine.width + x; output[i >> 3] |= 1 << (i & 7); }
+      const coverage = sparseCoverageFromDense({ width: fine.width, height: fine.height, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo: new Uint8Array(output.length) });
+      const stored = coverage.blockIds.length * 256;
+      const msl = { values: new Float32Array(stored).fill(1500), flags: new Uint8Array(stored) };
+      const agl = { values: new Float32Array(stored).fill(700), flags: new Uint8Array(stored) };
+      const activeIndices = Uint32Array.from({ length: 32 * 16 }, (_, i) => Math.floor(i / 32) * native.width + (i % 32));
+      const n = activeIndices.length, values = (v: number) => new Float32Array(n).fill(v), zeros = () => new Uint8Array(n);
+      const aux = (v: number) => ({ values: values(v), missing: zeros() });
+      const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
+        missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
+      const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
+      const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
+      await writer.writeFrame(frame, 'f1', { msl, agl }, prepared, { elevationM: new Float32Array(cells), valid: new Uint8Array(cells).fill(1) });
+      const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
+      expect(descriptor.lift.map((level: { stride: number }) => level.stride)).toEqual(liftOverviewStrides(fine));
+      // Level 2 tiles equal fine tiles: 2 of 5 × 4 stored. Level 4: 1 of 3 × 2. Level 8 and up: one tile.
+      expect(descriptor.lift.map((level: { shards: { count: number }[] }) => level.shards[0]!.count)).toEqual([2, 1, 1, 1]);
+      expect(descriptor.fineMask).toBeDefined(); expect(descriptor.lift[0].mask).toBeUndefined();
+      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const at = (view: DataView, tile: number, x: number, y: number) => ({ msl: decodeLift(view.getUint16(tile * 6144 + (y * 32 + x) * 6, true)),
+        agl: decodeLift(view.getUint16(tile * 6144 + (y * 32 + x) * 6 + 2, true)), mslFlags: view.getUint8(tile * 6144 + (y * 32 + x) * 6 + 4) });
+      for (const stride of liftOverviewStrides(fine)) expect(at(await read(stride), 0, 0, 0)).toEqual({ msl: 1500, agl: 700, mslFlags: STATUS_VALID });
+      // Level 8 cell 16 covers fine x 128..135: outside coverage.
+      expect(at(await read(8), 0, 16, 0).mslFlags).toBe(STATUS_OUTSIDE);
+      const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }], surfaces: [{ kind: 'native', grid: native }, { kind: 'fine', grid: fine }] } as ManifestV5;
+      writer.finishShard();
+      const ref = await writer.finish();
+      expect((await localWindData(root, manifest))!.reference).toEqual(ref);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('treats halo cells as outside, keeps odd edge rows covered and aggregates each lift layer on its own', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'av-lift-halo-'));
+    try {
+      const fine = { kind: 'regular-latlon' as const, width: 300, height: 201, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+      const native = { ...fine, width: 75, height: 51, dx: 1, dy: 1 }, plan = { native, fine };
+      // Output: fine tile 0 (x, y < 64) and the bottom rows y 192..200 of column 0. Halo: x 64..67 beside tile 0.
+      const cells = fine.width * fine.height, output = new Uint8Array(Math.ceil(cells / 8)), halo = new Uint8Array(output.length);
+      const set = (bits: Uint8Array, x: number, y: number) => { const i = y * fine.width + x; bits[i >> 3] |= 1 << (i & 7); };
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) set(output, x, y);
+      for (let y = 192; y < 201; y++) for (let x = 0; x < 64; x++) set(output, x, y);
+      for (let y = 0; y < 64; y++) for (let x = 64; x < 68; x++) set(halo, x, y);
+      const coverage = sparseCoverageFromDense({ width: fine.width, height: fine.height, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo });
+      const stored = coverage.blockIds.length * 256;
+      const msl = { values: new Float32Array(stored).fill(1500), flags: new Uint8Array(stored) }, agl = { values: new Float32Array(stored).fill(700), flags: new Uint8Array(stored) };
+      for (let y = 0; y < fine.height; y++) for (let x = 0; x < 32; x++) {
+        const hit = sparseCoverageLookup(coverage, x, y);
+        if (hit) { agl.values[hit.offset] = 0; agl.flags[hit.offset] = STATUS_NO_LIFT; }
+      }
+      const activeIndices = Uint32Array.from({ length: native.width * native.height }, (_, i) => i);
+      const n = activeIndices.length, values = (v: number) => new Float32Array(n).fill(v), zeros = () => new Uint8Array(n);
+      const aux = (v: number) => ({ values: values(v), missing: zeros() });
+      const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
+        missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
+      const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
+      const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
+      await writer.writeFrame(frame, 'f1', { msl, agl }, prepared, { elevationM: new Float32Array(cells), valid: new Uint8Array(cells).fill(1) });
+      const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
+      const fineTiles = decodeTileMask(descriptor.fineMask, 20)!, slot = (tile: number) => fineTiles.slot(tile);
+      expect([slot(0), slot(1), slot(15)].every(value => value >= 0)).toBe(true);
+      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const at = (view: DataView, tile: number, x: number, y: number) => { const pos = tile * 6144 + (y * 32 + x) * 6;
+        return { msl: decodeLift(view.getUint16(pos, true)), agl: decodeLift(view.getUint16(pos + 2, true)), mslFlags: view.getUint8(pos + 4), aglFlags: view.getUint8(pos + 5) }; };
+      const lift2 = await read(2), lift4 = await read(4);
+      // Fine tile 1 holds only halo cells with valid field flags: every level-2 cell over it is outside.
+      expect(at(lift2, slot(1), 0, 0)).toMatchObject({ mslFlags: STATUS_OUTSIDE, aglFlags: STATUS_OUTSIDE });
+      expect(at(lift2, slot(1), 1, 10)).toMatchObject({ mslFlags: STATUS_OUTSIDE, aglFlags: STATUS_OUTSIDE });
+      // The last level-2 row covers fine row 200 and the missing row 201: two covered inputs win the tie.
+      expect(at(lift2, slot(15), 0, 4)).toEqual({ msl: 1500, agl: 0, mslFlags: STATUS_VALID, aglFlags: STATUS_NO_LIFT });
+      expect(at(lift2, slot(15), 20, 4)).toEqual({ msl: 1500, agl: 700, mslFlags: STATUS_VALID, aglFlags: STATUS_VALID });
+      // Each layer keeps its own status through level 4 (tile 0 covers fine x, y < 128).
+      expect(at(lift4, 0, 0, 0)).toEqual({ msl: 1500, agl: 0, mslFlags: STATUS_VALID, aglFlags: STATUS_NO_LIFT });
+      expect(at(lift4, 0, 10, 0)).toEqual({ msl: 1500, agl: 700, mslFlags: STATUS_VALID, aglFlags: STATUS_VALID });
+      expect(at(lift4, 0, 16, 0)).toMatchObject({ mslFlags: STATUS_OUTSIDE, aglFlags: STATUS_OUTSIDE });
+      writer.finishShard();
+      await writer.finish();
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('reads stored children by slot when slots differ from tile indices', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'av-lift-slots-'));
+    try {
+      const fine = { kind: 'regular-latlon' as const, width: 300, height: 200, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+      const native = { ...fine, width: 75, height: 50, dx: 1, dy: 1 }, plan = { native, fine };
+      // Output in fine tiles 7 (2,1) and 14 (4,2) of a 5 × 4 grid: stored in slots 0 and 1.
+      const cells = fine.width * fine.height, output = new Uint8Array(Math.ceil(cells / 8));
+      const mark = (tx: number, ty: number) => { for (let y = ty * 64; y < Math.min(fine.height, ty * 64 + 64); y++) for (let x = tx * 64; x < Math.min(fine.width, tx * 64 + 64); x++) { const i = y * fine.width + x; output[i >> 3] |= 1 << (i & 7); } };
+      mark(2, 1); mark(4, 2);
+      const coverage = sparseCoverageFromDense({ width: fine.width, height: fine.height, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo: new Uint8Array(output.length) });
+      const stored = coverage.blockIds.length * 256;
+      const msl = { values: new Float32Array(stored), flags: new Uint8Array(stored) }, agl = { values: new Float32Array(stored).fill(700), flags: new Uint8Array(stored) };
+      for (let y = 0; y < fine.height; y++) for (let x = 0; x < fine.width; x++) {
+        const hit = sparseCoverageLookup(coverage, x, y);
+        if (hit) msl.values[hit.offset] = x < 256 ? 1000 : 2000;
+      }
+      const activeIndices = Uint32Array.from({ length: native.width * native.height }, (_, i) => i);
+      const n = activeIndices.length, values = (v: number) => new Float32Array(n).fill(v), zeros = () => new Uint8Array(n);
+      const aux = (v: number) => ({ values: values(v), missing: zeros() });
+      const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
+        missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
+      const prepared = { plan, fine: { mask: { coverage } } } as unknown as WholeDomainPrepared;
+      const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
+      await writer.writeFrame(frame, 'f1', { msl, agl }, prepared, { elevationM: new Float32Array(cells), valid: new Uint8Array(cells).fill(1) });
+      const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
+      // Admission reserves a fixed header, 256 B per page and every mask the descriptor carries.
+      const written = (await readFile(join(root, 'builds/gfs/build/map-data/f1.json'))).length;
+      const levels: { mask?: string; shards: unknown[] }[] = [...(descriptor.overview ?? []), ...descriptor.lift];
+      const pages = descriptor.wind.length + descriptor.fine.length + levels.reduce((sum, level) => sum + level.shards.length, 0);
+      const masks = [descriptor.windMask, descriptor.fineMask, ...levels.map(level => level.mask)].reduce((sum: number, mask?: string) => sum + (mask?.length ?? 0), 0);
+      const estimate = estimateWindData(1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, { activeIndices, fineCoverage: coverage }).frameDescriptorBytes;
+      expect(descriptor.lift[1].mask).toBeDefined();
+      expect(estimate).toBe(1024 + pages * 256 + masks);
+      expect(written).toBeLessThanOrEqual(estimate);
+      // Level 4 tiles 1 and 5 of 3 × 2; level 8 covers both of its 2 × 1 tiles, so it has no mask.
+      expect(descriptor.lift.map((level: { shards: { count: number }[] }) => level.shards[0]!.count)).toEqual([2, 2, 2, 1]);
+      expect(descriptor.lift[2].mask).toBeUndefined();
+      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const at = (view: DataView, slot: number, x: number, y: number) => ({ msl: decodeLift(view.getUint16(slot * 6144 + (y * 32 + x) * 6, true)), mslFlags: view.getUint8(slot * 6144 + (y * 32 + x) * 6 + 4) });
+      const lift2 = await read(2), lift4 = await read(4), lift8 = await read(8);
+      expect(at(lift2, 0, 0, 0)).toEqual({ msl: 1000, mslFlags: STATUS_VALID });
+      expect(at(lift2, 1, 0, 0)).toEqual({ msl: 2000, mslFlags: STATUS_VALID });
+      // Level 4 tile 1 starts at fine x 128: fine tile 7 is its cells y 16..31. Tile 5 starts at fine tile 14.
+      expect(at(lift4, 0, 0, 16)).toEqual({ msl: 1000, mslFlags: STATUS_VALID });
+      expect(at(lift4, 0, 0, 0).mslFlags).toBe(STATUS_OUTSIDE);
+      expect(at(lift4, 1, 0, 0)).toEqual({ msl: 2000, mslFlags: STATUS_VALID });
+      // Level 8 tile 0 spans fine x 0..255 (tile 7 at cells 16..23, 8..15); tile 1 has fine tile 14 at y 16.
+      expect(at(lift8, 0, 16, 8)).toEqual({ msl: 1000, mslFlags: STATUS_VALID });
+      expect(at(lift8, 1, 0, 16)).toEqual({ msl: 2000, mslFlags: STATUS_VALID });
+      writer.finishShard();
+      await writer.finish();
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });

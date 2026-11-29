@@ -1058,7 +1058,7 @@ it('prepares the selected frame neighbour, then preferred frames, before the res
   const f = fixture(true), b = build(30), frames = b.manifest.frames;
   try {
     f.view(LOCAL, 4);
-    f.overview.preferFrames([frames[24].id]);
+    f.overview.preferFrames([frames[0].id, frames[24].id]);
     f.overview.select(b, 'usable-lift-agl', frames[0].id);
     await vi.waitFor(() => expect(f.requests.length).toBeGreaterThan(0));
     const perFrame = f.requests.filter(request => request.url.includes(frames[0].id)).length;
@@ -1069,4 +1069,36 @@ it('prepares the selected frame neighbour, then preferred frames, before the res
     const at = (frame: string) => f.requests.findIndex(request => request.url.includes(frame));
     expect(at(frames[24].id)).toBeLessThan(at(frames[2].id) < 0 ? Infinity : at(frames[2].id));
   } finally { f.overview.destroy(); }
+});
+
+it('prepares hinted frames in hint order and ignores a hint once the selection moves past it', async () => {
+  const f = fixture(true), b = build(30), frames = b.manifest.frames;
+  const at = (frame: string) => { const index = f.requests.findIndex(request => request.url.includes(frame)); return index < 0 ? Infinity : index; };
+  const drain = async (count: number) => {
+    for (let done = 0; done < count; done++) {
+      await vi.waitFor(() => expect(f.requests.length).toBeGreaterThan(done));
+      f.finish(done);
+    }
+  };
+  try {
+    f.view(LOCAL, 4);
+    f.overview.preferFrames([frames[0].id, frames[20].id, frames[8].id]);
+    f.overview.select(b, 'usable-lift-agl', frames[0].id);
+    await drain(12);
+    expect(at(frames[20].id)).toBeLessThan(at(frames[8].id));
+    expect(at(frames[8].id)).toBeLessThan(at(frames[3].id));
+  } finally { f.overview.destroy(); }
+
+  const g = fixture(true);
+  const atG = (frame: string) => { const index = g.requests.findIndex(request => request.url.includes(frame)); return index < 0 ? Infinity : index; };
+  try {
+    g.view(LOCAL, 4);
+    g.overview.preferFrames([frames[0].id, frames[1].id, frames[2].id, frames[3].id]);
+    g.overview.select(b, 'usable-lift-agl', frames[10].id);
+    for (let done = 0; done < 12; done++) {
+      await vi.waitFor(() => expect(g.requests.length).toBeGreaterThan(done));
+      g.finish(done);
+    }
+    expect(atG(frames[12].id)).toBeLessThan(atG(frames[3].id));
+  } finally { g.overview.destroy(); }
 });

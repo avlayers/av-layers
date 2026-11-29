@@ -63,6 +63,8 @@ export interface WindSession {
   clear(): void;
   heightChanged(previous: WindHeight): void;
   beforeRasterReveal(target: { build: PinnedBuild; frame: string }): void;
+  /** The app's frame intent (selected first); horizon warming follows it while it leads with the selected frame. */
+  preferFrames(frames: readonly string[]): void;
   readonly ready: ReadonlyMap<string, ReadonlySet<WindHeight>>;
   readonly staged: { build: PinnedBuild; frame: string; height: WindHeight } | null;
   readonly failed: ReadonlyMap<string, { attempts: number; retryAt: number | null }>;
@@ -85,6 +87,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   let displayFailure: { job: WindJob; height: WindHeight } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null, timerAt = 0, preparationTimer: ReturnType<typeof setTimeout> | null = null, expiryTimer: ReturnType<typeof setTimeout> | null = null, upgradeTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false, numericBlocked = false, acquisitionBlocked = false, preparationBlocked = false, direction = 1, lastFrame: string | null = null, viewKey = '';
+  let preferred: readonly string[] = [];
   let blockedNumericBytes = 0, blockedSharedBytes = 0, pending: boolean | undefined, upgradeKey = '';
   let preparing: WindPreparation | null = null, upgrade: WindUpgrade | null = null;
   let upgradeBlocked: { resource: 'numeric' | 'preparation'; bytes: number } | null = null;
@@ -216,6 +219,10 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (!s.build || !s.selectedFrame) return [];
     const frames = renderedFrames(s.build.manifest).map(frame => frame.id), index = frames.indexOf(s.selectedFrame);
     if (index < 0) return [];
+    if (preferred[0] === s.selectedFrame) {
+      const known = new Set(frames), hinted = preferred.filter(frame => known.has(frame));
+      if (hinted.length === frames.length) return [...hinted];
+    }
     return frames.slice().sort((a, b) => {
       const da = frames.indexOf(a) - index, db = frames.indexOf(b) - index;
       return Math.abs(da) - Math.abs(db) || (db * direction - da * direction);
@@ -345,7 +352,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     });
     const job: WindJob = { zoom: map.getZoom(), build: s.build, frame, bounds, controller, source, status: 'loading', heights: new Set(), done: Promise.resolve() };
     jobs.set(frame, job); inflight.add(job);
-    job.done = source.load({ build: job.build, frame, bounds, core, signal: controller.signal }).then(status => {
+    job.done = source.load({ build: job.build, frame, bounds, core, height: state().height, signal: controller.signal }).then(status => {
       if (jobs.get(frame) !== job || controller.signal.aborted || destroyed) return;
       if (status === 'ready') {
         if (source.admitted) job.bounds = [...source.admitted] as Bounds;
@@ -397,7 +404,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       void (async () => {
         let adopted = false, failure: 'numeric' | 'preparation' | null = null;
         try {
-          const status = await source.load({ build: job.build, frame: job.frame, bounds, core, finerThan: stride, signal: attempt.controller.signal });
+          const status = await source.load({ build: job.build, frame: job.frame, bounds, core, finerThan: stride, height: attempt.height, signal: attempt.controller.signal });
           if (!relevant()) return;
           const admitted = source.admitted, camera = cameraBounds(map);
           const finer = status === 'ready' && !!admitted && coversBounds(admitted, camera)
@@ -553,6 +560,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       const job = selected();
       clearPresentation(job, s.height);
       if (active() && target.build === s.build && target.frame === s.selectedFrame && job && coversBounds(job.bounds, camera) && usableAt(job, s.height)) install(job, s.height);
+    },
+    preferFrames(frames) {
+      if (destroyed || frames.join() === preferred.join()) return;
+      preferred = [...frames];
+      if (preferred.length) schedule();
     },
     get ready() {
       return new Map([...jobs].filter(([, job]) => job.status === 'ready' && usableAt(job)).map(([frame, job]) => [frame, new Set([...job.heights].filter(height => usableAt(job, height)))]));

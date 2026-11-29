@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { WindDataSource } from '@av/client/wind';
-import { assertWindFrameLayout, parseWindFrame, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { WIND_OVERVIEW_MODES, assertWindFrameLayout, parseWindFrame, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
 import { fixtureProfileBuild } from '../tests/client-point-fixture';
 import { fixtureBuild } from '../tests/forecast-fixture';
 import { configureGfsWindGrid, configureRrfsWindGrid, previewWindFixture } from './preview-wind';
 import { measureWindCall } from './preview-observe';
+import { WindPreparedGrids, finishPreparation, type WindPreparationTask } from '../packages/client/src/client-wind-preparation.ts';
 import golden from './fixtures/gfs-wind-layout.json' with { type: 'json' };
 
 it('serves all 48 AV-WRF frames with the pilot Lambert geometry and 41 vertical levels', async () => {
@@ -93,12 +94,13 @@ it('serves valid frame-specific wind for native and overview sampling', async ()
   expect(source.hasField(1500)).toBe(false);
   expect(source.sample(40, -100, 1500).status).toBe('unavailable');
   const overview = new WindDataSource('https://api.test', { fetchImpl });
-  expect(await overview.load({ build, frame: frames[0], bounds: [-180, -60, 180, 80] })).toBe('ready');
+  expect(await overview.load({ build, frame: frames[0], bounds: [-180, -60, 180, 80], height: 1500 })).toBe('ready');
   expect(requested.some(kind => kind.startsWith('overview-'))).toBe(true);
   const coarse = overview.sample(40, -100, 1500);
   expect(coarse.status).toBe('valid');
-  expect(coarse.u).toBeCloseTo(expected.u, 4);
-  expect(coarse.v).toBeCloseTo(expected.v, 4);
+  // Overview values are stored at 0.01 m/s.
+  expect(coarse.u).toBeCloseTo(expected.u, 2);
+  expect(coarse.v).toBeCloseTo(expected.v, 2);
   overview.dispose();
 });
 
@@ -115,12 +117,14 @@ it('models the published RRFS layout and computes viewport tiles using the clien
   expect(windLayout(fine.width, fine.height, 64).chunkBytes).toBe(40960);
   for (const frame of frames) {
     const json = JSON.stringify(fixture.descriptor(frame.id));
-    expect(Buffer.byteLength(json)).toBe(5614);
+    expect(Buffer.byteLength(json)).toBe(10226);
     const descriptor = parseWindFrame(new TextEncoder().encode(json));
     expect(() => assertWindFrameLayout(descriptor, { native, fine })).not.toThrow();
     expect(descriptor.wind.reduce((total, shard) => total + shard.count, 0)).toBe(5624);
     expect(descriptor.fine.reduce((total, shard) => total + shard.count, 0)).toBe(1476);
-    expect(descriptor.overview?.map(level => [level.stride, level.shards[0].count])).toEqual([[2, 493], [4, 135], [8, 40], [16, 12], [32, 4], [64, 1]]);
+    expect(descriptor.overview?.map(level => [level.stride, level.shards.reduce((total, shard) => total + shard.count, 0) / WIND_OVERVIEW_MODES])).toEqual([[2, 493], [4, 135], [8, 40], [16, 12], [32, 4], [64, 1]]);
+    expect(descriptor.lift.map(level => [level.stride, level.shards.reduce((total, shard) => total + shard.count, 0), Boolean(level.mask)])).toEqual([[2, 1476, false], [4, 387, true], [8, 112, true], [16, 38, true], [32, 12, false], [64, 4, false], [128, 1, false]]);
+    expect(descriptor.lift[0]!.mask).toBeUndefined();
   }
   const lat = 40, lon = -100, world = 512 * 2 ** 8.17, y = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
   const latitude = (value: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * value))) * 180 / Math.PI;
@@ -136,11 +140,11 @@ it('models the published RRFS layout and computes viewport tiles using the clien
     return chunks.some(chunk => !chunk) ? new Response(null, { status: 404 }) : new Response(Uint8Array.from(Buffer.concat(chunks as Uint8Array[])), { headers: { 'content-type': 'application/octet-stream' } });
   };
   const source = new WindDataSource('https://api.test', { fetchImpl });
-  expect(await source.load({ build, frame: 'f001', bounds })).toBe('ready');
+  expect(await source.load({ build, frame: 'f001', bounds, height: 1500 })).toBe('ready');
   expect(Object.keys(requested)).toEqual(['overview-2']);
   expect(requested['overview-2'].length).toBe(4);
   expect(source.sample(lat, lon, 1500).status).toBe('valid');
-  expect(source.sample(lat, lon, 1500).u).toBeCloseTo(fixture.expected('f001', lat, lon, 1500)!.u, 4);
+  expect(source.sample(lat, lon, 1500).u).toBeCloseTo(fixture.expected('f001', lat, lon, 1500)!.u, 2);
   source.dispose();
 });
 
@@ -172,12 +176,14 @@ it('matches the published GFS layout and plans the supplied viewport through the
   expect(windLayout(fine.width, fine.height, 64).chunkBytes).toBe(40960);
   for (const frame of build.manifest.frames) {
     const json = JSON.stringify(fixture.descriptor(frame.id));
-    expect(Buffer.byteLength(json)).toBe(8576);
+    expect(Buffer.byteLength(json)).toBe(15349);
     const descriptor = parseWindFrame(new TextEncoder().encode(json));
     expect(() => assertWindFrameLayout(descriptor, { native, fine })).not.toThrow();
     expect(descriptor.wind.map(shard => shard.count)).toEqual([512, 503]);
     expect(descriptor.fine.map(shard => shard.count)).toEqual([...Array(9).fill(512), 59]);
-    expect(descriptor.overview?.map(level => [level.stride, level.shards[0].count, windOverviewLayout(native, level.stride).chunkBytes])).toEqual([[2, 276, 110592], [4, 72, 110592], [8, 18, 110592], [16, 6, 110592], [32, 2, 110592], [64, 1, 110592]]);
+    expect(descriptor.lift.map(level => [level.stride, level.shards.reduce((total, shard) => total + shard.count, 0), Boolean(level.mask)])).toEqual([[2, 4667, false], [4, 1429, true], [8, 488, true], [16, 185, true], [32, 70, true], [64, 24, true], [128, 8, false], [256, 2, false], [512, 1, false]]);
+    expect(descriptor.lift[0]!.mask).toBeUndefined();
+    expect(descriptor.overview?.map(level => [level.stride, level.shards.reduce((total, shard) => total + shard.count, 0) / WIND_OVERVIEW_MODES, windOverviewLayout(native, level.stride).chunkBytes])).toEqual([[2, 276, 5120], [4, 72, 5120], [8, 18, 5120], [16, 6, 5120], [32, 2, 5120], [64, 1, 5120]]);
   }
   const lat = 40.4895, lon = 45.1123, world = 512 * 2 ** 8.17, y = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
   const latitude = (value: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * value))) * 180 / Math.PI;
@@ -230,12 +236,44 @@ it('matches the published GFS layout and plans the supplied viewport through the
       return new Response(Uint8Array.from(Buffer.concat(chunks as Uint8Array[])), { headers: { 'content-type': 'application/octet-stream' } });
     };
     const overview = new WindDataSource('https://api.test', { fetchImpl: overviewFetch });
-    expect(await overview.load({ build, frame: 'f004', bounds })).toBe('ready');
+    expect(await overview.load({ build, frame: 'f004', bounds, height: 1500 })).toBe('ready');
     expect(overview.isOverview).toBe(true);
     expect(overview.overviewStride).toBe(2);
     expect(overviewTiles).toHaveLength(4);
     expect(overview.sample(lat, lon, 1500).status).toBe('valid');
     expect(overview.sample(lat, lon, 450).status).toBe('unavailable');
     overview.dispose();
+  }
+});
+
+it('prepares a regular-grid overview by rows with the bytes point sampling gives', async () => {
+  const build = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 2 });
+  build.expiresAtMs = Date.now() + 600_000; build.manifest.expiresAt = new Date(build.expiresAtMs).toISOString();
+  configureGfsWindGrid(build.manifest);
+  const fixture = previewWindFixture(build.manifest, true), frame = build.manifest.frames[0].id;
+  // Some cells unavailable, so the owner fallback and skipped cells are compared too.
+  const holes = (chunk: Uint8Array | null, kind: string) => {
+    if (chunk && kind.startsWith('overview-')) for (let cell = 0; cell < 1024; cell += 37) { chunk[4096 + cell] = 2; chunk.fill(0, cell * 2, cell * 2 + 2); chunk.fill(0, 2048 + cell * 2, 2048 + cell * 2 + 2); }
+    return chunk;
+  };
+  const fetchImpl: typeof fetch = async url => {
+    const parts = new URL(String(url)).pathname.split('/'), data = parts.indexOf('data'), id = parts[data + 1], kind = parts[data + 2];
+    if (!kind) return Response.json(fixture.descriptor(id));
+    const [first, last = first] = parts[data + 3].split('-').map(Number);
+    const chunks = Array.from({ length: last - first + 1 }, (_, index) => holes(fixture.chunk(id, kind, first + index), kind));
+    return chunks.some(chunk => !chunk) ? new Response(null, { status: 404 }) : new Response(Uint8Array.from(Buffer.concat(chunks as Uint8Array[])), { headers: { 'content-type': 'application/octet-stream' } });
+  };
+  const views: [number, number, number, number][] = [[-180, -60, 180, 80], [-130, 20, -60, 55], [150, -50, -150, 10], [-180, -90, 180, 90], [-12.3, 33.1, 41.7, 71.9]];
+  for (const bounds of views) for (const height of ['surface', 1500, 'lift'] as const) {
+    const source = new WindDataSource('https://api.test', { fetchImpl });
+    expect(await source.load({ build, frame, bounds, height })).toBe('ready');
+    expect(source.isOverview).toBe(true);
+    const fast = source.prepare(height)!;
+    const task = new WindPreparedGrids().begin('generic', height, fast.size, bounds, 'foreground', (lat, lon) => source.sample(lat, lon, height), () => true);
+    const generic = finishPreparation(task as WindPreparationTask);
+    expect(generic.bounds).toEqual(fast.bounds);
+    expect(fast.data.some(byte => byte !== 0)).toBe(true);
+    expect(Buffer.compare(fast.data, generic.data)).toBe(0);
+    source.dispose();
   }
 });

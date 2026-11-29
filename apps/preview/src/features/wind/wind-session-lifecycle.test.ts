@@ -19,6 +19,7 @@ vi.mock('@av/client/wind', () => {
     readonly code = 'capacity';
     constructor(_message?: string, readonly resource: 'numeric' | 'preparation' = 'preparation') { super('Wind cache exceeds byte budget'); }
   }
+  let serial = 0;
   return { WindCapacityError, WindDataSource: class implements Source {
     frame = ''; disposed = 0; settled = false; request?: Request;
     readonly isOverview = wind.overview;
@@ -44,14 +45,14 @@ vi.mock('@av/client/wind', () => {
       const cached = this.grids.get(height); if (cached) return cached.grid;
       const lease = this.options.budget?.reserve('wind-prepared', 80);
       if (this.options.budget && !lease) throw new WindCapacityError();
-      const grid: WindPreparedGrid = { bounds: this.admitted!, data: new Uint8Array(4), size: 1, height, key: `${this.frame}:${height}` };
+      const grid: WindPreparedGrid = { bounds: this.admitted!, data: new Uint8Array(4), size: 1, height, key: `${this.frame}:${height}`, serial: ++serial };
       this.grids.set(height, { grid, lease: lease ?? undefined }); return grid;
     }
     prepareAsync(height: WindHeight, { signal }: { signal: AbortSignal }): Promise<WindPreparedGrid> {
       if (!wind.deferredHeights.has(height)) return Promise.resolve().then(() => this.prepare(height));
       return new Promise(resolve => wind.preparations.push({ source: this, height, signal, resolve: () => {
         // A deliberately late producer verifies session ownership even after cancellation.
-        resolve({ bounds: this.admitted!, data: new Uint8Array(4), size: 1, height, key: `${this.frame}:${height}` });
+        resolve({ bounds: this.admitted!, data: new Uint8Array(4), size: 1, height, key: `${this.frame}:${height}`, serial: ++serial });
         if (!this.disposed) this.prepare(height);
       } }));
     }

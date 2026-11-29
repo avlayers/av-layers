@@ -382,13 +382,16 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       const selected = await track.getAttribute('aria-valuenow');
       const max = Number(await track.getAttribute('aria-valuemax'));
       const otherDay = page.locator('.ct-day:not(.is-selected):not([disabled])');
+      // Frames either side of local midnight are one to a day: the day changes and the hour index does not.
+      const position = () => `${document.querySelector('.ct-day.is-selected')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}`;
+      const previous = await page.evaluate(position);
       if (await otherDay.count()) await otherDay.first().click();
       else {
         assert(max > 0, 'Timeline has no other frame to select');
         await track.focus();
         await page.keyboard.press(Number(selected) >= max ? 'ArrowLeft' : 'ArrowRight');
       }
-      await page.waitForFunction(previous => document.querySelector('.ct-track')?.getAttribute('aria-valuenow') !== previous, selected, { timeout: timeoutMs });
+      await page.waitForFunction(before => `${document.querySelector('.ct-day.is-selected')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}` !== before, previous, { timeout: timeoutMs });
       await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
       await settleFrames(page);
       const afterPixels = await page.screenshot({ clip });

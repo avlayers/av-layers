@@ -195,7 +195,8 @@ Hourly health checks only models enrolled for that environment, so a
 new model can stay registered before its first publication. Every available
 model is verified through its latest build, retained list, point, provenance and
 tile routes, and any serving failure there fails deployment.
-After Cloudflare Pages deploys, the job checks the revision marker.
+After Cloudflare Pages deploys, the job checks the revision marker and that a
+hashed `/assets/*.js` file is served with an `immutable` cache header.
 
 CI and deploy run on the [RunsOn](https://runs-on.com) AWS stack that av-wrf
 uses: 4 vCPU x64, spot for pull requests and on-demand on `main`. They stay on

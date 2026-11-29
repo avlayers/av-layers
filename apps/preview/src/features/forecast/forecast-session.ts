@@ -6,6 +6,7 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
 import { committedFrame, LIFT_LAYERS, resumeModelFor } from './forecast-model';
+import { traceMark } from '../../platform/trace';
 
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
 /** How often an open session asks the catalog whether a newer run of the pinned model exists. */
@@ -25,6 +26,8 @@ interface ForecastHooks {
 
 interface ForecastSessionOptions {
   readonly api: ApiClient;
+  /** The first discovery request, already in flight; consumed once when its model matches. */
+  readonly handoff?: { model: ModelId; result: Promise<PinnedBuild | CatalogModelEntry[]>; controller: AbortController } | null;
   readonly writer: Pick<PreviewWriter, 'forecast' | 'intent' | 'notices'>;
   readonly intent: () => Pick<PreviewIntent, 'model' | 'reference' | 'customLayer' | 'requestedTime'>;
   readonly center: () => GeoPoint;
@@ -56,6 +59,17 @@ interface ForecastSession {
   readonly expired: boolean;
 }
 
+/** `promise`, or a rejection with the signal's reason once it aborts first. */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 /** Forecast discovery, selection commitment, cancellation and expiry for the preview. */
 export function createForecastSession(options: ForecastSessionOptions): ForecastSession {
   const { api, writer, intent, hooks } = options;
@@ -65,11 +79,33 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let disposeExpiry = (): void => {}, destroyed = false;
   let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null;
   const cachedBuilds = new Map<string, { build: PinnedBuild; cacheExpiresAtMs: number }>();
+  let handoff = options.handoff ?? null;
+  /** The handed-off request for `model`, once; a different first request aborts it. */
+  function takeHandoff(model: ModelId): Promise<PinnedBuild | CatalogModelEntry[]> | null {
+    const taken = handoff; handoff = null;
+    if (!taken) return null;
+    if (taken.model === model) return taken.result;
+    taken.controller.abort(); return null;
+  }
+  /** The handed catalog while in flight: shared by every Auto attempt, cached whoever is waiting. */
+  let handedCatalog: Promise<CatalogModelEntry[]> | null = null;
 
   const autoApi: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
     async catalog(reqOptions) {
       const now = options.now();
       if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
+      if (!handedCatalog) {
+        const handed = takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null;
+        if (handed) {
+          const pending: Promise<CatalogModelEntry[]> = handed.then(models => {
+            cachedCatalog = { models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+            return models;
+          }).finally(() => { if (handedCatalog === pending) handedCatalog = null; });
+          pending.catch(() => undefined);
+          handedCatalog = pending;
+        }
+      }
+      if (handedCatalog) return untilAborted(handedCatalog, reqOptions?.signal);
       const models = await api.catalog(reqOptions);
       if (!reqOptions?.signal?.aborted) {
         cachedCatalog = { models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
@@ -101,6 +137,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       cachedBuilds.set(next.manifest.model, { build: next, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
     }
     writer.forecast({ build: next, selectedFrame: frame, expired: false });
+    traceMark('av:metadata-ready', { frame, layer: null, buildId: next.manifest.buildId });
     writer.notices({ newRun: '' }); lastRunCheck = now;
   }
   function clearBuild(): void {
@@ -216,7 +253,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     setPending(model); clearBuild(); writer.forecast({ expired: false });
     hooks.onLoading(model);
     try {
-      const next = await api.latest(model, { signal: request.signal });
+      const handed = takeHandoff(model) as Promise<PinnedBuild> | null;
+      // The handed request belongs to this load alone; cancelling the load cancels it.
+      if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
+      const next = await (handed ? untilAborted(handed, request.signal) : api.latest(model, { signal: request.signal }));
       if (destroyed || request.signal.aborted || loadAbort !== request) return;
       const committed = committedFrame(next, intent().requestedTime, options.now());
       commitBuild(next, committed.id, false);
@@ -275,6 +315,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     },
     resume(model) { resumeModel = null; void load(model); },
     dispose() {
+      options.handoff?.controller.abort(); handoff = null;
       if (destroyed) return;
       destroyed = true;
       loadAbort?.abort(); autoAbort?.abort(); disposeExpiry(); hooks.stopTimer();

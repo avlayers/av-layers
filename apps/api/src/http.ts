@@ -72,6 +72,21 @@ export function response(body: BodyInit | null, type: string, expiresAt?: string
   });
 }
 
+/**
+ * Marks a finished 200 response for gzip. The Workers runtime compresses a plain body whose
+ * headers say `content-encoding: gzip` when it sends it. Call this on the response leaving the
+ * Worker, after `cached`: the response cache then stores plain bytes, and verification and
+ * memory accounting see the true size. Binary map-data is not on the edge's compressible types.
+ */
+export function gzipOnSend(res: Response): Response {
+  if (res.status !== 200 || !res.body) return res;
+  res.headers.set('content-encoding', 'gzip');
+  // Content-Length would describe the plain bytes.
+  res.headers.delete('content-length');
+  res.headers.append('vary', 'Accept-Encoding');
+  return res;
+}
+
 export function json(value: unknown, expiresAt?: string, etag?: string): Response {
   const release = reserveAllocation(Math.max(1024, estimateJsonBytes(value) * 2));
   try { return response(JSON.stringify(value), 'application/json; charset=utf-8', expiresAt, etag); }

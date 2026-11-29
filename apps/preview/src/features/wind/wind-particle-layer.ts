@@ -6,6 +6,8 @@ import { WIND_TRAIL_WIDTH } from '../raster/raster-budget';
 
 interface WindParticleLayerProps {
   prepared: WindPreparedGrid | null;
+  /** The field the particles follow (frame and height); a new grid of the same field keeps them. */
+  fieldKey?: string;
   gridBounds: readonly [number, number, number, number];
   spawnBounds: readonly [number, number, number, number];
   numParticles: number;
@@ -42,15 +44,31 @@ interface DrawUniforms {
   pad1: number;
 }
 
+/** Particles drawn at full quality before memory pressure lowers them. */
+export const DEFAULT_PARTICLES = 1408;
 const DEFAULT_TRAIL_STEPS = 68;
 const STEP_SEC = 0.035;
 const PREWARM_STEPS = 54;
 const RENDERED_LINE_WIDTH = WIND_TRAIL_WIDTH * 1.42;
 
-function isSoftwareOrAutomatedRenderer(): boolean {
+// Read at load: the app rewrites the URL without this bench-only parameter.
+const FULL_RENDER_QUALITY = new URLSearchParams(globalThis.location?.search ?? '').get('renderQuality') === 'full';
+
+/** Reduced particles for automation and software GL; `?renderQuality=full` measures the production profile. */
+export function isSoftwareOrAutomatedRenderer(): boolean {
+  if (FULL_RENDER_QUALITY) return false;
   if (typeof navigator !== 'undefined' && navigator.webdriver) return true;
   const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
   return env?.VITE_OFFLINE_FIXTURE === 'true';
+}
+
+/**
+ * Particle count, trail length and first-upload prewarm steps for the requested profile.
+ * The preview bench imports it in the page to record each variant's own profile.
+ * @public
+ */
+export function particleProfile(reduced: boolean, numParticles: number, trailSteps = DEFAULT_TRAIL_STEPS): { numParticles: number; trailSteps: number; prewarmSteps: number } {
+  return reduced ? { numParticles: Math.min(numParticles, 64), trailSteps: Math.min(trailSteps, 8), prewarmSteps: 2 } : { numParticles, trailSteps, prewarmSteps: PREWARM_STEPS };
 }
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
@@ -337,7 +355,9 @@ interface ParticleState {
   currBuffer?: Buffer;
   prevBuffer?: Buffer;
   windTexture?: Texture;
-  uploadedKey?: string;
+  uploadedSerial?: number;
+  seededField?: string;
+  zeros?: Float32Array;
   numParticles?: number;
   trailSteps?: number;
   lastStepMs?: number;
@@ -349,9 +369,10 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   static override layerName = 'WindParticleLayer';
   static override defaultProps = {
     prepared: { type: 'object', value: null, compare: false },
+    fieldKey: { type: 'string', value: '' },
     gridBounds: { type: 'array', value: [-180, -85, 180, 85], compare: true },
     spawnBounds: { type: 'array', value: [-180, -85, 180, 85], compare: true },
-    numParticles: { type: 'number', value: 1408 },
+    numParticles: { type: 'number', value: DEFAULT_PARTICLES },
     trailSteps: { type: 'number', value: DEFAULT_TRAIL_STEPS },
     paused: { type: 'boolean', value: false },
     darkChrome: { type: 'boolean', value: false },
@@ -376,20 +397,20 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   override updateState(params: UpdateParameters<Layer<WindParticleLayerProps>>): void {
     super.updateState(params);
     const { props } = params;
-    const throttled = isSoftwareOrAutomatedRenderer();
-    const numParticles = throttled ? Math.min(props.numParticles, 64) : props.numParticles;
-    const steps = throttled ? Math.min(props.trailSteps ?? DEFAULT_TRAIL_STEPS, 8) : (props.trailSteps ?? DEFAULT_TRAIL_STEPS);
-    const prewarmSteps = throttled ? 2 : PREWARM_STEPS;
+    const { numParticles, trailSteps: steps, prewarmSteps } = particleProfile(isSoftwareOrAutomatedRenderer(), props.numParticles, props.trailSteps);
     if (!props.prepared || !props.visible || numParticles <= 0) {
       this.destroyResources();
       return;
     }
-    if (this.state.numParticles !== numParticles || this.state.trailSteps !== steps || !this.state.model) {
-      this.setupResources(numParticles, steps);
-    }
-    if (this.state.uploadedKey !== props.prepared.key || !this.state.windTexture) {
+    const fresh = this.state.numParticles !== numParticles || this.state.trailSteps !== steps || !this.state.model;
+    if (fresh) this.setupResources(numParticles, steps);
+    if (this.state.uploadedSerial !== props.prepared.serial || !this.state.windTexture) {
       this.uploadWind(props.prepared);
+      // Particles live in lon/lat and respawn outside the spawn bounds, so a new viewport or
+      // resolution of the same field only swaps the texture; a new frame or height restarts them.
+      if (!fresh && this.state.seededField !== (props.fieldKey ?? '')) this.reseed();
     }
+    this.state.seededField = props.fieldKey ?? '';
     if (!props.paused && !this.state.prewarmed) {
       this.state.prewarmed = true;
       for (let i = 0; i < prewarmSteps; i++) this.stepSimulation(STEP_SEC, i * 0.173 + 0.11);
@@ -503,8 +524,9 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     this.destroyResources();
     const device = this.context.device;
     const floats = numParticles * trailSteps * 4;
-    const currBuffer = device.createBuffer(new Float32Array(floats));
-    const prevBuffer = device.createBuffer(new Float32Array(floats));
+    const zeros = new Float32Array(floats);
+    const currBuffer = device.createBuffer(zeros);
+    const prevBuffer = device.createBuffer(zeros);
 
     const transform = new BufferTransform(device, {
       id: `${this.props.id}-tf`,
@@ -549,6 +571,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
 
     this.state.currBuffer = currBuffer;
     this.state.prevBuffer = prevBuffer;
+    this.state.zeros = zeros;
     this.state.transform = transform;
     this.state.model = model;
     this.state.numParticles = numParticles;
@@ -557,8 +580,27 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     this.state.prewarmed = false;
   }
 
+  /**
+   * A new field restarts particles. Full quality skips the synchronous prewarm and regrows
+   * trails over the draw loop; the reduced profile never steps in draw, so it prewarms again.
+   * Both buffers hold trail history beyond the feedback range, so both are cleared.
+   */
+  private reseed(): void {
+    const { currBuffer, prevBuffer, zeros } = this.state;
+    if (!currBuffer || !prevBuffer || !zeros) return;
+    currBuffer.write(zeros); prevBuffer.write(zeros);
+    this.state.prewarmed = !isSoftwareOrAutomatedRenderer();
+    this.state.lastStepMs = undefined;
+  }
+
   private uploadWind(prepared: WindPreparedGrid): void {
-    this.state.windTexture?.destroy();
+    const current = this.state.windTexture;
+    if (current && current.width === prepared.size && current.height === prepared.size) {
+      current.copyImageData({ data: prepared.data, width: prepared.size, height: prepared.size });
+      this.state.uploadedSerial = prepared.serial;
+      return;
+    }
+    current?.destroy();
     const tex = this.context.device.createTexture({
       format: 'rgba8unorm',
       width: prepared.size,
@@ -573,7 +615,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     });
     tex.copyImageData({ data: prepared.data, width: prepared.size, height: prepared.size });
     this.state.windTexture = tex;
-    this.state.uploadedKey = prepared.key;
+    this.state.uploadedSerial = prepared.serial;
   }
 
   private destroyResources(): void {
@@ -588,7 +630,9 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     this.state.currBuffer = undefined;
     this.state.prevBuffer = undefined;
     this.state.windTexture = undefined;
-    this.state.uploadedKey = undefined;
+    this.state.uploadedSerial = undefined;
+    this.state.seededField = undefined;
+    this.state.zeros = undefined;
     this.state.numParticles = undefined;
     this.state.trailSteps = undefined;
     this.state.lastStepMs = undefined;

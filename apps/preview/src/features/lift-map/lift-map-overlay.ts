@@ -1,0 +1,583 @@
+import { ForecastCapacityError, seamInsertBefore, type LiftLayer, type LiftMapSource, type LiftMosaic, type PinnedBuild, type PreparationBudget } from '@av/client';
+import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
+import { prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
+import type { LayerId } from '@av/contracts/layers';
+import { renderedFrames } from '@av/contracts/publication';
+import type { Map } from 'maplibre-gl';
+import type { ChannelView } from '../../channels/channel';
+import type { LiftSurface } from '../../channels/lift-surface';
+import { SelectionTrace } from '../../platform/trace';
+import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
+import { mapDeck } from '../map/map-deck';
+import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
+import type { PreviewDraw } from '../raster/raster-overview';
+import { matches, type RasterSelection } from '../raster/raster-slots';
+import { colourLiftMosaic, liftNoLiftColour, liftRamp } from './lift-colour';
+import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
+
+/** Mosaics kept for the current build and view: the selected frame and its neighbours. */
+export const LIFT_RETAINED_MOSAICS = 8;
+/** Horizon frames loaded as mosaics after each reveal; the rest of the intent list is only warmed. */
+const HORIZON_MOSAICS = 3;
+/** Day preview mosaics kept for the current view. */
+const PREVIEW_MOSAICS = 16;
+/** Previews draw from a level at least this many times coarser than the view's. */
+const PREVIEW_COARSENING = 4;
+const MAX_LAT = 85.05112878, EARTH_CIRCUMFERENCE_M = 40075016.686;
+
+/** Where the lift map draws: the shared deck overlay in the app, a stub in tests. */
+export interface LiftLayerHost {
+  /** Draws `props`, or nothing for null; false when the map cannot host the layer. */
+  show(props: Omit<LiftMapLayerProps, 'beforeId'> | null): boolean;
+  destroy(): void;
+}
+
+export interface LiftMapOverlayOptions {
+  budget?: PreparationBudget;
+  theme?: MapTheme;
+  opacity?: number;
+  beforeReveal?: (selection: RasterSelection) => void;
+  onSelectedPending?: (pending: boolean, selection: RasterSelection | null) => void;
+  onPreviewsChanged?: () => void;
+  host?: LiftLayerHost;
+}
+
+/** A camera view: the padded box loaded for it, the visible box and its resolution. */
+interface LiftView { bounds: GeographicBounds; padded: readonly [number, number, number, number]; visible: readonly [number, number, number, number]; metresPerPixel: number; key: string }
+interface Shown { selection: RasterSelection; mosaic: LiftMosaic; serial: number; key: string }
+
+const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
+const isLift = (layer: LayerId): layer is LiftLayer => layer === 'usable-lift-msl' || layer === 'usable-lift-agl';
+const fineGrid = (build: PinnedBuild): Grid | null => build.manifest.surfaces.find(surface => surface.kind === 'fine')?.grid ?? null;
+const mapFrames = (build: PinnedBuild) => renderedFrames(build.manifest).map(frame => frame.id);
+
+/** The camera's view padded by 25% (as the wind field is), with `metresPerPixel` at its centre. */
+export function liftViewOf(map: Pick<Map, 'getBounds' | 'getZoom' | 'getCenter'>): LiftView | null {
+  const box = map.getBounds(), zoom = map.getZoom(), centre = map.getCenter();
+  const west = box.getWest(), east = Math.max(west + 0.05, box.getEast());
+  const south = Math.max(-MAX_LAT, box.getSouth()), north = Math.min(MAX_LAT, Math.max(south + 0.05, box.getNorth()));
+  if (![west, east, south, north, zoom, centre.lat].every(Number.isFinite)) return null;
+  const padLon = Math.min(30, (east - west) * 0.25), padLat = (north - south) * 0.25;
+  const padded = [west - padLon, Math.max(-MAX_LAT, south - padLat), Math.min(west - padLon + 360, east + padLon), Math.min(MAX_LAT, north + padLat)] as const;
+  const bounds: GeographicBounds = padded[2] - padded[0] >= 360 ? [-180, padded[1], 180, padded[3]] : [normalize(padded[0]), padded[1], normalize(padded[2]) === -180 ? 180 : normalize(padded[2]), padded[3]];
+  const metresPerPixel = EARTH_CIRCUMFERENCE_M * Math.cos(Math.max(-MAX_LAT, Math.min(MAX_LAT, centre.lat)) * Math.PI / 180) / (512 * 2 ** zoom);
+  return { bounds, padded, visible: [west, south, east, north], metresPerPixel, key: `${bounds.map(value => value.toFixed(3)).join(',')}@${metresPerPixel.toPrecision(4)}` };
+}
+
+/** Whether mosaics loaded for `loaded` still serve `next`: it is inside the padded box at a similar scale. */
+export function viewCovers(loaded: LiftView, next: LiftView): boolean {
+  const ratio = next.metresPerPixel / loaded.metresPerPixel;
+  if (!(ratio > 0.8 && ratio < 1.25)) return false;
+  if (loaded.padded[2] - loaded.padded[0] >= 360) return next.visible[1] >= loaded.padded[1] && next.visible[3] <= loaded.padded[3];
+  return [-360, 0, 360].some(shift => next.visible[0] + shift >= loaded.padded[0] && next.visible[2] + shift <= loaded.padded[2])
+    && next.visible[1] >= loaded.padded[1] && next.visible[3] <= loaded.padded[3];
+}
+
+/** The visible box of `bounds` in mosaic texel coordinates (texel k spans k … k + 1). */
+export function mosaicCrop(mosaic: LiftMosaic, grid: Grid, bounds: readonly [number, number, number, number]): { x: number; y: number; width: number; height: number } | null {
+  const geometry = prepareGridGeometry(grid), [west, south, east, north] = bounds, { stride } = mosaic;
+  const texel = (lat: number, lon: number) => {
+    const point = geometry.geographicToGrid(lat, normalize(lon));
+    if (!point) return null;
+    const node = (value: number) => stride === 1 ? value : (value - (stride - 1) / 2) / stride;
+    return { x: node(point.x) - mosaic.originX + 0.5, y: node(point.y) - mosaic.originY + 0.5 };
+  };
+  const midLat = (south + north) / 2, midLon = (west + east) / 2;
+  const left = texel(midLat, west), right = texel(midLat, east), top = texel(north, midLon), bottom = texel(south, midLon);
+  if (!left || !right || !top || !bottom) return null;
+  let x0 = left.x, x1 = right.x;
+  if (grid.wrapLongitude) {
+    const levelWidth = stride === 1 ? grid.width : Math.ceil(grid.width / stride);
+    while (x1 <= x0) x1 += levelWidth;
+    // The mosaic may sit on another world copy of the level.
+    const shift = Math.round((mosaic.width / 2 - (x0 + x1) / 2) / levelWidth) * levelWidth;
+    x0 += shift; x1 += shift;
+  }
+  const crop = { x: x0, y: top.y, width: x1 - x0, height: bottom.y - top.y };
+  return crop.width && crop.height && [crop.x, crop.y, crop.width, crop.height].every(Number.isFinite) ? crop : null;
+}
+
+/** The centred part of a lon/lat box with `aspect` (width / height) on a Mercator map. */
+function fitBox(box: readonly [number, number, number, number], aspect: number): [number, number, number, number] {
+  const [west, south, east, north] = box, mercator = (lat: number) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  const latOf = (y: number) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+  const width = (east - west) * Math.PI / 180, bottom = mercator(south), top = mercator(north), height = top - bottom;
+  if (width / height > aspect) { const half = height * aspect * 90 / Math.PI, middle = (west + east) / 2; return [middle - half, south, middle + half, north]; }
+  const middle = (top + bottom) / 2, half = width / aspect / 2;
+  return [west, latOf(middle - half), east, latOf(middle + half)];
+}
+
+function scratchCanvas(width: number, height: number): OffscreenCanvas | HTMLCanvasElement | null {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  return canvas;
+}
+
+function deckHost(map: Map): LiftLayerHost {
+  const deck = mapDeck(map);
+  let attached = false, last: Omit<LiftMapLayerProps, 'beforeId'> | null = null;
+  const draw = () => {
+    if (!attached) return;
+    deck.setLayers('lift', last?.mosaic ? [new LiftMapLayer({ id: 'av-lift-map', ...last, beforeId: deck.interleaved ? seamInsertBefore(map) : undefined })] : []);
+  };
+  const restore = () => { if (!attached) return; deck.restore(); draw(); };
+  map.on('style.load', restore);
+  return {
+    show(props) {
+      last = props;
+      if (!attached && props?.mosaic) attached = deck.attach('lift');
+      draw();
+      return attached || !props?.mosaic;
+    },
+    destroy() {
+      map.off('style.load', restore);
+      if (attached) deck.detach('lift');
+      attached = false; last = null;
+    }
+  };
+}
+
+/**
+ * The lift map channel: lift layers drawn from numeric map-data mosaics on the GPU. It keeps the
+ * selected mosaic and up to `LIFT_RETAINED_MOSAICS` neighbours for the current build and view, so
+ * an hour, MSL/AGL, theme or opacity change re-colours without a network request.
+ */
+export class LiftMapOverlay implements LiftSurface {
+  private requested: RasterSelection | null = null;
+  private displayed: RasterSelection | null = null;
+  /** Set on the layer, maybe not drawn yet. */
+  private shown: Shown | null = null;
+  /** The mosaic on screen. */
+  private drawn: Shown | null = null;
+  private build: PinnedBuild | null = null;
+  private view: LiftView | null = null;
+  private readonly retained = new globalThis.Map<string, LiftMosaic>();
+  /** Mosaics of an earlier view, released once the new view's selected frame draws. */
+  private stale: LiftMosaic[] = [];
+  private readonly warmed = new Set<string>();
+  private readonly previews = new globalThis.Map<string, LiftMosaic>();
+  private readonly failed = new Set<string>();
+  /** The map could not host the deck layer, so nothing will draw. */
+  private hostFailed = false;
+  /** Build, frame and view key of the selected load in flight. */
+  private selectedFor = '';
+  private intent: readonly string[] = [];
+  private selectedLoad: AbortController | null = null;
+  private horizonLoad: AbortController | null = null;
+  private prepareLoad: AbortController | null = null;
+  private previewLoad: AbortController | null = null;
+  private replacementFailed = false;
+  /** The selected load, or the horizon walk, ran out of preparation memory. */
+  private selectedLimited = false;
+  private horizonLimited = false;
+  /** Another surface is taking over: keep the scene, start nothing. */
+  private held = false;
+  private failure: 'frame' | 'transient' | null = null;
+  private selectedPending = false;
+  private pendingSelection: RasterSelection | null = null;
+  private lastState: OverlayState | null = null;
+  private serial = 0;
+  private ramp: Uint8Array;
+  private rampSerial = 1;
+  private theme: MapTheme;
+  private opacity: number;
+  private visible = true;
+  private disposed = false;
+  private readonly host: LiftLayerHost;
+  private readonly trace = new SelectionTrace();
+
+  constructor(private readonly map: Map, private readonly source: LiftMapSource, private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
+    this.theme = options.theme ?? DEFAULT_THEME;
+    this.opacity = options.opacity ?? 1;
+    this.ramp = liftRamp(this.theme);
+    this.host = options.host ?? deckHost(map);
+    map.on('movestart', this.moveStart);
+    map.on('moveend', this.moveEnd);
+  }
+
+  /** True when the lift map can never draw `build`: no map-data or grids, an unreadable format, or no deck layer. */
+  unavailable(build: PinnedBuild): boolean {
+    const { manifest } = build;
+    return this.hostFailed || !manifest.mapData || !fineGrid(build) || !manifest.surfaces.some(surface => surface.kind === 'native') || this.source.unsupported(manifest.buildId);
+  }
+
+  select(build: PinnedBuild, layer: LayerId, frame: string): void {
+    if (this.disposed) return;
+    if (build.expiresAtMs <= Date.now() || !isLift(layer)) { this.clear(); return; }
+    if (this.build !== build) this.resetBuild(build);
+    const selection = { build, layer, frame };
+    this.requested = selection; this.replacementFailed = this.selectedLimited = this.held = false; this.failure = null;
+    this.view ??= liftViewOf(this.map);
+    const shown = this.shown, key = this.view?.key;
+    if (shown && matches(shown.selection, selection) && shown.key === key) {
+      this.cancel('selected');
+      if (this.drawn === shown) { this.trace.shown(selection); if (!this.horizonLoad && !this.map.isMoving?.()) this.warmHorizon(); }
+      this.emit(); return;
+    }
+    const mosaic = this.mosaicFor(frame);
+    if (mosaic) { this.cancel('selected'); this.reveal(selection, mosaic); return; }
+    // The load in flight carries both MSL and AGL, so a repeat or layer-only select keeps it.
+    if (this.selectedLoad && this.selectedFor === `${build.manifest.buildId}|${frame}|${key}`) { this.emit(); return; }
+    this.loadSelected(selection);
+  }
+
+  /** Stops every load and keeps the scene on screen, for while another surface takes over. */
+  hold(): void {
+    this.held = true;
+    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
+    this.requested = this.displayed;
+    this.emit();
+  }
+
+  isPrepared(build: PinnedBuild, layer: LayerId, frame: string): boolean {
+    return !this.disposed && build === this.build && isLift(layer) && !!this.mosaicFor(frame);
+  }
+
+  prepare(layer: LayerId, frame: string): void {
+    const build = this.build, view = this.view;
+    if (this.disposed || !build || !view || !isLift(layer) || this.mosaicFor(frame) || !mapFrames(build).includes(frame)) return;
+    this.cancel('prepare');
+    const controller = this.prepareLoad = new AbortController();
+    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background', signal: controller.signal }).then(result => {
+      if (this.prepareLoad === controller) this.prepareLoad = null;
+      if (result === 'unavailable') return;
+      if (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view) { result.release(); return; }
+      this.retain(frame, result); this.emit();
+    }, () => { if (this.prepareLoad === controller) this.prepareLoad = null; });
+  }
+
+  /**
+   * Why the selected frame last failed to load: `frame` when it cannot be drawn here (missing or
+   * invalid data, past the byte cap), `transient` for memory pressure, a network failure or no view.
+   */
+  get lastFailure(): 'frame' | 'transient' | null { return this.replacementFailed ? this.failure ?? 'transient' : null; }
+
+  preferPreviewFrames(frames: readonly string[]): void {
+    if (frames.length === this.intent.length && frames.every((frame, index) => frame === this.intent[index])) return;
+    this.intent = [...frames];
+    // Held, the intent waits for the next select.
+    if (this.drawn && !this.held && !this.map.isMoving?.()) this.warmHorizon();
+  }
+
+  drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
+    if (this.disposed || !isLift(layer) || build.expiresAtMs <= Date.now() || !(width > 0) || !(height > 0)) return 'unavailable';
+    const grid = fineGrid(build), visible = liftViewOf(this.map)?.visible;
+    if (!grid || !visible || !mapFrames(build).includes(frame) || this.unavailable(build)) return 'unavailable';
+    if (build !== this.build) return 'pending';
+    const mosaic = this.mosaicFor(frame) ?? this.previews.get(frame);
+    if (!mosaic) { this.loadPreviews(); return this.failed.has(frame) ? 'unavailable' : 'pending'; }
+    if (!mosaic.width || !mosaic.height) return 'ready';
+    const crop = mosaicCrop(mosaic, grid, fitBox(visible, width / height)), canvas = crop ? scratchCanvas(width, height) : null;
+    const context = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+    if (!crop || !canvas || !context) return 'unavailable';
+    const image = context.createImageData(width, height);
+    colourLiftMosaic(mosaic, layer, this.ramp, liftNoLiftColour(layer), image, crop);
+    context.putImageData(image, 0, 0);
+    target.drawImage(canvas, 0, 0);
+    return 'ready';
+  }
+
+  refresh(): void {
+    if (this.build && this.build.expiresAtMs <= Date.now()) this.clear();
+  }
+
+  update(view: ChannelView): void {
+    this.setTheme(view.theme);
+    const visible = view.liftVisible && !view.peeking;
+    if (visible === this.visible && view.opacity === this.opacity) return;
+    this.visible = visible;
+    this.setOpacity(view.opacity);
+  }
+
+  setOpacity(value: number): void {
+    this.opacity = value;
+    this.render();
+  }
+
+  setTheme(theme: MapTheme): void {
+    if (this.theme === theme || this.disposed) return;
+    this.theme = theme; this.ramp = liftRamp(theme); this.rampSerial++;
+    this.render();
+    if (this.previews.size || this.retained.size) this.options.onPreviewsChanged?.();
+  }
+
+  /** Lift mosaics do not depend on the wind display. */
+  setWindActive(): void {}
+
+  relievePressure(requiredBytes = 1): boolean {
+    let freed = 0;
+    for (const [frame, mosaic] of [...this.previews]) {
+      if (freed >= requiredBytes) break;
+      if (this.inUse(mosaic)) continue;
+      this.previews.delete(frame); mosaic.release(); freed += mosaic.bytes;
+    }
+    for (const mosaic of [...this.stale]) {
+      if (freed >= requiredBytes || this.inUse(mosaic)) continue;
+      this.stale = this.stale.filter(item => item !== mosaic); mosaic.release(); freed += mosaic.bytes;
+    }
+    for (const [frame, mosaic] of [...this.retained]) {
+      if (freed >= requiredBytes) break;
+      if (this.inUse(mosaic)) continue;
+      this.retained.delete(frame); mosaic.release(); freed += mosaic.bytes;
+    }
+    if (freed) { this.options.onPreviewsChanged?.(); this.emit(); }
+    return freed > 0;
+  }
+
+  clear(): void {
+    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
+    const mosaics = new Set([...this.retained.values(), ...this.previews.values(), ...this.stale, ...(this.shown ? [this.shown.mosaic] : []), ...(this.drawn ? [this.drawn.mosaic] : [])]);
+    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.stale = [];
+    this.requested = this.displayed = this.shown = this.drawn = null;
+    this.build = null; this.view = null; this.intent = [];
+    this.replacementFailed = this.selectedLimited = this.horizonLimited = this.held = false;
+    this.render();
+    for (const mosaic of mosaics) mosaic.release();
+    this.emit();
+  }
+
+  destroy(): void {
+    if (this.disposed) return;
+    this.clear();
+    this.disposed = true;
+    this.map.off('movestart', this.moveStart);
+    this.map.off('moveend', this.moveEnd);
+    this.host.destroy();
+    this.source.dispose();
+  }
+
+  private readonly moveStart = (): void => { this.cancel('horizon'); this.cancel('preview'); };
+
+  private readonly moveEnd = (): void => {
+    if (this.disposed || this.map.isMoving?.()) return;
+    const next = liftViewOf(this.map);
+    if (!next || !this.requested || this.held) {
+      // Held or idle: a later select reloads for this view.
+      // Inside the padded view the loaded mosaics still cover it, so keep testing against that view.
+      if (!next || (this.view && viewCovers(this.view, next))) return;
+      this.view = next;
+      this.stale.push(...this.retained.values(), ...this.previews.values());
+      this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear();
+      this.releaseStale(); this.horizonLimited = false;
+      this.options.onPreviewsChanged?.();
+      return;
+    }
+    if (this.view && viewCovers(this.view, next)) { this.warmHorizon(); return; }
+    this.view = next;
+    // Keep drawing the old scene until the new view's selected frame draws.
+    this.stale.push(...this.retained.values(), ...this.previews.values());
+    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear();
+    this.releaseStale(); this.horizonLimited = false;
+    this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
+    this.loadSelected(this.requested);
+    this.options.onPreviewsChanged?.();
+  };
+
+  private resetBuild(build: PinnedBuild): void {
+    this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
+    this.stale.push(...this.retained.values(), ...this.previews.values());
+    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear();
+    this.build = build; this.selectedLimited = this.horizonLimited = false;
+    this.releaseStale();
+  }
+
+  /** The current view's mosaic for `frame`, if loaded. */
+  private mosaicFor(frame: string): LiftMosaic | null {
+    const retained = this.retained.get(frame);
+    if (retained) return retained;
+    const shown = this.shown;
+    return shown && shown.selection.build === this.build && shown.selection.frame === frame && shown.key === this.view?.key ? shown.mosaic : null;
+  }
+
+  private loadSelected(selection: RasterSelection): void {
+    const view = this.view;
+    this.cancel('selected');
+    this.replacementFailed = this.selectedLimited = false; this.failure = null;
+    if (!view) { this.replacementFailed = true; this.failure = 'transient'; this.emit(); return; }
+    const controller = this.selectedLoad = new AbortController(), { build, frame } = selection;
+    this.selectedFor = `${build.manifest.buildId}|${frame}|${view.key}`;
+    this.emit();
+    this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
+      if (this.selectedLoad !== controller || this.disposed) { if (result !== 'unavailable') result.release(); return; }
+      this.selectedLoad = null;
+      // A frame this view cannot draw (missing, past the byte cap); `unavailable` says when the whole build is.
+      if (result === 'unavailable') { this.replacementFailed = true; this.failure = 'frame'; this.failed.add(frame); this.emit(); return; }
+      this.retain(frame, result, view.key);
+      // Every other select aborts this load, so `requested` is still this build and frame.
+      this.reveal(this.requested ?? selection, result);
+    }, (error: unknown) => {
+      if (this.selectedLoad !== controller || controller.signal.aborted) return;
+      this.selectedLoad = null;
+      // Memory pressure and network failures pass; a missing or invalid chunk does not, so that frame draws elsewhere.
+      const capacity = error instanceof WindCapacityError || error instanceof ForecastCapacityError;
+      if (capacity) this.selectedLimited = true;
+      this.replacementFailed = true; this.failure = capacity || isTransientNumericError(error) ? 'transient' : 'frame'; this.failed.add(frame); this.emit();
+    });
+  }
+
+  private reveal(selection: RasterSelection, mosaic: LiftMosaic): void {
+    this.options.beforeReveal?.(selection);
+    const serial = ++this.serial;
+    this.shown = { selection, mosaic, serial, key: this.view?.key ?? '' };
+    this.trace.mark('av:uploaded', selection);
+    if (!this.render()) { this.hostFailed = true; this.replacementFailed = true; this.emit(); return; }
+    // An empty view draws nothing, so nothing would report it drawn.
+    if (!mosaic.width || !mosaic.height) this.drew(serial);
+    else this.emit();
+  }
+
+  private readonly onDrawn = (serial: number): void => { queueMicrotask(() => this.drew(serial)); };
+
+  /** The GPU cannot run the lift shader: every build falls back to the raster. */
+  private readonly onFailed = (): void => {
+    queueMicrotask(() => { if (this.disposed) return; this.hostFailed = true; this.replacementFailed = true; this.emit(); });
+  };
+
+  private drew(serial: number): void {
+    const shown = this.shown;
+    if (this.disposed || !shown || shown.serial !== serial || this.drawn === shown) return;
+    const previous = this.drawn;
+    this.drawn = shown; this.displayed = shown.selection;
+    if (this.held) this.requested = shown.selection;
+    if (previous && !this.stale.includes(previous.mosaic)) this.stale.push(previous.mosaic);
+    this.releaseStale();
+    this.trace.idle();
+    this.emit();
+    if (!this.held) this.warmHorizon();
+  }
+
+  private render(): boolean {
+    const shown = this.shown;
+    if (!shown || !isLift(shown.selection.layer)) return this.host.show(null);
+    return this.host.show({
+      mosaic: shown.mosaic, mosaicSerial: shown.serial, layer: shown.selection.layer, ramp: this.ramp, rampSerial: this.rampSerial,
+      noLift: liftNoLiftColour(shown.selection.layer), opacity: this.visible ? this.opacity : 0, grid: fineGrid(shown.selection.build), onDrawn: this.onDrawn, onFailed: this.onFailed
+    });
+  }
+
+  private inUse(mosaic: LiftMosaic): boolean {
+    return this.shown?.mosaic === mosaic || this.drawn?.mosaic === mosaic;
+  }
+
+  private referenced(mosaic: LiftMosaic): boolean {
+    if (this.inUse(mosaic)) return true;
+    for (const item of this.retained.values()) if (item === mosaic) return true;
+    for (const item of this.previews.values()) if (item === mosaic) return true;
+    return false;
+  }
+
+  /** Releases stale mosaics nothing draws or holds any more. */
+  private releaseStale(): void {
+    this.stale = this.stale.filter(mosaic => {
+      if (this.inUse(mosaic)) return true;
+      if (!this.referenced(mosaic)) mosaic.release();
+      return false;
+    });
+  }
+
+  /** Keeps `mosaic` for `frame` in the current view, evicting the least recently added beyond the cap. */
+  private retain(frame: string, mosaic: LiftMosaic, key = this.view?.key): void {
+    if (key !== this.view?.key) { this.stale.push(mosaic); return; }
+    const previous = this.retained.get(frame);
+    this.retained.delete(frame);
+    this.retained.set(frame, mosaic);
+    if (previous && previous !== mosaic && !this.referenced(previous)) previous.release();
+    // Evict frames outside the front of the intent first, then the oldest.
+    const wanted = new Set(this.intent.slice(0, LIFT_RETAINED_MOSAICS - 1));
+    const evictable = (old: string, item: LiftMosaic) => old !== frame && old !== this.requested?.frame && !this.inUse(item);
+    while (this.retained.size > LIFT_RETAINED_MOSAICS) {
+      const entries = [...this.retained].filter(([old, item]) => evictable(old, item));
+      const victim = entries.find(([old]) => !wanted.has(old)) ?? entries[0];
+      if (!victim) break;
+      this.retained.delete(victim[0]);
+      if (!this.referenced(victim[1])) victim[1].release();
+    }
+    this.options.onPreviewsChanged?.();
+  }
+
+  /** Loads the first horizon frames as mosaics and warms the rest, in intent order, while memory allows. */
+  private warmHorizon(): void {
+    const build = this.build, view = this.view, requested = this.requested;
+    this.cancel('horizon');
+    if (this.disposed || this.held || !build || !view || !requested) return;
+    const frames = this.intent.filter(frame => frame !== requested.frame && mapFrames(build).includes(frame));
+    if (!frames.length) return;
+    this.horizonLimited = false;
+    const controller = this.horizonLoad = new AbortController(), signal = controller.signal;
+    const estimate = this.drawn?.mosaic.bytes || 1;
+    const request = (frame: string) => ({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background' as const, signal });
+    const live = () => !signal.aborted && !this.disposed && this.build === build && this.view === view;
+    void (async () => {
+      let loaded = 0;
+      for (const frame of frames) {
+        if (!live()) return;
+        if (this.retained.has(frame)) { loaded++; continue; }
+        if (this.options.budget && !this.options.budget.canReserve(estimate, 'background')) { this.horizonLimited = true; this.emit(); break; }
+        if (loaded < HORIZON_MOSAICS) {
+          const result = await this.source.load(request(frame));
+          if (result === 'unavailable') { this.failed.add(frame); continue; }
+          if (!live()) { result.release(); return; }
+          this.retain(frame, result); loaded++; this.emit();
+        } else if (!this.warmed.has(frame)) {
+          await this.source.warm(request(frame));
+          if (!live()) return;
+          this.warmed.add(frame); this.emit();
+        }
+      }
+    })().catch((error: unknown) => {
+      if (error instanceof WindCapacityError) { this.horizonLimited = true; this.emit(); }
+    }).finally(() => { if (this.horizonLoad === controller) this.horizonLoad = null; });
+  }
+
+  /** Loads coarse mosaics of the current view for day previews, one at a time in intent order. */
+  private loadPreviews(): void {
+    const build = this.build, view = this.view;
+    if (this.disposed || this.held || !build || !view || this.previewLoad || this.map.isMoving?.()) return;
+    const frames = [...this.intent, ...mapFrames(build)].filter((frame, index, all) => all.indexOf(frame) === index && !this.mosaicFor(frame) && !this.previews.has(frame) && !this.failed.has(frame));
+    const frame = frames[0];
+    if (!frame || this.previews.size >= PREVIEW_MOSAICS) return;
+    if (this.options.budget && !this.options.budget.canReserve(1, 'background')) return;
+    const controller = this.previewLoad = new AbortController();
+    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel * PREVIEW_COARSENING, priority: 'background', signal: controller.signal }).then(result => {
+      if (this.previewLoad === controller) this.previewLoad = null;
+      if (result !== 'unavailable' && (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view)) { result.release(); return; }
+      if (result === 'unavailable') this.failed.add(frame); else this.previews.set(frame, result);
+      this.options.onPreviewsChanged?.();
+    }, () => {
+      if (this.previewLoad === controller) this.previewLoad = null;
+      if (!controller.signal.aborted) { this.failed.add(frame); this.options.onPreviewsChanged?.(); }
+    });
+  }
+
+  private cancel(kind: 'selected' | 'horizon' | 'prepare' | 'preview'): void {
+    const field = `${kind}Load` as const;
+    const controller = this[field];
+    this[field] = null;
+    controller?.abort();
+  }
+
+  private emit(): void {
+    if (this.disposed) return;
+    const build = this.build, frames = build ? mapFrames(build) : [];
+    const ready = frames.filter(frame => !!this.mosaicFor(frame));
+    const prepared = frames.filter(frame => !!this.mosaicFor(frame) || this.warmed.has(frame));
+    const next: OverlayState = {
+      displayed: this.displayed, requested: this.requested,
+      // A coarse level is the full detail for its zoom: nothing finer will load until the view changes.
+      quality: this.drawn ? 'detail' : null,
+      viewLoading: !!this.selectedLoad,
+      overviewReady: prepared.length, overviewTotal: frames.length, overviewFailed: this.failed.size,
+      incomplete: false, replacementFailed: this.replacementFailed, limited: this.selectedLimited || this.horizonLimited,
+      previewReadyFrames: ready, detailReadyFrames: ready
+    };
+    const pending = !!this.requested && !matches(this.displayed, this.requested) && !this.replacementFailed;
+    if (pending !== this.selectedPending || (pending && !matches(this.pendingSelection, this.requested))) {
+      this.selectedPending = pending; this.pendingSelection = pending ? this.requested : null;
+      this.options.onSelectedPending?.(pending, this.requested);
+    }
+    if (sameOverlayState(this.lastState, next)) return;
+    this.lastState = next; this.onState(next);
+  }
+}

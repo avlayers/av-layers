@@ -4,14 +4,35 @@ import type { Grid } from './geometry.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_OVERVIEW_TILE_SIZE = 32;
-export const WIND_OVERVIEW_VALUES = WIND_HEIGHTS.length + 2;
-export const WIND_OVERVIEW_CELL_BYTES = WIND_OVERVIEW_VALUES * 9;
+/** Wind heights an overview carries: 0 = surface, 1–10 = `WIND_HEIGHTS`, 11 = top of lift. */
+export const WIND_OVERVIEW_MODES = WIND_HEIGHTS.length + 2;
+export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
+/** One mode of one overview tile: int16 u plane, int16 v plane, uint8 status plane. */
+export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
+/** Stored overview wind = round(m/s × WIND_SPEED_SCALE), as int16. Covers ±327.67 m/s. */
+export const WIND_SPEED_SCALE = 100;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
 export const WIND_FINE_CELL_BYTES = 10;
+/** Map-data frame descriptor version. Version 4 carries both lift layers, the lift pyramid and one wind height per overview chunk. */
+export const WIND_FRAME_VERSION = 4;
+/** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
+export const LIFT_VALUE_OFFSET = 1000;
+export const LIFT_OVERVIEW_TILE_SIZE = 32;
+/** uint16 MSL, uint16 AGL, uint8 MSL flags, uint8 AGL flags. */
+export const LIFT_OVERVIEW_CELL_BYTES = 6;
+/** Byte offsets inside one 10-byte v4 fine cell (little-endian; byte 9 is reserved). */
+export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
+
+export const encodeLift = (metres: number): number => {
+  const stored = Math.round(metres) + LIFT_VALUE_OFFSET;
+  if (!Number.isFinite(metres) || stored < 0 || stored > 0xffff) throw new RangeError(`Lift ${metres} m is outside the stored range`);
+  return stored;
+};
+export const decodeLift = (stored: number): number => stored - LIFT_VALUE_OFFSET;
 
 /** Rendered wind lattice encoding shared by the client preparation and the GL uploader. */
 export const encodeWindByte = (v: number): number => Math.max(0, Math.min(255, Math.round((v / 100 + 1) * 127.5)));
@@ -81,11 +102,13 @@ const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive(
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
   frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256)
 });
-export const windFrameSchema = z.strictObject({ version: z.literal(3), frame: z.string(), levels: z.number().int().min(1).max(256),
+export const windFrameSchema = z.strictObject({ version: z.literal(WIND_FRAME_VERSION), frame: z.string(), levels: z.number().int().min(1).max(256),
   tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(64),
   windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
   wind: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES),
-  overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional()
+  overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
+  lift: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), mask: z.string().min(4).max(8192).optional(),
+    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16)
 });
 export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
@@ -121,12 +144,93 @@ export function assertWindFrameLayout(frame: WindFrame, grids: { native: Pick<Gr
       if (shard.count !== expected || shard.bytes !== expected * layout.chunkBytes) throw new Error('Wind overview shard layout mismatch');
     }
   }
+  const strides = liftOverviewStrides(grids.fine);
+  if (frame.lift.length !== strides.length || frame.lift.some((level, index) => level.stride !== strides[index])) throw new Error('Lift overview stride mismatch');
+  for (const level of frame.lift) {
+    // Level 2 tiles are the fine tiles, so level 2 reuses the fine mask and never carries its own.
+    if (level.stride === 2 && level.mask !== undefined) throw new Error('Lift overview mask mismatch');
+    const total = liftOverviewLayout(grids.fine, level.stride).total;
+    const mask = level.stride === 2 ? frame.fineMask : level.mask;
+    const layout = liftOverviewLayout(grids.fine, level.stride, decodeTileMask(mask, total)?.count);
+    if (level.shards.length !== layout.pages) throw new Error('Lift overview layout mismatch');
+    for (const [page, shard] of level.shards.entries()) {
+      const expected = layout.pageCount(page);
+      if (shard.count !== expected || shard.bytes !== expected * layout.chunkBytes) throw new Error('Lift overview shard layout mismatch');
+    }
+  }
 }
 
+/** Lift pyramid level `stride`: tiles of 32×32 cells, each covering stride×stride fine cells (aggregated 2×2 per level). */
+export function liftOverviewLayout(fine: Pick<Grid, 'width' | 'height'>, stride: number, storedCount?: number) {
+  const width = Math.ceil(fine.width / stride), height = Math.ceil(fine.height / stride);
+  const columns = Math.ceil(width / LIFT_OVERVIEW_TILE_SIZE), rows = Math.ceil(height / LIFT_OVERVIEW_TILE_SIZE), total = columns * rows, count = storedCount ?? total;
+  return { width, height, columns, rows, total, count, chunkBytes: LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+}
+
+/** Doubling lift strides from 2. The last level fits in one tile. */
+export function liftOverviewStrides(fine: Pick<Grid, 'width' | 'height'>): number[] {
+  const strides: number[] = [];
+  for (let stride = 2; strides.length < 16; stride *= 2) {
+    strides.push(stride);
+    const { width, height } = liftOverviewLayout(fine, stride);
+    if (Math.max(width, height) <= LIFT_OVERVIEW_TILE_SIZE) return strides;
+  }
+  return strides;
+}
+
+// Status codes as in `layers.ts` (`STATUS_VALID`, `STATUS_UNAVAILABLE`), which this module does not import.
+const OVERVIEW_VALID = 0, OVERVIEW_UNAVAILABLE = 2;
+
+/** Mode index for a wind height, or -1 for a height the overview does not carry. */
+export function overviewMode(height: 'surface' | 'lift' | number): number {
+  if (height === 'surface') return 0;
+  if (height === 'lift') return WIND_OVERVIEW_MODES - 1;
+  const index = (WIND_HEIGHTS as readonly number[]).indexOf(height);
+  return index < 0 ? -1 : index + 1;
+}
+
+/** Chunk id of `tile` for `mode` inside one overview level of `tiles` tiles. Tiles of one mode are consecutive. */
+export const overviewChunkId = (mode: number, tile: number, tiles: number): number => mode * tiles + tile;
+
+/** One overview chunk from per-cell u, v (m/s) and status. A valid value the int16 cannot hold is stored as unavailable. */
+export function encodeOverviewMode(u: ArrayLike<number>, v: ArrayLike<number>, status: ArrayLike<number>): Uint8Array {
+  if (u.length !== WIND_OVERVIEW_CELLS || v.length !== WIND_OVERVIEW_CELLS || status.length !== WIND_OVERVIEW_CELLS) throw new RangeError('Invalid overview mode size');
+  const out = new Uint8Array(WIND_OVERVIEW_CHUNK_BYTES), view = new DataView(out.buffer);
+  for (let i = 0; i < WIND_OVERVIEW_CELLS; i++) {
+    let state = status[i]!;
+    if (!Number.isInteger(state) || state < 0 || state > 3) throw new RangeError('Invalid overview status');
+    if (state === OVERVIEW_VALID) {
+      const su = Math.round(u[i]! * WIND_SPEED_SCALE), sv = Math.round(v[i]! * WIND_SPEED_SCALE);
+      if (!Number.isFinite(su) || !Number.isFinite(sv) || Math.abs(su) > 32767 || Math.abs(sv) > 32767) state = OVERVIEW_UNAVAILABLE;
+      else { view.setInt16(i * 2, su, true); view.setInt16(WIND_OVERVIEW_CELLS * 2 + i * 2, sv, true); }
+    }
+    out[WIND_OVERVIEW_CELLS * 4 + i] = state;
+  }
+  return out;
+}
+
+/** Checks one overview chunk: its size, each status, and zero vectors on cells that are not valid. */
+export function validateOverviewMode(bytes: Uint8Array): DataView {
+  if (bytes.length !== WIND_OVERVIEW_CHUNK_BYTES) throw new Error('Invalid numeric overview size');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < WIND_OVERVIEW_CELLS; i++) {
+    const status = bytes[WIND_OVERVIEW_CELLS * 4 + i]!;
+    if (status > 3 || (status !== OVERVIEW_VALID && (view.getInt16(i * 2, true) !== 0 || view.getInt16(WIND_OVERVIEW_CELLS * 2 + i * 2, true) !== 0))) throw new Error('Invalid numeric overview');
+    if (status === OVERVIEW_VALID && (view.getInt16(i * 2, true) === -32768 || view.getInt16(WIND_OVERVIEW_CELLS * 2 + i * 2, true) === -32768)) throw new Error('Invalid numeric overview');
+  }
+  return view;
+}
+
+/** Wind of cell `cell` in a validated overview chunk, in m/s, and its status. */
+export const overviewU = (view: DataView, cell: number): number => view.getInt16(cell * 2, true) / WIND_SPEED_SCALE;
+export const overviewV = (view: DataView, cell: number): number => view.getInt16(WIND_OVERVIEW_CELLS * 2 + cell * 2, true) / WIND_SPEED_SCALE;
+export const overviewStatus = (view: DataView, cell: number): number => view.getUint8(WIND_OVERVIEW_CELLS * 4 + cell);
+
+/** Overview level `stride`: `tiles` tiles of 32×32 cells, published as `count` = tiles × modes chunks. */
 export function windOverviewLayout(grid: Pick<Grid, 'width' | 'height'>, stride: number) {
   const width = Math.ceil(grid.width / stride), height = Math.ceil(grid.height / stride);
-  const count = Math.ceil(width / WIND_OVERVIEW_TILE_SIZE) * Math.ceil(height / WIND_OVERVIEW_TILE_SIZE);
-  return { width, height, count, chunkBytes: WIND_OVERVIEW_TILE_SIZE ** 2 * WIND_OVERVIEW_CELL_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+  const tiles = Math.ceil(width / WIND_OVERVIEW_TILE_SIZE) * Math.ceil(height / WIND_OVERVIEW_TILE_SIZE), count = tiles * WIND_OVERVIEW_MODES;
+  return { width, height, tiles, count, chunkBytes: WIND_OVERVIEW_CHUNK_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
 }
 
 /** Doubling overview strides. The last level fits in one chunk. */
@@ -141,5 +245,6 @@ export function overviewStrides(grid: Pick<Grid, 'width' | 'height'>): number[] 
 }
 
 export function windFrameParts(frame: WindFrame): Array<{ kind: string; shards: WindFrame['wind'] }> {
-  return [{ kind: 'wind', shards: frame.wind }, { kind: 'fine', shards: frame.fine }, ...(frame.overview ?? []).map(level => ({ kind: `overview-${level.stride}`, shards: level.shards }))];
+  return [{ kind: 'wind', shards: frame.wind }, { kind: 'fine', shards: frame.fine }, ...(frame.overview ?? []).map(level => ({ kind: `overview-${level.stride}`, shards: level.shards })),
+    ...frame.lift.map(level => ({ kind: `lift-${level.stride}`, shards: level.shards }))];
 }

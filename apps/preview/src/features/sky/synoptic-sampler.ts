@@ -1,8 +1,9 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { ApiClient, normalizePoint, type PinnedBuild } from '@av/client';
+import { ApiClient, ForecastCapacityError, normalizePoint, type PinnedBuild, type RequestPriority } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
+import { MAX_LAT } from './mercator';
 
 export interface SynopticField {
   readonly id: string;
@@ -42,8 +43,9 @@ export function rawMapViewBounds(map: MapLibreMap): ViewportBounds {
 }
 
 /**
- * Computes a scale-proportional padded sample box (`38%` per edge) so local pans and
- * moderate zooms reuse cached synoptic grids without coarse quantization or re-fetching.
+ * Padded sample box (`38%` per edge) with its edges moved outward onto a power-of-two degree
+ * lattice. Views that share a key therefore share the box and its sample points, so a cached
+ * field always covers the view that finds it by key and repeated requests are identical.
  */
 export function scaleAdaptiveSampleBox(raw: ViewportBounds): ViewportBounds & { readonly key: string } {
   const spanLon = Math.max(0.04, raw.east - raw.west);
@@ -51,9 +53,15 @@ export function scaleAdaptiveSampleBox(raw: ViewportBounds): ViewportBounds & { 
   const padLon = Math.min(20, spanLon * 0.38);
   const padLat = Math.min(14, spanLat * 0.38);
   const box = lonWindow(raw.west - padLon, raw.south - padLat, raw.east + padLon, raw.north + padLat);
-  const step = Math.max(0.01, Math.min(0.5, Math.min(spanLon, spanLat) * 0.12));
-  const q = (v: number) => (Math.round(v / step) * step).toFixed(3);
-  return { ...box, key: `${q(box.west)},${q(box.south)},${q(box.east)},${q(box.north)}` };
+  // 1/128° to 1/2°: every step divides 360, so a view a whole turn away lands on the same lattice.
+  const step = 2 ** Math.max(-7, Math.min(-1, Math.floor(Math.log2(Math.min(spanLon, spanLat) * 0.12))));
+  let west = Math.floor(box.west / step) * step, east = Math.ceil(box.east / step) * step;
+  if (east - west > 360) { west = -180; east = 180; }
+  // Unequal outward moves can carry the centre past ±180, which a MapLibre image source rejects; a whole turn keeps the lattice.
+  const turn = (west + east) / 2 >= 180 ? -360 : (west + east) / 2 < -180 ? 360 : 0;
+  west += turn; east += turn;
+  const south = Math.max(-MAX_LAT, Math.floor(box.south / step) * step), north = Math.min(MAX_LAT, Math.ceil(box.north / step) * step);
+  return { west, south, east, north, key: `${west},${south},${east},${north}` };
 }
 
 export function synopticFieldCoversView(field: ViewportBounds, view: ViewportBounds): boolean {
@@ -138,6 +146,7 @@ export class SynopticSampler {
   private readonly fgInflight = new Map<string, { promise: Promise<SynopticField | null>; controller: AbortController }>();
   private warmAbort: AbortController | null = null;
   private warmToken = 0;
+  private preferred: readonly string[] = [];
   private active: SynopticField | null = null;
 
   constructor(private readonly api: ApiClient) {}
@@ -260,6 +269,9 @@ export class SynopticSampler {
     return controller.signal.aborted ? undefined : field;
   }
 
+  /** The app's frame intent (selected first); `warmHorizon` follows it while it leads with the anchor frame. */
+  preferFrames(frames: readonly string[]): void { this.preferred = [...frames]; }
+
   /**
    * Politely warms multi-frame synoptic batches across the forecast horizon in pilot scrub order
    * so subsequent hour drags and multi-day jumps resolve synchronously in `0 ms` from RAM.
@@ -284,7 +296,7 @@ export class SynopticSampler {
 
     const box = scaleAdaptiveSampleBox(raw);
     const buildId = build.manifest.buildId;
-    const candidateFrames = pilotHorizonFrameOrder(build, anchorFrame);
+    const candidateFrames = this.preferred[0] === anchorFrame ? this.preferred.slice(1) : pilotHorizonFrameOrder(build, anchorFrame);
     const missing = candidateFrames.filter(f => {
       const existing = this.cache.get(`${buildId}:${f}:${box.key}`);
       if (existing && fieldSatisfies(existing, wantClouds, wantMslp)) return false;
@@ -310,11 +322,14 @@ export class SynopticSampler {
           return !cur || !fieldSatisfies(cur, wantClouds, wantMslp);
         });
         if (!batch.length) continue;
-        const ok = await this.fetchBatch(build, batch, box, {
-          fetchClouds: wantClouds,
-          hasLow: wantClouds && hasLow,
-          fetchMslp: wantMslp
-        }, controller.signal);
+        let ok: SynopticField[];
+        try {
+          ok = await this.fetchBatch(build, batch, box, {
+            fetchClouds: wantClouds,
+            hasLow: wantClouds && hasLow,
+            fetchMslp: wantMslp
+          }, controller.signal, 'background');
+        } catch { return; } // Background capacity is exhausted; later batches would fail the same way.
         if (!ok.length && controller.signal.aborted) return;
       }
     })();
@@ -340,7 +355,8 @@ export class SynopticSampler {
     frames: readonly string[],
     box: ViewportBounds & { readonly key: string },
     spec: { fetchClouds: boolean; hasLow: boolean; fetchMslp: boolean },
-    signal: AbortSignal
+    signal: AbortSignal,
+    priority: RequestPriority = 'foreground'
   ): Promise<SynopticField[]> {
     const layers: LayerId[] = [];
     if (spec.fetchClouds) {
@@ -355,7 +371,8 @@ export class SynopticSampler {
       const lat = box.north - (r / (SAMPLE_ROWS - 1)) * (box.north - box.south);
       for (let c = 0; c < SAMPLE_COLS; c++) {
         const lon = box.west + (c / (SAMPLE_COLS - 1)) * (box.east - box.west);
-        points.push(normalizePoint(lat, lon));
+        // Four decimals (about 11 m) keep the query short and identical between requests.
+        points.push(normalizePoint(Math.round(lat * 1e4) / 1e4, Math.round(lon * 1e4) / 1e4));
       }
     }
 
@@ -364,7 +381,8 @@ export class SynopticSampler {
         points,
         frames,
         layers,
-        signal
+        signal,
+        priority
       });
       if (signal.aborted) return [];
 
@@ -440,7 +458,8 @@ export class SynopticSampler {
         out.push(field);
       }
       return out;
-    } catch {
+    } catch (error) {
+      if (priority === 'background' && error instanceof ForecastCapacityError) throw error;
       return [];
     }
   }

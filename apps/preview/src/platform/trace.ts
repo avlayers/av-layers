@@ -1,0 +1,51 @@
+/** Readiness marks the preview bench pairs by `detail` to time `av:requested` → `av:presented`. */
+type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:presented';
+
+interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null }
+
+const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:presented'];
+// Read at load: the app rewrites the URL without the bench parameter. The bench keeps every mark.
+const BENCH = new URLSearchParams(globalThis.location?.search ?? '').has('benchObserver');
+/** Marks kept outside the bench before the oldest batch is cleared, so long sessions stay bounded. */
+const RETAINED_MARKS = 600;
+let written = 0;
+
+export function traceMark(name: TraceMark, detail: TraceDetail): void {
+  if (typeof performance === 'undefined' || typeof performance.mark !== 'function') return;
+  try {
+    if (!BENCH && ++written > RETAINED_MARKS && typeof performance.clearMarks === 'function') {
+      for (const mark of NAMES) performance.clearMarks(mark);
+      written = 1;
+    }
+    performance.mark(name, { detail });
+  } catch { /* marks are diagnostics */ }
+}
+
+interface TracedSelection { build: { manifest: { buildId: string } }; layer: string; frame: string }
+
+/** Marks each readiness stage once per selection; `av:presented` lands on the first `idle()` after `av:uploaded`. */
+export class SelectionTrace {
+  private key = '';
+  private readonly done = new Set<TraceMark>();
+  private uploaded: TraceDetail | null = null;
+
+  mark(name: Exclude<TraceMark, 'av:presented'>, selection: TracedSelection): void {
+    const detail = { frame: selection.frame, layer: selection.layer, buildId: selection.build.manifest.buildId };
+    const key = `${detail.buildId}|${detail.layer}|${detail.frame}`;
+    if (key !== this.key) { this.key = key; this.done.clear(); this.uploaded = null; }
+    // A later upload of the same selection (detail after overview) still presents on the next idle.
+    if (name === 'av:uploaded') this.uploaded = detail;
+    if (this.done.has(name)) return;
+    this.done.add(name); traceMark(name, detail);
+  }
+
+  /** The selection is already on screen: it is presented now, even if it was marked before. */
+  shown(selection: TracedSelection): void {
+    this.key = ''; this.mark('av:uploaded', selection); this.idle();
+  }
+
+  idle(): void {
+    if (!this.uploaded) return;
+    traceMark('av:presented', this.uploaded); this.uploaded = null;
+  }
+}

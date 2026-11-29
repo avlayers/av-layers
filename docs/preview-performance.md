@@ -1,5 +1,51 @@
 # Preview timeline performance
 
+## 29 November 2026 forecast bytes
+
+`pnpm bytes --url <preview>` drives a load with 12 seconds of settling, three
+time steps and one pan, and reports forecast bytes by kind, on the wire and
+decoded. `--max load=<bytes>` (also `step`, `pan`) fails the run over a limit.
+
+Production before this change, default global GFS view, 1440 × 900, measured
+29 November 2026:
+
+| Phase | Kind | Requests | Wire | Decoded |
+| --- | --- | ---: | ---: | ---: |
+| Load | wind overview | 22 | 14.6 MB | 14.6 MB |
+| Load | `/samples` | 13 | 35 KB | 1.83 MB |
+| Load | raster tiles | 202 | 0.38 MB | 0.38 MB |
+| Load | frame descriptors | 21 | 62 KB | 180 KB |
+| Three steps | wind overview | 30 | 19.9 MB | 19.9 MB |
+| Three steps | `/samples` | 6 | 6 KB | 0.85 MB |
+| Three steps | raster tiles | 123 | 0.23 MB | 0.23 MB |
+| One pan | raster tiles | 94 | 0.24 MB | 0.24 MB |
+| One pan | `/samples` | 7 | 20 KB | 0.98 MB |
+
+JavaScript heap after the run was 123 MB. Wind overview chunks were 97% of the
+wire bytes, and they travelled uncompressed.
+
+Three changes address that:
+
+- An overview level now stores one chunk for each tile and wind height: `i16`
+  u and v planes at 0.01 m/s and a status plane, 5,120 bytes, where a tile
+  used to carry all twelve heights as `f32` in 110,592 bytes. The client
+  fetches the height it draws, so one height costs 21.6 times fewer bytes
+  before compression, and a height change fetches that height only.
+- The API marks `200` map-data chunk responses for gzip on send. The mark is
+  applied after the Worker's cache lookup, because a response stored in the
+  Cache API with the header is compressed a second time on a hit.
+- Sky sample boxes snap outward to a power-of-two degree lattice, so a field
+  found by its key always covers the view and repeated requests are identical.
+  `/samples` already compresses to a few tens of kilobytes on the wire, so it
+  keeps its JSON route.
+
+Preparing the 128 × 128 wind lattice from a GFS overview took 8.6 ms at the
+median and 13.6 ms at p95 (Node 22, fixture data, 40 runs). On a regular
+lat/lon grid the lattice columns and rows map to grid cells independently, so
+the per-axis work now runs once per preparation: 3.7 ms median, 4.0 ms p95,
+with the same bytes as point sampling. Native-detail preparation is unchanged
+at about 47 ms in 4 ms slices.
+
 ## 17 November 2026 regression repair
 
 PR #127 (`1d209eb`) made a settled overview write its opacity during every map
@@ -43,12 +89,14 @@ Viewport overviews showed all 39 requested times during both cold desktop sweeps
 at a 40 ms response floor. Fine detail follows separately; preparation transfers
 additional coarse data and can delay cold refinement.
 
-[Preview build checks](../apps/preview/vite.config.ts) cap the startup JavaScript
-bundle (MapLibre GL, DEM/OpenFreeMap soaring basemap, raster previews, numeric wind, and
-the pinned `@deck.gl/*`/`@luma.gl/*` renderer set) at
-**735,000 B gzip** and the lazy chunks together (the on-demand `@av/windgram` renderer and wind
-controls) at **120,000 B gzip**, about 10% over the 24 November 2026 build (666,048 B startup,
-109,200 B lazy).
+[Preview build checks](../apps/preview/vite.config.ts) cap three gzip totals. The
+entry chunk (services and the first discovery request, started before the map bundle
+loads; it may not include MapLibre GL) is capped at **85,000 B** (80,226 B on 29 November
+2026, mostly `zod` and `@av/client`). The first forecast (entry plus the dynamically
+imported app: MapLibre GL, DEM/OpenFreeMap soaring basemap, raster previews, numeric wind,
+and the pinned `@deck.gl/*`/`@luma.gl/*` renderer set) is capped at **735,000 B**
+(682,657 B). The lazy chunks together (the on-demand `@av/windgram` renderer and wind
+controls) are capped at **120,000 B** (112,187 B).
 The 16 November 2026 baseline measured 391,946 B startup and 27,336 B lazy before
 the renderer migration. The timeline
 figures below remain the 13 November capture.
@@ -57,6 +105,22 @@ figures below remain the 13 November capture.
 pnpm bench:preview --baseline 2f34b65 --channel chrome --frames 40 --delay-ms 40 --out output/timeline-40.json
 pnpm bench:preview --baseline 2f34b65 --channel chrome --frames 40 --scenario cold --delay-ms 250 --out output/timeline-250.json
 pnpm bench:preview --baseline 2f34b65 --channel chrome --scenario smoke --frames 6 --transparent --opacity 0.7 --out output/timeline-alpha.json
+```
+
+## Render quality and readiness marks
+
+Automated browsers draw wind with the reduced particle profile. Pass
+`--render-quality full` (the page's `?renderQuality=full`) to measure the production
+profile; the report records `renderQuality` and the effective particle count, trail
+steps and prewarm steps. The preview marks each selection with
+[`traceMark`](../apps/preview/src/platform/trace.ts) (`av:requested`,
+`av:metadata-ready`, `av:bytes-ready`, `av:prepared`, `av:uploaded`, `av:presented`);
+`presentedLatency` reports p50/p95 of `av:presented − av:requested` for each variant (`all`)
+and for each page, keyed by the summary scenarios that page produced. `particles` is the
+profile the variant's own wind layer chose (null for a revision without it).
+
+```sh
+pnpm bench:preview --baseline e03515e --scenario interaction --model gfs --render-quality full --out output/a1-baseline.json
 ```
 
 ## Measurement boundary

@@ -56,6 +56,10 @@ combined work across all grids selected by a request.
   Numeric wind skips outside tiles via `windMask`/`fineMask` before admission,
   aligns multi-tile span requests to canonical 8-tile stripes (`<= 1 MiB`), and
   falls back to overview data if a detail chunk is unavailable.
+  An overview holds one wind height at a time: a height change fetches that
+  height's `5,120`-byte chunks and returns the previous height's to the cache,
+  before the fetch when the byte budget is full. Chunk responses are gzip
+  compressed on send; budgets charge decoded bytes.
   Raster admission charges each visible and offscreen tile once at RGBA storage;
   large viewports shrink the prepared window.
   The displayed/replacement pair can exceed that estimate when required for a switch.
@@ -89,6 +93,14 @@ combined work across all grids selected by a request.
   Build expiry drops
   that build's cache. Palette responses stay revalidatable. Build-specific tile,
   manifest, provenance, and TileJSON responses stay immutable until `expiresAt`.
+- **Lift map:** one lift view fetches at most 1 MiB of fine or `lift-{stride}`
+  chunks (`LIFT_VIEW_MAX_BYTES`) and builds a mosaic of at most 2 MiB; a view
+  that needs more uses a coarser level. Each mosaic holds a `lift-mosaic` lease in
+  the shared preparation budget. The preview keeps up to 8 mosaics, the selected
+  one included, for the current build and view, plus up to 16 coarse day-preview
+  mosaics; it loads 3 horizon frames as mosaics and only warms the rest. Under
+  memory pressure it frees preview mosaics, then those of an earlier view, then
+  retained ones, never the one on screen. Chunks share the numeric wind cache.
 - **Numeric wind metadata & rate limits:** verified root/frame descriptors and digest indexes
   share a 128-entry, 4 MiB cache in
   [wind-data.ts](../apps/api/src/wind-data.ts). Cold metadata and chunk reads use
@@ -97,6 +109,9 @@ combined work across all grids selected by a request.
   point queries at 100,000 requests / 10 s). The
   [wind contract](../packages/contracts/src/wind-data.ts) bounds descriptors,
   pages and chunks; serving hashes the selected range against its verified index.
+  Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
+  admission reserves 17,140 B for the configured GFS coverage (the written
+  descriptor is about 14 KB); a dense GFS frame would need about 36 KiB.
 - **Manifest cache:** 64 entries, 8 MiB max, bounded by `expiresAt`; 4
   concurrent cold loads. Validated manifest bytes also use the Cache API through
   build expiry. Shared storage entries are scoped to the API origin; each read

@@ -79,8 +79,8 @@ export class RasterOverview {
   private disposed = false;
   private limited = false;
   private deferred: { build: PinnedBuild; layer: LayerId; frame: string } | null = null;
-  /** Frames other callers want next (the day previews); prepared right after the selected one. */
-  private preferred: ReadonlySet<string> = new Set();
+  /** The frame-intent order (selected frame first); ignored once the selection moves past it. */
+  private preferred: ReadonlyMap<string, number> = new globalThis.Map();
   private readonly unsubscribeBudget: (() => void) | null;
 
   constructor(private readonly map: Map, private readonly protocol: RasterTileSourceProtocol, private readonly onReady: () => void, private readonly options: RasterOverviewOptions = {}) {
@@ -196,10 +196,13 @@ export class RasterOverview {
     return 'ready';
   }
 
-  /** Prepares these frames right after the selected one; an empty list restores plain nearest-first order. */
+  /**
+   * Prepares frames in this frame-intent order. The hint applies only while it leads with the
+   * selected frame; a stale or empty hint restores plain nearest-first order.
+   */
   preferFrames(frames: readonly string[]): void {
-    const next = new Set(frames);
-    if (next.size === this.preferred.size && [...next].every(frame => this.preferred.has(frame))) return;
+    const next = new globalThis.Map(frames.map((frame, position) => [frame, position] as const));
+    if (next.size === this.preferred.size && [...next].every(([frame, position]) => this.preferred.get(frame) === position)) return;
     this.preferred = next;
     if (this.context) this.pump();
   }
@@ -348,15 +351,18 @@ export class RasterOverview {
 
   private ordered(jobs: Job[]): Job[] {
     const frames = this.context!.frames, index = frames.indexOf(this.selected ?? '');
-    // Selected first, then its immediate neighbours (the next scrub or arrow step), then day-preview frames, then the rest.
+    const hint = this.selected !== null && this.preferred.get(this.selected) === 0 ? this.preferred : null;
+    // Selected first, then its immediate neighbours (the next scrub or arrow step), then the hinted
+    // frames in hint order, then the rest nearest-first, ties going the scrub direction.
     const rank = (job: Job) => {
       if (job.frame === this.selected) return 0;
       if (index >= 0 && Math.abs(frames.indexOf(job.frame) - index) === 1) return 1;
-      return this.preferred.has(job.frame) ? 2 : 3;
+      return hint?.has(job.frame) ? 2 : 3;
     };
+    const position = (job: Job) => hint?.get(job.frame) ?? 0;
     return jobs.sort((a, b) => {
       const deltaA = frames.indexOf(a.frame) - index, deltaB = frames.indexOf(b.frame) - index;
-      return rank(a) - rank(b) || Math.abs(deltaA) - Math.abs(deltaB)
+      return rank(a) - rank(b) || position(a) - position(b) || Math.abs(deltaA) - Math.abs(deltaB)
         || Number(Math.sign(deltaB) === this.direction) - Number(Math.sign(deltaA) === this.direction);
     });
   }

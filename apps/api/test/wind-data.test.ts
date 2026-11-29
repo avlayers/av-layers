@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
-import { WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE } from '@av/contracts/wind-data';
+import { LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
@@ -50,7 +50,7 @@ it('serves authenticated bounded chunks and rejects absent references and bad di
   const frame = local.manifest.frames[0].id, store = bucket();
   const result = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
   expect(result.descriptor.frame).toBe(frame);
-  expect(result.descriptor.version).toBe(3);
+  expect(result.descriptor.version).toBe(4);
   expect((await windChunk(store.bucket, local.manifest, entry(), frame, 'fine', 0, ctx, signal)).length).toBe(64 * 64 * WIND_FINE_CELL_BYTES);
   expect((await windChunk(store.bucket, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).length).toBeLessThanOrEqual(256 * 1024);
   expect(store.reads.filter(read => read.length).every(read => read.length! <= 256 * 1024)).toBe(true);
@@ -65,8 +65,15 @@ it('serves verified overview ranges and rejects unknown levels without reading p
   const result = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
   expect(result.descriptor.overview?.[0].stride).toBe(2);
   const chunk = await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', 0, ctx, signal);
-  expect(chunk.length).toBe(WIND_OVERVIEW_TILE_SIZE ** 2 * WIND_OVERVIEW_CELL_BYTES);
+  expect(chunk.length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
   expect(store.reads.filter(read => read.length)).toEqual([expect.objectContaining({ key: expect.stringMatching(/overview-2-0\.bin$/), length: chunk.length })]);
+  // The last height's chunk sits past the first height's tiles in the same level.
+  const last = result.descriptor.overview![0].shards.reduce((total, shard) => total + shard.count, 0) - 1;
+  expect(last).toBeGreaterThanOrEqual(WIND_OVERVIEW_MODES - 1);
+  const lift = await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', last, ctx, signal);
+  expect(lift.length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
+  expect(Buffer.compare(lift, chunk)).not.toBe(0);
+  await expect(windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', last + 1, ctx, signal)).rejects.toMatchObject({ status: 404 });
   const reads = store.reads.length;
   for (const [kind, tile] of [['overview-3', 0], ['overview-2', 1_000_000], ['unknown', 0]] as const) {
     await expect(windChunk(store.bucket, local.manifest, entry(), frame, kind, tile, ctx, signal)).rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
@@ -75,6 +82,17 @@ it('serves verified overview ranges and rejects unknown levels without reading p
   for (const suffix of ['overview-2-0.bin', 'overview-2-0.idx']) {
     await expect(windChunk(bucket(suffix).bucket, local.manifest, entry(), frame, 'overview-2', 0, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
   }
+});
+
+it('serves verified lift levels and rejects strides the frame does not list', async () => {
+  const frame = local.manifest.frames[0].id, store = bucket();
+  const { descriptor } = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
+  expect(descriptor.lift[0]?.stride).toBe(2);
+  const chunk = await windChunk(store.bucket, local.manifest, entry(), frame, 'lift-2', 0, ctx, signal);
+  expect(chunk.length).toBe(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES);
+  expect(store.reads.filter(read => read.length)).toEqual([expect.objectContaining({ key: expect.stringMatching(/lift-2-0\.bin$/), length: chunk.length })]);
+  await expect(windChunk(store.bucket, local.manifest, entry(), frame, 'lift-3', 0, ctx, signal)).rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
+  await expect(windChunk(bucket('lift-2-0.bin').bucket, local.manifest, entry(), frame, 'lift-2', 0, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
 });
 
 it('does not return a chunk after retained expiry', async () => {
@@ -333,8 +351,21 @@ it('sets edge cache revalidation on frame descriptors and validates multi-tile c
   expect(frameRes.headers.get('etag')).toBeTruthy();
   const spanRes = await app.fetch(new Request(`${base}/wind/0-0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
   expect(spanRes.status).toBe(200);
+  // Chunks leave marked for compression on send; the descriptor and errors do not.
+  expect(spanRes.headers.get('content-encoding')).toBe('gzip');
+  expect(spanRes.headers.get('vary')).toContain('Accept-Encoding');
+  expect(spanRes.headers.has('content-length')).toBe(false);
+  expect(frameRes.headers.has('content-encoding')).toBe(false);
   const badSpan = await app.fetch(new Request(`${base}/wind/2-1`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
   expect(badSpan.status).toBe(400);
+  expect(badSpan.headers.has('content-encoding')).toBe(false);
+  const liftRes = await app.fetch(new Request(`${base}/lift-2/0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
+  expect(liftRes.status).toBe(200);
+  expect((await liftRes.arrayBuffer()).byteLength).toBe(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES);
+  for (const kind of ['lift-02', 'lift-0', 'lifts-2']) {
+    const badKind = await app.fetch(new Request(`${base}/${kind}/0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
+    expect(badKind.status).toBe(400);
+  }
   const crossPage = await app.fetch(new Request(`${base}/wind/511-512`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
   expect(crossPage.status).toBe(400);
   const longFrame = await app.fetch(new Request(`https://api.test/v1/models/${model}/runs/${local.manifest.buildId}/data/${'f'.repeat(129)}`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);

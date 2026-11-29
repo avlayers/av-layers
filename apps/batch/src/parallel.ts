@@ -117,7 +117,7 @@ function assertWholeDomainReceipt(receipt: WholeDomainReceipt, plan: BuildPlan, 
     const keys = new Set<string>(), base = `${prefix}/map-data/`;
     for (const object of receipt.numeric.objects) {
       const path = object.key.slice(base.length), [frame, file, extra] = path.split('/');
-      const valid = numericFrames.includes(frame.replace(/\.json$/, '')) && (file === undefined ? frame.endsWith('.json') : extra === undefined && /^(wind|fine|overview-[1-9][0-9]{0,4})-(0|[1-9][0-9]*)\.(bin|idx)$/.test(file));
+      const valid = numericFrames.includes(frame.replace(/\.json$/, '')) && (file === undefined ? frame.endsWith('.json') : extra === undefined && /^(wind|fine|(?:overview|lift)-[1-9][0-9]{0,4})-(0|[1-9][0-9]*)\.(bin|idx)$/.test(file));
       if (!object.key.startsWith(base) || !valid || keys.has(object.key)) throw new Error('Forecast shard numeric object mismatch');
       keys.add(object.key);
     }

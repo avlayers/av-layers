@@ -54,6 +54,7 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
     const invalidOverview = JSON.parse(original.toString());
     const overviewObject = invalidOverview.numeric.objects.find((object: { key: string }) => object.key.includes('/overview-'));
     expect(overviewObject).toBeDefined();
+    expect(invalidOverview.numeric.objects.some((object: { key: string }) => /\/lift-2-0\.(bin|idx)$/.test(object.key))).toBe(true);
     overviewObject.key = overviewObject.key.replace('/overview-2-', '/overview-invalid-');
     await writeFile(receiptPath, JSON.stringify(invalidOverview));
     await expect(finalizeBuild({ out: root, plan, product: configured, mask, provider, store })).rejects.toThrow('numeric object mismatch');

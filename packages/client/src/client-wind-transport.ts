@@ -24,6 +24,11 @@ class WindTransientError extends Error {
   constructor(message: string) { super(message); this.name = 'WindTransientError'; }
 }
 
+/** Whether a numeric load failed on the network (offline, 502/503/504, timeout, cooldown) and may succeed later. */
+export function isTransientNumericError(error: unknown): boolean {
+  return error instanceof WindTransientError || (error instanceof DOMException && error.name === 'TimeoutError');
+}
+
 const pendingForeground = (pending: PendingBytes): boolean => pending.entries.some(entry => [...entry.owners].some(owner => owner.foreground));
 
 /**
@@ -83,7 +88,7 @@ export class WindTransport implements WindOwner {
   async read(url: string, type: string, targets: CachedBytes[], pending: PendingBytes): Promise<WindReadResult> {
     const attemptSignal = pending.controller.signal;
     attemptSignal.throwIfAborted();
-    if (this.cache.failureRemaining(url) > 0) throw new Error('Numeric resource is cooling down');
+    if (this.cache.failureRemaining(url) > 0) throw new WindTransientError('Numeric resource is cooling down');
     const transient = (error: unknown) => error instanceof WindTransientError || (error instanceof TypeError && !attemptSignal.aborted);
     // A demotion re-runs at once and never spends a retry, even after the last one; p-retry
     // checks its retry budget before any predicate, so demotions are looped here instead.

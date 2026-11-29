@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './client-api';
 import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
-import { WIND_FINE_CELL_BYTES, windLayout } from '@av/contracts/wind-data';
+import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrides, windLayout } from '@av/contracts/wind-data';
 import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
 import type { PointSeries } from './client-types';
@@ -474,7 +474,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     for (let r = 0; r < tileSize; r++) {
       for (let c = 0; c < tileSize; c++) {
         const pos = (r * tileSize + c) * WIND_FINE_CELL_BYTES;
-        view.setUint8(pos + 8, STATUS_VALID | (STATUS_VALID << 2) | 0x10);
+        view.setUint8(pos + 8, STATUS_VALID | 0x10); view.setUint8(pos + 6, STATUS_VALID); view.setUint8(pos + 7, STATUS_VALID);
         writer(r, c, view, pos);
       }
     }
@@ -495,16 +495,16 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     // Hour 1: last weather donor marked STATUS_UNAVAILABLE while terrain donor stays STATUS_VALID
     const missingWeatherTile = makeTileView(64, (r, c, view, pos) => {
       const elev = dsm[r]?.[c] ?? 500;
-      view.setFloat32(pos, elev, true);
+      view.setInt16(pos, elev, true);
       const liftStatus = r === 1 && c === 1 ? STATUS_UNAVAILABLE : STATUS_NO_LIFT;
-      view.setUint8(pos + 8, STATUS_VALID | (liftStatus << 2) | 0x10);
+      view.setUint8(pos + 8, STATUS_VALID | 0x10); view.setUint8(pos + 6, liftStatus); view.setUint8(pos + 7, liftStatus);
     });
     // Hour 2: all four weather donors valid
     const fullWeatherTile = makeTileView(64, (r, c, view, pos) => {
       const elev = dsm[r]?.[c] ?? 500;
-      view.setFloat32(pos, elev, true);
-      view.setFloat32(pos + 4, elev + 300, true);
-      view.setUint8(pos + 8, STATUS_VALID | (STATUS_VALID << 2) | 0x10);
+      view.setInt16(pos, elev, true);
+      view.setUint16(pos + 2, encodeLift(elev + 300), true);
+      view.setUint8(pos + 8, STATUS_VALID | 0x10); view.setUint8(pos + 6, STATUS_VALID); view.setUint8(pos + 7, STATUS_VALID);
     });
 
     const evalWith = (tile: DataView) => evaluateFineTerrainContributors({
@@ -526,24 +526,24 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     // Missing terrain donor falls back to nearest contributor (1,000 m, interpolated: false)
     const missingTerrainTile = makeTileView(64, (r, c, view, pos) => {
       const elev = dsm[r]?.[c] ?? 0;
-      view.setFloat32(pos, elev, true);
+      view.setInt16(pos, elev, true);
       const terrainSt = r === 1 && c === 1 ? STATUS_UNAVAILABLE : STATUS_VALID;
-      view.setUint8(pos + 8, terrainSt | (STATUS_UNAVAILABLE << 2) | 0x10);
+      view.setUint8(pos + 8, terrainSt | 0x10); view.setUint8(pos + 6, STATUS_UNAVAILABLE); view.setUint8(pos + 7, STATUS_UNAVAILABLE);
     });
     expect(evalWith(missingTerrainTile)).toMatchObject({ elevationM: 1000, status: 'valid', interpolated: false });
 
     // Valid 0 m sea-level elevation stays numeric zero
     const seaLevelTile = makeTileView(64, (_r, _c, view, pos) => {
-      view.setFloat32(pos, 0, true);
-      view.setUint8(pos + 8, STATUS_VALID | (STATUS_NO_LIFT << 2) | 0x10);
+      view.setInt16(pos, 0, true);
+      view.setUint8(pos + 8, STATUS_VALID | 0x10); view.setUint8(pos + 6, STATUS_NO_LIFT); view.setUint8(pos + 7, STATUS_NO_LIFT);
     });
     expect(evalWith(seaLevelTile)).toMatchObject({ elevationM: 0, status: 'valid', interpolated: true });
 
     // Nearest contributor outside coverage mask returns outside-domain
     const outsideEdgeTile = makeTileView(64, (r, c, view, pos) => {
-      view.setFloat32(pos, 500, true);
+      view.setInt16(pos, 500, true);
       const outputBit = r === 0 && c === 0 ? 0 : 0x10;
-      view.setUint8(pos + 8, (outputBit ? STATUS_VALID : STATUS_OUTSIDE) | (STATUS_OUTSIDE << 2) | outputBit);
+      view.setUint8(pos + 8, (outputBit ? STATUS_VALID : STATUS_OUTSIDE) | outputBit); view.setUint8(pos + 6, STATUS_OUTSIDE); view.setUint8(pos + 7, STATUS_OUTSIDE);
     });
     expect(evalWith(outsideEdgeTile)).toMatchObject({ elevationM: null, status: 'outside-domain', interpolated: false });
 
@@ -555,10 +555,10 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       { row: 64, column: 64, weight: 0.25 },
     ];
     const cornerTiles = new Map<number, DataView>([
-      [0, makeTileView(64, (r, c, view, pos) => { if (r === 63 && c === 63) view.setFloat32(pos, 2100, true); })],
-      [1, makeTileView(64, (r, c, view, pos) => { if (r === 63 && c === 0) view.setFloat32(pos, 2200, true); })],
-      [2, makeTileView(64, (r, c, view, pos) => { if (r === 0 && c === 63) view.setFloat32(pos, 2300, true); })],
-      [3, makeTileView(64, (r, c, view, pos) => { if (r === 0 && c === 0) view.setFloat32(pos, 2589.088, true); })],
+      [0, makeTileView(64, (r, c, view, pos) => { if (r === 63 && c === 63) view.setInt16(pos, 2100, true); })],
+      [1, makeTileView(64, (r, c, view, pos) => { if (r === 63 && c === 0) view.setInt16(pos, 2200, true); })],
+      [2, makeTileView(64, (r, c, view, pos) => { if (r === 0 && c === 63) view.setInt16(pos, 2300, true); })],
+      [3, makeTileView(64, (r, c, view, pos) => { if (r === 0 && c === 0) view.setInt16(pos, 2588, true); })],
     ]);
     const cornerResult = evaluateFineTerrainContributors({
       contributors: cornerContributors,
@@ -571,7 +571,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       verticalDatum: 'EGM2008',
     });
     expect(cornerResult.interpolated).toBe(true);
-    expect(cornerResult.elevationM).toBeCloseTo(2297.272, 4);
+    expect(cornerResult.elevationM).toBeCloseTo(2297, 4);
   });
 
   it('loads fine-tile siteTerrain via ApiClient.pointSeries independently of interpolated weather, caches across loads, handles 404 companion, and aborts stale point switches', async () => {
@@ -590,20 +590,20 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       bytes: layout.pageCount(page) * layout.chunkBytes,
     }));
     const descriptor = {
-      version: 3 as const,
+      version: 4 as const,
       frame: 'f001',
       levels: 4,
       tileSize: windTileSize,
       fineTileSize: fineTileSize as 64,
       wind: makeShards(wLayout),
       fine: makeShards(fLayout),
+      lift: liftOverviewStrides(fine.grid).map(stride => ({ stride, shards: makeShards(liftOverviewLayout(fine.grid, stride)) })),
     };
     const fineTileBytes = new Uint8Array(fineTileSize * fineTileSize * WIND_FINE_CELL_BYTES);
     const fineTileView = new DataView(fineTileBytes.buffer);
     for (let i = 0; i < fineTileBytes.byteLength; i += WIND_FINE_CELL_BYTES) {
-      fineTileView.setFloat32(i, 2297.272, true);
-      fineTileView.setFloat32(i + 4, 0, true);
-      fineTileView.setUint8(i + 8, STATUS_VALID | (STATUS_NO_LIFT << 2) | 0x10);
+      fineTileView.setInt16(i, 2297, true);
+      fineTileView.setUint8(i + 8, STATUS_VALID | 0x10); fineTileView.setUint8(i + 6, STATUS_NO_LIFT); fineTileView.setUint8(i + 7, STATUS_NO_LIFT);
     }
 
     let dataCalls = 0;
@@ -634,7 +634,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     const loader = api.pointSeries(build, araPoint);
     const first = await loader.load('day');
     expect(first.siteTerrain?.status).toBe('valid');
-    expect(first.siteTerrain?.elevationM).toBeCloseTo(2297.272, 2);
+    expect(first.siteTerrain?.elevationM).toBeCloseTo(2297, 2);
     const callsAfterFirst = dataCalls;
     expect(callsAfterFirst).toBeGreaterThanOrEqual(2);
     // Second range load reuses cached siteTerrain with zero additional /data/ reads
@@ -770,7 +770,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     expect(terrainAttempts503).toBe(1);
     const after503Forecast = await retryLoader.load('forecast');
     expect(terrainAttempts503).toBe(2);
-    expect(after503Forecast.siteTerrain?.elevationM).toBeCloseTo(2297.272, 3);
+    expect(after503Forecast.siteTerrain?.elevationM).toBeCloseTo(2297, 3);
 
     // 3) Zero-overlapping-waiter point switch: cancel A while descriptor is loading, then open B before A settles
     let switchDescCalls = 0;
@@ -809,9 +809,9 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     const pointBLoader = apiSwitch.pointSeries(switchBuild, araPoint);
     const bDay = await pointBLoader.load('day');
     expect(switchDescCalls).toBe(2);
-    expect(bDay.siteTerrain?.elevationM).toBeCloseTo(2297.272, 3);
+    expect(bDay.siteTerrain?.elevationM).toBeCloseTo(2297, 3);
     const bForecast = await pointBLoader.load('forecast');
-    expect(bForecast.siteTerrain?.elevationM).toBeCloseTo(2297.272, 3);
+    expect(bForecast.siteTerrain?.elevationM).toBeCloseTo(2297, 3);
     switchGates.forEach(release => release());
 
     // 4) Multi-chunk boundary point: when chunk 293 fails with 503 while chunk 294 is still pending,
@@ -858,7 +858,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     // Retry immediately recovers and resolves both chunks cleanly
     const recoveredSeam = await multiCache.read('https://api.test', multiFetch, multiBuild, seamPoint, { timeoutMs: 200 });
     expect(recoveredSeam?.status).toBe('valid');
-    expect(recoveredSeam?.elevationM).toBeCloseTo(2297.272, 3);
+    expect(recoveredSeam?.elevationM).toBeCloseTo(2297, 3);
     expect(slot293Calls).toBe(2);
     expect(slot294Calls).toBe(2);
 

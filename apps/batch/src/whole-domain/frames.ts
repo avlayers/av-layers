@@ -53,7 +53,7 @@ export interface WholeDomainFrameOptions extends FrameBuildOptions, ForecastInpu
   deadlineAt?: number;
   journalPrefix: string;
   sampleGroup?: number;
-  onNumericFrame?: (frame: NormalizedFrame, id: string, fine: GridField, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal) => Promise<void>;
+  onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal) => Promise<void>;
 }
 
 export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): Promise<WholeDomainFrameResult> {
@@ -181,7 +181,11 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
         ? await derivePool.derive({ generation: completedFrames, frame, time: descriptor, daylightOnly: deriveOptions.daylightOnly, nativeClearance, deadlineAt })
         : await prepared.columns.deriveAsync(frame, terrainData!, descriptor, { daylightOnly: deriveOptions.daylightOnly,
           nativeClearance, signal, output: fineOutput, deadlineAt, yieldControl: () => new Promise<void>(resolve => setImmediate(resolve)) })).fields : undefined;
-      if (options.onNumericFrame && fineFields) await options.onNumericFrame(frame, id, fineFields['usable-lift-msl'], prepared, terrainData!, signal);
+      if (options.onNumericFrame && fineFields) {
+        const msl = fineFields['usable-lift-msl'], agl = fineFields['usable-lift-agl'];
+        if (!msl || !agl) throw new Error('Numeric map data requires fine MSL and AGL lift');
+        await options.onNumericFrame(frame, id, { msl, agl }, prepared, terrainData!, signal);
+      }
       const deriveFineWallMs = Date.now() - tFine;
       summaries[id] = summarizeFields(nativeFields, mask, outputIndices, frameLayers, scalarRejections);
       deriveMs += Date.now() - tDerive;

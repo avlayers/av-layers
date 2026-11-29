@@ -1,17 +1,26 @@
-import { LIFT_COLORS, LIFT_EDGES, paletteValueLut, RAIN_COLORS, RAIN_EDGES } from '@av/contracts/layers';
+import { LIFT_COLORS, LIFT_EDGES, PALETTES, paletteInterpolation, paletteValueLut, RAIN_COLORS, RAIN_EDGES } from '@av/contracts/layers';
+import { compilePaletteColor, samplePaletteValueInto, type PaletteColorTable } from '@av/contracts/palette-color';
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { sampleStops } from '../../themes/palette';
 import { themeOption, type MapTheme } from '../../themes/registry';
 
 export type RemapKind = 'lift' | 'rain';
 
-const STOP_RAMP_SIZE = 1_024;
-const MAX_LIFT_VAL = 6_700;
+export const STOP_RAMP_SIZE = 1_024;
+export const MAX_LIFT_VAL = 6_700;
 const MAX_RAIN_VAL = 55;
 
 let liftDecodeLut: Float32Array | null = null;
 let rainDecodeLut: Float32Array | null = null;
 const rampCache = new Map<string, Uint8Array>();
+const compiledPalettes = new Map<RemapKind, PaletteColorTable>();
+
+/** The published palette for `kind`, compiled once. */
+export function compiledPalette(kind: RemapKind): PaletteColorTable {
+  let palette = compiledPalettes.get(kind);
+  if (!palette) { palette = compilePaletteColor(PALETTES[kind], paletteInterpolation(PALETTES[kind])); compiledPalettes.set(kind, palette); }
+  return palette;
+}
 
 function decodeLutFor(kind: RemapKind): Float32Array {
   if (kind === 'rain') {
@@ -22,16 +31,24 @@ function decodeLutFor(kind: RemapKind): Float32Array {
   return liftDecodeLut;
 }
 
-function rampLutFor(kind: RemapKind, theme: MapTheme): Uint8Array {
+/**
+ * A 1024-entry RGBA ramp from 0 to the kind's maximum value. Themes that remap use their
+ * stops; a theme that draws the published palette (Classic) samples that palette, so its
+ * lift ramp keeps the published bins.
+ */
+export function rampLutFor(kind: RemapKind, theme: MapTheme): Uint8Array {
   const key = `${kind}:${theme}`;
   let ramp = rampCache.get(key);
   if (ramp) return ramp;
   ramp = new Uint8Array(STOP_RAMP_SIZE * 4);
-  const stops = kind === 'rain' ? themeOption(theme).rainStops : themeOption(theme).liftStops;
+  const option = themeOption(theme), stops = kind === 'rain' ? option.rainStops : option.liftStops;
   const maxVal = kind === 'rain' ? MAX_RAIN_VAL : MAX_LIFT_VAL;
+  const published = !option.remap ? compiledPalette(kind) : null, source = PALETTES[kind], transparentBelow = 'transparentBelow' in source ? source.transparentBelow : undefined;
   for (let i = 0; i < STOP_RAMP_SIZE; i++) {
     const val = (i / (STOP_RAMP_SIZE - 1)) * maxVal;
-    sampleStops(stops, val, ramp, i * 4);
+    if (published && typeof transparentBelow === 'number' && val < transparentBelow) ramp.fill(0, i * 4, i * 4 + 4);
+    else if (published) samplePaletteValueInto(published, val, ramp, i * 4);
+    else sampleStops(stops, val, ramp, i * 4);
   }
   rampCache.set(key, ramp);
   return ramp;

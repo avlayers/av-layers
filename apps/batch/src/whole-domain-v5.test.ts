@@ -1095,7 +1095,7 @@ describe('whole-domain v5 production', () => {
       const session = await originalOpen(options);
       return { ...session, async acquire(hour, target) { return hour === 2 ? session.acquire(hour, target) : next; } };
     } };
-    const onNumericFrame = vi.fn<NonNullable<Parameters<typeof buildWholeDomainFrames>[0]['onNumericFrame']>>(async (_frame, _id, _fine, _prepared, _terrain, signal) => {
+    const onNumericFrame = vi.fn<NonNullable<Parameters<typeof buildWholeDomainFrames>[0]['onNumericFrame']>>(async (_frame, _id, _lift, _prepared, _terrain, signal) => {
       const aborted = new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
       fail(failure);
       await aborted;

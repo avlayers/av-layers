@@ -1,6 +1,6 @@
 import { normalizeLon, prepareGridGeometry, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { WIND_FINE_CELL_BYTES, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, validateOverviewMode, type TileMask } from '@av/contracts/wind-data';
 import { nearerContributor, type SamplePlan } from '@av/forecast/sampler';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
 
@@ -60,11 +60,25 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift'): { value
 }
 
 export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask): number[] | null {
+  return tileCellsForBounds(grid, bounds, size, padding, mask)?.map(cell => cell.slot) ?? null;
+}
+
+/**
+ * Stored tiles of `size` grid cells a side that cover `bounds` (plus `padding` cells), as logical
+ * tile index and storage slot. Null when more than `maxChunks` tiles would be needed.
+ */
+export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask, maxChunks = MAX_CHUNKS): Array<{ logical: number; slot: number }> | null {
   const geometry = prepareGridGeometry(grid), [west, south, east, north] = bounds;
   const span = west <= east ? east - west : east + 360 - west;
+  const w = Math.ceil(grid.width / size), h = Math.ceil(grid.height / size);
   if (span > 180) {
-    const count = mask ? mask.count : Math.ceil(grid.width / size) * Math.ceil(grid.height / size);
-    return count <= MAX_CHUNKS ? Array.from({ length: count }, (_, i) => i) : null;
+    if ((mask ? mask.count : w * h) > maxChunks) return null;
+    const cells: Array<{ logical: number; slot: number }> = [];
+    for (let logical = 0; logical < w * h; logical++) {
+      const slot = mask ? mask.slot(logical) : logical;
+      if (slot >= 0) cells.push({ logical, slot });
+    }
+    return cells;
   }
   const points: Array<{ x: number; y: number }> = [];
   for (let y = 0; y <= 32; y++) for (let x = 0; x <= 32; x++) {
@@ -76,7 +90,6 @@ export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: numbe
     if (point && withinGeographicBounds(point.lat, point.lon, bounds)) points.push({ x, y });
   }
   if (!points.length) return [];
-  const w = Math.ceil(grid.width / size), h = Math.ceil(grid.height / size);
   const xs = points.map(p => p.x), ys = points.map(p => p.y), minX = Math.min(...xs), maxX = Math.max(...xs);
   const y0 = Math.max(0, Math.floor((Math.min(...ys) - padding) / size)), y1 = Math.min(h - 1, Math.floor((Math.max(...ys) + padding) / size));
   const intervals = grid.wrapLongitude && maxX - minX > grid.width / 2
@@ -86,15 +99,15 @@ export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: numbe
     if (s < 0) intervals.push([grid.width + s, grid.width - 1]);
     if (e >= grid.width) intervals.push([0, e - grid.width]);
   }
-  const result = new Set<number>();
+  const result = new Map<number, number>();
   for (const [s, e] of intervals) {
     const x0 = Math.max(0, Math.floor(s / size)), x1 = Math.min(w - 1, Math.floor(e / size));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const logical = y * w + x, slot = mask ? mask.slot(logical) : logical;
-      if (slot >= 0 && result.add(slot).size > MAX_CHUNKS) return null;
+      if (slot >= 0 && !result.has(slot) && result.set(slot, logical).size > maxChunks) return null;
     }
   }
-  return [...result];
+  return Array.from(result, ([slot, logical]) => ({ logical, slot }));
 }
 
 export function overviewCoordinate(point: number, length: number, stride: number, wrap = false): number {
@@ -107,25 +120,35 @@ export function overviewCoordinate(point: number, length: number, stride: number
   return (point - center) / stride;
 }
 
+/** A lift flags byte: status bits 0–1 and support bits 2–7; outside carries no support. */
+const validLiftFlags = (flags: number): boolean => (flags & ~(STATUS_MASK | SUPPORT_MASK)) === 0 && ((flags & STATUS_MASK) !== STATUS_OUTSIDE || flags === STATUS_OUTSIDE);
+
+/** A v4 fine cell: packed uses bits 0–1 and 4 only, terrain is never no-lift, both lift flag bytes are valid. */
+export function validFineCell(view: DataView, pos: number): boolean {
+  const packed = view.getUint8(pos + FINE_CELL.packed);
+  return (packed & ~(STATUS_MASK | 16)) === 0 && (packed & STATUS_MASK) !== STATUS_NO_LIFT && view.getUint8(pos + 9) === 0
+    && validLiftFlags(view.getUint8(pos + FINE_CELL.mslFlags)) && validLiftFlags(view.getUint8(pos + FINE_CELL.aglFlags));
+}
+
+/** A lift pyramid tile: 32×32 six-byte cells with valid flag bytes. */
+export function validateLiftChunk(bytes: Uint8Array): DataView {
+  if (bytes.length !== LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES) throw new Error('Invalid lift chunk size');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < bytes.length; i += LIFT_OVERVIEW_CELL_BYTES) {
+    if (!validLiftFlags(view.getUint8(i + 4)) || !validLiftFlags(view.getUint8(i + 5))) throw new Error('Invalid lift chunk');
+  }
+  return view;
+}
+
 export function validateChunk(kind: string, bytes: Uint8Array, tileSize: number, levels: number, isOverview: boolean): PackedWindChunk | DataView {
   if (kind === 'wind') {
     const columns = decodePackedWindChunk(bytes);
     if (columns.count !== tileSize ** 2 || columns.levels !== levels) throw new Error('Numeric chunk dimensions mismatch');
     return columns;
   }
+  if (kind.startsWith('lift-')) return validateLiftChunk(bytes);
+  if (isOverview) return validateOverviewMode(bytes);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (isOverview) {
-    for (let i = 0; i < bytes.length; i += 9) {
-      const u = view.getFloat32(i, true), v = view.getFloat32(i + 4, true), status = view.getUint8(i + 8);
-      if (status > STATUS_OUTSIDE || !Number.isFinite(u) || !Number.isFinite(v) || (status !== STATUS_VALID && (u !== 0 || v !== 0))) throw new Error('Invalid numeric overview');
-    }
-    return view;
-  }
-  for (let i = 0; i < bytes.length; i += WIND_FINE_CELL_BYTES) {
-    const packed = view.getUint8(i + 8), support = view.getUint8(i + 9), terrain = packed & STATUS_MASK, lift = (packed >> 2) & STATUS_MASK;
-    if ((packed & 0xe0) !== 0 || (support & ~SUPPORT_MASK) !== 0 || terrain === STATUS_NO_LIFT
-      || (terrain === STATUS_VALID && !Number.isFinite(view.getFloat32(i, true)))
-      || (lift <= STATUS_NO_LIFT && !Number.isFinite(view.getFloat32(i + 4, true)))) throw new Error('Invalid numeric companion');
-  }
+  for (let i = 0; i < bytes.length; i += WIND_FINE_CELL_BYTES) if (!validFineCell(view, i)) throw new Error('Invalid numeric companion');
   return view;
 }

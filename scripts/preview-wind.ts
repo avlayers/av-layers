@@ -2,7 +2,7 @@ import { STATUS_VALID } from '@av/contracts/layers';
 import { createHash } from 'node:crypto';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { CELL_BYTES, SAMPLE_BLOCK_SIZE } from '@av/contracts';
-import { WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_INDEX_ENTRIES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, decodeTileMask, overviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_INDEX_ENTRIES, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
 import { encodeWindColumns } from '@av/forecast/wind';
 import type { ManifestV5 } from '@av/contracts/publication';
 import golden from './fixtures/gfs-wind-layout.json' with { type: 'json' };
@@ -15,8 +15,17 @@ export function configureGfsWindGrid(manifest: ManifestV5) {
   if (fine.grid.kind !== 'regular-latlon') throw new Error('Expected a regular GFS grid');
   fine.grid = { ...fine.grid, width: 14400, height: 7201, lon0: -180, lat0: 90, dx: 0.025, dy: -0.025, wrapLongitude: true, earthRadiusM: 6371229 };
   const count = Math.ceil(fine.grid.width / SAMPLE_BLOCK_SIZE) * Math.ceil(fine.grid.height / SAMPLE_BLOCK_SIZE);
-  fine.samples.blockCount = count; fine.samples.storedCells = count;
-  const shard = fine.samples.shards[0]; shard.blockCount = count; shard.storedCells = count; shard.bytes = count * fine.samples.channelCount * CELL_BYTES;
+  sampleShards(fine, count);
+}
+
+/** Splits a surface's samples into block shards within the 64 MiB shard limit. */
+function sampleShards(surface: ManifestV5['surfaces'][number], count: number) {
+  surface.samples.blockCount = count; surface.samples.storedCells = count;
+  const template = surface.samples.shards[0], blockBytes = surface.samples.channelCount * CELL_BYTES, perShard = Math.floor(64 * 1024 * 1024 / blockBytes);
+  surface.samples.shards = Array.from({ length: Math.ceil(count / perShard) }, (_, index) => {
+    const blockCount = Math.min(perShard, count - index * perShard);
+    return { ...template, blockShard: index, firstBlock: index * perShard, blockCount, storedCells: blockCount, bytes: blockCount * blockBytes, key: template.key.replace(/-b0\.bin$/, `-b${index}.bin`) };
+  });
 }
 
 export function configureRrfsWindGrid(manifest: ManifestV5) {
@@ -25,8 +34,7 @@ export function configureRrfsWindGrid(manifest: ManifestV5) {
   for (const surface of manifest.surfaces) {
     surface.grid = surface.kind === 'native' ? { ...base, width: 1799, height: 1059, dxM: 3000, dyM: 3000 } : { ...base, width: 3597, height: 2117, dxM: 1500, dyM: 1500 };
     const count = Math.ceil(surface.grid.width / SAMPLE_BLOCK_SIZE) * Math.ceil(surface.grid.height / SAMPLE_BLOCK_SIZE);
-    surface.samples.blockCount = count; surface.samples.storedCells = count;
-    const shard = surface.samples.shards[0]; shard.blockCount = count; shard.storedCells = count; shard.bytes = count * surface.samples.channelCount * CELL_BYTES;
+    sampleShards(surface, count);
   }
 }
 
@@ -59,10 +67,27 @@ export function previewWindFixture(manifest: ManifestV5, globalGfs: boolean | 'r
   const fineChunk = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES);
   const fineView = new DataView(fineChunk.buffer);
   for (let i = 0; i < 64 * 64; i++) {
-    fineView.setFloat32(i * WIND_FINE_CELL_BYTES, 100, true);
-    fineView.setFloat32(i * WIND_FINE_CELL_BYTES + 4, 2100, true);
-    fineView.setUint8(i * WIND_FINE_CELL_BYTES + 8, 16);
+    const pos = i * WIND_FINE_CELL_BYTES;
+    fineView.setInt16(pos + FINE_CELL.terrain, 100, true);
+    fineView.setUint16(pos + FINE_CELL.liftMsl, encodeLift(2100), true);
+    fineView.setUint16(pos + FINE_CELL.liftAgl, encodeLift(2000), true);
+    fineView.setUint8(pos + FINE_CELL.packed, 16);
   }
+  const liftChunk = new Uint8Array(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES), liftView = new DataView(liftChunk.buffer);
+  for (let pos = 0; pos < liftChunk.length; pos += LIFT_OVERVIEW_CELL_BYTES) { liftView.setUint16(pos, encodeLift(2100), true); liftView.setUint16(pos + 2, encodeLift(2000), true); }
+  // Lift levels mark tiles over any stored fine tile, as the batch writer does.
+  const fineColumns = Math.ceil(fine.width / 64);
+  const liftLevels = liftOverviewStrides(fine).map(stride => {
+    const layout = liftOverviewLayout(fine, stride);
+    if (!fineSlots) return { stride, count: layout.total, mask: undefined };
+    const present = new Uint8Array(Math.ceil(layout.total / 8));
+    for (const tile of fineSlots) {
+      const t = Math.floor(Math.floor(tile / fineColumns) / (stride / 2)) * layout.columns + Math.floor((tile % fineColumns) / (stride / 2));
+      present[t >> 3] |= 1 << (t & 7);
+    }
+    const mask = encodeTileMask(present, layout.total);
+    return { stride, count: mask ? decodeTileMask(mask, layout.total)!.count : layout.total, mask };
+  });
   return {
     expected(frame: string, lat: number, lon: number, height: number) {
       const index = manifest.frames.findIndex(item => item.id === frame), point = prepareGridGeometry(native).geographicToGrid(lat, lon);
@@ -70,15 +95,18 @@ export function previewWindFixture(manifest: ManifestV5, globalGfs: boolean | 'r
     },
     descriptor(frame: string) {
       if (!manifest.frames.some(item => item.id === frame)) return null;
-      return { version: 3, frame, levels, tileSize: 16, fineTileSize: 64,
+      return { version: 4, frame, levels, tileSize: 16, fineTileSize: 64,
         ...(masks ? { windMask: masks.windMask, fineMask: masks.fineMask } : {}),
         wind: shards(frame, 'wind', windMask?.count ?? nativeLayout.count, nativeLayout.chunkBytes), fine: shards(frame, 'fine', fineMask?.count ?? fineLayout.count, fineLayout.chunkBytes),
-        overview: strides.map(stride => { const layout = windOverviewLayout(native, stride); return { stride, shards: shards(frame, `overview-${stride}`, layout.count, layout.chunkBytes) }; }) };
+        overview: strides.map(stride => { const layout = windOverviewLayout(native, stride); return { stride, shards: shards(frame, `overview-${stride}`, layout.count, layout.chunkBytes) }; }),
+        lift: liftLevels.map(({ stride, count, mask }) => ({ stride, ...(mask && stride !== 2 ? { mask } : {}), shards: shards(frame, `lift-${stride}`, count, liftChunk.length) })) };
     },
     chunk(frame: string, kind: string, tile: number): Uint8Array | null {
       const frameIndex = manifest.frames.findIndex(item => item.id === frame);
       if (frameIndex < 0 || !Number.isSafeInteger(tile) || tile < 0) return null;
       if (kind === 'fine') return tile < (fineSlots?.length ?? fineLayout.count) ? fineChunk : null;
+      const lift = liftLevels.find(level => kind === `lift-${level.stride}`);
+      if (lift) return tile < lift.count ? liftChunk : null;
       if (kind === 'wind') {
         if (tile >= (nativeSlots?.length ?? nativeLayout.count)) return null;
         const logical = nativeSlots?.[tile] ?? tile, across = Math.ceil(native.width / 16), tileX = logical % across, tileY = Math.floor(logical / across);
@@ -92,16 +120,16 @@ export function previewWindFixture(manifest: ManifestV5, globalGfs: boolean | 'r
       if (!strides.includes(stride) || kind !== `overview-${stride}`) return null;
       const layout = windOverviewLayout(native, stride);
       if (tile >= layout.count) return null;
-      const bytes = new Uint8Array(layout.chunkBytes), view = new DataView(bytes.buffer), across = Math.ceil(layout.width / WIND_OVERVIEW_TILE_SIZE);
-      for (let i = 0; i < WIND_OVERVIEW_TILE_SIZE ** 2; i++) {
-        const x = (tile % across * WIND_OVERVIEW_TILE_SIZE + i % WIND_OVERVIEW_TILE_SIZE) * stride + (stride - 1) / 2;
-        const y = (Math.floor(tile / across) * WIND_OVERVIEW_TILE_SIZE + Math.floor(i / WIND_OVERVIEW_TILE_SIZE)) * stride + (stride - 1) / 2;
-        for (const [mode, height] of [0, ...WIND_HEIGHTS, 2000].entries()) {
-          const offset = i * WIND_OVERVIEW_CELL_BYTES + mode * 9, wind = values(frameIndex, x, y, height);
-          view.setFloat32(offset, wind.u, true); view.setFloat32(offset + 4, wind.v, true); view.setUint8(offset + 8, STATUS_VALID);
-        }
+      // One chunk per mode and tile: `tile` is mode × tiles + logical tile.
+      const logical = tile % layout.tiles, height = [0, ...WIND_HEIGHTS, 2000][Math.floor(tile / layout.tiles)]!, across = Math.ceil(layout.width / WIND_OVERVIEW_TILE_SIZE);
+      const u = new Float32Array(WIND_OVERVIEW_CELLS), v = new Float32Array(WIND_OVERVIEW_CELLS);
+      for (let i = 0; i < WIND_OVERVIEW_CELLS; i++) {
+        const x = (logical % across * WIND_OVERVIEW_TILE_SIZE + i % WIND_OVERVIEW_TILE_SIZE) * stride + (stride - 1) / 2;
+        const y = (Math.floor(logical / across) * WIND_OVERVIEW_TILE_SIZE + Math.floor(i / WIND_OVERVIEW_TILE_SIZE)) * stride + (stride - 1) / 2;
+        const wind = values(frameIndex, x, y, height);
+        u[i] = wind.u; v[i] = wind.v;
       }
-      return bytes;
+      return encodeOverviewMode(u, v, new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID));
     }
   };
 }

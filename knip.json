@@ -41,7 +41,8 @@
       "entry": [
         "src/index.tsx",
         "src/features/raster/tile-remap.worker.ts",
-        "bench.ts"
+        "bench.ts",
+        "lift-map-check.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx}",

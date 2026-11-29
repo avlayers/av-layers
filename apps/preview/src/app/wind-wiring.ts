@@ -3,7 +3,7 @@ import type { PinnedBuild, PreparationBudget } from '@av/client';
 import type { WindDataCache } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import { windHorizonProtectedBytes } from '../features/raster/raster-budget';
-import type { RasterOverlay } from '../features/raster/raster-overlay';
+import type { LiftSurface } from '../channels/lift-surface';
 import type { WindControls } from '../features/wind/wind-controls';
 import type { WindHeight, WindStyle } from '../features/wind/wind-model';
 import { WindOverlay } from '../features/wind/wind-overlay';
@@ -26,7 +26,7 @@ interface WindWiringOptions {
   readonly scheduler: Scheduler;
   readonly cache: WindDataCache;
   readonly budget: PreparationBudget;
-  readonly raster: () => RasterOverlay | null;
+  readonly raster: () => LiftSurface | null;
   readonly displayedRaster: () => { build: PinnedBuild; frame: string } | null;
   readonly selectedPending: (pending: boolean) => void;
   readonly syncChannels: () => void;
@@ -71,7 +71,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   let lastControlVisible = intent().windVisible;
   let horizonPrepared = false;
 
-  const overlay = new WindOverlay(options.map, { budget: options.budget });
+  const overlay = new WindOverlay(options.map, { budget: options.budget, relieve: bytes => { options.raster()?.relievePressure(bytes); } });
   const readyAtHeight = (): Set<string> => new Set([...session.ready].filter(([, heights]) => heights.has(intent().windHeight)).map(([frame]) => frame));
   const wanted = () => Boolean(build()?.manifest.mapData) && intent().windVisible;
   const allReady = (): boolean => {
@@ -189,7 +189,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   return {
     overlay, session, protectedBytes, syncReservation, syncHostVisibility, set,
     readyFrames: () => wanted() ? readyAtHeight() : null,
-    limited: () => wanted() && session.preparation.limited,
+    limited: () => wanted() && (session.preparation.limited || overlay.displayMemory.limited),
     syncSupport() {
       const supported = Boolean(build()?.manifest.mapData);
       syncHostVisibility();

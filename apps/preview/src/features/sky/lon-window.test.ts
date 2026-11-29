@@ -33,6 +33,30 @@ describe('lonWindow', () => {
     expect(c.key).toBe(a.key);
   });
 
+  it('snaps the box outward so views sharing a key share a covering box', () => {
+    const a = scaleAdaptiveSampleBox(lonWindow(10.01, 40.02, 20.03, 50.01));
+    const b = scaleAdaptiveSampleBox(lonWindow(10.05, 40.05, 20.05, 50.05));
+    expect(b.key).toBe(a.key);
+    expect(b).toEqual(a);
+    for (const view of [lonWindow(10.01, 40.02, 20.03, 50.01), lonWindow(10.05, 40.05, 20.05, 50.05)]) expect(synopticFieldCoversView(a, view)).toBe(true);
+    for (const edge of [a.west, a.south, a.east, a.north]) expect(Number.isInteger(edge * 2)).toBe(true);
+    const world = scaleAdaptiveSampleBox(lonWindow(-180, -85, 180, 85));
+    expect([world.west, world.east]).toEqual([-180, 180]);
+    expect(Math.abs(world.north)).toBeLessThanOrEqual(85.05112878);
+    const tiny = scaleAdaptiveSampleBox(lonWindow(44.42, 40.12, 44.46, 40.15));
+    expect(Number.isInteger(tiny.west * 128)).toBe(true);
+    expect(tiny.east - tiny.west).toBeLessThan(0.2);
+  });
+
+  it('keeps the snapped centre inside [-180, 180) near the antimeridian', () => {
+    expect(scaleAdaptiveSampleBox(lonWindow(170.1, 40, 189.7, 50))).toMatchObject({ west: -197.5, east: -162.5 });
+    for (let centre = 179; centre <= 181; centre += 0.0137) for (const span of [0.05, 0.4, 3, 19.6, 60]) {
+      const box = scaleAdaptiveSampleBox(lonWindow(centre - span / 2, 10, centre + span / 2, 10 + span / 2)), middle = (box.west + box.east) / 2;
+      expect(middle).toBeGreaterThanOrEqual(-180);
+      expect(middle).toBeLessThan(180);
+    }
+  });
+
   it('finds a cached field across the seam from either side', () => {
     const field = scaleAdaptiveSampleBox(lonWindow(172, 0, 188, 10));
     expect(synopticFieldCoversView(field, lonWindow(174, 2, 186, 8))).toBe(true);

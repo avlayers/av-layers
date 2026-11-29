@@ -1,0 +1,110 @@
+import { Layer } from '@deck.gl/core';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { WindPreparedGrid } from '@av/client/wind';
+
+const runs = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock('@luma.gl/engine', () => {
+  class Model { shaderInputs = { setProps() {} }; setAttributes() {} setBindings() {} setInstanceCount() {} draw() {} destroy() {} }
+  return {
+    Model,
+    Geometry: class {},
+    BufferTransform: class { model = new Model(); transformFeedback = { setBuffers() {}, destroy() {} }; run() { runs.count++; } destroy() {} }
+  };
+});
+
+afterEach(() => { runs.count = 0; vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); });
+
+async function renderer(search: string) {
+  vi.stubGlobal('navigator', { webdriver: true });
+  vi.stubGlobal('location', { search });
+  return (await import('./wind-particle-layer')).isSoftwareOrAutomatedRenderer();
+}
+
+it('reduces quality under automation unless the page loaded with the full render profile', async () => {
+  expect(await renderer('?model=gfs')).toBe(true);
+  vi.resetModules();
+  expect(await renderer('?model=gfs&renderQuality=full')).toBe(false);
+  vi.resetModules();
+  expect(await renderer('?renderQuality=reduced')).toBe(true);
+});
+
+function device() {
+  const calls = { buffers: 0, textures: 0, copies: [] as Uint8Array[], writes: 0 };
+  const texture = (width: number, height: number) => ({ width, height, copyImageData: ({ data }: { data: Uint8Array }) => { calls.copies.push(data); }, destroy() {} });
+  return {
+    calls,
+    device: {
+      createBuffer: () => { calls.buffers++; return { write: () => { calls.writes++; }, destroy() {} }; },
+      createTexture: ({ width, height }: { width: number; height: number }) => { calls.textures++; return texture(width, height); },
+      createCommandEncoder: () => ({ copyBufferToBuffer() {}, finish: () => ({}), destroy() {} }),
+      submit() {}
+    }
+  };
+}
+
+const grid = (serial: number, size: number, value: number): WindPreparedGrid => ({ bounds: [0, 0, 1, 1], data: new Uint8Array(size * size * 4).fill(value), size, height: 'surface', key: 'same', serial });
+
+async function layerWith(paused = true) {
+  vi.spyOn(Layer.prototype, 'updateState').mockImplementation(() => undefined);
+  vi.spyOn(Layer.prototype, 'getShaders').mockImplementation(shaders => shaders);
+  const { WindParticleLayer } = await import('./wind-particle-layer');
+  const gpu = device();
+  const layer = new WindParticleLayer({ id: 'wind', prepared: null, gridBounds: [0, 0, 1, 1], spawnBounds: [0, 0, 1, 1], numParticles: 8, paused, centerLon: 0, zoom: 5 });
+  (layer as unknown as { context: unknown }).context = { device: gpu.device };
+  layer.initializeState();
+  const update = (prepared: WindPreparedGrid, fieldKey = `f${prepared.serial}`) => {
+    const oldProps = layer.props, props = { ...oldProps, prepared, fieldKey, visible: true };
+    (layer as unknown as { props: typeof props }).props = props;
+    layer.updateState({ props, oldProps, changeFlags: {}, context: {} } as never);
+  };
+  return { gpu, update };
+}
+
+it('reuses particle buffers and the wind texture across same-size fields', async () => {
+  const { gpu, update } = await layerWith();
+  update(grid(1, 4, 10)); update(grid(2, 4, 20));
+  expect(gpu.calls.textures).toBe(1);
+  expect(gpu.calls.copies).toHaveLength(2);
+  expect(gpu.calls.buffers).toBe(2);
+  expect(gpu.calls.writes).toBe(2);
+});
+
+it('uploads a grid that reuses an evicted key with different bytes', async () => {
+  const { gpu, update } = await layerWith();
+  update(grid(1, 4, 10)); update(grid(2, 4, 240));
+  expect(gpu.calls.copies.map(data => data[0])).toEqual([10, 240]);
+});
+
+it('recreates the texture when the grid size changes', async () => {
+  const { gpu, update } = await layerWith();
+  update(grid(1, 4, 10)); update(grid(2, 8, 10));
+  expect(gpu.calls.textures).toBe(2);
+});
+
+it('prewarms the full profile once and regrows trails in the draw loop after a new field', async () => {
+  const { update } = await layerWith(false);
+  update(grid(1, 4, 10));
+  expect(runs.count).toBe(54);
+  update(grid(2, 4, 20));
+  expect(runs.count).toBe(54);
+});
+
+it('prewarms the reduced profile again after each new field, since it never steps in draw', async () => {
+  vi.stubGlobal('navigator', { webdriver: true });
+  const { update } = await layerWith(false);
+  update(grid(1, 4, 10));
+  expect(runs.count).toBe(2);
+  update(grid(2, 4, 20));
+  expect(runs.count).toBe(4);
+});
+
+it('keeps particles for a new grid of the same field and restarts them for a new field', async () => {
+  const { gpu, update } = await layerWith();
+  update(grid(1, 4, 10), 'f1|surface');
+  update(grid(2, 4, 20), 'f1|surface');
+  expect(gpu.calls.copies).toHaveLength(2);
+  expect(gpu.calls.writes).toBe(0);
+  update(grid(3, 4, 30), 'f2|surface');
+  expect(gpu.calls.writes).toBe(2);
+});

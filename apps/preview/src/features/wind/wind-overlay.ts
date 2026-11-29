@@ -7,7 +7,7 @@ import { WindDeck, type WindDeckOptions, type WindField } from './wind-deck';
 
 export type { WindField };
 type WindOverlayOptions = WindDeckOptions;
-interface WindOverlayAllocationOptions { budget?: PreparationBudget }
+interface WindOverlayAllocationOptions { budget?: PreparationBudget; relieve?: (bytes: number) => void }
 
 /** Owns the GPU wind renderer and the retained prepared grid for the current scene. */
 export class WindOverlay implements MapChannel {
@@ -48,7 +48,7 @@ export class WindOverlay implements MapChannel {
   private readonly visibility = (): void => { this.sync(); };
 
   constructor(private readonly map: Map, options: WindOverlayAllocationOptions = {}) {
-    this.deck = new WindDeck(map, options.budget);
+    this.deck = new WindDeck(map, options.budget, options.relieve);
     map.on('move', this.scheduleSync);
     map.on('moveend', this.sync);
     map.on('resize', this.sync);

@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, timeZoneOffsetMinutesAt } from '@av/client';
+import { AUTO_MODEL_ID, LiftMapSource, timeZoneOffsetMinutesAt } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
 import { createLocationController } from '../features/location/location-controller';
@@ -6,6 +6,7 @@ import { BasemapChannel } from '../features/map/basemap';
 import { CoverageSeam } from '../features/map/coverage-seam';
 import { createMap, createMapCamera } from '../features/map/map-controller';
 import { createPreviewGeography } from '../features/map/preview-geography';
+import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
@@ -14,14 +15,17 @@ import type { PreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
+import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
+import { LiftRouter } from './lift-router';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
-import { apiBaseUrl, offlineFixture } from './startup';
+import { apiBaseUrl, offlineFixture, type Services } from './services';
+import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
 
@@ -37,12 +41,12 @@ export interface PreviewApp {
  * the map, its channels (basemap, lift raster, sky weather, wind), the timeline, the point card
  * and the shortcuts. Behaviour lives in the wiring modules; this file connects them.
  */
-export function createPreviewApp(): PreviewApp {
-  const ctx = createPreviewContext();
+export function createPreviewApp(options: { services?: Services; handoff?: DiscoveryHandoff } = {}): PreviewApp {
+  const ctx = createPreviewContext(options.services);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
   const ops = {} as PreviewOps;
   Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));
-  ctx.forecastSession = createForecastWiring(ctx, ops);
+  ctx.forecastSession = createForecastWiring(ctx, ops, options.handoff ?? null);
   const commands = createCommands(ctx, ops);
   const page = createPageLifecycle(ctx, ops);
 
@@ -74,22 +78,28 @@ export function createPreviewApp(): PreviewApp {
       syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => live.point?.feature.syncWind(),
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
-    const overlay = live.overlay = new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, next => {
-      if (!overlayUiChanged(view.overlay.value, next)) return;
-      const displayedChanged = !sameSelection(view.overlay.value.displayed, next.displayed);
-      writer.overlay(next);
-      if (displayedChanged) ops.syncSky(null);
-      wind.session.reconcile();
-      ops.updatePreparation();
-      if (!state.selectingOverlay) live.point?.feature.syncSelection();
-    }, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
-      budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
-      protectedBytes: wind.protectedBytes,
+    // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
+    const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
+    // Lift layers draw from numeric map-data on the GPU; rain and builds without readable map-data use the palette raster.
+    const overlay = live.overlay = new LiftRouter({
+      onState: next => {
+        if (!overlayUiChanged(view.overlay.value, next)) return;
+        const displayedChanged = !sameSelection(view.overlay.value.displayed, next.displayed);
+        writer.overlay(next);
+        if (displayedChanged) ops.syncSky(null);
+        wind.session.reconcile();
+        ops.updatePreparation();
+        if (!state.selectingOverlay) live.point?.feature.syncSelection();
+      },
       beforeReveal: selection => { wind.session.beforeRasterReveal(selection); ops.syncSky(selection); },
-      onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
-      // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
-      onPreviewsChanged: () => live.timeline?.refreshPreviews?.()
-    });
+      onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); }
+    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, new LiftMapSource({
+      baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: spec => forecastScheduler.request(spec), coalesceSpans: true
+    }), onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
+    ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
+      budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
+      protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged
+    }), preparationBudget);
     const cur = ctx.intent();
     live.sky = new SkyComposite(map, services.api, apiBaseUrl, {
       theme: cur.theme, opacity: cur.opacity, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
@@ -127,11 +137,13 @@ export function createPreviewApp(): PreviewApp {
           return drawn;
         },
         prefer(indices) {
-          const current = ctx.build();
-          if (!current) return;
-          if (!ctx.intent().liftVisible) { overlay.preferPreviewFrames([]); return; }
-          const frames = renderedFrames(current.manifest);
-          overlay.preferPreviewFrames(indices.flatMap(index => frames[index]?.id ?? []));
+          const current = ctx.build(), selected = ctx.selectedFrame();
+          if (!current || !selected) return;
+          const frames = renderedFrames(current.manifest).map(frame => frame.id);
+          const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []));
+          overlay.preferPreviewFrames(intent);
+          live.wind?.session.preferFrames(intent);
+          live.sky?.preferFrames(intent);
         }
       }
     });

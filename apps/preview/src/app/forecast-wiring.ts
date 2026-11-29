@@ -3,13 +3,14 @@ import { layerOptions, validatedCustomLayer } from '../features/forecast/forecas
 import { createForecastSession } from '../features/forecast/forecast-session';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
+import type { DiscoveryHandoff } from './discovery-handoff';
 
 /** Creates the forecast session and routes its build, expiry and URL events to the display. */
-export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps): ReturnType<typeof createForecastSession> {
+export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, handoff: DiscoveryHandoff | null = null): ReturnType<typeof createForecastSession> {
   const { writer } = ctx.store, { live, state } = ctx;
   let expiryTimer: number | null = null;
   return createForecastSession({
-    api: ctx.services.api, writer, intent: ctx.intent,
+    api: ctx.services.api, handoff, writer, intent: ctx.intent,
     center: () => { const center = live.map!.getCenter(); return normalizePoint(center.lat, center.lng); },
     bounds: () => {
       if (!live.map) return null;
@@ -30,6 +31,8 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps): Retu
       },
       onBuild(next) {
         state.urlReady = true;
+        ops.clearFrameIntent();
+        ctx.services.pointSeries.retainBuild(next.manifest.buildId);
         writer.forecast({ layers: layerOptions(next) });
         const customLayer = validatedCustomLayer(next, ctx.intent().customLayer);
         if (customLayer !== ctx.intent().customLayer) writer.intent({ customLayer });
