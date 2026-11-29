@@ -183,6 +183,8 @@ export async function probeApi(options: {
   fetchImpl?: typeof fetch; now?: () => number; observeManifest?: (manifest: ManifestV5) => void;
   observeProbe?: (route: MeasuredRoute, reading: ProbeReading) => void;
   observeClient?: (metric: ApiClientMetric) => void;
+  /** A deployment that changes the map-data format meets builds published in the old one until each model's next cycle. */
+  allowSupersededMapData?: boolean;
 }): Promise<ManifestV5> {
   const baseUrl = options.baseUrl.replace(/\/+$/, ''), request = options.fetchImpl ?? fetch;
   const fetchImpl: typeof fetch = options.observeProbe ? async (input, init) => {
@@ -228,7 +230,17 @@ export async function probeApi(options: {
   invariant(isWebp(bytes), 'tile body is not WebP');
   if (manifest.mapData) {
     const dataBase = `/v1/models/${options.model}/runs/${manifest.buildId}/data/${frame}`;
-    const descriptor = parseWindFrame((await get(dataBase, 'application/json', WIND_FRAME_LIMIT)).bytes);
+    const reply = await fetchImpl(`${baseUrl}${dataBase}`, { headers: { accept: 'application/json' }, cache: 'no-store', signal: probeSignal(options.signal) });
+    if (options.allowSupersededMapData && reply.status === 503) {
+      const problem = await reply.json().catch(() => null) as { title?: string } | null;
+      if (problem?.title === 'publication-invalid') {
+        console.warn(`Deployment warning: ${options.model} build ${manifest.buildId} has map data this Worker cannot read; numeric wind and the lift map wait for its next build`);
+        return manifest;
+      }
+      throw new Error(`503 ${dataBase}`);
+    }
+    if (!reply.ok) { await reply.body?.cancel(); throw new Error(`${reply.status} ${dataBase}`); }
+    const descriptor = parseWindFrame(await readResponseBytes(reply, WIND_FRAME_LIMIT));
     const coarse = descriptor.overview?.at(-1);
     const chunk = await get(`${dataBase}/${coarse ? `overview-${coarse.stride}` : 'wind'}/0`, 'application/octet-stream');
     invariant(chunk.bytes.byteLength > 0, 'wind chunk probe returned empty payload');
@@ -293,7 +305,7 @@ export async function verifyApiDeployment(options: {
   });
   invariant(published.length > 0, 'Catalog reports no publication for any forecast model');
   for (const product of published) {
-    const manifest = await probeApi({ ...options, baseUrl, model: product.modelId });
+    const manifest = await probeApi({ ...options, baseUrl, model: product.modelId, allowSupersededMapData: true });
     await verifyTileCache(baseUrl, manifest, options.fetchImpl ?? fetch, options.signal);
   }
 }
