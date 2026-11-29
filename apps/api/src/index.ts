@@ -33,7 +33,7 @@ import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError,
 import { WIND_INDEX_ENTRIES, windFrameSchema } from '@av/contracts/wind-data';
 import { windChunk, windFrame } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
-import { Problem, fail, query, response, json, finish, cached, validIp, validateId, canceledRequest, handleError } from './http';
+import { Problem, fail, query, response, json, finish, cached, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
 
 type Env = {
@@ -377,7 +377,7 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
     return response(chunk as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, chunk.etag);
   });
   result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return result;
+  return gzipOnSend(result);
 });
 
 registerJsonRoute(

@@ -1,9 +1,11 @@
 // Local workerd harness for real R2 bodies, request cancellation and Cache API.
 import { MaterializedReads, readObjectBytes } from '../src/resources';
-import { cached, json, response } from '../src/http';
+import { cached, gzipOnSend, json, response } from '../src/http';
 
 const reads = new MaterializedReads<Uint8Array>(1);
-const state = { loads: 0, waiters: 0, aborted: 0, queuedLoads: 0, cacheReady: false, discoveryReady: false };
+const state = { loads: 0, waiters: 0, aborted: 0, queuedLoads: 0, cacheReady: false, discoveryReady: false, gzipReady: false, gzipBuilds: 0 };
+/** 64 KiB shaped like a smooth numeric field, so gzip has something to do. */
+const compressible = () => Uint8Array.from({ length: 64 * 1024 }, (_, index) => (index >> 6) & 255);
 let released = false, cancelWaiters = false;
 let discoveryLoads = 0, discoveryUntil = 0;
 
@@ -18,6 +20,13 @@ export default {
     if (path === '/stats') return Response.json(state);
     if (path === '/cancel') { cancelWaiters = true; return new Response('ok'); }
     if (path === '/release') { released = true; return new Response('ok'); }
+    if (path === '/gzip') {
+      const observed = { waitUntil(promise: Promise<unknown>) { ctx.waitUntil(promise.then(() => { state.gzipReady = true; })); } };
+      return gzipOnSend(await cached(request, new Date(Date.now() + 600_000).toISOString(), observed, async () => {
+        state.gzipBuilds++;
+        return response(compressible(), 'application/octet-stream', undefined, 'chunk-etag');
+      }));
+    }
     if (path === '/cached' || path === '/discovery') {
       const discovery = path === '/discovery';
       const observed = { waitUntil(promise: Promise<unknown>) {
