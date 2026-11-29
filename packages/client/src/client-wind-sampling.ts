@@ -60,11 +60,25 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift'): { value
 }
 
 export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask): number[] | null {
+  return tileCellsForBounds(grid, bounds, size, padding, mask)?.map(cell => cell.slot) ?? null;
+}
+
+/**
+ * Stored tiles of `size` grid cells a side that cover `bounds` (plus `padding` cells), as logical
+ * tile index and storage slot. Null when more than `maxChunks` tiles would be needed.
+ */
+export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask, maxChunks = MAX_CHUNKS): Array<{ logical: number; slot: number }> | null {
   const geometry = prepareGridGeometry(grid), [west, south, east, north] = bounds;
   const span = west <= east ? east - west : east + 360 - west;
+  const w = Math.ceil(grid.width / size), h = Math.ceil(grid.height / size);
   if (span > 180) {
-    const count = mask ? mask.count : Math.ceil(grid.width / size) * Math.ceil(grid.height / size);
-    return count <= MAX_CHUNKS ? Array.from({ length: count }, (_, i) => i) : null;
+    if ((mask ? mask.count : w * h) > maxChunks) return null;
+    const cells: Array<{ logical: number; slot: number }> = [];
+    for (let logical = 0; logical < w * h; logical++) {
+      const slot = mask ? mask.slot(logical) : logical;
+      if (slot >= 0) cells.push({ logical, slot });
+    }
+    return cells;
   }
   const points: Array<{ x: number; y: number }> = [];
   for (let y = 0; y <= 32; y++) for (let x = 0; x <= 32; x++) {
@@ -76,7 +90,6 @@ export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: numbe
     if (point && withinGeographicBounds(point.lat, point.lon, bounds)) points.push({ x, y });
   }
   if (!points.length) return [];
-  const w = Math.ceil(grid.width / size), h = Math.ceil(grid.height / size);
   const xs = points.map(p => p.x), ys = points.map(p => p.y), minX = Math.min(...xs), maxX = Math.max(...xs);
   const y0 = Math.max(0, Math.floor((Math.min(...ys) - padding) / size)), y1 = Math.min(h - 1, Math.floor((Math.max(...ys) + padding) / size));
   const intervals = grid.wrapLongitude && maxX - minX > grid.width / 2
@@ -86,15 +99,15 @@ export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: numbe
     if (s < 0) intervals.push([grid.width + s, grid.width - 1]);
     if (e >= grid.width) intervals.push([0, e - grid.width]);
   }
-  const result = new Set<number>();
+  const result = new Map<number, number>();
   for (const [s, e] of intervals) {
     const x0 = Math.max(0, Math.floor(s / size)), x1 = Math.min(w - 1, Math.floor(e / size));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const logical = y * w + x, slot = mask ? mask.slot(logical) : logical;
-      if (slot >= 0 && result.add(slot).size > MAX_CHUNKS) return null;
+      if (slot >= 0 && !result.has(slot) && result.set(slot, logical).size > maxChunks) return null;
     }
   }
-  return [...result];
+  return Array.from(result, ([slot, logical]) => ({ logical, slot }));
 }
 
 export function overviewCoordinate(point: number, length: number, stride: number, wrap = false): number {

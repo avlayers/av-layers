@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, encodeLift } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, encodeLift, encodeTileMask } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
-import { validFineCell, validateChunk } from './client-wind-sampling.ts';
+import { tileCellsForBounds, tilesForBounds, validFineCell, validateChunk } from './client-wind-sampling.ts';
 
 const liftTile = () => {
   const bytes = new Uint8Array(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
@@ -29,4 +29,19 @@ it('validates v4 fine cells by their packed status, reserved byte and both lift 
     const copy = Uint8Array.from(bytes); copy[offset] = value;
     expect(validFineCell(new DataView(copy.buffer), 0)).toBe(false);
   }
+});
+
+it('returns logical tiles with their storage slots for masked grids and honours the chunk cap', () => {
+  const grid = { kind: 'regular-latlon' as const, width: 64 * 4, height: 64 * 2, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+  // Tiles 1, 2, 5 and 6 of a 4 × 2 grid are stored, in slots 0..3.
+  const mask = decodeTileMask(encodeTileMask(Uint8Array.of(0b0110_0110), 8), 8)!;
+  // Fine x 80..150 and y 10..90 touch tiles 1, 2, 5 and 6.
+  const bounds = [20, 2.5, 37.5, 22.5] as const;
+  expect(tileCellsForBounds(grid, bounds, 64, 0, mask)).toEqual([{ logical: 1, slot: 0 }, { logical: 2, slot: 1 }, { logical: 5, slot: 2 }, { logical: 6, slot: 3 }]);
+  expect(tilesForBounds(grid, bounds, 64, 0, mask)).toEqual([0, 1, 2, 3]);
+  expect(tileCellsForBounds(grid, bounds, 64, 0, mask, 3)).toBeNull();
+  expect(tileCellsForBounds(grid, [0, 0, 0.1, 0.1], 64, 0, mask)).toEqual([]);
+  // Views wider than 180° list every stored tile.
+  expect(tileCellsForBounds(grid, [-170, -80, 170, 80], 64, 2, mask)?.map(cell => cell.logical)).toEqual([1, 2, 5, 6]);
+  expect(tileCellsForBounds(grid, [-170, -80, 170, 80], 64, 2, mask, 3)).toBeNull();
 });
