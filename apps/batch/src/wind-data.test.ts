@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
-import { decodeLift, decodeTileMask, FINE_CELL, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, windOverviewLayout } from '@av/contracts/wind-data';
+import { decodeLift, decodeTileMask, FINE_CELL, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
@@ -17,8 +17,9 @@ it('admits the complete encoded, index and descriptor estimate before creating a
     const grid = { kind: 'regular-latlon' as const, width: 2, height: 2, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
     const plan = { native: grid, fine: grid }, frames = 2, levels = 3;
     const chunkBytes = 12 + 16 * 16 * (9 + 13 * (levels + 1)), fineBytes = 64 * 64 * WIND_FINE_CELL_BYTES;
-    const overviewBytes = windOverviewLayout(grid, 2).chunkBytes, liftBytes = liftOverviewLayout(grid, 2).chunkBytes;
-    const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + 4 * 32 + 1024 + 4 * 256) + 1024 + frames * 256;
+    // The overview publishes one chunk per mode, all in one shard.
+    const overview = windOverviewLayout(grid, 2), overviewBytes = overview.count * overview.chunkBytes, liftBytes = liftOverviewLayout(grid, 2).chunkBytes;
+    const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + (3 + overview.count) * 32 + 1024 + 4 * 256) + 1024 + frames * 256;
     const capacity = { mapFrames: frames, numericBytes: BUILD_BUDGETS.numericBytes - estimate, estimatedPeakBytes: 0 };
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, capacity)).not.toThrow();
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, numericBytes: capacity.numericBytes + 1 })).toThrow('Wind data exceeds build capacity');
@@ -193,19 +194,25 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
     for (let y = 0; y < grid.height; y++) for (let x = 20; x < 23; x++) lift.flags[sparseCoverageLookup(coverage, x, y)!.offset] = STATUS_NO_LIFT;
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
     await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: values(0), valid: new Uint8Array(cells).fill(1) });
-    const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/overview-4-0.bin')), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const offset = (cell: number, mode: number) => cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
-    expect(view.getUint8(offset(0, WIND_OVERVIEW_VALUES - 1) + 8)).toBe(0);
-    expect(view.getFloat32(offset(0, WIND_OVERVIEW_VALUES - 1), true)).toBeGreaterThan(1);
-    expect(view.getUint8(offset(2, WIND_OVERVIEW_VALUES - 1) + 8)).toBe(STATUS_NO_LIFT);
-    expect(view.getUint8(offset(5, WIND_OVERVIEW_VALUES - 1) + 8)).toBe(STATUS_NO_LIFT);
-    expect(view.getFloat32(offset(5, WIND_OVERVIEW_VALUES - 1), true)).toBe(0);
-    expect(view.getUint8(offset(2, 0) + 8)).toBe(0);
-    expect(view.getFloat32(offset(2, 0), true)).toBe(1);
-    expect(view.getUint8(offset(0, 1) + 8)).toBe(0);
-    expect(view.getUint8(offset(0, WIND_OVERVIEW_VALUES - 2) + 8)).toBe(STATUS_UNAVAILABLE);
-    expect(view.getFloat32(offset(0, WIND_OVERVIEW_VALUES - 2), true)).toBe(0);
-    expect(view.getFloat32(2 * 32 * 32 * WIND_OVERVIEW_CELL_BYTES, true)).toBe(257);
+    const layout = windOverviewLayout(grid, 4), bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/overview-4-0.bin'));
+    expect(layout.tiles).toBe(3);
+    expect(bytes.length).toBe(layout.count * WIND_OVERVIEW_CHUNK_BYTES);
+    // One published chunk per mode and tile; tiles of one mode are consecutive.
+    const chunk = (mode: number, tile = 0) => new DataView(bytes.buffer, bytes.byteOffset + overviewChunkId(mode, tile, layout.tiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
+    const liftMode = chunk(WIND_OVERVIEW_MODES - 1), surface = chunk(0);
+    expect(overviewStatus(liftMode, 0)).toBe(0);
+    expect(overviewU(liftMode, 0)).toBeGreaterThan(1);
+    expect(overviewStatus(liftMode, 2)).toBe(STATUS_NO_LIFT);
+    expect(overviewStatus(liftMode, 5)).toBe(STATUS_NO_LIFT);
+    expect(overviewU(liftMode, 5)).toBe(0);
+    expect(overviewStatus(surface, 2)).toBe(0);
+    expect(overviewU(surface, 2)).toBe(1);
+    expect(overviewStatus(chunk(1), 0)).toBe(0);
+    expect(overviewStatus(chunk(WIND_OVERVIEW_MODES - 2), 0)).toBe(STATUS_UNAVAILABLE);
+    expect(overviewU(chunk(WIND_OVERVIEW_MODES - 2), 0)).toBe(0);
+    expect(overviewU(chunk(0, 2), 0)).toBe(257);
+    // The interleaved scratch tiles the next level read are not left behind.
+    expect((await readdir(join(root, 'builds/gfs/build/map-data/f1'))).filter(name => name.endsWith('.scratch'))).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -240,9 +247,10 @@ it('omits all-outside wind and fine tiles with sparse masks and preserves coasta
     expect(descriptor.fineMask).toBe(expectedMask);
     // Stride-4 coastal cell ox=4 (native x=16..19, y=0..3) has only 4/16 no-lift cells and 12/16 outside ocean cells -> stays STATUS_OUTSIDE.
     const overview = await readFile(join(root, 'builds/gfs/build/map-data/f1/overview-4-0.bin'));
-    const ov = new DataView(overview.buffer, overview.byteOffset, overview.byteLength);
-    expect(ov.getUint8(3 * WIND_OVERVIEW_CELL_BYTES + (WIND_OVERVIEW_VALUES - 1) * 9 + 8)).toBe(STATUS_OUTSIDE);
-    expect(ov.getUint8(4 * WIND_OVERVIEW_CELL_BYTES + (WIND_OVERVIEW_VALUES - 1) * 9 + 8)).toBe(STATUS_OUTSIDE);
+    const ovTiles = windOverviewLayout(native, 4).tiles;
+    const ov = new DataView(overview.buffer, overview.byteOffset + overviewChunkId(WIND_OVERVIEW_MODES - 1, 0, ovTiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
+    expect(overviewStatus(ov, 3)).toBe(STATUS_OUTSIDE);
+    expect(overviewStatus(ov, 4)).toBe(STATUS_OUTSIDE);
     const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }],
       surfaces: [{ kind: 'native', grid: native }, { kind: 'fine', grid: fine }] } as ManifestV5;
     writer.finishShard();

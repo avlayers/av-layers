@@ -2,7 +2,7 @@ import { STATUS_VALID } from '@av/contracts/layers';
 import { createHash } from 'node:crypto';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { CELL_BYTES, SAMPLE_BLOCK_SIZE } from '@av/contracts';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_INDEX_ENTRIES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_INDEX_ENTRIES, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
 import { encodeWindColumns } from '@av/forecast/wind';
 import type { ManifestV5 } from '@av/contracts/publication';
 import golden from './fixtures/gfs-wind-layout.json' with { type: 'json' };
@@ -120,16 +120,16 @@ export function previewWindFixture(manifest: ManifestV5, globalGfs: boolean | 'r
       if (!strides.includes(stride) || kind !== `overview-${stride}`) return null;
       const layout = windOverviewLayout(native, stride);
       if (tile >= layout.count) return null;
-      const bytes = new Uint8Array(layout.chunkBytes), view = new DataView(bytes.buffer), across = Math.ceil(layout.width / WIND_OVERVIEW_TILE_SIZE);
-      for (let i = 0; i < WIND_OVERVIEW_TILE_SIZE ** 2; i++) {
-        const x = (tile % across * WIND_OVERVIEW_TILE_SIZE + i % WIND_OVERVIEW_TILE_SIZE) * stride + (stride - 1) / 2;
-        const y = (Math.floor(tile / across) * WIND_OVERVIEW_TILE_SIZE + Math.floor(i / WIND_OVERVIEW_TILE_SIZE)) * stride + (stride - 1) / 2;
-        for (const [mode, height] of [0, ...WIND_HEIGHTS, 2000].entries()) {
-          const offset = i * WIND_OVERVIEW_CELL_BYTES + mode * 9, wind = values(frameIndex, x, y, height);
-          view.setFloat32(offset, wind.u, true); view.setFloat32(offset + 4, wind.v, true); view.setUint8(offset + 8, STATUS_VALID);
-        }
+      // One chunk per mode and tile: `tile` is mode × tiles + logical tile.
+      const logical = tile % layout.tiles, height = [0, ...WIND_HEIGHTS, 2000][Math.floor(tile / layout.tiles)]!, across = Math.ceil(layout.width / WIND_OVERVIEW_TILE_SIZE);
+      const u = new Float32Array(WIND_OVERVIEW_CELLS), v = new Float32Array(WIND_OVERVIEW_CELLS);
+      for (let i = 0; i < WIND_OVERVIEW_CELLS; i++) {
+        const x = (logical % across * WIND_OVERVIEW_TILE_SIZE + i % WIND_OVERVIEW_TILE_SIZE) * stride + (stride - 1) / 2;
+        const y = (Math.floor(logical / across) * WIND_OVERVIEW_TILE_SIZE + Math.floor(i / WIND_OVERVIEW_TILE_SIZE)) * stride + (stride - 1) / 2;
+        const wind = values(frameIndex, x, y, height);
+        u[i] = wind.u; v[i] = wind.v;
       }
-      return bytes;
+      return encodeOverviewMode(u, v, new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID));
     }
   };
 }

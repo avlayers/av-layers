@@ -4,15 +4,20 @@ import type { Grid } from './geometry.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_OVERVIEW_TILE_SIZE = 32;
-export const WIND_OVERVIEW_VALUES = WIND_HEIGHTS.length + 2;
-export const WIND_OVERVIEW_CELL_BYTES = WIND_OVERVIEW_VALUES * 9;
+/** Wind heights an overview carries: 0 = surface, 1–10 = `WIND_HEIGHTS`, 11 = top of lift. */
+export const WIND_OVERVIEW_MODES = WIND_HEIGHTS.length + 2;
+export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
+/** One mode of one overview tile: int16 u plane, int16 v plane, uint8 status plane. */
+export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
+/** Stored overview wind = round(m/s × WIND_SPEED_SCALE), as int16. Covers ±327.67 m/s. */
+export const WIND_SPEED_SCALE = 100;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
 export const WIND_FINE_CELL_BYTES = 10;
-/** Map-data frame descriptor version. Version 4 carries both lift layers and the lift pyramid. */
+/** Map-data frame descriptor version. Version 4 carries both lift layers, the lift pyramid and one wind height per overview chunk. */
 export const WIND_FRAME_VERSION = 4;
 /** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
 export const LIFT_VALUE_OFFSET = 1000;
@@ -173,10 +178,59 @@ export function liftOverviewStrides(fine: Pick<Grid, 'width' | 'height'>): numbe
   return strides;
 }
 
+// Status codes as in `layers.ts` (`STATUS_VALID`, `STATUS_UNAVAILABLE`), which this module does not import.
+const OVERVIEW_VALID = 0, OVERVIEW_UNAVAILABLE = 2;
+
+/** Mode index for a wind height, or -1 for a height the overview does not carry. */
+export function overviewMode(height: 'surface' | 'lift' | number): number {
+  if (height === 'surface') return 0;
+  if (height === 'lift') return WIND_OVERVIEW_MODES - 1;
+  const index = (WIND_HEIGHTS as readonly number[]).indexOf(height);
+  return index < 0 ? -1 : index + 1;
+}
+
+/** Chunk id of `tile` for `mode` inside one overview level of `tiles` tiles. Tiles of one mode are consecutive. */
+export const overviewChunkId = (mode: number, tile: number, tiles: number): number => mode * tiles + tile;
+
+/** One overview chunk from per-cell u, v (m/s) and status. A valid value the int16 cannot hold is stored as unavailable. */
+export function encodeOverviewMode(u: ArrayLike<number>, v: ArrayLike<number>, status: ArrayLike<number>): Uint8Array {
+  if (u.length !== WIND_OVERVIEW_CELLS || v.length !== WIND_OVERVIEW_CELLS || status.length !== WIND_OVERVIEW_CELLS) throw new RangeError('Invalid overview mode size');
+  const out = new Uint8Array(WIND_OVERVIEW_CHUNK_BYTES), view = new DataView(out.buffer);
+  for (let i = 0; i < WIND_OVERVIEW_CELLS; i++) {
+    let state = status[i]!;
+    if (!Number.isInteger(state) || state < 0 || state > 3) throw new RangeError('Invalid overview status');
+    if (state === OVERVIEW_VALID) {
+      const su = Math.round(u[i]! * WIND_SPEED_SCALE), sv = Math.round(v[i]! * WIND_SPEED_SCALE);
+      if (!Number.isFinite(su) || !Number.isFinite(sv) || Math.abs(su) > 32767 || Math.abs(sv) > 32767) state = OVERVIEW_UNAVAILABLE;
+      else { view.setInt16(i * 2, su, true); view.setInt16(WIND_OVERVIEW_CELLS * 2 + i * 2, sv, true); }
+    }
+    out[WIND_OVERVIEW_CELLS * 4 + i] = state;
+  }
+  return out;
+}
+
+/** Checks one overview chunk: its size, each status, and zero vectors on cells that are not valid. */
+export function validateOverviewMode(bytes: Uint8Array): DataView {
+  if (bytes.length !== WIND_OVERVIEW_CHUNK_BYTES) throw new Error('Invalid numeric overview size');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < WIND_OVERVIEW_CELLS; i++) {
+    const status = bytes[WIND_OVERVIEW_CELLS * 4 + i]!;
+    if (status > 3 || (status !== OVERVIEW_VALID && (view.getInt16(i * 2, true) !== 0 || view.getInt16(WIND_OVERVIEW_CELLS * 2 + i * 2, true) !== 0))) throw new Error('Invalid numeric overview');
+    if (status === OVERVIEW_VALID && (view.getInt16(i * 2, true) === -32768 || view.getInt16(WIND_OVERVIEW_CELLS * 2 + i * 2, true) === -32768)) throw new Error('Invalid numeric overview');
+  }
+  return view;
+}
+
+/** Wind of cell `cell` in a validated overview chunk, in m/s, and its status. */
+export const overviewU = (view: DataView, cell: number): number => view.getInt16(cell * 2, true) / WIND_SPEED_SCALE;
+export const overviewV = (view: DataView, cell: number): number => view.getInt16(WIND_OVERVIEW_CELLS * 2 + cell * 2, true) / WIND_SPEED_SCALE;
+export const overviewStatus = (view: DataView, cell: number): number => view.getUint8(WIND_OVERVIEW_CELLS * 4 + cell);
+
+/** Overview level `stride`: `tiles` tiles of 32×32 cells, published as `count` = tiles × modes chunks. */
 export function windOverviewLayout(grid: Pick<Grid, 'width' | 'height'>, stride: number) {
   const width = Math.ceil(grid.width / stride), height = Math.ceil(grid.height / stride);
-  const count = Math.ceil(width / WIND_OVERVIEW_TILE_SIZE) * Math.ceil(height / WIND_OVERVIEW_TILE_SIZE);
-  return { width, height, count, chunkBytes: WIND_OVERVIEW_TILE_SIZE ** 2 * WIND_OVERVIEW_CELL_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+  const tiles = Math.ceil(width / WIND_OVERVIEW_TILE_SIZE) * Math.ceil(height / WIND_OVERVIEW_TILE_SIZE), count = tiles * WIND_OVERVIEW_MODES;
+  return { width, height, tiles, count, chunkBytes: WIND_OVERVIEW_CHUNK_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
 }
 
 /** Doubling overview strides. The last level fits in one chunk. */

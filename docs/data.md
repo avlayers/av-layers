@@ -178,9 +178,13 @@ Little-endian binary chunk layouts:
   screen pixels (fine tiles when no `lift-{stride}` level is that fine), keeps a
   level up to 2.5 pixels a cell while zooming, and steps coarser while the
   fetched set would pass 1 MiB or the mosaic 2 MiB.
-- `overview-{stride}`: `32 × 32` coarse cells × `12` vertical modes (`surface`,
-  fixed AGL heights `20, 100, 300, 600, 1000, 1500, 2000, 3000, 4000, 5000 m`,
-  and `lift`) × 9-byte vector (`f32 u`, `f32 v`, `u8 status`, `108` bytes/cell).
+- `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
+  heights (modes) are `surface`, the fixed AGL heights
+  `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
+  Chunk id is `mode × tiles + tile`, so a client fetches only the height it
+  draws. Each chunk is three planes: `i16` u, `i16` v (little-endian,
+  `0.01 m/s`) and a `u8` status plane, `5,120` bytes. A valid value outside
+  `±327.67 m/s` is stored as unavailable.
 
 ## Colour and interpolation
 

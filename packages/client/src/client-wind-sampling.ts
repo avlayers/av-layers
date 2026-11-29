@@ -1,6 +1,6 @@
 import { normalizeLon, prepareGridGeometry, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, validateOverviewMode, type TileMask } from '@av/contracts/wind-data';
 import { nearerContributor, type SamplePlan } from '@av/forecast/sampler';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
 
@@ -147,14 +147,8 @@ export function validateChunk(kind: string, bytes: Uint8Array, tileSize: number,
     return columns;
   }
   if (kind.startsWith('lift-')) return validateLiftChunk(bytes);
+  if (isOverview) return validateOverviewMode(bytes);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (isOverview) {
-    for (let i = 0; i < bytes.length; i += 9) {
-      const u = view.getFloat32(i, true), v = view.getFloat32(i + 4, true), status = view.getUint8(i + 8);
-      if (status > STATUS_OUTSIDE || !Number.isFinite(u) || !Number.isFinite(v) || (status !== STATUS_VALID && (u !== 0 || v !== 0))) throw new Error('Invalid numeric overview');
-    }
-    return view;
-  }
   for (let i = 0; i < bytes.length; i += WIND_FINE_CELL_BYTES) if (!validFineCell(view, i)) throw new Error('Invalid numeric companion');
   return view;
 }

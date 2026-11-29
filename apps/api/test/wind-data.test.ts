@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
-import { LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_TILE_SIZE } from '@av/contracts/wind-data';
+import { LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES } from '@av/contracts/wind-data';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
@@ -65,7 +65,7 @@ it('serves verified overview ranges and rejects unknown levels without reading p
   const result = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
   expect(result.descriptor.overview?.[0].stride).toBe(2);
   const chunk = await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', 0, ctx, signal);
-  expect(chunk.length).toBe(WIND_OVERVIEW_TILE_SIZE ** 2 * WIND_OVERVIEW_CELL_BYTES);
+  expect(chunk.length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
   expect(store.reads.filter(read => read.length)).toEqual([expect.objectContaining({ key: expect.stringMatching(/overview-2-0\.bin$/), length: chunk.length })]);
   const reads = store.reads.length;
   for (const [kind, tile] of [['overview-3', 0], ['overview-2', 1_000_000], ['unknown', 0]] as const) {

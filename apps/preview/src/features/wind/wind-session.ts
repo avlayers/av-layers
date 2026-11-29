@@ -352,7 +352,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     });
     const job: WindJob = { zoom: map.getZoom(), build: s.build, frame, bounds, controller, source, status: 'loading', heights: new Set(), done: Promise.resolve() };
     jobs.set(frame, job); inflight.add(job);
-    job.done = source.load({ build: job.build, frame, bounds, core, signal: controller.signal }).then(status => {
+    job.done = source.load({ build: job.build, frame, bounds, core, height: state().height, signal: controller.signal }).then(status => {
       if (jobs.get(frame) !== job || controller.signal.aborted || destroyed) return;
       if (status === 'ready') {
         if (source.admitted) job.bounds = [...source.admitted] as Bounds;
@@ -404,7 +404,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       void (async () => {
         let adopted = false, failure: 'numeric' | 'preparation' | null = null;
         try {
-          const status = await source.load({ build: job.build, frame: job.frame, bounds, core, finerThan: stride, signal: attempt.controller.signal });
+          const status = await source.load({ build: job.build, frame: job.frame, bounds, core, finerThan: stride, height: attempt.height, signal: attempt.controller.signal });
           if (!relevant()) return;
           const admitted = source.admitted, camera = cameraBounds(map);
           const finer = status === 'ready' && !!admitted && coversBounds(admitted, camera)

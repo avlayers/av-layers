@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CELL_BYTES, WIND_OVERVIEW_VALUES, decodeLift, encodeLift, liftOverviewLayout, liftOverviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, windTargetHeight } from '@av/forecast/wind';
@@ -66,6 +66,24 @@ function layoutDescriptor(pinned: ReturnType<typeof build>, metadata: ReturnType
   return JSON.stringify(metadata);
 }
 const reply = (bytes: Uint8Array) => new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'application/octet-stream' } });
+/** Tests build overview tiles the way the batch does before publishing: every mode interleaved as float32 u, float32 v, uint8 status. */
+const SCRATCH_CELL = WIND_OVERVIEW_MODES * 9, SCRATCH_TILE = 32 * 32 * SCRATCH_CELL;
+/** The published chunk for `mode` of one interleaved tile. */
+function modeChunk(tile: Uint8Array, mode: number): Uint8Array {
+  const view = new DataView(tile.buffer, tile.byteOffset, tile.byteLength), u = new Float32Array(1024), v = new Float32Array(1024), status = new Uint8Array(1024);
+  for (let cell = 0; cell < 1024; cell++) {
+    const pos = cell * SCRATCH_CELL + mode * 9;
+    u[cell] = view.getFloat32(pos, true); v[cell] = view.getFloat32(pos + 4, true); status[cell] = view.getUint8(pos + 8);
+  }
+  return encodeOverviewMode(u, v, status);
+}
+/** Published bytes for an overview chunk or span URL, from the interleaved tile of each logical tile. */
+function overviewReply(path: string, grid: { width: number; height: number }, tileFor: (tile: number) => Uint8Array): Response {
+  const [, stride, lo, hi = lo] = /\/overview-(\d+)\/(\d+)(?:-(\d+))?$/.exec(path)!, tiles = windOverviewLayout(grid, Number(stride)).tiles;
+  const out = new Uint8Array((Number(hi) - Number(lo) + 1) * WIND_OVERVIEW_CHUNK_BYTES);
+  for (let id = Number(lo); id <= Number(hi); id++) out.set(modeChunk(tileFor(id % tiles), Math.floor(id / tiles)), (id - Number(lo)) * WIND_OVERVIEW_CHUNK_BYTES);
+  return reply(out);
+}
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('loads once per view and samples surface, AGL, and lift without requests', async () => {
@@ -574,39 +592,90 @@ it('renders a bounded whole-world overview and retains wrapped seam samples', as
     const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, stride);
     return { stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] };
   });
-  const bytes = new Uint8Array(32 * 32 * WIND_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_VALUES; mode++) {
-    const offset = cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
+  const bytes = new Uint8Array(32 * 32 * SCRATCH_CELL), view = new DataView(bytes.buffer);
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+    const offset = cell * SCRATCH_CELL + mode * 9;
     view.setFloat32(offset, mode + 1, true); view.setFloat32(offset + 4, (mode + 1) * 2, true);
   }
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : reply(bytes));
+    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
   const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds: [-180, -85, 180, 85] })).toBe('ready');
   const requests = fetcher.mock.calls.slice(1).map(([url]) => String(url));
-  expect(requests).toHaveLength(18);
-  expect(requests.every(url => url.includes('/overview-8/'))).toBe(true);
-  expect(requests.length * bytes.length).toBeLessThan(4 * 1024 * 1024);
+  expect(requests.every(url => url.includes('/overview-'))).toBe(true);
+  expect(requests.length * WIND_OVERVIEW_CHUNK_BYTES).toBeLessThan(4 * 1024 * 1024);
+  // One height per chunk: other heights are unavailable until they are fetched.
+  expect(source.sample(0, -179.95, 20)).toEqual({ status: 'unavailable', u: null, v: null });
+  expect(source.hasHeight(20)).toBe(false);
+  await source.loadHeight(20); await source.loadHeight('lift');
+  expect(source.hasHeight(20)).toBe(true);
+  expect(fetcher.mock.calls.length - 1).toBe(requests.length * 3);
   expect(source.sample(0, 179.95, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
   expect(source.sample(0, -179.95, 20)).toEqual({ status: 'valid', u: 2, v: 4 });
   expect(source.sample(0, 0, 'lift')).toEqual({ status: 'valid', u: 12, v: 24 });
   source.dispose();
 });
 
+it('fetches one overview height at a time, by chunk id, and returns trimmed heights to the cache', async () => {
+  const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame)), cache = new WindDataCache();
+  const grid = pinned.manifest.surfaces[0].grid, layout = windOverviewLayout(grid, 2);
+  metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
+  const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+    view.setFloat32(cell * SCRATCH_CELL + mode * 9, mode + 0.254, true); view.setFloat32(cell * SCRATCH_CELL + mode * 9 + 4, -mode, true);
+  }
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
+    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : overviewReply(String(url), grid, () => bytes));
+  const ids = () => fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/overview-2/')).map(url => Number(url.split('/').at(-1)));
+  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  try {
+    // 500 m is mode 4: its chunks follow the four earlier modes' tiles.
+    expect(await source.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
+    const tiles = ids().length;
+    expect(tiles).toBeGreaterThan(0);
+    expect(ids().every(id => Math.floor(id / layout.tiles) === 4)).toBe(true);
+    // Stored at 0.01 m/s.
+    expect(source.sample(0.5, 0, 500)).toEqual({ status: 'valid', u: 4.25, v: -4 });
+    expect(source.sample(0.5, 0, 'surface')).toEqual({ status: 'unavailable', u: null, v: null });
+    expect(source.prepare('surface', 8)).toBeNull();
+    // A sampler made before the height arrives must not keep its unavailable cells.
+    expect(source.field('surface').sample(0.5, 0).status).toBe(STATUS_UNAVAILABLE);
+    const prepared = await source.prepareAsync('surface', { size: 8 });
+    expect(prepared?.data.some(byte => byte !== 0)).toBe(true);
+    expect(ids().slice(tiles).every(id => id < layout.tiles)).toBe(true);
+    expect(ids()).toHaveLength(tiles * 2);
+    expect(source.field('surface').sample(0.5, 0)).toMatchObject({ status: STATUS_VALID, u: 0.25 });
+    // Two callers share one fetch.
+    await Promise.all([source.loadHeight('lift'), source.loadHeight('lift')]);
+    expect(ids()).toHaveLength(tiles * 3);
+    const held = cache.allocatedBytes;
+    source.trimHeights('surface');
+    expect(source.hasHeight(500)).toBe(false);
+    expect(source.hasHeight('surface')).toBe(true);
+    expect(cache.evictUnreferenced()).toBe(tiles * 2 * layout.chunkBytes);
+    expect(cache.allocatedBytes).toBe(held - tiles * 2 * layout.chunkBytes);
+    // A height the overview does not carry never fetches.
+    await source.loadHeight(123);
+    expect(source.sample(0.5, 0, 123).status).toBe('unavailable');
+    expect(ids()).toHaveLength(tiles * 3);
+  } finally { source.dispose(); cache.clear(); }
+});
+
 it('preserves per-mode missing overview cells without inventing calm or bridging masks', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
   metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
-  const bytes = new Uint8Array(layout.chunkBytes), view = new DataView(bytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_VALUES; mode++) {
-    const offset = cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
+  const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+    const offset = cell * SCRATCH_CELL + mode * 9;
     if (mode === 0) { view.setFloat32(offset, 3, true); view.setFloat32(offset + 4, 4, true); }
-    else view.setUint8(offset + 8, mode === WIND_OVERVIEW_VALUES - 1 ? STATUS_NO_LIFT : 2);
+    else view.setUint8(offset + 8, mode === WIND_OVERVIEW_MODES - 1 ? STATUS_NO_LIFT : 2);
   }
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : reply(bytes));
+    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
   const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds: [-180, -1, 180, 2] })).toBe('ready');
+  await source.loadHeight(20); await source.loadHeight('lift');
   expect(source.sample(0.5, 0, 'surface')).toEqual({ status: 'valid', u: 3, v: 4 });
   expect(source.sample(0.5, 0, 20)).toEqual({ status: 'unavailable', u: null, v: null });
   expect(source.sample(0.5, 0, 'lift')).toEqual({ status: 'no-lift', u: null, v: null });
@@ -625,13 +694,15 @@ it('registers averaged overview centers and partial edge cells to the source gri
   metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
   const fetcher = vi.fn<typeof fetch>(async url => {
     if (String(url).endsWith(`/data/${frame}`)) return new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
-    const tile = Number(String(url).split('/').at(-1)), bytes = new Uint8Array(layout.chunkBytes), view = new DataView(bytes.buffer);
-    for (let i = 0; i < 32 * 32; i++) for (let mode = 0; mode < WIND_OVERVIEW_VALUES; mode++) {
-      const x = (tile * 32 + i % 32) * 2, offset = i * WIND_OVERVIEW_CELL_BYTES + mode * 9;
-      if (x >= 259 || i >= 32) view.setUint8(offset + 8, STATUS_OUTSIDE);
-      else view.setFloat32(offset, (x + Math.min(x + 1, 258)) / 2, true);
-    }
-    return reply(bytes);
+    return overviewReply(String(url), pinned.manifest.surfaces[0].grid, tile => {
+      const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
+      for (let i = 0; i < 32 * 32; i++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+        const x = (tile * 32 + i % 32) * 2, offset = i * SCRATCH_CELL + mode * 9;
+        if (x >= 259 || i >= 32) view.setUint8(offset + 8, STATUS_OUTSIDE);
+        else view.setFloat32(offset, (x + Math.min(x + 1, 258)) / 2, true);
+      }
+      return bytes;
+    });
   });
   const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds: [-129, -1, 129, 1] })).toBe('ready');
@@ -648,13 +719,13 @@ it('reserves descriptor memory while replacing a viewport near the numeric byte 
   for (const surface of pinned.manifest.surfaces) surface.grid = grid;
   const columns = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 1, v: 2 },
     levels: Array.from({ length: 41 }, (_, i) => ({ height: 100 + i * 50, wind: { u: 1, v: 2 } })) })));
-  const layout = windOverviewLayout(grid, 2), overview = new Uint8Array(layout.chunkBytes), view = new DataView(overview.buffer);
+  const layout = windOverviewLayout(grid, 2), overview = new Uint8Array(SCRATCH_TILE), view = new DataView(overview.buffer);
   for (let offset = 0; offset < overview.length; offset += 9) { view.setFloat32(offset, 1, true); view.setFloat32(offset + 4, 2, true); }
   const fetcher = vi.fn<typeof fetch>(async url => {
     const path = String(url);
     if (path.includes('/wind/')) return reply(columns);
     if (path.includes('/fine/')) return reply(fine);
-    if (path.includes('/overview-2/')) return reply(overview);
+    if (path.includes('/overview-2/')) return overviewReply(path, grid, () => overview);
     const metadata = JSON.parse(descriptor(path.split('/').at(-1)!));
     metadata.levels = 41;
     metadata.wind[0].count = 28; metadata.wind[0].bytes = 28 * columns.length;
@@ -676,24 +747,20 @@ it('coalesces contiguous tile spans, slices per-tile cache entries, and serves q
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
   pinned.manifest.descriptors.bounds = [-180, -90, 180, 90];
   for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { height: 721, lat0: -90, dy: 0.25 });
-  const metadata = JSON.parse(descriptor(frame)), layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 8);
+  const metadata = JSON.parse(descriptor(frame));
   metadata.overview = [2, 4, 8].map(stride => {
     const item = windOverviewLayout(pinned.manifest.surfaces[0].grid, stride);
     return { stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: item.count, bytes: item.count * item.chunkBytes }] };
   });
-  const tileBytes = new Uint8Array(layout.chunkBytes), view = new DataView(tileBytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_VALUES; mode++) {
-    const offset = cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
+  const tileBytes = new Uint8Array(SCRATCH_TILE), view = new DataView(tileBytes.buffer);
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+    const offset = cell * SCRATCH_CELL + mode * 9;
     view.setFloat32(offset, 5, true); view.setFloat32(offset + 4, -3, true);
   }
   const fetcher = vi.fn<typeof fetch>(async url => {
     const path = String(url);
     if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
-    const range = path.split('/').at(-1)!.split('-').map(Number);
-    const count = range.length === 2 ? range[1]! - range[0]! + 1 : 1;
-    const combined = new Uint8Array(count * tileBytes.length);
-    for (let i = 0; i < count; i++) combined.set(tileBytes, i * tileBytes.length);
-    return reply(combined);
+    return overviewReply(path, pinned.manifest.surfaces[0].grid, () => tileBytes);
   });
   const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, coalesceSpans: true });
   expect(await source.load({ build: pinned, frame, bounds: [-180, -85, 180, 85] })).toBe('ready');
@@ -719,7 +786,7 @@ it('coalesces contiguous tile spans, slices per-tile cache entries, and serves q
     const path = String(url);
     if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
     if (/\/\d+-\d+$/.test(path)) return new Response('Invalid wind chunk', { status: 400 });
-    return reply(tileBytes);
+    return overviewReply(path, pinned.manifest.surfaces[0].grid, () => tileBytes);
   });
   const fallbackSource = new WindDataSource('https://api.test', { fetchImpl: legacyFetcher, cache: legacyCache, coalesceSpans: true });
   expect(await fallbackSource.load({ build: pinned, frame, bounds: [-180, -85, 180, 85] })).toBe('ready');
@@ -739,9 +806,9 @@ it('skips outside sparse wind/fine tiles during admission, aligns 8-tile spans, 
   const islandWind = encodeWindColumns(Array.from({ length: 256 }, () => column));
   const islandFine = fineTile(100, 550);
   const ovLayout = windOverviewLayout(pinned.manifest.surfaces[0]!.grid, 2);
-  const ovBytes = new Uint8Array(ovLayout.chunkBytes), ovView = new DataView(ovBytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_VALUES; mode++) {
-    const off = cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
+  const ovBytes = new Uint8Array(SCRATCH_TILE), ovView = new DataView(ovBytes.buffer);
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+    const off = cell * SCRATCH_CELL + mode * 9;
     ovView.setFloat32(off, 7, true); ovView.setFloat32(off + 4, 9, true);
   }
   const sparseDesc = JSON.stringify({
@@ -755,13 +822,7 @@ it('skips outside sparse wind/fine tiles during admission, aligns 8-tile spans, 
     const path = String(url);
     if (path.endsWith(`/data/${frame}`)) return new Response(sparseDesc, { headers: { 'content-type': 'application/json' } });
     if (failDetail && (path.includes('/wind/') || path.includes('/fine/'))) return new Response(null, { status: 404 });
-    if (path.includes('/overview-2/')) {
-      const range = path.split('/').at(-1)!.split('-').map(Number);
-      const count = range.length === 2 ? range[1]! - range[0]! + 1 : 1;
-      const out = new Uint8Array(count * ovBytes.length);
-      for (let i = 0; i < count; i++) out.set(ovBytes, i * ovBytes.length);
-      return reply(out);
-    }
+    if (path.includes('/overview-2/')) return overviewReply(path, pinned.manifest.surfaces[0]!.grid, () => ovBytes);
     return reply(path.includes('/wind/') ? islandWind : islandFine);
   });
   const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, coalesceSpans: true });
@@ -810,8 +871,8 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
     const item = windOverviewLayout(spanBuild.manifest.surfaces[0].grid, stride);
     return { stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: item.count, bytes: item.count * item.chunkBytes }] };
   });
-  const spanTile = new Uint8Array(windOverviewLayout(spanBuild.manifest.surfaces[0].grid, 8).chunkBytes), stv = new DataView(spanTile.buffer);
-  for (let c = 0; c < 32 * 32; c++) for (let m = 0; m < WIND_OVERVIEW_VALUES; m++) { stv.setFloat32(c * WIND_OVERVIEW_CELL_BYTES + m * 9, 3, true); stv.setFloat32(c * WIND_OVERVIEW_CELL_BYTES + m * 9 + 4, 4, true); }
+  const spanTile = new Uint8Array(SCRATCH_TILE), stv = new DataView(spanTile.buffer);
+  for (let c = 0; c < 32 * 32; c++) for (let m = 0; m < WIND_OVERVIEW_MODES; m++) { stv.setFloat32(c * SCRATCH_CELL + m * 9, 3, true); stv.setFloat32(c * SCRATCH_CELL + m * 9 + 4, 4, true); }
   let spanCalls = 0;
   const spanFetch = vi.fn<typeof fetch>(async url => {
     const path = String(url);
@@ -820,12 +881,9 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
       spanCalls++;
       if (spanCalls === 1) return new Response(null, { status: 404 });
       if (spanCalls === 2) return new Response(null, { status: 400 });
-      const [lo, hi] = path.split('/').at(-1)!.split('-').map(Number);
-      const count = hi! - lo! + 1, out = new Uint8Array(count * spanTile.length);
-      for (let i = 0; i < count; i++) out.set(spanTile, i * spanTile.length);
-      return reply(out);
+      return overviewReply(path, spanBuild.manifest.surfaces[0].grid, () => spanTile);
     }
-    return reply(spanTile);
+    return overviewReply(path, spanBuild.manifest.surfaces[0].grid, () => spanTile);
   });
   const spanSource = new WindDataSource('https://api.test', { fetchImpl: spanFetch, cache: spanCache, coalesceSpans: true });
   expect(await spanSource.load({ build: spanBuild, frame: spanFrame, bounds: [-180, -85, 180, 85] })).toBe('ready');
@@ -1288,16 +1346,16 @@ it('keeps native quality when it fits and uses a cheaper supported overview for 
   for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: -128 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
-  const overview = new Uint8Array(32 * 32 * WIND_OVERVIEW_CELL_BYTES);
+  const overview = new Uint8Array(32 * 32 * SCRATCH_CELL);
   const overviewView = new DataView(overview.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_VALUES; mode++) {
-    const offset = cell * WIND_OVERVIEW_CELL_BYTES + mode * 9;
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+    const offset = cell * SCRATCH_CELL + mode * 9;
     overviewView.setFloat32(offset, 7, true); overviewView.setFloat32(offset + 4, 8, true); overviewView.setUint8(offset + 8, STATUS_VALID);
   }
   const fetcher = vi.fn<typeof fetch>(async url => {
     const path = String(url);
     if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
-    if (path.includes('/overview-')) return reply(overview);
+    if (path.includes('/overview-')) return overviewReply(path, pinned.manifest.surfaces[0].grid, () => overview);
     return reply(path.includes('/wind/') ? globalWind : globalFine);
   });
   const native = new WindDataSource('https://api.test', { fetchImpl: fetcher, horizon: 30 });
@@ -1308,8 +1366,10 @@ it('keeps native quality when it fits and uses a cheaper supported overview for 
     expect(native.sample(0, 0, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
     fetcher.mockClear();
     expect(await horizon.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
-    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-4/'))).toBe(true);
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-2/'))).toBe(true);
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(false);
+    expect(horizon.sample(0, 0, 'surface')).toEqual({ status: 'valid', u: 7, v: 8 });
+    await horizon.loadHeight(1500);
     expect(horizon.sample(0, 0, 1500)).toEqual({ status: 'valid', u: 7, v: 8 });
     expect(horizon.sample(0, 0, 450)).toEqual({ status: 'unavailable', u: null, v: null });
   } finally { native.dispose(); horizon.dispose(); }
@@ -1321,11 +1381,11 @@ it('accounts for shared-budget pressure and restores native quality after releas
   for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: -128 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
-  const overview = new Uint8Array(32 * 32 * WIND_OVERVIEW_CELL_BYTES);
+  const overview = new Uint8Array(32 * 32 * SCRATCH_CELL);
   const fetcher = vi.fn<typeof fetch>(async url => {
     const path = String(url);
     if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
-    return reply(path.includes('/overview-') ? overview : path.includes('/wind/') ? globalWind : globalFine);
+    return path.includes('/overview-') ? overviewReply(path, pinned.manifest.surfaces[0].grid, () => overview) : reply(path.includes('/wind/') ? globalWind : globalFine);
   });
   const budget = createPreparationBudget(WIND_NUMERIC_BYTES), blocker = budget.reserve('raster', 5 * 1024 * 1024)!;
   const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
@@ -1346,10 +1406,10 @@ it.each(['numeric', 'shared'] as const)('loads a usable selected overview when t
   for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: -128 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
-  const overview = new Uint8Array(32 * 32 * WIND_OVERVIEW_CELL_BYTES);
+  const overview = new Uint8Array(32 * 32 * SCRATCH_CELL);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
     ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } })
-    : reply(overview));
+    : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => overview));
   const budget = createPreparationBudget(constrained === 'shared' ? 512 * 1024 : WIND_WINDOW_BYTES);
   const cache = new WindDataCache(constrained === 'numeric' ? 512 * 1024 : WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, budget);
   const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, horizon: 40, overviewForHorizon: true });
@@ -1357,10 +1417,10 @@ it.each(['numeric', 'shared'] as const)('loads a usable selected overview when t
     expect(await source.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
     expect(source.isOverview).toBe(true);
     const paths = fetcher.mock.calls.slice(1).map(([url]) => String(url).split('/').slice(-2).join('/'));
-    expect(paths).toEqual(constrained === 'numeric' ? ['overview-2/0', 'overview-2/1', 'overview-2/2', 'overview-2/3'] : ['overview-4/0', 'overview-4/1']);
+    expect(paths).toEqual(['overview-2/0', 'overview-2/1', 'overview-2/2', 'overview-2/3']);
     expect(source.prepare('surface')).not.toBeNull();
     expect(source.field('surface').sample(0, 0)).toEqual({ status: STATUS_VALID, u: 0, v: 0 });
-    expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + paths.length * overview.length);
+    expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + paths.length * WIND_OVERVIEW_CHUNK_BYTES);
     expect(budget.used).toBeLessThanOrEqual(budget.limit);
   } finally { source.dispose(); cache.clear(); }
   expect(budget.used).toBe(0);
@@ -1399,7 +1459,8 @@ it('releases failed detail claims before choosing an overview under a tight budg
   const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
   metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.chunkBytes * layout.count }] }];
-  const budget = createPreparationBudget(WIND_FRAME_LIMIT + 2 * layout.chunkBytes);
+  // Too small for the detail chunks and the overview at once.
+  const budget = createPreparationBudget(WIND_FRAME_LIMIT + wind.length + fine.length + layout.chunkBytes - 1);
   const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
   const fetcher = vi.fn<typeof fetch>(async url => {
     const path = String(url);
@@ -1901,13 +1962,13 @@ it('selects the finest av-wrf horizon that fits and a finer core when the domain
   const metadata = JSON.parse(descriptor(frame));
   metadata.levels = 41;
   metadata.overview = [2, 4, 8].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
-  const overview = new Uint8Array(windOverviewLayout(grid, 2).chunkBytes);
+  const overview = new Uint8Array(SCRATCH_TILE);
   const packed = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 1, v: 2 },
     levels: Array.from({ length: metadata.levels }, (_, index) => ({ height: 100 + index, wind: { u: 1, v: 2 } })) })));
   const fetcher = vi.fn<typeof fetch>(async url => {
     const path = String(url);
     if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
-    if (path.includes('/overview-')) return reply(overview);
+    if (path.includes('/overview-')) return overviewReply(path, pinned.manifest.surfaces[0].grid, () => overview);
     return reply(path.includes('/wind/') ? packed : fine);
   });
   const loadAt = async (bytes: number, core?: readonly [number, number, number, number]) => {
@@ -1918,14 +1979,14 @@ it('selects the finest av-wrf horizon that fits and a finer core when the domain
       return { stride: source.overviewStride, admitted: source.admitted ? [...source.admitted] : null, urls: fetcher.mock.calls.map(([url]) => String(url)) };
     } finally { source.dispose(); cache.clear(); fetcher.mockClear(); }
   };
-  const domainFit = await loadAt(32 * 1024 * 1024);
+  const domainFit = await loadAt(3 * 1024 * 1024);
   expect(domainFit.stride).toBe(4);
   expect(domainFit.urls.filter(url => url.includes('/overview-'))).toEqual(expect.arrayContaining([expect.stringContaining('/overview-4/')]));
   expect(domainFit.urls.some(url => url.includes('/overview-2/'))).toBe(false);
-  const coarse = await loadAt(8 * 1024 * 1024);
+  const coarse = await loadAt(2 * 1024 * 1024);
   expect(coarse.stride).toBe(8);
   const core = [45.05, 40.45, 45.15, 40.55] as const;
-  const focused = await loadAt(12 * 1024 * 1024, core);
+  const focused = await loadAt(2_300_000, core);
   expect(focused.stride).toBe(2);
   expect(focused.admitted).toEqual([...core]);
 });
