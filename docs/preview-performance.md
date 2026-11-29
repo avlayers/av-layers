@@ -1,5 +1,51 @@
 # Preview timeline performance
 
+## 29 November 2026 forecast bytes
+
+`pnpm bytes --url <preview>` drives a load with 12 seconds of settling, three
+time steps and one pan, and reports forecast bytes by kind, on the wire and
+decoded. `--max load=<bytes>` (also `step`, `pan`) fails the run over a limit.
+
+Production before this change, default global GFS view, 1440 × 900, measured
+29 November 2026:
+
+| Phase | Kind | Requests | Wire | Decoded |
+| --- | --- | ---: | ---: | ---: |
+| Load | wind overview | 22 | 14.6 MB | 14.6 MB |
+| Load | `/samples` | 13 | 35 KB | 1.83 MB |
+| Load | raster tiles | 202 | 0.38 MB | 0.38 MB |
+| Load | frame descriptors | 21 | 62 KB | 180 KB |
+| Three steps | wind overview | 30 | 19.9 MB | 19.9 MB |
+| Three steps | `/samples` | 6 | 6 KB | 0.85 MB |
+| Three steps | raster tiles | 123 | 0.23 MB | 0.23 MB |
+| One pan | raster tiles | 94 | 0.24 MB | 0.24 MB |
+| One pan | `/samples` | 7 | 20 KB | 0.98 MB |
+
+JavaScript heap after the run was 123 MB. Wind overview chunks were 97% of the
+wire bytes, and they travelled uncompressed.
+
+Three changes address that:
+
+- An overview level now stores one chunk for each tile and wind height: `i16`
+  u and v planes at 0.01 m/s and a status plane, 5,120 bytes, where a tile
+  used to carry all twelve heights as `f32` in 110,592 bytes. The client
+  fetches the height it draws, so one height costs 21.6 times fewer bytes
+  before compression, and a height change fetches that height only.
+- The API marks `200` map-data chunk responses for gzip on send. The mark is
+  applied after the Worker's cache lookup, because a response stored in the
+  Cache API with the header is compressed a second time on a hit.
+- Sky sample boxes snap outward to a power-of-two degree lattice, so a field
+  found by its key always covers the view and repeated requests are identical.
+  `/samples` already compresses to a few tens of kilobytes on the wire, so it
+  keeps its JSON route.
+
+Preparing the 128 × 128 wind lattice from a GFS overview took 8.6 ms at the
+median and 13.6 ms at p95 (Node 22, fixture data, 40 runs). On a regular
+lat/lon grid the lattice columns and rows map to grid cells independently, so
+the per-axis work now runs once per preparation: 3.7 ms median, 4.0 ms p95,
+with the same bytes as point sampling. Native-detail preparation is unchanged
+at about 47 ms in 4 ms slices.
+
 ## 17 November 2026 regression repair
 
 PR #127 (`1d209eb`) made a settled overview write its opacity during every map

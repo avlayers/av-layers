@@ -56,6 +56,10 @@ combined work across all grids selected by a request.
   Numeric wind skips outside tiles via `windMask`/`fineMask` before admission,
   aligns multi-tile span requests to canonical 8-tile stripes (`<= 1 MiB`), and
   falls back to overview data if a detail chunk is unavailable.
+  An overview holds one wind height at a time: a height change fetches that
+  height's `5,120`-byte chunks and returns the previous height's to the cache,
+  before the fetch when the byte budget is full. Chunk responses are gzip
+  compressed on send; budgets charge decoded bytes.
   Raster admission charges each visible and offscreen tile once at RGBA storage;
   large viewports shrink the prepared window.
   The displayed/replacement pair can exceed that estimate when required for a switch.
