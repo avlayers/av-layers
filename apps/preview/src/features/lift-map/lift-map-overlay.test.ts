@@ -574,3 +574,15 @@ it('loads again on a switch between lift and a scalar field, keeping the old sce
   expect(f.pending).toHaveLength(3);
   expect(f.pending[2]!.request.layer).toBe('usable-lift-agl');
 });
+
+it('clears another layer kept on screen when the newly selected layer cannot load, so its legend never sits over the old picture', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const lift = mosaic(frames[0]!);
+  f.pending[0]!.resolve(lift); await f.settle(); await f.draw();
+  f.overlay.select(build, 'thermal-velocity', frames[0]!);
+  f.pending[1]!.resolve('unavailable'); await f.settle();
+  expect(f.last()).toBeNull();
+  expect(f.state().displayed).toBeNull();
+  expect(lift.released).toBe(1);
+});

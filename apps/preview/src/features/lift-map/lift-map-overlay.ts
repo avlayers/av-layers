@@ -465,7 +465,12 @@ export class LiftMapOverlay implements LiftSurface {
       if (this.selectedLoad !== controller || this.disposed) { if (result !== 'unavailable') result.release(); return; }
       this.selectedLoad = null;
       // A frame this view cannot draw (missing, past the byte cap); `unavailable` says when the whole build is.
-      if (result === 'unavailable') { this.replacementFailed = true; this.failure = 'frame'; this.failed.add(frame); this.emit(); return; }
+      if (result === 'unavailable') {
+        this.replacementFailed = true; this.failure = 'frame'; this.failed.add(frame);
+        // Another layer's picture must not stay on screen under this layer's legend.
+        if (this.shown && this.shown.group !== family.group) this.dropOtherGroup();
+        this.emit(); return;
+      }
       this.retain(frame, result, view.key);
       // Every other select aborts this load, so `requested` is still this build and frame.
       this.reveal(this.requested ?? selection, result);
@@ -540,6 +545,15 @@ export class LiftMapOverlay implements LiftSurface {
       mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer), ramp, rampSerial: this.rampSerial,
       opacity: this.visible ? this.opacity : 0, grid: kind.grid(shown.selection.build), onDrawn: this.onDrawn, onFailed: this.onFailed
     });
+  }
+
+  /** Stops drawing a scene kept from another group, once the new group has nothing to replace it. */
+  private dropOtherGroup(): void {
+    const kept = new Set([this.shown?.mosaic, this.drawn?.mosaic]);
+    this.shown = this.drawn = this.displayed = null;
+    this.render();
+    for (const mosaic of kept) if (mosaic && !this.referenced(mosaic)) { this.stale = this.stale.filter(item => item !== mosaic); mosaic.release(); }
+    this.releaseStale();
   }
 
   private inUse(mosaic: MosaicBox): boolean {
