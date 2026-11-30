@@ -17,8 +17,8 @@ type Steps = readonly (readonly [number, number])[];
 export interface Scenario {
   readonly id: string;
   readonly title: string;
-  /** The real-world setup and what the chart should show. */
-  readonly summary: string;
+  /** Synoptic setup and the inputs that set the day apart. */
+  readonly note: string;
   /** Local date at the fixture site (YYYY-MM-DD). */
   readonly date: string;
   readonly terrainM: number;
@@ -38,6 +38,8 @@ export interface Scenario {
   readonly wind: Winds | ((hour: number) => Winds);
   /** Heating multiplier by local hour (cloud, fog, sea air). */
   readonly heat?: (hour: number) => number;
+  /** Temperature change from advection, °C, by local hour and height AGL (sea air, fronts). */
+  readonly advect?: (hour: number, aglM: number) => number;
   /** Forced dewpoint depression, °C, by local hour and height AGL. */
   readonly moist?: (hour: number, aglM: number) => number | undefined;
   /** Resolved vertical motion, m/s, by local hour and height AGL. */
@@ -127,7 +129,8 @@ export function scenarioForecast(s: Scenario): SiteForecast {
     site: { latitude, longitude, timeZone },
     semantics: { capeLabel: 'Surface-based CAPE', gust: 'hourMax', precipitation: 'windowMeanRate' },
     hours: hours.map((h, i) => {
-      const t = surfaceT[i]!;
+      const advect = (z: number) => s.advect?.(h, z) ?? 0;
+      const t = surfaceT[i]! + advect(0);
       const sun = flux[i]! / peakFlux;
       const daylight = sun > 0;
       const sensible = daylight ? s.heatWm2 * sun * heat(h) : -15;
@@ -136,9 +139,9 @@ export function scenarioForecast(s: Scenario): SiteForecast {
       const [u10, v10] = windAt(winds, 10).map(c => c * (daylight ? 1 : 0.6)) as [number, number];
       const td = Math.min(t, dewPointFromMixingRatioC(r0, p0));
 
-      let p = p0, zPrev = 0, tPrev = t, mixed = t > bgSurface;
-      const levels = LEVELS_AGL.map(z => {
-        const nocturnal = background(z) + Math.min(0, t - bgSurface) * Math.exp(-z / 250);
+      let p = p0, zPrev = 0, tPrev = t, mixed = t > bgSurface + advect(0);
+      const column = LEVELS_AGL.map(z => {
+        const nocturnal = background(z) + advect(z) + Math.min(0, t - bgSurface - advect(0)) * Math.exp(-z / 250);
         const parcel = t - DRY * z - 0.3;
         mixed &&= parcel >= nocturnal;
         const temperatureC = mixed ? parcel : nocturnal;
@@ -147,15 +150,21 @@ export function scenarioForecast(s: Scenario): SiteForecast {
         const forced = s.moist?.(h, z);
         const mixedDew = Math.min(temperatureC, dewPointFromMixingRatioC(r0, p));
         const dewPointC = forced !== undefined ? temperatureC - forced
-          : mixed ? (mixedDew >= temperatureC - 0.5 ? temperatureC - 2.5 : mixedDew) // scattered cumulus above the LCL
+          : mixed ? Math.min(mixedDew, temperatureC - 2.5) // scattered cumulus at and above the LCL
           : z < 300 ? mixedDew : temperatureC - step(s.dry ?? [], z, 12);
         const [u, v] = windAt(winds, z);
         const w = s.ascent?.(h, z) ?? 0;
         return {
           pressureHpa: p, heightM: terrainM + z, temperatureC, dewPointC: Math.min(temperatureC, dewPointC),
-          uWindMps: u, vWindMps: v, omegaPaS: w === 0 ? 0 : omegaFromGeometricWPaS(w, p, temperatureC),
+          uWindMps: u, vWindMps: v, omegaPaS: w === 0 ? 0 : omegaFromGeometricWPaS(w, p, temperatureC), mixed,
         };
       });
+      // Daytime mixing pulls wind inside the mixed layer most of the way to its layer mean.
+      const inside = daylight ? column.filter(l => l.mixed) : [];
+      const meanU = inside.reduce((sum, l) => sum + l.uWindMps, 0) / inside.length;
+      const meanV = inside.reduce((sum, l) => sum + l.vWindMps, 0) / inside.length;
+      const levels = column.map(({ mixed, ...level }) => mixed && daylight
+        ? { ...level, uWindMps: 0.3 * level.uWindMps + 0.7 * meanU, vWindMps: 0.3 * level.vWindMps + 0.7 * meanV } : level);
 
       const diag = deriveNativeColumnDiagnostics({
         daylight, terrainM, surfaceTemperatureC: t, surfaceDewPointC: td, surfacePressureHpa: p0,
@@ -167,8 +176,8 @@ export function scenarioForecast(s: Scenario): SiteForecast {
       const liftTop = daylight ? views.usableLiftTopV2M : null;
       const rh = levels.map(l => relativeHumidityFromTempAndDewpointPercent(l.temperatureC, l.dewPointC));
       const surface = windFromComponents(u10, v10);
-      const wStar = diag.thermalVelocityMps ?? 0;
-      const gust = (surface.speedMps ?? 0) + Math.max(0, (views.blMeanWindSpeedMps ?? 0) - (surface.speedMps ?? 0)) * 0.5 + wStar;
+      // Daytime gusts bring down mixed-layer momentum; at night the surface layer decouples.
+      const gust = Math.max(1.4 * (surface.speedMps ?? 0), daylight ? 0.9 * (views.blMeanWindSpeedMps ?? 0) : 0);
       const depth = diag.thermalDepthM ?? 0;
 
       return {

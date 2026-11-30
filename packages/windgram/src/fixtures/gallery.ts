@@ -2,10 +2,11 @@
 
 import type { UnitSystem } from '@av/client';
 import { mountWindgram, type WindgramMount } from '../dom.ts';
-import { buildWindgramView } from '../model.ts';
+import { buildWindgramView, type SiteForecast } from '../model.ts';
 import { adoptPanelStyles, elementFactory } from '../panel-dom.ts';
 import { WINDGRAM_FIELD_MODES } from '../windgram-atmosphere.ts';
 import { WINDGRAM_CALLOUT_VARIANTS } from '../windgram-callout.ts';
+import { formatQuantity } from '../windgram-format.ts';
 import { renderWindgramKey } from '../windgram-key.ts';
 import { SCENARIOS } from './scenarios.ts';
 import { FIXTURE_SITE, scenarioForecast } from './sounding.ts';
@@ -28,6 +29,21 @@ function readVariant(query: URLSearchParams): Variant {
   return { field: pick('field'), units: pick('units'), height: pick('height'), callout: pick('callout') };
 }
 
+/** Computed values at the hour of the deepest thermals, so each caption states what the chart draws. */
+function peakFacts({ hours }: SiteForecast, units: UnitSystem): string {
+  const day = hours.filter(h => h.thermalVelocityMps !== null && h.thermalVelocityMps > 0);
+  const peak = day.reduce((best, h) => (h.thermalTopM ?? 0) > (best.thermalTopM ?? 0) ? h : best, day[0] ?? hours[12]!);
+  const ground = peak.modelTerrainM ?? 0;
+  const height = (m: number | null) => m === null ? '—' : formatQuantity(m - ground, 'elevation', undefined, units);
+  const hour = new Date(peak.validAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: FIXTURE_SITE.timeZone });
+  return [
+    `${hour}: thermal top ${height(peak.thermalTopM)} AGL`, `w* ${formatQuantity(peak.thermalVelocityMps, 'lift', 1, units)}`,
+    (peak.cuPotentialM ?? 0) > 0 ? `Cu base ${height(peak.surfaceLclM)} AGL` : 'no cumulus',
+    `CAPE ${Math.round(Math.max(...hours.map(h => h.surface.capeJkg ?? 0)) / 10) * 10} J/kg`,
+    `10 m wind ${formatQuantity(peak.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatQuantity(peak.surface.windGustMps, 'wind', 0, units)}`,
+  ].join(' · ');
+}
+
 /** Renders the gallery into `host` and keeps the chosen variant in the page URL; returns a disposer. */
 export function mountWindgramFixtures(host: HTMLElement): () => void {
   const owner = host.ownerDocument;
@@ -47,7 +63,7 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
     const title = node('h2'), link = node('a', undefined, scenario.title), chartHost = node('div', 'av-windgram-host');
     link.href = `#${scenario.id}`;
     title.append(link);
-    card.append(title, node('p', 'wg-fixture-summary', scenario.summary), chartHost);
+    card.append(title, node('p', 'wg-fixture-note', scenario.note), node('p', 'wg-fixture-facts'), chartHost);
     return chartHost;
   });
   const grid = node('div', 'wg-fixtures-grid');
@@ -69,6 +85,7 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
     keyCard.innerHTML = renderWindgramKey(variant.units, false, variant.field);
     forecasts.forEach(({ scenario, forecast }, i) => {
       const chartHost = hosts[i]!;
+      chartHost.previousElementSibling!.textContent = peakFacts(forecast, variant.units);
       const view = buildWindgramView(forecast, {
         unitSystem: variant.units, fieldMode: variant.field, timeZone: FIXTURE_SITE.timeZone, widthPx: chartHost.clientWidth || 420,
         compact: true, heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
