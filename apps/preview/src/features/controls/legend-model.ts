@@ -22,7 +22,7 @@ const timeNote = (descriptor: { timeSupport: string }): string => descriptor.tim
 const SCALAR_LEGEND_STOPS = 6;
 
 export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME): LegendModel | null {
-  if (scalarLayer(layer)) return scalarLegend(build, layer, theme);
+  if (scalarLayer(layer)) return scalarLegend(build, layer, units, theme);
   const palette = activePalettes(build.manifest.descriptors.palettes, layer, build.manifest.descriptors.layers)[0];
   if (!palette) return null;
   const descriptor = build.manifest.descriptors.layers[layer], lift = layerRecord(layer).lift;
@@ -63,17 +63,29 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
   };
 }
 
-/** A layer drawn from its scalar field: the record's ramp at even steps of its range, and its help text. */
-function scalarLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
+/** A descriptor unit as the user's unit system shows it: climb in ft/min and heights in ft for imperial. */
+function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: number; digits: number } {
+  if (units === 'imperial' && unit === 'm/s') return { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 };
+  if (units === 'imperial' && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
+  return { unit, factor: 1, digits: 1 };
+}
+
+/** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
+function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme): LegendModel {
   const { range: [low, high], stops, help } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
-  const colors = stopLegendColors(stops[theme], values);
+  const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
+  // Metric keeps one decimal; converted units round to tens.
+  const text = (value: number) => {
+    const converted = value * shown.factor, step = 10 ** -shown.digits;
+    return String(shown.digits > 0 ? Number(converted.toFixed(shown.digits)) : Math.round(converted / step) * step || 0);
+  };
   return {
-    title: `${shortLayerName(layer, descriptor)} (${descriptor.units})`,
-    unitLabel: `${shortLayerName(layer, descriptor)} ${descriptor.units}`,
-    stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 ? `${Number(value.toFixed(1))}+` : String(Number(value.toFixed(1))) })),
+    title: `${shortLayerName(layer, descriptor)} (${shown.unit})`,
+    unitLabel: `${shortLayerName(layer, descriptor)} ${shown.unit}`,
+    stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 ? `${text(value)}+` : text(value) })),
     reference: help,
-    noLift: descriptor.hideNonPositiveValues ? 'Zero or trace values are clear on the map.' : `Clear at ${low} ${descriptor.units} and below.`,
+    noLift: descriptor.hideNonPositiveValues ? 'Zero or trace values are clear on the map.' : `Clear at ${text(low)} ${shown.unit} and below.`,
     cutoff: timeNote(descriptor)
   };
 }
