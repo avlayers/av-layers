@@ -4,6 +4,7 @@ import { defineConfig, loadEnv } from 'vite';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 
@@ -20,7 +21,7 @@ function apiPreconnect(base: string | undefined) {
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 735_000, lazy: 120_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/ }), {
+  plugins: [preact(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 735_000, lazy: 120_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/ }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
@@ -32,6 +33,7 @@ export default defineConfig(({ mode }) => ({
     minify: 'terser',
     target: 'es2022',
     sourcemap: true,
-    outDir: 'dist'
+    outDir: 'dist',
+    rollupOptions: { input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
   }
 }));

@@ -29,6 +29,9 @@ keeps the map, wind height, requested time and an open point forecast where
 the run covers them
 (subject to the API's 15-second [pointer cache](../../docs/serving-budgets.md)).
 
+`/windgram-fixtures.html` draws every windgram fixture scenario; its query
+(`?field=lapse&units=imperial`) picks the display variant to compare.
+
 Keyboard: **F** (or the first Tab stop, *Forecast at map center*) opens the
 point forecast at the map center and Escape closes it, returning focus. The
 arrow keys step hours, **W** and **I** toggle wind and isobars, **P** or held
