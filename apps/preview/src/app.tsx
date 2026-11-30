@@ -132,6 +132,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             theme={intent.theme}
             units={intent.units}
             windSupported={wind.supported}
+            convergenceSupported={forecast.layers.some(item => item.id === 'bl-convergence')}
             windVisible={intent.windVisible}
             windStyle={intent.windStyle}
             windPaused={intent.windPaused}
@@ -141,6 +142,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             cloudsVisible={intent.cloudsVisible}
             rainVisible={intent.rainVisible}
             isobarsVisible={intent.isobarsVisible}
+            convergenceVisible={intent.convergenceVisible}
             peeking={intent.peeking}
             disabled={controlsDisabled}
             onToggleChannel={commands.toggleWeatherLayer}
@@ -195,6 +197,8 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         cloudsVisible={intent.cloudsVisible}
         rainVisible={intent.rainVisible}
         isobarsVisible={intent.isobarsVisible}
+        convergenceOverlay={intent.convergenceVisible && !intent.peeking && forecast.layers.some(item => item.id === 'bl-convergence')}
+        ascentOnly={intent.ascentOnly}
         units={intent.units}
         reference={intent.reference}
         referenceHidden={intent.customLayer !== null}
@@ -217,6 +221,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         onOpacity={commands.setOpacity}
         onOpacityStart={commands.beginOpacityGesture}
         onOpacityReset={commands.resetOpacityGesture}
+        onAscentOnly={commands.setAscentOnly}
       />
       <div id="toasts">
         {offline ? <p class="toast fixture-warning">SYNTHETIC FIXTURE — development data</p> : null}

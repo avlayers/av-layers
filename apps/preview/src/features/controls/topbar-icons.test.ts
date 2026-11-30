@@ -42,7 +42,7 @@ describe('topbar icon controls, model km resolution badges & composable per-chan
   });
 
   it('normalizes lift, wind, clouds, rain, isobars, and peek in the unified channel dock', () => {
-    expect(DOCK_CHANNELS.map(c => c.key)).toEqual(['lift', 'wind', 'clouds', 'rain', 'isobars', 'peek']);
+    expect(DOCK_CHANNELS.map(c => c.key)).toEqual(['lift', 'convergence', 'wind', 'clouds', 'rain', 'isobars', 'peek']);
     expect(DOCK_CHANNELS.filter(c => c.hasStyles).map(c => c.key)).toEqual(['wind']);
     expect(WIND_ENCODING_OPTIONS.map(opt => opt.id)).toEqual(['trails', 'barbs', 'hybrid']);
     expect(formatWindLevelLabel('surface', 'metric')).toBe('SFC');

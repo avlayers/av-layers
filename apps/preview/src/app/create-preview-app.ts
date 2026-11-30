@@ -6,6 +6,7 @@ import { BasemapChannel } from '../features/map/basemap';
 import { CoverageSeam } from '../features/map/coverage-seam';
 import { createMap, createMapCamera } from '../features/map/map-controller';
 import { createPreviewGeography } from '../features/map/preview-geography';
+import { ConvergenceOverlay } from '../features/lift-map/convergence-overlay';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { RasterOverlay } from '../features/raster/raster-overlay';
@@ -98,8 +99,10 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
       });
     } };
+    const convergence = new ConvergenceOverlay(map, new FieldMapSource(fieldSource), { budget: preparationBudget, view: ctx.intent() });
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
+        convergence.follow(next.displayed);
         // The picture under a still pointer may have changed.
         readout?.refresh();
         if (!overlayUiChanged(view.overlay.value, next)) return;
@@ -127,7 +130,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, live.sky, wind.overlay, readout];
+    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout];
     ops.syncChannels();
 
     /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */

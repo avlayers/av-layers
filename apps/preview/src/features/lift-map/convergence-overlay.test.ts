@@ -1,0 +1,63 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { FieldMapSource, FieldMosaic, FieldViewRequest } from '@av/client';
+import type { Map } from 'maplibre-gl';
+import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import type { ChannelView } from '../../channels/channel';
+import { ConvergenceOverlay } from './convergence-overlay';
+import type { LiftLayerHost } from './lift-map-overlay';
+
+vi.mock('../map/map-deck', () => ({ mapDeck: () => { throw new Error('tests use a stub host'); } }));
+
+const view: ChannelView = {
+  theme: 'stone', opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, liftVisible: true, cloudsVisible: false, rainVisible: false, isobarsVisible: false,
+  convergenceVisible: false, ascentOnly: false, windVisible: false, windStyle: 'trails', windPaused: false
+};
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z')); });
+afterEach(() => { vi.useRealTimers(); });
+
+function fixture() {
+  const map = {
+    on: () => {}, off: () => {}, getZoom: () => 8, isMoving: () => false,
+    getBounds: () => ({ getWest: () => -118, getEast: () => -117, getSouth: () => 32, getNorth: () => 33 }),
+    getCenter: () => ({ lng: -117.5, lat: 32.5 })
+  };
+  const requests: FieldViewRequest[] = [], resolves: ((mosaic: FieldMosaic) => void)[] = [];
+  const source = {
+    load: vi.fn((request: FieldViewRequest) => { requests.push(request); return new Promise<FieldMosaic>(resolve => resolves.push(resolve)); }),
+    warm: vi.fn(async () => {}), unsupported: () => false, dispose: vi.fn()
+  };
+  const shown: Parameters<LiftLayerHost['show']>[0][] = [];
+  const host: LiftLayerHost = { show: props => { shown.push(props); return true; }, destroy: vi.fn() };
+  const overlay = new ConvergenceOverlay(map as unknown as Map, source as unknown as FieldMapSource, { view, host });
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] }), frame = build.manifest.frames[0]!.id!;
+  build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const mosaic = (): FieldMosaic => ({ buildId: build.manifest.buildId, frame, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release() {} });
+  return { overlay, requests, resolves, shown, build, frame, mosaic };
+}
+
+it('loads nothing while hidden and follows the primary hour once shown', () => {
+  const f = fixture();
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  expect(f.requests).toHaveLength(0);
+  f.overlay.update({ ...view, convergenceVisible: true });
+  expect(f.requests.map(request => [request.layer, request.frame])).toContainEqual(['bl-convergence', f.frame]);
+});
+
+it('stands aside while convergence is the primary layer', () => {
+  const f = fixture();
+  f.overlay.update({ ...view, convergenceVisible: true });
+  f.overlay.follow({ build: f.build, layer: 'bl-convergence', frame: f.frame });
+  expect(f.requests).toHaveLength(0);
+});
+
+it('hides sink when ascent only', async () => {
+  const f = fixture();
+  f.overlay.update({ ...view, convergenceVisible: true });
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  f.resolves[0]!(f.mosaic());
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  expect(f.shown.at(-1)?.picture?.hideNonPositive).toBe(false);
+  f.overlay.update({ ...view, convergenceVisible: true, ascentOnly: true });
+  expect(f.shown.at(-1)?.picture?.hideNonPositive).toBe(true);
+});

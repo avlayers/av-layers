@@ -72,7 +72,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     prepareWeatherChannel(channel) {
       const frame = ctx.selectedFrame();
       if (channel === 'lift') commands.prepareLayer('lift');
-      else if (channel !== 'wind' && frame) ops.prepareFrame(frame, channel);
+      else if (channel !== 'wind' && channel !== 'convergence' && frame) ops.prepareFrame(frame, channel);
     },
     setTheme(theme) {
       if (ctx.intent().theme === theme) return;
@@ -89,6 +89,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       }
       const key = `${channel}Visible` as const;
       writer.intent({ [key]: !cur[key], peeking: false });
+      ops.syncChannels();
+      ops.writeUrl('replace');
+    },
+    setAscentOnly(ascentOnly) {
+      writer.intent({ ascentOnly });
       ops.syncChannels();
       ops.writeUrl('replace');
     },

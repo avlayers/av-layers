@@ -36,7 +36,7 @@ interface Preferences {
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
 type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'liftVisible' | 'cloudsVisible'
-  | 'rainVisible' | 'isobarsVisible' | 'windStyle' | 'windVisible' | 'windHeight'>;
+  | 'rainVisible' | 'isobarsVisible' | 'convergenceVisible' | 'ascentOnly' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /**
  * Display settings in their one precedence: URL value, then stored preference, then default.
@@ -53,6 +53,8 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
     cloudsVisible: query.cloudsVisible ?? true,
     rainVisible: query.rainVisible ?? true,
     isobarsVisible: query.isobarsVisible ?? false,
+    convergenceVisible: query.convergenceVisible ?? false,
+    ascentOnly: query.ascentOnly ?? false,
     windStyle: query.windStyle ?? storedWind?.style ?? 'trails',
     windVisible: query.windVisible ?? storedWind?.visible ?? true,
     windHeight: query.windHeight ?? storedWind?.height ?? 'surface'

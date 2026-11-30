@@ -45,6 +45,8 @@ export function previewQuery(search: string, offline: boolean) {
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
+    convergenceVisible: parseFlag(params.get('conv')),
+    ascentOnly: parseFlag(params.get('ascent')),
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
     windHeight: parseWindHeight(params.get('wheight')),
@@ -69,6 +71,8 @@ export function previewUrl(pathname: string, state: {
   cloudsVisible?: boolean;
   rainVisible?: boolean;
   isobarsVisible?: boolean;
+  convergenceVisible?: boolean;
+  ascentOnly?: boolean;
   windVisible?: boolean;
   windStyle?: WindStyleParam;
   windHeight?: 'surface' | number | 'lift';
@@ -85,6 +89,8 @@ export function previewUrl(pathname: string, state: {
   if (state.cloudsVisible === false) params.set('clouds', '0');
   if (state.rainVisible === false) params.set('rain', '0');
   if (state.isobarsVisible === true) params.set('isobars', '1');
+  if (state.convergenceVisible === true) params.set('conv', '1');
+  if (state.ascentOnly === true) params.set('ascent', '1');
   if (state.windVisible !== undefined) params.set('wind', state.windVisible ? '1' : '0');
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   if (state.windHeight && state.windHeight !== 'surface') params.set('wheight', String(state.windHeight));

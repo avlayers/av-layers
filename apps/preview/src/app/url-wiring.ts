@@ -18,7 +18,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       history.write({
         model: cur.model, reference: cur.reference, layer: cur.customLayer, opacity: cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)],
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
-        liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
+        liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceVisible: cur.convergenceVisible, ascentOnly: cur.ascentOnly,
         ...(cur.windVisibleOverride !== null ? { windVisible: cur.windVisible } : {}),
         windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units
       }, mode, true);
@@ -35,7 +35,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           customLayer: restoredCustomLayer(ctx.build(), visibleCustomLayer(urlState.layer), Boolean(urlState.model && urlState.model !== ctx.intent().model)),
           theme: display.theme, opacityChoices: { ...ctx.intent().opacityChoices, ...display.opacityChoices },
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible,
-          isobarsVisible: display.isobarsVisible, peeking: false
+          isobarsVisible: display.isobarsVisible, convergenceVisible: display.convergenceVisible, ascentOnly: display.ascentOnly, peeking: false
         });
         ops.syncChannels();
         if (display.units !== ctx.intent().units) ops.setUnits(display.units);
