@@ -178,12 +178,14 @@ it('formats point altitude, wind vectors and regime without inventing missing te
   expect(formatAltitude(null, 'metric')).toBe('—');
 });
 
-it('words convergence by its strongest driver and says when it was not evaluated', () => {
+it('words convergence, a likely terrain part, and when it was not evaluated', () => {
   const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'no-usable-lift' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
   const summary = (layers: Record<string, ReturnType<typeof cell>>) => pointFrameView({ ...build.manifest.frames[0], layers }, build, 'metric').summary;
-  expect(summary({ 'bl-convergence': cell(0.6), 'bl-terrain-w': cell(0.1), 'bl-wind-convergence': cell(2e-4) })).toContain('BL air rising 0.6 m/s (BL winds converging)');
-  expect(summary({ 'bl-convergence': cell(0.4), 'bl-terrain-w': cell(0.3), 'bl-wind-convergence': cell(-1e-5) })).toContain('(mostly terrain-forced)');
-  expect(summary({ 'bl-convergence': cell(-0.3), 'bl-terrain-w': cell(0), 'bl-wind-convergence': cell(1e-5) })).toMatch(/BL air sinking 0\.3 m\/s$/);
+  expect(summary({ 'bl-convergence': cell(0.6), 'bl-terrain-w': cell(0.1) })).toMatch(/BL air rising 0\.6 m\/s$/);
+  expect(summary({ 'bl-convergence': cell(0.4), 'bl-terrain-w': cell(0.3) })).toContain('BL air rising 0.4 m/s (terrain contribution likely)');
+  expect(summary({ 'bl-convergence': cell(-0.3), 'bl-terrain-w': cell(0) })).toMatch(/BL air sinking 0\.3 m\/s$/);
+  expect(summary({ 'bl-convergence': cell(0.02), 'bl-terrain-w': cell(0.02) })).toMatch(/BL air steady$/);
+  expect(summary({ 'bl-convergence': cell(0) })).toMatch(/BL air steady$/);
   expect(summary({ 'bl-convergence': cell(null, 'no-usable-lift') })).toContain('BL convergence not evaluated');
   expect(summary({})).not.toContain('convergence');
 });

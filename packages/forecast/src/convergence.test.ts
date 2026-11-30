@@ -11,8 +11,8 @@ const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: size,
 const metresPerCell = 0.02 * Math.PI / 180 * 6371229;
 const layers = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
 
-function fixture(w: (x: number, y: number) => number = () => 0.5, wind: (x: number, y: number) => [number, number] = () => [0, 0]) {
-  const active = Uint32Array.from({ length: size * size }, (_, i) => i), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', 12, 1);
+function fixture(w: (x: number, y: number) => number = () => 0.5, wind: (x: number, y: number) => [number, number] = () => [0, 0], hour = 12) {
+  const active = Uint32Array.from({ length: size * size }, (_, i) => i), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, 1);
   const each = (f: (x: number, y: number) => number) => Float32Array.from(active, i => f(i % size, Math.floor(i / size)));
   const aux = (f: (x: number, y: number) => number): AuxField => ({ values: each(f), missing: new Uint8Array(active.length) });
   frame.precipitationMmPerHour!.fill(0);
@@ -41,13 +41,11 @@ describe('boundary-layer convergence', () => {
     expect(fields['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
     expect(fields['bl-convergence']!.values[centre]).toBeLessThan(0.5);
     expect(fields['bl-terrain-w']!.values[centre]).toBe(0);
-    expect(fields['bl-wind-convergence']!.values[centre]).toBeCloseTo(0, 9);
   });
 
-  it('measures BL wind convergence from the mean wind', () => {
-    // u = -1e-4 s⁻¹ × east distance: convergence 1e-4 s⁻¹.
+  it('withholds BL wind convergence', () => {
     const fields = derive(fixture(undefined, x => [-1e-4 * (x - 7) * metresPerCell, 0]));
-    expect(fields['bl-wind-convergence']!.values[centre]).toBeCloseTo(1e-4, 6);
+    expect(fields['bl-wind-convergence']!.flags.every(flag => flag === STATUS_UNAVAILABLE)).toBe(true);
   });
 
   it('puts terrain-following ground w into the layer and its own channel', () => {
@@ -90,6 +88,13 @@ describe('boundary-layer convergence', () => {
     expect(derive(noFlux)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
     const noRain = fixture(); noRain.frame.missing.precipitation![centre] = 1;
     expect(derive(noRain)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+  });
+
+  it('gates on darkness whichever other layers are requested', () => {
+    const night = fixture(undefined, undefined, 24);
+    const alone = derive(night)['bl-convergence']!, withLift = deriveFrame(night.frame, night.mask, { layers: [...layers, 'usable-lift-agl'] })['bl-convergence']!;
+    expect(alone.flags[centre]).toBe(STATUS_NO_LIFT);
+    expect(withLift.flags).toEqual(alone.flags);
   });
 
   it('drops w beyond the sample encoding as a bad input', () => {

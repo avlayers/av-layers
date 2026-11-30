@@ -148,7 +148,7 @@ const nativeInputs = {
   cloud: ['terrainM', 'surfacePressurePa', 'temp2mK', 'specificHumidity2mKgKg'],
   surface: ['temp2mK', 'specificHumidity2mKgKg', 'surfacePressurePa', 'mslpPa', 'capeJkg', 'cloudTotalPct', 'cloudLowPct'],
   wind: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'pblHeightM', 'hgtM', 'tempK', 'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps', 'gust10mMps'],
-  convergence: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'precipitationMmPerHour', 'pblHeightM', 'hgtM', 'tempK', 'spfhKgKg', 'omegaPaS', 'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps']
+  convergence: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'precipitationMmPerHour', 'pblHeightM', 'hgtM', 'tempK', 'spfhKgKg', 'omegaPaS', 'u10mMps', 'v10mMps']
 } as const satisfies Record<NativeMethodGroup, readonly NormalizedInputId[]>;
 export const NATIVE_METHOD_PARAMETERS = Object.freeze({ ...THERMODYNAMIC_CONSTANTS, ...NATIVE_DIAGNOSTIC_PARAMETERS,
   lenschowScale: DEFAULT_SOARING_PARAMETERS.lenschowScale,
@@ -162,7 +162,7 @@ const nativeCaveats: Record<NativeMethodGroup, string> = {
   cloud: 'Surface LCL uses the native surface parcel and Bolton condensation temperature.',
   surface: 'Source CAPE parcel and cloud-layer definitions are recorded in provenance. Instantaneous gust inputs retain their source diagnostic meaning.',
   wind: 'Earth-relative vectors integrate from model ground to resolved thermal top or model PBL top, with the 10 m vector anchored at ground; missing segments remain unavailable.',
-  convergence: 'Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells.'
+  convergence: 'Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld.'
 };
 interface NativeMethod {
   id: string; requiredInputs: readonly NormalizedInputId[]; inputs: Readonly<Record<string, (typeof NORMALIZED_INPUTS)[NormalizedInputId]>>;

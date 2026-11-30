@@ -1,14 +1,15 @@
 /**
- * Boundary-layer convergence over one native frame: each column's layer-mean w and wind
- * (`boundaryLayerMotion`) and the neighbourhood work around them. The 3×3 maximum PBL depth sets
- * the layer, a shallow, dark-and-stable or showery 3×3 is not evaluated, the ground carries the
- * 10 m wind's terrain-following w, and every output is Gaussian-filtered over evaluated cells.
- * Used by `prepareNativeFields`.
+ * Boundary-layer convergence over one native frame: each column's layer-mean w (`boundaryLayerW`)
+ * and the neighbourhood work around it. The 3×3 maximum PBL depth sets the layer, a shallow,
+ * dark-and-stable or showery 3×3 is not evaluated, the ground carries the 10 m wind's
+ * terrain-following w, and every output is Gaussian-filtered over evaluated cells.
+ * `bl-wind-convergence` is withheld (always unavailable): differentiating layer-mean winds over a
+ * varying depth reads shear as convergence. Used by `prepareNativeFields`.
  */
 import {
   CONVERGENCE_LAYER_IDS, earthVectorToGrid, prepareGridGeometry, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid
 } from '@av/contracts';
-import { boundaryLayerMotion, CONVERGENCE_PARAMETERS as P, type BoundaryLayerMotion, type VerticalMotionLevel } from '@av/soaring';
+import { boundaryLayerW, CONVERGENCE_PARAMETERS as P, type VerticalMotionLevel } from '@av/soaring';
 import type { AuxField, NormalizedFrame } from './inputs.js';
 
 type ConvergenceLayer = (typeof CONVERGENCE_LAYER_IDS)[number];
@@ -20,8 +21,6 @@ interface Neighbourhood {
   readonly ordinal: Int32Array;
   /** Grid-basis rotation (NaN without metrics), metres per column and row, and filter sigma, per active cell. */
   readonly cos: Float32Array; readonly sin: Float32Array; readonly mx: Float32Array; readonly my: Float32Array; readonly sigma: Float32Array;
-  /** tan(latitude) / earth radius on regular latitude-longitude grids, else 0. */
-  readonly curvature: Float32Array;
   /** Storage step signs along x and y. */
   readonly sx: number; readonly sy: number;
   /** Row-pass weighted sums and weights, per grid cell. */
@@ -30,7 +29,7 @@ interface Neighbourhood {
 
 const neighbourhoods = new WeakMap<Grid, Neighbourhood>();
 /** Bytes `convergencePass` keeps for a grid of `cells` with `active` acquired cells. */
-export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 12 + active * (14 * 4 + 2);
+export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 12 + active * (11 * 4 + 2);
 
 const sameIndices = (a: Uint32Array, b: Uint32Array) => a === b || (a.length === b.length && a.every((value, i) => value === b[i]));
 
@@ -38,7 +37,7 @@ function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbourhood {
   const cached = neighbourhoods.get(grid);
   if (cached && sameIndices(cached.activeIndices, activeIndices)) return cached;
   const { width, height } = grid, n = activeIndices.length, geometry = prepareGridGeometry(grid);
-  const ordinal = new Int32Array(width * height).fill(-1), curvature = new Float32Array(n);
+  const ordinal = new Int32Array(width * height).fill(-1);
   const [cos, sin, mx, my, sigma] = Array.from({ length: 5 }, () => new Float32Array(n).fill(NaN));
   for (let i = 0; i < n; i++) {
     const index = activeIndices[i]!, point = geometry.gridToGeographic(index % width, Math.floor(index / width));
@@ -47,11 +46,9 @@ function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbourhood {
     if (!point || !metrics) continue;
     cos[i] = metrics.cos; sin[i] = metrics.sin; mx[i] = Math.abs(metrics.metersPerColumn); my[i] = Math.abs(metrics.metersPerRow);
     sigma[i] = Math.max(P.filterWidthCells * Math.sqrt(mx[i]! * my[i]!), P.minimumFilterSigmaM);
-    // Rotated grids omit their rotated-latitude term, negligible over a regional domain.
-    if (grid.kind === 'regular-latlon') curvature[i] = Math.tan(point.lat * Math.PI / 180) / grid.earthRadiusM;
   }
   const [dx, dy] = grid.kind === 'lambert-conformal' ? [grid.dxM, grid.dyM] : [grid.dx, grid.dy];
-  const result = { activeIndices: activeIndices.slice(), ordinal, cos, sin, mx, my, sigma, curvature, sx: Math.sign(dx), sy: Math.sign(dy),
+  const result = { activeIndices: activeIndices.slice(), ordinal, cos, sin, mx, my, sigma, sx: Math.sign(dx), sy: Math.sign(dy),
     rowSum: new Float32Array(width * height), rowWeight: new Float32Array(width * height) };
   neighbourhoods.set(grid, result);
   return result;
@@ -88,8 +85,8 @@ interface ConvergenceColumn {
 export function convergencePass(frame: NormalizedFrame) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
   const hood = neighbourhood(grid, activeIndices), { ordinal, cos, sin, mx, my, sigma, sx, sy } = hood;
-  const [rawW, groundW, depth, blU, blV] = Array.from({ length: 5 }, () => new Float32Array(n).fill(NaN));
-  const state = new Uint8Array(n), motion: BoundaryLayerMotion = { wMps: NaN, uMps: NaN, vMps: NaN }, ground = { ...motion };
+  const [rawW, groundW, depth] = Array.from({ length: 3 }, () => new Float32Array(n).fill(NaN));
+  const state = new Uint8Array(n);
   const pbl = frame.auxSurface?.pblHeightM, u10 = frame.auxSurface?.u10mMps, v10 = frame.auxSurface?.v10mMps;
   const rain = frame.precipitationMmPerHour, rainMissing = frame.missing.precipitation;
   const terrain = Float32Array.from(frame.terrainM, (value, i) => frame.missing.terrain[i] ? NaN : value);
@@ -121,14 +118,11 @@ export function convergencePass(frame: NormalizedFrame) {
     const unknown = Number.isNaN(shf) || !!rainMissing?.[i];
     state[i] = (input.daylight && shf > 0 ? CONVECTIVE : 0) | (showers ? SHOWER : 0) | (unknown ? UNKNOWN : 0);
     depth[i] = h;
-    ground.uMps = at(u10, i); ground.vMps = at(v10, i);
-    const wind = earthVectorToGrid(ground.uMps, ground.vMps, { cos: cos[i]!, sin: sin[i]! });
-    ground.wMps = groundW[i] = wind.u * derivative(terrain, i, true) + wind.v * derivative(terrain, i, false);
+    const wind = earthVectorToGrid(at(u10, i), at(v10, i), { cos: cos[i]!, sin: sin[i]! });
+    groundW[i] = wind.u * derivative(terrain, i, true) + wind.v * derivative(terrain, i, false);
     if (!(h >= P.minimumDepthM)) return;
-    boundaryLayerMotion(input.levels, count, input.terrainM, input.surfacePressureHpa, h, ground, motion);
-    rawW[i] = Math.abs(motion.wMps) <= MAX_W_MPS ? motion.wMps : NaN;
-    const layer = earthVectorToGrid(motion.uMps, motion.vMps, { cos: cos[i]!, sin: sin[i]! });
-    blU[i] = layer.u; blV[i] = layer.v;
+    const w = boundaryLayerW(input.levels, count, input.terrainM, input.surfacePressureHpa, h, groundW[i]!);
+    rawW[i] = Math.abs(w) <= MAX_W_MPS ? w : NaN;
   }
 
   /** 0 without a depth or with an unknown gate; evaluated when deep enough, convective somewhere in the 3×3 and showery nowhere in it. */
@@ -176,15 +170,10 @@ export function convergencePass(frame: NormalizedFrame) {
 
   function finish(write: (i: number, layer: ConvergenceLayer, value: number, status: number) => void): void {
     const gate = Uint8Array.from({ length: n }, (_, i) => gateOf(i));
-    // Terrain w and wind convergence reuse the column arrays; each source is then filtered in turn.
-    const terrainW = groundW, windConvergence = depth, filtered = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const on = gate[i] === EVALUATED;
-      terrainW[i] = on ? P.terrainDecayMeanFactor * groundW[i]! : NaN;
-      // Curvature is non-zero only on latitude-longitude grids, where grid v is northward.
-      windConvergence[i] = on ? hood.curvature[i]! * blV[i]! - derivative(blU, i, true) - derivative(blV, i, false) : NaN;
-    }
-    ([rawW, terrainW, windConvergence] as const).forEach((source, s) => {
+    // Terrain w reuses the ground array; each source is then filtered in turn.
+    const terrainW = groundW, filtered = new Float32Array(n);
+    for (let i = 0; i < n; i++) terrainW[i] = gate[i] === EVALUATED ? P.terrainDecayMeanFactor * groundW[i]! : NaN;
+    ([rawW, terrainW] as const).forEach((source, s) => {
       const layer = CONVERGENCE_LAYER_IDS[s]!;
       filter(source, gate, filtered);
       for (let i = 0; i < n; i++) {
@@ -193,6 +182,7 @@ export function convergencePass(frame: NormalizedFrame) {
         else write(i, layer, value, Number.isFinite(value) ? STATUS_VALID : STATUS_UNAVAILABLE);
       }
     });
+    for (let i = 0; i < n; i++) write(i, 'bl-wind-convergence', 0, STATUS_UNAVAILABLE);
   }
 
   return { column, finish };

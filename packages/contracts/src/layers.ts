@@ -88,7 +88,7 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
   return { surface: 'native', methodGroup, spec: palette ? { ...base, palette } : { ...base, delivery: 'samples-only' } };
 }
 
-/** Layers of the boundary-layer convergence pass: mean up/down, its terrain-forced part, and wind convergence. */
+/** Layers of the boundary-layer convergence pass: mean up/down, its terrain-forced part, and wind convergence (withheld, always unavailable). */
 export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
 export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
 

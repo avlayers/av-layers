@@ -1,5 +1,6 @@
 import {
   getBit,
+  isConvergenceLayer,
   LIFT_METHOD_PARAMETERS,
   PRECIPITATION_METHOD_PARAMETERS,
   STATUS_NO_LIFT,
@@ -57,7 +58,8 @@ export interface DeriveFrameOptions extends ColumnDerivationOptions {
    */
   readonly layers?: readonly LayerId[];
   /**
-   * When true (default), dark cells skip convective column physics.
+   * When true (default), dark cells skip convective column physics and are not evaluated for
+   * convergence; false treats every cell as daylight.
    */
   readonly daylightOnly?: boolean;
   /**
@@ -183,7 +185,8 @@ export function deriveFrame(
     layer => layer === 'usable-lift-msl' || layer === 'usable-lift-agl'
   );
   const requiresPrecip = activeLayers.includes('precip-rate');
-  const timestampsMs = requiresLift && options?.daylightOnly !== false ? buildDaylightTimestampsMs(frame) : [];
+  // Lift and the convergence gate both read daylight, so it never depends on which other layers are asked for.
+  const timestampsMs = (requiresLift || activeLayers.some(isConvergenceLayer)) && options?.daylightOnly !== false ? buildDaylightTimestampsMs(frame) : [];
   const diagnostics = options?.diagnostics;
   if (diagnostics) {
     if (!requiresLift) {
