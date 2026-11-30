@@ -199,7 +199,7 @@ describe('native profile API', () => {
     const first = await read(await f.request(path(f, 'lat=9&lon=-180')));
     expect(first.frames.map(frame => frame.id)).toEqual(['h001']);
     expect(first.frames[0]!.profile.levels).toHaveLength(21);
-    expect(Object.keys(first.frames[0]!.layers)).toHaveLength(18);
+    expect(Object.keys(first.frames[0]!.layers)).toHaveLength(layers.length);
     const selection = f.manifest.frames.slice(0, 24).map(frame => frame.id).join(',');
     const body = await read(await f.request(path(f, `lat=9&lon=-180&frame=${selection}`)));
     expect(body.frames).toHaveLength(24);

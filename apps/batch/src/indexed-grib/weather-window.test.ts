@@ -286,7 +286,7 @@ describe('weather source selection', () => {
     expect(spfhLevels).not.toContain(875);
     expect(rhLevels).toContain(875);
     expect(rhLevels).not.toContain(450);
-    expect(createIndexedGribProvider(gfs).auxiliaryLevelFields).toBe(3);
+    expect(createIndexedGribProvider(gfs).auxiliaryLevelFields).toBe(4);
 
     const levelIds = Object.keys(source.upstream.auxLevels ?? {}) as AuxLevelId[];
     const scheduled = new Set(
