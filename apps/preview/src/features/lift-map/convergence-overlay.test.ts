@@ -31,10 +31,10 @@ function fixture() {
   const host: LiftLayerHost = { show: props => { shown.push(props); return true; }, destroy: vi.fn() };
   const lines: unknown[] = [];
   const overlay = new ConvergenceOverlay(map as unknown as Map, source as unknown as FieldMapSource, { view, host, lines: { show: scene => lines.push(scene), destroy: () => {} } });
-  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] }), frame = build.manifest.frames[0]!.id!;
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] }), frame = build.manifest.frames[0]!.id!, later = build.manifest.frames[1]!.id!;
   build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
-  const mosaic = (): FieldMosaic => ({ buildId: build.manifest.buildId, frame, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release() {} });
-  return { overlay, requests, resolves, shown, lines, build, frame, mosaic };
+  const mosaic = (at = frame): FieldMosaic => ({ buildId: build.manifest.buildId, frame: at, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release() {} });
+  return { overlay, requests, resolves, shown, lines, build, frame, later, mosaic };
 }
 
 it('loads nothing while hidden and follows the primary hour once shown', () => {
@@ -87,4 +87,52 @@ it('drops its picture when hidden and reloads only for a new hour', async () => 
   f.overlay.update({ ...view, convergenceVisible: false });
   expect(f.shown.at(-1)).toBeNull();
   expect(f.requests.every(request => request.signal.aborted)).toBe(true);
+});
+
+const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+/** Shows `frame` and reports its mosaic drawn. */
+async function drawn(f: ReturnType<typeof fixture>) {
+  f.overlay.update({ ...view, convergenceVisible: true });
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  f.resolves.at(-1)!(f.mosaic());
+  await settle();
+  f.shown.at(-1)?.onDrawn?.(f.shown.at(-1)!.mosaicSerial);
+  await settle();
+}
+
+it('never shows, traces or reads an hour other than the primary layer\'s', async () => {
+  const f = fixture();
+  await drawn(f);
+  expect(f.overlay.readAt(32.5, -117.5)).not.toBeNull();
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.later });
+  expect(f.shown.at(-1)).toBeNull();
+  expect(f.lines.at(-1)).toBeNull();
+  expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
+  // Back to the hour on screen before the new one arrives: the scene returns.
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  expect(f.shown.at(-1)?.mosaic.frame).toBe(f.frame);
+  expect(f.lines.at(-1)).toMatchObject({ layer: 'bl-convergence' });
+});
+
+it('drops a late result for an hour the primary layer has left', async () => {
+  const f = fixture();
+  await drawn(f);
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.later });
+  const pending = f.resolves.length - 1;
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.build.manifest.frames[2]!.id! });
+  f.resolves[pending]!(f.mosaic(f.later));
+  await settle();
+  expect(f.shown.at(-1)).toBeNull();
+  expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
+});
+
+it('hides the old build\'s scene when the primary layer switches build', async () => {
+  const f = fixture();
+  await drawn(f);
+  const next = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+  next.manifest.mapData = { sha256: 'b'.repeat(64), bytes: 1 };
+  f.overlay.follow({ build: next, layer: 'usable-lift-agl', frame: f.frame });
+  expect(f.shown.at(-1)).toBeNull();
+  expect(f.lines.at(-1)).toBeNull();
+  expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
 });

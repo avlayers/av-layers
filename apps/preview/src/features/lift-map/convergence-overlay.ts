@@ -14,8 +14,9 @@ const hasConvergence = (build: PinnedBuild | null | undefined): boolean => !!bui
 
 /**
  * Convergence drawn over whatever primary layer shows, on its own deck slot, at the hour the
- * primary layer shows. Its ramp is mostly clear, so depth and lines read together. Hidden, it
- * drops its data and loads nothing; it stands aside while convergence is itself the primary layer.
+ * primary layer shows and never another: until that hour arrives it shows nothing. Its ramp is
+ * mostly clear, so depth and lines read together. Hidden, it drops its data and loads nothing; it
+ * stands aside while convergence is itself the primary layer.
  */
 export class ConvergenceOverlay implements MapChannel {
   private readonly map: LiftMapOverlay;
@@ -26,7 +27,7 @@ export class ConvergenceOverlay implements MapChannel {
   constructor(map: Map, source: FieldMapSource, options: { budget?: PreparationBudget; view: ChannelView; host?: LiftLayerHost; lines?: Pick<ConvergenceLineLayer, 'show' | 'destroy'> }) {
     this.lines = options.lines ?? new ConvergenceLineLayer(map);
     this.map = new LiftMapOverlay(map, [fieldKind(source)], () => this.drawLines(), {
-      onDrawn: () => this.drawLines(), budget: options.budget, host: options.host, theme: options.view.theme, opacity: options.view.opacity, owner: 'convergence', visibility: 'convergenceVisible', sliderOpacity: true
+      onDrawn: () => this.drawLines(), budget: options.budget, host: options.host, theme: options.view.theme, opacity: options.view.opacity, owner: 'convergence', visibility: 'convergenceVisible', sliderOpacity: true, exactFrame: true
     });
     this.update(options.view);
   }
@@ -60,6 +61,6 @@ export class ConvergenceOverlay implements MapChannel {
   private sync(): void {
     const target = this.target;
     if (!this.visible || !target || target.layer === LAYER || !hasConvergence(target.build) || this.map.unavailable(target.build, LAYER)) this.clear();
-    else this.map.select(target.build, LAYER, target.frame);
+    else { this.map.select(target.build, LAYER, target.frame); this.drawLines(); }
   }
 }

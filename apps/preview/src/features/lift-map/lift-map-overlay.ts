@@ -52,6 +52,8 @@ export interface LiftMapOverlayOptions {
   sliderOpacity?: boolean;
   /** The view flag that shows this map; `liftVisible` by default. */
   visibility?: 'liftVisible' | 'convergenceVisible';
+  /** Draw, trace and read only the selected build, layer and hour (coarse or detailed); until it arrives, show nothing. */
+  exactFrame?: boolean;
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -258,8 +260,10 @@ export class LiftMapOverlay implements LiftSurface {
     if (build.expiresAtMs <= Date.now() || !kind) { this.clear(); return; }
     const group = kind.group(layer);
     if (this.build !== build || this.family?.group !== group) this.resetBuild(build, { kind, group, layer });
-    const selection = { build, layer, frame };
+    const selection = { build, layer, frame }, before = this.current(this.shown);
     this.requested = selection; this.replacementFailed = this.selectedLimited = this.held = false; this.failure = null;
+    // Under `exactFrame` a new hour hides the scene and a return to the shown hour brings it back.
+    if (before !== this.current(this.shown)) this.render();
     this.view ??= liftViewOf(this.map);
     const shown = this.shown, key = this.view?.key;
     if (shown && !shown.coarse && matches(shown.selection, selection) && shown.key === key) {
@@ -464,7 +468,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   /** The mosaic on screen, its layer, grid and grid geometry, or null. */
   scene(): { mosaic: MosaicBox; layer: LayerId; grid: Grid; geometry: GridGeometry } | null {
-    const drawn = this.drawn, layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
+    const drawn = this.current(this.drawn), layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
     return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, grid, geometry: this.geometryOf(grid) } : null;
   }
 
@@ -474,7 +478,7 @@ export class LiftMapOverlay implements LiftSurface {
    * colour under the pointer. Null while nothing is on screen or lift is hidden.
    */
   readAt(lat: number, lon: number): NumericReadout | null {
-    const drawn = this.drawn;
+    const drawn = this.current(this.drawn);
     if (!drawn || !this.visible || this.disposed) return null;
     const { build, layer, frame } = drawn.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
     if (!kind || !grid) return null;
@@ -496,6 +500,13 @@ export class LiftMapOverlay implements LiftSurface {
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) return { ...base, value: null, status: 'no-lift' };
     return { ...base, status: 'valid', value: sample.value / picture.scale };
+  }
+
+  /** `entry`, unless `exactFrame` and it shows another build, layer or hour than the one selected. */
+  private current(entry: Shown | null): Shown | null {
+    const requested = this.requested;
+    return !entry || !this.options.exactFrame ? entry
+      : requested && entry.selection.build === requested.build && entry.selection.layer === requested.layer && entry.selection.frame === requested.frame ? entry : null;
   }
 
   private geometryOf(grid: Grid): GridGeometry {
@@ -624,7 +635,7 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   private render(): boolean {
-    const shown = this.shown, layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
+    const shown = this.current(this.shown), layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
     if (!shown || !layer || !kind) return this.host.show(null);
     const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
