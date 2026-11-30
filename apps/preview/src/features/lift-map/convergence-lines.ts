@@ -18,7 +18,7 @@ function unwrap(line: [number, number][]): [number, number][] {
   return line;
 }
 
-/** The layer's `lines` levels traced through the valid cells of `mosaic` on `grid`, in lon/lat. */
+/** The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic` on `grid`, then mapped to lon/lat. */
 export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid, geometry: GridGeometry = prepareGridGeometry(grid)): LineCollection {
   const levels = scalarLayer(layer)?.lines ?? [], { width, height, stride, originX, originY } = mosaic;
   const valid = mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), units = mosaic.scale * scalarScale(layer, grid);
@@ -28,8 +28,8 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
     return point ? [point.lon, point.lat] : [Number.NaN, Number.NaN];
   };
   return { type: 'FeatureCollection', features: levels.flatMap((level, index) =>
-    contourLines(mosaic.values, width, height, level * units + mosaic.offset, toGeo, { valid })
-      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates: unwrap(coordinates) } }))) };
+    contourLines(mosaic.values, width, height, level * units + mosaic.offset, (x, y) => [x, y], { valid })
+      .map(line => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates: unwrap(line.map(([x, y]) => toGeo(x, y))) } }))) };
 }
 
 /** Draws convergence lines as MapLibre vectors under place labels, re-adding them after a style change. */
