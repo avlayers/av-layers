@@ -1,7 +1,7 @@
 import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { LAYERS, prepareGridGeometry, setBit, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid } from '@av/contracts';
-import { cellsFromRange, MAX_PREPARED_SAMPLES, packCells, planSample, prepareGridSampling, preparePointSampling, sampleCells, sampleGrid, samplingCovered, unpackCells } from './sampler.js';
+import { cellsFromRange, MAX_PREPARED_SAMPLES, packCells, planSample, prepareGridSampling, preparePointSampling, publishedReduction, sampleCells, sampleGrid, samplingCovered, unpackCells } from './sampler.js';
 const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: 2, height: 2, lon0: 0, lat0: 1, dx: 1, dy: -1, wrapLongitude: false };
 describe('scalar sampling', () => {
   it('interpolates physical no-lift with terrain as MSL reference', () => {
@@ -70,8 +70,13 @@ describe('scalar sampling', () => {
         const result = { value: null as number | null, status: 3, support: 0, interpolated: false };
         prepareGridSampling(mask, Float64Array.of(lat), Float64Array.of(lon)).bind(field, 'bl-convergence')(0, 0, result);
         expect(result).toEqual(sample);
+        // A build's published spec, as the API samples with it.
+        const plan = planSample(grid, lat, lon)!, cells = plan.contributors.map(c => ({ value: field.values[c.index]!, flags: field.flags[c.index]! }));
+        expect(sampleCells(plan, cells, publishedReduction('bl-convergence', structuredClone(LAYERS['bl-convergence'])))).toEqual(sample);
       }
     }
+    const lift = structuredClone(LAYERS['usable-lift-agl']);
+    expect(publishedReduction('usable-lift-agl', lift)).toBe(lift);
     const evaluated = { values: Float32Array.of(0.25, 0.25, 0.25, 0.25), flags: new Uint8Array(4) };
     expect(sampleGrid(grid, evaluated, 0.5, 0.5, 'bl-convergence')).toMatchObject({ value: 0.25, interpolated: true });
     const none = { values: new Float32Array(4), flags: new Uint8Array(4).fill(STATUS_NO_LIFT) };

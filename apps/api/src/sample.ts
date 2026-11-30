@@ -1,5 +1,5 @@
 import { MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_POINTS, SAMPLE_STATUSES, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
-import { packedCellsFromRange, planShardedPackedSample, planSample, sampleCells, samplingCovered, type Cell, type PackedSamplePlan, type Sample } from '@av/forecast';
+import { packedCellsFromRange, planShardedPackedSample, planSample, publishedReduction, sampleCells, samplingCovered, type Cell, type PackedSamplePlan, type Sample } from '@av/forecast';
 import { resolveSparseCoverage } from './coverage';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, waitFor, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { servedSource } from './publication';
@@ -185,7 +185,7 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
     for (const { point, surface, jobs, plan, packed, cells } of plans) for (const job of jobs) {
       const contributors = cells.get(job.channel);
       if (packed && (!contributors || packed.contributorRanks.some((_, index) => !contributors[index]))) fail(503, 'publication-invalid', 'Sample range lacks a contributor');
-      const value = plan && contributors ? sampleCells(plan, contributors, m.descriptors.layers[job.layer])
+      const value = plan && contributors ? sampleCells(plan, contributors, publishedReduction(job.layer, m.descriptors.layers[job.layer]))
         : { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
       values[point]!.set(`${job.frameId}/${job.layer}`, { ...value, surfaceId: surface.id });
     }
