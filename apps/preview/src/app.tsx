@@ -155,6 +155,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
               build={build}
               options={forecast.layers}
               selected={intent.customLayer ?? 'lift'}
+              shown={intent.liftVisible && !intent.peeking}
               theme={intent.theme}
               units={intent.units}
               reference={intent.reference}

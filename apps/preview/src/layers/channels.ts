@@ -1,4 +1,5 @@
-import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
+import { LAYERS, SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
+import { layerRecord, scalarLayer } from './registry';
 import type { UnitSystem } from '@av/client';
 import type { ChannelView } from '../channels/channel';
 import { themeOption, type MapTheme } from '../themes/registry';
@@ -144,15 +145,14 @@ interface FieldButtonRecord {
   readonly glyph: readonly GlyphShape[];
 }
 
-const FIELD_BUTTONS: Partial<Record<'lift' | LayerId, FieldButtonRecord>> = {
-  lift: { title: 'Thermal Lift', detail: theme => themeOption(theme).liftDetail, glyph: weatherChannel('lift').glyph },
-  'thermal-velocity': {
-    title: 'Climb Strength',
-    detail: () => 'Thermal updraft strength; a glider climbs slower by its sink rate',
-    // A glider circling up in a thermal.
-    glyph: [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')]
-  }
+/** Glyphs of the field layers, keyed by layer. */
+const FIELD_GLYPHS: Partial<Record<LayerId, readonly GlyphShape[]>> = {
+  // A glider circling up in a thermal.
+  'thermal-velocity': [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')]
 };
 
-/** The Field button record for a field, or null for a field without one. */
-export const fieldButton = (field: 'lift' | LayerId): FieldButtonRecord | null => FIELD_BUTTONS[field] ?? null;
+/** The Field button for Lift (its dock channel's copy) or a scalar field layer (its registry name and help). */
+export function fieldButton(field: 'lift' | LayerId): FieldButtonRecord {
+  if (field === 'lift') { const lift = weatherChannel('lift'); return { title: lift.title, detail: lift.detail, glyph: lift.glyph }; }
+  return { title: layerRecord(field).shortName ?? LAYERS[field].label, detail: () => scalarLayer(field)?.help ?? LAYERS[field].label, glyph: FIELD_GLYPHS[field] ?? [] };
+}
