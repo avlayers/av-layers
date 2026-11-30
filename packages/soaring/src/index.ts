@@ -11,5 +11,5 @@ export type { SoaringViewInput, SoaringViews } from './views.js';
 export { CONVERGENCE_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS } from './parameters.js';
 export { interpretUpperAirMoisture, resolveUpperAirMoistureReference } from '@av/thermodynamics';
 export type { InterpretedUpperAirMoisture, UpperAirMoistureReference } from '@av/thermodynamics';
-export { blMeanUpwardVelocityMps } from './convergence.js';
-export type { VerticalMotionLevel } from './convergence.js';
+export { boundaryLayerMotion } from './convergence.js';
+export type { BoundaryLayerMotion, VerticalMotionLevel } from './convergence.js';

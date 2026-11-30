@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { setBit, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid } from '@av/contracts';
+import { LAYERS, setBit, validateSampleCell, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid } from '@av/contracts';
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
@@ -75,7 +75,14 @@ describe('boundary-layer convergence', () => {
     const showers = fixture(); showers.frame.precipitationMmPerHour![centre + 1] = 2;
     expect(derive(showers)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
     // An edge cell keeps under 70% of its kernel inside the grid.
-    expect(derive(fixture())['bl-convergence']!.flags[7]).toBe(STATUS_NO_LIFT);
+    expect(derive(fixture())['bl-convergence']!.flags[7]).toBe(STATUS_UNAVAILABLE);
+    // Not-evaluated cells carry a finite value, as sample packs require.
+    const night = derive(stable);
+    const cell = new DataView(new ArrayBuffer(5));
+    for (const layer of layers) night[layer]!.flags.forEach((flags, i) => {
+      cell.setFloat32(0, night[layer]!.values[i]!, true); cell.setUint8(4, flags);
+      validateSampleCell(cell, 0, LAYERS[layer], layer);
+    });
     const missing = fixture(); missing.frame.auxSurface!.pblHeightM!.missing.fill(1);
     expect(derive(missing)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
   });

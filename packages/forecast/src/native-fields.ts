@@ -69,8 +69,8 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     return { layer, field, binding: directSurfaceBinding(layer), supportsLiftFlags: isNativeThermalLayer(layer) };
   }).filter(channel => !isConvergence(channel.layer));
   const convergence = layers.some(isConvergence) ? convergencePass(frame) : undefined;
-  const wantsColumn = !!convergence || layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
-  const readColumn = columnReader(frame, wantsColumn);
+  const wantsColumn = layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
+  const readColumn = columnReader(frame, wantsColumn || !!convergence);
   const values: Partial<Record<LayerId, number | null>> = {};
   const slotOf = (i: number): number | undefined => {
     const index = frame.activeIndices[i]!;
@@ -82,8 +82,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     const count = readColumn.read(i), input = readColumn.input;
     input.daylight = daylight;
     const diagnostic = wantsColumn ? deriveNativeColumnDiagnostics(input, count) : undefined;
-    convergence?.column(i, { terrainM: input.terrainM, surfacePressureHpa: input.surfacePressureHpa, levels: levels(input), count, daylight,
-      blMeanWindU: diagnostic?.blMeanWindU, blMeanWindV: diagnostic?.blMeanWindV });
+    convergence?.column(i, { terrainM: input.terrainM, surfacePressureHpa: input.surfacePressureHpa, levels: levels(input), count, daylight });
     const support = diagnostic ? (diagnostic.cumulus ? SUPPORT_CUMULUS : 0) | (diagnostic.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (diagnostic.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0) : 0;
     values['sfc-temp-c'] = number(input.surfaceTemperatureC); values['sfc-dewpoint-c'] = input.surfaceDewPointC ?? null;
     values['sensible-heat-flux'] = input.sensibleHeatFluxWm2 ?? null; values['latent-heat-flux'] = input.latentHeatFluxWm2 ?? null;
