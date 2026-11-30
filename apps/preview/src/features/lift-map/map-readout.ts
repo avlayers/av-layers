@@ -34,11 +34,17 @@ interface MapReadoutOptions {
 /** The readout as a map channel: display changes repaint it, and `refresh` repaints it when the picture under a still pointer changes. */
 export interface MapReadout extends MapChannel { refresh(): void }
 
+/** How long a finger rests before the readout appears, and how far it may drift meanwhile. */
+const HOLD_MS = 350, HOLD_SLOP_PX = 8, DOUBLE_TAP_MS = 500;
+/** A held finger covers the point, so the readout sits this far above it. */
+const TOUCH_LIFT_PX = 44;
+
 /**
- * A readout that follows a hovering mouse over the map: the value the map draws there, read
- * from the data already on screen, repainted at most once per animation frame when the pointer
- * moves or the picture under it changes. Touch and pen do not hover, so they hide it; tapping a
- * point opens the full forecast instead.
+ * A readout of the value the map draws under the pointer, read from the data already on screen
+ * and repainted at most once per animation frame when the pointer moves or the picture under it
+ * changes. A mouse shows it while hovering. A finger shows it by resting on the map: after a short
+ * hold the map stops panning, the readout appears above the finger and follows it while it drags,
+ * and lifting the finger hides it without opening the point a tap would open.
  */
 export function installMapReadout(map: Map, options: MapReadoutOptions): MapReadout {
   const container = map.getContainer(), element = document.createElement('div');
@@ -46,8 +52,14 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   element.setAttribute('aria-hidden', 'true');
   element.hidden = true;
   container.append(element);
-  // Where a hovering mouse is, or null while nothing hovers.
-  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0, mouse = true;
+  // Where the mouse hovers or the held finger rests, or null while neither.
+  let pointer: { lat: number; lon: number; x: number; y: number; touch: boolean } | null = null, frame = 0, mouse = true;
+  // A finger on the map: where it went down, the timer that turns it into a hold, and whether it is held.
+  let finger: { x: number; y: number; timer: ReturnType<typeof setTimeout> | 0; held: boolean } | null = null;
+  // A hold just ended: the click the browser may send for it opens nothing.
+  let swallowClick = false;
+  // When the last finger lifted: a touch soon after it may be a double-tap zoom, which a hold must not fight.
+  let lastTouchEnd = 0;
   const hide = () => { pointer = null; element.hidden = true; };
   const paint = () => {
     frame = 0;
@@ -56,34 +68,111 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     if (!readout) { element.hidden = true; return; }
     element.textContent = formatReadout(readout, options.units());
     element.hidden = false;
-    // Flip to the pointer's other side near the right and bottom edges, which clip.
     const width = element.offsetWidth, height = element.offsetHeight;
-    const x = pointer.x + OFFSET_PX + width > container.clientWidth ? pointer.x - OFFSET_PX - width : pointer.x + OFFSET_PX;
-    const y = pointer.y + OFFSET_PX + height > container.clientHeight ? pointer.y - OFFSET_PX - height : pointer.y + OFFSET_PX;
+    let x: number, y: number;
+    if (pointer.touch) {
+      // Centred above the finger, kept inside the map.
+      x = Math.min(container.clientWidth - width, pointer.x - width / 2);
+      y = pointer.y - TOUCH_LIFT_PX - height;
+    } else {
+      // Flip to the pointer's other side near the right and bottom edges, which clip.
+      x = pointer.x + OFFSET_PX + width > container.clientWidth ? pointer.x - OFFSET_PX - width : pointer.x + OFFSET_PX;
+      y = pointer.y + OFFSET_PX + height > container.clientHeight ? pointer.y - OFFSET_PX - height : pointer.y + OFFSET_PX;
+    }
     element.style.transform = `translate(${Math.round(Math.max(0, x))}px, ${Math.round(Math.max(0, y))}px)`;
   };
   const schedule = () => { if (pointer) frame ||= requestAnimationFrame(paint); };
-  // MapLibre's mousemove carries a MouseEvent with no pointer type, and a tap emulates one; pointer events say which device moved.
-  const onPointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; if (!mouse) hide(); };
-  const onMove = (event: MapMouseEvent) => {
-    if (!mouse) return;
-    pointer = { lat: event.lngLat.lat, lon: event.lngLat.lng, x: event.point.x, y: event.point.y };
+  const at = (x: number, y: number, touch: boolean) => {
+    const lngLat = map.unproject([x, y]);
+    pointer = { lat: lngLat.lat, lon: lngLat.lng, x, y, touch };
     schedule();
   };
+  // MapLibre's mousemove carries a MouseEvent with no pointer type, and a tap emulates one; pointer events say which device moved.
+  const onPointer = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; if (!mouse && !finger?.held) hide(); };
+  const onMove = (event: MapMouseEvent) => {
+    if (!mouse) return;
+    pointer = { lat: event.lngLat.lat, lon: event.lngLat.lng, x: event.point.x, y: event.point.y, touch: false };
+    schedule();
+  };
+  const local = (touch: Touch) => {
+    const box = container.getBoundingClientRect();
+    return { x: touch.clientX - box.left, y: touch.clientY - box.top };
+  };
+  const release = () => {
+    if (!finger) return;
+    if (finger.timer) clearTimeout(finger.timer);
+    if (finger.held) {
+      map.dragPan.enable();
+      swallowClick = true;
+      setTimeout(() => { swallowClick = false; }, 400);
+      hide();
+    }
+    finger = null;
+  };
+  const onTouchStart = (event: TouchEvent) => {
+    release();
+    // A click for an earlier hold arrives before the next touch, so this touch's tap is a real one.
+    swallowClick = false;
+    hide();
+    if (event.touches.length !== 1 || !options.enabled() || performance.now() - lastTouchEnd < DOUBLE_TAP_MS) return;
+    const start = local(event.touches[0]!);
+    const held = { ...start, timer: 0 as ReturnType<typeof setTimeout> | 0, held: false };
+    held.timer = setTimeout(() => {
+      if (finger !== held) return;
+      held.timer = 0;
+      if (!options.enabled() || map.isMoving()) { finger = null; return; }
+      held.held = true;
+      map.dragPan.disable();
+      at(held.x, held.y, true);
+    }, HOLD_MS);
+    finger = held;
+  };
+  const onTouchMove = (event: TouchEvent) => {
+    if (!finger) return;
+    if (event.touches.length !== 1) { release(); return; }
+    const next = local(event.touches[0]!);
+    if (finger.held) {
+      // The finger drags the readout, not the map.
+      if (event.cancelable) event.preventDefault();
+      at(next.x, next.y, true);
+    } else if (Math.hypot(next.x - finger.x, next.y - finger.y) > HOLD_SLOP_PX) release();
+  };
+  const onTouchEnd = (event: TouchEvent) => {
+    if (event.touches.length === 0) lastTouchEnd = performance.now();
+    release();
+  };
+  const onClick = (event: MouseEvent) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    event.stopPropagation();
+  };
+  const onContextMenu = (event: Event) => { if (finger?.held) event.preventDefault(); };
   const canvas = map.getCanvasContainer();
   canvas.addEventListener('pointerdown', onPointer, { passive: true });
   canvas.addEventListener('pointermove', onPointer, { passive: true });
-  canvas.addEventListener('touchstart', hide, { passive: true });
+  canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+  canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+  canvas.addEventListener('touchcancel', release, { passive: true });
+  canvas.addEventListener('contextmenu', onContextMenu);
+  // Capturing on the map container stops the click before MapLibre turns it into a point tap.
+  container.addEventListener('click', onClick, { capture: true });
   map.on('mousemove', onMove);
   map.on('mouseout', hide);
-  map.on('movestart', hide);
+  const onMoveStart = () => { if (!finger?.held) hide(); };
+  map.on('movestart', onMoveStart);
   return {
     update: (_view: ChannelView) => schedule(),
     refresh: schedule,
     clear: hide,
     destroy() {
-      canvas.removeEventListener('pointerdown', onPointer); canvas.removeEventListener('pointermove', onPointer); canvas.removeEventListener('touchstart', hide);
-      map.off('mousemove', onMove); map.off('mouseout', hide); map.off('movestart', hide);
+      release();
+      canvas.removeEventListener('pointerdown', onPointer); canvas.removeEventListener('pointermove', onPointer);
+      canvas.removeEventListener('touchstart', onTouchStart); canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd); canvas.removeEventListener('touchcancel', release);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      container.removeEventListener('click', onClick, { capture: true });
+      map.off('mousemove', onMove); map.off('mouseout', hide); map.off('movestart', onMoveStart);
       if (frame) cancelAnimationFrame(frame);
       element.remove();
     }
