@@ -1,3 +1,4 @@
+import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { NORTHERN_LAMBERT } from '../../../tests/lambert-fixtures.js';
 import { createHash } from 'node:crypto';
@@ -1105,6 +1106,24 @@ describe('whole-domain v5 production', () => {
       buildId: 'prefetch-numeric', createdAt: new Date().toISOString(), journalPrefix: 'prefetch-numeric-journal', hours: [2, 4], onNumericFrame })).rejects.toBe(failure);
     expect(onNumericFrame).toHaveBeenCalledOnce();
     expect(source.close).toHaveBeenCalledOnce();
+  }, 60_000);
+
+  it('hands map-data fields to the writer packed on the native coverage or dense on the native grid', async () => {
+    const setup = await fixture(), out = await root('wd-field-layout'), source = fixtureProvider();
+    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const seen: Partial<Record<string, { values: Float32Array; coverage?: unknown }>>[] = [];
+    await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
+      buildId: 'field-layout', createdAt: new Date().toISOString(), journalPrefix: 'field-layout-journal', hours: [2],
+      onNumericFrame: async (_frame, _id, _lift, _prepared, _terrain, _signal, native) => { seen.push(native ?? {}); } });
+    const coverage = prepared.native.mask.coverage, grid = prepared.plan.native, stored = coverage.offsets[coverage.offsets.length - 1]!;
+    const published = Object.keys(FIELD_ENCODINGS).filter(layer => seen[0]?.[layer]);
+    expect(published).toContain('precip-rate');
+    for (const layer of published) {
+      const field = seen[0]![layer]!;
+      // encodeFieldBase reads a field with `coverage` at packed offsets and one without at y × width + x.
+      if (field.coverage) { expect(field.coverage).toBe(coverage); expect(field.values.length).toBe(stored); }
+      else expect(field.values.length).toBe(grid.width * grid.height);
+    }
   }, 60_000);
 
   it.each(['abort', 'deadline'] as const)('cleans up after %s during an asynchronous fine chunk', async mode => {

@@ -264,16 +264,23 @@ function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSpa
 
 const writeFieldCell = (view: DataView, pos: number, stored: number, flags: number): void => { view.setUint16(pos, stored, true); view.setUint8(pos + 2, flags); };
 
-/** One native field tile; cells outside the output coverage are outside, and values the encoding cannot hold are unavailable. */
-function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField, encoding: FieldEncoding, tx: number, ty: number): Uint8Array {
+/**
+ * One native field tile; cells outside the output coverage are outside, and values the encoding
+ * cannot hold are unavailable. A field packed on the coverage (it carries `coverage`) is read at
+ * the cell's packed offset; a dense field (`deriveFrame`'s precip-rate) at y × width + x.
+ */
+function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, tx: number, ty: number): Uint8Array {
+  if (field.coverage && field.coverage !== coverage) throw new Error('A packed native field must use the native output coverage');
+  const packed = field.coverage !== undefined;
+  if (!packed && field.values.length !== native.width * native.height) throw new Error('A dense native field must cover the whole native grid');
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
   for (let i = 0; i < size * size; i++) {
     const x = tx * size + i % size, y = ty * size + Math.floor(i / size), pos = i * FIELD_CELL_BYTES;
     const cell = x < native.width && y < native.height ? sparseCoverageLookup(coverage, x, y) : undefined;
     if (!cell?.output) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
-    const flags = field.flags[cell.offset]!, status = flags & STATUS_MASK;
+    const at = packed ? cell.offset : y * native.width + x, flags = field.flags[at]!, status = flags & STATUS_MASK;
     if (status >= STATUS_UNAVAILABLE) { writeFieldCell(view, pos, 0, flags & (STATUS_MASK | SUPPORT_MASK)); continue; }
-    const stored = Math.round(field.values[cell.offset]! * encoding.scale) + encoding.offset;
+    const stored = Math.round(field.values[at]! * encoding.scale) + encoding.offset;
     if (!Number.isFinite(stored) || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, (flags & SUPPORT_MASK) | STATUS_UNAVAILABLE);
     else writeFieldCell(view, pos, stored, flags & (STATUS_MASK | SUPPORT_MASK));
   }

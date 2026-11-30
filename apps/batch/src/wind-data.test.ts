@@ -343,9 +343,11 @@ describe('lift pyramid', () => {
       const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
         missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
       const prepared = { plan, fine: { mask: { coverage } }, native: { mask: { coverage: nativeCoverage } } } as unknown as WholeDomainPrepared;
-      const rain = { values: new Float32Array(nativeStored).fill(2.5), flags: new Uint8Array(nativeStored) };
-      const climb = { values: new Float32Array(nativeStored).fill(-0.5), flags: new Uint8Array(nativeStored) };
+      // As deriveFrame writes them: precip-rate dense on the whole native grid (y + 1 mm/h), climb packed on the coverage.
+      const rain = { values: Float32Array.from({ length: native.width * native.height }, (_, i) => Math.floor(i / native.width) + 1), flags: new Uint8Array(native.width * native.height) };
+      const climb = { values: new Float32Array(nativeStored).fill(-0.5), flags: new Uint8Array(nativeStored), coverage: nativeCoverage };
       climb.flags[0] = STATUS_UNAVAILABLE;
+      climb.values[sparseCoverageLookup(nativeCoverage, 3, 2)!.offset] = 1;
       const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
       await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: new Float32Array(fine.width * fine.height), valid: new Uint8Array(fine.width * fine.height).fill(1) }, undefined,
         { 'precip-rate': rain, 'thermal-velocity': climb, 'cape-jkg': rain });
@@ -361,12 +363,15 @@ describe('lift pyramid', () => {
         return (chunk: number, x: number, y: number) => { const pos = chunk * FIELD_CHUNK_BYTES + (y * 64 + x) * 3; return { stored: view.getUint16(pos, true), status: view.getUint8(pos + 2) }; };
       };
       const precip = await chunks('precip-rate'), thermal = await chunks('thermal-velocity');
-      expect(precip(0, 0, 0)).toEqual({ stored: 250, status: STATUS_VALID });
+      expect(precip(0, 0, 0)).toEqual({ stored: 100, status: STATUS_VALID });
+      expect(precip(0, 5, 7)).toEqual({ stored: 800, status: STATUS_VALID });
+      expect(precip(0, 39, 30)).toEqual({ stored: 3100, status: STATUS_VALID });
       expect(precip(0, 50, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
-      // Stride 2 (chunk 1): cell 19 covers native x 38–39, cell 20 covers 40–41.
-      expect(precip(1, 19, 0)).toEqual({ stored: 250, status: STATUS_VALID });
+      // Stride 2 (chunk 1): cell 19 covers native x 38–39, cell 20 covers 40–41; rows 0–1 average 1.5 mm/h.
+      expect(precip(1, 19, 0)).toEqual({ stored: 150, status: STATUS_VALID });
       expect(precip(1, 20, 0).status).toBe(STATUS_OUTSIDE);
       expect(thermal(0, 1, 0)).toEqual({ stored: 950, status: STATUS_VALID });
+      expect(thermal(0, 3, 2)).toEqual({ stored: 1100, status: STATUS_VALID });
       expect(thermal(0, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
       // Three valid inputs outvote one unavailable.
       expect(thermal(1, 0, 0)).toEqual({ stored: 950, status: STATUS_VALID });
@@ -402,7 +407,7 @@ describe('lift pyramid', () => {
       const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
         missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
       const prepared = { plan, fine: { mask: { coverage } }, native: { mask: { coverage: nativeCoverage } } } as unknown as WholeDomainPrepared;
-      const climb = { values: new Float32Array(nativeStored).fill(0.5), flags: new Uint8Array(nativeStored) };
+      const climb = { values: new Float32Array(nativeStored).fill(0.5), flags: new Uint8Array(nativeStored), coverage: nativeCoverage };
       climb.values[sparseCoverageLookup(nativeCoverage, 5, 3)!.offset] = 8;
       climb.values[sparseCoverageLookup(nativeCoverage, 4, 3)!.offset] = -9;
       const writer = writerFor(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
