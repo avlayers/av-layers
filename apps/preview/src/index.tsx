@@ -2,7 +2,7 @@ import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import { createServices, fixtureModel, initialModel, offlineFixture } from './app/services';
-import { previewQuery } from './features/navigation/url-state';
+import { queryModel } from './features/navigation/query-model';
 import './styles/tokens.css';
 import './styles/app.css';
 
@@ -22,7 +22,7 @@ function showError(error: unknown): void {
 // Discovery starts before the map bundle downloads; the forecast session consumes the handoff.
 try {
   const services = createServices();
-  const handoff = startDiscovery(services, initialModel(previewQuery(location.search, offlineFixture).model));
+  const handoff = startDiscovery(services, initialModel(queryModel(new URLSearchParams(location.search), offlineFixture)));
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
   const app = createPreviewApp({ services, handoff });
   activeApp = app;

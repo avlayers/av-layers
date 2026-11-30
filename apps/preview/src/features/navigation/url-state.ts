@@ -1,7 +1,7 @@
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
-import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
-import { AUTO_MODEL_ID, type UnitSystem } from '@av/client';
+import type { UnitSystem } from '@av/client';
+import { queryModel } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, layerRecord, type AltitudeReference } from '../../layers/registry';
 
@@ -25,7 +25,6 @@ function parseWindHeight(value: string | null): 'surface' | number | 'lift' | nu
 
 export function previewQuery(search: string, offline: boolean) {
   const params = new URLSearchParams(search);
-  const model = params.get('model');
   const lat = finiteParam(params.get('lat')), lon = finiteParam(params.get('lon')), zoom = finiteParam(params.get('z'));
   const opacity = finiteParam(params.get('opacity'));
   const rawLayer = params.get('layer');
@@ -35,7 +34,7 @@ export function previewQuery(search: string, offline: boolean) {
   const units = params.get('units');
   const theme = params.get('theme');
   return {
-    model: model && (model === AUTO_MODEL_ID ? !offline : offline || MODEL_OPTIONS.some(option => option.modelId === model)) ? model : null,
+    model: queryModel(params, offline),
     reference,
     layer: layer && !isLiftLayer(layer) ? layer : null,
     opacity: opacity === null ? null : Math.min(1, Math.max(0, opacity)),
