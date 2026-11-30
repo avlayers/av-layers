@@ -80,13 +80,15 @@ it('gives unavailable for a layer the build does not publish as a field', async 
 });
 
 it('marks a build without scalar fields unsupported after one frame, without a request per frame', async () => {
-  const fixture = mapData(false), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const onUnsupported = vi.fn(), fixture = mapData(false), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, onUnsupported });
   expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
   expect(await source.load(view(fixture, 'precip-rate', [1, 1, 100, 30], 50_000))).toBe('unavailable');
   expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(true);
   const requests = fixture.requests.length;
   expect(await source.load(view(fixture, 'precip-rate', [1, 1, 100, 30], 50_000))).toBe('unavailable');
   expect(fixture.requests).toHaveLength(requests);
+  expect(onUnsupported).toHaveBeenCalledOnce();
+  expect(onUnsupported).toHaveBeenCalledWith(fixture.pinned.manifest.buildId);
 });
 
 it('finds the nearest texel of a point on every level', async () => {

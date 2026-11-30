@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LayerId } from '@av/contracts/layers';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { activeLayer, committedFrame, layerOptions, resumeModelFor, restoredCustomLayer, validatedCustomLayer } from './forecast-model';
+import { activeLayer, committedFrame, layerOptions, markFieldless, resumeModelFor, restoredCustomLayer, validatedCustomLayer } from './forecast-model';
 
 describe('committedFrame', () => {
   it('selects the nearest frame and commits its valid time', () => {
@@ -74,6 +74,15 @@ describe('numeric layers', () => {
       expect(validatedCustomLayer(build, 'thermal-velocity')).toBeNull();
       expect(activeLayer(build, 'agl', 'thermal-velocity')).toBe('usable-lift-agl');
     }
+  });
+
+  it('stops offering field layers on a build whose map-data proved to have no fields', () => {
+    const build = climbBuild(true);
+    build.manifest.buildId = 'fieldless-build';
+    expect(markFieldless('fieldless-build')).toBe(true);
+    expect(markFieldless('fieldless-build')).toBe(false);
+    expect(layerOptions(build).map(option => option.id)).toEqual(['lift']);
+    expect(validatedCustomLayer(build, 'thermal-velocity')).toBeNull();
   });
 });
 

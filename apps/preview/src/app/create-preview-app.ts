@@ -19,6 +19,7 @@ import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
+import { markFieldless } from '../features/forecast/forecast-model';
 import { LiftRouter } from './lift-router';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
@@ -86,6 +87,17 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     // Lift and scalar-field layers draw from numeric map-data on the GPU; other layers and builds without readable map-data use the palette raster.
     const numericSource = { baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
     let readout: MapReadout | null = null;
+    // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
+    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => {
+      if (!markFieldless(buildId)) return;
+      // After the load that found it settles; a field layer on screen falls back to lift.
+      queueMicrotask(() => {
+        if (state.destroyed || ctx.build()?.manifest.buildId !== buildId) return;
+        const before = ctx.intent().customLayer;
+        ops.syncLayers();
+        if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
+      });
+    } };
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         // The picture under a still pointer may have changed.
@@ -100,7 +112,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       },
       beforeReveal: selection => { wind.session.beforeRasterReveal(selection); ops.syncSky(selection); },
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); }
-    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(numericSource)), fieldKind(new FieldMapSource(numericSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
+    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(numericSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
       protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged
@@ -109,7 +121,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.sky = new SkyComposite(map, services.api, {
       theme: cur.theme, opacity: cur.opacity, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
       budget: preparationBudget,
-      fields: new FieldMapSource(numericSource),
+      fields: new FieldMapSource(fieldSource),
       onStatus: skyStatus => writer.notices({ skyStatus })
     });
     live.seam = new CoverageSeam(map);

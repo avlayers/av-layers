@@ -23,9 +23,20 @@ export const resumeModelFor = (pending: ModelId | null, requested: ModelId): Mod
 export const validatedCustomLayer = (build: PinnedBuild | null, requested: LayerId | null): LayerId | null =>
   requested && build && !drawable(build, requested) ? null : requested;
 
+const fieldless = new Set<string>();
+/**
+ * Records that a build's map-data has no scalar fields (published before them), so its field
+ * layers stop being offered. True the first time for a build.
+ */
+export function markFieldless(buildId: string): boolean {
+  if (fieldless.has(buildId)) return false;
+  fieldless.add(buildId);
+  return true;
+}
+
 /** Whether the map can draw `layer` of `build`: from raster tiles, or from its scalar field in map-data. */
 export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>
-  !!build.templates[layer] || (!!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer));
+  !!build.templates[layer] || (!!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
 
 export const shortLayerName = (layer: LayerId, descriptor?: { label: string }): string =>
   layerRecord(layer).shortName ?? (descriptor?.label ?? layer).replace(/\s*\(.*\)$/, '');

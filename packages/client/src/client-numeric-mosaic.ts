@@ -111,7 +111,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   private disposed = false;
   /** Sequence of foreground loads; only the latest one to start may write hysteresis. */
   private loadSequence = 0;
-  constructor(protected readonly options: WindTransportOptions & { baseUrl: string; cache: WindDataCache; budget?: PreparationBudget }) {
+  constructor(protected readonly options: WindTransportOptions & { baseUrl: string; cache: WindDataCache; budget?: PreparationBudget; /** Called once when a build proves unreadable by this source. */ onUnsupported?: (buildId: string) => void }) {
     if (options.budget) options.cache.bindBudget(options.budget);
     this.budget = options.budget ?? options.cache.preparationBudget;
   }
@@ -131,6 +131,12 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
 
   /** Whether a frame with no levels for a request shows the whole build lacks this source's data (an older format). */
   protected buildLacks(_descriptor: WindFrame): boolean { return false; }
+
+  private markUnsupported(buildId: string): void {
+    if (this.unsupportedBuilds.has(buildId)) return;
+    this.unsupportedBuilds.add(buildId);
+    this.options.onUnsupported?.(buildId);
+  }
 
   /** True once a build's map-data proved to be a format this client cannot read (e.g. v3). */
   unsupported(buildId: string): boolean {
@@ -188,13 +194,13 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     catch (error) {
       transport.releaseAll();
       if (!(error instanceof WindFormatError)) throw error;
-      if (!this.disposed) this.unsupportedBuilds.add(manifest.buildId);
+      if (!this.disposed) this.markUnsupported(manifest.buildId);
       return 'unavailable';
     }
     if (!layout || this.disposed) { transport.releaseAll(); return 'unavailable'; }
     try {
       const levels = this.levelsFor(layout.descriptor, request, grid);
-      if (!levels.length && !this.disposed && this.buildLacks(layout.descriptor)) this.unsupportedBuilds.add(manifest.buildId);
+      if (!levels.length && !this.disposed && this.buildLacks(layout.descriptor)) this.markUnsupported(manifest.buildId);
       const plan = levels.length ? this.choose(request, levels, layout.descriptor, grid, root, transport, coarsen) : null;
       if (!plan) transport.releaseAll();
       return plan ?? 'unavailable';
