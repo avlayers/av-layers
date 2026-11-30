@@ -16,9 +16,10 @@ const METRES_PER_DEGREE = 111_320;
 /** Something a decode started that its caller can cancel. */
 export interface CancellableLoad { cancel(): void }
 
-/** Whether the build can draw rain: it publishes map-data on a native grid that may carry the rain field. */
+/** Whether the build can draw rain: it lists precip-rate and publishes map-data on a native grid that may carry the rain field. */
 export function hasRain(build: PinnedBuild): boolean {
-  return build.manifest.mapData !== undefined && build.manifest.surfaces?.some(surface => surface.kind === 'native') === true;
+  const { manifest } = build;
+  return manifest.layers.includes('precip-rate') && manifest.mapData !== undefined && manifest.surfaces?.some(surface => surface.kind === 'native') === true;
 }
 
 /**

@@ -129,6 +129,9 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   /** Hysteresis key: one level per build, or per build and layer. */
   protected strideKey(request: Request): string { return request.build.manifest.buildId; }
 
+  /** Whether a frame with no levels for a request shows the whole build lacks this source's data (an older format). */
+  protected buildLacks(_descriptor: WindFrame): boolean { return false; }
+
   /** True once a build's map-data proved to be a format this client cannot read (e.g. v3). */
   unsupported(buildId: string): boolean {
     return this.unsupportedBuilds.has(buildId);
@@ -191,6 +194,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     if (!layout || this.disposed) { transport.releaseAll(); return 'unavailable'; }
     try {
       const levels = this.levelsFor(layout.descriptor, request, grid);
+      if (!levels.length && !this.disposed && this.buildLacks(layout.descriptor)) this.unsupportedBuilds.add(manifest.buildId);
       const plan = levels.length ? this.choose(request, levels, layout.descriptor, grid, root, transport, coarsen) : null;
       if (!plan) transport.releaseAll();
       return plan ?? 'unavailable';

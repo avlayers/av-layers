@@ -589,6 +589,18 @@ it('clears another layer kept on screen when the newly selected layer cannot loa
   expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
 });
 
+it('clears another layer kept on screen when the newly selected layer fails to load', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const lift = mosaic(frames[0]!);
+  f.pending[0]!.resolve(lift); await f.settle(); await f.draw();
+  f.overlay.select(build, 'thermal-velocity', frames[0]!);
+  f.pending[1]!.reject(new TypeError('Failed to fetch')); await f.settle();
+  expect(f.last()).toBeNull();
+  expect(f.state().displayed).toBeNull();
+  expect(lift.released).toBe(1);
+});
+
 it('reads the value under a point from the mosaic on screen, without loading', async () => {
   const f = fixture();
   expect(f.overlay.readAt(32.5, -117.5)).toBeNull();

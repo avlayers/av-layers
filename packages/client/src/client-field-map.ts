@@ -77,6 +77,9 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
     });
   }
 
+  /** Map-data from before scalar fields has none in any frame, so the build is unsupported here at once. */
+  protected override buildLacks(descriptor: WindFrame): boolean { return !descriptor.fields; }
+
   protected decode(_plan: MosaicPlan, _kind: string, bytes: Uint8Array): DataView { return validateFieldChunk(bytes); }
 
   protected texelBytes(texels: number): number { return texels * 3; }

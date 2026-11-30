@@ -47,8 +47,9 @@ export class LiftRouter implements LiftSurface {
 
   /** Which surface draws `layer` of `build`. */
   targetFor(build: PinnedBuild, layer: LayerId, frame?: string): Target {
-    const id = build.manifest.buildId;
-    if (!this.lift.draws(layer)) return 'raster';
+    const group = this.lift.groupFor(layer);
+    if (group === null) return 'raster';
+    const id = `${build.manifest.buildId}|${group}`;
     if (!build.templates[layer]) return 'lift';
     return !this.fallback.has(id) && !(frame !== undefined && this.fallback.has(`${id}|${frame}`)) && !this.lift.unavailable(build, layer) ? 'lift' : 'raster';
   }
@@ -154,7 +155,8 @@ export class LiftRouter implements LiftSurface {
     if (from === 'lift' && !replay && state.replacementFailed && last && this.lift.draws(last.layer) && last.build.templates[last.layer] && (whole || this.lift.lastFailure === 'frame')) {
       // No readable map-data: this build draws from the palette raster from now on. A frame it
       // cannot draw falls back for that frame; memory pressure or a network failure keeps the lift map.
-      this.fallback.add(whole ? last.build.manifest.buildId : `${last.build.manifest.buildId}|${last.frame}`);
+      const id = `${last.build.manifest.buildId}|${this.lift.groupFor(last.layer)}`;
+      this.fallback.add(whole ? id : `${id}|${last.frame}`);
       this.switchTo('raster');
       this.raster.select(last.build, last.layer, last.frame);
       this.raster.preferPreviewFrames(this.intent, this.near);

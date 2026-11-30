@@ -231,6 +231,9 @@ export class LiftMapOverlay implements LiftSurface {
   /** Whether some kind draws `layer`. */
   draws(layer: LayerId): boolean { return !!this.kindFor(layer); }
 
+  /** The mosaic group `layer` loads in, or null when this map does not draw it. Layers of one group fail and fall back together. */
+  groupFor(layer: LayerId): string | null { return this.kindFor(layer)?.group(layer) ?? null; }
+
   /** True when this map can never draw `layer` of `build`: no kind, map-data or grids, an unreadable format, or no deck layer. */
   unavailable(build: PinnedBuild, layer: LayerId): boolean {
     const { manifest } = build, kind = this.kindFor(layer);
@@ -526,7 +529,9 @@ export class LiftMapOverlay implements LiftSurface {
       // Memory pressure and network failures pass; a missing or invalid chunk does not, so that frame draws elsewhere.
       const capacity = error instanceof WindCapacityError || error instanceof ForecastCapacityError;
       if (capacity) this.selectedLimited = true;
-      this.replacementFailed = true; this.failure = capacity || isTransientNumericError(error) ? 'transient' : 'frame'; this.failed.add(frame); this.emit();
+      this.replacementFailed = true; this.failure = capacity || isTransientNumericError(error) ? 'transient' : 'frame'; this.failed.add(frame);
+      if (this.shown && this.shown.group !== family.group) this.dropOtherGroup();
+      this.emit();
     });
   }
 

@@ -18,6 +18,7 @@ function surface(name: string, log: string[]) {
     update: vi.fn(), clear: vi.fn(() => log.push(`${name}.clear`)), destroy: vi.fn(), hold: vi.fn(() => log.push(`${name}.hold`)),
     unavailable: (build: PinnedBuild) => unavailable.has(build.manifest.buildId),
     draws: (layer: string) => ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'].includes(layer),
+    groupFor: (layer: string) => layer.startsWith('usable-lift') ? 'lift' : layer === 'thermal-velocity' ? 'field:thermal-velocity' : null,
     lastFailure: null as 'frame' | 'transient' | null
   };
   return { stub, unavailable, bind: (next: SurfaceCallbacks) => { sink = next; return stub; }, emit: (state: Partial<OverlayState>) => sink!.onState({ ...emptyOverlay, ...state }), callbacks: () => sink! };
@@ -85,6 +86,17 @@ it('draws a frame the lift map fails to load from the raster, and keeps the lift
   expect(f.log.at(-1)).toBe(`lift.select usable-lift-msl ${other}`);
   f.router.select(f.v4, 'usable-lift-agl', f.frame);
   expect(f.log.at(-1)).toBe(`raster.select usable-lift-agl ${f.frame}`);
+});
+
+it('falls back per mosaic group, so a climb frame that fails leaves lift on the lift map', () => {
+  const f = fixture();
+  f.v4.templates['thermal-velocity'] = f.v4.templates['usable-lift-msl']!;
+  f.router.select(f.v4, 'thermal-velocity', f.frame);
+  f.lift.stub.lastFailure = 'frame';
+  f.lift.emit({ replacementFailed: true });
+  expect(f.log.at(-1)).toBe(`raster.select thermal-velocity ${f.frame}`);
+  f.router.select(f.v4, 'usable-lift-msl', f.frame);
+  expect(f.log.at(-1)).toBe(`lift.select usable-lift-msl ${f.frame}`);
 });
 
 it('sends display changes and memory pressure to both surfaces', () => {

@@ -43,7 +43,7 @@ const map = {
   addSource() {}, getStyle() {}, on() {}, off() {}, isMoving: () => false,
   getBounds: () => ({ getWest: () => 40, getEast: () => 50, getSouth: () => 35, getNorth: () => 45 })
 } as unknown as MapLibreMap;
-const build = (id: string) => ({ manifest: { buildId: id, layers: ['cloud-cover-total', 'mslp-hpa'], mapData: { sha256: 'a', bytes: 1 }, surfaces: [{ kind: 'native' }] }, templates: {}, expiresAtMs: Date.now() + 3_600_000 }) as unknown as PinnedBuild;
+const build = (id: string) => ({ manifest: { buildId: id, layers: ['cloud-cover-total', 'mslp-hpa', 'precip-rate'], mapData: { sha256: 'a', bytes: 1 }, surfaces: [{ kind: 'native' }] }, templates: {}, expiresAtMs: Date.now() + 3_600_000 }) as unknown as PinnedBuild;
 const field = (buildId: string, frame: string, extra: Partial<SynopticField> = {}) =>
   ({ id: `${buildId}:${frame}`, buildId, frame, hasClouds: true, hasMslp: true, cloudsEvaluated: true, mslpEvaluated: true, ...extra }) as SynopticField;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));

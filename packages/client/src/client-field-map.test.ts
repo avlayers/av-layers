@@ -12,7 +12,7 @@ const native: Grid = { kind: 'regular-latlon', width: 128, height: 64, lon0: 0, 
 const fine: Grid = { ...native, width: 512, height: 256, dx: 0.25, dy: 0.25 };
 
 /** Rain at native cell (x, y) is x mm/h, except cell (3, 0), which is unavailable; level 2 node (X, Y) holds 500 + X. */
-function mapData() {
+function mapData(withFields = true) {
   const pinned = fixtureBuild();
   pinned.expiresAtMs = Date.now() + 60_000; pinned.manifest.expiresAt = new Date(pinned.expiresAtMs).toISOString();
   for (const surface of pinned.manifest.surfaces) surface.grid = surface.kind === 'native' ? native : fine;
@@ -27,7 +27,7 @@ function mapData() {
   const descriptor = { version: 5, frame, levels: 1, tileSize: 16, fineTileSize: 64,
     wind: shards(wind.count, wind.chunkBytes), fine: shards(fineCount, 64 * 64 * WIND_FINE_CELL_BYTES),
     lift: liftOverviewStrides(fine).map(stride => ({ stride, shards: shards(liftOverviewLayout(fine, stride).total, 6144) })),
-    fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels, shards: shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES) }] };
+    ...(withFields ? { fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels, shards: shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES) }] } : {}) };
   const chunk = (id: number) => {
     const cells = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(cells.buffer), stride = id < 2 ? 1 : 2, tx = id < 2 ? id : 0;
     for (let i = 0; i < 64 * 64; i++) {
@@ -77,6 +77,16 @@ it('reads a scalar field at native cells and at a coarser level, with its own en
 it('gives unavailable for a layer the build does not publish as a field', async () => {
   const fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
   expect(await source.load(view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000))).toBe('unavailable');
+});
+
+it('marks a build without scalar fields unsupported after one frame, without a request per frame', async () => {
+  const fixture = mapData(false), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
+  expect(await source.load(view(fixture, 'precip-rate', [1, 1, 100, 30], 50_000))).toBe('unavailable');
+  expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(true);
+  const requests = fixture.requests.length;
+  expect(await source.load(view(fixture, 'precip-rate', [1, 1, 100, 30], 50_000))).toBe('unavailable');
+  expect(fixture.requests).toHaveLength(requests);
 });
 
 it('finds the nearest texel of a point on every level', async () => {
