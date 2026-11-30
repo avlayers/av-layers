@@ -1319,6 +1319,16 @@ it('shows the enlarged preview only once a press slides, follows it across days,
   timeline.destroy();
 });
 
+it('keeps the enlarged preview closed on phone-width screens', () => {
+  const { root, row, timeline, onSelect } = previewSetup();
+  Object.defineProperty(doc, 'defaultView', { value: { matchMedia: (query: string) => ({ matches: query === '(max-width: 720px)' }) } });
+  touch(row, 'pointerdown', 80);
+  touch(row, 'pointermove', 140);
+  expect(byClass(root, 'ct-day-loupe').getAttribute('hidden')).toBe('');
+  expect(onSelect).toHaveBeenCalled();
+  timeline.destroy();
+});
+
 it('ends a day press released off the timeline, so the rail works again', () => {
   const { row, timeline, onSelect } = previewSetup();
   pointer(row, 'pointerdown', 80);

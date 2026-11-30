@@ -63,7 +63,7 @@ While the selected hour loads the readout notes the hour still on screen.
 Each day button shows a small preview of its target frame: the active lift
 layer's overview for the current view, with coastlines and borders from the
 basemap once the map settles. Sliding across the days shows the preview under
-the finger enlarged above the timeline. A day without a frame near the compared
+the pointer enlarged above the timeline on screens wider than 720px. A day without a frame near the compared
 hour labels its card with the hour it shows. Moving to another day closes an
 open Windgram. Map credits sit behind the ⓘ button. Previews need the lift layer to be visible
 and show plain dates otherwise. There is no playback.

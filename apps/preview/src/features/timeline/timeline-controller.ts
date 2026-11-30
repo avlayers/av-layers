@@ -45,6 +45,8 @@ const RAIL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'E
  */
 const RAIL_TOUCH_PX = 4;
 const PREFER_REST_MS = 150;
+/** Phone-width screens skip the enlarged preview: it would cover most of the map the finger is comparing. */
+const LOUPE_HIDDEN_MEDIA = '(max-width: 720px)';
 
 export function createCompactTimeline(host: HTMLElement, options: CompactTimelineOptions): CompactTimeline {
   const doc = host.ownerDocument;
@@ -118,7 +120,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   }
 
   function setLoupe(day: string | null): void {
-    if (!previews || day === loupeDay) return;
+    if (!previews || day === loupeDay || (day !== null && doc.defaultView?.matchMedia?.(LOUPE_HIDDEN_MEDIA).matches)) return;
     loupeDay = day;
     if (day === null) { view.setDayLoupe(null); view.loupeCanvas.width = 0; view.loupeCanvas.height = 0; }
     previews.schedule(paintPreviews);
