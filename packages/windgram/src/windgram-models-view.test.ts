@@ -63,6 +63,11 @@ it('reopens on the Models view the comparison says is open', () => {
   // Redrawing the same panel keeps it open.
   view.render();
   expect(compare.close).not.toHaveBeenCalled();
+  expect(view.chart.hidden).toBe(true);
+  // The host closing it, for a day view picked with a shortcut, brings the chart back on the next redraw.
+  compare.close();
+  view.render();
+  expect([view.chart.hidden, view.models.hidden]).toEqual([false, true]);
 });
 
 function find(view: ReturnType<typeof panel>, text: string): FakeElement {

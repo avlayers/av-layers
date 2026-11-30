@@ -53,6 +53,8 @@ export interface PointWiring {
   syncBarReserve(): void;
   /** Stops a pending ease when the user moves the map. */
   cancelEase(): void;
+  /** Leaves the Models view of the point card, if it is open. */
+  closeModels(): void;
   /** Reopens the point a comparison row switched models from, in the Models view, once the new build is in; null (the load failed) drops the request. */
   buildChanged(build: PinnedBuild | null): void;
 }
@@ -178,6 +180,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       feature.close();
     },
     cancelEase() { ease = null; },
+    closeModels() { if (comparing) stopComparing(); },
     buildChanged(build) {
       // Only the build the comparison switched to reopens the point; any other build drops the request.
       const at = reopenAt;

@@ -117,6 +117,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       void live.point?.feature.setHorizon(next);
     },
     setPointViewMode(mode) {
+      // Picking a day view, such as with a shortcut, leaves the Models view.
+      live.point?.closeModels();
       const nextHorizon: PointHorizon = mode === '3d' ? 'forecast' : ctx.intent().pointHorizon;
       const horizonChanged = nextHorizon !== ctx.intent().pointHorizon;
       writer.intent({ pointViewMode: mode, pointHorizon: nextHorizon });

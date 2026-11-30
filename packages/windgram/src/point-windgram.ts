@@ -536,7 +536,8 @@ function createPointWindgram(
     onRequestFullHorizon = nextOptions.onRequestFullHorizon;
     onVisibleDaysChange = nextOptions.onVisibleDaysChange;
     compare = nextOptions.compare;
-    if (!compare) comparing = false;
+    // The host closed the view, for example for a day view picked elsewhere.
+    if (!compare?.isOpen()) comparing = false;
     if (nextOptions.fieldMode !== undefined) {
       fieldMode = nextOptions.fieldMode;
     }
