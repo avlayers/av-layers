@@ -9,7 +9,7 @@ import type { LiftSurface } from '../../channels/lift-surface';
 import { constrainedNetwork } from '../../platform/network';
 import { SelectionTrace } from '../../platform/trace';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
-import { isLiftLayer } from '../../layers/registry';
+import { canHideSink, isLiftLayer } from '../../layers/registry';
 import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { mapDeck, type DeckOwner } from '../map/map-deck';
 import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
@@ -46,6 +46,8 @@ export interface LiftMapOverlayOptions {
   host?: LiftLayerHost;
   /** Deck slot to draw in; 'lift' by default. */
   owner?: DeckOwner;
+  /** After each new mosaic reaches the screen. */
+  onDrawn?: () => void;
   /** The view flag that shows this map; `liftVisible` by default. */
   visibility?: 'liftVisible' | 'convergenceVisible';
 }
@@ -331,7 +333,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   previewKey(build: PinnedBuild, layer: LayerId, frame: string): string | null {
     const found = this.previewMosaic(build, layer, frame);
-    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.theme}|${this.ascentOnly}|${found.visible.join(',')}`;
+    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.theme}|${canHideSink(layer) && this.ascentOnly}|${found.visible.join(',')}`;
   }
 
   /** What a day preview of `frame` draws from: the frame's mosaic in this view, `missing` while none is loaded, or why it cannot draw. */
@@ -352,7 +354,10 @@ export class LiftMapOverlay implements LiftSurface {
   update(view: ChannelView): void {
     this.setTheme(view.theme);
     const visible = view[this.options.visibility ?? 'liftVisible'] && !view.peeking, shownAgain = visible && !this.visible, choices = view.opacityChoices ?? null;
-    if (view.ascentOnly !== this.ascentOnly) { this.ascentOnly = view.ascentOnly; this.render(); this.options.onPreviewsChanged?.(); }
+    if (view.ascentOnly !== this.ascentOnly) {
+      this.ascentOnly = view.ascentOnly;
+      if (this.family && canHideSink(this.family.layer)) { this.render(); this.options.onPreviewsChanged?.(); }
+    }
     if (visible === this.visible && view.opacity === this.opacity && choices === this.choices) return;
     this.visible = visible; this.choices = choices;
     // Hidden lift keeps the selected frame (it sets the hour other channels show) and warms nothing.
@@ -455,25 +460,23 @@ export class LiftMapOverlay implements LiftSurface {
     this.releaseStale();
   }
 
+  /** The mosaic on screen, its layer, grid and grid geometry, or null. */
+  scene(): { mosaic: MosaicBox; layer: LayerId; grid: Grid; geometry: GridGeometry } | null {
+    const drawn = this.drawn, layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
+    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, grid, geometry: this.geometryOf(grid) } : null;
+  }
+
   /**
    * The value the map draws at (`lat`, `lon`), read from the mosaic on screen with no request: the
    * same blend of neighbouring texels as the shader (`sampleTexel`), so the readout matches the
    * colour under the pointer. Null while nothing is on screen or lift is hidden.
    */
-  /** The mosaic on screen, its layer and grid, or null. */
-  scene(): { mosaic: MosaicBox; layer: LayerId; grid: Grid } | null {
-    const drawn = this.drawn, layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
-    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, grid } : null;
-  }
-
   readAt(lat: number, lon: number): NumericReadout | null {
     const drawn = this.drawn;
     if (!drawn || !this.visible || this.disposed) return null;
     const { build, layer, frame } = drawn.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
     if (!kind || !grid) return null;
-    let geometry = this.geometries.get(grid);
-    if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
-    const base = { build, layer, frame, coarse: drawn.coarse }, outside = { ...base, value: null, status: 'outside' as const };
+    const geometry = this.geometryOf(grid), base = { build, layer, frame, coarse: drawn.coarse }, outside = { ...base, value: null, status: 'outside' as const };
     const point = geometry.geographicToGrid(lat, normalize(lon)), { mosaic } = drawn, { stride } = mosaic;
     if (!point) return outside;
     // Texel coordinates as `mosaicCrop` builds them: texel k spans k … k + 1.
@@ -490,6 +493,12 @@ export class LiftMapOverlay implements LiftSurface {
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0)) return { ...base, value: null, status: 'no-lift' };
     return { ...base, status: 'valid', value: sample.value / picture.scale };
+  }
+
+  private geometryOf(grid: Grid): GridGeometry {
+    let geometry = this.geometries.get(grid);
+    if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
+    return geometry;
   }
 
   private kindFor(layer: LayerId): NumericMapKind | null {
@@ -596,6 +605,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.held) this.requested = shown.selection;
     if (previous && !this.stale.includes(previous.mosaic)) this.stale.push(previous.mosaic);
     this.releaseStale();
+    this.options.onDrawn?.();
     if (shown.coarse) { this.emit(); return; }
     this.trace.idle();
     this.emit();

@@ -12,6 +12,12 @@ interface LineCollection { type: 'FeatureCollection'; features: Line[] }
 const SOURCE = 'av-convergence-lines', HALO = 'av-convergence-halo', LINE = 'av-convergence-line';
 const EMPTY: LineCollection = { type: 'FeatureCollection', features: [] };
 
+/** Shifts longitudes by whole turns so a line crossing the antimeridian stays continuous, as the lift mesh does. */
+function unwrap(line: [number, number][]): [number, number][] {
+  for (let i = 1; i < line.length; i++) line[i]![0] -= 360 * Math.round((line[i]![0] - line[i - 1]![0]) / 360);
+  return line;
+}
+
 /** The layer's `lines` levels traced through the valid cells of `mosaic` on `grid`, in lon/lat. */
 export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid, geometry: GridGeometry = prepareGridGeometry(grid)): LineCollection {
   const levels = scalarLayer(layer)?.lines ?? [], { width, height, stride, originX, originY } = mosaic;
@@ -23,24 +29,21 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   };
   return { type: 'FeatureCollection', features: levels.flatMap((level, index) =>
     contourLines(mosaic.values, width, height, level * units + mosaic.offset, toGeo, { valid })
-      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }))) };
+      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates: unwrap(coordinates) } }))) };
 }
 
 /** Draws convergence lines as MapLibre vectors under place labels, re-adding them after a style change. */
 export class ConvergenceLineLayer {
   private data = EMPTY;
   private shown: FieldMosaic | null = null;
-  private readonly geometries = new WeakMap<Grid, GridGeometry>();
 
   constructor(private readonly map: Map) { map.on('style.load', this.install); }
 
   /** Lines through `scene`'s mosaic, or none. */
-  show(scene: { mosaic: FieldMosaic; layer: LayerId; grid: Grid } | null): void {
+  show(scene: { mosaic: FieldMosaic; layer: LayerId; grid: Grid; geometry: GridGeometry } | null): void {
     if ((scene?.mosaic ?? null) === this.shown) return;
     this.shown = scene?.mosaic ?? null;
-    let geometry = scene && this.geometries.get(scene.grid);
-    if (scene && !geometry) { geometry = prepareGridGeometry(scene.grid); this.geometries.set(scene.grid, geometry); }
-    this.data = scene && geometry ? convergenceLines(scene.mosaic, scene.layer, scene.grid, geometry) : EMPTY;
+    this.data = scene ? convergenceLines(scene.mosaic, scene.layer, scene.grid, scene.geometry) : EMPTY;
     this.install();
   }
 

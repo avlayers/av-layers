@@ -22,7 +22,7 @@ interface LiftLayerRecord {
 }
 
 /** A layer drawn on the GPU from its published scalar field (`FIELD_ENCODINGS`). */
-interface ScalarLayerRecord {
+export interface ScalarLayerRecord {
   /** Descriptor-unit values at the two ends of the colour ramp; values outside clamp to the ends. */
   readonly range: readonly [number, number];
   /** Ramp stops per theme, `at` in descriptor units. */
@@ -70,7 +70,7 @@ const CLIMB: readonly RgbaStop[] = [
 ];
 
 /**
- * Convergence in John's swatch, as drawn for 2–4 km grids (m/s): blue sink, a clear neutral band,
+ * Convergence in the product's stepped swatch, as drawn for 2–4 km grids (m/s): blue sink, a clear neutral band,
  * then mint through green, yellow, orange and rose to purple. Sink draws lighter than ascent.
  */
 const CONVERGENCE_BANDS: readonly Band[] = [
@@ -146,6 +146,9 @@ export const scalarLayer = (layer: LayerId): ScalarLayerRecord | null => {
   const scalar = LAYER_RECORDS[layer].scalar;
   return scalar && FIELD_ENCODINGS[layer] ? scalar : null;
 };
+
+/** Up/down layers, whose sink the ascent-only switch hides. */
+export const canHideSink = (layer: LayerId): boolean => !!scalarLayer(layer)?.positiveWhenCoarse;
 
 /** Metres between a grid's rows. */
 export function gridSpacingM(grid: Grid): number {

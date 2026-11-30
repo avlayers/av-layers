@@ -76,3 +76,15 @@ it('traces lines through the mosaic on screen while shown', async () => {
   f.overlay.update({ ...view, convergenceVisible: false });
   expect(f.lines.at(-1)).toBeNull();
 });
+
+it('drops its picture when hidden and reloads only for a new hour', async () => {
+  const f = fixture();
+  f.overlay.update({ ...view, convergenceVisible: true });
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  const loads = f.requests.length;
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  expect(f.requests).toHaveLength(loads);
+  f.overlay.update({ ...view, convergenceVisible: false });
+  expect(f.shown.at(-1)).toBeNull();
+  expect(f.requests.every(request => request.signal.aborted)).toBe(true);
+});
