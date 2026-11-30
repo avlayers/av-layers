@@ -81,7 +81,7 @@ interface ConvergenceColumn {
   readonly daylight?: boolean;
 }
 
-/** Collects each active column, then `finish` writes the three filtered layers through `write`. */
+/** Collects each active column, then `finish` writes the filtered w and terrain-w layers, and wind convergence as unavailable, through `write`. */
 export function convergencePass(frame: NormalizedFrame) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
   const hood = neighbourhood(grid, activeIndices), { ordinal, cos, sin, mx, my, sigma, sx, sy } = hood;

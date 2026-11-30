@@ -12,10 +12,16 @@ interface LineCollection { type: 'FeatureCollection'; features: Line[] }
 const SOURCE = 'av-convergence-lines', HALO = 'av-convergence-halo', LINE = 'av-convergence-line';
 const EMPTY: LineCollection = { type: 'FeatureCollection', features: [] };
 
-/** Shifts longitudes by whole turns so a line crossing the antimeridian stays continuous, as the lift mesh does. */
-function unwrap(line: [number, number][]): [number, number][] {
-  for (let i = 1; i < line.length; i++) line[i]![0] -= 360 * Math.round((line[i]![0] - line[i - 1]![0]) / 360);
-  return line;
+/** Splits `line` at unmappable points, then shifts longitudes by whole turns so each part stays continuous across the antimeridian, as the lift mesh does. */
+function unwrap(line: [number, number][]): [number, number][][] {
+  const parts: [number, number][][] = [[]];
+  for (const point of line) {
+    const part = parts.at(-1)!, previous = part.at(-1);
+    if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) { if (part.length) parts.push([]); continue; }
+    if (previous) point[0] -= 360 * Math.round((point[0] - previous[0]) / 360);
+    part.push(point);
+  }
+  return parts.filter(part => part.length > 1);
 }
 
 /** The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic` on `grid`, then mapped to lon/lat. */
@@ -29,7 +35,8 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   };
   return { type: 'FeatureCollection', features: levels.flatMap((level, index) =>
     contourLines(mosaic.values, width, height, level * units + mosaic.offset, (x, y) => [x, y], { valid })
-      .map(line => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates: unwrap(line.map(([x, y]) => toGeo(x, y))) } }))) };
+      .flatMap(line => unwrap(line.map(([x, y]) => toGeo(x, y))))
+      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }))) };
 }
 
 /** Draws convergence lines as MapLibre vectors under place labels, re-adding them after a style change. */

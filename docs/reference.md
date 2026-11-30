@@ -227,7 +227,7 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 - Supports no-lift status: true; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 
-### Boundary-layer wind convergence (bl-wind-convergence)
+### Boundary-layer wind convergence (withheld) (bl-wind-convergence)
 
 - Kind: `scalar`; quantity: `boundary-layer-wind-convergence`; units: `1/s`.
 - Vertical reference: `model-AGL`; time support: `valid-time`.
