@@ -23,7 +23,7 @@
         "precip-rate",
         "sfc-temp-c"
       ],
-      "descriptorSha256": "3aeebf5f3b3b0a12d77d7a2d4ec37d2797b08afa5e8dcf708b6d5c700d877053",
+      "descriptorSha256": "afb01daa61716a535ca900bd9160ec54f57ba22b4f2ea0e29893ab9829780185",
       "storedMsl": true,
       "surfaces": [
         {
@@ -45,10 +45,8 @@
         }
       ],
       "pixels": {
-        "precip-rate/f001": "682fe913aab7b11d46bc83be7584df111ff858d490f9a3069340bc37bd71b3f0",
         "usable-lift-msl/f001": "94c840e2fed52b28e7d4da5fa29ffac145623796384c18efe6cb3e81b68dfa2a",
         "usable-lift-agl/f001": "ed33b0cdcd182c26fe0322561e479d663f9c6af349ffad27d3df536d4cac592f",
-        "precip-rate/f002": "ec8877b764f1b58bba3fb1523e1b9b36e1158eb40e6524649f797a5cb028fe7f",
         "usable-lift-msl/f002": "94c840e2fed52b28e7d4da5fa29ffac145623796384c18efe6cb3e81b68dfa2a",
         "usable-lift-agl/f002": "ed33b0cdcd182c26fe0322561e479d663f9c6af349ffad27d3df536d4cac592f"
       }
@@ -74,7 +72,7 @@
         "precip-rate",
         "sfc-temp-c"
       ],
-      "descriptorSha256": "b02f471310a18200ae429159b9386c5f393ee7121c4211b408e1e8e5ea5bab00",
+      "descriptorSha256": "96274b050a3813ec07645c7153d98a8ca8c852adbfe8872e384ea522628c17de",
       "storedMsl": true,
       "surfaces": [
         {
@@ -96,10 +94,8 @@
         }
       ],
       "pixels": {
-        "precip-rate/f001": "66f496b0dedc819835c063d9d087e4b288fde0b4b914838c5fcf863d7d473bb0",
         "usable-lift-msl/f001": "7c7984d59bb37910a9da3042faa7cccbbfced0f36364339ce59e1183f9868b78",
         "usable-lift-agl/f001": "de0c062014108a5a835e2a369d07a7b8a4034f92d2cc44ebade2f34c15a8d9a3",
-        "precip-rate/f002": "c3e9949131956f4d81f04d57898e3d2a5916092c49039446448bd908a62803b2",
         "usable-lift-msl/f002": "7c7984d59bb37910a9da3042faa7cccbbfced0f36364339ce59e1183f9868b78",
         "usable-lift-agl/f002": "de0c062014108a5a835e2a369d07a7b8a4034f92d2cc44ebade2f34c15a8d9a3"
       }
@@ -125,7 +121,7 @@
         "precip-rate",
         "sfc-temp-c"
       ],
-      "descriptorSha256": "6bbbd27b7ec09b4bd84ef0dad63b293553569b8944573b2b226d5a7b1d5dee34",
+      "descriptorSha256": "1b09f35c17636e6ebead1f9584515519590af1731a61dfddccf760c9372a8451",
       "storedMsl": true,
       "surfaces": [
         {
@@ -147,10 +143,8 @@
         }
       ],
       "pixels": {
-        "precip-rate/f001": "eeb17051d754f3dc4284689eec2dcef188586eecaea9ff03826b29763ccc65ed",
         "usable-lift-msl/f001": "75c6741e48d18968a0eac715b0a23751a7a3133f87780a67896de5a576829c65",
         "usable-lift-agl/f001": "9aa870e2d2f9b4796740938f79a146a59337e648808afe441d4bcec2c9aca412",
-        "precip-rate/f002": "fd5622baad64cf7911e29b6aa21b882adc5769a2e9d48b593f114ecabd72c2cc",
         "usable-lift-msl/f002": "da9afeb03321b51f90027331c563f0cfe0f37878cac3ed52ed9637d0d74708a3",
         "usable-lift-agl/f002": "58755d09940528935e0a862ba87fab2418ad5d5c71a22c5b0a50a9cc1e9b468b"
       }

@@ -12,7 +12,6 @@ export const stone: ThemeRecord<'stone'> = {
   darkChrome: false,
   liftMode: 'smooth',
   liftContourStepM: 0,
-  rainMode: 'smooth-iso',
   cloudStyle: 'sunlit-veil',
   isobar: { minorColor: 'rgba(51, 65, 85, 0.56)', majorColor: 'rgba(15, 23, 42, 0.86)', haloColor: 'rgba(250, 248, 243, 0.95)', textColor: '#0f172a', highColor: '#0c4a6e', lowColor: '#581c87' },
   cloudContours: { brokenColor: 'rgba(51, 65, 85, 0.50)', overcastColor: 'rgba(15, 23, 42, 0.82)', haloColor: 'rgba(255, 255, 255, 0.92)' },
@@ -32,15 +31,6 @@ export const stone: ThemeRecord<'stone'> = {
     { at: 4250, r: 142, g: 20, b: 40, a: 240 },
     { at: 5500, r: 98, g: 11, b: 33, a: 246 },
     { at: MAX_LIFT_M, r: 72, g: 7, b: 26, a: 250 }
-  ],
-  rainStops: [
-    { at: 0.1, r: 103, g: 232, b: 249, a: 96 },
-    { at: 0.6, r: 56, g: 196, b: 242, a: 146 },
-    { at: 2, r: 37, g: 132, b: 235, a: 186 },
-    { at: 6, r: 37, g: 84, b: 224, a: 214 },
-    { at: 15, r: 49, g: 46, b: 145, a: 234 },
-    { at: 35, r: 76, g: 29, b: 149, a: 246 },
-    { at: 55, r: 59, g: 14, b: 118, a: 252 }
   ],
   cloudLegend: [
     { color: 'rgba(244, 247, 252, 0.78)', label: '30% Cu' },

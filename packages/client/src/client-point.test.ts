@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './client-api';
 import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
-import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrides, windLayout } from '@av/contracts/wind-data';
+import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
 import type { PointSeries } from './client-types';
 import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample } from '../../../tests/client-point-fixture';
+import { legacyRainTileDescriptors } from '../../../tests/forecast-fixture';
 
 const point = { lat: 32.9, lon: -117.25 };
 function setup() {
@@ -50,7 +51,8 @@ describe('cached point forecast pages', () => {
   });
 
   it.each([{ lift: [] }, { lift: ['usable-lift-agl'] }] as const)('requests only the lift channels a profiled build publishes ($lift)', async ({ lift }) => {
-    const build = fixtureProfileBuild({ layers: ['precip-rate', ...lift], frameHours: [1, 2], mapFrameCount: 1 });
+    // A build without lift needs another tiled layer: precip-rate as published before it became samples-only.
+    const build = fixtureProfileBuild({ layers: ['precip-rate', ...lift], frameHours: [1, 2], mapFrameCount: 1, ...(lift.length ? {} : legacyRainTileDescriptors()) });
     manifestV5Schema.parse(build.manifest);
     const fetchImpl = vi.fn<typeof fetch>(async input => new Response(JSON.stringify(fixturePointFetch(build, String(input)))));
     const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(build.manifest.createdAt) });
@@ -711,6 +713,16 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     const resolvedSecond = await secondRead;
     expect(resolvedSecond?.status).toBe('valid');
     expect(descFetches).toBe(1);
+
+    // Version 5 serves the fine tile as byte planes; terrain reads the same elevation
+    const planarFetch = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/data/f001')) return new Response(JSON.stringify({ ...descriptor, version: 5 }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (url.pathname.includes('/fine/')) return new Response(Uint8Array.from(toBytePlanes(fineTileBytes, WIND_FINE_CELL_BYTES)), { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+      throw new Error('Unexpected URL');
+    });
+    const planar = await new PointTerrainCache().read('https://api.test', planarFetch, build, araPoint);
+    expect(planar).toMatchObject({ status: 'valid', elevationM: expect.closeTo(2297, 2) });
 
     // 1) Bounded terrain deadline: unresponsive terrain settles within 30 ms deadline so weather completes well under 180 ms
     const deadlineBuild = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 1 });

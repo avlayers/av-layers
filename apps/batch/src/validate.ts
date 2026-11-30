@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import type { PMTiles } from 'pmtiles';
 import { openArchive, Compression, TileType } from './archive-reader.js';
 import { getProduct } from '@av/contracts/models';
-import { CELL_BYTES, STATUS_OUTSIDE, SAMPLE_BLOCK_SIZE, RASTER_TILE_SIZE, MAX_TILE_BYTES, coverageAtZoom, encodeBoundedJson, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, expectedTiles, layerSurface, renderedLayers, sourceIntervalHours, mapFrameCount, sameGrid, manifestV5Schema, matchesFrameIntervals, RETENTION_DAYS, validateSampleCell, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, sparseCoverageLookup, createWholeDomainDescriptors, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { CELL_BYTES, STATUS_OUTSIDE, SAMPLE_BLOCK_SIZE, RASTER_TILE_SIZE, MAX_TILE_BYTES, coverageAtZoom, encodeBoundedJson, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, expectedTiles, layerSurface, publishesNativeProfiles, sourceIntervalHours, mapFrameCount, sameGrid, manifestV5Schema, matchesFrameIntervals, RETENTION_DAYS, validateSampleCell, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, sparseCoverageLookup, createWholeDomainDescriptors, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { prepareShardedSamplePackLayout, resolveProductFrameHours, validateProfileRecord, type ShardedSampleBlock } from '@av/forecast';
 import { BUILD_BUDGETS } from './capacity.js';
 import { decodeWebp } from './webp.js';
@@ -153,7 +153,7 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
     if (surface.kind === 'fine' && bundledFine && surface.coverage.hash !== bundledFine.hash) throw new Error('Fine coverage identity mismatch');
     const binding = { grid: descriptor.grid, gridHash: descriptor.gridHash, coverageHash: surface.coverage.hash, blockIds: coverage.mask.coverage.blockIds };
     assertSampleLayoutBindingV5(surface, binding);
-    if (surface.kind === 'native' && renderedLayers(product.layers).length !== product.layers.length && !surface.profiles) throw new Error('Native profiles are required for point products');
+    if (surface.kind === 'native' && publishesNativeProfiles(product.layers) && !surface.profiles) throw new Error('Native profiles are required for point products');
     if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
     const groups = surface.samples.shards.filter(shard => shard.blockShard === 0).map(first => ({
       channels: first.frameCount * surface.layers.length, shards: surface.samples.shards.filter(shard => shard.group === first.group)

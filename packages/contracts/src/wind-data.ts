@@ -1,6 +1,7 @@
 import z from 'zod';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import type { Grid } from './geometry.ts';
+import type { LayerId } from './layers.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_OVERVIEW_TILE_SIZE = 32;
@@ -17,15 +18,83 @@ export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
 export const WIND_FINE_CELL_BYTES = 10;
-/** Map-data frame descriptor version. Version 4 carries both lift layers, the lift pyramid and one wind height per overview chunk. */
-export const WIND_FRAME_VERSION = 4;
+/**
+ * Map-data frame descriptor version the batch writes. Version 4 carries both lift layers, the lift
+ * pyramid and one wind height per overview chunk; version 5 stores fine and lift chunks as byte
+ * planes. Readers accept `WIND_FRAME_VERSIONS`, so a client deploy can precede the batch one.
+ */
+export const WIND_FRAME_VERSION = 5;
+export const WIND_FRAME_VERSIONS = [4, 5] as const;
 /** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
 export const LIFT_VALUE_OFFSET = 1000;
 export const LIFT_OVERVIEW_TILE_SIZE = 32;
 /** uint16 MSL, uint16 AGL, uint8 MSL flags, uint8 AGL flags. */
 export const LIFT_OVERVIEW_CELL_BYTES = 6;
-/** Byte offsets inside one 10-byte v4 fine cell (little-endian; byte 9 is reserved). */
+export const FIELD_TILE_SIZE = 64;
+/** uint16 stored value, uint8 flags (status bits 0–1, support bits 2–7). */
+export const FIELD_CELL_BYTES = 3;
+export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
+/** Most scalar fields one frame descriptor carries. */
+export const MAX_FRAME_FIELDS = 8;
+/** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
+export const fieldKind = (layer: string): string => `field-${layer}`;
+
+/**
+ * How a layer is stored as a scalar field: stored = round(value × scale) + offset, as uint16.
+ * `aggregate` reduces 2×2 valid children to one coarser cell: `mean`, or `max`, the most positive
+ * valid child, so a thin line of ascent survives zooming out and a sink beside it cannot hide it.
+ */
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' }
+
+/** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
+export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {
+  // 0.01 mm/h, 0 … 655.35 mm/h.
+  'precip-rate': { scale: 100, offset: 0, aggregate: 'mean' },
+  // 0.01 m/s, −10 … 645.35 m/s.
+  'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' }
+};
+
+/** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
+
+/** True when a descriptor's fine and lift chunks are stored as byte planes (version 5). */
+export const planarChunks = (frame: Pick<WindFrame, 'version'>): boolean => frame.version >= 5;
+
+/**
+ * Cells of `cellBytes` bytes as byte planes: byte 0 of every cell, then byte 1 of every cell, and
+ * so on. Neighbouring cells share their high bytes and flags, so planes compress far better on the wire.
+ */
+export function toBytePlanes(cells: Uint8Array, cellBytes: number): Uint8Array {
+  const count = cells.length / cellBytes, out = new Uint8Array(cells.length);
+  if (!Number.isInteger(count)) throw new RangeError('Chunk is not a whole number of cells');
+  for (let b = 0; b < cellBytes; b++) for (let i = 0, o = b * count; i < count; i++) out[o + i] = cells[i * cellBytes + b]!;
+  return out;
+}
+
+/** The inverse of `toBytePlanes`: cells of `cellBytes` bytes, interleaved as in version 4. */
+export function fromBytePlanes(planes: Uint8Array, cellBytes: number): Uint8Array {
+  return interleavePlanes(planes, cellBytes, new Uint8Array(planes.length));
+}
+
+let scratch = new Uint8Array(0);
+
+/**
+ * `fromBytePlanes` in place, through a shared scratch buffer, so a cached chunk is not held twice.
+ * Call it once per buffer: a second call would scramble the cells.
+ */
+export function interleaveBytePlanesInPlace(bytes: Uint8Array, cellBytes: number): Uint8Array {
+  if (scratch.length < bytes.length) scratch = new Uint8Array(bytes.length);
+  const planes = scratch.subarray(0, bytes.length);
+  planes.set(bytes);
+  return interleavePlanes(planes, cellBytes, bytes);
+}
+
+function interleavePlanes(planes: Uint8Array, cellBytes: number, out: Uint8Array): Uint8Array {
+  const count = planes.length / cellBytes;
+  if (!Number.isInteger(count)) throw new RangeError('Chunk is not a whole number of cells');
+  for (let b = 0; b < cellBytes; b++) for (let i = 0, o = b * count; i < count; i++) out[i * cellBytes + b] = planes[o + i]!;
+  return out;
+}
 
 export const encodeLift = (metres: number): number => {
   const stored = Math.round(metres) + LIFT_VALUE_OFFSET;
@@ -97,19 +166,29 @@ export function windLayout(width: number, height: number, size: number, levels?:
 }
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const tileMaskString = z.string().min(4).max(8192);
 const reference = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(WIND_FRAME_LIMIT) });
 const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(256 * 1024 * 1024), indexSha256: digest, count: z.number().int().positive().max(WIND_INDEX_ENTRIES) });
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
   frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256)
 });
-export const windFrameSchema = z.strictObject({ version: z.literal(WIND_FRAME_VERSION), frame: z.string(), levels: z.number().int().min(1).max(256),
+export const windFrameSchema = z.strictObject({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), frame: z.string(), levels: z.number().int().min(1).max(256),
   tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(64),
   windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
   wind: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES),
   overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
   lift: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), mask: z.string().min(4).max(8192).optional(),
-    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16)
-});
+    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16),
+  /**
+   * Version 5: scalar layers on the native grid, each a pyramid from stride 1 (native cells) with
+   * stored = round(value × scale) + offset as uint16 and a flags byte per cell, in byte planes.
+   * One chunk kind per layer holds every level's stored tiles, level after level, so a field
+   * costs a page or two of objects rather than one per level.
+   */
+  fields: z.array(z.strictObject({ layer: z.string().regex(/^[a-z][a-z0-9-]{0,62}[a-z0-9]$/), scale: z.number().positive().max(1e6), offset: z.number().int().min(0).max(0xffff),
+    levels: z.array(z.strictObject({ stride: z.number().int().min(1).max(65536), mask: tileMaskString.optional() })).min(1).max(17),
+    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(MAX_FRAME_FIELDS).optional()
+}).refine(frame => frame.fields === undefined || frame.version >= 5, { message: 'Scalar fields need map-data version 5' });
 export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
 
@@ -144,6 +223,18 @@ export function assertWindFrameLayout(frame: WindFrame, grids: { native: Pick<Gr
       if (shard.count !== expected || shard.bytes !== expected * layout.chunkBytes) throw new Error('Wind overview shard layout mismatch');
     }
   }
+  const fieldStrideList = fieldStrides(grids.native), layers = new Set<string>();
+  for (const field of frame.fields ?? []) {
+    if (layers.has(field.layer)) throw new Error('Duplicate scalar field');
+    layers.add(field.layer);
+    if (field.levels.length !== fieldStrideList.length || field.levels.some((level, index) => level.stride !== fieldStrideList[index])) throw new Error('Scalar field stride mismatch');
+    const count = fieldLevelOffsets(grids.native, field.levels).at(-1)!;
+    if (field.shards.length !== Math.ceil(count / WIND_INDEX_ENTRIES)) throw new Error('Scalar field layout mismatch');
+    for (const [page, shard] of field.shards.entries()) {
+      const expected = Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES);
+      if (shard.count !== expected || shard.bytes !== expected * FIELD_CHUNK_BYTES) throw new Error('Scalar field shard layout mismatch');
+    }
+  }
   const strides = liftOverviewStrides(grids.fine);
   if (frame.lift.length !== strides.length || frame.lift.some((level, index) => level.stride !== strides[index])) throw new Error('Lift overview stride mismatch');
   for (const level of frame.lift) {
@@ -165,6 +256,34 @@ export function liftOverviewLayout(fine: Pick<Grid, 'width' | 'height'>, stride:
   const width = Math.ceil(fine.width / stride), height = Math.ceil(fine.height / stride);
   const columns = Math.ceil(width / LIFT_OVERVIEW_TILE_SIZE), rows = Math.ceil(height / LIFT_OVERVIEW_TILE_SIZE), total = columns * rows, count = storedCount ?? total;
   return { width, height, columns, rows, total, count, chunkBytes: LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+}
+
+/** Scalar field level `stride` on the native grid: tiles of 64×64 cells, each cell covering stride×stride native cells. */
+export function fieldLayout(native: Pick<Grid, 'width' | 'height'>, stride: number, storedCount?: number) {
+  const width = Math.ceil(native.width / stride), height = Math.ceil(native.height / stride);
+  const columns = Math.ceil(width / FIELD_TILE_SIZE), rows = Math.ceil(height / FIELD_TILE_SIZE), total = columns * rows, count = storedCount ?? total;
+  return { width, height, columns, rows, total, count, chunkBytes: FIELD_CHUNK_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+}
+
+/** First chunk id of each field level, and the chunk count after the last level. */
+export function fieldLevelOffsets(native: Pick<Grid, 'width' | 'height'>, levels: ReadonlyArray<{ stride: number; mask?: string }>): number[] {
+  const offsets = [0];
+  for (const level of levels) {
+    const total = fieldLayout(native, level.stride).total;
+    offsets.push(offsets.at(-1)! + (decodeTileMask(level.mask, total)?.count ?? total));
+  }
+  return offsets;
+}
+
+/** Doubling scalar field strides from 1. The last level fits in one tile. */
+export function fieldStrides(native: Pick<Grid, 'width' | 'height'>): number[] {
+  const strides: number[] = [];
+  for (let stride = 1; strides.length < 17; stride *= 2) {
+    strides.push(stride);
+    const { width, height } = fieldLayout(native, stride);
+    if (Math.max(width, height) <= FIELD_TILE_SIZE) return strides;
+  }
+  return strides;
 }
 
 /** Doubling lift strides from 2. The last level fits in one tile. */
@@ -246,5 +365,6 @@ export function overviewStrides(grid: Pick<Grid, 'width' | 'height'>): number[] 
 
 export function windFrameParts(frame: WindFrame): Array<{ kind: string; shards: WindFrame['wind'] }> {
   return [{ kind: 'wind', shards: frame.wind }, { kind: 'fine', shards: frame.fine }, ...(frame.overview ?? []).map(level => ({ kind: `overview-${level.stride}`, shards: level.shards })),
-    ...frame.lift.map(level => ({ kind: `lift-${level.stride}`, shards: level.shards }))];
+    ...frame.lift.map(level => ({ kind: `lift-${level.stride}`, shards: level.shards })),
+    ...(frame.fields ?? []).map(field => ({ kind: fieldKind(field.layer), shards: field.shards }))];
 }

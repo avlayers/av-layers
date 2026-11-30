@@ -2,7 +2,6 @@ import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointHorizon, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
-import type { DockViewId } from '../features/controls/bottom-dock-model';
 import type { WeatherChannelKey } from '../layers/channels';
 import type { MapTheme } from '../themes/registry';
 import type { AltitudeReference } from '../layers/registry';
@@ -21,7 +20,6 @@ export interface PreviewCommands {
   prepareLayer(layer: 'lift' | LayerId): void;
   prepareWeatherChannel(channel: WeatherChannel): void;
   setTheme(theme: MapTheme): void;
-  setDockView(dockView: DockViewId): void;
   toggleWeatherLayer(channel: WeatherChannel): void;
   setPeeking(peeking: boolean): void;
   setOpacity(value: number): void;
@@ -35,4 +33,6 @@ export interface PreviewCommands {
   locate(): void;
   closePoint(): void;
   refreshPointDiagnostics(): void;
+  /** Opens or closes the model comparison for the open point. */
+  compareModels(open: boolean): void;
 }

@@ -16,6 +16,8 @@ interface PreviewGeography {
   drawBase(target: Target, width: number, height: number): boolean;
   /** Boundaries over the raster. */
   drawLines(target: Target, width: number, height: number): void;
+  /** Changes whenever what `drawBase` and `drawLines` draw changes. */
+  readonly version: number;
   destroy(): void;
 }
 
@@ -27,7 +29,7 @@ const MAX_POINTS = 60_000;
 /** `active` says whether any preview is shown; the build waits until one is. */
 export function createPreviewGeography(map: ScaffoldMap, theme: () => MapTheme, changed: () => void, active: () => boolean = () => true, createSurface = defaultSurface): PreviewGeography {
   let base: Surface | null = null, lines: Surface | null = null, builtTheme: MapTheme | null = null;
-  let moving = false, stale = true;
+  let moving = false, stale = true, version = 0;
   const onMoveStart = () => { moving = true; };
   const onMoveEnd = () => { moving = false; stale = true; };
   const onData = (event: { sourceId?: string; dataType?: string }) => { if (event.dataType === 'source' && event.sourceId === 'openmaptiles') stale = true; };
@@ -43,7 +45,7 @@ export function createPreviewGeography(map: ScaffoldMap, theme: () => MapTheme, 
   map.on('idle', onIdle);
 
   function build(): void {
-    base = lines = null;
+    base = lines = null; version++;
     builtTheme = theme();
     const canvas = map.getCanvas(), viewW = canvas.clientWidth, viewH = canvas.clientHeight;
     if (!(viewW > 0) || !(viewH > 0)) return;
@@ -105,7 +107,7 @@ export function createPreviewGeography(map: ScaffoldMap, theme: () => MapTheme, 
   function ready(): boolean {
     if (moving) return false;
     // A theme change rebuilds on the next idle rather than inside a paint.
-    if (builtTheme !== null && builtTheme !== theme()) { stale = true; base = lines = null; builtTheme = null; return false; }
+    if (builtTheme !== null && builtTheme !== theme()) { stale = true; base = lines = null; builtTheme = null; version++; return false; }
     return base !== null;
   }
 
@@ -119,6 +121,7 @@ export function createPreviewGeography(map: ScaffoldMap, theme: () => MapTheme, 
       if (!ready() || !lines) return;
       centreCrop(target, lines, width, height);
     },
+    get version() { return version; },
     destroy() {
       base = lines = null;
       // The map may already be torn down by the time the page lifecycle ends.

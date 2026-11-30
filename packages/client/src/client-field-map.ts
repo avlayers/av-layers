@@ -1,0 +1,106 @@
+import type { Grid, GridGeometry } from '@av/contracts/geometry';
+import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type WindFrame } from '@av/contracts/wind-data';
+import type { PinnedBuild } from './client-types.ts';
+import { NumericMosaicSource, type MosaicBox, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
+
+/** One scalar-field mosaic: stored values and flag bytes for a box of level nodes, with the field's encoding. */
+export interface FieldMosaic extends MosaicBox {
+  readonly layer: string;
+  /** value = (stored − offset) / scale where the status is valid. */
+  readonly scale: number;
+  readonly offset: number;
+  readonly values: Uint16Array;
+  readonly flags: Uint8Array;
+}
+
+export interface FieldViewRequest extends MosaicViewRequest {
+  /** A layer the build publishes as a scalar field (`fieldLayers`). */
+  layer: string;
+}
+
+/** Decoded value of texel `index`, or null unless its status is valid. */
+export function fieldValue(mosaic: Pick<FieldMosaic, 'values' | 'flags' | 'scale' | 'offset'>, index: number): number | null {
+  return (mosaic.flags[index]! & STATUS_MASK) === STATUS_VALID ? (mosaic.values[index]! - mosaic.offset) / mosaic.scale : null;
+}
+
+/**
+ * Index of the mosaic texel nearest to (`lat`, `lon`), or -1 outside the mosaic. `geometry` is the
+ * prepared geometry of the native `grid` (`prepareGridGeometry`); a wrapped grid's texels repeat
+ * one level width apart.
+ */
+export function mosaicTexelAt(mosaic: MosaicBox, grid: Grid, geometry: GridGeometry, lat: number, lon: number): number {
+  const point = geometry.geographicToGrid(lat, lon);
+  if (!point) return -1;
+  const { stride } = mosaic, node = (value: number) => Math.round(stride === 1 ? value : (value - (stride - 1) / 2) / stride);
+  let x = node(point.x) - mosaic.originX;
+  const y = node(point.y) - mosaic.originY;
+  if (grid.wrapLongitude && (x < 0 || x >= mosaic.width)) {
+    const levelWidth = Math.ceil(grid.width / stride);
+    x = ((x % levelWidth) + levelWidth) % levelWidth;
+  }
+  return x < 0 || y < 0 || x >= mosaic.width || y >= mosaic.height ? -1 : y * mosaic.width + x;
+}
+
+/** A field chunk: 64×64 three-byte cells whose flags carry a status and support bits. */
+function validateFieldChunk(bytes: Uint8Array): DataView {
+  if (bytes.length !== FIELD_CHUNK_BYTES) throw new Error('Invalid field chunk size');
+  interleaveBytePlanesInPlace(bytes, FIELD_CELL_BYTES);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let pos = 2; pos < bytes.length; pos += FIELD_CELL_BYTES) {
+    const flags = bytes[pos]!;
+    if ((flags & STATUS_MASK) === STATUS_OUTSIDE && flags !== STATUS_OUTSIDE) throw new Error('Invalid field chunk');
+  }
+  return view;
+}
+
+/**
+ * Loads mosaics of a native-grid scalar field (version 5 `fields`): the native cells, or a
+ * coarser level of the field's pyramid when zoomed out. Each layer keeps its own level hysteresis.
+ */
+export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldMosaic> {
+  protected readonly leaseName = 'field-mosaic';
+
+  protected gridFor(build: PinnedBuild): Grid | undefined {
+    return build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
+  }
+
+  protected override strideKey(request: FieldViewRequest): string { return `${request.build.manifest.buildId}|${request.layer}`; }
+
+  protected levelsFor(descriptor: WindFrame, request: FieldViewRequest, grid: Grid): MosaicLevel[] {
+    const field = descriptor.fields?.find(item => item.layer === request.layer);
+    if (!field) return [];
+    const offsets = fieldLevelOffsets(grid, field.levels);
+    return field.levels.map((level, index) => {
+      const mask = decodeTileMask(level.mask, fieldLayout(grid, level.stride).total) ?? undefined;
+      return { stride: level.stride, kind: fieldKind(field.layer), first: offsets[index]!, tileNodes: FIELD_TILE_SIZE, chunkBytes: FIELD_CHUNK_BYTES, ...(mask ? { mask } : {}) };
+    });
+  }
+
+  /** Map-data from before scalar fields has none in any frame, so the build is unsupported here at once. */
+  protected override buildLacks(descriptor: WindFrame): boolean { return !descriptor.fields; }
+
+  protected decode(_plan: MosaicPlan, _kind: string, bytes: Uint8Array): DataView { return validateFieldChunk(bytes); }
+
+  protected texelBytes(texels: number): number { return texels * 3; }
+
+  protected assemble(plan: MosaicPlan, request: FieldViewRequest, chunks: Map<number, DataView>, lease: { bytes: number; release(): void }): FieldMosaic {
+    const { box, level } = plan, { width, height } = box, texels = width * height, size = level.tileNodes;
+    const field = plan.descriptor.fields!.find(item => item.layer === request.layer)!;
+    const values = new Uint16Array(texels), flags = new Uint8Array(texels).fill(STATUS_OUTSIDE);
+    for (const tile of plan.placements) {
+      const view = chunks.get(tile.slot);
+      if (!view) continue;
+      for (let row = 0; row < tile.rows; row++) {
+        const target = (tile.y - box.y + row) * box.width + tile.x - box.x;
+        for (let column = 0; column < tile.columns; column++) {
+          const pos = (row * size + column) * FIELD_CELL_BYTES, status = view.getUint8(pos + 2);
+          flags[target + column] = status;
+          values[target + column] = (status & STATUS_MASK) === STATUS_OUTSIDE ? 0 : view.getUint16(pos, true);
+        }
+      }
+    }
+    return { buildId: request.build.manifest.buildId, frame: request.frame, layer: request.layer, stride: level.stride, originX: box.x, originY: box.y, width, height,
+      scale: field.scale, offset: field.offset, values, flags, bytes: lease.bytes, release: lease.release };
+  }
+}

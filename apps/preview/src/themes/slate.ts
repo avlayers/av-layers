@@ -12,7 +12,6 @@ export const slate: ThemeRecord<'slate'> = {
   darkChrome: true,
   liftMode: 'smooth',
   liftContourStepM: 0,
-  rainMode: 'radar-glow',
   cloudStyle: 'satellite-ir',
   isobar: { minorColor: 'rgba(186, 204, 226, 0.44)', majorColor: 'rgba(226, 238, 252, 0.84)', haloColor: 'rgba(11, 16, 24, 0.94)', textColor: '#e2e8f0', highColor: '#7dd3fc', lowColor: '#d8b4fe' },
   cloudContours: { brokenColor: 'rgba(186, 214, 242, 0.56)', overcastColor: 'rgba(226, 240, 253, 0.88)', haloColor: 'rgba(6, 12, 22, 0.90)' },
@@ -32,15 +31,6 @@ export const slate: ThemeRecord<'slate'> = {
     { at: 4250, r: 247, g: 215, b: 122, a: 240 },
     { at: 5500, r: 251, g: 231, b: 158, a: 246 },
     { at: MAX_LIFT_M, r: 253, g: 240, b: 184, a: 250 }
-  ],
-  rainStops: [
-    { at: 0.1, r: 34, g: 211, b: 238, a: 112 },
-    { at: 0.6, r: 56, g: 189, b: 248, a: 158 },
-    { at: 2, r: 59, g: 130, b: 246, a: 196 },
-    { at: 6, r: 99, g: 102, b: 241, a: 222 },
-    { at: 15, r: 129, g: 82, b: 245, a: 238 },
-    { at: 35, r: 168, g: 85, b: 247, a: 248 },
-    { at: 55, r: 192, g: 132, b: 252, a: 252 }
   ],
   cloudLegend: [
     { color: 'rgba(186, 214, 242, 0.30)', label: '30% Cu' },

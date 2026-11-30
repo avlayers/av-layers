@@ -16,6 +16,11 @@ const DEFAULT_FRAMES: ManifestV5['frames'] = [3, 6, 9, 12, 15, 18, 21, 24].map(h
   intervalEnd: new Date(Date.parse(DEFAULT_CYCLE) + hour * 3_600_000).toISOString()
 }));
 
+/** Descriptors of a build published before precip-rate became samples-only; it still serves precip-rate tiles. */
+export function legacyRainTileDescriptors(model: ManifestV5['model'] = 'gfs'): Pick<ManifestV5, 'descriptors'> {
+  return { descriptors: createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!, { legacyRainTiles: true }) };
+}
+
 /** Whole-domain publication metadata for browser and discovery tests. */
 export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): ManifestV5 {
   const model = overrides.model ?? 'gfs';
@@ -57,7 +62,7 @@ export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): Manifest
     cycle: DEFAULT_CYCLE,
     createdAt: DEFAULT_CREATED_AT,
     expiresAt: DEFAULT_EXPIRES_AT,
-    palettes: ['lift', 'rain'],
+    palettes: descriptors.palettes.map(palette => palette.id),
     metrics: {},
     tool: { pmtiles: '1.31.2', useStoredMslNoLift: true },
     ...overrides,

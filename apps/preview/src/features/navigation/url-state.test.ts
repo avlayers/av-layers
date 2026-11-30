@@ -15,15 +15,12 @@ describe('previewQuery', () => {
     expect(state.camera).toBeNull();
     expect(state.opacity).toBe(1);
     expect(state.windStyle).toBeNull();
-    expect(state.dockView).toBeNull();
     expect(state.windHeight).not.toBeNull();
   });
 
   it('uses stored preferences only when the URL omits them', () => {
     expect(previewQuery('', false).units).toBeNull();
     expect(previewQuery('?units=metric', false).units).toBe('metric');
-    expect(previewQuery('', false).dockView).toBeNull();
-    expect(previewQuery('?dock=capsule', false).dockView).toBe('capsule');
     expect(previewQuery('?theme=classic', false).theme).toBe('classic');
   });
 
@@ -34,6 +31,11 @@ describe('previewQuery', () => {
     expect(previewQuery('?theme=cockpit', false).theme).toBe('chart');
     expect(previewQuery('?theme=toString', false).theme).toBeNull();
     expect(previewQuery('?cstyle=cu-overcast&rstyle=wet-lens', false)).toEqual(previewQuery('', false));
+  });
+
+  it('ignores the retired dock param from old links', () => {
+    expect(previewQuery('?dock=capsule', false)).toEqual(previewQuery('', false));
+    expect(previewQuery(`${deepLink}&dock=classic`, false)).toEqual(previewQuery(deepLink, false));
   });
 });
 
@@ -52,8 +54,14 @@ describe('previewUrl', () => {
     expect(again.units).toBe(parsed.units);
   });
 
+  it('round-trips a custom layer drawn from its scalar field', () => {
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', layer: 'thermal-velocity', opacity: 1, lat: 1, lon: 2, zoom: 4, units: 'metric' });
+    expect(url).toContain('layer=thermal-velocity');
+    expect(previewQuery(url.slice(url.indexOf('?')), false).layer).toBe('thermal-velocity');
+  });
+
   it('omits default options and keeps two-decimal precision', () => {
-    const url = previewUrl('/', { model: 'gfs', reference: 'agl', opacity: 0.5, lat: 1.23456, lon: 2.34567, zoom: 4.678, units: 'metric', dockView: 'capsule', windStyle: 'trails', windHeight: 'surface' });
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', opacity: 0.5, lat: 1.23456, lon: 2.34567, zoom: 4.678, units: 'metric', windStyle: 'trails', windHeight: 'surface' });
     expect(url).toBe('/?model=gfs&ref=agl&opacity=0.5&lat=1.2346&lon=2.3457&z=4.68');
   });
 });

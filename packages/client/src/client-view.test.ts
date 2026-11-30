@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
-import { fixtureBuild, fixtureManifestV5 } from '../../../tests/forecast-fixture';
+import { fixtureBuild, fixtureManifestV5, legacyRainTileDescriptors } from '../../../tests/forecast-fixture';
 import { activePalettes, buildDiagnosticRows, deriveTerrainM, formatAltitude, formatSupportFlags, layerMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
 
 
@@ -80,7 +80,8 @@ it('warms the sibling viewport before forecast steps and perimeter', () => {
   expect(urls).not.toContain(tile(activeLayer, 'f006'));
 });
 it('uses owning surface zooms for overzoomed viewport prefetches', () => {
-  const build = fixtureBuild(), viewportTiles = [{ z: 9, x: 256, y: 256 }];
+  const build = fixtureBuild(legacyRainTileDescriptors()), viewportTiles = [{ z: 9, x: 256, y: 256 }];
+  expect(planViewportPrefetch({ build: fixtureBuild(), activeLayer: 'precip-rate', activeFrame: 'f006', viewportTiles })).toEqual([]);
   const rain = planViewportPrefetch({ build, activeLayer: 'precip-rate', activeFrame: 'f006', viewportTiles });
   expect(rain[0]).toContain('/precip-rate/f009/7/64/64.webp');
   expect(rain.every(url => !url.includes('usable-lift'))).toBe(true);
@@ -101,7 +102,7 @@ it('filters bounds and invalid tile coordinates and wraps only longitude-wrappin
   expect(planViewportPrefetch({ ...options, viewportTiles: [{ z: 2, x: 0, y: -1 }, { z: 2, x: 1.5, y: 0 }, { z: NaN, x: 0, y: 0 }] })).toEqual([]);
 });
 it('bounds prefetch URL count and omits frames beyond the timeline', () => {
-  const build = fixtureBuild();
+  const build = fixtureBuild(legacyRainTileDescriptors());
   const viewportTiles = Array.from({ length: 40 }, (_, x) => ({ z: 7, x, y: 60 }));
   const urls = planViewportPrefetch({ build, activeLayer: 'usable-lift-msl', activeFrame: 'f006', viewportTiles });
   expect(urls).toHaveLength(64);
@@ -114,7 +115,7 @@ it('bounds prefetch URL count and omits frames beyond the timeline', () => {
 });
 
 it('keeps wrapped perimeter tiles outside the visible set at world zoom', () => {
-  const build = fixtureBuild();
+  const build = fixtureBuild(legacyRainTileDescriptors());
   const urls = planViewportPrefetch({ build, activeLayer: 'precip-rate', activeFrame: 'f006', viewportTiles: [{ z: 0, x: 0, y: 0 }] });
   expect(urls).toHaveLength(3);
   expect(urls.every(url => !url.includes('/f006/'))).toBe(true);

@@ -1,3 +1,4 @@
+import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { NORTHERN_LAMBERT } from '../../../tests/lambert-fixtures.js';
 import { createHash } from 'node:crypto';
@@ -549,7 +550,7 @@ describe('whole-domain v5 production', () => {
     expect(surface(serial, 'fine').terrain).toMatchObject({ coverageHash: surface(serial, 'fine').coverage.hash, layoutVersion: 1 });
     expect(serial.metrics.capacity).toMatchObject({ rasterWorkers: 0 });
     expect((serial.metrics.capacity as { estimatedPeakBytes: number }).estimatedPeakBytes).toBeLessThan(BUILD_BUDGETS.workingSetBytes);
-    expect(checkPerformance(serial)).toMatchObject({ passed: true, observed: { tiles: 9 } });
+    expect(checkPerformance(serial)).toMatchObject({ passed: true, observed: { tiles: 6 } });
 
     const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2 });
     expect(plan.version).toBe(2);
@@ -708,7 +709,7 @@ describe('whole-domain v5 production', () => {
     }
     const manifestBytes = await readFile(path);
     expect(() => parseBoundedJson(manifestBytes, MAX_METADATA_JSON_TOKENS)).not.toThrow();
-    expect(checkPerformance(manifest).observed.tiles).toBe(hours.length * configured.layers.length);
+    expect(checkPerformance(manifest).observed.tiles).toBe(hours.length * surface(manifest, 'fine').layers.length);
     expect(manifest.metrics.frames).toBeUndefined();
     expect(manifest.metrics.acquisition).toBeUndefined();
     const privateReceipt = JSON.parse(await readFile(join(out, 'shards', String(hours.length - 1), 'receipt.json'), 'utf8'));
@@ -794,8 +795,8 @@ describe('whole-domain v5 production', () => {
     const manifest = await readV5(path);
     expect(manifest.surfaces.every(surface => surface.coverage.maxZoom === 0)).toBe(true);
     expect(surface(manifest, 'fine').coverage.hash).toBe(setup.fine.hash);
-    expect(manifest.metrics.renderer).toEqual({ native: { tiles: 2 }, fine: { tiles: 4 } });
-    expect(manifest.metrics.capacity).toMatchObject({ rasterWorkers: 0, deriveWorkers: 0, tiles: 6 });
+    expect(manifest.metrics.renderer).toEqual({ native: { tiles: 0 }, fine: { tiles: 4 } });
+    expect(manifest.metrics.capacity).toMatchObject({ rasterWorkers: 0, deriveWorkers: 0, tiles: 4 });
     const inputs = { product: changed, mask: master, provider: source.provider };
     await expect(verifyBuildReceipts(out, manifest, store, undefined, inputs)).resolves.not.toHaveLength(0);
     for (let index = 0; index < manifest.surfaces.length; index++) {
@@ -1107,6 +1108,24 @@ describe('whole-domain v5 production', () => {
     expect(source.close).toHaveBeenCalledOnce();
   }, 60_000);
 
+  it('hands map-data fields to the writer packed on the native coverage or dense on the native grid', async () => {
+    const setup = await fixture(), out = await root('wd-field-layout'), source = fixtureProvider();
+    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const seen: Partial<Record<string, { values: Float32Array; coverage?: unknown }>>[] = [];
+    await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
+      buildId: 'field-layout', createdAt: new Date().toISOString(), journalPrefix: 'field-layout-journal', hours: [2],
+      onNumericFrame: async (_frame, _id, _lift, _prepared, _terrain, _signal, native) => { seen.push(native ?? {}); } });
+    const coverage = prepared.native.mask.coverage, grid = prepared.plan.native, stored = coverage.offsets[coverage.offsets.length - 1]!;
+    const published = Object.keys(FIELD_ENCODINGS).filter(layer => seen[0]?.[layer]);
+    expect(published).toContain('precip-rate');
+    for (const layer of published) {
+      const field = seen[0]![layer]!;
+      // encodeFieldBase reads a field with `coverage` at packed offsets and one without at y × width + x.
+      if (field.coverage) { expect(field.coverage).toBe(coverage); expect(field.values.length).toBe(stored); }
+      else expect(field.values.length).toBe(grid.width * grid.height);
+    }
+  }, 60_000);
+
   it.each(['abort', 'deadline'] as const)('cleans up after %s during an asynchronous fine chunk', async mode => {
     const configured: ProductDefinition = { ...product, terrainSubdivisionFactor: 8 };
     const setup = await fixture(configured), out = await root(`wd-midfine-${mode}`), source = fixtureProvider();
@@ -1146,8 +1165,9 @@ describe('whole-domain v5 production', () => {
       expect(nativeChannels).toBe(true); expect(fineChannels).toBe(true);
       expect(resources.writers.map(writer => writer.surface)).toEqual(['native', 'fine']);
       for (const writer of resources.writers) expect(writer.close).toHaveBeenCalledTimes(1);
-      expect(resources.renderers).toHaveLength(2);
-      for (const renderer of resources.renderers) expect(renderer.renderArchives).toHaveBeenCalledTimes(1);
+      // Only the fine surface publishes image tiles, so there is one renderer.
+      expect(resources.renderers).toHaveLength(1);
+      expect(resources.renderers.map(renderer => vi.mocked(renderer.renderArchives).mock.calls.length)).toEqual([1]);
       expect(source.close).toHaveBeenCalledTimes(1);
       expect(await readdir(samples('native'))).toEqual([]);
       expect(await readdir(samples('fine'))).toEqual([]);
@@ -1201,7 +1221,7 @@ describe('whole-domain v5 production', () => {
     expect(threaded.workingSet.deriveSharedInputs).toBe(input.terrainBytes + fine.coverage.blockIds.byteLength
       + fine.coverage.offsets.byteLength + fine.coverage.output.byteLength + fine.coverage.halo.byteLength + activeBytes + copyBytes);
     expect(threaded.deriveFrameCopyBytes).toBe(copyBytes + BUILD_BUDGETS.workingSetBytes - threaded.estimatedPeakBytes);
-    expect(admitted.tiles).toBe(product.frameHours.length * 3);
+    expect(admitted.tiles).toBe(product.frameHours.length * 2);
     expect(admitted.estimatedPeakBytes).toBe(Object.values(admitted.workingSet).reduce((sum, value) => sum + value, 0));
     expect(fine.coverage.offsets[fine.coverage.blockIds.length]).toBe(180);
     expect(admitted.fineStoredCells).toBe((17 + 17 + 5) * 5);
@@ -1234,14 +1254,17 @@ describe('whole-domain v5 production', () => {
       for (let i = 0; i < count; i++) setBit(bytes, i);
       return bytes;
     };
-    const frames = BUILD_BUDGETS.tiles / 1_000_000;
+    const frames = BUILD_BUDGETS.tiles / 500_000;
     const input = { product: { ...product, maxNativeZoom: 9 }, plan, nativeBlocks: nativeSparseMask(nativeMask).coverage.blockIds, nativeActive: cells,
-      nativeMask: { maxZoom: 9, tiles: tiles(340_000) }, fine: { ...fine, maxZoom: 9, tiles: tiles(330_000) },
+      nativeMask: { maxZoom: 9, tiles: tiles(340_000) }, fine: { ...fine, maxZoom: 9, tiles: tiles(250_000) },
       nativeMaskBytes: 0, frames, nativeLayers: 1, fineLayers: 2, maxLevels: 3, retainedGeometryFields: 0,
       columns: { byteLength: 1000, workspaceBufferBytes: 1000, workspaceObjectBudgetBytes: 1000, outputBufferBytes: 1000 }, terrainBytes: 0 };
     expect(admitWholeDomain(input)).toMatchObject({ tiles: BUILD_BUDGETS.tiles, violations: [] });
+    // Samples-only precip-rate renders no native tiles.
     setBit(input.nativeMask.tiles, 340_000);
-    expect(admitWholeDomain(input)).toMatchObject({ tiles: BUILD_BUDGETS.tiles + frames, violations: ['tile budget exceeded'] });
+    expect(admitWholeDomain(input)).toMatchObject({ tiles: BUILD_BUDGETS.tiles, violations: [] });
+    setBit(input.fine.tiles, 250_000);
+    expect(admitWholeDomain(input)).toMatchObject({ tiles: BUILD_BUDGETS.tiles + 2 * frames, violations: ['tile budget exceeded'] });
   });
 
   it('rejects full-product tile work during planning before opening any forecast shard', async () => {
@@ -1271,8 +1294,8 @@ it('emits all native channels and profiles with serial/parallel parity and close
       return readV5(await finalizeBuild({ plan, out: parallelRoot, ...inputs, store }));
     })()
   ]);
-  expect(serial.artifacts).toHaveLength(9);
-  expect(new Set(serial.artifacts.map(artifact => artifact.layer))).toEqual(new Set(['usable-lift-msl', 'usable-lift-agl', 'precip-rate']));
+  expect(serial.artifacts).toHaveLength(6);
+  expect(new Set(serial.artifacts.map(artifact => artifact.layer))).toEqual(new Set(['usable-lift-msl', 'usable-lift-agl']));
   expect(surface(serial, 'native').layers).toHaveLength(18);
   expect(surface(serial, 'fine').profiles).toBeUndefined();
   const profiles = surface(serial, 'native').profiles!;
@@ -1351,10 +1374,10 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
     expect(() => assertUsefulHorizon({ ...serial, model: 'gfs' }, Date.parse(serial.cycle))).toThrow('useful forecast horizon');
     expect(() => assertUsefulHorizon({ ...serial, model: 'gfs', mapFrameCount: 3 }, Date.parse(serial.cycle))).not.toThrow();
   } finally { publicationPolicy.minHorizonHours = 6; }
-  expect(serial.artifacts).toHaveLength(3);
+  expect(serial.artifacts).toHaveLength(2);
   expect(surface(serial, 'native').samples.channelCount).toBe(90);
   expect(surface(serial, 'fine').samples.channelCount).toBe(2);
-  expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1, tiles: 3 });
+  expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1, tiles: 2 });
   for (const [index, hour] of configured.frameHours.entries()) {
     const frame = serial.frames[index]!;
     expect(Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)).toBe((hour >= 123 ? 3 : 1) * 3_600_000);

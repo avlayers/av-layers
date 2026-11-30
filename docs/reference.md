@@ -263,7 +263,7 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 
 - Kind: `scalar`; quantity: `precipitation-rate`; units: `mm/h`.
 - Vertical reference: `surface`; time support: `interval-mean`.
-- Method: `trailing-precipitation-rate-v2`; delivery: `tiles-and-samples`; palette: `rain`.
+- Method: `trailing-precipitation-rate-v2`; delivery: `samples-only`.
 - Supports no-lift status: false; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 

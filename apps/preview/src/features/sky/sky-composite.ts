@@ -1,7 +1,7 @@
 import type { Map } from 'maplibre-gl';
 import {
   ApiClient, clampOpacity,
-  type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget
+  type FieldMapSource, type PinnedBuild, type PreparationBudget
 } from '@av/client';
 import { resolveChannelStyles, type ResolvedChannelStyles } from '../map/channel-styles';
 import type { ChannelView, MapChannel } from '../../channels/channel';
@@ -10,6 +10,7 @@ import { canRemapTiles } from '../raster/tile-remap';
 import { CloudLayerController } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
 import { RainLayerController, type LiveRainRenderState } from './rain-layer';
+import { hasRain } from './rain-field-source';
 import { rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
 
 const MOVE_SETTLE_MS = 32;
@@ -75,16 +76,14 @@ export class SkyComposite implements MapChannel {
   constructor(
     private readonly map: Map,
     api: ApiClient,
-    baseUrl: string,
     options: {
       theme: MapTheme;
       opacity: number;
       cloudsVisible: boolean;
       rainVisible: boolean;
       isobarsVisible: boolean;
-      fetchImpl?: typeof fetch;
-      request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
       budget?: PreparationBudget;
+      fields: FieldMapSource;
       onStatus?: (status: SkyStatus) => void;
     }
   ) {
@@ -100,13 +99,12 @@ export class SkyComposite implements MapChannel {
     this.sampler = new SynopticSampler(api);
     this.clouds = new CloudLayerController(map, this.supported);
     this.isobars = new IsobarLayerController(map);
-    this.rain = new RainLayerController(map, baseUrl, this.supported, {
+    this.rain = new RainLayerController(map, this.supported, {
       styles: this.styles,
       opacity: this.opacity,
       visible: this.rainVisible,
-      fetchImpl: options.fetchImpl,
-      request: options.request,
-      budget: options.budget
+      budget: options.budget,
+      fields: options.fields
     });
 
     if (this.supported) {
@@ -342,7 +340,7 @@ export class SkyComposite implements MapChannel {
 
     let rainReady = !this.wanted('rain');
     if (this.wanted('rain')) {
-      if (!build.templates['precip-rate']) {
+      if (!hasRain(build)) {
         this.rain.clear();
         this.painted.rain = null;
         this.pending.rain = 'unavailable';

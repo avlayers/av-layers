@@ -52,7 +52,7 @@ it('builds producer-encoded Zarr into v5 and serves its tiles, samples and model
       expect(column.modelTerrainM).toBe(107);
       expect(column.levels.map(level => level.pressureHpa)).toEqual([949.9, 899.9, 849.9]);
       expect(column.levels[0]).toMatchObject({ uWindMps: 11.75, vWindMps: -4.12, omegaPaS: -0.3 });
-      const tile = await read(`/tiles/${product.modelId}/${manifest.buildId}/precip-rate/f001/0/0/0.webp`);
+      const tile = await read(`/tiles/${product.modelId}/${manifest.buildId}/usable-lift-agl/f001/0/0/0.webp`);
       expect(tile.headers.get('content-type')).toBe('image/webp');
       expect(Buffer.from(await tile.arrayBuffer()).subarray(8, 12).toString()).toBe('WEBP');
     } finally { await worker.stop(); }

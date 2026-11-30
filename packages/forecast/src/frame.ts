@@ -1,12 +1,10 @@
 import {
   getBit,
-  LAYER_IDS,
   LIFT_METHOD_PARAMETERS,
   PRECIPITATION_METHOD_PARAMETERS,
   STATUS_NO_LIFT,
   STATUS_OUTSIDE,
   STATUS_UNAVAILABLE,
-  renderedLayers,
   type CoverageMask,
   type LayerId,
   type SparseCoverage
@@ -167,6 +165,9 @@ const buildDaylightTimestampsMs = (frame: NormalizedFrame): readonly number[] =>
   return buildIntervalDaylightTimestampsMs(startMs, endMs);
 };
 
+/** Layers `deriveFrame` writes as dense native-grid fields; every other layer comes from `prepareNativeFields`. */
+export const DENSE_FRAME_LAYERS: readonly LayerId[] = ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'];
+
 export function deriveFrame(
   frame: NormalizedFrame,
   mask: CoverageMask,
@@ -175,7 +176,7 @@ export function deriveFrame(
   const activeLayers: readonly LayerId[] =
     options?.layers ??
     (frame.precipitationMmPerHour instanceof Float32Array
-      ? renderedLayers(LAYER_IDS)
+      ? DENSE_FRAME_LAYERS
       : (['usable-lift-msl', 'usable-lift-agl'] as const));
 
   const requiresLift = activeLayers.some(
@@ -206,7 +207,7 @@ export function deriveFrame(
   if (liftMsl) result['usable-lift-msl'] = liftMsl;
   if (liftAgl) result['usable-lift-agl'] = liftAgl;
   if (precipitation) result['precip-rate'] = precipitation;
-  const nativeLayers = activeLayers.filter(layer => !renderedLayers([layer]).length);
+  const nativeLayers = activeLayers.filter(layer => !DENSE_FRAME_LAYERS.includes(layer));
   const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage) : undefined;
   if (native) Object.assign(result, native.fields);
 

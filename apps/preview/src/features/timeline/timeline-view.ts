@@ -1,5 +1,4 @@
 import { formatZoneTime } from '@av/client';
-import { dockViewOption, type DockViewId } from '../controls/bottom-dock-model';
 import { coarseSpanFractions, DAY_MINUTES, dayHatchFractions, localTimeFromMs, minuteToX, type DayGroup, type DayScale } from './day-scale';
 import { monotonicStops, ribbonGradient } from './solar-day';
 import type { FrameWindow } from './timeline-frame-window';
@@ -36,7 +35,6 @@ interface TimelineView {
   /** Opens the enlarged day preview titled for frame `index`, or closes it with null. */
   setDayLoupe(index: number | null): void;
   focusDay(day: string): void;
-  setVariant(next: DockViewId): boolean;
   setReadiness(ready: number, total: number, loading: boolean): void;
   setHighlightedDays(days: readonly string[] | null): void;
   destroy(): void;
@@ -89,9 +87,8 @@ function placeMinute(scale: DayScale, minute: number): number {
   return scale.width > 0 ? minuteToX(scale, minute) / scale.width : minute / DAY_MINUTES;
 }
 
-export function createTimelineView(host: HTMLElement, win: FrameWindow, initialVariant: DockViewId, handlers: DayHandlers): TimelineView {
+export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers: DayHandlers): TimelineView {
   const doc = host.ownerDocument;
-  let variant = initialVariant;
 
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const node = doc.createElement(tag);
@@ -107,7 +104,6 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, initialV
   };
 
   const root = el('div', 'compact-timeline');
-  root.dataset.variant = variant;
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Forecast timeline');
   const daysRow = el('div', 'ct-days');
@@ -299,7 +295,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, initialV
     } else {
       snapGhost.setAttribute('hidden', '');
     }
-    if (scrubMinute !== null && dockViewOption(variant).showLoupe) paintLoupe(headFraction, width, `${dayButtonLabel(local.day)} · ${localClock}`);
+    if (scrubMinute !== null) paintLoupe(headFraction, width, `${dayButtonLabel(local.day)} · ${localClock}`);
     else loupe.setAttribute('hidden', '');
   }
 
@@ -422,12 +418,6 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, initialV
     },
     focusDay(day) {
       dayButtons.find(button => button.dataset.day === day)?.focus({ preventScroll: true });
-    },
-    setVariant(next) {
-      if (next === variant) return false;
-      variant = next;
-      root.dataset.variant = next;
-      return true;
     },
     setReadiness(ready, total, loading) {
       if (!(total > 0) || (ready >= total && !loading)) {

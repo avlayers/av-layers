@@ -1,56 +1,37 @@
-import { LIFT_COLORS, LIFT_EDGES, PALETTES, paletteInterpolation, paletteValueLut, RAIN_COLORS, RAIN_EDGES } from '@av/contracts/layers';
+import { LIFT_COLORS, LIFT_EDGES, PALETTES, paletteInterpolation, paletteValueLut } from '@av/contracts/layers';
 import { compilePaletteColor, samplePaletteValueInto, type PaletteColorTable } from '@av/contracts/palette-color';
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { sampleStops } from '../../themes/palette';
 import { themeOption, type MapTheme } from '../../themes/registry';
 
-export type RemapKind = 'lift' | 'rain';
-
 export const STOP_RAMP_SIZE = 1_024;
 export const MAX_LIFT_VAL = 6_700;
-const MAX_RAIN_VAL = 55;
 
 let liftDecodeLut: Float32Array | null = null;
-let rainDecodeLut: Float32Array | null = null;
-const rampCache = new Map<string, Uint8Array>();
-const compiledPalettes = new Map<RemapKind, PaletteColorTable>();
+let liftPalette: PaletteColorTable | null = null;
+const rampCache = new Map<MapTheme, Uint8Array>();
 
-/** The published palette for `kind`, compiled once. */
-export function compiledPalette(kind: RemapKind): PaletteColorTable {
-  let palette = compiledPalettes.get(kind);
-  if (!palette) { palette = compilePaletteColor(PALETTES[kind], paletteInterpolation(PALETTES[kind])); compiledPalettes.set(kind, palette); }
-  return palette;
-}
-
-function decodeLutFor(kind: RemapKind): Float32Array {
-  if (kind === 'rain') {
-    rainDecodeLut ??= paletteValueLut(RAIN_COLORS, RAIN_EDGES, 20);
-    return rainDecodeLut;
-  }
-  liftDecodeLut ??= paletteValueLut(LIFT_COLORS, LIFT_EDGES, 300);
-  return liftDecodeLut;
+/** The published lift palette, compiled once. */
+export function compiledPalette(): PaletteColorTable {
+  return liftPalette ??= compilePaletteColor(PALETTES.lift, paletteInterpolation(PALETTES.lift));
 }
 
 /**
- * A 1024-entry RGBA ramp from 0 to the kind's maximum value. Themes that remap use their
- * stops; a theme that draws the published palette (Classic) samples that palette, so its
- * lift ramp keeps the published bins.
+ * A 1024-entry RGBA lift ramp from 0 to `MAX_LIFT_VAL`. Themes that remap use their stops;
+ * a theme that draws the published palette (Classic) samples that palette, so its ramp keeps
+ * the published bins.
  */
-export function rampLutFor(kind: RemapKind, theme: MapTheme): Uint8Array {
-  const key = `${kind}:${theme}`;
-  let ramp = rampCache.get(key);
+export function rampLutFor(theme: MapTheme): Uint8Array {
+  let ramp = rampCache.get(theme);
   if (ramp) return ramp;
   ramp = new Uint8Array(STOP_RAMP_SIZE * 4);
-  const option = themeOption(theme), stops = kind === 'rain' ? option.rainStops : option.liftStops;
-  const maxVal = kind === 'rain' ? MAX_RAIN_VAL : MAX_LIFT_VAL;
-  const published = !option.remap ? compiledPalette(kind) : null, source = PALETTES[kind], transparentBelow = 'transparentBelow' in source ? source.transparentBelow : undefined;
+  const option = themeOption(theme), published = !option.remap ? compiledPalette() : null;
   for (let i = 0; i < STOP_RAMP_SIZE; i++) {
-    const val = (i / (STOP_RAMP_SIZE - 1)) * maxVal;
-    if (published && typeof transparentBelow === 'number' && val < transparentBelow) ramp.fill(0, i * 4, i * 4 + 4);
-    else if (published) samplePaletteValueInto(published, val, ramp, i * 4);
-    else sampleStops(stops, val, ramp, i * 4);
+    const val = (i / (STOP_RAMP_SIZE - 1)) * MAX_LIFT_VAL;
+    if (published) samplePaletteValueInto(published, val, ramp, i * 4);
+    else sampleStops(option.liftStops, val, ramp, i * 4);
   }
-  rampCache.set(key, ramp);
+  rampCache.set(theme, ramp);
   return ramp;
 }
 
@@ -85,19 +66,14 @@ function crossesStep(v: number, vr: number, vd: number, invStep: number): boolea
   return (vr >= 0 && ((vr * invStep) | 0) !== band) || (vd >= 0 && ((vd * invStep) | 0) !== band);
 }
 
-function crossesThreshold(v: number, vr: number, vd: number, threshold: number): boolean {
-  return (vr >= 0 && (v < threshold) !== (vr < threshold)) || (vd >= 0 && (v < threshold) !== (vd < threshold));
-}
-
 /**
- * Remaps discrete server palette pixels into theme-specific continuous, terraced,
- * isoline, or hatched meteorological encodings using O(1) prebaked ramp LUTs.
+ * Remaps discrete server lift palette pixels into the theme's continuous or terraced
+ * encoding using O(1) prebaked ramp LUTs. `maskPixels` clears pixels it leaves transparent.
  */
 export function remapRgbaInPlace(
   pixels: Uint8ClampedArray,
   width: number,
   height: number,
-  kind: RemapKind,
   theme: MapTheme,
   maskPixels?: Uint8ClampedArray | null,
   scratchArg?: RemapScratch
@@ -109,9 +85,9 @@ export function remapRgbaInPlace(
   ensureScratchCapacity(scratch, count);
 
   const opt = themeOption(theme);
-  const lut = decodeLutFor(kind);
-  const ramp = rampLutFor(kind, theme);
-  const invMax = (STOP_RAMP_SIZE - 1) / (kind === 'rain' ? MAX_RAIN_VAL : MAX_LIFT_VAL);
+  const lut = liftDecodeLut ??= paletteValueLut(LIFT_COLORS, LIFT_EDGES, 300);
+  const ramp = rampLutFor(theme);
+  const invMax = (STOP_RAMP_SIZE - 1) / MAX_LIFT_VAL;
   const raw = scratch.scalarA;
   const cov = scratch.coverageA;
 
@@ -195,12 +171,9 @@ export function remapRgbaInPlace(
   if (oy0 > 0) pixels.fill(0, 0, oy0 * width * 4);
   if (oy1 + 1 < height) pixels.fill(0, (oy1 + 1) * width * 4, count * 4);
 
-  const isLift = kind === 'lift';
   const mode = opt.liftMode;
   const step = opt.liftContourStepM;
   const invStep = step > 0 ? 1 / step : 0;
-  const rMode = opt.rainMode;
-  const dark = opt.darkChrome;
 
   for (let y = oy0; y <= oy1; y++) {
     const row = y * width;
@@ -223,54 +196,19 @@ export function remapRgbaInPlace(
 
       const vr = x + 1 < width ? smoothVal[i + 1]! : val;
       const vd = y + 1 < height ? smoothVal[i + width]! : val;
-      const onOuterEdge = (x + 1 < width && vr < 0) || (y + 1 < height && vd < 0)
-        || (x > 0 && smoothVal[i - 1]! < 0) || (y > 0 && smoothVal[i - width]! < 0);
-
-      if (isLift) {
-        const sampleVal = mode === 'stepped-contour' && step > 0
-          ? ((val * invStep) | 0) * step + step * 0.5
-          : val;
-        const rIdx = Math.min(STOP_RAMP_SIZE - 1, Math.max(0, (sampleVal * invMax + 0.5) | 0)) * 4;
-        let r = ramp[rIdx]!, g = ramp[rIdx + 1]!, b = ramp[rIdx + 2]!;
-        const scaleA = covAlpha * 1.12;
-        let a = (ramp[rIdx + 3]! * (scaleA > 1 ? 1 : scaleA) + 0.5) | 0;
-
-        if (mode === 'stepped-contour' && invStep > 0 && crossesStep(val, vr, vd, invStep)) {
-          r = r > 56 ? r - 56 : 0; g = g > 48 ? g - 48 : 0; b = b > 34 ? b - 34 : 0;
-          a = a + 55 > 255 ? 255 : (a + 55 < 195 ? 195 : a + 55);
-        }
-        pixels[off] = r; pixels[off + 1] = g; pixels[off + 2] = b; pixels[off + 3] = a;
-        continue;
-      }
-
-      const rIdx = Math.min(STOP_RAMP_SIZE - 1, Math.max(0, (val * invMax + 0.5) | 0)) * 4;
+      const sampleVal = mode === 'stepped-contour' && step > 0
+        ? ((val * invStep) | 0) * step + step * 0.5
+        : val;
+      const rIdx = Math.min(STOP_RAMP_SIZE - 1, Math.max(0, (sampleVal * invMax + 0.5) | 0)) * 4;
       let r = ramp[rIdx]!, g = ramp[rIdx + 1]!, b = ramp[rIdx + 2]!;
       const scaleA = covAlpha * 1.12;
       let a = (ramp[rIdx + 3]! * (scaleA > 1 ? 1 : scaleA) + 0.5) | 0;
 
-      if (rMode === 'hatch') {
-        const stripeWidth = val >= 10 ? 5 : val >= 3 ? 3 : 2;
-        const onStripe = ((x + y) & 7) < stripeWidth;
-        if (onOuterEdge || crossesThreshold(val, vr, vd, 5)) {
-          r = 24; g = 64; b = 172; a = 236;
-        } else if (onStripe) {
-          r = r > 18 ? r - 18 : 0; g = g > 14 ? g - 14 : 0; a = a + 44 > 250 ? 250 : a + 44;
-        } else {
-          a = (a * 0.24) | 0;
-        }
-      } else if (crossesThreshold(val, vr, vd, 10) || crossesThreshold(val, vr, vd, 2)) {
-        if (dark) {
-          r = r + 34 > 255 ? 255 : r + 34; g = g + 38 > 255 ? 255 : g + 38; b = b + 28 > 255 ? 255 : b + 28;
-        } else {
-          r = r > 24 ? r - 24 : 0; g = g > 26 ? g - 26 : 0; b = b > 18 ? b - 18 : 0;
-        }
-        a = a + 28 > 255 ? 255 : a + 28;
+      if (mode === 'stepped-contour' && invStep > 0 && crossesStep(val, vr, vd, invStep)) {
+        r = r > 56 ? r - 56 : 0; g = g > 48 ? g - 48 : 0; b = b > 34 ? b - 34 : 0;
+        a = a + 55 > 255 ? 255 : (a + 55 < 195 ? 195 : a + 55);
       }
-
-      pixels[off] = r;
-      pixels[off + 1] = g;
-      pixels[off + 2] = b;
-      pixels[off + 3] = a;
+      pixels[off] = r; pixels[off + 1] = g; pixels[off + 2] = b; pixels[off + 3] = a;
     }
   }
 }
@@ -309,7 +247,6 @@ export function needsRemap(theme: MapTheme, data: ArrayBuffer): boolean {
 export async function decodeAndRemapBitmap(
   workspace: RemapBitmapWorkspace,
   data: ArrayBuffer,
-  kind: RemapKind,
   theme: MapTheme,
   maskData?: ArrayBuffer | null
 ): Promise<ImageBitmap> {
@@ -325,7 +262,7 @@ export async function decodeAndRemapBitmap(
   try {
     const maskPixels = maskBitmap ? extractPixels(maskBitmap, workspace.maskCanvas).imageData.data : null;
     const { ctx, imageData } = extractPixels(bitmap, workspace.tileCanvas);
-    remapRgbaInPlace(imageData.data, bitmap.width, bitmap.height, kind, theme, maskPixels, workspace.scratch);
+    remapRgbaInPlace(imageData.data, bitmap.width, bitmap.height, theme, maskPixels, workspace.scratch);
     ctx.putImageData(imageData, 0, 0);
     if (typeof workspace.tileCanvas.transferToImageBitmap === 'function') {
       return workspace.tileCanvas.transferToImageBitmap();

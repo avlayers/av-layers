@@ -42,7 +42,8 @@ it('persists a v5 build across local Worker sessions and serves its pinned artif
       const profile = profileResponseSchema.parse(await (await read(`${pinned}/profile?lat=40&lon=-100&frame=f001`)).json());
       expect(profile.frames[0].profile).toMatchObject({ status: 'valid', levels: [expect.any(Object), expect.any(Object), expect.any(Object)] });
       expect(frameProvenanceSchema.parse(await (await read(`${pinned}/provenance?frame=f001`)).json()).hour).toBe(1);
-      const tile = await read(`/tiles/${model}/${buildId}/precip-rate/f001/0/0/0.webp`);
+      const tile = await read(`/tiles/${model}/${buildId}/usable-lift-agl/f001/0/0/0.webp`);
+      expect((await fetch(`${origin}/tiles/${model}/${buildId}/precip-rate/f001/0/0/0.webp`, { signal: AbortSignal.timeout(5000) })).status).toBe(404);
       expect(tile.headers.get('content-type')).toBe('image/webp');
       expect(Buffer.from(await tile.arrayBuffer()).subarray(8, 12).toString()).toBe('WEBP');
       const observeProbe = vi.fn();

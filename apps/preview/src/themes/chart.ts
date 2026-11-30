@@ -1,6 +1,5 @@
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
 import { MAX_LIFT_M, type ThemeRecord } from './theme';
-import { stone } from './stone';
 
 export const chart: ThemeRecord<'chart'> = {
   id: 'chart',
@@ -13,7 +12,6 @@ export const chart: ThemeRecord<'chart'> = {
   darkChrome: false,
   liftMode: 'stepped-contour',
   liftContourStepM: 500,
-  rainMode: 'hatch',
   cloudStyle: 'nephanalysis',
   isobar: { minorColor: 'rgba(15, 76, 92, 0.56)', majorColor: 'rgba(11, 56, 68, 0.88)', haloColor: 'rgba(250, 247, 240, 0.96)', textColor: '#0b3844', highColor: '#0c4a6e', lowColor: '#581c87' },
   cloudContours: { brokenColor: 'rgba(51, 65, 85, 0.50)', overcastColor: 'rgba(15, 23, 42, 0.82)', haloColor: 'rgba(255, 255, 255, 0.92)' },
@@ -33,7 +31,6 @@ export const chart: ThemeRecord<'chart'> = {
     { at: 5400, r: 106, g: 18, b: 45, a: 242 },
     { at: MAX_LIFT_M, r: 78, g: 12, b: 38, a: 248 }
   ],
-  rainStops: stone.rainStops,
   cloudLegend: [
     { color: 'rgba(244, 247, 252, 0.78)', label: '30% Cu' },
     { color: 'rgba(148, 163, 184, 0.48)', label: `${SKY_COVER_TIERS.broken}% BKN` },

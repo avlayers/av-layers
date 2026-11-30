@@ -5,7 +5,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import type { ModelId } from '@av/contracts/publication';
 import type { AltitudeReference } from '../../layers/registry';
 import { frameIndexFor } from '../timeline/timeline-model';
-import { isLiftLayer, layerRecord, liftLayerFor } from '../../layers/registry';
+import { isLiftLayer, layerRecord, liftLayerFor, scalarLayer } from '../../layers/registry';
 
 export const LIFT_LAYERS: readonly LayerId[] = [liftLayerFor('agl'), liftLayerFor('msl')];
 
@@ -21,16 +21,32 @@ export const resumeModelFor = (pending: ModelId | null, requested: ModelId): Mod
   pending ?? (requested === 'auto' ? requested : null);
 
 export const validatedCustomLayer = (build: PinnedBuild | null, requested: LayerId | null): LayerId | null =>
-  requested && build && !build.templates[requested] ? null : requested;
+  requested && build && !drawable(build, requested) ? null : requested;
+
+const fieldless = new Set<string>();
+/**
+ * Records that a build's map-data has no scalar fields (published before them), so its field
+ * layers stop being offered. True the first time for a build.
+ */
+export function markFieldless(buildId: string): boolean {
+  if (fieldless.has(buildId)) return false;
+  fieldless.add(buildId);
+  return true;
+}
+
+/** Whether the map can draw `layer` of `build`: from raster tiles, or from its scalar field in map-data. */
+export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>
+  !!build.templates[layer] || (!!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
 
 export const shortLayerName = (layer: LayerId, descriptor?: { label: string }): string =>
   layerRecord(layer).shortName ?? (descriptor?.label ?? layer).replace(/\s*\(.*\)$/, '');
 
 const liftLayers = (build: PinnedBuild): LayerId[] => LIFT_LAYERS.filter(layer => build.templates[layer]);
 
-const nonLiftLayers = (build: PinnedBuild): LayerId[] =>
-  renderedLayers(build.manifest.layers, build.manifest.descriptors.layers)
-    .filter(layer => build.templates[layer] && !isLiftLayer(layer) && !layerRecord(layer).hidden);
+const nonLiftLayers = (build: PinnedBuild): LayerId[] => {
+  const rendered = new Set(renderedLayers(build.manifest.layers, build.manifest.descriptors.layers));
+  return build.manifest.layers.filter(layer => (rendered.has(layer) || scalarLayer(layer)) && drawable(build, layer) && !isLiftLayer(layer) && !layerRecord(layer).hidden);
+};
 
 export function layerOptions(build: PinnedBuild | null): readonly LayerOption[] {
   if (!build) return [];
@@ -42,7 +58,7 @@ export function layerOptions(build: PinnedBuild | null): readonly LayerOption[] 
 
 export function activeLayer(build: PinnedBuild | null, reference: AltitudeReference, customLayer: LayerId | null): LayerId | null {
   if (!build) return null;
-  if (customLayer && build.templates[customLayer]) return customLayer;
+  if (customLayer && drawable(build, customLayer)) return customLayer;
   const preferred = liftLayerFor(reference);
   return build.templates[preferred] ? preferred : liftLayers(build)[0] ?? nonLiftLayers(build)[0] ?? null;
 }

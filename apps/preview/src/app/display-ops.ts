@@ -1,7 +1,7 @@
 import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, type PinnedBuild, type UnitSystem } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
-import { layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import type { PreviewContext } from './context';
@@ -157,7 +157,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const current = ctx.build();
       if (!current) return;
       const selected = ctx.layer();
-      if (!channel && selected && current.templates[selected] && ctx.intent().liftVisible) live.overlay?.prepare(selected, frameId);
+      if (!channel && selected && drawable(current, selected) && ctx.intent().liftVisible) live.overlay?.prepare(selected, frameId);
       live.sky?.prepare(current, frameId, channel);
     },
 

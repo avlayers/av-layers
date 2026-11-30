@@ -50,7 +50,7 @@ it('serves authenticated bounded chunks and rejects absent references and bad di
   const frame = local.manifest.frames[0].id, store = bucket();
   const result = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
   expect(result.descriptor.frame).toBe(frame);
-  expect(result.descriptor.version).toBe(4);
+  expect(result.descriptor.version).toBe(5);
   expect((await windChunk(store.bucket, local.manifest, entry(), frame, 'fine', 0, ctx, signal)).length).toBe(64 * 64 * WIND_FINE_CELL_BYTES);
   expect((await windChunk(store.bucket, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).length).toBeLessThanOrEqual(256 * 1024);
   expect(store.reads.filter(read => read.length).every(read => read.length! <= 256 * 1024)).toBe(true);

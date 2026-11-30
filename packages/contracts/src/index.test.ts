@@ -19,9 +19,9 @@ describe('contracts', () => {
     expect([...indices.output]).toEqual([0, 31, 32, 65]);
     expect([...indices.active]).toEqual([0, 1, 31, 32, 64, 65]);
   });
-  it('returns specified palette endpoints, no-lift, rain transparency, and own-property palette checks', () => {
+  it('returns specified palette endpoints, no-lift, samples-only rejection, and own-property palette checks', () => {
     expect(paletteColor('usable-lift-msl', null, 1)).toBeNull(); expect(paletteColor('usable-lift-msl', 300, 0)).toBe('#b93b88');
-    expect(paletteColor('usable-lift-agl', 7000, 0)).toBe('#003333'); expect(paletteColor('precip-rate', 0.099, 0)).toBeNull(); expect(paletteColor('precip-rate', 50, 0)).toBe('#963f9c');
+    expect(paletteColor('usable-lift-agl', 7000, 0)).toBe('#003333'); expect(() => paletteColor('precip-rate', 50, 0)).toThrow('no raster palette');
     expect(paletteBinLabel([0, 300, 600], 2, 0)).toBe('0–300');
     expect(paletteBinLabel([0, 300, 600], 2, 1)).toBe('300–600+');
     expect(paletteBinLabel([0.1, 0.5], 2, 1)).toBe('≥ 0.5');
@@ -89,7 +89,7 @@ describe('contracts', () => {
   });
   it('validates artifact records dynamically against declared frames × layers', () => {
     const twoFrameManifest = fixtureManifestV5({
-      layers: ['precip-rate'],
+      layers: ['usable-lift-msl'],
       frames: [
         { id: 'f003', validTime: '2026-10-30T03:00:00Z', intervalStart: '2026-10-30T00:00:00Z', intervalEnd: '2026-10-30T03:00:00Z' },
         { id: 'f006', validTime: '2026-10-30T06:00:00Z', intervalStart: '2026-10-30T03:00:00Z', intervalEnd: '2026-10-30T06:00:00Z' }
@@ -98,12 +98,12 @@ describe('contracts', () => {
     expect(() => validateArtifactRecordsV5(twoFrameManifest)).not.toThrow();
     twoFrameManifest.method.id = 'unrelated-method-v1';
     expect(() => validateArtifactRecordsV5(twoFrameManifest)).toThrow('published descriptor snapshots');
-    twoFrameManifest.method.id = 'retained-precipitation-rate-v0';
-    const stored = twoFrameManifest.descriptors.methods[twoFrameManifest.descriptors.layers['precip-rate']!.methodId]!;
+    twoFrameManifest.method.id = 'retained-terrain-column-v0';
+    const stored = twoFrameManifest.descriptors.methods[twoFrameManifest.descriptors.layers['usable-lift-msl']!.methodId]!;
     delete twoFrameManifest.descriptors.methods[stored.id];
     stored.id = twoFrameManifest.method.id;
     twoFrameManifest.descriptors.methods[stored.id] = stored;
-    twoFrameManifest.descriptors.layers['precip-rate'].methodId = stored.id;
+    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) twoFrameManifest.descriptors.layers[layer].methodId = stored.id;
     expect(() => validateArtifactRecordsV5(twoFrameManifest)).not.toThrow();
   });
   it('requires latest membership and caps retained builds', () => {

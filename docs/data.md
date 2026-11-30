@@ -31,7 +31,10 @@ Samples carry the value and status.
 Each build's manifest descriptors list its available layers and delivery.
 [Native fields](../packages/contracts/src/layers.ts) add lift, flux,
 surface, cloud, stability and wind samples. Map layers carry palettes; native
-scalar channels use point queries.
+scalar channels use point queries. Maps draw `precip-rate` from its
+[`field-precip-rate`](#numeric-wind-map-data) map data. Builds published before
+that change list `precip-rate` with the `rain` palette, and the API serves their
+tiles until those builds expire.
 
 GFS, RRFS and HRDPS use surface CAPE and valid-time 10 m gusts (`GUST` or
 `GUST_AGL-10m`); HRDPS masks `CAPE_Sfc` sentinels (`-1`, `-999`) as unavailable. ICON-EU uses
@@ -125,7 +128,7 @@ the 7-day `N` / `N-1` retention policy in
 | Scalar sample shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/samples/g{group}-b{shard}.bin` | `frame-group-block-shards-v1` | `16 × 16` blocks with `+1` right/bottom seam (`17 × 17` interior cells), 5-byte cell records (`f32 value`, `u8 flags`) across `group.frameCount × surface.layers.length` channels; [sample-pack.ts](../packages/forecast/src/sample-pack.ts) |
 | Native profile shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/profiles/g{group}-b{shard}.bin` | `native-column-profile-v1` | Same `16 × 16` block/seam geometry; `8 + 14 × levelCount` bytes per cell-frame (`i16 terrainM`, `u16 count`, `u8 status`, `u8 version = 1`, `u16 sfcPressureDecaPa`, and `levelCount` ascending 14-byte levels); [profile-pack.ts](../packages/forecast/src/profile-pack.ts) |
 | Map raster archives | `builds/{model}/{buildId}/{layer}/{frame}.pmtiles` | PMTiles v3 (`256 × 256` lossless WebP) | Rendered for `renderedLayers(manifest.layers)` across the `mapFrameCount` prefix; [render.ts](../apps/batch/src/render.ts) |
-| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 4` | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}` and `lift-{stride}` chunks with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
+| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 5` (`4` on older builds) | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}`, `lift-{stride}` and `field-{layer}` chunks (byte planes in version 5) with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
 
 ## Numeric wind map data
 
@@ -136,15 +139,16 @@ builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
 [wind-data.ts](../packages/contracts/src/wind-data.ts) owns the wire contract:
 
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}` returns a JSON
-  `WindFrameDescriptor` (`version: 4`, `tileSize: 16`, `fineTileSize: 64`,
+  `WindFrameDescriptor` (`version: 5`, or `4` on older builds; `tileSize: 16`, `fineTileSize: 64`,
   `levels`, `wind`, `fine`, optional `overview`, the `lift` pyramid (each level with
-  `stride`, optional `mask` and `shards`), and optional canonical base64
+  `stride`, optional `mask` and `shards`), version 5 `fields` (one scalar pyramid per
+  layer with `scale`, `offset`, `levels` and `shards`), and optional canonical base64
   bitsets `windMask` / `fineMask`). When a mask is present, bit `i` (`bytes[i >> 3] & (1 << (i & 7))`)
   marks whether logical row-major tile `i` intersects active coverage; all-outside
   tiles are omitted and compact slot `s` maps to the `s`-th set bit.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}` returns raw
   `application/octet-stream` bytes for `kind` in `wind`, `fine`,
-  `overview-{stride}` or `lift-{stride}`. `{tile}` is either a single compact
+  `overview-{stride}`, `lift-{stride}` or `field-{layer}`. `{tile}` is either a single compact
   slot (`0`) or a contiguous single-page inclusive span (`start-end`, up to `1 MiB`
   and `64` chunks). A `200` chunk response is gzip-compressed on send.
   Each page stores up to `512` equal-sized chunks in `{kind}-{page}.bin` paired
@@ -179,6 +183,26 @@ Little-endian binary chunk layouts:
   screen pixels (fine tiles when no `lift-{stride}` level is that fine), keeps a
   level up to 2.5 pixels a cell while zooming, and steps coarser while the
   fetched set would pass 1 MiB or the mosaic 2 MiB.
+- Version 5 stores each `fine` and `lift-{stride}` chunk as byte planes: byte 0
+  of every cell in row-major order, then byte 1 of every cell, and so on. The
+  cell layouts above are unchanged; only the byte order changes, which compresses
+  about a quarter smaller. Each chunk's SHA-256 covers its stored (planar) bytes.
+  Version 4 stores the cells interleaved. The API and clients read both versions,
+  so the API and preview must deploy before the batch publishes version 5.
+- `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
+  values, one per [`FIELD_ENCODINGS`](../packages/contracts/src/wind-data.ts) entry
+  (today `precip-rate` and `thermal-velocity`). The descriptor's `fields`
+  entry gives `layer`, `scale`, `offset`, its pyramid `levels` (strides doubling
+  from 1, each with an optional `mask`) and one `shards` list for the whole
+  pyramid: chunk ids run level after level, finest first, so stride `s` starts
+  after every stored tile of the finer levels (`fieldLevelOffsets`). Each chunk is
+  `64 × 64` cells of 3 bytes (`u16 stored`, `u8 flags`) in byte planes, with
+  `stored = round(value × scale) + offset` and 0 where the status is unavailable or
+  outside. Native tiles are stored when they hold an acquired cell; a level tile
+  when it covers a stored tile below. Cells outside the output coverage are
+  outside. Each coarser cell takes its status from 2 × 2 cells as the lift pyramid
+  does, and its value by the entry's `aggregate`: the mean of the valid cells, or
+  `max`, the most positive valid cell, so a thin ascent line beside a sink survives.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.

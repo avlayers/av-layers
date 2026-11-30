@@ -1,15 +1,16 @@
 /**
- * Browser check for the lift map layer: draws a synthetic mosaic that covers every status
- * branch and compares the read-back pixels with the CPU colouriser. Run by
+ * Browser check for the numeric map layer: draws synthetic lift and climb mosaics that cover
+ * every status branch and compares the read-back pixels with the CPU colouriser. Run by
  * scripts/lift-map-smoke.ts; not part of the app bundle.
  */
 import { Deck, MapView } from '@deck.gl/core';
-import type { LiftLayer, LiftMosaic } from '@av/client';
+import type { FieldMapSource, FieldMosaic, LiftLayer, LiftMosaic } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { encodeLift } from '@av/contracts/wind-data';
-import { colourLiftTexel, liftRamp, type Rgba } from './src/features/lift-map/lift-colour';
+import { FIELD_ENCODINGS, encodeLift } from '@av/contracts/wind-data';
+import { colourTexel, liftPicture, liftRamp, type NumericPicture, type Rgba } from './src/features/lift-map/lift-colour';
 import { LiftMapLayer } from './src/features/lift-map/lift-map-layer';
+import { fieldKind } from './src/features/lift-map/numeric-kinds';
 
 // ±3 per channel: the CPU rule rounds once, the GPU rounds the ramp texel and again on output.
 const SIZE = 64, CANVAS = 512, TOLERANCE = 3;
@@ -29,20 +30,41 @@ function syntheticMosaic(): LiftMosaic {
   return { buildId: 'check', frame: 'f', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, msl, agl, mslFlags, aglFlags, bytes: n * 6, release() {} };
 }
 
-export interface LiftMapCheck { layer: LiftLayer; compared: number; mismatched: number; maxDiff: number; drawn: number; sample?: { expected: number[]; actual: number[]; tex: [number, number] } }
+/** Climb strength from −1 to 6 m/s, past both ends of the 0 … 5 m/s ramp, with unavailable and outside blocks. */
+function syntheticField(): FieldMosaic {
+  const n = SIZE * SIZE, { scale, offset } = FIELD_ENCODINGS['thermal-velocity']!, values = new Uint16Array(n), flags = new Uint8Array(n);
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = y * SIZE + x, block = ((y >> 3) * 8 + (x >> 3)) % 7;
+    flags[i] = block === 4 ? STATUS_UNAVAILABLE : block === 5 ? STATUS_OUTSIDE : STATUS_VALID;
+    values[i] = flags[i] >= STATUS_UNAVAILABLE ? 0 : Math.round((-1 + x * 0.1 + y * 0.01) * scale) + offset;
+  }
+  return { buildId: 'check', frame: 'f', layer: 'thermal-velocity', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
+}
 
-async function check(layer: LiftLayer): Promise<LiftMapCheck> {
+export interface LiftMapCheck { layer: string; compared: number; mismatched: number; maxDiff: number; drawn: number; sample?: { expected: number[]; actual: number[]; tex: [number, number] } }
+
+/** A lift layer, with a visible no-lift colour where the layer zeroes no-lift texels. */
+function liftCheck(layer: LiftLayer) {
+  const mosaic = syntheticMosaic(), picture = liftPicture(mosaic, layer), noLift: Rgba = picture.zeroNoLift ? [10, 200, 30, 180] : [0, 0, 0, 0];
+  return check(layer, mosaic, { ...picture, noLift }, liftRamp('stone'));
+}
+
+function fieldCheck() {
+  const mosaic = syntheticField(), kind = fieldKind({} as FieldMapSource);
+  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'thermal-velocity'), kind.ramp('thermal-velocity', 'slate'));
+}
+
+async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: NumericPicture, ramp: Uint8Array): Promise<LiftMapCheck> {
   const parent = document.createElement('div');
   parent.style.cssText = `position:absolute;left:0;top:0;width:${CANVAS}px;height:${CANVAS}px`;
   document.body.append(parent);
-  const mosaic = syntheticMosaic(), ramp = liftRamp('stone'), noLift: Rgba = layer === 'usable-lift-agl' ? [10, 200, 30, 180] : [0, 0, 0, 0];
   // Mosaic texels span lon 9.875 … 25.875 and lat −3.125 … 12.875.
   const viewState = { longitude: 17.875, latitude: 4.875, zoom: 4.9, pitch: 0, bearing: 0 };
   let drawn = 0;
   const pixels = await new Promise<Uint8Array>((resolve, reject) => {
     const deck = new Deck({
       parent, width: CANVAS, height: CANVAS, useDevicePixels: false, views: new MapView({ repeat: false }), viewState, controller: false,
-      layers: [new LiftMapLayer({ id: 'lift', mosaic, mosaicSerial: 1, layer, ramp, rampSerial: 1, noLift, opacity: 1, grid, onDrawn: () => { drawn++; } })],
+      layers: [new LiftMapLayer({ id: 'lift', mosaic, mosaicSerial: 1, picture, ramp, rampSerial: 1, opacity: 1, grid, onDrawn: () => { drawn++; } })],
       onError: error => reject(error),
       onAfterRender: ({ device }) => {
         if (!drawn) return;
@@ -62,7 +84,7 @@ async function check(layer: LiftLayer): Promise<LiftMapCheck> {
     const [lon, lat] = viewport.unproject([px + 0.5, py + 0.5]) as [number, number];
     const tx = (lon - grid.lon0) / grid.dx - mosaic.originX + 0.5, ty = (lat - grid.lat0) / grid.dy - mosaic.originY + 0.5;
     if (tx < 0.5 || ty < 0.5 || tx > SIZE - 0.5 || ty > SIZE - 0.5 || near(tx) || near(ty) || near(tx - 0.5) || near(ty - 0.5)) continue;
-    colourLiftTexel(mosaic, layer, tx, ty, ramp, noLift, expected);
+    colourTexel(picture, tx, ty, ramp, expected);
     const a = expected[3]!, premultiplied = [expected[0]! * a / 255, expected[1]! * a / 255, expected[2]! * a / 255, a];
     const offset = ((CANVAS - 1 - py) * CANVAS + px) * 4, actual = [...pixels.subarray(offset, offset + 4)];
     const diff = Math.max(...premultiplied.map((value, channel) => Math.abs(value - actual[channel]!)));
@@ -73,4 +95,4 @@ async function check(layer: LiftLayer): Promise<LiftMapCheck> {
   return { layer, compared, mismatched, maxDiff, drawn, sample };
 }
 
-(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await check('usable-lift-msl'), await check('usable-lift-agl')];
+(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck()];

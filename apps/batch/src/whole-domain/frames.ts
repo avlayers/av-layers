@@ -53,7 +53,8 @@ export interface WholeDomainFrameOptions extends FrameBuildOptions, ForecastInpu
   deadlineAt?: number;
   journalPrefix: string;
   sampleGroup?: number;
-  onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal) => Promise<void>;
+  /** `native` holds the frame's native scalar fields, for the ones map-data publishes. */
+  onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal, native?: Partial<Record<LayerId, GridField>>) => Promise<void>;
 }
 
 export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): Promise<WholeDomainFrameResult> {
@@ -127,7 +128,6 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const diagnosticCells = mask.grid.width * mask.grid.height;
     const diagnostics = mapFrames ? { ceilingMslM: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), buoyancyM2S3: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), branch: new Uint8Array(new SharedArrayBuffer(diagnosticCells)) } : undefined;
     const rendererOptions = { signal, rasterWorkers: capacity.rasterWorkers, rasterSharedInputBytes: capacity.rasterSharedInputBytes };
-    const nativeRenderer = createRenderer(coverageAtZoom(mask, product.maxNativeZoom), rendererOptions);
     const fineRenderer = createRenderer(coverageAtZoom(prepared.fine.mask, product.maxNativeZoom), rendererOptions);
     const frames: ManifestV5['frames'] = [], artifacts: ManifestV5['artifacts'] = [], receipts: WholeDomainFrameResult['receipts'] = [], summaries: Record<string, Record<string, unknown>> = {};
     const fineCells = prepared.fine.mask.coverage.offsets[prepared.fine.mask.coverage.blockIds.length]!;
@@ -184,7 +184,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       if (options.onNumericFrame && fineFields) {
         const msl = fineFields['usable-lift-msl'], agl = fineFields['usable-lift-agl'];
         if (!msl || !agl) throw new Error('Numeric map data requires fine MSL and AGL lift');
-        await options.onNumericFrame(frame, id, { msl, agl }, prepared, terrainData!, signal);
+        await options.onNumericFrame(frame, id, { msl, agl }, prepared, terrainData!, signal, nativeFields);
       }
       const deriveFineWallMs = Date.now() - tFine;
       summaries[id] = summarizeFields(nativeFields, mask, outputIndices, frameLayers, scalarRejections);
@@ -213,23 +213,21 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       })().catch(error => abortFrame(error, 'pack', hour));
       void packing.catch(() => {});
       const tRender = Date.now(); phase = 'render';
-      const nativeTargets: { path: string; field: GridField; layer: LayerId }[] = [];
+      // Only fine-surface lift is published as image tiles; native layers are numeric only.
       const fineTargets: { path: string; field: PackedGridField; layer: LayerId }[] = [];
       for (const layer of inMap ? renderedLayers(product.layers) : []) {
+        if (layerSurface(layer) !== 'fine') throw new Error(`Rendered layer ${layer} is not on the fine surface`);
         const tilesKey = `${prefix}/${layer}/${id}.pmtiles`, path = localPath(root, tilesKey);
-        if (layerSurface(layer) === 'native') nativeTargets.push({ path, field: nativeFields[layer]!, layer });
-        else fineTargets.push({ path, field: fineFields![layer as keyof NonNullable<typeof fineFields>]!, layer });
+        fineTargets.push({ path, field: fineFields![layer as keyof NonNullable<typeof fineFields>]!, layer });
       }
-      if (nativeTargets.length) await nativeRenderer.renderArchives(nativeTargets);
-      const renderNativeWallMs = Date.now() - tRender, tFineRender = Date.now();
       if (fineTargets.length) await fineRenderer.renderArchives(fineTargets);
-      const renderFineWallMs = Date.now() - tFineRender;
+      const renderFineWallMs = Date.now() - tRender;
       renderMs += Date.now() - tRender;
       await packing;
       packing = undefined;
-      summaries[id].timings = { acquireWaitWallMs, acquireTotalWorkMs, deriveNativeWallMs, deriveFineWallMs, packWriteWallMs, renderNativeWallMs, renderFineWallMs };
+      summaries[id].timings = { acquireWaitWallMs, acquireTotalWorkMs, deriveNativeWallMs, deriveFineWallMs, packWriteWallMs, renderFineWallMs };
       phase = 'hash-artifacts';
-      for (const target of [...nativeTargets, ...fineTargets]) {
+      for (const target of fineTargets) {
         const layer = target.layer;
         artifacts.push({ layer, frame: id, tilesKey: `${prefix}/${layer}/${id}.pmtiles`, tilesSha256: await fileSha256(target.path) });
       }
@@ -261,7 +259,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     packMs += Date.now() - tPack;
     return { cycle, frames, artifacts, receipts, surfaces, capacity, metrics: {
       frames: summaries, phasesMs: { acquireMs, deriveMs, packMs, renderMs },
-      renderer: { native: nativeRenderer.metrics(), fine: fineRenderer.metrics(), packFinishWallMs }, acquisition: acquisition.stats,
+      renderer: { native: { tiles: 0 }, fine: fineRenderer.metrics(), packFinishWallMs }, acquisition: acquisition.stats,
       elapsedMs: Date.now() - started, peakRssBytes: process.resourceUsage().maxRSS * 1024
     } };
   } catch (caught) {

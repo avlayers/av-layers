@@ -1,4 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { prefersReducedMotion } from '../../platform/motion';
 import { calibrateMercatorProjector, invMercY, type FastMercatorProjector } from './mercator';
 import { alignedTo, lonWindow } from './lon-window';
 import { MIN_RAIN_MMH, samplePrecipMmh, type PrecipBounds, type PrecipField } from './precip-field';
@@ -180,12 +181,6 @@ export class RainAnimator {
     return (x >>> 0) * (1 / 4294967296);
   }
 
-  private prefersReducedMotion(): boolean {
-    return typeof window !== 'undefined'
-      && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
   private hasActiveRain(): boolean {
     return Boolean(
       this.ctx && this.visible && this.opacity > 0.02
@@ -195,7 +190,7 @@ export class RainAnimator {
   }
 
   private shouldRenderStatic(): boolean {
-    return this.hasActiveRain() && this.prefersReducedMotion();
+    return this.hasActiveRain() && prefersReducedMotion();
   }
 
   private currentViewBounds(): PrecipBounds {
@@ -314,7 +309,7 @@ export class RainAnimator {
       if (!this.visible || !this.hasActiveRain()) this.clearCanvas();
       return;
     }
-    if (this.prefersReducedMotion()) {
+    if (prefersReducedMotion()) {
       this.stopLoop();
       this.drawFrame(0);
       return;

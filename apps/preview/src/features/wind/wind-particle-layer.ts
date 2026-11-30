@@ -362,6 +362,8 @@ interface ParticleState {
   trailSteps?: number;
   lastStepMs?: number;
   prewarmed?: boolean;
+  /** Pending redraw for the next simulation step. */
+  stepTimer?: ReturnType<typeof setTimeout>;
 }
 
 /** GPU Transform-Feedback streamline layer matching prod advection and valid-donor sampling. */
@@ -408,10 +410,11 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       this.uploadWind(props.prepared);
       // Particles live in lon/lat and respawn outside the spawn bounds, so a new viewport or
       // resolution of the same field only swaps the texture; a new frame or height restarts them.
-      if (!fresh && this.state.seededField !== (props.fieldKey ?? '')) this.reseed();
+      if (!fresh && this.state.seededField !== (props.fieldKey ?? '')) this.reseed(props.paused);
     }
     this.state.seededField = props.fieldKey ?? '';
-    if (!props.paused && !this.state.prewarmed) {
+    // Paused trails still show one prewarmed picture; a hidden page prewarms when it shows again.
+    if (!this.state.prewarmed && (typeof document === 'undefined' || !document.hidden)) {
       this.state.prewarmed = true;
       for (let i = 0; i < prewarmSteps; i++) this.stepSimulation(STEP_SEC, i * 0.173 + 0.11);
       this.state.lastStepMs = performance.now();
@@ -449,11 +452,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
 
     if (!paused && !throttled && (typeof document === 'undefined' || !document.hidden)) {
       const now = performance.now();
-      if (!this.state.prewarmed) {
-        this.state.prewarmed = true;
-        for (let i = 0; i < PREWARM_STEPS; i++) this.stepSimulation(STEP_SEC, i * 0.173 + 0.11);
-        this.state.lastStepMs = now;
-      } else if (this.state.lastStepMs === undefined) {
+      if (this.state.lastStepMs === undefined) {
         this.stepSimulation(STEP_SEC, (now % 10000) * 0.001);
         this.state.lastStepMs = now;
       } else {
@@ -467,10 +466,21 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
           if (now - this.state.lastStepMs > 120) this.state.lastStepMs = now;
         }
       }
-      this.setNeedsRedraw();
+      this.scheduleStep(now);
     } else {
       this.state.lastStepMs = undefined;
     }
+  }
+
+  /**
+   * Asks for the frame that draws the next simulation step. The draw shader has no clock, so frames
+   * between steps repeat the last picture; redrawing only when a step is due leaves a still map idle
+   * between steps (the interleaved overlay repaints the whole map for each redraw).
+   */
+  private scheduleStep(now: number): void {
+    if (this.state.stepTimer !== undefined) return;
+    const due = Math.max(0, (this.state.lastStepMs ?? now) + STEP_SEC * 1000 - now);
+    this.state.stepTimer = setTimeout(() => { this.state.stepTimer = undefined; this.setNeedsRedraw(); }, due);
   }
 
   private stepSimulation(dt: number, seed: number): void {
@@ -582,14 +592,14 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
 
   /**
    * A new field restarts particles. Full quality skips the synchronous prewarm and regrows
-   * trails over the draw loop; the reduced profile never steps in draw, so it prewarms again.
+   * trails over the draw loop; the reduced profile and paused trails never step in draw, so they prewarm again.
    * Both buffers hold trail history beyond the feedback range, so both are cleared.
    */
-  private reseed(): void {
+  private reseed(paused: boolean): void {
     const { currBuffer, prevBuffer, zeros } = this.state;
     if (!currBuffer || !prevBuffer || !zeros) return;
     currBuffer.write(zeros); prevBuffer.write(zeros);
-    this.state.prewarmed = !isSoftwareOrAutomatedRenderer();
+    this.state.prewarmed = !paused && !isSoftwareOrAutomatedRenderer();
     this.state.lastStepMs = undefined;
   }
 
@@ -619,6 +629,8 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   }
 
   private destroyResources(): void {
+    clearTimeout(this.state.stepTimer);
+    this.state.stepTimer = undefined;
     this.state.model?.destroy();
     this.state.transform?.transformFeedback?.destroy();
     this.state.transform?.destroy();

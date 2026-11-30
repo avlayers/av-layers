@@ -16,7 +16,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const validTime = cur.model === AUTO_MODEL_ID ? cur.requestedTime ?? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
       history.write({
         model: cur.model, reference: cur.reference, layer: cur.customLayer, opacity: cur.opacity,
-        lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme, dockView: cur.dockView,
+        lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
         ...(cur.windVisibleOverride !== null ? { windVisible: cur.windVisible } : {}),
         windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units
@@ -32,11 +32,10 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         writer.intent({
           reference: urlState.reference,
           customLayer: restoredCustomLayer(ctx.build(), visibleCustomLayer(urlState.layer), Boolean(urlState.model && urlState.model !== ctx.intent().model)),
-          theme: display.theme, dockView: display.dockView, opacity: display.opacity,
+          theme: display.theme, opacity: display.opacity,
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible,
           isobarsVisible: display.isobarsVisible, peeking: false
         });
-        live.timeline?.setVariant?.(display.dockView);
         ops.syncChannels();
         if (display.units !== ctx.intent().units) ops.setUnits(display.units);
         live.wind?.restore({ visible: display.windVisible, style: display.windStyle, height: display.windHeight }, urlState.windVisible);

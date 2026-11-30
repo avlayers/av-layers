@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
-import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
+import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
 import { assertForecastInputs, BUILD_BUDGETS, forecastPlanDeadline, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
@@ -117,7 +117,7 @@ function assertWholeDomainReceipt(receipt: WholeDomainReceipt, plan: BuildPlan, 
     const keys = new Set<string>(), base = `${prefix}/map-data/`;
     for (const object of receipt.numeric.objects) {
       const path = object.key.slice(base.length), [frame, file, extra] = path.split('/');
-      const valid = numericFrames.includes(frame.replace(/\.json$/, '')) && (file === undefined ? frame.endsWith('.json') : extra === undefined && /^(wind|fine|(?:overview|lift)-[1-9][0-9]{0,4})-(0|[1-9][0-9]*)\.(bin|idx)$/.test(file));
+      const valid = numericFrames.includes(frame.replace(/\.json$/, '')) && (file === undefined ? frame.endsWith('.json') : extra === undefined && /^(wind|fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])-(0|[1-9][0-9]*)\.(bin|idx)$/.test(file));
       if (!object.key.startsWith(base) || !valid || keys.has(object.key)) throw new Error('Forecast shard numeric object mismatch');
       keys.add(object.key);
     }
@@ -145,7 +145,7 @@ function assertWholeDomainReceipt(receipt: WholeDomainReceipt, plan: BuildPlan, 
       return item.firstBlock !== expected.firstBlock || item.blockCount !== expected.blockCount || item.bytes !== expected.byteLength
         || item.storedCells !== expected.byteLength / (surface.channelCount * CELL_BYTES);
     })) throw new Error('Forecast shard surface block layout mismatch');
-    const requiresProfiles = id === 'native' && renderedLayers(product.layers).length !== product.layers.length;
+    const requiresProfiles = id === 'native' && publishesNativeProfiles(product.layers);
     if (requiresProfiles !== !!surface.profiles) throw new Error('Forecast shard profile set mismatch');
     if (surface.profiles) {
       const profiles = surface.profiles;

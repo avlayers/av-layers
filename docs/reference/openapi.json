@@ -1359,6 +1359,99 @@
       "WindFrameDescriptor": {
         "additionalProperties": false,
         "properties": {
+          "fields": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "layer": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}[a-z0-9]$",
+                  "type": "string"
+                },
+                "levels": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "mask": {
+                        "maxLength": 8192,
+                        "minLength": 4,
+                        "type": "string"
+                      },
+                      "stride": {
+                        "maximum": 65536,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "stride"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 17,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "offset": {
+                  "maximum": 65535,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "scale": {
+                  "exclusiveMinimum": true,
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "shards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bytes": {
+                        "exclusiveMinimum": true,
+                        "maximum": 268435456,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "count": {
+                        "exclusiveMinimum": true,
+                        "maximum": 512,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "indexSha256": {
+                        "pattern": "^[a-f0-9]{64}$",
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "pattern": "^[a-f0-9]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "sha256",
+                      "bytes",
+                      "indexSha256",
+                      "count"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 128,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "layer",
+                "scale",
+                "offset",
+                "levels",
+                "shards"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
           "fine": {
             "items": {
               "additionalProperties": false,
@@ -1539,10 +1632,20 @@
             "type": "integer"
           },
           "version": {
-            "enum": [
-              4
-            ],
-            "type": "number"
+            "anyOf": [
+              {
+                "enum": [
+                  4
+                ],
+                "type": "number"
+              },
+              {
+                "enum": [
+                  5
+                ],
+                "type": "number"
+              }
+            ]
           },
           "wind": {
             "items": {
@@ -3366,7 +3469,7 @@
                 }
               }
             },
-            "description": "Verified numeric wind, fine, overview or lift chunk (single tile or start-end span)"
+            "description": "Verified numeric wind, fine, overview, lift or scalar field chunk (single tile or start-end span)"
           },
           "400": {
             "content": {

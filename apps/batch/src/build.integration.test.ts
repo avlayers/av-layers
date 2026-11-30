@@ -58,7 +58,7 @@ it('writes an admitted v5 build with a map prefix, native tail and indexed sourc
     expect(surface.samples.channelCount).toBe(surface.layers.length * (surface.kind === 'fine' ? 1 : 2));
     for (const shard of surface.samples.shards) expect((await stat(join(out, shard.key))).size).toBe(shard.bytes);
   }
-  expect(manifest.artifacts).toHaveLength(3);
+  expect(manifest.artifacts.map(artifact => artifact.layer)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
   for (const artifact of manifest.artifacts) expect((await stat(join(out, artifact.tilesKey))).size).toBeGreaterThan(127);
   expect(() => assertValidatedBuild(out, manifest, seal!)).not.toThrow();
   expect(() => assertValidatedBuild(join(out, 'another'), manifest, seal!)).toThrow('changed');

@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, windLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { encodeWindColumns } from '@av/forecast/wind';
 import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
-import { LIFT_VIEW_MAX_BYTES, LiftMapSource, fineCellMetres, selectLiftStride } from './client-lift-map.ts';
+import { LiftMapSource } from './client-lift-map.ts';
+import { MOSAIC_VIEW_MAX_BYTES as LIFT_VIEW_MAX_BYTES, fineCellMetres, selectLiftStride } from './client-numeric-mosaic.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
 
@@ -72,7 +73,9 @@ function mapData(fine: Grid, options: { fineTiles?: number[]; version?: number; 
     requests.push(path);
     if (path.endsWith(`/data/${frame}`)) return new Response(JSON.stringify(descriptor), { headers: { 'content-type': 'application/json' } });
     const [kind, tile] = path.split('/').slice(-2) as [string, string];
-    const bytes = kind === 'wind' ? windChunk : kind === 'fine' ? fineChunk(Number(tile)) : liftChunk(Number(kind.slice(5)), Number(tile));
+    const cells = kind === 'wind' ? windChunk : kind === 'fine' ? fineChunk(Number(tile)) : liftChunk(Number(kind.slice(5)), Number(tile));
+    // Version 5 serves fine and lift chunks as byte planes.
+    const bytes = kind !== 'wind' && (options.version ?? 4) >= 5 ? toBytePlanes(cells, kind === 'fine' ? WIND_FINE_CELL_BYTES : LIFT_OVERVIEW_CELL_BYTES) : cells;
     return new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'application/octet-stream' } });
   });
   return { pinned, frame, fetchImpl, requests, chunkRequests: () => requests.filter(path => !path.endsWith(`/data/${frame}`)) };
@@ -331,4 +334,33 @@ it('keeps the hysteresis of the latest foreground view when an older load finish
   if (old === 'unavailable' || newer === 'unavailable') throw new Error('Expected mosaics');
   expect(old.stride).not.toBe(newer.stride);
   expect((source as unknown as { previousStride: Map<string, number> }).previousStride.get(fixture.pinned.manifest.buildId)).toBe(newer.stride);
+});
+
+it('coarsens a request by at least the factor asked, capped at the coarsest level, without moving the held level', async () => {
+  const fixture = mapData(regional), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const stride = async (metresPerPixel: number, coarsen?: number) => {
+    const mosaic = await source.load({ ...view(fixture, [20, 5, 30, 10], metresPerPixel), ...(coarsen ? { coarsen } : {}) });
+    if (mosaic === 'unavailable') throw new Error('unavailable');
+    mosaic.release(); return mosaic.stride;
+  };
+  expect(await stride(60_000)).toBe(4);
+  expect(await stride(60_000, 4)).toBe(16);
+  expect(await stride(20_000, 4)).toBe(4);
+  expect(await stride(1e7, 4)).toBe(16);
+  // The held level survives the coarse loads: 50 km still draws from level 4, not 2.
+  expect(await stride(50_000)).toBe(4);
+});
+
+it('reads byte-plane fine and lift chunks from version 5 map-data as it reads version 4', async () => {
+  const texels = async (version: number) => {
+    const fixture = mapData(regional, { version }), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+    const fine = await source.load(view(fixture, [20, 5, 30, 10], 20_000)), coarse = await source.load(view(fixture, [0, 0, 120, 60], 1e7));
+    if (fine === 'unavailable' || coarse === 'unavailable') throw new Error('unavailable');
+    fine.release(); coarse.release();
+    return [texel(fine, 100, 40), texel(fine, fine.originX, fine.originY), texel(coarse, 5, 3)];
+  };
+  const planar = await texels(5);
+  expect(planar[0]).toEqual({ msl: 200, agl: 90, mslFlags: STATUS_VALID, aglFlags: STATUS_VALID });
+  expect(planar[2]).toMatchObject({ msl: 16_005, agl: 16_003 });
+  expect(planar).toEqual(await texels(4));
 });

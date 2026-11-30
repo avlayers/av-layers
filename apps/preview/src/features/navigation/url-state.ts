@@ -2,7 +2,6 @@ import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 import { AUTO_MODEL_ID, type UnitSystem } from '@av/client';
-import { DEFAULT_DOCK_VIEW, isDockViewId, type DockViewId } from '../controls/bottom-dock-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, layerRecord, type AltitudeReference } from '../../layers/registry';
 
@@ -35,7 +34,6 @@ export function previewQuery(search: string, offline: boolean) {
   const wstyle = params.get('wstyle');
   const units = params.get('units');
   const theme = params.get('theme');
-  const dock = params.get('dock');
   return {
     model: model && (model === AUTO_MODEL_ID ? !offline : offline || MODEL_OPTIONS.some(option => option.modelId === model)) ? model : null,
     reference,
@@ -43,7 +41,6 @@ export function previewQuery(search: string, offline: boolean) {
     opacity: opacity === null ? null : Math.min(1, Math.max(0, opacity)),
     validTime: params.get('t'),
     theme: parseMapTheme(theme),
-    dockView: isDockViewId(dock) ? dock : null,
     liftVisible: parseFlag(params.get('lift')),
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
@@ -67,7 +64,6 @@ export function previewUrl(pathname: string, state: {
   zoom: number;
   validTime?: string;
   theme?: MapTheme;
-  dockView?: DockViewId;
   liftVisible?: boolean;
   cloudsVisible?: boolean;
   rainVisible?: boolean;
@@ -84,7 +80,6 @@ export function previewUrl(pathname: string, state: {
   if (state.layer && !isLiftLayer(state.layer)) params.set('layer', state.layer);
   if (state.validTime) params.set('t', state.validTime);
   if (state.theme && state.theme !== DEFAULT_THEME) params.set('theme', state.theme);
-  if (state.dockView && state.dockView !== DEFAULT_DOCK_VIEW) params.set('dock', state.dockView);
   if (state.liftVisible === false) params.set('lift', '0');
   if (state.cloudsVisible === false) params.set('clouds', '0');
   if (state.rainVisible === false) params.set('rain', '0');

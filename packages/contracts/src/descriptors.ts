@@ -1,7 +1,7 @@
 import z from 'zod';
 import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
 import { weatherFieldDefinition } from './field-definitions.js';
-import { LAYERS, PALETTES, renderedLayers, layerPalette, type LayerId } from './layers.js';
+import { LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
 import type { ProductDefinition } from './product.js';
 import { descriptorSchema, recipeIdentitySchema } from './publication.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -32,10 +32,22 @@ function snapshotFluxInputs(raw: unknown): unknown {
   if (!FLUX_INPUTS.some(input => method.inputs[input])) return raw;
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
-export function createProductDescriptors(product: ProductDefinition): z.infer<typeof descriptorSchema> {
+export interface DescriptorOptions {
+  /**
+   * Builds published before rain moved to map-data `fields` rendered `precip-rate` tiles with the `rain` palette.
+   * Delete with the API's legacy acceptance once those builds have expired.
+   */
+  readonly legacyRainTiles?: boolean;
+}
+function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
+  if (id !== 'precip-rate' || !options.legacyRainTiles) return LAYERS[id];
+  const { delivery: _delivery, ...spec } = LAYERS[id];
+  return { ...spec, palette: 'rain' };
+}
+export function createProductDescriptors(product: ProductDefinition, options: DescriptorOptions = {}): z.infer<typeof descriptorSchema> {
   const layers = product.layers.map(id => {
     const definition = weatherFieldDefinition(product.modelId, id);
-    return { ...LAYERS[id], methodId: methodForLayer(product, id).id, ...(definition ? { definition } : {}) };
+    return { ...layerSpec(id, options), methodId: methodForLayer(product, id).id, ...(definition ? { definition } : {}) };
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
   const maximumGust = z.object({ upstream: z.object({ auxSurface: z.object({ gust10mMps: z.object({ statistic: z.literal(2) }) }) }) }).safeParse(product).success;
@@ -53,13 +65,13 @@ export function createProductDescriptors(product: ProductDefinition): z.infer<ty
   return descriptorSchema.parse({
     layers: Object.fromEntries(layers.map(layer => [layer.id, layer])),
     methods,
-    palettes: [...new Set(renderedLayers(product.layers).map(layerPalette))].map(id => PALETTES[id]),
+    palettes: [...new Set(layers.flatMap(layer => layer.delivery === 'samples-only' || !layer.palette ? [] : [layer.palette]))].map(id => PALETTES[id]),
     attribution: product.attribution, coverageDescription: product.coverageDescription, bounds: [...product.bounds], maxSampleValues: MAX_SAMPLE_VALUES
   });
 }
 
-export function createWholeDomainDescriptors(product: ProductDefinition): z.infer<typeof descriptorSchema> {
-  const base = createProductDescriptors(product);
+export function createWholeDomainDescriptors(product: ProductDefinition, options: DescriptorOptions = {}): z.infer<typeof descriptorSchema> {
+  const base = createProductDescriptors(product, options);
   const msl = base.layers['usable-lift-msl'], agl = base.layers['usable-lift-agl'];
   if (!msl || !agl) throw new Error('Terrain refinement requires native MSL and AGL layers');
   const method = terrainColumnMethodForProduct(product);

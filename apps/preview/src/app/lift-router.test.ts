@@ -17,6 +17,8 @@ function surface(name: string, log: string[]) {
     refresh: vi.fn(), setOpacity: vi.fn(), setTheme: vi.fn(), setWindActive: vi.fn(), relievePressure: vi.fn(() => false),
     update: vi.fn(), clear: vi.fn(() => log.push(`${name}.clear`)), destroy: vi.fn(), hold: vi.fn(() => log.push(`${name}.hold`)),
     unavailable: (build: PinnedBuild) => unavailable.has(build.manifest.buildId),
+    draws: (layer: string) => ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'].includes(layer),
+    groupFor: (layer: string) => layer.startsWith('usable-lift') ? 'lift' : layer === 'thermal-velocity' ? 'field:thermal-velocity' : null,
     lastFailure: null as 'frame' | 'transient' | null
   };
   return { stub, unavailable, bind: (next: SurfaceCallbacks) => { sink = next; return stub; }, emit: (state: Partial<OverlayState>) => sink!.onState({ ...emptyOverlay, ...state }), callbacks: () => sink! };
@@ -84,6 +86,17 @@ it('draws a frame the lift map fails to load from the raster, and keeps the lift
   expect(f.log.at(-1)).toBe(`lift.select usable-lift-msl ${other}`);
   f.router.select(f.v4, 'usable-lift-agl', f.frame);
   expect(f.log.at(-1)).toBe(`raster.select usable-lift-agl ${f.frame}`);
+});
+
+it('falls back per mosaic group, so a climb frame that fails leaves lift on the lift map', () => {
+  const f = fixture();
+  f.v4.templates['thermal-velocity'] = f.v4.templates['usable-lift-msl']!;
+  f.router.select(f.v4, 'thermal-velocity', f.frame);
+  f.lift.stub.lastFailure = 'frame';
+  f.lift.emit({ replacementFailed: true });
+  expect(f.log.at(-1)).toBe(`raster.select thermal-velocity ${f.frame}`);
+  f.router.select(f.v4, 'usable-lift-msl', f.frame);
+  expect(f.log.at(-1)).toBe(`lift.select usable-lift-msl ${f.frame}`);
 });
 
 it('sends display changes and memory pressure to both surfaces', () => {
@@ -154,7 +167,7 @@ it('draws day previews of the selected build from the surface on screen and re-s
   const f = fixture(), other = f.v4.manifest.frames[1]!.id;
   f.router.preferPreviewFrames([other]);
   f.router.select(f.v4, 'usable-lift-msl', f.frame);
-  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other]);
+  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other], 1);
   f.lift.stub.lastFailure = 'frame';
   f.lift.emit({ replacementFailed: true });
   const context = {} as CanvasRenderingContext2D;
@@ -164,7 +177,7 @@ it('draws day previews of the selected build from the surface on screen and re-s
   f.router.select(f.v4, 'usable-lift-msl', other);
   f.router.drawPreview(f.v4, 'usable-lift-msl', f.frame, context, 4, 4);
   expect(f.lift.stub.drawPreview).toHaveBeenCalledTimes(1);
-  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other]);
+  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other], 1);
 });
 
 it('gives a lift map coming back from a hold its intent before the select', () => {
@@ -174,4 +187,22 @@ it('gives a lift map coming back from a hold its intent before the select', () =
   f.router.preferPreviewFrames([other]);
   f.router.select(f.v4, 'usable-lift-msl', f.frame);
   expect(f.log.slice(-2)).toEqual([`lift.intent ${other}`, `lift.select usable-lift-msl ${f.frame}`]);
+});
+
+it('keeps a layer without raster tiles on the numeric map, even when it cannot draw it there', () => {
+  const f = fixture(), climb = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] });
+  climb.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const older = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] });
+  expect(climb.templates['thermal-velocity']).toBeUndefined();
+  f.router.select(climb, 'thermal-velocity', f.frame);
+  expect(f.log.at(-1)).toBe(`lift.select thermal-velocity ${f.frame}`);
+  // A frame the numeric map cannot load reports the failure there: the raster has nothing to draw.
+  f.lift.stub.lastFailure = 'frame';
+  f.lift.emit({ replacementFailed: true, requested: { build: climb, layer: 'thermal-velocity', frame: f.frame } });
+  expect(f.states.at(-1)).toMatchObject({ replacementFailed: true });
+  expect(f.log.filter(line => line.startsWith('raster.select'))).toEqual([]);
+  f.router.select(older, 'thermal-velocity', f.frame);
+  expect(f.router.targetFor(older, 'thermal-velocity')).toBe('lift');
+  // Lift layers on builds without map-data still draw from the raster.
+  expect(f.router.targetFor(older, 'usable-lift-msl')).toBe('raster');
 });

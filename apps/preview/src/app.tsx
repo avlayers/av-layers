@@ -190,7 +190,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       </aside>
       <p id="location-status" role="status" hidden={!location.message} title={location.detail}>{location.message}</p>
       <BottomDock
-        dockView={intent.dockView}
         build={displayed?.build ?? null}
         layer={displayed?.layer ?? null}
         theme={intent.theme}
@@ -220,7 +219,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         onOpacity={commands.setOpacity}
         onOpacityStart={commands.beginOpacityGesture}
         onOpacityReset={commands.resetOpacityGesture}
-        onSelectDockView={commands.setDockView}
       />
       <div id="toasts">
         {offline ? <p class="toast fixture-warning">SYNTHETIC FIXTURE — development data</p> : null}
@@ -240,6 +238,13 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       >
         <div id="point-body" tabindex={-1} />
         <p id="point-status" role="status" hidden={!point.status}>{point.status}</p>
+        {offline ? null : (
+          <details id="point-compare" onToggle={event => commands.compareModels((event.currentTarget as HTMLDetailsElement).open)}>
+            <summary>Compare models</summary>
+            <p id="point-compare-status" class="sr-only" role="status" />
+            <div id="point-compare-body" />
+          </details>
+        )}
         <details
           id="point-settings"
           class="point-info-tip"

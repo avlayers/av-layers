@@ -1,35 +1,5 @@
 import type { LegendStop } from './legend-model';
 
-const DOCK_VIEW_IDS = ['capsule'] as const;
-export type DockViewId = (typeof DOCK_VIEW_IDS)[number];
-export const DEFAULT_DOCK_VIEW: DockViewId = 'capsule';
-
-export interface DockViewOption {
-  readonly id: DockViewId;
-  readonly label: string;
-  readonly shortLabel: string;
-  readonly summary: string;
-  readonly showLoupe: boolean;
-}
-
-export const DOCK_VIEW_OPTIONS: readonly DockViewOption[] = [
-  {
-    id: 'capsule',
-    label: 'Slim capsule',
-    shortLabel: 'Capsule',
-    summary: '54 px unified dock with top spectrum hairline, inline day tabs and scrub loupe',
-    showLoupe: true
-  }
-];
-
-export function isDockViewId(value: string | null | undefined): value is DockViewId {
-  return value !== null && value !== undefined && (DOCK_VIEW_IDS as readonly string[]).includes(value);
-}
-
-export function dockViewOption(id: DockViewId): DockViewOption {
-  return DOCK_VIEW_OPTIONS.find(option => option.id === id) ?? DOCK_VIEW_OPTIONS[0]!;
-}
-
 export function spectrumGradientCss(stops: readonly LegendStop[]): string {
   if (!stops.length) return 'transparent';
   if (stops.length === 1) return stops[0]!.color;

@@ -35,6 +35,11 @@ it('admits the largest current model frame inventory within the shared byte and 
 it('rejects old target codecs and inventory excess before accepting a frame', () => {
   expect(() => parseWindFrame(bytes({ ...frame, version: 2 }))).toThrow();
   expect(() => parseWindFrame(bytes({ ...frame, version: 3 }))).toThrow();
+  expect(() => parseWindFrame(bytes({ ...frame, version: 6 }))).toThrow();
+  expect(parseWindFrame(bytes({ ...frame, version: 5 })).version).toBe(5);
+  const fields = [{ layer: 'precip-rate', scale: 100, offset: 0, levels: [{ stride: 1 }], shards: [shard] }];
+  expect(parseWindFrame(bytes({ ...frame, version: 5, fields })).fields).toEqual(fields);
+  expect(() => parseWindFrame(bytes({ ...frame, version: 4, fields }))).toThrow('version 5');
   expect(() => parseWindFrame(bytes({ ...frame, lift: undefined }))).toThrow();
   expect(() => parseWindFrame(bytes({ ...frame, wind: Array(WIND_FRAME_MAX_PAGES + 1).fill(shard) }))).toThrow();
   expect(() => parseWindFrame(new Uint8Array(WIND_FRAME_LIMIT + 1))).toThrow('byte budget');
@@ -176,4 +181,14 @@ it('maps wind heights to modes and gives each mode a consecutive run of chunk id
   for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) for (let tile = 0; tile < 3; tile++) ids.add(overviewChunkId(mode, tile, 3));
   expect([...ids]).toEqual(Array.from({ length: 3 * WIND_OVERVIEW_MODES }, (_, id) => id));
   expect(windOverviewLayout({ width: 259, height: 2 }, 4)).toMatchObject({ tiles: 3, count: 36, chunkBytes: 5120, pages: 1 });
+});
+
+it('stores cells as byte planes and reads them back unchanged', async () => {
+  const { fromBytePlanes, toBytePlanes } = await import('./wind-data.ts');
+  const cells = Uint8Array.from({ length: 18 }, (_, i) => i);
+  const planes = toBytePlanes(cells, 6);
+  expect([...planes.subarray(0, 3)]).toEqual([0, 6, 12]);
+  expect([...planes.subarray(15)]).toEqual([5, 11, 17]);
+  expect(fromBytePlanes(planes, 6)).toEqual(cells);
+  expect(() => toBytePlanes(new Uint8Array(7), 6)).toThrow(RangeError);
 });

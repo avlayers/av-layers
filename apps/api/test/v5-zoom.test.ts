@@ -14,8 +14,9 @@ afterEach(() => { vi.useRealTimers(); });
 describe('retained v5 zoom compatibility', () => {
   it('rejects every sample-only tile and TileJSON layer before coverage or archive reads', async () => {
     const layers = LAYER_IDS.filter(layer => LAYERS[layer].delivery === 'samples-only');
-    expect(layers).toHaveLength(17);
-    const fixture = createV5Fixture({ nativeLayers: ['precip-rate', ...layers] });
+    expect(layers).toHaveLength(18);
+    expect(layers).toContain('precip-rate');
+    const fixture = createV5Fixture({ nativeLayers: layers });
     const root = `/v1/models/gfs/runs/${fixture.buildId}`;
     for (const layer of layers) for (const path of [`${root}/layers/${layer}/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/${layer}/h001/0/0/0.webp`]) {
       const response = await fixture.request(path);
@@ -26,7 +27,7 @@ describe('retained v5 zoom compatibility', () => {
   });
 
   it('keeps a missing rendered archive descriptor as a publication failure', async () => {
-    const fixture = createV5Fixture();
+    const fixture = createV5Fixture({ legacyRainTiles: true });
     fixture.manifest.artifacts = fixture.manifest.artifacts.filter(artifact => artifact.layer !== 'precip-rate' || artifact.frame !== 'h001');
     fixture.objects.set(`builds/gfs/${fixture.buildId}/manifest.json`, json(fixture.manifest));
     for (const path of [`/v1/models/gfs/runs/${fixture.buildId}/layers/precip-rate/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/precip-rate/h001/0/0/0.webp`]) {
@@ -38,7 +39,7 @@ describe('retained v5 zoom compatibility', () => {
   });
 
   it('keeps a missing advertised rendered archive as a publication failure', async () => {
-    const fixture = createV5Fixture(), surface = fixture.manifest.surfaces.find(surface => surface.kind === 'native')!;
+    const fixture = createV5Fixture({ legacyRainTiles: true }), surface = fixture.manifest.surfaces.find(surface => surface.kind === 'native')!;
     fixture.native.mask.tiles[0] |= 1;
     const coverage = describeSparseCoverage(fixture.native.mask, fixture.product), prefix = `coverage/${coverage.hash}`;
     surface.coverage = { ...surface.coverage, hash: coverage.hash, maskKey: `${prefix}/manifest.json` };

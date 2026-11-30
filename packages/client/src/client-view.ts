@@ -16,6 +16,12 @@ export function formatAltitude(meters: number | null, unitSystem: UnitSystem): s
   return meters === null || !Number.isFinite(meters) ? '—' : `${Math.round(unitSystem === 'imperial' ? meters / 0.3048 : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
 }
 
+/** A climb rate in m/s, or ft/min in imperial; '—' without one. A value that rounds to zero reads as zero, never -0.0. */
+export function formatClimbRate(mps: number | null, unitSystem: UnitSystem): string {
+  if (mps === null || !Number.isFinite(mps)) return '—';
+  return unitSystem === 'imperial' ? `${Math.round(mps / FEET_PER_MINUTE_TO_MPS) || 0} ft/min` : `${(Math.round(mps * 10) / 10 || 0).toFixed(1)} m/s`;
+}
+
 /** Recover fine terrain only from two valid values with the same sampled surface. */
 export function deriveTerrainM(frame: FrameSample, build: PinnedBuild): number | null {
   const msl = frame.layers['usable-lift-msl'], agl = frame.layers['usable-lift-agl'];
@@ -73,7 +79,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
   const nativeSupport = liftSupport(frame.layers['thermal-velocity']) | liftSupport(frame.layers['thermal-top-msl']);
   const regime = cloudRegime(nativeSupport);
-  const thermalText = thermal === null ? '—' : units === 'imperial' ? `${Math.round(thermal / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${thermal.toFixed(1)} m/s`;
+  const thermalText = formatClimbRate(thermal, units);
   const summary = [
     formatPointMapLift(lift, units),
     `w* ${thermalText}`, `LCL ${formatAltitude(lclM, units)}`,

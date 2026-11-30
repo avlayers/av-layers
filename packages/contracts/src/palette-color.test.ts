@@ -77,12 +77,8 @@ describe('continuous palette colors', () => {
     }
   });
 
-  it('keeps the current precipitation threshold, colors and quantity rules unchanged', () => {
+  it('keeps the current lift quantity rules unchanged', () => {
     for (const mode of ['step', 'linear-rgb'] as const) {
-      expect(sample(mode, 'precip-rate', 0.099, STATUS_VALID, PALETTES.rain)).toEqual(TRANSPARENT);
-      expect(hex(sample(mode, 'precip-rate', 0.1, STATUS_VALID, PALETTES.rain))).toBe(PALETTES.rain.colors[0]);
-      expect(hex(sample(mode, 'precip-rate', 50, STATUS_VALID, PALETTES.rain))).toBe(PALETTES.rain.colors[7]);
-      expect(hex(sample(mode, 'precip-rate', 500, STATUS_VALID, PALETTES.rain))).toBe(PALETTES.rain.colors[7]);
       expect(sample(mode, 'usable-lift-agl', 0)).toEqual(TRANSPARENT);
       expect(sample(mode, 'usable-lift-agl', -1)).toEqual(TRANSPARENT);
       expect(hex(sample(mode, 'usable-lift-agl', 0.01))).toBe(LIFT_COLORS[0]);

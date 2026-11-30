@@ -8,7 +8,7 @@ import * as serving from './smoke-api.js';
 
 const HOUR = 3600000;
 function fixture(product: ProductDefinition = DEFAULT_PRODUCT, cycle = '2026-12-21T00:00:00Z', hours = product.frameHours) {
-  const manifest = fixtureManifestV5({ layers: ['precip-rate'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   manifest.model = product.modelId; manifest.cycle = cycle;
   manifest.createdAt = new Date(Date.parse(cycle) + 1000).toISOString();
   manifest.expiresAt = new Date(Date.parse(cycle) + 7 * 86400000).toISOString();

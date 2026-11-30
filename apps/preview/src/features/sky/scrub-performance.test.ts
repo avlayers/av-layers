@@ -1,14 +1,14 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PinnedBuild } from '@av/client';
-import { LIFT_COLORS, RAIN_COLORS } from '@av/contracts/layers';
+import { LIFT_COLORS } from '@av/contracts/layers';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { createPreviewStore, emptyOverlay } from '../../stores/app-store';
 import { resolveChannelStyles } from '../map/channel-styles';
 import { remapRgbaInPlace } from '../raster/tile-remap-core';
 import { CloudLayerController } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
-import { decodePrecipRgbaToField } from './precip-field';
+import { precipFieldFromRates } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { pilotHorizonFrameOrder, SynopticSampler, type SynopticField } from './synoptic-sampler';
 
@@ -238,15 +238,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
 
   it('projects hundreds of raindrops with <= 4 calibrated map.project probes per frame in flat Mercator view', () => {
     const w = 64, h = 64;
-    const rgba = new Uint8ClampedArray(w * h * 4);
-    const [rr, rg, rb] = parseHex(RAIN_COLORS[Math.min(5, RAIN_COLORS.length - 1)]!);
-    for (let i = 0; i < w * h; i++) {
-      rgba[i * 4] = rr;
-      rgba[i * 4 + 1] = rg;
-      rgba[i * 4 + 2] = rb;
-      rgba[i * 4 + 3] = 255;
-    }
-    const field = decodePrecipRgbaToField(rgba, w, h, { west: 44, south: 40, east: 45, north: 41 }, 'rain-perf');
+    const field = precipFieldFromRates(new Float32Array(w * h).fill(15), w, h, { west: 44, south: 40, east: 45, north: 41 }, 'rain-perf');
     expect(field.wetIndices.length).toBeGreaterThan(0);
 
     const DEG = Math.PI / 180;
@@ -332,7 +324,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
 
   it('produces identical RGBA output on empty and sparse tiles with ROI bounding-box culling', () => {
     const empty = new Uint8ClampedArray(64 * 64 * 4);
-    remapRgbaInPlace(empty, 64, 64, 'lift', 'stone');
+    remapRgbaInPlace(empty, 64, 64, 'stone');
     expect(empty.every(v => v === 0)).toBe(true);
 
     const sparse = new Uint8ClampedArray(64 * 64 * 4);
@@ -346,7 +338,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
         sparse[off + 3] = 255;
       }
     }
-    remapRgbaInPlace(sparse, 64, 64, 'lift', 'stone');
+    remapRgbaInPlace(sparse, 64, 64, 'stone');
     // Interior of patch is opaque & remapped; far corners stay strictly 0
     expect(sparse[(28 * 64 + 24) * 4 + 3]).toBeGreaterThan(150);
     expect(sparse[3]).toBe(0);

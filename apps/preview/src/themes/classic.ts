@@ -13,7 +13,6 @@ export const classic: ThemeRecord<'classic'> = {
   darkChrome: false,
   liftMode: 'classic-raw',
   liftContourStepM: 0,
-  rainMode: 'classic-raw',
   cloudStyle: 'sunlit-veil',
   isobar: { minorColor: 'rgba(30, 41, 59, 0.58)', majorColor: 'rgba(15, 23, 42, 0.90)', haloColor: 'rgba(255, 255, 255, 0.96)', textColor: '#0f172a', highColor: '#0c4a6e', lowColor: '#581c87' },
   cloudContours: { brokenColor: 'rgba(51, 65, 85, 0.50)', overcastColor: 'rgba(15, 23, 42, 0.82)', haloColor: 'rgba(255, 255, 255, 0.92)' },
@@ -24,9 +23,8 @@ export const classic: ThemeRecord<'classic'> = {
   },
   liftDetail: 'Usable thermal ceiling in classic 22-step soaring palette',
   // Classic draws the published palette unchanged (remap: false); the record type
-  // still requires ramps, so it carries Stone's.
+  // still requires a lift ramp, so it carries Stone's.
   liftStops: stone.liftStops,
-  rainStops: stone.rainStops,
   cloudLegend: [
     { color: 'rgba(244, 247, 252, 0.78)', label: '30% Cu' },
     { color: 'rgba(148, 163, 184, 0.48)', label: `${SKY_COVER_TIERS.broken}% BKN` },

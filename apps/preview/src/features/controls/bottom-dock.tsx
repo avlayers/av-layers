@@ -1,20 +1,12 @@
-import type { ComponentChildren } from 'preact';
 import type { LayerId } from '@av/contracts/layers';
 import type { PinnedBuild, UnitSystem } from '@av/client';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
-import {
-  DOCK_VIEW_OPTIONS,
-  legendRangeSummary,
-  spectrumGradientCss,
-  type DockViewId,
-  type DockViewOption
-} from './bottom-dock-model';
+import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
 import { legendModel, type LegendModel } from './legend-model';
 
 interface BottomDockProps {
-  readonly dockView: DockViewId;
   readonly build: PinnedBuild | null;
   readonly layer: LayerId | null;
   readonly theme: MapTheme;
@@ -44,7 +36,6 @@ interface BottomDockProps {
   readonly onOpacity: (value: number) => void;
   readonly onOpacityStart: () => void;
   readonly onOpacityReset: () => void;
-  readonly onSelectDockView: (dockView: DockViewId) => void;
 }
 
 interface ResolvedDockProps extends BottomDockProps {
@@ -90,35 +81,6 @@ function ScaleStops(props: { model: LegendModel }) {
             <span>{stop.label}</span>
           </div>
         ))}
-      </div>
-    </div>
-  );
-}
-
-export function DockViewSwitcher(props: {
-  dockView: string;
-  options?: readonly DockViewOption[];
-  onSelectDockView: (dockView: DockViewId) => void;
-}) {
-  const options = props.options ?? DOCK_VIEW_OPTIONS;
-  if (options.length <= 1) return null;
-  return (
-    <div class="dock-view-switcher" role="group" aria-label="Bottom dock layout">
-      <span class="dock-view-label">Bottom bar</span>
-      <div class="dock-view-pills">
-        {options.map(option => {
-          const active = option.id === props.dockView;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              class={active ? 'dock-view-pill is-selected' : 'dock-view-pill'}
-              aria-pressed={active}
-              title={option.summary}
-              onClick={() => props.onSelectDockView(option.id)}
-            >{option.label}</button>
-          );
-        })}
       </div>
     </div>
   );
@@ -200,7 +162,6 @@ function LayerKeyBody(props: ResolvedDockProps) {
       {props.isobarsVisible ? (
         <p id="legend-isobars"><strong>Isobars:</strong> Sea-level pressure every 2 hPa (bold every 4 hPa) with synoptic H/L centers.</p>
       ) : null}
-      <DockViewSwitcher dockView={props.dockView} onSelectDockView={props.onSelectDockView} />
       <p class="legend-shortcuts">Shortcuts: <strong>[</strong> / <strong>]</strong> map style · <strong>W</strong> wind · <strong>I</strong> isobars · <strong>Space</strong> / <strong>P</strong> peek.</p>
     </div>
   );
@@ -251,10 +212,6 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
   );
 }
 
-const DOCK_LEGEND_RENDERERS: Record<DockViewId, (props: ResolvedDockProps) => ComponentChildren> = {
-  capsule: CapsuleLegendChrome
-};
-
 let legendCache: {
   build: PinnedBuild;
   layer: LayerId;
@@ -289,13 +246,12 @@ export function BottomDock(props: BottomDockProps) {
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
   const resolved: ResolvedDockProps = { ...props, model, unitLabel };
-  const renderLegend = DOCK_LEGEND_RENDERERS[props.dockView];
 
   return (
-    <div id="map-controls" data-dock-view={props.dockView}>
-      <div id="map-dock" data-dock-view={props.dockView} data-has-legend={model ? 'true' : 'false'}>
+    <div id="map-controls">
+      <div id="map-dock" data-has-legend={model ? 'true' : 'false'}>
         <p id="distance-scale" aria-label="Map scale" style={{ width: `${props.scaleWidth}px` }}>{props.scaleText}</p>
-        {renderLegend(resolved)}
+        <CapsuleLegendChrome {...resolved} />
         <footer id="timebar">
           <div id="compact-timeline" />
           <input

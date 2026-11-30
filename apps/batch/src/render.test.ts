@@ -63,15 +63,15 @@ describe('rendered WebP and PMTiles fixtures', () => {
     vi.resetModules();
     vi.doMock('@av/contracts', async importOriginal => {
       const actual = await importOriginal<typeof import('@av/contracts')>();
-      return { ...actual, PALETTES: { ...actual.PALETTES, rain: { ...actual.PALETTES.rain, colors: ['#ff000080', '#0000ff40'] } } };
+      return { ...actual, PALETTES: { ...actual.PALETTES, lift: { ...actual.PALETTES.lift, colors: ['#ff000080', '#0000ff40'] } } };
     });
     try {
       const { renderTile: renderPartial } = await import('./render.js');
       const a = mercatorPoint(5, 16, 16, 30.25, 30.25), b = mercatorPoint(5, 16, 16, 30.75, 30.75);
       const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 2, height: 2, lon0: a.lon, lat0: a.lat, dx: b.lon - a.lon, dy: b.lat - a.lat, wrapLongitude: false }, mask = maskFor(grid, 5);
       for (let i = 0; i < 4; i++) setBit(mask.output, i);
-      const field: GridField = { values: new Float32Array([0.2, 1, 0.2, 1]), flags: new Uint8Array(4) };
-      expect(pixel(await decodeWebp(await renderPartial(field, mask, 'precip-rate', 5, 16, 16)), 30, 30)).toEqual([170, 0, 85, 96]);
+      const field: GridField = { values: new Float32Array([100, 400, 100, 400]), flags: new Uint8Array(4) };
+      expect(pixel(await decodeWebp(await renderPartial(field, mask, 'usable-lift-agl', 5, 16, 16)), 30, 30)).toEqual([170, 0, 85, 96]);
     } finally { vi.doUnmock('@av/contracts'); vi.resetModules(); }
   });
 
@@ -97,17 +97,13 @@ describe('rendered WebP and PMTiles fixtures', () => {
     expect(pixel({ data: linear }, 30, 30)).toEqual([135, 42, 107, 255]);
     expect(stepPack).toBe(linearPack);
     expect(sourceHash()).toBe(before);
-    const rain: GridField = { values: new Float32Array(4).fill(2.5), flags: new Uint8Array(4) };
-    const rainStep = createRenderer(mask, { rasterWorkers: 0, liftInterpolation: 'step' }).renderTileRgba(rain, 'precip-rate', 5, 16, 16);
-    const rainLinear = createRenderer(mask, { rasterWorkers: 0, liftInterpolation: 'linear-rgb' }).renderTileRgba(rain, 'precip-rate', 5, 16, 16);
-    expect(Buffer.from(rainStep).equals(Buffer.from(rainLinear))).toBe(true);
   });
 
   it('does not replace nonzero hidden RGB with the shared transparent payload', async () => {
     vi.resetModules();
     vi.doMock('@av/contracts', async importOriginal => {
       const actual = await importOriginal<typeof import('@av/contracts')>();
-      return { ...actual, PALETTES: { ...actual.PALETTES, rain: { ...actual.PALETTES.rain, colors: ['#ff000001'] } } };
+      return { ...actual, PALETTES: { ...actual.PALETTES, lift: { ...actual.PALETTES.lift, colors: ['#ff000001'] } } };
     });
     try {
       const { createRenderer: createPartial } = await import('./render.js');
@@ -115,10 +111,10 @@ describe('rendered WebP and PMTiles fixtures', () => {
       const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 2, height: 2, lon0: a.lon, lat0: a.lat, dx: b.lon - a.lon, dy: b.lat - a.lat, wrapLongitude: false }, mask = maskFor(grid, 5);
       setBit(mask.output, 0);
       const field = { values: new Float32Array(4).fill(1), flags: new Uint8Array(4) }, renderer = createPartial(mask);
-      const image = await decodeWebp(await renderer.renderTile(field, 'precip-rate', 5, 16, 16));
+      const image = await decodeWebp(await renderer.renderTile(field, 'usable-lift-agl', 5, 16, 16));
       expect(pixel(image, 30, 30)).toEqual([255, 0, 0, 0]);
       field.values.fill(0);
-      const blank = await decodeWebp(await renderer.renderTile(field, 'precip-rate', 5, 16, 16));
+      const blank = await decodeWebp(await renderer.renderTile(field, 'usable-lift-agl', 5, 16, 16));
       expect(pixel(blank, 30, 30)).toEqual([0, 0, 0, 0]);
       expect(renderer.metrics().blankTiles).toBe(1);
     } finally { vi.doUnmock('@av/contracts'); vi.resetModules(); }
@@ -155,11 +151,11 @@ describe('rendered WebP and PMTiles fixtures', () => {
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 2, height: 2, lon0: a.lon, lat0: a.lat, dx: b.lon - a.lon, dy: b.lat - a.lat, wrapLongitude: false }, mask = maskFor(grid, 5);
     for (const i of [0, 1, 2]) setBit(mask.output, i);
     setBit(mask.halo, 3);
-    const field: GridField = { values: new Float32Array([0.2, 1, 2, 5]), flags: new Uint8Array(4) };
+    const field: GridField = { values: new Float32Array([100, 400, 700, 1000]), flags: new Uint8Array(4) };
     const parse = vi.spyOn(globalThis, 'parseInt');
     try {
-      const image = await decodeWebp(await renderTile(field, mask, 'precip-rate', 5, 16, 16));
-      expect(pixel(image, 30, 30)).toEqual([95, 172, 184, 191]);
+      const image = await decodeWebp(await renderTile(field, mask, 'usable-lift-agl', 5, 16, 16));
+      expect(pixel(image, 30, 30)).toEqual([138, 70, 128, 191]);
       expect(parse).not.toHaveBeenCalled();
     } finally { parse.mockRestore(); }
   });
@@ -168,41 +164,41 @@ describe('rendered WebP and PMTiles fixtures', () => {
     const a = mercatorPoint(5, 16, 16, 40, 40), b = mercatorPoint(5, 16, 16, 41, 41);
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 2, height: 2, lon0: a.lon, lat0: a.lat, dx: b.lon - a.lon, dy: b.lat - a.lat, wrapLongitude: false }, mask = maskFor(grid, 5);
     for (let i = 0; i < 4; i++) setBit(mask.output, i);
-    const field: GridField = { values: new Float32Array([0, 4, 0, 4]), flags: new Uint8Array(4) };
+    const field: GridField = { values: new Float32Array([100, 1300, 100, 1300]), flags: new Uint8Array(4) };
     for (const py of [40.25, 40.75]) {
       const p = mercatorPoint(5, 16, 16, 40.25, py), q = mercatorPoint(5, 16, 16, 40.75, py);
-      expect(sampleGrid(grid, field, p.lat, p.lon, 'precip-rate', mask).value).toBeCloseTo(1);
-      expect(sampleGrid(grid, field, q.lat, q.lon, 'precip-rate', mask).value).toBeCloseTo(3);
+      expect(sampleGrid(grid, field, p.lat, p.lon, 'usable-lift-agl', mask).value).toBeCloseTo(400, 3);
+      expect(sampleGrid(grid, field, q.lat, q.lon, 'usable-lift-agl', mask).value).toBeCloseTo(1000, 3);
     }
-    expect(pixel(await decodeWebp(await renderTile(field, mask, 'precip-rate', 5, 16, 16)), 40, 40)).toEqual([50, 143, 149, 255]);
+    expect(pixel(await decodeWebp(await renderTile(field, mask, 'usable-lift-agl', 5, 16, 16)), 40, 40)).toEqual([142, 131, 196, 255]);
   });
 
   it('separates center scalar coverage from quarter-pixel premultiplied color', async () => {
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 3, height: 3, lon0: -1, lat0: 1, dx: 1, dy: -1, wrapLongitude: false }, mask = maskFor(grid, 5);
-    const field: GridField = { values: new Float32Array(9).fill(2), flags: new Uint8Array(9).fill(STATUS_OUTSIDE) };
+    const field: GridField = { values: new Float32Array(9).fill(1000), flags: new Uint8Array(9).fill(STATUS_OUTSIDE) };
     for (let i = 0; i < 9; i++) if (i % 3 < 2) { setBit(mask.output, i); field.flags[i] = STATUS_VALID; }
     const center = mercatorPoint(5, 16, 16, 11.5, 0.5), inside = mercatorPoint(5, 16, 16, 11.25, 0.25), outside = mercatorPoint(5, 16, 16, 11.75, 0.25);
-    expect(sampleGrid(grid, field, center.lat, center.lon, 'precip-rate', mask).status).toBe(STATUS_OUTSIDE);
-    expect(sampleGrid(grid, field, inside.lat, inside.lon, 'precip-rate', mask).value).toBeCloseTo(2);
-    expect(sampleGrid(grid, field, outside.lat, outside.lon, 'precip-rate', mask).status).toBe(STATUS_OUTSIDE);
-    expect(pixel(await decodeWebp(await renderTile(field, mask, 'precip-rate', 5, 16, 16)), 11, 0)).toEqual([54, 166, 87, 128]);
+    expect(sampleGrid(grid, field, center.lat, center.lon, 'usable-lift-agl', mask).status).toBe(STATUS_OUTSIDE);
+    expect(sampleGrid(grid, field, inside.lat, inside.lon, 'usable-lift-agl', mask).value).toBeCloseTo(1000);
+    expect(sampleGrid(grid, field, outside.lat, outside.lon, 'usable-lift-agl', mask).status).toBe(STATUS_OUTSIDE);
+    expect(pixel(await decodeWebp(await renderTile(field, mask, 'usable-lift-agl', 5, 16, 16)), 11, 0)).toEqual([98, 203, 255, 128]);
   });
 
   it('preserves XYZ north/south orientation and rejects an absent expected tile', async () => {
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 3, lon0: -180, lat0: 60, dx: 90, dy: -60, wrapLongitude: true }, mask = maskFor(grid, 1);
     for (let i = 0; i < 12; i++) setBit(mask.output, i);
     for (const bit of [0, 1, 3]) setBit(mask.tiles, bit);
-    const field: GridField = { values: new Float32Array([1,1,1,1, 1,1,1,1, 20,20,20,20]), flags: new Uint8Array(12) };
+    const field: GridField = { values: new Float32Array([400,400,400,400, 400,400,400,400, 2000,2000,2000,2000]), flags: new Uint8Array(12) };
     const dir = await mkdtemp(join(tmpdir(), 'av-render-')); temporary.push(dir);
     const path = join(dir, 'fixture.pmtiles');
-    await renderArchive(path, field, mask, 'precip-rate');
+    await renderArchive(path, field, mask, 'usable-lift-agl');
     await validateArchive(path, mask);
     expect(expectedTiles(mask, 1)).toEqual([{ z: 1, x: 0, y: 0 }, { z: 1, x: 0, y: 1 }]);
     const source = await reader(path);
     try {
       const north = await decodeWebp(new Uint8Array((await source.archive.getZxy(1, 0, 0))!.data));
       const south = await decodeWebp(new Uint8Array((await source.archive.getZxy(1, 0, 1))!.data));
-      expect(pixel(north, 128, 200)).toEqual([45, 120, 210, 255]);
+      expect(pixel(north, 128, 200)).toEqual([185, 59, 136, 255]);
       expect(pixel(south, 128, 55)).not.toEqual(pixel(north, 128, 200));
       expect(await source.archive.getZxy(1, 1, 1)).toBeUndefined();
     } finally { await source.close(); }
@@ -255,8 +251,8 @@ describe('build-owned prepared renderer', () => {
     for (let i = 0; i < 12; i++) setBit(mask.output, i);
     for (let i = 0; i < 5; i++) setBit(mask.tiles, i);
     const dir = await mkdtemp(join(tmpdir(), 'av-grouped-')); temporary.push(dir);
-    const layers: LayerId[] = ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'];
-    const targets = layers.map((layer, i) => ({ layer, path: join(dir, `${layer}.pmtiles`), field: { values: Float32Array.from({ length: 12 }, (_, cell) => (cell + 1) * (i ? 0.5 : 100)), flags: Uint8Array.from({ length: 12 }, (_, cell) => cell === 4 && i < 2 ? STATUS_NO_LIFT : STATUS_VALID) } }));
+    const layers: LayerId[] = ['usable-lift-msl', 'usable-lift-agl', 'usable-lift-agl'];
+    const targets = layers.map((layer, i) => ({ layer, path: join(dir, `${layer}-${i}.pmtiles`), field: { values: Float32Array.from({ length: 12 }, (_, cell) => (cell + 1) * [100, 0.5, 250][i]!), flags: Uint8Array.from({ length: 12 }, (_, cell) => cell === 4 && i < 2 ? STATUS_NO_LIFT : STATUS_VALID) } }));
     const renderer = createRenderer(mask, { encodeConcurrency: 2, geometryCacheBytes: 60_000, rasterWorkers: 0 });
     await renderer.renderArchives(targets);
     expect(renderer.metrics()).toMatchObject({ geometryMisses: 5, geometryHits: 10, peakPendingTiles: 2, peakPendingTileBytes: 2 * (256 * 256 * 4 + 1024 * 1024) });
@@ -279,22 +275,22 @@ describe('build-owned prepared renderer', () => {
     const geometryBudget = 2 * (57344 + 12 * Uint32Array.BYTES_PER_ELEMENT);
     const renderer = createRenderer(mask, { geometryCacheBytes: geometryBudget, liftInterpolation: 'step' });
     const field = { values: Float32Array.from([0.1, 0.5, 1, 2, 300, 600, 1500, 2750, 0, -10, 50, 100]), flags: Uint8Array.from([0, 1, 0, 2, 0, 0, 1, 0, 3, 0, 0, 0]) };
-    for (const layer of ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'] as const) {
-      if (layer === 'precip-rate') field.flags.fill(0);
+    for (const [index, layer] of (['usable-lift-msl', 'usable-lift-agl', 'usable-lift-agl'] as const).entries()) {
+      if (index === 2) field.flags.fill(0);
       const expected = referenceTileRgba(field, mask, layer, 1, 0, 0);
       expectRgbaEqual(renderer.renderTileRgba(field, layer, 1, 0, 0), expected, `prepared ${layer}/1/0/0`);
       expectRgbaEqual(renderTileRgba(field, mask, layer, 1, 0, 0, 'step'), expected, `uncached ${layer}/1/0/0`);
     }
     expect(renderer.metrics()).toMatchObject({ geometryHits: 2, geometryMisses: 1, geometryBytes: 57368 });
-    renderer.renderTileRgba(field, 'precip-rate', 1, 0, 1);
-    renderer.renderTileRgba(field, 'precip-rate', 1, 1, 1);
+    renderer.renderTileRgba(field, 'usable-lift-agl', 1, 0, 1);
+    renderer.renderTileRgba(field, 'usable-lift-agl', 1, 1, 1);
     expect(renderer.metrics().geometryBytes).toBeGreaterThan(57368);
     expect(renderer.metrics().geometryBytes).toBeLessThanOrEqual(geometryBudget);
     expect(renderer.metrics().peakGeometryBytes).toBeLessThanOrEqual(geometryBudget);
-    renderer.renderTileRgba(field, 'precip-rate', 1, 0, 0);
+    renderer.renderTileRgba(field, 'usable-lift-agl', 1, 0, 0);
     expect(renderer.metrics().geometryMisses).toBe(4);
     const uncached = createRenderer(mask, { geometryCacheBytes: 0 });
-    uncached.renderTileRgba(field, 'precip-rate', 1, 0, 0);
+    uncached.renderTileRgba(field, 'usable-lift-agl', 1, 0, 0);
     expect(uncached.metrics().geometryBytes).toBe(0);
   });
 
@@ -331,7 +327,7 @@ describe('build-owned prepared renderer', () => {
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 3, lon0: -180, lat0: 60, dx: 90, dy: -60, wrapLongitude: true }, mask = maskFor(grid, 1);
     for (let i = 0; i < 12; i++) setBit(mask.output, i);
     for (let i = 0; i < 5; i++) setBit(mask.tiles, i);
-    const field = { values: new Float32Array(12).fill(2), flags: new Uint8Array(12) };
+    const field = { values: new Float32Array(12).fill(1000), flags: new Uint8Array(12) };
     const controller = new AbortController(), renderer = createRenderer(mask, { encodeConcurrency: 2, rasterWorkers, signal: controller.signal });
     const original = codec.encodeWebp;
     let fail!: () => void, finish!: () => void, bothStarted!: () => void, started = 0, drained = false, settled = false;
@@ -341,7 +337,7 @@ describe('build-owned prepared renderer', () => {
       .mockImplementationOnce(async () => { startedEncode(); await failure; throw new Error('encode failed'); })
       .mockImplementationOnce(async (...args) => { startedEncode(); await completion; const result = await original(...args); drained = true; return result; });
     const dir = await mkdtemp(join(tmpdir(), 'av-render-')); temporary.push(dir);
-    const work = renderer.renderArchive(join(dir, 'failed.pmtiles'), field, 'precip-rate').then(() => { settled = true; }, error => { settled = true; return error; });
+    const work = renderer.renderArchive(join(dir, 'failed.pmtiles'), field, 'usable-lift-agl').then(() => { settled = true; }, error => { settled = true; return error; });
     let startupTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

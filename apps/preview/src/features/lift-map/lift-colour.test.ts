@@ -3,7 +3,7 @@ import type { LiftMosaic } from '@av/client';
 import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
 import { MAP_THEMES } from '../../themes/registry';
-import { colourLiftMosaic, colourLiftTexel, liftNoLiftColour, liftRamp, type Rgba } from './lift-colour';
+import { colourMosaic, colourTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
 
 /** A mosaic from rows of [msl, mslStatus, agl, aglStatus]. */
 function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosaic {
@@ -14,7 +14,7 @@ function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosai
 }
 const hex = (colour: string) => [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
 const colour = (m: LiftMosaic, layer: 'usable-lift-msl' | 'usable-lift-agl', x: number, y: number, ramp: Uint8Array, noLift: Rgba = [0, 0, 0, 0]) => {
-  const out = new Uint8Array(4); colourLiftTexel(m, layer, x, y, ramp, noLift, out); return [...out];
+  const out = new Uint8Array(4); colourTexel({ ...liftPicture(m, layer), noLift }, x, y, ramp, out); return [...out];
 };
 const at = (ramp: Uint8Array, value: number) => { const i = Math.round(value / 6700 * 1023) * 4; return [...ramp.subarray(i, i + 4)]; };
 
@@ -61,7 +61,7 @@ it('colours every status branch like the lift map shader', () => {
 it('colours a crop of the mosaic at each pixel centre', () => {
   const ramp = liftRamp('classic'), grid = mosaic([[[1000, STATUS_VALID, 0, STATUS_VALID], [4000, STATUS_VALID, 0, STATUS_VALID]]]);
   const target = { width: 2, height: 1, data: new Uint8ClampedArray(8) } as unknown as ImageData;
-  colourLiftMosaic(grid, 'usable-lift-msl', ramp, [0, 0, 0, 0], target, { x: 0, y: 0, width: 2, height: 1 });
+  colourMosaic(liftPicture(grid, 'usable-lift-msl'), ramp, target, { x: 0, y: 0, width: 2, height: 1 });
   expect([...target.data.subarray(0, 4)]).toEqual(colour(grid, 'usable-lift-msl', 0.5, 0.5, ramp));
   expect([...target.data.subarray(4, 8)]).toEqual(colour(grid, 'usable-lift-msl', 1.5, 0.5, ramp));
   expect(target.data[3]).toBe(255);
