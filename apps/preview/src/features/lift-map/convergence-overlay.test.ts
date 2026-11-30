@@ -34,7 +34,7 @@ function fixture() {
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] }), frame = build.manifest.frames[0]!.id!, later = build.manifest.frames[1]!.id!;
   build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const mosaic = (at = frame): FieldMosaic => ({ buildId: build.manifest.buildId, frame: at, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release() {} });
-  return { overlay, requests, resolves, shown, lines, build, frame, later, mosaic };
+  return { overlay, source, requests, resolves, shown, lines, build, frame, later, mosaic };
 }
 
 it('loads nothing while hidden and follows the primary hour once shown', () => {
@@ -134,5 +134,29 @@ it('hides the old build\'s scene when the primary layer switches build', async (
   f.overlay.follow({ build: next, layer: 'usable-lift-agl', frame: f.frame });
   expect(f.shown.at(-1)).toBeNull();
   expect(f.lines.at(-1)).toBeNull();
+  expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
+});
+
+it('stays clear when the primary layer\'s new hour fails to load', async () => {
+  const f = fixture();
+  await drawn(f);
+  f.source.load.mockImplementationOnce(async () => 'unavailable' as never);
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.later });
+  await settle();
+  expect(f.shown.at(-1)).toBeNull();
+  expect(f.lines.at(-1)).toBeNull();
+  expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
+});
+
+it('drops a pending hour when hidden and never draws it', async () => {
+  const f = fixture();
+  await drawn(f);
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.later });
+  const pending = f.requests.at(-1)!;
+  f.overlay.update({ ...view, convergenceVisible: false });
+  expect(pending.signal.aborted).toBe(true);
+  f.resolves.at(-1)!(f.mosaic(f.later));
+  await settle();
+  expect(f.shown.at(-1)).toBeNull();
   expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
 });

@@ -95,6 +95,7 @@ describe('boundary-layer convergence', () => {
     const alone = derive(night)['bl-convergence']!, withLift = deriveFrame(night.frame, night.mask, { layers: [...layers, 'usable-lift-agl'] })['bl-convergence']!;
     expect(alone.flags[centre]).toBe(STATUS_NO_LIFT);
     expect(withLift.flags).toEqual(alone.flags);
+    expect(deriveFrame(night.frame, night.mask, { layers: [...layers], daylightOnly: false })['bl-convergence']!.flags[centre]).toBe(STATUS_VALID);
   });
 
   it('drops w beyond the sample encoding as a bad input', () => {

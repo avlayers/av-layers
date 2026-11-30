@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { FieldMosaic } from '@av/client';
-import type { Grid } from '@av/contracts/geometry';
+import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { convergenceLines } from './convergence-lines';
 
@@ -38,8 +38,9 @@ it('draws nothing through cells it did not evaluate', () => {
 
 it('keeps a line along or across the antimeridian continuous', () => {
   const wrapped: Grid = { ...grid, lon0: 179.97 };
-  // North-south lines beside it, and east-west lines crossing it.
-  for (const value of [(x: number) => 1.8 - 0.6 * Math.abs(x - 3), (_: number, y: number) => 1.8 - 0.6 * Math.abs(y - 3)]) {
+  // North-south lines beside it, east-west lines crossing it, and closed rings around a peak on it.
+  for (const value of [(x: number) => 1.8 - 0.6 * Math.abs(x - 3), (_: number, y: number) => 1.8 - 0.6 * Math.abs(y - 3),
+    (x: number, y: number) => 1.8 - 0.4 * Math.hypot(x - 3, y - 3)]) {
     const lines = convergenceLines(mosaic(value), 'bl-convergence', wrapped).features;
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
@@ -47,4 +48,12 @@ it('keeps a line along or across the antimeridian continuous', () => {
       expect(Math.max(...lons) - Math.min(...lons)).toBeLessThan(0.07);
     }
   }
+});
+
+it('splits a line where its points fall off the grid geometry', () => {
+  const geometry = prepareGridGeometry(grid), lines = convergenceLines(mosaic(x => 1.8 - 0.6 * Math.abs(x - 3)), 'bl-convergence', grid, {
+    ...geometry, gridToGeographic: (x, y) => y > 2.5 && y < 3.5 ? null : geometry.gridToGeographic(x, y)
+  });
+  expect(lines.features.length).toBeGreaterThan(0);
+  for (const line of lines.features) for (const point of line.geometry.coordinates) expect(point.every(Number.isFinite)).toBe(true);
 });

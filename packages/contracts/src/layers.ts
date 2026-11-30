@@ -149,7 +149,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   // Status no-lift means "not evaluated": a shallow or non-convective boundary layer, or showers nearby.
   'bl-convergence': nativeLayer('convergence', { label: 'Convergence · BL up/down (experimental)', quantity: 'boundary-layer-mean-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   'bl-terrain-w': nativeLayer('convergence', { label: 'Terrain-forced BL up/down', quantity: 'terrain-forced-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
-  'bl-wind-convergence': nativeLayer('convergence', { label: 'Boundary-layer wind convergence', quantity: 'boundary-layer-wind-convergence', units: '1/s', verticalReference: 'model-AGL', supportsNoLift: true }),
+  'bl-wind-convergence': nativeLayer('convergence', { label: 'Boundary-layer wind convergence (withheld)', quantity: 'boundary-layer-wind-convergence', units: '1/s', verticalReference: 'model-AGL', supportsNoLift: true }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];

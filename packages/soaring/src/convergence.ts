@@ -8,8 +8,6 @@ export interface VerticalMotionLevel {
   readonly pressureHpa?: number | null;
   readonly dewPointC?: number | null;
   readonly omegaPaS?: number | null;
-  readonly uMps?: number | null;
-  readonly vMps?: number | null;
 }
 
 const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
