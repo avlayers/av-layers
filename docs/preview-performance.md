@@ -2,9 +2,16 @@
 
 ## 29 November 2026 forecast bytes
 
-`pnpm bytes --url <preview>` drives a load with 12 seconds of settling, three
-time steps and one pan, and reports forecast bytes by kind, on the wire and
-decoded. `--max load=<bytes>` (also `step`, `pan`) fails the run over a limit.
+`pnpm bytes --url <preview> [--view default|gfs-alps|icon-alps]` loads the map
+at full render quality and reports forecast requests and bytes by kind, on the
+wire and decoded, in four phases: until the first forecast is presented, until
+no API request has started or finished for 5 seconds (at most 60 seconds after
+first paint, reported as `settled: false`), three time steps, and one pan.
+Browser-cache hits count separately as `cached`. On a settled map it also counts
+WebGL draw calls per second. `--max <phase>=<bytes>`,
+`--max-requests <phase>=<count>` and `--max-draws <per second>` fail the run
+over a limit. Runs before 30 November 2026 counted a fixed 12-second load, so
+their totals depend on connection speed.
 
 Production before this change, default global GFS view, 1440 × 900, measured
 29 November 2026:
