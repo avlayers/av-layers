@@ -1,0 +1,7 @@
+type Connection = { saveData?: boolean; effectiveType?: string };
+
+/** True when the browser asks for less data: Save-Data, or a 2G connection. */
+export function constrainedNetwork(nav: Navigator | undefined = globalThis.navigator): boolean {
+  const connection = (nav as (Navigator & { connection?: Connection }) | undefined)?.connection;
+  return connection?.saveData === true || connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g';
+}

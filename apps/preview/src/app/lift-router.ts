@@ -33,6 +33,7 @@ export class LiftRouter implements LiftSurface {
   private target: Target = 'raster';
   private last: RasterSelection | null = null;
   private intent: readonly string[] = [];
+  private near = 0;
   /** Cleared once the active surface displays or gives up, so a switch never flashes an empty map. */
   private retiring: Target | null = null;
   /** Build ids, and `buildId|frame` keys, that draw from the raster. */
@@ -55,9 +56,9 @@ export class LiftRouter implements LiftSurface {
     this.last = { build, layer, frame };
     const switched = this.switchTo(this.targetFor(build, layer, frame));
     // A held lift map stores the intent, so its select warms the right neighbours once.
-    if (switched && this.target === 'lift') this.lift.preferPreviewFrames(this.intent);
+    if (switched && this.target === 'lift') this.lift.preferPreviewFrames(this.intent, this.near);
     this.surface(this.target).select(build, layer, frame);
-    if (switched && this.target === 'raster') this.raster.preferPreviewFrames(this.intent);
+    if (switched && this.target === 'raster') this.raster.preferPreviewFrames(this.intent, this.near);
     // A surface whose state did not change emits nothing: settle the switch on its latest state.
     const latest = this.latest[this.target];
     if (switched && latest) this.state(this.target, latest, true);
@@ -72,7 +73,7 @@ export class LiftRouter implements LiftSurface {
     if (target === this.target) this.surface(target).prepare(layer, frame);
   }
 
-  preferPreviewFrames(frames: readonly string[]): void { this.intent = [...frames]; this.surface(this.target).preferPreviewFrames(frames); }
+  preferPreviewFrames(frames: readonly string[], near = frames.length): void { this.intent = [...frames]; this.near = near; this.surface(this.target).preferPreviewFrames(frames, near); }
 
   drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
     // Day previews of the selected build and layer come from the surface on screen, which has
@@ -144,7 +145,7 @@ export class LiftRouter implements LiftSurface {
       this.fallback.add(whole ? last.build.manifest.buildId : `${last.build.manifest.buildId}|${last.frame}`);
       this.switchTo('raster');
       this.raster.select(last.build, last.layer, last.frame);
-      this.raster.preferPreviewFrames(this.intent);
+      this.raster.preferPreviewFrames(this.intent, this.near);
       const latest = this.latest.raster;
       if (latest) this.state('raster', latest, true);
       return;

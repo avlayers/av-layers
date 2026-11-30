@@ -154,7 +154,7 @@ it('draws day previews of the selected build from the surface on screen and re-s
   const f = fixture(), other = f.v4.manifest.frames[1]!.id;
   f.router.preferPreviewFrames([other]);
   f.router.select(f.v4, 'usable-lift-msl', f.frame);
-  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other]);
+  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other], 1);
   f.lift.stub.lastFailure = 'frame';
   f.lift.emit({ replacementFailed: true });
   const context = {} as CanvasRenderingContext2D;
@@ -164,7 +164,7 @@ it('draws day previews of the selected build from the surface on screen and re-s
   f.router.select(f.v4, 'usable-lift-msl', other);
   f.router.drawPreview(f.v4, 'usable-lift-msl', f.frame, context, 4, 4);
   expect(f.lift.stub.drawPreview).toHaveBeenCalledTimes(1);
-  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other]);
+  expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other], 1);
 });
 
 it('gives a lift map coming back from a hold its intent before the select', () => {

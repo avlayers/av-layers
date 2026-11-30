@@ -11,6 +11,7 @@ import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
 import { installBrowserLifecycle } from '../platform/browser-lifecycle';
+import { constrainedNetwork } from '../platform/network';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import { createPreviewContext } from './context';
@@ -140,10 +141,10 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
           const current = ctx.build(), selected = ctx.selectedFrame();
           if (!current || !selected) return;
           const frames = renderedFrames(current.manifest).map(frame => frame.id);
-          const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []));
-          overlay.preferPreviewFrames(intent);
-          live.wind?.session.preferFrames(intent);
-          live.sky?.preferFrames(intent);
+          const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork());
+          overlay.preferPreviewFrames(intent.frames, intent.near);
+          live.wind?.session.preferFrames(intent.frames);
+          live.sky?.preferFrames(intent.frames);
         }
       }
     });

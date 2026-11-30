@@ -39,6 +39,8 @@ export interface LiftViewRequest {
   metresPerPixel: number;
   priority: RequestPriority;
   signal: AbortSignal;
+  /** Above 1, loads the pyramid level at least this many times coarser than the one the view would load, or the coarsest above it. */
+  coarsen?: number;
 }
 
 /** Largest fetched set for one lift view; a view that needs more uses a coarser level. */
@@ -120,7 +122,7 @@ export class LiftMapSource {
    * `'unavailable'`: the build has map-data, there is just nothing to draw there.
    */
   async load(request: LiftViewRequest): Promise<LiftMosaic | 'unavailable'> {
-    const sequence = request.priority === 'foreground' ? ++this.loadSequence : 0;
+    const sequence = request.priority === 'foreground' && (request.coarsen ?? 1) <= 1 ? ++this.loadSequence : 0;
     const plan = await this.plan(request);
     if (plan === 'unavailable') return plan;
     try {
@@ -176,19 +178,29 @@ export class LiftMapSource {
     const { manifest } = request.build, levels = [1, ...layout.descriptor.lift.map(level => level.stride)];
     const masks = new Map<number, TileMask | undefined>([[1, layout.fineMask]]);
     for (const level of layout.descriptor.lift) masks.set(level.stride, level.stride === 2 ? layout.fineMask : decodeTileMask(level.mask, liftOverviewLayout(grid, level.stride).total) ?? undefined);
-    const chosen = selectLiftStride(levels, fineCellMetres(grid), request.metresPerPixel, this.previousStride.get(manifest.buildId));
-    for (const stride of levels.filter(item => item >= chosen)) {
-      const chunkBytes = stride === 1 ? FINE_CHUNK_BYTES : LIFT_CHUNK_BYTES, size = stride === 1 ? FINE_TILE : LIFT_OVERVIEW_TILE_SIZE * stride;
-      const cells = tileCellsForBounds(grid, request.bounds, size, 2 * stride, masks.get(stride), Math.floor(LIFT_VIEW_MAX_BYTES / chunkBytes));
-      if (!cells) continue;
-      const levelWidth = stride === 1 ? grid.width : Math.ceil(grid.width / stride), levelHeight = stride === 1 ? grid.height : Math.ceil(grid.height / stride);
-      const { placements, box } = placeTiles(cells, stride === 1 ? FINE_TILE : LIFT_OVERVIEW_TILE_SIZE, levelWidth, levelHeight, grid.wrapLongitude);
-      if (box.width * box.height * 6 > LIFT_MOSAIC_MAX_BYTES) continue;
-      const kind = stride === 1 ? 'fine' : `lift-${stride}`;
-      return { root, stride, transport, placements, box, tasks: cells.map(cell => ({ kind, tile: cell.slot, bytes: chunkBytes })) };
+    const coarsen = request.coarsen ?? 1;
+    if (!Number.isFinite(coarsen) || coarsen < 1) throw new RangeError('Invalid lift coarsening');
+    const chosen = selectLiftStride(levels, fineCellMetres(grid), request.metresPerPixel, coarsen > 1 ? undefined : this.previousStride.get(manifest.buildId));
+    const fit = (from: number) => {
+      for (const stride of levels.filter(item => item >= from)) {
+        const chunkBytes = stride === 1 ? FINE_CHUNK_BYTES : LIFT_CHUNK_BYTES, size = stride === 1 ? FINE_TILE : LIFT_OVERVIEW_TILE_SIZE * stride;
+        const cells = tileCellsForBounds(grid, request.bounds, size, 2 * stride, masks.get(stride), Math.floor(LIFT_VIEW_MAX_BYTES / chunkBytes));
+        if (!cells) continue;
+        const levelWidth = stride === 1 ? grid.width : Math.ceil(grid.width / stride), levelHeight = stride === 1 ? grid.height : Math.ceil(grid.height / stride);
+        const { placements, box } = placeTiles(cells, stride === 1 ? FINE_TILE : LIFT_OVERVIEW_TILE_SIZE, levelWidth, levelHeight, grid.wrapLongitude);
+        if (box.width * box.height * 6 > LIFT_MOSAIC_MAX_BYTES) continue;
+        const kind = stride === 1 ? 'fine' : `lift-${stride}`;
+        return { root, stride, transport, placements, box, tasks: cells.map(cell => ({ kind, tile: cell.slot, bytes: chunkBytes })) };
+      }
+      return null;
+    };
+    let plan = fit(chosen);
+    if (plan && coarsen > 1) {
+      const coarser = levels.filter(item => item > plan!.stride);
+      plan = coarser.length ? fit(coarser.find(item => item >= plan!.stride * coarsen) ?? coarser.at(-1)!) ?? plan : plan;
     }
-    transport.releaseAll();
-    return 'unavailable';
+    if (!plan) transport.releaseAll();
+    return plan ?? 'unavailable';
   }
 
   private async fetch(plan: LiftPlan, request: LiftViewRequest): Promise<Map<number, DataView>> {

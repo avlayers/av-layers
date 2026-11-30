@@ -6,6 +6,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
+import { constrainedNetwork } from '../../platform/network';
 import { SelectionTrace } from '../../platform/trace';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { mapDeck } from '../map/map-deck';
@@ -17,10 +18,10 @@ import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 
 /** Mosaics kept for the current build and view: the selected frame and its neighbours. */
 export const LIFT_RETAINED_MOSAICS = 8;
-/** Horizon frames loaded as mosaics after each reveal; the rest of the intent list is only warmed. */
+/** Near frames loaded as mosaics after each reveal; the rest of the near frames are only warmed. */
 const HORIZON_MOSAICS = 3;
-/** Day preview mosaics kept for the current view. */
-const PREVIEW_MOSAICS = 16;
+/** Coarse mosaics kept for the current view: day previews, and the first picture of a distant hour. */
+const PREVIEW_MOSAICS = 64;
 /** Previews draw from a level at least this many times coarser than the view's. */
 const PREVIEW_COARSENING = 4;
 const MAX_LAT = 85.05112878, EARTH_CIRCUMFERENCE_M = 40075016.686;
@@ -44,7 +45,8 @@ export interface LiftMapOverlayOptions {
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
 interface LiftView { bounds: GeographicBounds; padded: readonly [number, number, number, number]; visible: readonly [number, number, number, number]; metresPerPixel: number; key: string }
-interface Shown { selection: RasterSelection; mosaic: LiftMosaic; serial: number; key: string }
+/** `coarse` marks a preview mosaic shown until the selected frame's detail arrives. */
+interface Shown { selection: RasterSelection; mosaic: LiftMosaic; serial: number; key: string; coarse: boolean }
 
 const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
 const isLift = (layer: LayerId): layer is LiftLayer => layer === 'usable-lift-msl' || layer === 'usable-lift-agl';
@@ -143,6 +145,10 @@ function deckHost(map: Map): LiftLayerHost {
  * The lift map channel: lift layers drawn from numeric map-data mosaics on the GPU. It keeps the
  * selected mosaic and up to `LIFT_RETAINED_MOSAICS` neighbours for the current build and view, so
  * an hour, MSL/AGL, theme or opacity change re-colours without a network request.
+ *
+ * Background loading follows the frame intent: the near frames (scrub neighbours, day targets) at
+ * full detail, every other frame at the coarse preview level, and nothing while lift is hidden. A
+ * frame with only its coarse mosaic shows that first, as `overview`, then swaps in detail.
  */
 export class LiftMapOverlay implements LiftSurface {
   private requested: RasterSelection | null = null;
@@ -158,12 +164,16 @@ export class LiftMapOverlay implements LiftSurface {
   private stale: LiftMosaic[] = [];
   private readonly warmed = new Set<string>();
   private readonly previews = new globalThis.Map<string, LiftMosaic>();
+  /** The coarse fill of distant frames runs: each settled preview-slot load starts the next. */
+  private chaining = false;
   private readonly failed = new Set<string>();
   /** The map could not host the deck layer, so nothing will draw. */
   private hostFailed = false;
   /** Build, frame and view key of the selected load in flight. */
   private selectedFor = '';
   private intent: readonly string[] = [];
+  /** How many leading intent frames load at full detail; the rest load at the preview level. */
+  private near = 0;
   private selectedLoad: AbortController | null = null;
   private horizonLoad: AbortController | null = null;
   private prepareLoad: AbortController | null = null;
@@ -211,13 +221,17 @@ export class LiftMapOverlay implements LiftSurface {
     this.requested = selection; this.replacementFailed = this.selectedLimited = this.held = false; this.failure = null;
     this.view ??= liftViewOf(this.map);
     const shown = this.shown, key = this.view?.key;
-    if (shown && matches(shown.selection, selection) && shown.key === key) {
+    if (shown && !shown.coarse && matches(shown.selection, selection) && shown.key === key) {
       this.cancel('selected');
       if (this.drawn === shown) { this.trace.shown(selection); if (!this.horizonLoad && !this.map.isMoving?.()) this.warmHorizon(); }
       this.emit(); return;
     }
     const mosaic = this.mosaicFor(frame);
     if (mosaic) { this.cancel('selected'); this.reveal(selection, mosaic); return; }
+    // The same hour's coarse mosaic stands in until detail arrives; another hour never does.
+    // A sharper picture of this hour from the previous view stays up instead.
+    const coarse = this.drawnFrame(build, frame) ? undefined : this.previews.get(frame);
+    if (coarse && !(shown?.coarse && shown.mosaic === coarse && matches(shown.selection, selection) && shown.key === key)) this.reveal(selection, coarse, true);
     // The load in flight carries both MSL and AGL, so a repeat or layer-only select keeps it.
     if (this.selectedLoad && this.selectedFor === `${build.manifest.buildId}|${frame}|${key}`) { this.emit(); return; }
     this.loadSelected(selection);
@@ -225,7 +239,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   /** Stops every load and keeps the scene on screen, for while another surface takes over. */
   hold(): void {
-    this.held = true;
+    this.held = true; this.chaining = false;
     this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
     this.requested = this.displayed;
     this.emit();
@@ -254,9 +268,9 @@ export class LiftMapOverlay implements LiftSurface {
    */
   get lastFailure(): 'frame' | 'transient' | null { return this.replacementFailed ? this.failure ?? 'transient' : null; }
 
-  preferPreviewFrames(frames: readonly string[]): void {
-    if (frames.length === this.intent.length && frames.every((frame, index) => frame === this.intent[index])) return;
-    this.intent = [...frames];
+  preferPreviewFrames(frames: readonly string[], near = frames.length): void {
+    if (near === this.near && frames.length === this.intent.length && frames.every((frame, index) => frame === this.intent[index])) return;
+    this.intent = [...frames]; this.near = near;
     // Held, the intent waits for the next select.
     if (this.drawn && !this.held && !this.map.isMoving?.()) this.warmHorizon();
   }
@@ -285,10 +299,13 @@ export class LiftMapOverlay implements LiftSurface {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
-    const visible = view.liftVisible && !view.peeking;
+    const visible = view.liftVisible && !view.peeking, shownAgain = visible && !this.visible;
     if (visible === this.visible && view.opacity === this.opacity) return;
     this.visible = visible;
+    // Hidden lift keeps the selected frame (it sets the hour other channels show) and warms nothing.
+    if (!visible) { this.cancel('horizon'); this.cancel('preview'); this.chaining = false; }
     this.setOpacity(view.opacity);
+    if (shownAgain && this.drawn && !this.held && !this.map.isMoving?.()) this.warmHorizon();
   }
 
   setOpacity(value: number): void {
@@ -322,14 +339,15 @@ export class LiftMapOverlay implements LiftSurface {
       if (this.inUse(mosaic)) continue;
       this.retained.delete(frame); mosaic.release(); freed += mosaic.bytes;
     }
-    if (freed) { this.options.onPreviewsChanged?.(); this.emit(); }
+    // Evicted previews are not fetched again until the view or build changes.
+    if (freed) { this.chaining = false; this.options.onPreviewsChanged?.(); this.emit(); }
     return freed > 0;
   }
 
   clear(): void {
     this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
     const mosaics = new Set([...this.retained.values(), ...this.previews.values(), ...this.stale, ...(this.shown ? [this.shown.mosaic] : []), ...(this.drawn ? [this.drawn.mosaic] : [])]);
-    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.stale = [];
+    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.chaining = false; this.stale = [];
     this.requested = this.displayed = this.shown = this.drawn = null;
     this.build = null; this.view = null; this.intent = [];
     this.replacementFailed = this.selectedLimited = this.horizonLimited = this.held = false;
@@ -359,7 +377,7 @@ export class LiftMapOverlay implements LiftSurface {
       if (!next || (this.view && viewCovers(this.view, next))) return;
       this.view = next;
       this.stale.push(...this.retained.values(), ...this.previews.values());
-      this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear();
+      this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.chaining = false;
       this.releaseStale(); this.horizonLimited = false;
       this.options.onPreviewsChanged?.();
       return;
@@ -368,7 +386,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.view = next;
     // Keep drawing the old scene until the new view's selected frame draws.
     this.stale.push(...this.retained.values(), ...this.previews.values());
-    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear();
+    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.chaining = false;
     this.releaseStale(); this.horizonLimited = false;
     this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
     this.loadSelected(this.requested);
@@ -378,9 +396,15 @@ export class LiftMapOverlay implements LiftSurface {
   private resetBuild(build: PinnedBuild): void {
     this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
     this.stale.push(...this.retained.values(), ...this.previews.values());
-    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear();
+    this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.chaining = false;
     this.build = build; this.selectedLimited = this.horizonLimited = false;
     this.releaseStale();
+  }
+
+  /** Whether the map already shows `frame` of `build` at any level, in this view or the last. */
+  private drawnFrame(build: PinnedBuild, frame: string): boolean {
+    const drawn = this.drawn?.selection;
+    return drawn?.build === build && drawn.frame === frame;
   }
 
   /** The current view's mosaic for `frame`, if loaded. */
@@ -388,7 +412,7 @@ export class LiftMapOverlay implements LiftSurface {
     const retained = this.retained.get(frame);
     if (retained) return retained;
     const shown = this.shown;
-    return shown && shown.selection.build === this.build && shown.selection.frame === frame && shown.key === this.view?.key ? shown.mosaic : null;
+    return shown && !shown.coarse && shown.selection.build === this.build && shown.selection.frame === frame && shown.key === this.view?.key ? shown.mosaic : null;
   }
 
   private loadSelected(selection: RasterSelection): void {
@@ -399,6 +423,7 @@ export class LiftMapOverlay implements LiftSurface {
     const controller = this.selectedLoad = new AbortController(), { build, frame } = selection;
     this.selectedFor = `${build.manifest.buildId}|${frame}|${view.key}`;
     this.emit();
+    if (this.visible && !this.drawnFrame(build, frame) && !this.previews.has(frame) && this.previews.size < PREVIEW_MOSAICS && !constrainedNetwork()) this.loadCoarseFirst(selection, view);
     this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
       if (this.selectedLoad !== controller || this.disposed) { if (result !== 'unavailable') result.release(); return; }
       this.selectedLoad = null;
@@ -417,10 +442,30 @@ export class LiftMapOverlay implements LiftSurface {
     });
   }
 
-  private reveal(selection: RasterSelection, mosaic: LiftMosaic): void {
+  /**
+   * Loads the selected frame's preview level beside its detail load, about a sixteenth of the
+   * cells, and shows it as `overview` if it lands while detail is still loading.
+   */
+  private loadCoarseFirst(selection: RasterSelection, view: LiftView): void {
+    const { build, frame } = selection, key = this.selectedFor;
+    this.cancel('preview');
+    const controller = this.previewLoad = new AbortController();
+    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'foreground', signal: controller.signal }).then(result => {
+      if (this.previewLoad === controller) this.previewLoad = null;
+      if (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
+      if (result !== 'unavailable') {
+        this.previews.set(frame, result);
+        if (this.selectedLoad && this.selectedFor === key && this.requested?.build === build && this.requested.frame === frame) this.reveal(this.requested, result, true);
+        this.options.onPreviewsChanged?.(); this.emit();
+      }
+      this.continueChain();
+    }, () => { if (this.previewLoad === controller) { this.previewLoad = null; this.continueChain(); } });
+  }
+
+  private reveal(selection: RasterSelection, mosaic: LiftMosaic, coarse = false): void {
     this.options.beforeReveal?.(selection);
     const serial = ++this.serial;
-    this.shown = { selection, mosaic, serial, key: this.view?.key ?? '' };
+    this.shown = { selection, mosaic, serial, key: this.view?.key ?? '', coarse };
     this.trace.mark('av:uploaded', selection);
     if (!this.render()) { this.hostFailed = true; this.replacementFailed = true; this.emit(); return; }
     // An empty view draws nothing, so nothing would report it drawn.
@@ -443,6 +488,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.held) this.requested = shown.selection;
     if (previous && !this.stale.includes(previous.mosaic)) this.stale.push(previous.mosaic);
     this.releaseStale();
+    if (shown.coarse) { this.emit(); return; }
     this.trace.idle();
     this.emit();
     if (!this.held) this.warmHorizon();
@@ -501,9 +547,9 @@ export class LiftMapOverlay implements LiftSurface {
   private warmHorizon(): void {
     const build = this.build, view = this.view, requested = this.requested;
     this.cancel('horizon');
-    if (this.disposed || this.held || !build || !view || !requested) return;
-    const frames = this.intent.filter(frame => frame !== requested.frame && mapFrames(build).includes(frame));
-    if (!frames.length) return;
+    // A coarse picture waits for its detail, whose draw starts the walk with a true size estimate.
+    if (this.disposed || this.held || !this.visible || this.drawn?.coarse || !build || !view || !requested) return;
+    const frames = this.intent.slice(0, this.near).filter(frame => frame !== requested.frame && mapFrames(build).includes(frame));
     this.horizonLimited = false;
     const controller = this.horizonLoad = new AbortController(), signal = controller.signal;
     const estimate = this.drawn?.mosaic.bytes || 1;
@@ -526,29 +572,39 @@ export class LiftMapOverlay implements LiftSurface {
           this.warmed.add(frame); this.emit();
         }
       }
+      // Distant frames get the coarse level only, and not on a constrained network.
+      if (live() && this.intent.length && !this.horizonLimited && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
     })().catch((error: unknown) => {
       if (error instanceof WindCapacityError) { this.horizonLimited = true; this.emit(); }
     }).finally(() => { if (this.horizonLoad === controller) this.horizonLoad = null; });
   }
 
-  /** Loads coarse mosaics of the current view for day previews, one at a time in intent order. */
+  /** Loads one coarse mosaic of the current view, the first in intent order without one. */
   private loadPreviews(): void {
     const build = this.build, view = this.view;
-    if (this.disposed || this.held || !build || !view || this.previewLoad || this.map.isMoving?.()) return;
+    if (this.disposed || this.held || !this.visible || !build || !view || this.previewLoad || this.map.isMoving?.()) return;
     const frames = [...this.intent, ...mapFrames(build)].filter((frame, index, all) => all.indexOf(frame) === index && !this.mosaicFor(frame) && !this.previews.has(frame) && !this.failed.has(frame));
     const frame = frames[0];
-    if (!frame || this.previews.size >= PREVIEW_MOSAICS) return;
-    if (this.options.budget && !this.options.budget.canReserve(1, 'background')) return;
+    if (!frame || this.previews.size >= PREVIEW_MOSAICS) { this.chaining = false; return; }
+    // A loaded preview of this view is the best size estimate; else a preview level holds about a sixteenth of the detail cells.
+    const sample = this.previews.values().next().value ?? (this.drawn?.coarse ? this.drawn.mosaic : undefined);
+    const estimate = Math.max(1, Math.ceil(sample ? sample.bytes : (this.drawn?.mosaic.bytes ?? 0) / PREVIEW_COARSENING ** 2));
+    if (this.options.budget && !this.options.budget.canReserve(estimate, 'background')) { this.chaining = false; return; }
     const controller = this.previewLoad = new AbortController();
-    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel * PREVIEW_COARSENING, priority: 'background', signal: controller.signal }).then(result => {
+    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'background', signal: controller.signal }).then(result => {
       if (this.previewLoad === controller) this.previewLoad = null;
-      if (result !== 'unavailable' && (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view)) { result.release(); return; }
+      if (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
       if (result === 'unavailable') this.failed.add(frame); else this.previews.set(frame, result);
-      this.options.onPreviewsChanged?.();
+      this.options.onPreviewsChanged?.(); this.emit();
+      this.continueChain();
     }, () => {
       if (this.previewLoad === controller) this.previewLoad = null;
-      if (!controller.signal.aborted) { this.failed.add(frame); this.options.onPreviewsChanged?.(); }
+      if (!controller.signal.aborted) { this.failed.add(frame); this.options.onPreviewsChanged?.(); this.continueChain(); }
     });
+  }
+
+  private continueChain(): void {
+    if (this.chaining && !constrainedNetwork()) this.loadPreviews();
   }
 
   private cancel(kind: 'selected' | 'horizon' | 'prepare' | 'preview'): void {
@@ -562,15 +618,16 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.disposed) return;
     const build = this.build, frames = build ? mapFrames(build) : [];
     const ready = frames.filter(frame => !!this.mosaicFor(frame));
-    const prepared = frames.filter(frame => !!this.mosaicFor(frame) || this.warmed.has(frame));
+    const previewed = frames.filter(frame => !!this.mosaicFor(frame) || this.previews.has(frame));
+    const prepared = frames.filter(frame => !!this.mosaicFor(frame) || this.previews.has(frame) || this.warmed.has(frame));
     const next: OverlayState = {
       displayed: this.displayed, requested: this.requested,
-      // A coarse level is the full detail for its zoom: nothing finer will load until the view changes.
-      quality: this.drawn ? 'detail' : null,
+      // The view's own level is its full detail; a preview mosaic standing in for it is `overview`.
+      quality: this.drawn ? this.drawn.coarse ? 'overview' : 'detail' : null,
       viewLoading: !!this.selectedLoad,
       overviewReady: prepared.length, overviewTotal: frames.length, overviewFailed: this.failed.size,
       incomplete: false, replacementFailed: this.replacementFailed, limited: this.selectedLimited || this.horizonLimited,
-      previewReadyFrames: ready, detailReadyFrames: ready
+      previewReadyFrames: previewed, detailReadyFrames: ready
     };
     const pending = !!this.requested && !matches(this.displayed, this.requested) && !this.replacementFailed;
     if (pending !== this.selectedPending || (pending && !matches(this.pendingSelection, this.requested))) {

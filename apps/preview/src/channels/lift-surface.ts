@@ -12,7 +12,8 @@ export interface LiftSurface extends MapChannel {
   select(build: PinnedBuild, layer: LayerId, frame: string): void;
   isPrepared(build: PinnedBuild, layer: LayerId, frame: string): boolean;
   prepare(layer: LayerId, frame: string): void;
-  preferPreviewFrames(frames: readonly string[]): void;
+  /** Frames to prepare, most urgent first; the first `near` at full detail (see `frameIntent`). */
+  preferPreviewFrames(frames: readonly string[], near?: number): void;
   drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw;
   refresh(): void;
   setOpacity(value: number): void;

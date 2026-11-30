@@ -332,3 +332,18 @@ it('keeps the hysteresis of the latest foreground view when an older load finish
   expect(old.stride).not.toBe(newer.stride);
   expect((source as unknown as { previousStride: Map<string, number> }).previousStride.get(fixture.pinned.manifest.buildId)).toBe(newer.stride);
 });
+
+it('coarsens a request by at least the factor asked, capped at the coarsest level, without moving the held level', async () => {
+  const fixture = mapData(regional), source = new LiftMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const stride = async (metresPerPixel: number, coarsen?: number) => {
+    const mosaic = await source.load({ ...view(fixture, [20, 5, 30, 10], metresPerPixel), ...(coarsen ? { coarsen } : {}) });
+    if (mosaic === 'unavailable') throw new Error('unavailable');
+    mosaic.release(); return mosaic.stride;
+  };
+  expect(await stride(60_000)).toBe(4);
+  expect(await stride(60_000, 4)).toBe(16);
+  expect(await stride(20_000, 4)).toBe(4);
+  expect(await stride(1e7, 4)).toBe(16);
+  // The held level survives the coarse loads: 50 km still draws from level 4, not 2.
+  expect(await stride(50_000)).toBe(4);
+});
