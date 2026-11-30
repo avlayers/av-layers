@@ -460,6 +460,12 @@ export class LiftMapOverlay implements LiftSurface {
    * same blend of neighbouring texels as the shader (`sampleTexel`), so the readout matches the
    * colour under the pointer. Null while nothing is on screen or lift is hidden.
    */
+  /** The mosaic on screen, its layer and grid, or null. */
+  scene(): { mosaic: MosaicBox; layer: LayerId; grid: Grid } | null {
+    const drawn = this.drawn, layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
+    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, grid } : null;
+  }
+
   readAt(lat: number, lon: number): NumericReadout | null {
     const drawn = this.drawn;
     if (!drawn || !this.visible || this.disposed) return null;
