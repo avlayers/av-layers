@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RAIN_COLORS } from '@av/contracts/layers';
+import { RAIN_EDGES } from '@av/contracts/layers';
 import { rainContourStrokePair, resolveChannelStyles } from '../map/channel-styles';
 import { MAP_THEMES, THEME_OPTIONS } from '../../themes/registry';
 import { buildCloudContourGeoJson, renderSmoothCloudRgba } from './cloud-layer';
-import { decodePrecipRgbaToField, samplePrecipMmh } from './precip-field';
+import { precipFieldFromRates, samplePrecipMmh } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { buildRainContourGeoJson } from './rain-contours';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
@@ -16,20 +16,13 @@ import {
 } from './sky-layer-order';
 import { scaleAdaptiveSampleBox, synopticFieldCoversView, type SynopticField } from './synoptic-sampler';
 
-function hexPixel(hex: string, alpha = 255): [number, number, number, number] {
-  const clean = hex.slice(1);
-  return [
-    Number.parseInt(clean.slice(0, 2), 16),
-    Number.parseInt(clean.slice(2, 4), 16),
-    Number.parseInt(clean.slice(4, 6), 16),
-    alpha
-  ];
-}
+// Midpoints of the light (first) and squall (sixth) rain bands, in mm/h.
+const LIGHT_MMH = (RAIN_EDGES[0] + RAIN_EDGES[1]) / 2;
+const SQUALL_MMH = (RAIN_EDGES[5] + RAIN_EDGES[6]) / 2;
 
 describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud cover & adversarial lifecycle guards', () => {
   it('returns zero active wet cells, no cuff, and an empty contour set when the viewport is dry', () => {
-    const dryPixels = new Uint8ClampedArray(16 * 16 * 4);
-    const field = decodePrecipRgbaToField(dryPixels, 16, 16, { west: -60, south: -25, east: -45, north: -10 }, 'dry');
+    const field = precipFieldFromRates(new Float32Array(16 * 16), 16, 16, { west: -60, south: -25, east: -45, north: -10 }, 'dry');
     const cuff = new Uint8ClampedArray(16 * 16 * 4);
     const styles = resolveChannelStyles('classic');
 
@@ -42,11 +35,7 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
 
   it('short-circuits cuff upload when 100% of crop cells are uniformly inside a rain shield', () => {
     const size = 24;
-    const pixels = new Uint8ClampedArray(size * size * 4);
-    const squall = hexPixel(RAIN_COLORS[5]!);
-    for (let i = 0; i < size * size; i++) pixels.set(squall, i * 4);
-
-    const field = decodePrecipRgbaToField(pixels, size, size, { west: 43, south: 39, east: 46, north: 42 }, 'all-wet');
+    const field = precipFieldFromRates(new Float32Array(size * size).fill(SQUALL_MMH), size, size, { west: 43, south: 39, east: 46, north: 42 }, 'all-wet');
     const cuff = new Uint8ClampedArray(size * size * 4);
     expect(renderRainInnerVignetteRgba(field, resolveChannelStyles('classic'), cuff)).toBe(false);
   });
@@ -119,16 +108,15 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
 
   it('renders #1 Asymmetric Inner Vignette Cuff strictly inside wet cells while fading to 0% in the storm interior', () => {
     const size = 48;
-    const pixels = new Uint8ClampedArray(size * size * 4);
-    const squall = hexPixel(RAIN_COLORS[5]!); // ~15 mm/h
+    const rates = new Float32Array(size * size);
     for (let y = 8; y < 40; y++) {
       for (let x = 8; x < 40; x++) {
-        pixels.set(squall, (y * size + x) * 4);
+        rates[y * size + x] = SQUALL_MMH;
       }
     }
 
     const bounds = { west: -60, south: -26, east: -44, north: -10 };
-    const field = decodePrecipRgbaToField(pixels, size, size, bounds, 'storm');
+    const field = precipFieldFromRates(rates, size, size, bounds, 'storm');
     const cuff = new Uint8ClampedArray(size * size * 4);
     const styles = resolveChannelStyles('classic');
 
@@ -143,19 +131,15 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
 
   it('concentrates viewport spawn weight onto heavy convective cores and extracts shower/squall contours', () => {
     const size = 32;
-    const pixels = new Uint8ClampedArray(size * size * 4);
-    const light = hexPixel(RAIN_COLORS[0]!);
-    const squall = hexPixel(RAIN_COLORS[5]!);
-
+    const rates = new Float32Array(size * size);
     for (let y = 6; y < 26; y++) {
       for (let x = 6; x < 26; x++) {
-        const px = x >= 13 && x < 19 && y >= 13 && y < 19 ? squall : light;
-        pixels.set(px, (y * size + x) * 4);
+        rates[y * size + x] = x >= 13 && x < 19 && y >= 13 && y < 19 ? SQUALL_MMH : LIGHT_MMH;
       }
     }
 
     const bounds = { west: -60, south: -26, east: -44, north: -10 };
-    const field = decodePrecipRgbaToField(pixels, size, size, bounds, 'storm');
+    const field = precipFieldFromRates(rates, size, size, bounds, 'storm');
     const dist = buildViewportSpawnDistribution(field, bounds);
     expect(dist.peakVisibleMmh).toBeGreaterThan(10);
     expect(dist.visibleWetFraction).toBeGreaterThan(0.2);
@@ -240,7 +224,7 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
         getCenter: () => ({ lng: -52, lat: -16 })
       };
       const animator = new RainAnimator(fakeMap as never, { darkChrome: false, opacity: 0.6, visible: true });
-      const dry = decodePrecipRgbaToField(new Uint8ClampedArray(8 * 8 * 4), 8, 8, { west: -60, south: -20, east: -50, north: -10 });
+      const dry = precipFieldFromRates(new Float32Array(8 * 8), 8, 8, { west: -60, south: -20, east: -50, north: -10 });
       animator.setField(dry);
       expect(rafSpy).not.toHaveBeenCalled();
       animator.destroy();

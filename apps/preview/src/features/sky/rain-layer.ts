@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import type { FieldMapSource, ForecastRequestHandle, ForecastRequestSpec, PinnedBuild, PreparationBudget } from '@av/client';
+import type { FieldMapSource, PinnedBuild, PreparationBudget } from '@av/client';
 import type { ResolvedChannelStyles } from '../map/channel-styles';
 import type { PrecipField } from './precip-field';
 import { RainAnimator } from './rain-animator';
@@ -33,24 +33,19 @@ export class RainLayerController {
 
   constructor(
     map: MapLibreMap,
-    baseUrl: string,
     supported: boolean,
     options: {
       styles: ResolvedChannelStyles;
       opacity: number;
       visible: boolean;
-      fetchImpl?: typeof fetch;
-      request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
       budget?: PreparationBudget;
-      fields?: FieldMapSource;
+      fields: FieldMapSource;
     }
   ) {
     this.animator = supported
       ? new RainAnimator(map, { darkChrome: options.styles.darkChrome, opacity: options.opacity, visible: options.visible })
       : null;
-    this.source = supported
-      ? new RainFieldSource(map, baseUrl, { fetchImpl: options.fetchImpl, request: options.request, budget: options.budget, fields: options.fields })
-      : null;
+    this.source = supported ? new RainFieldSource(map, { fields: options.fields, budget: options.budget }) : null;
     this.cuff = new RainCuffLayer(map);
     this.contours = new RainContourLayer(map);
   }

@@ -1,4 +1,3 @@
-import { paletteValueLut, RAIN_COLORS, RAIN_EDGES } from '@av/contracts/layers';
 import { mercY } from './mercator';
 
 export const MIN_RAIN_MMH = 0.15;
@@ -31,7 +30,6 @@ export interface PrecipField {
   readonly wetCdf: Float32Array;
 }
 
-let rainRgb555Lut: Float32Array | null = null;
 let pow092Lut: Float32Array | null = null;
 
 /** Spawn weight `mmh^0.92` for one cell; 0 for dry cells. */
@@ -47,42 +45,6 @@ export function mmhWeight(v: number): number {
   if (v >= WEIGHT_LUT_MAX_MMH) return Math.pow(v, 0.92);
   const idx = ((v * (WEIGHT_LUT_SIZE / WEIGHT_LUT_MAX_MMH)) + 0.5) | 0;
   return pow092Lut[idx]!;
-}
-
-function getRainRgb555Lut(): Float32Array {
-  // Unmatched colours read as dry (0 mm/h).
-  return rainRgb555Lut ??= paletteValueLut(RAIN_COLORS, RAIN_EDGES, 20).map(value => Math.max(0, value));
-}
-
-/**
- * Decodes server `precip-rate` RGBA pixels (in Web Mercator Y) into a smoothed `mm/h` field
- * with a precomputed `cellWeights` (`mmh^0.92`) CDF so heavy rain cores concentrate drops realistically.
- */
-export function decodePrecipRgbaToField(
-  pixels: Uint8ClampedArray,
-  width: number,
-  height: number,
-  bounds: PrecipBounds,
-  key = ''
-): PrecipField {
-  const cols = Math.max(2, Math.min(224, width));
-  const rows = Math.max(2, Math.min(224, height));
-  const lut = getRainRgb555Lut();
-  const raw = new Float32Array(cols * rows);
-
-  for (let r = 0; r < rows; r++) {
-    const sy = Math.min(height - 1, Math.floor(((r + 0.5) / rows) * height));
-    const dstRow = r * cols;
-    for (let c = 0; c < cols; c++) {
-      const sx = Math.min(width - 1, Math.floor(((c + 0.5) / cols) * width));
-      const off = (sy * width + sx) * 4;
-      const a = pixels[off + 3]!;
-      if (a < 24) continue;
-      const rgbKey = ((pixels[off]! >> 3) << 10) | ((pixels[off + 1]! >> 3) << 5) | (pixels[off + 2]! >> 3);
-      raw[dstRow + c] = lut[rgbKey]! * (a / 255);
-    }
-  }
-  return precipFieldFromRates(raw, cols, rows, bounds, key);
 }
 
 /**

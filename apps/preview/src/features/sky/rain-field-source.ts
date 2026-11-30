@@ -1,12 +1,11 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import {
-  createSourceRasterTileProtocol, fieldValue, frameTileUrl, layerMaxZoom, mosaicTexelAt,
-  type FieldMapSource, type FieldMosaic, type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileSourceProtocol
+  fieldValue, layerMaxZoom, mosaicTexelAt,
+  type FieldMapSource, type FieldMosaic, type PinnedBuild, type PreparationBudget, type PreparationLease
 } from '@av/client';
-import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { normalizeLon, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planRasterCrop, type RasterCrop } from '../raster/raster-crop';
-import { decodePrecipRgbaToField, precipFieldFromRates, type PrecipBounds, type PrecipField } from './precip-field';
+import { precipFieldFromRates, type PrecipBounds, type PrecipField } from './precip-field';
 import { invMercY, MAX_LAT, mercY } from './mercator';
 import { alignedTo } from './lon-window';
 import type { ViewportBounds } from './synoptic-sampler';
@@ -17,9 +16,9 @@ const METRES_PER_DEGREE = 111_320;
 /** Something a decode started that its caller can cancel. */
 export interface CancellableLoad { cancel(): void }
 
-/** Whether the build can draw rain at all: numeric rain from map-data, or the rain image tiles. */
+/** Whether the build can draw rain: it publishes map-data on a native grid that may carry the rain field. */
 export function hasRain(build: PinnedBuild): boolean {
-  return build.templates['precip-rate'] !== undefined || (build.manifest.mapData !== undefined && build.manifest.surfaces?.some(surface => surface.kind === 'native') === true);
+  return build.manifest.mapData !== undefined && build.manifest.surfaces?.some(surface => surface.kind === 'native') === true;
 }
 
 /**
@@ -81,38 +80,27 @@ function fieldBytes(field: PrecipField): number {
 }
 
 /**
- * Fetches `precip-rate` tiles for a viewport crop, decodes them into a `PrecipField`, and keeps
+ * Builds a `PrecipField` for a viewport crop from the build's numeric `precip-rate` field, and keeps
  * the last `MAX_RAIN_FIELD_CACHE` fields keyed by build, frame and crop. With a preparation budget,
- * tiles and retained fields are charged to it; the oldest fields give way when it is full, and a
- * field that still does not fit is returned for display without being kept.
+ * retained fields are charged to it; the oldest fields give way when it is full, and a field that
+ * still does not fit is returned for display without being kept.
  */
 export class RainFieldSource {
-  private readonly decodeCanvas = new OffscreenCanvas(RAIN_FIELD_SIZE, RAIN_FIELD_SIZE);
-  private readonly protocol: RasterTileSourceProtocol;
   private readonly fieldCache = new Map<string, PrecipField>();
   private readonly leases = new Map<string, PreparationLease>();
   private readonly budget: PreparationBudget | undefined;
-  private readonly fields: FieldMapSource | undefined;
+  private readonly fields: FieldMapSource;
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
 
-  constructor(
-    private readonly map: MapLibreMap,
-    baseUrl: string,
-    options: { fetchImpl?: typeof fetch; request?: (spec: ForecastRequestSpec) => ForecastRequestHandle; budget?: PreparationBudget; fields?: FieldMapSource }
-  ) {
+  constructor(private readonly map: MapLibreMap, options: { fields: FieldMapSource; budget?: PreparationBudget }) {
     this.budget = options.budget;
     this.fields = options.fields;
-    this.protocol = createSourceRasterTileProtocol(baseUrl, {
-      maxSources: 2,
-      budget: options.budget,
-      fetchImpl: options.fetchImpl,
-      request: options.request,
-      maxActive: 8,
-      maxPrefetchActive: 6
-    });
   }
 
-  /** Tile crop for the viewport at the current map zoom; null when no zoom fits six tiles. */
+  /**
+   * The extent rain is built over for the viewport, which is also its cache key: the Web Mercator
+   * tile span of at most six tiles at the finest zoom up to the field's own resolution; null when none fits.
+   */
   planCrop(build: PinnedBuild, raw: ViewportBounds): RasterCrop | null {
     return planRainCrop(raw, this.map.getZoom(), layerMaxZoom(build.manifest, 'precip-rate'));
   }
@@ -143,8 +131,8 @@ export class RainFieldSource {
   }
 
   /**
-   * Loads and decodes `crop` for `frame`. Tile handles are pushed to `handlesOut` so the caller can
-   * cancel them; returns null on failure or once `isCurrent()` turns false.
+   * Loads `crop` for `frame` from the numeric rain field. A cancellable load is pushed to `handlesOut`;
+   * returns null when the build has no rain field, on failure, or once `isCurrent()` turns false.
    */
   async decode(
     build: PinnedBuild,
@@ -154,94 +142,23 @@ export class RainFieldSource {
     handlesOut: CancellableLoad[],
     isCurrent: () => boolean
   ): Promise<PrecipField | null> {
-    const buildId = build.manifest.buildId;
-    const cacheKey = `${buildId}:${frame}:${crop.zoom}:${crop.left}:${crop.top}:${crop.right}:${crop.bottom}`;
+    const cacheKey = `${build.manifest.buildId}:${frame}:${crop.zoom}:${crop.left}:${crop.top}:${crop.right}:${crop.bottom}`;
     const existing = this.fieldCache.get(cacheKey);
     if (existing) {
       this.touch(cacheKey, existing);
       return existing;
     }
-    if (this.fields) {
-      const numeric = await this.decodeNumeric(this.fields, build, frame, crop, cacheKey, priority, handlesOut, isCurrent);
-      if (numeric !== 'unavailable') return numeric;
-    }
-    const template = build.templates['precip-rate'];
-    if (!template) return null;
-
-    const protocol = this.protocol;
-    protocol.setBuildExpiry(buildId, build.expiresAtMs);
-
-    const settled = await Promise.allSettled(crop.tiles.map(async tile => {
-      const url = frameTileUrl(template, frame)
-        .replaceAll('{z}', String(tile.z))
-        .replaceAll('{x}', String(tile.canonicalX))
-        .replaceAll('{y}', String(tile.y));
-      let data: ArrayBuffer;
-      let release: (() => void) | undefined;
-      if (typeof protocol.requestTile === 'function') {
-        const handle = protocol.requestTile(url, { priority });
-        handlesOut.push(handle);
-        const res = await handle.response;
-        data = res.data;
-        release = res.release;
-      } else {
-        const res = await protocol.load({ url }, new AbortController());
-        data = res.data;
-      }
-      try {
-        if (!isCurrent() || data.byteLength <= 48) return null;
-        const bmp = await createImageBitmap(new Blob([data], { type: 'image/webp' }));
-        return { tile, bmp };
-      } finally {
-        release?.();
-      }
-    }));
-    const tileBitmaps = settled.map(result => result.status === 'fulfilled' ? result.value : null);
-    try {
-      if (!isCurrent() || settled.some(result => result.status === 'rejected')) return null;
-      const scaleX = RAIN_FIELD_SIZE / crop.width;
-      const scaleY = RAIN_FIELD_SIZE / crop.height;
-      const ctx = this.decodeCanvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.clearRect(0, 0, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE);
-      for (const item of tileBitmaps) {
-        if (!item) continue;
-        ctx.drawImage(
-          item.bmp,
-          item.tile.drawX * scaleX,
-          item.tile.drawY * scaleY,
-          RASTER_TILE_SIZE * scaleX,
-          RASTER_TILE_SIZE * scaleY
-        );
-      }
-
-      const pixels = ctx.getImageData(0, 0, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE).data;
-      const field = decodePrecipRgbaToField(pixels, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, cropBounds(crop), cacheKey);
-
-      this.retain(cacheKey, field, priority);
-      return field;
-    } catch {
-      return null;
-    } finally {
-      // Settled, so no sibling can finish later: every bitmap this decode made closes here.
-      for (const item of tileBitmaps) item?.bmp.close();
-    }
-  }
-
-  /** Rain from the build's numeric `precip-rate` field; `'unavailable'` when the build does not publish one. */
-  private async decodeNumeric(fields: FieldMapSource, build: PinnedBuild, frame: string, crop: RasterCrop, cacheKey: string, priority: 'foreground' | 'background', handlesOut: CancellableLoad[], isCurrent: () => boolean): Promise<PrecipField | null | 'unavailable'> {
     const grid = build.manifest.surfaces?.find(surface => surface.kind === 'native')?.grid;
-    if (!grid || !build.manifest.mapData) return 'unavailable';
+    if (!grid || !build.manifest.mapData) return null;
     const bounds = cropBounds(crop), midLat = (bounds.south + bounds.north) / 2;
     const span = bounds.east - bounds.west, controller = new AbortController();
     handlesOut.push({ cancel: () => controller.abort() });
     const request: [number, number, number, number] = span >= 359.5 ? [-180, bounds.south, 180, bounds.north] : [normalizeLon(bounds.west), bounds.south, normalizeLon(bounds.east), bounds.north];
     const metresPerPixel = span * METRES_PER_DEGREE * Math.cos(midLat * Math.PI / 180) / RAIN_FIELD_SIZE;
     let mosaic: FieldMosaic | 'unavailable';
-    try { mosaic = await fields.load({ build, frame, layer: 'precip-rate', bounds: request, metresPerPixel, priority, signal: controller.signal }); }
-    // A refused lease or a failed chunk read leaves the image tiles to try; a cancelled load wants nothing.
-    catch { return controller.signal.aborted || !isCurrent() ? null : 'unavailable'; }
-    if (mosaic === 'unavailable') return 'unavailable';
+    try { mosaic = await this.fields.load({ build, frame, layer: 'precip-rate', bounds: request, metresPerPixel, priority, signal: controller.signal }); }
+    catch { return null; }
+    if (mosaic === 'unavailable') return null;
     try {
       if (!isCurrent()) return null;
       let geometry = this.geometries.get(grid);
@@ -252,14 +169,13 @@ export class RainFieldSource {
     } finally { mosaic.release(); }
   }
 
-  /** Drops every retained field and its budget lease; tiles cached by the protocol stay charged to the budget. */
+  /** Drops every retained field and its budget lease. */
   release(): void {
     for (const key of [...this.fieldCache.keys()]) this.evict(key);
   }
 
   dispose(): void {
-    this.protocol.dispose();
-    this.fields?.dispose();
+    this.fields.dispose();
     this.release();
   }
 

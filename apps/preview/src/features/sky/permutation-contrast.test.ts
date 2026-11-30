@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LIFT_COLORS, RAIN_COLORS } from '@av/contracts/layers';
+import { LIFT_COLORS } from '@av/contracts/layers';
 import { rainContourStrokePair, resolveChannelStyles } from '../map/channel-styles';
 import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
 import { remapRgbaInPlace } from '../raster/tile-remap-core';
 import { CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
-import { decodePrecipRgbaToField } from './precip-field';
+import { precipFieldFromRates } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
 import { RainLayerController } from './rain-layer';
 import type { SynopticField } from './synoptic-sampler';
@@ -84,14 +84,13 @@ describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutati
       }
     }
 
-    const rainPixels = new Uint8ClampedArray(w * h * 4);
-    const squallRgba = parseCssRgba(RAIN_COLORS[5]!);
+    const rainRates = new Float32Array(w * h);
     for (let y = 6; y < 26; y++) {
       for (let x = 6; x < 26; x++) {
-        rainPixels.set(squallRgba, (y * w + x) * 4);
+        rainRates[y * w + x] = 15;
       }
     }
-    const precipField = decodePrecipRgbaToField(rainPixels, w, h, { west: 43.5, south: 39.5, east: 45.8, north: 41.2 }, 'armenia-cell');
+    const precipField = precipFieldFromRates(rainRates, w, h, { west: 43.5, south: 39.5, east: 45.8, north: 41.2 }, 'armenia-cell');
 
     const cloudRegimes: ReadonlyArray<{ name: string; low: number; total: number }> = [
       { name: 'scattered-cu', low: 0.38, total: 0.42 },
@@ -251,7 +250,8 @@ describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutati
 
     const clouds = new CloudLayerController(fakeMap as never, false);
     const isobars = new IsobarLayerController(fakeMap as never);
-    const rain = new RainLayerController(fakeMap as never, 'https://api.example.test', false, {
+    const rain = new RainLayerController(fakeMap as never, false, {
+      fields: { load: async () => 'unavailable', dispose() {} } as never,
       styles: resolveChannelStyles('classic'),
       opacity: 0.75,
       visible: true

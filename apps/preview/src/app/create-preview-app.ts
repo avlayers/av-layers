@@ -102,9 +102,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged
     }), preparationBudget);
     const cur = ctx.intent();
-    live.sky = new SkyComposite(map, services.api, apiBaseUrl, {
+    live.sky = new SkyComposite(map, services.api, {
       theme: cur.theme, opacity: cur.opacity, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
-      fetchImpl: forecastScheduler.fetch, request: spec => forecastScheduler.request(spec), budget: preparationBudget,
+      budget: preparationBudget,
       fields: new FieldMapSource({
         baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: spec => forecastScheduler.request(spec), coalesceSpans: true
       }),
