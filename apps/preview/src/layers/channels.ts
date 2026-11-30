@@ -6,7 +6,7 @@ import { themeOption, type MapTheme } from '../themes/registry';
 import type { CloudStyleId, ThemeRecord } from '../themes/theme';
 import { WIND_STYLE_LABELS, windStopLabel, type WindHeight, type WindStyle } from '../features/wind/wind-model';
 
-export type WeatherChannelKey = 'lift' | 'wind' | 'clouds' | 'rain' | 'isobars';
+export type WeatherChannelKey = 'lift' | 'convergence' | 'wind' | 'clouds' | 'rain' | 'isobars';
 export type DockChannelKey = WeatherChannelKey | 'peek';
 type GlyphShape = ThemeRecord['glyph'][number];
 
@@ -32,9 +32,9 @@ interface ChannelRecord<Key extends DockChannelKey = DockChannelKey> {
 
 /** A weather overlay toggled by the preview intent field `visibility`. */
 interface WeatherChannelRecord extends ChannelRecord<WeatherChannelKey> {
-  readonly visibility: keyof Pick<ChannelView, 'liftVisible' | 'windVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible'>;
-  /** Shown only when the build publishes wind data. */
-  readonly needsWindData?: true;
+  readonly visibility: keyof Pick<ChannelView, 'liftVisible' | 'convergenceVisible' | 'windVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible'>;
+  /** Shown only when the build publishes this data. */
+  readonly needs?: 'windSupported' | 'convergenceSupported';
 }
 
 export function formatWindLevelLabel(height: WindHeight, units: UnitSystem = 'metric'): string {
@@ -52,6 +52,9 @@ const CLOUD_STYLE_SUMMARIES: Readonly<Record<CloudStyleId, string>> = {
 const path = (d: string, strokeWidth?: string): GlyphShape => ({ tag: 'path', attrs: strokeWidth ? { d, 'stroke-width': strokeWidth } : { d } });
 const circle = (cx: string, cy: string, r: string): GlyphShape => ({ tag: 'circle', attrs: { cx, cy, r } });
 
+// Two flows meeting and rising.
+const CONVERGENCE_GLYPH = [path('M3.5 19.5 10 14M20.5 19.5 14 14'), path('M12 15V4.5m0 0L8.6 7.9M12 4.5l3.4 3.4')];
+
 /** Weather overlays in dock order. */
 export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
   {
@@ -67,6 +70,16 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     ]
   },
   {
+    key: 'convergence',
+    id: 'toggle-convergence',
+    shortLabel: 'Conv',
+    title: 'Convergence (experimental)',
+    visibility: 'convergenceVisible',
+    needs: 'convergenceSupported',
+    detail: () => 'Boundary-layer up and down motion over the lift layer · lines and depth together',
+    glyph: CONVERGENCE_GLYPH
+  },
+  {
     key: 'wind',
     id: 'toggle-wind',
     shortLabel: 'Wind',
@@ -74,7 +87,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     hasStyles: true,
     shortcut: 'W',
     visibility: 'windVisible',
-    needsWindData: true,
+    needs: 'windSupported',
     detail: (_theme, ctx) => {
       const styleLabel = WIND_STYLE_LABELS[ctx?.windStyle ?? 'trails'];
       const level = formatWindLevelLabel(ctx?.windHeight ?? 'surface', ctx?.units ?? 'metric');
@@ -148,7 +161,8 @@ interface FieldButtonRecord {
 /** Glyphs of the field layers, keyed by layer. */
 const FIELD_GLYPHS: Partial<Record<LayerId, readonly GlyphShape[]>> = {
   // A glider circling up in a thermal.
-  'thermal-velocity': [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')]
+  'thermal-velocity': [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')],
+  'bl-convergence': CONVERGENCE_GLYPH
 };
 
 /** The Field button for Lift (its dock channel's copy) or a scalar field layer (its registry name and help). */

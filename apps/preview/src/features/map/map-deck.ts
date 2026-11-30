@@ -3,8 +3,8 @@ import type { LayersList } from '@deck.gl/core';
 import type { Map } from 'maplibre-gl';
 
 /** Contributors in draw order; each owns one slot of the shared layer list. */
-type DeckOwner = 'lift' | 'wind';
-const ORDER: readonly DeckOwner[] = ['lift', 'wind'];
+export type DeckOwner = 'lift' | 'convergence' | 'wind';
+const ORDER: readonly DeckOwner[] = ['lift', 'convergence', 'wind'];
 
 /**
  * The map's one deck.gl overlay. deck.gl allows a single interleaved `MapLibreOverlay` per map,

@@ -229,6 +229,7 @@ export function WeatherChannelDock(props: {
   theme: MapTheme;
   units: UnitSystem;
   windSupported: boolean;
+  convergenceSupported: boolean;
   windVisible: boolean;
   windStyle: WindStyle;
   windPaused: boolean;
@@ -239,6 +240,7 @@ export function WeatherChannelDock(props: {
   cloudsVisible: boolean;
   rainVisible: boolean;
   isobarsVisible: boolean;
+  convergenceVisible: boolean;
   peeking: boolean;
   disabled: boolean;
   onToggleChannel: (channel: WeatherChannelKey) => void;
@@ -347,7 +349,7 @@ export function WeatherChannelDock(props: {
     return channelUnderlyingOn(key);
   };
 
-  const visibleLayerChannels = WEATHER_CHANNELS.filter(channel => !channel.needsWindData || props.windSupported);
+  const visibleLayerChannels = WEATHER_CHANNELS.filter(channel => !channel.needs || props[channel.needs]);
 
   const activeInfoKey = touchInspectKey ?? hoveredKey;
   const activeDesc = activeInfoKey === 'peek' ? PEEK_CHANNEL

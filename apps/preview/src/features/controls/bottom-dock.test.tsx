@@ -56,6 +56,8 @@ describe('BottomDock capsule view', () => {
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: true,
+    convergenceOverlay: false,
+    ascentOnly: false,
     units: 'metric' as const,
     reference: 'agl' as const,
     referenceHidden: false,
@@ -77,7 +79,8 @@ describe('BottomDock capsule view', () => {
     onPrepareLayer: () => {},
     onOpacity: () => {},
     onOpacityStart: () => {},
-    onOpacityReset: () => {}
+    onOpacityReset: () => {},
+    onAscentOnly: () => {}
   };
 
   it('renders the capsule dock', () => {
@@ -88,5 +91,14 @@ describe('BottomDock capsule view', () => {
     expect(html).toContain('id="compact-timeline"');
     expect(html).toContain('timebar-status sr-only');
     expect(html).not.toContain('Split ribbon');
+    expect(html).not.toContain('ascent-only');
+  });
+
+  it('keys the convergence overlay under the lift legend, with the ascent-only switch', () => {
+    const withConvergence = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+    const html = serializeVNode(<BottomDock {...baseProps} build={withConvergence} convergenceOverlay ascentOnly />);
+    expect(html).toContain('id="legend-convergence"');
+    expect(html).toContain('id="ascent-only"');
+    expect(html).not.toContain('#6060AF');
   });
 });

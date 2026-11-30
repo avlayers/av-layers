@@ -24,6 +24,9 @@ export interface PreviewIntent {
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
+  readonly convergenceVisible: boolean;
+  /** Stepped up/down layers hide sink. */
+  readonly ascentOnly: boolean;
   readonly peeking: boolean;
   readonly windStyle: WindStyle;
   readonly windVisible: boolean;
@@ -36,7 +39,7 @@ export interface PreviewIntent {
   readonly requestedTime: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'peeking' | 'pointViewMode'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceVisible' | 'ascentOnly' | 'peeking' | 'pointViewMode'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity'> & Partial<CompositeIntentDefaults>;
 
 interface ForecastView {
@@ -179,6 +182,8 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: false,
+    convergenceVisible: false,
+    ascentOnly: false,
     peeking: false,
     pointViewMode: '3d' as const,
     ...initial.intent

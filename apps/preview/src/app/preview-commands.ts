@@ -22,6 +22,7 @@ export interface PreviewCommands {
   setTheme(theme: MapTheme): void;
   toggleWeatherLayer(channel: WeatherChannel): void;
   setPeeking(peeking: boolean): void;
+  setAscentOnly(ascentOnly: boolean): void;
   setOpacity(value: number): void;
   beginOpacityGesture(): void;
   resetOpacityGesture(): void;

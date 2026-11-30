@@ -27,3 +27,12 @@ it('keys convergence by the swatch bands in the native grid scale', () => {
   expect(model.stops[3]!.color).toBe('#85DEB7');
   expect(model.cutoff).toMatch(/not comparable between models/);
 });
+
+it('drops the sink bands when ascent only', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+  const model = legendModel(build, 'bl-convergence', 'metric', 'stone', true)!;
+  expect(model.ascentOnly).toBe(true);
+  expect(model.stops).toHaveLength(9);
+  expect(model.stops[0]!.color).toBe('#FFFFFF');
+  expect(legendModel(build, 'usable-lift-agl', 'metric', 'stone', true)!.ascentOnly).toBeUndefined();
+});

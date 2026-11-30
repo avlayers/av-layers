@@ -14,6 +14,9 @@ interface BottomDockProps {
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
+  /** The convergence overlay draws over the primary layer. */
+  readonly convergenceOverlay: boolean;
+  readonly ascentOnly: boolean;
   readonly units: UnitSystem;
   readonly reference: AltitudeReference;
   readonly referenceHidden: boolean;
@@ -36,10 +39,12 @@ interface BottomDockProps {
   readonly onOpacity: (value: number) => void;
   readonly onOpacityStart: () => void;
   readonly onOpacityReset: () => void;
+  readonly onAscentOnly: (ascentOnly: boolean) => void;
 }
 
 interface ResolvedDockProps extends BottomDockProps {
   readonly model: LegendModel | null;
+  readonly overlayModel: LegendModel | null;
   readonly unitLabel: string;
 }
 
@@ -124,6 +129,12 @@ function LayerKeyBody(props: ResolvedDockProps) {
             <ScaleStops model={props.model} />
           </div>
         ) : null}
+        {props.model?.ascentOnly !== undefined || props.overlayModel ? (
+          <label id="ascent-only" class="capsule-opacity-row">
+            <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
+            <span>Ascent only: hide sink</span>
+          </label>
+        ) : null}
       </div>
       <p id="legend-theme"><strong>{activeTheme.label}:</strong> {activeTheme.summary}.</p>
       {props.model ? (
@@ -132,6 +143,20 @@ function LayerKeyBody(props: ResolvedDockProps) {
           <p id="legend-no-lift">{props.model.noLift}</p>
           <p id="legend-cutoff">{props.model.cutoff}</p>
         </>
+      ) : null}
+      {props.overlayModel ? (
+        <div id="legend-convergence" class="mini-scale-block">
+          <p class="mini-scale-label">{props.overlayModel.title} over the map</p>
+          <div class="mini-scale-row">
+            {props.overlayModel.stops.map(stop => (
+              <span key={stop.color} class="mini-chip">
+                <i style={{ background: stop.color }} />
+                {stop.label}
+              </span>
+            ))}
+          </div>
+          <p>{props.overlayModel.cutoff}</p>
+        </div>
       ) : null}
       {props.cloudsVisible ? (
         <div class="mini-scale-block">
@@ -217,6 +242,7 @@ let legendCache: {
   layer: LayerId;
   units: UnitSystem;
   theme: MapTheme;
+  ascentOnly: boolean;
   model: LegendModel | null;
 } | null = null;
 
@@ -224,7 +250,8 @@ function cachedLegendModel(
   build: PinnedBuild | null,
   layer: LayerId | null,
   units: UnitSystem,
-  theme: MapTheme
+  theme: MapTheme,
+  ascentOnly: boolean
 ): LegendModel | null {
   if (!build || !layer) return null;
   if (
@@ -233,19 +260,21 @@ function cachedLegendModel(
     && legendCache.layer === layer
     && legendCache.units === units
     && legendCache.theme === theme
+    && legendCache.ascentOnly === ascentOnly
   ) {
     return legendCache.model;
   }
-  const model = legendModel(build, layer, units, theme);
-  legendCache = { build, layer, units, theme, model };
+  const model = legendModel(build, layer, units, theme, ascentOnly);
+  legendCache = { build, layer, units, theme, ascentOnly, model };
   return model;
 }
 
 export function BottomDock(props: BottomDockProps) {
-  const model = cachedLegendModel(props.build, props.layer, props.units, props.theme);
+  const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly);
+  const overlayModel = props.convergenceOverlay && props.build && props.layer !== 'bl-convergence' ? legendModel(props.build, 'bl-convergence', props.units, props.theme, props.ascentOnly) : null;
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
-  const resolved: ResolvedDockProps = { ...props, model, unitLabel };
+  const resolved: ResolvedDockProps = { ...props, model, overlayModel, unitLabel };
 
   return (
     <div id="map-controls">

@@ -11,7 +11,7 @@ import { SelectionTrace } from '../../platform/trace';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { isLiftLayer } from '../../layers/registry';
 import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
-import { mapDeck } from '../map/map-deck';
+import { mapDeck, type DeckOwner } from '../map/map-deck';
 import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
 import type { PreviewDraw } from '../raster/raster-overview';
 import { matches, type RasterSelection } from '../raster/raster-slots';
@@ -44,6 +44,10 @@ export interface LiftMapOverlayOptions {
   onSelectedPending?: (pending: boolean, selection: RasterSelection | null) => void;
   onPreviewsChanged?: () => void;
   host?: LiftLayerHost;
+  /** Deck slot to draw in; 'lift' by default. */
+  owner?: DeckOwner;
+  /** The view flag that shows this map; `liftVisible` by default. */
+  visibility?: 'liftVisible' | 'convergenceVisible';
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -137,25 +141,25 @@ function scratchCanvas(width: number, height: number): OffscreenCanvas | HTMLCan
   return canvas;
 }
 
-function deckHost(map: Map): LiftLayerHost {
+function deckHost(map: Map, owner: DeckOwner): LiftLayerHost {
   const deck = mapDeck(map);
   let attached = false, last: Omit<LiftMapLayerProps, 'beforeId'> | null = null;
   const draw = () => {
     if (!attached) return;
-    deck.setLayers('lift', last?.mosaic ? [new LiftMapLayer({ id: 'av-lift-map', ...last, beforeId: deck.interleaved ? seamInsertBefore(map) : undefined })] : []);
+    deck.setLayers(owner, last?.mosaic ? [new LiftMapLayer({ id: `av-${owner}-map`, ...last, beforeId: deck.interleaved ? seamInsertBefore(map) : undefined })] : []);
   };
   const restore = () => { if (!attached) return; deck.restore(); draw(); };
   map.on('style.load', restore);
   return {
     show(props) {
       last = props;
-      if (!attached && props?.mosaic) attached = deck.attach('lift');
+      if (!attached && props?.mosaic) attached = deck.attach(owner);
       draw();
       return attached || !props?.mosaic;
     },
     destroy() {
       map.off('style.load', restore);
-      if (attached) deck.detach('lift');
+      if (attached) deck.detach(owner);
       attached = false; last = null;
     }
   };
@@ -217,6 +221,7 @@ export class LiftMapOverlay implements LiftSurface {
   private opacity: number;
   private choices: OpacityChoices | null = null;
   private visible = true;
+  private ascentOnly = false;
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
   private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0 };
   private disposed = false;
@@ -226,7 +231,7 @@ export class LiftMapOverlay implements LiftSurface {
   constructor(private readonly map: Map, private readonly kinds: readonly NumericMapKind[], private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
     this.theme = options.theme ?? DEFAULT_THEME;
     this.opacity = options.opacity ?? 1;
-    this.host = options.host ?? deckHost(map);
+    this.host = options.host ?? deckHost(map, options.owner ?? 'lift');
     map.on('movestart', this.moveStart);
     map.on('moveend', this.moveEnd);
   }
@@ -318,7 +323,7 @@ export class LiftMapOverlay implements LiftSurface {
     const context = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
     if (!crop || !canvas || !context) return 'unavailable';
     const image = context.createImageData(width, height);
-    colourMosaic(kind.picture(mosaic, layer, grid), kind.ramp(layer, this.theme), image, crop);
+    colourMosaic(kind.picture(mosaic, layer, grid, this.ascentOnly), kind.ramp(layer, this.theme), image, crop);
     context.putImageData(image, 0, 0);
     target.drawImage(canvas, 0, 0);
     return 'ready';
@@ -326,7 +331,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   previewKey(build: PinnedBuild, layer: LayerId, frame: string): string | null {
     const found = this.previewMosaic(build, layer, frame);
-    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.theme}|${found.visible.join(',')}`;
+    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.theme}|${this.ascentOnly}|${found.visible.join(',')}`;
   }
 
   /** What a day preview of `frame` draws from: the frame's mosaic in this view, `missing` while none is loaded, or why it cannot draw. */
@@ -346,7 +351,8 @@ export class LiftMapOverlay implements LiftSurface {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
-    const visible = view.liftVisible && !view.peeking, shownAgain = visible && !this.visible, choices = view.opacityChoices ?? null;
+    const visible = view[this.options.visibility ?? 'liftVisible'] && !view.peeking, shownAgain = visible && !this.visible, choices = view.opacityChoices ?? null;
+    if (view.ascentOnly !== this.ascentOnly) { this.ascentOnly = view.ascentOnly; this.render(); this.options.onPreviewsChanged?.(); }
     if (visible === this.visible && view.opacity === this.opacity && choices === this.choices) return;
     this.visible = visible; this.choices = choices;
     // Hidden lift keeps the selected frame (it sets the hour other channels show) and warms nothing.
@@ -473,7 +479,7 @@ export class LiftMapOverlay implements LiftSurface {
       x = ((x % levelWidth) + levelWidth) % levelWidth;
     }
     if (!(x >= 0 && y >= 0 && x <= mosaic.width && y <= mosaic.height)) return outside;
-    const picture = kind.picture(mosaic, layer, grid), sample = this.sample;
+    const picture = kind.picture(mosaic, layer, grid, this.ascentOnly), sample = this.sample;
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0)) return { ...base, value: null, status: 'no-lift' };
@@ -604,7 +610,7 @@ export class LiftMapOverlay implements LiftSurface {
     const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
     return this.host.show({
-      mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer, grid), ramp, rampSerial: this.rampSerial,
+      mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer, grid, this.ascentOnly), ramp, rampSerial: this.rampSerial,
       opacity: this.visible ? this.opacityOf(layer) : 0, grid, onDrawn: this.onDrawn, onFailed: this.onFailed
     });
   }

@@ -13,6 +13,8 @@ export interface LegendModel {
   readonly reference: string;
   readonly noLift: string;
   readonly cutoff: string;
+  /** Set on up/down layers, which can hide sink: whether they do. */
+  readonly ascentOnly?: boolean;
 }
 
 const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval')
@@ -21,8 +23,8 @@ const timeNote = (descriptor: { timeSupport: string }): string => descriptor.tim
 /** Legend stops a scalar layer shows across its ramp range. */
 const SCALAR_LEGEND_STOPS = 6;
 
-export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME): LegendModel | null {
-  if (scalarLayer(layer)) return scalarLegend(build, layer, units, theme);
+export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME, ascentOnly = false): LegendModel | null {
+  if (scalarLayer(layer)) return scalarLegend(build, layer, units, theme, ascentOnly);
   const palette = activePalettes(build.manifest.descriptors.palettes, layer, build.manifest.descriptors.layers)[0];
   if (!palette) return null;
   const descriptor = build.manifest.descriptors.layers[layer], lift = layerRecord(layer).lift;
@@ -71,9 +73,9 @@ function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: n
 }
 
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
-function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme): LegendModel {
+function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
-  if (bands) return bandLegend(build, layer, units);
+  if (bands) return bandLegend(build, layer, units, ascentOnly);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
   const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
   // Metric keeps one decimal; converted units round to tens.
@@ -91,8 +93,8 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   };
 }
 
-/** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. */
-function bandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem): LegendModel {
+/** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands. */
+function bandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, ascentOnly: boolean): LegendModel {
   const { bands = [], help } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer], shown = displayUnit(descriptor.units, units), name = shortLayerName(layer, descriptor);
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null, scale = scalarScale(layer, grid);
   const text = (value: number) => {
@@ -103,9 +105,10 @@ function bandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem): Lege
   return {
     title: `${name} (${shown.unit})`,
     unitLabel: `${name} ${shown.unit}`,
-    stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
+    stops: bands.flatMap((band, i) => ascentOnly && (bands[i + 1]?.from ?? 1) <= 0 ? [] : [{ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) }]),
     reference: help,
     noLift: 'Grey: not evaluated (shallow or stable boundary layer, or showers). White band: clear on the map.',
-    cutoff: `${km ? `Scale for this model's ${km} km grid; ` : ''}colours are not comparable between models. ${timeNote(descriptor)}`
+    cutoff: `${km ? `Scale for this model's ${km} km grid; ` : ''}colours are not comparable between models. ${timeNote(descriptor)}`,
+    ascentOnly
   };
 }
