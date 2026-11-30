@@ -1,7 +1,7 @@
 // Unit conversions and formatting shared by the charts and readouts.
 
 export type { UnitSystem } from '@av/client';
-import type { UnitSystem } from '@av/client';
+import { formatNumber, type UnitSystem } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
 import { KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
 import type { SiteForecast } from './internal-meteo.ts';
@@ -49,19 +49,6 @@ export function convertQuantity(value: number | null | undefined, kind: Quantity
   return value * scale + offset;
 }
 
-const numberFormatters = new Map<number, Intl.NumberFormat>();
-function formatEnUsNumber(value: number, fractionDigits: number): string {
-  let formatter = numberFormatters.get(fractionDigits);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    });
-    numberFormatters.set(fractionDigits, formatter);
-  }
-  return formatter.format(value);
-}
-
 const ELEVATION_STEPS = [100, 200, 500, 1000, 2000, 5000] as const;
 const ELEVATION_LABEL_GAP = 28;
 
@@ -69,7 +56,7 @@ const ELEVATION_LABEL_GAP = 28;
 export function roundedElevationLabel(meters: number, system: UnitSystem): string {
   const value = convertQuantity(meters, 'elevation', system);
   if (value === null) return '';
-  return formatEnUsNumber(Math.round(value / 100) * 100, 0);
+  return formatNumber(Math.round(value / 100) * 100, 0);
 }
 
 /** Regular height steps that fit the plot, in metres. */
@@ -95,7 +82,7 @@ export function formatQuantity(value: number | null | undefined, kind: QuantityK
   const converted = convertQuantity(value, kind, system);
   if (converted === null) return '—';
   const precision = digits ?? quantityDefinitions[kind][system][3];
-  return `${formatEnUsNumber(converted, precision)} ${unitLabel(kind, system)}`;
+  return `${formatNumber(converted, precision)} ${unitLabel(kind, system)}`;
 }
 
 /** Noun for a surface gust reading from the document's declaration; defaults to "gust". */

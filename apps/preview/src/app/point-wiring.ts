@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import type { ApiClient, PinnedBuild, PointHorizon, PointSeriesController, UnitSystem } from '@av/client';
+import { formatAltitude, type ApiClient, type PinnedBuild, type PointHorizon, type PointSeriesController, type UnitSystem } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { ModelComparison } from '../features/point/model-compare';
 import { easePointIntoClearView } from '../features/point/point-camera';
@@ -16,9 +16,7 @@ const coordsLabel = (coords: Coords): string => `${coords.lat.toFixed(3)}°, ${c
 function detailLabel(coords: Coords, elev: Elevation, units: UnitSystem): string {
   const base = coordsLabel(coords);
   if (elev.metres === null || !Number.isFinite(elev.metres)) return base;
-  const converted = units === 'imperial' ? Math.round(elev.metres / 0.3048) : Math.round(elev.metres);
-  const unit = units === 'imperial' ? 'ft' : 'm';
-  return `${base} · ${elev.reference === 'model' ? 'model ' : ''}${converted.toLocaleString('en-US')} ${unit} MSL`;
+  return `${base} · ${elev.reference === 'model' ? 'model ' : ''}${formatAltitude(elev.metres, units)} MSL`;
 }
 
 interface PointWiringOptions {

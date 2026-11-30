@@ -1,3 +1,4 @@
+import { formatNumber } from '@av/client';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 
 export type WindStyle = 'trails' | 'barbs' | 'hybrid';
@@ -69,5 +70,5 @@ export function windStopValue(metres: number, units: WindUnits): number {
 }
 
 export function windStopLabel(metres: number, units: WindUnits): string {
-  return String(windStopValue(metres, units)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return formatNumber(windStopValue(metres, units));
 }

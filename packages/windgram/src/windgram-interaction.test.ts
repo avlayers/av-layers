@@ -166,16 +166,16 @@ describe('Windgram interaction', () => {
     };
 
     point('pointermove');
-    expectLift('700 m AGL', '2200 m MSL');
+    expectLift('700 m AGL', '2,200 m MSL');
     point('pointermove', 0);
-    expectLift('500 m AGL', '2000 m MSL');
+    expectLift('500 m AGL', '2,000 m MSL');
     point('pointermove');
     point('pointerleave');
-    expectLift('500 m AGL', '2000 m MSL');
+    expectLift('500 m AGL', '2,000 m MSL');
     point('pointerdown');
     point('pointerup');
     host.dispatchEvent(new Event('blur'));
-    expectLift('700 m AGL', '2200 m MSL');
+    expectLift('700 m AGL', '2,200 m MSL');
     host.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
     point('pointerleave');
     expect(cursor.getAttribute('visibility')).toBe('hidden');

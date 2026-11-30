@@ -12,14 +12,24 @@ import { AUTO_MODEL_ID } from './client-auto.js';
 export type UnitSystem = 'metric' | 'imperial';
 export { pointSeriesSelection } from './client-point.ts';
 
-export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {
-  return meters === null || !Number.isFinite(meters) ? '—' : `${Math.round(unitSystem === 'imperial' ? meters / 0.3048 : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
+const numberFormats = new Map<number, Intl.NumberFormat>();
+
+/** A number with thousands separators and exactly `digits` decimals (`10,500`, `2.5`); a value that rounds to zero reads `0`, never `-0`. */
+export function formatNumber(value: number, digits = 0): string {
+  let format = numberFormats.get(digits);
+  if (!format) numberFormats.set(digits, format = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+  const scale = 10 ** digits;
+  return format.format(Math.round(value * scale) / scale || 0);
 }
 
-/** A climb rate in m/s, or ft/min in imperial; '—' without one. A value that rounds to zero reads as zero, never -0.0. */
+export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {
+  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / 0.3048 : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
+}
+
+/** A climb rate in m/s, or ft/min in imperial; '—' without one. */
 export function formatClimbRate(mps: number | null, unitSystem: UnitSystem): string {
   if (mps === null || !Number.isFinite(mps)) return '—';
-  return unitSystem === 'imperial' ? `${Math.round(mps / FEET_PER_MINUTE_TO_MPS) || 0} ft/min` : `${(Math.round(mps * 10) / 10 || 0).toFixed(1)} m/s`;
+  return unitSystem === 'imperial' ? `${formatNumber(mps / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${formatNumber(mps, 1)} m/s`;
 }
 
 /** Recover fine terrain only from two valid values with the same sampled surface. */
@@ -124,7 +134,7 @@ export function layerMaxZoom(manifest: ManifestV5, layer: LayerId): number {
 }
 
 function gridSpacing(grid: Grid): string {
-  return grid.kind === 'lambert-conformal' ? `${Math.abs(grid.dxM)} × ${Math.abs(grid.dyM)} m` : `${grid.dx}° × ${Math.abs(grid.dy)}°`;
+  return grid.kind === 'lambert-conformal' ? `${formatNumber(Math.abs(grid.dxM))} × ${formatNumber(Math.abs(grid.dyM))} m` : `${grid.dx}° × ${Math.abs(grid.dy)}°`;
 }
 
 export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]> {
@@ -144,7 +154,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   ];
   for (const surface of manifest.surfaces) {
     const elevation = surface.terrain ? ` · ${surface.terrain.surface} · ${surface.terrain.verticalDatum}` : '';
-    rows.push([`Surface ${surface.id}`, `${surface.grid.width} × ${surface.grid.height} · ${gridSpacing(surface.grid)} · ${surface.layers.join(', ')} · z0–${surface.coverage.maxZoom}${elevation}`]);
+    rows.push([`Surface ${surface.id}`, `${formatNumber(surface.grid.width)} × ${formatNumber(surface.grid.height)} · ${gridSpacing(surface.grid)} · ${surface.layers.join(', ')} · z0–${surface.coverage.maxZoom}${elevation}`]);
   }
   rows.push(
     ['Coverage', manifest.descriptors.coverageDescription],

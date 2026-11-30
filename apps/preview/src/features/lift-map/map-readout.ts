@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, formatNumber, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
@@ -22,7 +22,7 @@ function formatValue(value: number, unit: string, units: UnitSystem): string {
   const base = unit.split(' ')[0];
   if (base === 'm') return formatAltitude(value, units);
   if (base === 'm/s') return formatClimbRate(value, units);
-  return `${Number.isInteger(value) ? value : value.toFixed(1)} ${unit}`;
+  return `${formatNumber(value, Number.isInteger(value) ? 0 : 1)} ${unit}`;
 }
 
 interface MapReadoutOptions {
