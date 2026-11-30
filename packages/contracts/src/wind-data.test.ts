@@ -37,6 +37,9 @@ it('rejects old target codecs and inventory excess before accepting a frame', ()
   expect(() => parseWindFrame(bytes({ ...frame, version: 3 }))).toThrow();
   expect(() => parseWindFrame(bytes({ ...frame, version: 6 }))).toThrow();
   expect(parseWindFrame(bytes({ ...frame, version: 5 })).version).toBe(5);
+  const fields = [{ layer: 'precip-rate', scale: 100, offset: 0, levels: [{ stride: 1 }], shards: [shard] }];
+  expect(parseWindFrame(bytes({ ...frame, version: 5, fields })).fields).toEqual(fields);
+  expect(() => parseWindFrame(bytes({ ...frame, version: 4, fields }))).toThrow('version 5');
   expect(() => parseWindFrame(bytes({ ...frame, lift: undefined }))).toThrow();
   expect(() => parseWindFrame(bytes({ ...frame, wind: Array(WIND_FRAME_MAX_PAGES + 1).fill(shard) }))).toThrow();
   expect(() => parseWindFrame(new Uint8Array(WIND_FRAME_LIMIT + 1))).toThrow('byte budget');

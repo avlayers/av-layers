@@ -53,7 +53,8 @@ export interface WholeDomainFrameOptions extends FrameBuildOptions, ForecastInpu
   deadlineAt?: number;
   journalPrefix: string;
   sampleGroup?: number;
-  onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal) => Promise<void>;
+  /** `native` holds the frame's native scalar fields, for the ones map-data publishes. */
+  onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal, native?: Partial<Record<LayerId, GridField>>) => Promise<void>;
 }
 
 export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): Promise<WholeDomainFrameResult> {
@@ -184,7 +185,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       if (options.onNumericFrame && fineFields) {
         const msl = fineFields['usable-lift-msl'], agl = fineFields['usable-lift-agl'];
         if (!msl || !agl) throw new Error('Numeric map data requires fine MSL and AGL lift');
-        await options.onNumericFrame(frame, id, { msl, agl }, prepared, terrainData!, signal);
+        await options.onNumericFrame(frame, id, { msl, agl }, prepared, terrainData!, signal, nativeFields);
       }
       const deriveFineWallMs = Date.now() - tFine;
       summaries[id] = summarizeFields(nativeFields, mask, outputIndices, frameLayers, scalarRejections);

@@ -29,6 +29,15 @@ export const LIFT_VALUE_OFFSET = 1000;
 export const LIFT_OVERVIEW_TILE_SIZE = 32;
 /** uint16 MSL, uint16 AGL, uint8 MSL flags, uint8 AGL flags. */
 export const LIFT_OVERVIEW_CELL_BYTES = 6;
+export const FIELD_TILE_SIZE = 64;
+/** uint16 stored value, uint8 flags (status bits 0–1, support bits 2–7). */
+export const FIELD_CELL_BYTES = 3;
+export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
+/** Most scalar fields one frame descriptor carries. */
+export const MAX_FRAME_FIELDS = 8;
+/** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
+export const fieldKind = (layer: string): string => `field-${layer}`;
+
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
 
@@ -141,6 +150,7 @@ export function windLayout(width: number, height: number, size: number, levels?:
 }
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const tileMaskString = z.string().min(4).max(8192);
 const reference = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(WIND_FRAME_LIMIT) });
 const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(256 * 1024 * 1024), indexSha256: digest, count: z.number().int().positive().max(WIND_INDEX_ENTRIES) });
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
@@ -152,8 +162,17 @@ export const windFrameSchema = z.strictObject({ version: z.union(WIND_FRAME_VERS
   wind: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES),
   overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
   lift: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), mask: z.string().min(4).max(8192).optional(),
-    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16)
-});
+    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16),
+  /**
+   * Version 5: scalar layers on the native grid, each a pyramid from stride 1 (native cells) with
+   * stored = round(value × scale) + offset as uint16 and a flags byte per cell, in byte planes.
+   * One chunk kind per layer holds every level's stored tiles, level after level, so a field
+   * costs a page or two of objects rather than one per level.
+   */
+  fields: z.array(z.strictObject({ layer: z.string().regex(/^[a-z][a-z0-9-]{0,62}[a-z0-9]$/), scale: z.number().positive().max(1e6), offset: z.number().int().min(0).max(0xffff),
+    levels: z.array(z.strictObject({ stride: z.number().int().min(1).max(65536), mask: tileMaskString.optional() })).min(1).max(17),
+    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(MAX_FRAME_FIELDS).optional()
+}).refine(frame => frame.fields === undefined || frame.version >= 5, { message: 'Scalar fields need map-data version 5' });
 export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
 
@@ -188,6 +207,18 @@ export function assertWindFrameLayout(frame: WindFrame, grids: { native: Pick<Gr
       if (shard.count !== expected || shard.bytes !== expected * layout.chunkBytes) throw new Error('Wind overview shard layout mismatch');
     }
   }
+  const fieldStrideList = fieldStrides(grids.native), layers = new Set<string>();
+  for (const field of frame.fields ?? []) {
+    if (layers.has(field.layer)) throw new Error('Duplicate scalar field');
+    layers.add(field.layer);
+    if (field.levels.length !== fieldStrideList.length || field.levels.some((level, index) => level.stride !== fieldStrideList[index])) throw new Error('Scalar field stride mismatch');
+    const count = fieldLevelOffsets(grids.native, field.levels).at(-1)!;
+    if (field.shards.length !== Math.ceil(count / WIND_INDEX_ENTRIES)) throw new Error('Scalar field layout mismatch');
+    for (const [page, shard] of field.shards.entries()) {
+      const expected = Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES);
+      if (shard.count !== expected || shard.bytes !== expected * FIELD_CHUNK_BYTES) throw new Error('Scalar field shard layout mismatch');
+    }
+  }
   const strides = liftOverviewStrides(grids.fine);
   if (frame.lift.length !== strides.length || frame.lift.some((level, index) => level.stride !== strides[index])) throw new Error('Lift overview stride mismatch');
   for (const level of frame.lift) {
@@ -209,6 +240,34 @@ export function liftOverviewLayout(fine: Pick<Grid, 'width' | 'height'>, stride:
   const width = Math.ceil(fine.width / stride), height = Math.ceil(fine.height / stride);
   const columns = Math.ceil(width / LIFT_OVERVIEW_TILE_SIZE), rows = Math.ceil(height / LIFT_OVERVIEW_TILE_SIZE), total = columns * rows, count = storedCount ?? total;
   return { width, height, columns, rows, total, count, chunkBytes: LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+}
+
+/** Scalar field level `stride` on the native grid: tiles of 64×64 cells, each cell covering stride×stride native cells. */
+export function fieldLayout(native: Pick<Grid, 'width' | 'height'>, stride: number, storedCount?: number) {
+  const width = Math.ceil(native.width / stride), height = Math.ceil(native.height / stride);
+  const columns = Math.ceil(width / FIELD_TILE_SIZE), rows = Math.ceil(height / FIELD_TILE_SIZE), total = columns * rows, count = storedCount ?? total;
+  return { width, height, columns, rows, total, count, chunkBytes: FIELD_CHUNK_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+}
+
+/** First chunk id of each field level, and the chunk count after the last level. */
+export function fieldLevelOffsets(native: Pick<Grid, 'width' | 'height'>, levels: ReadonlyArray<{ stride: number; mask?: string }>): number[] {
+  const offsets = [0];
+  for (const level of levels) {
+    const total = fieldLayout(native, level.stride).total;
+    offsets.push(offsets.at(-1)! + (decodeTileMask(level.mask, total)?.count ?? total));
+  }
+  return offsets;
+}
+
+/** Doubling scalar field strides from 1. The last level fits in one tile. */
+export function fieldStrides(native: Pick<Grid, 'width' | 'height'>): number[] {
+  const strides: number[] = [];
+  for (let stride = 1; strides.length < 17; stride *= 2) {
+    strides.push(stride);
+    const { width, height } = fieldLayout(native, stride);
+    if (Math.max(width, height) <= FIELD_TILE_SIZE) return strides;
+  }
+  return strides;
 }
 
 /** Doubling lift strides from 2. The last level fits in one tile. */
@@ -290,5 +349,6 @@ export function overviewStrides(grid: Pick<Grid, 'width' | 'height'>): number[] 
 
 export function windFrameParts(frame: WindFrame): Array<{ kind: string; shards: WindFrame['wind'] }> {
   return [{ kind: 'wind', shards: frame.wind }, { kind: 'fine', shards: frame.fine }, ...(frame.overview ?? []).map(level => ({ kind: `overview-${level.stride}`, shards: level.shards })),
-    ...frame.lift.map(level => ({ kind: `lift-${level.stride}`, shards: level.shards }))];
+    ...frame.lift.map(level => ({ kind: `lift-${level.stride}`, shards: level.shards })),
+    ...(frame.fields ?? []).map(field => ({ kind: fieldKind(field.layer), shards: field.shards }))];
 }

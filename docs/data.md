@@ -185,6 +185,17 @@ Little-endian binary chunk layouts:
   about a quarter smaller. Each chunk's SHA-256 covers its stored (planar) bytes.
   Version 4 stores the cells interleaved. The API and clients read both versions,
   so the API and preview must deploy before the batch publishes version 5.
+- `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
+  values, today `precip-rate` and `thermal-velocity`. The descriptor's `fields`
+  entry gives `layer`, `scale`, `offset`, its pyramid `levels` (strides doubling
+  from 1, each with an optional `mask`) and one `shards` list for the whole
+  pyramid: chunk ids run level after level, finest first, so stride `s` starts
+  after every stored tile of the finer levels (`fieldLevelOffsets`). Each chunk is
+  `64 × 64` cells of 3 bytes (`u16 stored`, `u8 flags`) in byte planes, with
+  `stored = round(value × scale) + offset` and 0 where the status is unavailable or
+  outside. Native tiles are stored when they hold an acquired cell; a level tile
+  when it covers a stored tile below. Cells outside the output coverage are
+  outside, and each coarser cell aggregates 2 × 2 cells as the lift pyramid does.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
