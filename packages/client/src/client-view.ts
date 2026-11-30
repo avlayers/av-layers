@@ -81,6 +81,19 @@ export function formatPointMapLift(lift: ReturnType<typeof pointMapLift>, units:
   ].join(' · ');
 }
 
+/** Convergence at a point in words: rising or sinking BL air and what drives it, or null when not published. */
+function convergenceText(frame: FrameSample, units: UnitSystem): string | null {
+  const cell = frame.layers['bl-convergence'];
+  if (!cell || cell.status === 'outside-domain') return null;
+  if (cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
+  if (cell.status !== 'valid' || cell.value === null) return 'BL convergence unavailable';
+  const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
+  const w = cell.value, terrain = read('bl-terrain-w'), winds = read('bl-wind-convergence');
+  const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? 'mostly terrain-forced'
+    : winds !== null && Math.sign(winds) === Math.sign(w) ? (w > 0 ? 'BL winds converging' : 'BL winds spreading') : null;
+  return `BL air ${w >= 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units)}${cause ? ` (${cause})` : ''}`;
+}
+
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
   const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
   const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
@@ -96,7 +109,8 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
     `w* ${thermalText}`, `LCL ${formatAltitude(lclM, units)}`,
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,
     `10 m ${windText(w10.speedMps, w10.directionDeg)}`, `BL ${windText(bl.speedMps, bl.directionDeg)}`,
-    regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(nativeSupport & SUPPORT_CLOUD_CAPPED ? ['Native cloud capped'] : [])
+    regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(nativeSupport & SUPPORT_CLOUD_CAPPED ? ['Native cloud capped'] : []),
+    ...[convergenceText(frame, units)].filter(text => text !== null)
   ].join(' · ');
   return { id: frame.id, validTime: frame.validTime, terrainM: lift.terrainM, mslM: lift.mslM, aglM: lift.aglM, lclM, thermalTopM, summary };
 }

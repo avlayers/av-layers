@@ -22,7 +22,7 @@ export function fieldSeriesPages(frameIds: readonly string[], fieldCount: number
   return pages;
 }
 // Chart scalars and the inputs to /profile cloud and wind diagnostics.
-const profileFields: readonly LayerId[] = [...diagnostics, 'pbl-height-agl', 'wind-gust-10m',
+const profileFields: readonly LayerId[] = [...diagnostics, 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'pbl-height-agl', 'wind-gust-10m',
   'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low'];
 
 /** Published map-lift layers and the frames where those layers can be sampled. */

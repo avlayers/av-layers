@@ -51,7 +51,7 @@ function liftCheck(layer: LiftLayer) {
 
 function fieldCheck() {
   const mosaic = syntheticField(), kind = fieldKind({} as FieldMapSource);
-  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'thermal-velocity'), kind.ramp('thermal-velocity', 'slate'));
+  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'thermal-velocity', null), kind.ramp('thermal-velocity', 'slate'));
 }
 
 async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: NumericPicture, ramp: Uint8Array): Promise<LiftMapCheck> {

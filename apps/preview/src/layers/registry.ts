@@ -1,3 +1,4 @@
+import type { Grid } from '@av/contracts/geometry';
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import type { MapTheme } from '../themes/registry';
@@ -28,7 +29,17 @@ interface ScalarLayerRecord {
   readonly stops: Readonly<Record<MapTheme, readonly RgbaStop[]>>;
   /** Legend sentence on what the value means. */
   readonly help: string;
+  /** Stepped bands the legend lists: lower edge in ramp units (the first is open below) and colour. */
+  readonly bands?: readonly Band[];
+  /** Descriptor units per ramp unit on a native grid of `spacingM` metres; 1 when absent. */
+  readonly scale?: (spacingM: number) => number;
+  /** Colour of cells the layer did not evaluate (no-lift). */
+  readonly veil?: readonly [number, number, number, number];
+  /** Zoomed out past the grid, only positive values draw. */
+  readonly positiveWhenCoarse?: true;
 }
+
+interface Band { readonly from: number; readonly color: string; readonly alpha: number }
 
 /** Preview-side facts about a forecast layer. The published layer descriptor owns label, units and palette. */
 interface LayerRecord {
@@ -55,6 +66,30 @@ const CLIMB: readonly RgbaStop[] = [
   { at: 3.5, r: 222, g: 56, b: 46, a: 240 },
   { at: 5, r: 160, g: 32, b: 124, a: 245 }
 ];
+
+/**
+ * Convergence in John's swatch, as drawn for 2–4 km grids (m/s): blue sink, a clear neutral band,
+ * then mint through green, yellow, orange and rose to purple. Sink draws lighter than ascent.
+ */
+const CONVERGENCE_BANDS: readonly Band[] = [
+  { from: -Infinity, color: '#6060AF', alpha: 150 }, { from: -0.29, color: '#667CEE', alpha: 120 },
+  { from: -0.1, color: '#FFFFFF', alpha: 0 }, { from: 0.1, color: '#85DEB7', alpha: 190 },
+  { from: 0.29, color: '#8ACC74', alpha: 210 }, { from: 0.49, color: '#D5EA76', alpha: 220 },
+  { from: 0.68, color: '#F2E275', alpha: 225 }, { from: 0.87, color: '#EDBE6F', alpha: 230 },
+  { from: 1.07, color: '#E68468', alpha: 235 }, { from: 1.26, color: '#C7677B', alpha: 240 },
+  { from: 1.46, color: '#8F62A9', alpha: 245 }
+];
+/** Hard steps: each band holds its colour up to the next band's edge. */
+function bandStops(bands: readonly Band[], [low, high]: readonly [number, number]): RgbaStop[] {
+  const rgba = ({ color, alpha }: Band) => ({ r: parseInt(color.slice(1, 3), 16), g: parseInt(color.slice(3, 5), 16), b: parseInt(color.slice(5, 7), 16), a: alpha });
+  return bands.flatMap((band, i) => {
+    const to = bands[i + 1]?.from ?? high;
+    return [{ at: Math.max(low, band.from), ...rgba(band) }, { at: to - 1e-6, ...rgba(band) }];
+  });
+}
+const CONVERGENCE_RANGE = [-0.6, 1.6] as const, CONVERGENCE = bandStops(CONVERGENCE_BANDS, CONVERGENCE_RANGE);
+/** The swatch's top edge (1.46 m/s) per grid class: what a line of that grid's resolution can reach. */
+const convergenceScale = (spacingM: number) => (spacingM <= 1500 ? 2.5 : spacingM <= 4500 ? 1.46 : spacingM <= 12_000 ? 0.5 : 0.2) / 1.46;
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
@@ -87,7 +122,11 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'wind-gust-10m': {},
   'bl-mean-wind-u': {},
   'bl-mean-wind-v': {},
-  'bl-convergence': {},
+  'bl-convergence': { shortName: 'Convergence', scalar: {
+    range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
+    scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true,
+    help: 'Model air rising or sinking, averaged through the upper boundary layer. Look for lines that persist and drift over several hours. This is air motion on the model grid, not your climb rate; grey is not evaluated (shallow, stable or showery).'
+  } },
   'bl-terrain-w': {},
   'bl-wind-convergence': {}
 };
@@ -104,6 +143,17 @@ export const isLiftLayer = (layer: LayerId): boolean => !!LAYER_RECORDS[layer].l
 export const scalarLayer = (layer: LayerId): ScalarLayerRecord | null => {
   const scalar = LAYER_RECORDS[layer].scalar;
   return scalar && FIELD_ENCODINGS[layer] ? scalar : null;
+};
+
+/** Metres between a grid's rows. */
+export function gridSpacingM(grid: Grid): number {
+  return grid.kind === 'lambert-conformal' ? Math.abs(grid.dyM) : Math.abs(grid.dy) * Math.PI / 180 * grid.earthRadiusM;
+}
+
+/** Descriptor units per ramp unit of a scalar layer drawn on `grid`. */
+export const scalarScale = (layer: LayerId, grid: Grid | null): number => {
+  const scale = LAYER_RECORDS[layer].scalar?.scale;
+  return scale && grid ? scale(gridSpacingM(grid)) : 1;
 };
 
 /** The lift layer shown for an altitude reference. */
