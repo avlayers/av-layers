@@ -7,6 +7,8 @@ import { canRetainRasterOverview, MAX_RASTER_SOURCES } from './raster-budget';
 import { FOCUS_DWELL_MS, RasterOverview, type PreviewDraw } from './raster-overview';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
+import { isLiftLayer } from '../../layers/registry';
+import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { coveredTileKeys, DetailTracker } from './detail-readiness';
 import { sameOverlayState, type OverlayState } from './overlay-state';
@@ -41,6 +43,7 @@ export class RasterOverlay implements LiftSurface {
   private warmFailed: Selection[] = [];
   private direction: 1 | -1 | undefined;
   private opacity: number;
+  private choices: OpacityChoices | null = null;
   private visible = true;
   private theme: MapTheme;
   private windActive = true;
@@ -65,7 +68,7 @@ export class RasterOverlay implements LiftSurface {
     this.theme = options.theme ?? DEFAULT_THEME;
     this.paint = new RasterStaging({
       map, overview: () => this.overview, active: () => this.active, slots: () => this.slots, requested: () => this.requested,
-      moving: () => this.moving, opacity: () => this.effectiveOpacity(), beforeReveal: sel => this.options.beforeReveal?.(sel), drop: slot => this.pool.drop(slot)
+      moving: () => this.moving, opacity: layer => this.effectiveOpacity(layer), beforeReveal: sel => this.options.beforeReveal?.(sel), drop: slot => this.pool.drop(slot)
     });
     this.pool = new SlotPool(map, options.budget, {
       releasePaint: slot => {
@@ -287,7 +290,7 @@ export class RasterOverlay implements LiftSurface {
             this.addSlot(sel, true);
           } catch (retryError) {
             if (retryError instanceof RasterBudgetError && this.active) {
-              if (this.overview?.ready(this.active.build, this.active.layer, this.active.frame) && this.overview.show(this.active.build, this.active.layer, this.active.frame, this.effectiveOpacity())) {
+              if (this.overview?.ready(this.active.build, this.active.layer, this.active.frame) && this.overview.show(this.active.build, this.active.layer, this.active.frame, this.effectiveOpacity(this.active.layer))) {
                 this.paint.coarse = { build: this.active.build, layer: this.active.layer, frame: this.active.frame };
               }
               this.pool.drop(this.active);
@@ -324,23 +327,29 @@ export class RasterOverlay implements LiftSurface {
     if (changed) { this.preferred = null; this.prefetch.cancel(); this.armExpiry(); this.emit(); }
   }
 
-  private effectiveOpacity(): number { return this.visible ? this.opacity : 0; }
+  /**
+   * A layer's opacity after visibility: each field's own, so a scene left on screen while another
+   * field loads keeps its opacity; without the pilot's choices (direct `setOpacity`) one value.
+   */
+  private effectiveOpacity(layer: LayerId): number {
+    if (!this.visible) return 0;
+    return this.choices ? layerOpacity({ theme: this.theme, customLayer: isLiftLayer(layer) ? null : layer, opacityChoices: this.choices }) : this.opacity;
+  }
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
-    const visible = view.liftVisible && !view.peeking;
-    if (visible === this.visible && view.opacity === this.opacity) return;
-    this.visible = visible;
+    const visible = view.liftVisible && !view.peeking, choices = view.opacityChoices ?? null;
+    if (visible === this.visible && view.opacity === this.opacity && choices === this.choices) return;
+    this.visible = visible; this.choices = choices;
     this.setOpacity(view.opacity);
   }
 
   setOpacity(value: number): void {
     this.opacity = value;
-    const eff = this.effectiveOpacity();
     const coarse = this.paint.pendingOverview ?? (this.paint.pendingPaint ? null : this.paint.coarse);
-    if (coarse) { this.overview?.show(coarse.build, coarse.layer, coarse.frame, eff); return; }
+    if (coarse) { this.overview?.show(coarse.build, coarse.layer, coarse.frame, this.effectiveOpacity(coarse.layer)); return; }
     const visible = this.paint.pendingPaint ?? this.active;
-    if (visible) this.map.setPaintProperty(visible.id, 'raster-opacity', eff);
+    if (visible) this.map.setPaintProperty(visible.id, 'raster-opacity', this.effectiveOpacity(visible.layer));
   }
 
   setTheme(theme: MapTheme): void {
@@ -422,7 +431,7 @@ export class RasterOverlay implements LiftSurface {
       this.trace.mark('av:bytes-ready', next);
       if (this.pool.problem(next) && this.overview?.ready(next.build, next.layer, next.frame)) { this.abandon(next); this.paint.stageOverview(); return; }
       if (!matches(this.paint.coarse ?? this.active, next)) this.options.beforeReveal?.(next);
-      this.map.setPaintProperty(next.id, 'raster-opacity', this.effectiveOpacity());
+      this.map.setPaintProperty(next.id, 'raster-opacity', this.effectiveOpacity(next.layer));
       if (this.active && this.active !== next) this.map.setPaintProperty(this.active.id, 'raster-opacity', 0);
       this.overview?.hide(); this.paint.pendingPaint = next; this.trace.mark('av:prepared', next); this.prefetch.cancel(); return;
     }
@@ -544,7 +553,7 @@ export class RasterOverlay implements LiftSurface {
       const active = this.active;
       if (active?.lease && !this.pool.fitActive(active, bytes => this.overview?.relievePressure?.(bytes))) {
         this.limited = true;
-        if (this.overview?.ready(active.build, active.layer, active.frame) && this.overview.show(active.build, active.layer, active.frame, this.effectiveOpacity())) {
+        if (this.overview?.ready(active.build, active.layer, active.frame) && this.overview.show(active.build, active.layer, active.frame, this.effectiveOpacity(active.layer))) {
           this.paint.coarse = { build: active.build, layer: active.layer, frame: active.frame };
           this.pool.drop(active);
         } else {
