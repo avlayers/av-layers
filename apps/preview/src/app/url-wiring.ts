@@ -33,7 +33,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         writer.intent({
           reference: urlState.reference,
           customLayer: restoredCustomLayer(ctx.build(), visibleCustomLayer(urlState.layer), Boolean(urlState.model && urlState.model !== ctx.intent().model)),
-          theme: display.theme, opacityChoices: display.opacityChoices,
+          theme: display.theme, opacityChoices: { ...ctx.intent().opacityChoices, ...display.opacityChoices },
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible,
           isobarsVisible: display.isobarsVisible, peeking: false
         });

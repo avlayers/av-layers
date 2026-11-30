@@ -119,7 +119,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     }), preparationBudget);
     const cur = ctx.intent();
     live.sky = new SkyComposite(map, services.api, {
-      theme: cur.theme, opacity: cur.opacity, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
+      theme: cur.theme, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
       budget: preparationBudget,
       fields: new FieldMapSource(fieldSource),
       onStatus: skyStatus => writer.notices({ skyStatus })

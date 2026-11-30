@@ -51,7 +51,7 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean } = {}) {
   const statuses: unknown[] = [];
   const sky = new SkyComposite(map, {} as ApiClient, {
-    theme: DEFAULT_THEME, opacity: 1,
+    theme: DEFAULT_THEME,
     cloudsVisible: options.clouds ?? true, rainVisible: options.rain ?? false, isobarsVisible: options.isobars ?? true,
     fields: { load: async () => 'unavailable', dispose() {} } as never,
     onStatus: status => statuses.push(status)
