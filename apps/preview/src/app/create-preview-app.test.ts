@@ -382,6 +382,11 @@ it('draws lift layers of map-data builds on the lift map and rain on the raster'
   test.app.commands.setTheme('slate');
   test.app.commands.setOpacity(0.4);
   for (const update of [mocks.liftUpdate, mocks.rasterUpdate]) expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
+  // Each theme keeps its own opacity: Classic opens Lift at its 50% default, and Slate keeps the choice.
+  test.app.commands.setTheme('classic');
+  expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'classic', opacity: 0.5 }));
+  test.app.commands.setTheme('slate');
+  expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
   test.app.dispose();
 });
 

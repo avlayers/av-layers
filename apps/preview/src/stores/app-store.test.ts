@@ -5,7 +5,7 @@ import { fixtureBuild } from '../../../../tests/forecast-fixture';
 function initial(): PreviewInitialState {
   return {
     intent: {
-      model: 'gfs', reference: 'agl', customLayer: null, opacity: 0.5, units: 'metric',
+      model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: { 'stone:lift': 0.5 }, units: 'metric',
       windStyle: 'trails', windVisible: true, windVisibleOverride: null, windPaused: false,
       windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null
     },
@@ -58,10 +58,27 @@ describe('createPreviewStore', () => {
   it('replaces immutable intent objects and preserves unchanged references', () => {
     const store = createPreviewStore(initial());
     const before = store.view.intent.value;
-    store.writer.intent({ opacity: 0.4 });
+    store.writer.intent({ opacityChoices: { 'stone:lift': 0.4 } });
     expect(store.view.intent.value).not.toBe(before);
     expect(before.opacity).toBe(0.5);
+    expect(store.view.intent.value.opacity).toBe(0.4);
     expect(Object.isFrozen(store.view.intent.value)).toBe(true);
+  });
+
+  it('derives opacity from the theme and field: the pilot\'s choice, else the theme default', () => {
+    const store = createPreviewStore({ ...initial(), intent: { ...initial().intent, opacityChoices: {} } });
+    const opacity = () => store.view.intent.value.opacity;
+    expect(opacity()).toBe(0.9);
+    store.writer.intent({ theme: 'classic' });
+    expect(opacity()).toBe(0.5);
+    store.writer.intent({ customLayer: 'thermal-velocity' });
+    expect(opacity()).toBe(1);
+    store.writer.intent({ opacityChoices: { 'classic:thermal-velocity': 0.3 } });
+    expect(opacity()).toBe(0.3);
+    store.writer.intent({ customLayer: null });
+    expect(opacity()).toBe(0.5);
+    store.writer.intent({ theme: 'slate', customLayer: 'thermal-velocity' });
+    expect(opacity()).toBe(0.9);
   });
 
   it('keeps the pinned build instance when publishing status', () => {

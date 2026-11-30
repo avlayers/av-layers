@@ -1,30 +1,29 @@
 import { AUTO_MODEL_ID, normalizePoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable } from '../features/forecast/forecast-model';
+import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
 
 /**
- * Opacity slider history: a drag writes the URL and preference once, on release; a tap or key
- * step pushes the first change and replaces after that.
+ * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
+ * once. The URL entry is replaced, never pushed: opacity choices persist, so Back could not undo one.
  */
 function createOpacityGesture() {
-  let committed = false, dragging = false, dirty = false;
+  let dragging = false, dirty = false;
   return {
-    begin() { committed = false; dragging = true; dirty = false; },
-    /** Returns the history mode to write now, or null while a drag is in progress. */
-    changed(): 'push' | 'replace' | null {
-      if (dragging) { dirty = true; return null; }
-      const mode = committed ? 'replace' : 'push';
-      committed = true;
-      return mode;
+    begin() { dragging = true; dirty = false; },
+    /** Whether to save now; false while a drag is in progress. */
+    changed(): boolean {
+      if (dragging) dirty = true;
+      return !dragging;
     },
-    /** Ends the gesture; returns the history mode to commit a dragged change with, or null. */
-    reset(): 'push' | 'replace' | null {
-      const mode = dragging && dirty ? (committed ? 'replace' : 'push') : null;
-      dragging = dirty = false; committed = false;
-      return mode;
+    /** Ends the gesture; whether a dragged change is left to save. */
+    reset(): boolean {
+      const save = dragging && dirty;
+      dragging = dirty = false;
+      return save;
     }
   };
 }
@@ -39,6 +38,13 @@ function focusPointOr(fallback?: HTMLElement): void {
 export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCommands {
   const { writer } = ctx.store, { live, history } = ctx, preferences = ctx.startup.preferences;
   const opacity = createOpacityGesture();
+
+  /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
+  const saveOpacity = (): void => {
+    const cur = ctx.intent(), key = opacityKey(cur.theme, cur.customLayer);
+    preferences.setOpacityChoices({ ...preferences.opacityChoices(), [key]: cur.opacity });
+    ops.writeUrl('replace');
+  };
 
   const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer'>>): void => {
     live.timeline?.cancelGesture();
@@ -92,22 +98,14 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.syncChannels();
     },
     setOpacity(value) {
-      const next = Math.min(1, Math.max(0, value));
-      if (ctx.intent().opacity === next) return;
-      writer.intent({ opacity: next });
+      const next = Math.min(1, Math.max(0, value)), cur = ctx.intent();
+      if (cur.opacity === next) return;
+      writer.intent({ opacityChoices: { ...cur.opacityChoices, [opacityKey(cur.theme, cur.customLayer)]: next } });
       ops.syncChannels();
-      const mode = opacity.changed();
-      if (!mode) return;
-      preferences.setOpacity(next);
-      ops.writeUrl(mode);
+      if (opacity.changed()) saveOpacity();
     },
     beginOpacityGesture() { opacity.begin(); },
-    resetOpacityGesture() {
-      const mode = opacity.reset();
-      if (!mode) return;
-      preferences.setOpacity(ctx.intent().opacity);
-      ops.writeUrl(mode);
-    },
+    resetOpacityGesture() { if (opacity.reset()) saveOpacity(); },
     setUnits: units => ops.setUnits(units),
     setWind(state) { live.wind?.set(state); },
     setPointHorizon(horizon) {

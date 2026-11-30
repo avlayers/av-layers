@@ -1,3 +1,4 @@
+import { formatNumber } from '@av/client';
 import {
   DEFAULT_WINDGRAM_FIELD_MODE,
   WINDGRAM_HYBRID_SKY_COLOR,
@@ -31,6 +32,12 @@ import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 
+
+/** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
+function compactLift(value: number, system: UnitSystem): string {
+  const rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
+  return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
+}
 const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const temperature = (f: number, system: UnitSystem) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
 const barbSpeed = (knots: number, system: UnitSystem) => `${displayedBarbSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
@@ -308,7 +315,7 @@ export function renderWindgramSvg(
     const x = panel ? labelX(tick.x, panel.left, panel.left + panel.width) : labelX(tick.x);
     const liftStr = hour?.thermalVelocityMps == null
       ? '—'
-      : `${Number(convertQuantity(hour.thermalVelocityMps, 'lift', system)!.toFixed(system === 'metric' ? 1 : 0))}`;
+      : compactLift(convertQuantity(hour.thermalVelocityMps, 'lift', system)!, system);
     parts.push(text(x, stitched ? 28 : 16, tick.label, `text-anchor="middle" class="wg-hour wg-hour-top${stitched ? ' wg-hour-stitched' : ''}"`));
     parts.push(text(x, stitched ? 41.5 : 31, liftStr, `text-anchor="middle" class="wg-lift${stitched ? ' wg-lift-stitched' : ''}"`));
     parts.push(text(x, view.bottom + 15, tick.label, `text-anchor="middle" class="wg-hour${stitched ? ' wg-hour-stitched' : ''}"`));

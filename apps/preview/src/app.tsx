@@ -6,6 +6,7 @@ import type { ModelId } from '@av/contracts/publication';
 import type { PreviewCommands } from './app/preview-commands';
 import type { PreviewStore } from './stores/app-store';
 import { BottomDock } from './features/controls/bottom-dock';
+import { FieldPicker } from './features/controls/field-picker';
 import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
@@ -149,22 +150,19 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             onSetPeeking={commands.setPeeking}
           />
 
-          {forecast.layers.length > 1 ? (
-            <div id="layer-picker" role="group" aria-label="Primary forecast field">
-              <span class="dock-group-tag" aria-hidden="true">Field</span>
-              {forecast.layers.map(item => (
-                <button
-                  key={item.id} type="button"
-                  class={item.id === (intent.customLayer ?? 'lift') ? 'layer-button is-selected' : 'layer-button'}
-                  aria-pressed={item.id === (intent.customLayer ?? 'lift')}
-                  disabled={controlsDisabled}
-                  onPointerEnter={() => commands.prepareLayer(item.id)}
-                  onFocus={() => commands.prepareLayer(item.id)}
-                  onPointerDown={() => commands.prepareLayer(item.id)}
-                  onClick={() => commands.selectLayer(item.id)}
-                >{item.label}</button>
-              ))}
-            </div>
+          {build && forecast.layers.length > 1 ? (
+            <FieldPicker
+              build={build}
+              options={forecast.layers}
+              selected={intent.customLayer ?? 'lift'}
+              shown={intent.liftVisible && !intent.peeking}
+              theme={intent.theme}
+              units={intent.units}
+              reference={intent.reference}
+              disabled={controlsDisabled}
+              onPrepare={commands.prepareLayer}
+              onSelect={commands.selectLayer}
+            />
           ) : null}
         </div>
         {intent.peeking ? (

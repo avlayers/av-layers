@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { formatNumber } from '@av/client';
 import { RASTER_PAN_TILES } from '../raster/raster-budget';
 import { compositeBasemapStyle } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
@@ -112,7 +113,7 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
       const metres = 80 * 2 * Math.PI * 6371000 * Math.cos(Math.min(85, Math.abs(map.getCenter().lat)) * Math.PI / 180) / (512 * 2 ** map.getZoom());
       const distance = metres / (units === 'metric' ? 1000 : 1609.344);
       const magnitude = 10 ** Math.floor(Math.log10(distance)), value = ([10, 5, 2, 1].find(candidate => candidate * magnitude <= distance) ?? 1) * magnitude;
-      return { width: Math.max(1, 80 * value / distance), text: `${Number(value.toPrecision(2))} ${units === 'metric' ? 'km' : 'mi'}` };
+      return { width: Math.max(1, 80 * value / distance), text: `${formatNumber(value, Math.max(0, -Math.log10(magnitude)))} ${units === 'metric' ? 'km' : 'mi'}` };
     }
   };
 }

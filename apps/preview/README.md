@@ -50,7 +50,9 @@ MapLibre's WebGL2 context (`MapLibreOverlay`, interleaved) and re-attach on
 The basemap combines AWS Terrarium DEM color-relief and multidirectional
 hillshade with OpenFreeMap vector roads, borders, airfields, peaks, and place
 labels across four map themes (Stone, Slate, Chart and Classic). Each theme
-fixes its own lift palette and cloud and rain styling. Retired theme ids in old
+fixes its own lift palette and cloud and rain styling. It also sets the default opacity of Lift and of Climb
+(Classic 50% and 100%, the others 90%); the opacity slider keeps a choice per
+theme and field, and a link carries it only once the pilot sets one there. Retired theme ids in old
 links fall back to the nearest kept theme.
 The offline fixture keeps the neutral background.
 
@@ -66,7 +68,8 @@ While the selected hour loads the readout notes the hour still on screen.
 Each day button shows a small preview of its target frame: the active lift
 layer's overview for the current view, with coastlines and borders from the
 basemap once the map settles. Sliding across the days shows the preview under
-the finger enlarged above the timeline. A day without a frame near the compared
+the pointer enlarged above the timeline on screens larger than a phone (over
+720px wide and 560px tall). A day without a frame near the compared
 hour labels its card with the hour it shows. Moving to another day closes an
 open Windgram. Map credits sit behind the ⓘ button. Previews need the lift layer to be visible
 and show plain dates otherwise. There is no playback.

@@ -7,7 +7,9 @@ import {
   modelRegionSubtitle,
   WIND_ENCODING_OPTIONS
 } from './topbar-model';
-import { DOCK_CHANNELS, formatWindLevelLabel } from '../../layers/channels';
+import { LAYER_IDS } from '@av/contracts/layers';
+import { DOCK_CHANNELS, fieldButton, formatWindLevelLabel } from '../../layers/channels';
+import { scalarLayer } from '../../layers/registry';
 import { resolveChannelStyles } from '../map/channel-styles';
 import { MAP_THEMES, THEME_OPTIONS } from '../../themes/registry';
 
@@ -60,4 +62,12 @@ describe('topbar icon controls, model km resolution badges & composable per-chan
     expect(resolveChannelStyles('slate').cloudStyle).toBe('satellite-ir');
     expect(resolveChannelStyles('chart').cloudStyle).toBe('nephanalysis');
   });
+});
+
+it('gives Lift and every field layer a Field button glyph and hover copy', () => {
+  for (const field of ['lift' as const, ...LAYER_IDS.filter(id => scalarLayer(id))]) {
+    const record = fieldButton(field);
+    expect(record?.glyph.length, field).toBeGreaterThan(0);
+    expect(record?.detail('classic').length, field).toBeGreaterThan(10);
+  }
 });

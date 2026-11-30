@@ -21,6 +21,7 @@ export const slate: ThemeRecord<'slate'> = {
     cuffRgb: [186, 224, 248], cuffMaxAlpha: 88
   },
   liftDetail: 'Usable thermal ceiling (Dark Slate palette)',
+  opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 78, g: 48, b: 24, a: 16 },
     { at: 300, r: 112, g: 67, b: 30, a: 56 },

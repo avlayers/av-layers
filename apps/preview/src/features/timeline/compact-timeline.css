@@ -101,7 +101,7 @@
 @keyframes ct-thumb-wait { from { opacity: 1; } to { opacity: 0.45; } }
 @media (min-width: 721px) { .ct-day-thumb { height: 40px; } }
 /* Short screens keep the day cards to a strip so the map keeps its height. */
-@media (max-height: 560px) { .ct-day-thumb { height: 22px; } .ct-day-loupe { width: min(50%, 220px); } }
+@media (max-height: 560px) { .ct-day-thumb { height: 22px; } }
 /* Narrow phones: smaller readout type so date, time and UTC stay on one line beside Key and AGL/MSL. */
 @media (max-width: 400px) {
   .ct-date { font-size: 12px; }
@@ -113,7 +113,7 @@
 /* Very narrow: UTC gives way so the readout keeps one line beside Key and AGL/MSL. */
 @media (max-width: 359px) { .ct-time-utc { display: none; } }
 
-/* Enlarged day preview: shown while a press slides across the days. */
+/* Enlarged day preview: shown while a press slides across the days, on screens larger than a phone. */
 .ct-day-loupe {
   position: absolute;
   z-index: 8;

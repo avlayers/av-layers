@@ -1,4 +1,5 @@
 import type { Map } from 'maplibre-gl';
+import type { LayerId } from '@av/contracts/layers';
 import type { RasterOverview } from './raster-overview';
 import { matches, type RasterSelection, type Slot } from './raster-slots';
 
@@ -9,8 +10,8 @@ interface StagingHost {
   slots(): readonly Slot[];
   requested(): RasterSelection | null;
   moving(): boolean;
-  /** Raster opacity after visibility. */
-  opacity(): number;
+  /** A layer's raster opacity after visibility. */
+  opacity(layer: LayerId): number;
   beforeReveal(selection: RasterSelection): void;
   drop(slot: Slot): void;
 }
@@ -49,25 +50,25 @@ export class RasterStaging {
   /** Abandons pending paints and restores whatever was visible before. */
   cancel(): void {
     if (!this.pendingPaint && !this.pendingOverview) return;
-    const h = this.host, eff = h.opacity();
+    const h = this.host;
     if (this.pendingPaint) h.map.setPaintProperty(this.pendingPaint.id, 'raster-opacity', 0);
     if (this.coarse && this.revealed) h.beforeReveal(this.coarse);
-    if (this.pendingOverview && this.coarse && this.overview?.cancelStage?.(eff)) {
+    if (this.pendingOverview && this.coarse && this.overview?.cancelStage?.(h.opacity(this.coarse.layer))) {
       this.pendingPaint = this.pendingOverview = this.revealed = null;
       return;
     }
     this.pendingPaint = this.pendingOverview = this.revealed = null;
     if (this.coarse) h.beforeReveal(this.coarse);
-    if (this.coarse && this.overview?.show(this.coarse.build, this.coarse.layer, this.coarse.frame, eff)) return;
+    if (this.coarse && this.overview?.show(this.coarse.build, this.coarse.layer, this.coarse.frame, h.opacity(this.coarse.layer))) return;
     this.coarse = null; this.overview?.hide();
-    if (this.active) { h.beforeReveal(this.active); h.map.setPaintProperty(this.active.id, 'raster-opacity', eff); }
+    if (this.active) { h.beforeReveal(this.active); h.map.setPaintProperty(this.active.id, 'raster-opacity', h.opacity(this.active.layer)); }
   }
 
   reveal(next: RasterSelection): void {
     if (matches(this.revealed, next)) return;
     const h = this.host, previous = this.coarse ?? this.active, changed = !matches(previous, next);
     if (previous && changed) h.beforeReveal(next);
-    if (!this.overview?.show(next.build, next.layer, next.frame, h.opacity())) {
+    if (!this.overview?.show(next.build, next.layer, next.frame, h.opacity(next.layer))) {
       this.pendingOverview = null;
       if (previous && changed) h.beforeReveal(previous);
       return;
@@ -96,6 +97,6 @@ export class RasterStaging {
   clearOverview(): void {
     if (this.coarse && this.active && !matches(this.coarse, this.active)) this.host.drop(this.active);
     this.pendingOverview = this.coarse = this.revealed = null; this.overview?.clear();
-    if (this.active && !this.pendingPaint) this.host.map.setPaintProperty(this.active.id, 'raster-opacity', this.host.opacity());
+    if (this.active && !this.pendingPaint) this.host.map.setPaintProperty(this.active.id, 'raster-opacity', this.host.opacity(this.active.layer));
   }
 }

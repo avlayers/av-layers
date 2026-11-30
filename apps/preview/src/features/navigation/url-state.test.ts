@@ -61,6 +61,7 @@ describe('previewUrl', () => {
   });
 
   it('omits default options and keeps two-decimal precision', () => {
+    expect(previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 4 })).toBe('/?model=gfs&ref=agl&lat=1.0000&lon=2.0000&z=4');
     const url = previewUrl('/', { model: 'gfs', reference: 'agl', opacity: 0.5, lat: 1.23456, lon: 2.34567, zoom: 4.678, units: 'metric', windStyle: 'trails', windHeight: 'surface' });
     expect(url).toBe('/?model=gfs&ref=agl&opacity=0.5&lat=1.2346&lon=2.3457&z=4.68');
   });

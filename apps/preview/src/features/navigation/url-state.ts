@@ -58,7 +58,8 @@ export function previewUrl(pathname: string, state: {
   model: string;
   reference: AltitudeReference;
   layer?: LayerId | null;
-  opacity: number;
+  /** The pilot's opacity for the shown theme and field; absent until the pilot sets one there. */
+  opacity?: number;
   lat: number;
   lon: number;
   zoom: number;
@@ -74,7 +75,7 @@ export function previewUrl(pathname: string, state: {
   units?: UnitSystem;
 }): string {
   const params = new URLSearchParams({
-    model: state.model, ref: state.reference, opacity: String(Math.round(state.opacity * 100) / 100),
+    model: state.model, ref: state.reference, ...(state.opacity === undefined ? {} : { opacity: String(Math.round(state.opacity * 100) / 100) }),
     lat: state.lat.toFixed(4), lon: state.lon.toFixed(4), z: String(Math.round(state.zoom * 100) / 100)
   });
   if (state.layer && !isLiftLayer(state.layer)) params.set('layer', state.layer);

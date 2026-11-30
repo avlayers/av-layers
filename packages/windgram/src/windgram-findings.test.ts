@@ -284,10 +284,10 @@ describe('Windgram review findings', () => {
     });
     expect(climbSub.textContent).toBe('▼ Model descent');
 
-    // 6) Compound untyped precip + CAPE + Shear preserves rate and phase uncertainty ('1.4 mm/h · CAPE 1200 · Shr') alongside preserved touch clearance
+    // 6) Compound untyped precip + CAPE + Shear preserves rate and phase uncertainty ('1.4 mm/h · CAPE 1,200 · Shr') alongside preserved touch clearance
     const rainCapeShear = readWindgram(scene, 2, 2000);
     bound.paint({ aglText: '1,000 m AGL', mslText: '2,000 m MSL', useTol: false, telemetry: dummyTel, reading: { ...rainCapeShear, peakClimbMps: 1.0 }, unitSystem: 'metric' });
-    expect(hazardEl.textContent).toBe('1.4 mm/h · CAPE 1200 · Shr');
+    expect(hazardEl.textContent).toBe('1.4 mm/h · CAPE 1,200 · Shr');
 
     const touchPlaced = placeWindgramCallout({
       cursorX: 220, cursorY: 220, width: 204, height: 74,

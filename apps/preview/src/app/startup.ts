@@ -11,6 +11,7 @@ import {
   type WindControlState
 } from '../features/wind/wind-model';
 import { visibleCustomLayer } from '../features/forecast/forecast-model';
+import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/layer-opacity';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
 import { initialModel, offlineFixture } from './services';
 
@@ -22,31 +23,32 @@ interface StorageLike {
 
 interface Preferences {
   units(): UnitSystem | null;
-  opacity(): number | null;
+  opacityChoices(): OpacityChoices;
   theme(): MapTheme | null;
   pointViewMode(): PointViewMode | null;
   wind(): StoredWindPreferences | null;
   setUnits(units: UnitSystem): void;
-  setOpacity(opacity: number): void;
+  setOpacityChoices(choices: OpacityChoices): void;
   setTheme(theme: MapTheme): void;
   setPointViewMode(mode: PointViewMode): void;
   setWind(state: WindControlState, fixedHeight: number): void;
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
-type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacity' | 'theme' | 'liftVisible' | 'cloudsVisible'
+type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'liftVisible' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /**
  * Display settings in their one precedence: URL value, then stored preference, then default.
  * Startup and history restore both read it, so back/forward lands where a fresh load would.
  */
-export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacity' | 'theme' | 'wind'>): ResolvedDisplay {
-  const storedWind = preferences.wind();
+export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacityChoices' | 'theme' | 'wind'>): ResolvedDisplay {
+  const storedWind = preferences.wind(), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   return {
     units: query.units ?? preferences.units() ?? 'metric',
-    opacity: query.opacity ?? preferences.opacity() ?? 0.72,
-    theme: query.theme ?? preferences.theme() ?? DEFAULT_THEME,
+    // A linked opacity holds for the linked theme and field; every other view keeps the pilot's choice or its default.
+    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(theme, visibleCustomLayer(query.layer))]: query.opacity },
+    theme,
     liftVisible: query.liftVisible ?? true,
     cloudsVisible: query.cloudsVisible ?? true,
     rainVisible: query.rainVisible ?? true,
@@ -70,12 +72,12 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const preferences: Preferences = {
     units() { const value = read('preview-units'); return value === 'imperial' ? 'imperial' : value === 'metric' ? 'metric' : null; },
-    opacity() { const raw = read('preview-lift-opacity'), value = raw?.trim() ? Number(raw) : Number.NaN; return value >= 0 && value <= 1 ? value : null; },
+    opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
     setUnits(units) { write('preview-units', units); },
-    setOpacity(opacity) { write('preview-lift-opacity', String(opacity)); },
+    setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); }

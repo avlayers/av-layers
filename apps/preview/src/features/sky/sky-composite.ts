@@ -1,6 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import {
-  ApiClient, clampOpacity,
+  ApiClient,
   type FieldMapSource, type PinnedBuild, type PreparationBudget
 } from '@av/client';
 import { resolveChannelStyles, type ResolvedChannelStyles } from '../map/channel-styles';
@@ -12,6 +12,9 @@ import { IsobarLayerController } from './isobar-layer';
 import { RainLayerController, type LiveRainRenderState } from './rain-layer';
 import { hasRain } from './rain-field-source';
 import { rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
+
+/** Clouds and rain keep one strength; the opacity slider and its per-theme defaults belong to Lift and Climb. */
+const SKY_OPACITY = 0.72;
 
 const MOVE_SETTLE_MS = 32;
 const WARM_IDLE_MS = 120;
@@ -39,7 +42,6 @@ export class SkyComposite implements MapChannel {
   private frame: string | null = null;
   private theme: MapTheme;
   private styles: ResolvedChannelStyles;
-  private opacity: number;
   private cloudsVisible: boolean;
   private rainVisible: boolean;
   private isobarsVisible: boolean;
@@ -78,7 +80,6 @@ export class SkyComposite implements MapChannel {
     api: ApiClient,
     options: {
       theme: MapTheme;
-      opacity: number;
       cloudsVisible: boolean;
       rainVisible: boolean;
       isobarsVisible: boolean;
@@ -90,7 +91,6 @@ export class SkyComposite implements MapChannel {
     this.onStatus = options.onStatus ?? (() => {});
     this.theme = options.theme;
     this.styles = resolveChannelStyles(this.theme);
-    this.opacity = options.opacity;
     this.cloudsVisible = options.cloudsVisible;
     this.rainVisible = options.rainVisible;
     this.isobarsVisible = options.isobarsVisible;
@@ -101,7 +101,7 @@ export class SkyComposite implements MapChannel {
     this.isobars = new IsobarLayerController(map);
     this.rain = new RainLayerController(map, this.supported, {
       styles: this.styles,
-      opacity: this.opacity,
+      opacity: SKY_OPACITY,
       visible: this.rainVisible,
       budget: options.budget,
       fields: options.fields
@@ -148,7 +148,6 @@ export class SkyComposite implements MapChannel {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
-    this.setOpacity(view.opacity);
     this.setVisibility(view);
   }
 
@@ -156,15 +155,6 @@ export class SkyComposite implements MapChannel {
     if (this.theme === theme || !this.supported || this.disposed) return;
     this.theme = theme;
     this.recomputeStyles();
-  }
-
-  setOpacity(opacity: number): void {
-    const clamped = clampOpacity(opacity);
-    if (this.opacity === clamped) return;
-    this.opacity = clamped;
-    if (!this.supported || this.disposed) return;
-    this.clouds.syncVisibilityAndStyle(this.styles, this.opacity, this.shown('clouds'));
-    this.rain.syncStyleAndVisibility(this.styles, this.opacity, this.shown('rain'));
   }
 
   setVisibility(state: { cloudsVisible?: boolean; rainVisible?: boolean; isobarsVisible?: boolean; peeking?: boolean }): void {
@@ -237,9 +227,9 @@ export class SkyComposite implements MapChannel {
   }
 
   private syncShown(): void {
-    this.clouds.syncVisibilityAndStyle(this.styles, this.opacity, this.shown('clouds'));
+    this.clouds.syncVisibilityAndStyle(this.styles, SKY_OPACITY, this.shown('clouds'));
     this.isobars.syncStyleAndVisibility(this.styles.isobar, this.shown('isobars'));
-    this.rain.syncStyleAndVisibility(this.styles, this.opacity, this.shown('rain'));
+    this.rain.syncStyleAndVisibility(this.styles, SKY_OPACITY, this.shown('rain'));
   }
 
   /** Marks a channel loading and hides another hour so that never stands in for the selection. */
@@ -301,7 +291,7 @@ export class SkyComposite implements MapChannel {
     const key = `${field.buildId}:${field.frame}`;
     const published = this.build?.manifest.layers ?? [];
     if (this.wanted('clouds')) {
-      if (field.hasClouds) { this.clouds.paint(field, this.styles, this.opacity, true); this.painted.clouds = key; this.pending.clouds = null; }
+      if (field.hasClouds) { this.clouds.paint(field, this.styles, SKY_OPACITY, true); this.painted.clouds = key; this.pending.clouds = null; }
       else if (field.cloudsEvaluated || !published.includes('cloud-cover-total')) { this.painted.clouds = null; this.pending.clouds = 'unavailable'; }
     }
     if (this.wanted('isobars')) {
@@ -348,7 +338,7 @@ export class SkyComposite implements MapChannel {
       } else {
         rainReady = this.rain.tryPaintCached(build, frame, raw, {
           styles: this.styles,
-          opacity: this.opacity,
+          opacity: SKY_OPACITY,
           visible: true
         });
         if (rainReady) {
@@ -379,7 +369,7 @@ export class SkyComposite implements MapChannel {
     } else {
       this.syncShown();
     }
-    this.rain.repaintCurrent(this.styles, this.opacity, this.shown('rain'));
+    this.rain.repaintCurrent(this.styles, SKY_OPACITY, this.shown('rain'));
   }
 
   private async refreshSynoptic(
@@ -412,13 +402,13 @@ export class SkyComposite implements MapChannel {
       if (this.disposed || this.build !== build || this.frame !== frame) return null;
       return {
         styles: this.styles,
-        opacity: this.opacity,
+        opacity: SKY_OPACITY,
         visible: this.wanted('rain')
       };
     };
     const painted = await this.rain.refresh(build, frame, raw, {
       styles: this.styles,
-      opacity: this.opacity,
+      opacity: SKY_OPACITY,
       visible: this.wanted('rain')
     }, readLive);
     if (seq !== this.rainSeq || this.disposed || this.build !== build || this.frame !== frame) return;

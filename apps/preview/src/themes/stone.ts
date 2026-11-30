@@ -21,6 +21,7 @@ export const stone: ThemeRecord<'stone'> = {
     cuffRgb: [18, 28, 44], cuffMaxAlpha: 96
   },
   liftDetail: 'Usable thermal ceiling (Daylight Stone palette)',
+  opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 245, g: 222, b: 174, a: 18 },
     { at: 300, r: 243, g: 206, b: 132, a: 58 },

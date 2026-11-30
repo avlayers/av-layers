@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5, legacyRainTileDescriptors } from '../../../tests/forecast-fixture';
-import { activePalettes, buildDiagnosticRows, deriveTerrainM, formatAltitude, formatSupportFlags, layerMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
+import { activePalettes, buildDiagnosticRows, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
@@ -63,8 +63,8 @@ it('reports each surface and its grid once', () => {
   expect(rows).toContainEqual(['Usable lift depth (terrain AGL)', `m AGL · terrain-AGL · interval-flux-endpoint-profile · ${v5.manifest.descriptors.layers['usable-lift-agl'].methodId}`]);
   expect(rows.some(([label]) => label === 'Grid' || label === 'Display')).toBe(false);
   expect(rows.filter(([label]) => label.startsWith('Surface '))).toEqual([
-    ['Surface gfs-native', '1440 × 721 · 0.25° × 0.25° · precip-rate · z0–7'],
-    ['Surface gfs-fine', '2880 × 1441 · 0.125° × 0.125° · usable-lift-msl, usable-lift-agl · z0–9 · DSM · EGM2008']
+    ['Surface gfs-native', '1,440 × 721 · 0.25° × 0.25° · precip-rate · z0–7'],
+    ['Surface gfs-fine', '2,880 × 1,441 · 0.125° × 0.125° · usable-lift-msl, usable-lift-agl · z0–9 · DSM · EGM2008']
   ]);
 });
 
@@ -174,7 +174,7 @@ it('formats point altitude, wind vectors and regime without inventing missing te
   expect(view.summary).toContain('w* 197 ft/min');
   expect(pointFrameView(frame, build, 'metric').summary).toContain('w* 1.0 m/s');
   expect(view.summary).not.toContain('Blue');
-  expect(formatAltitude(1000, 'imperial')).toBe('3281 ft');
+  expect(formatAltitude(1000, 'imperial')).toBe('3,281 ft');
   expect(formatAltitude(null, 'metric')).toBe('—');
 });
 
@@ -260,4 +260,15 @@ it('keeps explicit layer intent ahead of timeline bytes and still warms pan tile
   expect(urls[1]).toContain('/usable-lift-agl/f012/');
   expect(urls.some(url => url.includes('/usable-lift-agl/f006/'))).toBe(true);
   expect(urls.some(url => url.endsWith('/usable-lift-agl/f006/3/3/3.webp'))).toBe(false);
+});
+
+it('groups thousands and fixes decimals', () => {
+  expect(formatNumber(10500)).toBe('10,500');
+  expect(formatNumber(1525.4)).toBe('1,525');
+  expect(formatNumber(999)).toBe('999');
+  expect(formatNumber(-0.04, 1)).toBe('0.0');
+  expect(formatNumber(1234.56, 1)).toBe('1,234.6');
+  expect(formatAltitude(3200, 'imperial')).toBe('10,499 ft');
+  expect(formatClimbRate(5.2, 'imperial')).toBe('1,024 ft/min');
+  expect(formatClimbRate(-0.01, 'metric')).toBe('0.0 m/s');
 });

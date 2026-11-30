@@ -41,7 +41,9 @@ html, body, #app { margin: 0; height: 100%; }
   background: var(--av-surface-subtle);
 }
 #layer-picker[hidden] { display: none; }
+.field-dock { position: relative; display: inline-flex; }
 .layer-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -50,13 +52,23 @@ html, body, #app { margin: 0; height: 100%; }
   background: transparent;
   color: var(--av-text-muted);
   min-height: 28px;
-  padding: 4px 7px;
+  padding: 4px 7px 6px;
   font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
 }
+.field-ramp {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 2px;
+  height: 2.5px;
+  border-radius: 999px;
+  opacity: 0.55;
+}
+.layer-button.is-selected .field-ramp { opacity: 1; }
 .layer-button:hover:not(.is-selected) { background: var(--av-surface-hover); color: var(--av-text-strong); }
 .layer-button.is-selected {
   background: var(--av-accent);
@@ -1122,6 +1134,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   opacity: 1;
   box-shadow: 0 2px 6px #00000066;
 }
+#app[data-chrome="dark"] .layer-button.is-selected .field-ramp { box-shadow: 0 0 0 1px #0f172a; }
 #app[data-chrome="dark"] .icon-channel-btn.is-active .channel-bar {
   background: #0f172a;
   opacity: 0.72;

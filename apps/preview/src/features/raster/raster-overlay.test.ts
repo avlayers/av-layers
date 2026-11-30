@@ -188,6 +188,17 @@ it('keeps both sources transparent when opacity is zero through a prepared swap'
   } finally { f.overlay.destroy(); }
 });
 
+it('keeps a shown lift raster at lift\'s opacity when the chosen field changes', async () => {
+  const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
+  try {
+    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
+    const shown = f.displayed();
+    // Climb is chosen on Classic: the intent opacity is Climb's 100%, the lift raster keeps Lift's 50%.
+    f.overlay.update({ theme: 'classic', liftVisible: true, peeking: false, opacity: 1, opacityChoices: {} } as never);
+    expect(f.opacity.get(shown)).toBe(0.5);
+  } finally { f.overlay.destroy(); }
+});
+
 it.each(['supersede', 'move', 'clear', 'destroy', 'expire'] as const)('skips queued commit prefetch after %s', async action => {
   const f = fixture(), b = build();
   try {

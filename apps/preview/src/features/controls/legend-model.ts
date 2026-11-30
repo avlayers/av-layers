@@ -1,4 +1,4 @@
-import { activePalettes, type PinnedBuild, type UnitSystem } from '@av/client';
+import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, type LayerId } from '@av/contracts/layers';
 import { shortLayerName } from '../forecast/forecast-model';
 import { layerRecord, scalarLayer } from '../../layers/registry';
@@ -33,7 +33,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
     const edge = index === colorCount - 1 && palette.edges.length > colorCount ? palette.edges[colorCount] : palette.edges[index];
     const showTick = edge !== undefined && (index === 0 || index === colorCount - 1 || index === Math.floor(colorCount / 3) || index === Math.floor(colorCount * 2 / 3));
     const value = edge === undefined ? 0 : lift ? Math.round(edge * (units === 'imperial' ? 3.280839895 : 1)) : edge;
-    const label = !showTick ? '' : !lift ? (value >= 100 ? String(Math.round(value)) : String(Number(value.toFixed(1)))) : value >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value);
+    const label = !showTick ? '' : !lift ? (value >= 100 ? formatNumber(value) : String(Number(value.toFixed(1)))) : value >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value);
     return { color, label };
   });
   const title = lift ? lift.legendTitle(altitudeUnit) : `${descriptor.label} (${palette.units})`;
@@ -78,7 +78,7 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   // Metric keeps one decimal; converted units round to tens.
   const text = (value: number) => {
     const converted = value * shown.factor, step = 10 ** -shown.digits;
-    return String(shown.digits > 0 ? Number(converted.toFixed(shown.digits)) : Math.round(converted / step) * step || 0);
+    return shown.digits > 0 ? String(Number(converted.toFixed(shown.digits))) : formatNumber(Math.round(converted / step) * step);
   };
   return {
     title: `${shortLayerName(layer, descriptor)} (${shown.unit})`,
