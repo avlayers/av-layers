@@ -33,7 +33,10 @@
                     "wind-10m-v",
                     "wind-gust-10m",
                     "bl-mean-wind-u",
-                    "bl-mean-wind-v"
+                    "bl-mean-wind-v",
+                    "bl-convergence",
+                    "bl-terrain-w",
+                    "bl-wind-convergence"
                   ],
                   "type": "string"
                 },
@@ -172,7 +175,10 @@
                         "wind-10m-v",
                         "wind-gust-10m",
                         "bl-mean-wind-u",
-                        "bl-mean-wind-v"
+                        "bl-mean-wind-v",
+                        "bl-convergence",
+                        "bl-terrain-w",
+                        "bl-wind-convergence"
                       ],
                       "type": "string"
                     },
@@ -370,7 +376,8 @@
                     "spatialSupport": {
                       "enum": [
                         "column",
-                        "bilinear-neighborhood"
+                        "bilinear-neighborhood",
+                        "gaussian-neighborhood"
                       ],
                       "type": "string"
                     }
@@ -514,11 +521,14 @@
                 "wind-10m-v",
                 "wind-gust-10m",
                 "bl-mean-wind-u",
-                "bl-mean-wind-v"
+                "bl-mean-wind-v",
+                "bl-convergence",
+                "bl-terrain-w",
+                "bl-wind-convergence"
               ],
               "type": "string"
             },
-            "maxItems": 20,
+            "maxItems": 23,
             "minItems": 1,
             "type": "array"
           },
@@ -965,11 +975,14 @@
                       "wind-10m-v",
                       "wind-gust-10m",
                       "bl-mean-wind-u",
-                      "bl-mean-wind-v"
+                      "bl-mean-wind-v",
+                      "bl-convergence",
+                      "bl-terrain-w",
+                      "bl-wind-convergence"
                     ],
                     "type": "string"
                   },
-                  "maxItems": 20,
+                  "maxItems": 23,
                   "minItems": 1,
                   "type": "array"
                 },
@@ -2312,11 +2325,14 @@
                                       "wind-10m-v",
                                       "wind-gust-10m",
                                       "bl-mean-wind-u",
-                                      "bl-mean-wind-v"
+                                      "bl-mean-wind-v",
+                                      "bl-convergence",
+                                      "bl-terrain-w",
+                                      "bl-wind-convergence"
                                     ],
                                     "type": "string"
                                   },
-                                  "maxItems": 20,
+                                  "maxItems": 23,
                                   "minItems": 1,
                                   "type": "array"
                                 }
@@ -5076,11 +5092,14 @@
                                 "wind-10m-v",
                                 "wind-gust-10m",
                                 "bl-mean-wind-u",
-                                "bl-mean-wind-v"
+                                "bl-mean-wind-v",
+                                "bl-convergence",
+                                "bl-terrain-w",
+                                "bl-wind-convergence"
                               ],
                               "type": "string"
                             },
-                            "maxItems": 20,
+                            "maxItems": 23,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -5551,11 +5570,14 @@
                                           "wind-10m-v",
                                           "wind-gust-10m",
                                           "bl-mean-wind-u",
-                                          "bl-mean-wind-v"
+                                          "bl-mean-wind-v",
+                                          "bl-convergence",
+                                          "bl-terrain-w",
+                                          "bl-wind-convergence"
                                         ],
                                         "type": "string"
                                       },
-                                      "maxItems": 20,
+                                      "maxItems": 23,
                                       "minItems": 1,
                                       "type": "array"
                                     }

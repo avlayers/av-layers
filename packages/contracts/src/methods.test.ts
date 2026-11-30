@@ -164,8 +164,9 @@ describe('native method metadata', () => {
     const product = getProduct(model);
     if (!product) throw new Error(`Missing production product: ${model}`);
     const descriptors = createWholeDomainDescriptors(product);
-    expect(product.layers).toHaveLength(20);
-    for (const layer of ['thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const) {
+    // ICON-EU publishes no convergence until DWD's vertical motion is wired.
+    expect(product.layers).toHaveLength(model === 'icon-eu' ? 20 : 23);
+    for (const layer of ['thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', ...(model === 'icon-eu' ? [] : ['bl-convergence'] as const)] as const) {
       const method = descriptors.methods[descriptors.layers[layer]!.methodId]!;
       expect(method.requiredInputs).toContain(pressure);
       expect(method.requiredInputs).not.toContain(otherPressure);

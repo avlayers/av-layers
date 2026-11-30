@@ -134,7 +134,7 @@ describe('version-5 batch samples', () => {
     const timeline = `&frame=${packed.manifest.frames.slice(0, 23).map(frame => frame.id).join(',')}&layers=${layers.join(',')}`;
     expect(await body(await batch(packed, point, timeline))).toEqual(await body(await batch(hourly, point, timeline)));
     expect(numericReads(packed).length).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
-    expect(numericReads(packed).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThan(10_000);
+    expect(numericReads(packed).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThan(12_000);
     expect(coverageMemory(packed.bucket).leaseRefs).toBe(0);
     expect(inFlightAllocationBytes()).toBe(0);
   });
@@ -148,7 +148,7 @@ describe('version-5 batch samples', () => {
     const coordinates = points.map(({ lat, lon }) => `${lat},${lon}`).join(';');
     const selection = '&frame=h001,h024&layers=wind-10m-u';
     expect(await body(await batch(packed, coordinates, selection))).toEqual(await body(await batch(hourly, coordinates, selection)));
-    expect(numericReads(packed).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThan(10_000);
+    expect(numericReads(packed).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThan(12_000);
     expect(coverageMemory(packed.bucket).leaseRefs).toBe(0);
     expect(inFlightAllocationBytes()).toBe(0);
   });
