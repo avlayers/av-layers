@@ -76,7 +76,7 @@ export interface ProductDefinition {
   readonly attribution: string;
   readonly bounds: readonly [number, number, number, number];
   readonly coverageDescription: string;
-  readonly freshness: { readonly maxCycleAgeHours: number; readonly minHorizonHours: number };
+  readonly freshness: { readonly maxCycleAgeHours: number; readonly minHorizonHours: number; readonly maxEarlyHours?: number };
   readonly grid: Grid;
   readonly coverageId: string;
   readonly maxNativeZoom: number;
@@ -175,7 +175,8 @@ const productConfigSchema = z.object({
   }).refine(forecast => forecast.intervalHours <= forecast.hours[0], 'Interval exceeds first forecast hour')
     .refine(forecast => forecast.mapEndHour === undefined || forecast.hours.some(hour => hour <= forecast.mapEndHour!), 'Map window requires a forecast prefix')
     .refine(forecast => !forecast.intervalChange || forecast.intervalChange.hours <= forecast.intervalChange.fromHour, 'Source interval exceeds transition hour'),
-  freshness: z.object({ maxCycleAgeHours: z.number().positive(), minHorizonHours: z.number().nonnegative() }).readonly(),
+  // maxEarlyHours admits producers that publish before their cycle origin, such as a WRF run initialised from an earlier cycle.
+  freshness: z.object({ maxCycleAgeHours: z.number().positive(), minHorizonHours: z.number().nonnegative(), maxEarlyHours: z.number().finite().nonnegative().max(12).optional() }).readonly(),
   monitoring: z.object({
     environments: z.array(z.enum(['staging', 'production'])).refine(values => new Set(values).size === values.length, 'Monitoring environments must be unique').readonly(),
     maxCycleAgeHours: z.number().finite().positive(),
