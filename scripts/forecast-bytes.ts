@@ -28,11 +28,11 @@ type ViewId = keyof typeof VIEWS;
 
 const PRESENTED_TIMEOUT_MS = 30_000, QUIET_MS = 5_000, SETTLE_CAP_MS = 60_000, IDLE_MS = 4_000;
 
-/** `wind`, `fine`, `overview`, `lift`, `frame-descriptor`, `samples`, `grid`, `raster`, `metadata`, or null for traffic that is not forecast data. */
+/** `wind`, `fine`, `overview`, `lift`, `field-{layer}`, `frame-descriptor`, `samples`, `grid`, `raster`, `metadata`, or null for traffic that is not forecast data. */
 export function classify(url: string): string | null {
   let path: string;
   try { path = new URL(url).pathname; } catch { return null; }
-  const data = /\/v1\/models\/[^/]+\/runs\/[^/]+\/data\/[^/]+(?:\/([a-z]+)(?:-\d+)?\/\d+(?:-\d+)?)?$/.exec(path);
+  const data = /\/v1\/models\/[^/]+\/runs\/[^/]+\/data\/[^/]+(?:\/(field-[a-z0-9-]+?|[a-z]+)(?:-\d+)?\/\d+(?:-\d+)?)?$/.exec(path);
   if (data) return data[1] ?? 'frame-descriptor';
   if (/\/runs\/[^/]+\/samples?$/.test(path)) return 'samples';
   if (/\/runs\/[^/]+\/grid$/.test(path)) return 'grid';

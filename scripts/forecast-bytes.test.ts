@@ -8,6 +8,8 @@ it('classifies forecast traffic by kind', () => {
   expect(classify(`${run}/data/f005/fine/3-7`)).toBe('fine');
   expect(classify(`${run}/data/f005/overview-16/24-29`)).toBe('overview');
   expect(classify(`${run}/data/f005/lift-4/0`)).toBe('lift');
+  expect(classify(`${run}/data/f005/field-precip-rate/3-5`)).toBe('field-precip-rate');
+  expect(classify(`${run}/data/f005/field-thermal-velocity/0`)).toBe('field-thermal-velocity');
   expect(classify(`${run}/data/f005`)).toBe('frame-descriptor');
   expect(classify(`${run}/samples?points=1,2`)).toBe('samples');
   expect(classify(`${run}/sample?lat=1&lon=2`)).toBe('samples');
