@@ -1,5 +1,6 @@
 // Hover-tile quadrant 4: temperature, dewpoint, and the single highest-priority hazard cue.
 
+import { formatNumber } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
@@ -49,7 +50,7 @@ export function paintWeatherCell(
     cuDepthM >= 1000 &&
     (reading.peakClimbMps ?? 0) >= 1.8;
   const highCape = reading.capeJkg !== null && reading.capeJkg >= HIGH_INSTABILITY_CAPE_JKG;
-  const capeRounded = highCape ? Math.round(reading.capeJkg!) : 0;
+  const capeRounded = highCape ? Math.round(reading.capeJkg!) : 0, capeText = formatNumber(capeRounded);
   const highShear = reading.windShear !== null && reading.windShear.perKmMps >= 6;
   if (effectiveAlert !== 'pennant' && cloudSuckRisk) {
     setAttr(back, 'class', 'wg-tile-back is-danger');
@@ -70,10 +71,10 @@ export function paintWeatherCell(
       setText(hazardEl, `${rateLabel} · ⚠ Suck`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highCape && highShear) {
-      setText(hazardEl, `${rateLabel} · CAPE ${capeRounded} · Shr`);
+      setText(hazardEl, `${rateLabel} · CAPE ${capeText} · Shr`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highCape) {
-      setText(hazardEl, `${rateLabel} · CAPE ${capeRounded}`);
+      setText(hazardEl, `${rateLabel} · CAPE ${capeText}`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highShear) {
       setText(hazardEl, `${rateLabel} · Shear`);
@@ -97,7 +98,7 @@ export function paintWeatherCell(
       setText(hazardEl, '❄ Icing risk');
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (cloudSuckRisk && highCape) {
-      setText(hazardEl, `⚠ Suck · CAPE ${capeRounded}`);
+      setText(hazardEl, `⚠ Suck · CAPE ${capeText}`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (cloudSuckRisk) {
       setText(hazardEl, '⚠ Cloud suck');
@@ -106,10 +107,10 @@ export function paintWeatherCell(
       setText(hazardEl, 'Wind shift');
       setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
     } else if (highCape && highShear) {
-      setText(hazardEl, `CAPE ${capeRounded} · Shear`);
+      setText(hazardEl, `CAPE ${capeText} · Shear`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highCape) {
-      setText(hazardEl, `CAPE ${capeRounded}`);
+      setText(hazardEl, `CAPE ${capeText}`);
       setAttr(hazardEl, 'class', capeRounded >= 1800 ? 'wg-tile-sub is-danger' : 'wg-tile-sub is-caution');
     } else if (highShear && reading.windShear !== null) {
       const shearLabel = unitSystem === 'imperial'

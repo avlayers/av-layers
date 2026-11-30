@@ -176,7 +176,7 @@ describe('Stitched windgram', () => {
       reading: { ...baseR, precipitationMmHr: 1.0, capeJkg: 1200, windShear: { lowerM: 800, upperM: 1200, vectorChangeMps: 4, perKmMps: 10 } },
       unitSystem: 'metric',
     });
-    expect(hazardEl.textContent).toBe('1.0 mm/h · CAPE 1200 · Shr');
+    expect(hazardEl.textContent).toBe('1.0 mm/h · CAPE 1,200 · Shr');
 
     bound.paint({
       aglText: '600 m AGL', mslText: '1,000 m MSL', useTol: false, telemetry: dummyTel,

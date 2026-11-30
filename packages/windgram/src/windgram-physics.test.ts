@@ -283,7 +283,7 @@ describe('Windgram physics', () => {
     // b) High CAPE instability (plain CAPE text, zero fake lightning bolt!)
     const capeReading = readWindgram(stitched, 3, 2200);
     bound.paint({ aglText: '2,300 ft AGL', mslText: '7,200 ft MSL', useTol: false, telemetry: dummyTelemetry, reading: capeReading, unitSystem: 'imperial' });
-    expect(hazardEl.textContent).toBe('CAPE 1450');
+    expect(hazardEl.textContent).toBe('CAPE 1,450');
     expect(hazardEl.textContent).not.toContain('⚡');
 
     // c) Neutral model vertical motion ('▲ Model ascent' / '▼ Model descent')
