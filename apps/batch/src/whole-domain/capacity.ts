@@ -82,7 +82,8 @@ export function wholeDomainSampleGroupLayouts(input: Omit<WholeDomainCapacityInp
 }
 
 export interface WholeDomainCapacity {
-  frames: number; mapFrames: number; nativeLayers: number; fineLayers: number; tiles: number;
+  /** `shardMapFrames` bounds the map frames one shard's receipt lists. */
+  frames: number; mapFrames: number; shardMapFrames: number; nativeLayers: number; fineLayers: number; tiles: number;
   nativeStoredCells: number; fineStoredCells: number; nativeSampleBytes: number; fineSampleBytes: number; profileBytes: number; numericBytes: number;
   rasterWorkers: number; deriveWorkers: number; prefetchFrameCount: 0 | 1; deriveFrameCopyBytes: number; rasterSharedInputBytes: number; workingSet: Record<string, number>; estimatedPeakBytes: number; violations: string[];
 }
@@ -193,7 +194,7 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   if (!Number.isSafeInteger(numericBytes) || numericBytes > BUILD_BUDGETS.numericBytes) violations.push('aggregate scalar and profile bytes exceed the build budget');
   if (estimatedPeakBytes > BUILD_BUDGETS.workingSetBytes) violations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
   if (fineFields > 512 * 1024 * 1024) violations.push('live fine packed fields exceed the inline budget');
-  const capacity: WholeDomainCapacity = { frames, mapFrames, nativeLayers, fineLayers, tiles, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
+  const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
     nativeSampleBytes, fineSampleBytes, profileBytes, numericBytes, rasterWorkers, deriveWorkers, prefetchFrameCount,
     deriveFrameCopyBytes: deriveWorkers ? deriveJobCopyBytes + Math.max(0, BUILD_BUDGETS.workingSetBytes - estimatedPeakBytes) : 0,
     rasterSharedInputBytes: sharedInputBytes, workingSet, estimatedPeakBytes, violations };

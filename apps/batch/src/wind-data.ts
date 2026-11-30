@@ -14,7 +14,8 @@ import { readLocalFile } from './local-file.js';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 type WindGrids = Pick<WholeDomainGrid, 'native' | 'fine'>;
-interface WindCapacity { mapFrames: number; numericBytes: number; estimatedPeakBytes: number; workingSet?: Record<string, number> }
+/** `shardMapFrames` (default `mapFrames`) bounds the map frames one shard receipt lists. */
+interface WindCapacity { mapFrames: number; shardMapFrames?: number; numericBytes: number; estimatedPeakBytes: number; workingSet?: Record<string, number> }
 interface WindTerrain { elevationM: Float32Array; valid: Uint8Array }
 interface WindObject { key: string; bytes: number; sha256: string; contentType: string }
 interface WindSparsity { activeIndices?: Uint32Array; fineCoverage?: SparseCoverage }
@@ -74,7 +75,7 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   const windChunkBytes = wind.chunkBytes, fineChunkBytes = fine.chunkBytes;
   const pages = wind.pages + fine.pages + overviews.reduce((sum, item) => sum + item.pages, 0) + lifts.reduce((sum, item) => sum + item.pages, 0) + fieldPages;
   const objects = capacity.mapFrames * (2 * pages + 1) + 1;
-  if (capacity.mapFrames * (2 * pages + 1) > MAX_FORECAST_RECEIPT_ENTRIES) throw new Error('Wind objects exceed receipt budget');
+  if ((capacity.shardMapFrames ?? capacity.mapFrames) * (2 * pages + 1) > MAX_FORECAST_RECEIPT_ENTRIES) throw new Error('Wind objects exceed receipt budget');
   const frameDescriptorBytes = 1024 + pages * 256 + (windSel.mask?.length ?? 0) + (fineSel.mask?.length ?? 0) + lifts.reduce((sum, item) => sum + item.mask, 0) + fieldMasks;
   const rootDescriptorBytes = 1024 + capacity.mapFrames * 256;
   const encodedBytes = capacity.mapFrames * (windSel.count * windChunkBytes + fineSel.count * fineChunkBytes + (windSel.count + fineSel.count) * 32 + overviewBytes + liftBytes + fieldBytes + frameDescriptorBytes) + rootDescriptorBytes;
