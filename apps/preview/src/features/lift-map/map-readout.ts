@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, formatNumber, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
@@ -14,12 +14,9 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
   return `${readout.coarse ? '≈' : ''}${formatValue(readout.value, LAYERS[readout.layer].units, units)}`;
 }
 
-/** A value in its descriptor units, converted for imperial display where pilots expect it. */
+/** A lift height (descriptor unit `m …`) or climb rate (`m/s`), converted for imperial display. */
 function formatValue(value: number, unit: string, units: UnitSystem): string {
-  const base = unit.split(' ')[0];
-  if (base === 'm') return formatAltitude(value, units);
-  if (base === 'm/s') return formatClimbRate(value, units);
-  return `${formatNumber(value, Number.isInteger(value) ? 0 : 1)} ${unit}`;
+  return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units);
 }
 
 interface MapReadoutOptions {
