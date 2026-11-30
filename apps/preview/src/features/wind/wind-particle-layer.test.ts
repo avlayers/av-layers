@@ -13,7 +13,7 @@ vi.mock('@luma.gl/engine', () => {
   };
 });
 
-afterEach(() => { runs.count = 0; vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); });
+afterEach(() => { runs.count = 0; vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); });
 
 async function renderer(search: string) {
   vi.stubGlobal('navigator', { webdriver: true });
@@ -51,14 +51,14 @@ async function layerWith(paused = true) {
   const { WindParticleLayer } = await import('./wind-particle-layer');
   const gpu = device();
   const layer = new WindParticleLayer({ id: 'wind', prepared: null, gridBounds: [0, 0, 1, 1], spawnBounds: [0, 0, 1, 1], numParticles: 8, paused, centerLon: 0, zoom: 5 });
-  (layer as unknown as { context: unknown }).context = { device: gpu.device };
+  (layer as unknown as { context: unknown }).context = { device: gpu.device, renderPass: {} };
   layer.initializeState();
   const update = (prepared: WindPreparedGrid, fieldKey = `f${prepared.serial}`) => {
     const oldProps = layer.props, props = { ...oldProps, prepared, fieldKey, visible: true };
     (layer as unknown as { props: typeof props }).props = props;
     layer.updateState({ props, oldProps, changeFlags: {}, context: {} } as never);
   };
-  return { gpu, update };
+  return { gpu, update, layer };
 }
 
 it('reuses particle buffers and the wind texture across same-size fields', async () => {
@@ -107,4 +107,41 @@ it('keeps particles for a new grid of the same field and restarts them for a new
   expect(gpu.calls.writes).toBe(0);
   update(grid(3, 4, 30), 'f2|surface');
   expect(gpu.calls.writes).toBe(2);
+});
+
+it('prewarms paused trails, and again after a new field, so a still picture always shows', async () => {
+  const { update } = await layerWith(true);
+  update(grid(1, 4, 10));
+  expect(runs.count).toBe(54);
+  update(grid(2, 4, 20));
+  expect(runs.count).toBe(108);
+});
+
+it('asks for a redraw only when the next simulation step is due', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { update, layer } = await layerWith(false);
+  update(grid(1, 4, 10));
+  const redraw = vi.spyOn(layer, 'setNeedsRedraw').mockImplementation(() => {});
+  layer.draw(); layer.draw();
+  vi.advanceTimersByTime(34);
+  expect(redraw).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(redraw).toHaveBeenCalledTimes(1);
+  const steps = runs.count;
+  layer.draw();
+  expect(runs.count).toBe(steps + 1);
+  vi.advanceTimersByTime(35);
+  expect(redraw).toHaveBeenCalledTimes(2);
+});
+
+it('cancels the pending redraw when its resources go', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { update, layer } = await layerWith(false);
+  update(grid(1, 4, 10));
+  const redraw = vi.spyOn(layer, 'setNeedsRedraw').mockImplementation(() => {});
+  layer.draw();
+  vi.spyOn(Layer.prototype, 'finalizeState').mockImplementation(() => undefined);
+  layer.finalizeState({} as never);
+  vi.advanceTimersByTime(100);
+  expect(redraw).not.toHaveBeenCalled();
 });

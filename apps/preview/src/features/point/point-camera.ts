@@ -1,4 +1,5 @@
 import type { GeoPoint } from '@av/client';
+import { prefersReducedMotion } from '../../platform/motion';
 
 interface ScreenBox {
   readonly left: number;
@@ -181,7 +182,7 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   if (!target) return false;
 
   const ownerDoc = 'ownerDocument' in root ? root.ownerDocument : null;
-  const reducedMotion = Boolean(ownerDoc?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  const reducedMotion = prefersReducedMotion(ownerDoc?.defaultView);
   const duration = reducedMotion ? 0 : 260;
   if (typeof map.easeTo === 'function') {
     map.easeTo({ center: [point.lon, point.lat], offset: target.centerOffset, duration }, { pointCamera: true });

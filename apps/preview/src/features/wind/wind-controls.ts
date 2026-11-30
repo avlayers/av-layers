@@ -1,4 +1,5 @@
 import './wind-controls.css';
+import { prefersReducedMotion } from '../../platform/motion';
 import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
   WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS as STOPS,
@@ -80,7 +81,8 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   let state: WindControlState = {
     style: init?.style ?? stored?.style ?? 'trails',
     visible: init?.visible ?? stored?.visible ?? true,
-    paused: init?.paused ?? false,
+    // Reduced motion starts trails paused; Play still runs them.
+    paused: init?.paused ?? prefersReducedMotion(doc.defaultView),
     height: init?.height ?? stored?.height ?? 'surface'
   };
   let fixedHeight = typeof state.height === 'number' ? state.height : stored?.fixedHeight ?? STOPS[0];
