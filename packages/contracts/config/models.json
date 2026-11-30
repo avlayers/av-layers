@@ -558,7 +558,7 @@
         "expectedRunsPerDay": 1,
         "window": {"hourlyThrough": 24, "endHour": 24, "tailStepHours": 1, "minHorizonHours": 18, "framesPerShard": 2}
       },
-      "freshness": {"maxCycleAgeHours": 6},
+      "freshness": {"maxCycleAgeHours": 6, "maxEarlyHours": 3},
       "monitoring": {"environments": [], "maxCycleAgeHours": 30, "minHorizonHours": 0},
       "coverage": {
         "id": "wrf-va-1km-land",

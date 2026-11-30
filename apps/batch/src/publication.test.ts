@@ -283,6 +283,19 @@ describe('immutable publication', () => {
   expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-17T18:00:00.001Z'))).toThrow('useful forecast horizon');
 });
 
+it('admits a Virginia publication up to 3 hours before its cycle origin', () => {
+  const cycle = '2026-11-30T12:00:00.000Z', origin = Date.parse(cycle);
+  const frames = Array.from({ length: 24 }, (_, index) => {
+    const hour = index + 1, valid = origin + hour * 3_600_000;
+    return { id: `f${hour}`, validTime: new Date(valid).toISOString(), intervalStart: new Date(valid - 3_600_000).toISOString(), intervalEnd: new Date(valid).toISOString() };
+  });
+  const manifest = { model: 'wrf-va-1km', cycle, frames };
+  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T09:48:00.000Z'))).not.toThrow();
+  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T09:00:00.000Z'))).not.toThrow();
+  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T08:59:59.999Z'))).toThrow('useful forecast horizon');
+  expect(() => assertUsefulHorizon({ ...manifest, model: 'gfs' }, origin - 1)).toThrow('useful forecast horizon');
+});
+
 it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before writes', async defect => {
     const { root, manifest } = await fixture(), store = new MemoryStore();
     if (defect === 'old cycle') manifest.cycle = '2026-10-29T00:00:00.000Z';

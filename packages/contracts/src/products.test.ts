@@ -88,7 +88,7 @@ describe('model configuration', () => {
     expect(product.execution.shards).toBe(12);
     expect(product.execution.schedule).toEqual([]);
     expect(product.expectedRunsPerDay).toBe(1);
-    expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 18 });
+    expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 18, maxEarlyHours: 3 });
     expect(product.monitoring).toEqual({ environments: [], maxCycleAgeHours: 30, minHorizonHours: 0 });
     for (const [modelId, monitoring] of [
       ['gfs', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],
