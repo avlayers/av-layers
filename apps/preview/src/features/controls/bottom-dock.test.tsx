@@ -96,6 +96,9 @@ describe('BottomDock capsule view', () => {
 
   it('keys the convergence overlay under the lift legend, with the ascent-only switch', () => {
     const withConvergence = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+    withConvergence.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+    // The build on screen lags a model switch: one without convergence keys no overlay.
+    expect(serializeVNode(<BottomDock {...baseProps} convergenceOverlay />)).not.toContain('legend-convergence');
     const html = serializeVNode(<BottomDock {...baseProps} build={withConvergence} convergenceOverlay ascentOnly />);
     expect(html).toContain('id="legend-convergence"');
     expect(html).toContain('id="ascent-only"');
