@@ -3,7 +3,6 @@ import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { PinnedBuild, PointHorizon, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
-import { DEFAULT_DOCK_VIEW, type DockViewId } from '../features/controls/bottom-dock-model';
 import type { AltitudeReference } from '../layers/registry';
 import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
 import type { OverlayState } from '../features/raster/raster-overlay';
@@ -18,7 +17,6 @@ export interface PreviewIntent {
   readonly opacity: number;
   readonly units: UnitSystem;
   readonly theme: MapTheme;
-  readonly dockView: DockViewId;
   readonly liftVisible: boolean;
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
@@ -35,7 +33,7 @@ export interface PreviewIntent {
   readonly requestedTime: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'dockView' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'peeking' | 'pointViewMode'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'peeking' | 'pointViewMode'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults> & Partial<CompositeIntentDefaults>;
 
 interface ForecastView {
@@ -174,7 +172,6 @@ function applyPatch<T extends object>(target: Signal<T>, update: Partial<T>): vo
 export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
   const normalizedIntent: PreviewIntent = Object.freeze({
     theme: DEFAULT_THEME,
-    dockView: DEFAULT_DOCK_VIEW,
     liftVisible: true,
     cloudsVisible: true,
     rainVisible: true,

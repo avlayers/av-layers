@@ -994,39 +994,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 .capsule-popover-scale {
   padding-top: 1px;
 }
-.dock-view-switcher {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 8px 0;
-  padding-top: 7px;
-  border-top: 1px solid #e4e9ee;
-}
-.dock-view-label {
-  font-size: 10.5px;
-  font-weight: 650;
-  color: #475569;
-  white-space: nowrap;
-}
-.dock-view-pills {
-  display: inline-flex;
-  border: 1px solid #d5dde6;
-  border-radius: 6px;
-  overflow: hidden;
-}
-.dock-view-pill {
-  padding: 4px 8px;
-  border: 0;
-  background: transparent;
-  color: #475569;
-  font-size: 10.5px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.dock-view-pill + .dock-view-pill { border-left: 1px solid #d5dde6; }
-.dock-view-pill:hover:not(.is-selected) { background: #eef3f8; color: #16324f; }
-.dock-view-pill.is-selected { background: #16324f; color: #fff; }
 .legend-shortcuts { font-size: 10.5px; color: #526170; }
 
 #timebar, #compact-timeline { display: contents; }
@@ -1071,8 +1038,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #app[data-chrome="dark"] .theme-inspector-title,
 #app[data-chrome="dark"] .hover-card-title,
 #app[data-chrome="dark"] .model-button,
-#app[data-chrome="dark"] #display-units button,
-#app[data-chrome="dark"] .dock-view-pill { color: #dce6f2; }
+#app[data-chrome="dark"] #display-units button { color: #dce6f2; }
 #app[data-chrome="dark"] .theme-selected-eyebrow,
 #app[data-chrome="dark"] .theme-selected-caret,
 #app[data-chrome="dark"] .theme-menu-heading,
@@ -1080,7 +1046,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 #app[data-chrome="dark"] .model-choice-sub,
 #app[data-chrome="dark"] .model-disclaimer,
 #app[data-chrome="dark"] .capsule-opacity-title,
-#app[data-chrome="dark"] .dock-view-label,
 #app[data-chrome="dark"] .legend-shortcuts,
 #app[data-chrome="dark"] #point-location,
 #app[data-chrome="dark"] #point-status,
@@ -1095,9 +1060,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 #app[data-chrome="dark"] .ref + .ref,
 #app[data-chrome="dark"] .capsule-legend:not([hidden]),
 #app[data-chrome="dark"] .capsule-popover-controls,
-#app[data-chrome="dark"] .dock-view-switcher,
-#app[data-chrome="dark"] .dock-view-pills,
-#app[data-chrome="dark"] .dock-view-pill + .dock-view-pill,
 #app[data-chrome="dark"] .mini-scale-block,
 #app[data-chrome="dark"] #meta,
 #app[data-chrome="dark"] th,
@@ -1139,7 +1101,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 #app[data-chrome="dark"] .model-button:hover:not(.is-selected):not(:disabled),
 #app[data-chrome="dark"] #locate:hover:not(:disabled),
 #app[data-chrome="dark"] #display-units button:hover:not([aria-pressed="true"]),
-#app[data-chrome="dark"] .dock-view-pill:hover:not(.is-selected),
 #app[data-chrome="dark"] .peek-icon-btn:not(.is-peeking):hover { background: #1e2e42; }
 #app[data-chrome="dark"] .model-choice-km {
   background: #1e2e42;
@@ -1183,7 +1144,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 #app[data-chrome="dark"] .hover-encoding-pill.is-selected,
 #app[data-chrome="dark"] .hover-card-action,
 #app[data-chrome="dark"] .model-button.is-selected,
-#app[data-chrome="dark"] .dock-view-pill.is-selected,
 #app[data-chrome="dark"] .ref.is-selected { background: #f59e0b; color: #0f172a; border-color: #d97706; }
 #app[data-chrome="dark"] .model-button.is-selected .model-choice-sub { color: #1e293b; }
 #app[data-chrome="dark"] .model-button.is-selected .model-choice-km { background: #0f172a26; color: #0f172a; }

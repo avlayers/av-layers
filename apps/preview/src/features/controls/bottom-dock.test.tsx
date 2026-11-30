@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentChild, VNode } from 'preact';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import {
-  DEFAULT_DOCK_VIEW,
-  DOCK_VIEW_OPTIONS,
-  dockViewOption,
-  isDockViewId,
-  legendRangeSummary,
-  spectrumGradientCss
-} from './bottom-dock-model';
-import { BottomDock, DockViewSwitcher } from './bottom-dock';
+import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
+import { BottomDock } from './bottom-dock';
 
 function serializeVNode(node: ComponentChild): string {
   if (node === null || node === undefined || typeof node === 'boolean') return '';
@@ -37,16 +30,6 @@ function serializeVNode(node: ComponentChild): string {
 }
 
 describe('bottom-dock-model', () => {
-  it('validates registered dock view IDs, rejects retired classic view, and defaults to slim capsule', () => {
-    expect(DEFAULT_DOCK_VIEW).toBe('capsule');
-    expect(isDockViewId('capsule')).toBe(true);
-    expect(isDockViewId('classic')).toBe(false);
-    expect(isDockViewId('unknown')).toBe(false);
-    expect(isDockViewId(null)).toBe(false);
-    expect(dockViewOption('capsule').showLoupe).toBe(true);
-    expect(DOCK_VIEW_OPTIONS.map(opt => opt.id)).toEqual(['capsule']);
-  });
-
   it('formats spectrum hairline gradients and stop summaries cleanly', () => {
     expect(spectrumGradientCss([])).toBe('transparent');
     expect(spectrumGradientCss([{ color: '#112233', label: '0' }])).toBe('#112233');
@@ -63,7 +46,7 @@ describe('bottom-dock-model', () => {
   });
 });
 
-describe('BottomDock pluggable capsule view', () => {
+describe('BottomDock capsule view', () => {
   const build = fixtureBuild();
   const baseProps = {
     build,
@@ -94,35 +77,16 @@ describe('BottomDock pluggable capsule view', () => {
     onPrepareLayer: () => {},
     onOpacity: () => {},
     onOpacityStart: () => {},
-    onOpacityReset: () => {},
-    onSelectDockView: () => {}
+    onOpacityReset: () => {}
   };
 
-  it('renders Option 1 capsule view and omits the switcher when only one dock view is registered', () => {
-    const html = serializeVNode(<BottomDock {...baseProps} dockView="capsule" />);
-    expect(html).toContain('data-dock-view="capsule"');
+  it('renders the capsule dock', () => {
+    const html = serializeVNode(<BottomDock {...baseProps} />);
     expect(html).toContain('capsule-spectrum-lip');
     expect(html).toContain('capsule-ref-seg');
     expect(html).toContain('50%');
     expect(html).toContain('id="compact-timeline"');
     expect(html).toContain('timebar-status sr-only');
-    expect(html).not.toContain('dock-view-switcher');
     expect(html).not.toContain('Split ribbon');
-  });
-
-  it('renders the pluggable switcher automatically when multiple dock view options are supplied', () => {
-    const html = serializeVNode(
-      <DockViewSwitcher
-        dockView="capsule"
-        options={[
-          ...DOCK_VIEW_OPTIONS,
-          { ...DOCK_VIEW_OPTIONS[0]!, label: 'Future dock', shortLabel: 'Future' }
-        ]}
-        onSelectDockView={() => {}}
-      />
-    );
-    expect(html).toContain('dock-view-switcher');
-    expect(html).toContain('Slim capsule');
-    expect(html).toContain('Future dock');
   });
 });

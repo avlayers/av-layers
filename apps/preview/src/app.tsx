@@ -190,7 +190,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       </aside>
       <p id="location-status" role="status" hidden={!location.message} title={location.detail}>{location.message}</p>
       <BottomDock
-        dockView={intent.dockView}
         build={displayed?.build ?? null}
         layer={displayed?.layer ?? null}
         theme={intent.theme}
@@ -220,7 +219,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         onOpacity={commands.setOpacity}
         onOpacityStart={commands.beginOpacityGesture}
         onOpacityReset={commands.resetOpacityGesture}
-        onSelectDockView={commands.setDockView}
       />
       <div id="toasts">
         {offline ? <p class="toast fixture-warning">SYNTHETIC FIXTURE — development data</p> : null}

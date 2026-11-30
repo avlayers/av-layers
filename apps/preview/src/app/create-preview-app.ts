@@ -120,7 +120,6 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     ctx.lifecycle.signal.addEventListener('abort', () => geography.destroy(), { once: true });
     live.timeline = createCompactTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
       timeZone: ctx.forecast().timeZone,
-      variant: ctx.intent().dockView,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
       onSelect: (index, mode = 'push') => ops.selectIndex(index, mode, true),
       onIntent: index => {

@@ -1,4 +1,3 @@
-import { DEFAULT_DOCK_VIEW, type DockViewId } from '../controls/bottom-dock-model';
 import { DAY_MINUTES, localTimeFromMs, nearestFrameIndexForDay, scaleAtWidth, xToMinute, type DayGroup, type DayScale } from './day-scale';
 import { createDayPreviews, type DayPreviewSource } from './day-previews';
 import { createFrameWindow } from './timeline-frame-window';
@@ -16,7 +15,6 @@ export interface CompactTimelineOptions {
   timeZone?: string;
   latitude?: number;
   longitude?: number;
-  variant?: DockViewId;
   /** Draws day preview images; without it the days are plain date buttons. */
   preview?: DayPreviewSource;
 }
@@ -25,7 +23,6 @@ export interface CompactTimeline {
   cancelGesture(): { changed: boolean; delivered: boolean } | null;
   setTimeZone(timeZone: string): void;
   setMapCenter(latitude: number, longitude: number): void;
-  setVariant?(variant: DockViewId): void;
   setReadiness?(ready: number, total: number, loading?: boolean): void;
   setHighlightedDays?(days: readonly string[] | null): void;
   /** Visible note while the map still shows another hour (see `shownTimeNote`); empty clears it. */
@@ -66,7 +63,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   /** Escape shut the enlarged preview during this drag; it stays shut until release. */
   let loupeDismissed = false;
   let preferKey = '';
-  const view = createTimelineView(host, win, options.variant ?? DEFAULT_DOCK_VIEW, {
+  const view = createTimelineView(host, win, {
     prepareDay(group) {
       if (!options.onPrepare) return;
       const idx = targetForDay(group);
@@ -411,10 +408,6 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       comparisonMinute = null;
       gesture.scale = null;
       syncDays();
-      render();
-    },
-    setVariant(next: DockViewId) {
-      if (destroyed || !view.setVariant(next)) return;
       render();
     },
     setReadiness(ready: number, total: number, loading = false) {

@@ -74,13 +74,6 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.syncChannels();
       ops.writeUrl('replace');
     },
-    setDockView(dockView) {
-      if (ctx.intent().dockView === dockView) return;
-      writer.intent({ dockView });
-      preferences.setDockView(dockView);
-      live.timeline?.setVariant?.(dockView);
-      ops.writeUrl('replace');
-    },
     toggleWeatherLayer(channel) {
       const cur = ctx.intent();
       if (channel === 'wind') {

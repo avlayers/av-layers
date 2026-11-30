@@ -1,6 +1,5 @@
 import { browserTimeZone, type UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
-import { DEFAULT_DOCK_VIEW, isDockViewId, type DockViewId } from '../features/controls/bottom-dock-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import { previewQuery } from '../features/navigation/url-state';
 import {
@@ -25,32 +24,29 @@ interface Preferences {
   units(): UnitSystem | null;
   opacity(): number | null;
   theme(): MapTheme | null;
-  dockView(): DockViewId | null;
   pointViewMode(): PointViewMode | null;
   wind(): StoredWindPreferences | null;
   setUnits(units: UnitSystem): void;
   setOpacity(opacity: number): void;
   setTheme(theme: MapTheme): void;
-  setDockView(dockView: DockViewId): void;
   setPointViewMode(mode: PointViewMode): void;
   setWind(state: WindControlState, fixedHeight: number): void;
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
-type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacity' | 'theme' | 'dockView' | 'liftVisible' | 'cloudsVisible'
+type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacity' | 'theme' | 'liftVisible' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /**
  * Display settings in their one precedence: URL value, then stored preference, then default.
  * Startup and history restore both read it, so back/forward lands where a fresh load would.
  */
-export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacity' | 'theme' | 'dockView' | 'wind'>): ResolvedDisplay {
+export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacity' | 'theme' | 'wind'>): ResolvedDisplay {
   const storedWind = preferences.wind();
   return {
     units: query.units ?? preferences.units() ?? 'metric',
     opacity: query.opacity ?? preferences.opacity() ?? 0.72,
     theme: query.theme ?? preferences.theme() ?? DEFAULT_THEME,
-    dockView: query.dockView ?? preferences.dockView() ?? DEFAULT_DOCK_VIEW,
     liftVisible: query.liftVisible ?? true,
     cloudsVisible: query.cloudsVisible ?? true,
     rainVisible: query.rainVisible ?? true,
@@ -76,13 +72,11 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     units() { const value = read('preview-units'); return value === 'imperial' ? 'imperial' : value === 'metric' ? 'metric' : null; },
     opacity() { const raw = read('preview-lift-opacity'), value = raw?.trim() ? Number(raw) : Number.NaN; return value >= 0 && value <= 1 ? value : null; },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
-    dockView() { const value = read('preview-dock-view'); return isDockViewId(value) ? value : null; },
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
     setUnits(units) { write('preview-units', units); },
     setOpacity(opacity) { write('preview-lift-opacity', String(opacity)); },
     setTheme(theme) { write('preview-theme', theme); },
-    setDockView(dockView) { write('preview-dock-view', dockView); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); }
   };
