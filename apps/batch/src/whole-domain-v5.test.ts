@@ -1146,9 +1146,9 @@ describe('whole-domain v5 production', () => {
       expect(nativeChannels).toBe(true); expect(fineChannels).toBe(true);
       expect(resources.writers.map(writer => writer.surface)).toEqual(['native', 'fine']);
       for (const writer of resources.writers) expect(writer.close).toHaveBeenCalledTimes(1);
-      expect(resources.renderers).toHaveLength(2);
-      // Native, then fine; samples-only precip-rate leaves the native renderer idle.
-      expect(resources.renderers.map(renderer => vi.mocked(renderer.renderArchives).mock.calls.length)).toEqual([0, 1]);
+      // Only the fine surface publishes image tiles, so there is one renderer.
+      expect(resources.renderers).toHaveLength(1);
+      expect(resources.renderers.map(renderer => vi.mocked(renderer.renderArchives).mock.calls.length)).toEqual([1]);
       expect(source.close).toHaveBeenCalledTimes(1);
       expect(await readdir(samples('native'))).toEqual([]);
       expect(await readdir(samples('fine'))).toEqual([]);

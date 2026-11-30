@@ -93,14 +93,13 @@ describe('bounded per-frame raster workers', () => {
     const active = fine.coverage.offsets[fine.coverage.blockIds.length]!;
     expect(active).toBeGreaterThan(0);
     const nativeLayers = product.layers.includes('precip-rate') ? 1 : 0;
-    const nativeCells = plan.native.width * plan.native.height, nativeMaskBytes = 2 * Math.ceil(nativeCells / 8) + fine.tiles.byteLength;
     const fineMaskBytes = fine.tiles.byteLength + fine.coverage.blockIds.byteLength + fine.coverage.offsets.byteLength + fine.coverage.output.byteLength + fine.coverage.halo.byteLength;
-    const capacity = admitWholeDomain({ product, plan, nativeBlocks: Uint32Array.of(0), nativeActive: 1, nativeMask: fine, fine, nativeMaskBytes,
+    const capacity = admitWholeDomain({ product, plan, nativeBlocks: Uint32Array.of(0), nativeActive: 1, fine, nativeMaskBytes: 2 * Math.ceil(plan.native.width * plan.native.height / 8) + fine.tiles.byteLength,
       frames: 1, nativeLayers, fineLayers: 2, terrainBytes: 0, maxLevels: 1, retainedGeometryFields: 0,
       columns: { byteLength: 0, workspaceBufferBytes: 0, workspaceObjectBudgetBytes: 0, outputBufferBytes: active * 10 } });
     const fieldBytes = active * CELL_BYTES * 2;
     // Every native layer is samples-only, so rasters share only the fine fields.
-    expect(capacity.rasterSharedInputBytes).toBe(Math.max(nativeMaskBytes, fieldBytes + fineMaskBytes));
+    expect(capacity.rasterSharedInputBytes).toBe(fieldBytes + fineMaskBytes);
     expect(capacity.rasterSharedInputBytes).toBeGreaterThan(MAX_RASTER_SHARED_INPUT_BYTES);
     expect(capacity.rasterWorkers).toBe(rasterWorkerCount(undefined, product.execution.workers));
     expect(capacity.violations).toEqual([]);
@@ -133,7 +132,7 @@ describe('bounded per-frame raster workers', () => {
     const nativeCells = plan.native.width * plan.native.height, active = fine.coverage.offsets.at(-1)!;
     // The fixture grid fills a 2 GiB budget; inline-only output bytes keep the boundary in range for a larger one.
     const fill = BUILD_BUDGETS.workingSetBytes - 2 * 1024 ** 3;
-    const admit = (nativeActive: number) => admitWholeDomain({ product, plan, nativeBlocks: Uint32Array.of(0), nativeActive, nativeMask: fine, fine,
+    const admit = (nativeActive: number) => admitWholeDomain({ product, plan, nativeBlocks: Uint32Array.of(0), nativeActive, fine,
       nativeMaskBytes: 2 * Math.ceil(nativeCells / 8), frames: 1, maxLevels: 1, retainedGeometryFields: 257,
       nativeLayers: 0, fineLayers: 2, terrainBytes: 0,
       columns: { byteLength: 0, workspaceBufferBytes: Math.min(4, nativeActive) * 64, workspaceObjectBudgetBytes: 0, outputBufferBytes: active * 10 + fill } });
