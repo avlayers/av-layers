@@ -17,6 +17,8 @@ interface ModelComparisonOptions {
   readonly builds: () => readonly PinnedBuild[];
   readonly units: () => UnitSystem;
   readonly timeZone: () => string;
+  /** The model the map shows; its row is plain text, since selecting it changes nothing. */
+  readonly currentModel: () => ModelId | null;
   readonly selectModel: (model: ModelId) => void;
   readonly now?: () => number;
 }
@@ -63,12 +65,13 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     head.append(...['Model', 'Lift top', 'Climb', 'LCL', 'BL wind'].map(text => cell('th', text)));
     table.createTHead().append(head);
     const tbody = table.createTBody();
+    const current = options.currentModel();
     for (const row of rows) {
       const tr = document.createElement('tr');
       tr.dataset.model = row.model; tr.dataset.state = row.state;
       const name = document.createElement('th');
       name.scope = 'row';
-      const label = row.state === 'ready' ? document.createElement('button') : document.createElement('span');
+      const label = row.state === 'ready' && row.model !== current ? document.createElement('button') : document.createElement('span');
       label.className = 'model-compare-name';
       label.textContent = row.label;
       if (label instanceof HTMLButtonElement) {

@@ -44,6 +44,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
       },
       onCleared(message) {
         state.urlReady = true;
+        live.point?.buildChanged(null);
         live.wind?.syncSupport(); ops.syncLayers(); ops.clearForecast();
         ops.showError(message); writer.notices({ freshness: 'No viewable build' });
       },

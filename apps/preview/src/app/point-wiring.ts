@@ -55,8 +55,8 @@ export interface PointWiring {
   cancelEase(): void;
   /** Opens or closes the model comparison for the open point; nothing loads until it opens. */
   compare(open: boolean): void;
-  /** Reopens the point a comparison row switched models from, once the new build is in. */
-  buildChanged(build: PinnedBuild): void;
+  /** Reopens the point a comparison row switched models from, once the new build is in; null (the load failed) drops the request. */
+  buildChanged(build: PinnedBuild | null): void;
 }
 
 export function createPointWiring(options: PointWiringOptions): PointWiring {
@@ -155,7 +155,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       // Only the build the comparison switched to reopens the point; any other build drops the request.
       const at = reopenAt;
       reopenAt = null;
-      if (at && at.model === build.manifest.model && !options.destroyed()) void feature.open(at.point);
+      if (at && build && at.model === build.manifest.model && !options.destroyed()) void feature.open(at.point);
     },
     compare(open) {
       if (!open) { stopComparing(); return; }
@@ -174,7 +174,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
           builds: () => { const current = options.build(); return current ? [current] : []; },
           units: () => view.intent.value.units,
           timeZone: options.timeZone,
-          selectModel: model => { reopenAt = coords && { point: coords, model }; options.selectModel(model); }
+          currentModel: () => options.build()?.manifest.model ?? null,
+          selectModel: model => {
+            // The model on the map already shows this point; reloading it would only close the card.
+            if (model === options.build()?.manifest.model) return;
+            reopenAt = coords && { point: coords, model }; options.selectModel(model);
+          }
         });
         if (comparing && !options.destroyed()) comparison.open();
       }, () => { /* A later open retries the lazy import. */ });
