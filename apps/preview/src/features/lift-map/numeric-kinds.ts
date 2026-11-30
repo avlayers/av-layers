@@ -1,7 +1,7 @@
 import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftLayer, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
-import { isLiftLayer, scalarLayer, scalarScale } from '../../layers/registry';
+import { canHideSink, isLiftLayer, scalarLayer, scalarScale } from '../../layers/registry';
 import { sampleStops } from '../../themes/palette';
 import type { MapTheme } from '../../themes/registry';
 import { liftPicture, liftRamp, sampledRamp, type NumericPicture } from './lift-colour';
@@ -46,7 +46,7 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
         values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
         offset: mosaic.offset, scale: mosaic.scale, rampLow: low * units, rampSpan: (high - low) * units,
         zeroNoLift: spec.zeroOnNoLiftInterpolation || !!record.veil,
-        hideNonPositive: spec.hideNonPositiveValues || (!!record.positiveWhenCoarse && (ascentOnly || mosaic.stride > 1)), noLift: record.veil ?? CLEAR
+        hideNonPositive: spec.hideNonPositiveValues || (canHideSink(layer) && (ascentOnly || mosaic.stride > 1)), noLift: record.veil ?? CLEAR
       };
     },
     ramp(layer, theme) {

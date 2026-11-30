@@ -1,7 +1,7 @@
 import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, type LayerId } from '@av/contracts/layers';
 import { shortLayerName } from '../forecast/forecast-model';
-import { gridSpacingM, layerRecord, scalarLayer, scalarScale } from '../../layers/registry';
+import { canHideSink, gridSpacingM, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 
@@ -75,7 +75,7 @@ function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: n
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
 function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
-  if (bands) return bandLegend(build, layer, units, ascentOnly);
+  if (bands) return bandLegend(build, layer, bands, help, units, ascentOnly);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
   const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
   // Metric keeps one decimal; converted units round to tens.
@@ -94,8 +94,8 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
 }
 
 /** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands. */
-function bandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, ascentOnly: boolean): LegendModel {
-  const { bands = [], help } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer], shown = displayUnit(descriptor.units, units), name = shortLayerName(layer, descriptor);
+function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, help: string, units: UnitSystem, ascentOnly: boolean): LegendModel {
+  const hidesSink = canHideSink(layer), bands = hidesSink && ascentOnly ? all.filter((_, i) => (all[i + 1]?.from ?? 1) > 0) : all, descriptor = build.manifest.descriptors.layers[layer], shown = displayUnit(descriptor.units, units), name = shortLayerName(layer, descriptor);
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null, scale = scalarScale(layer, grid);
   const text = (value: number) => {
     const converted = value * scale * shown.factor;
@@ -105,10 +105,10 @@ function bandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, ascen
   return {
     title: `${name} (${shown.unit})`,
     unitLabel: `${name} ${shown.unit}`,
-    stops: bands.flatMap((band, i) => ascentOnly && (bands[i + 1]?.from ?? 1) <= 0 ? [] : [{ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) }]),
+    stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
     reference: help,
     noLift: 'Grey: not evaluated (shallow or stable boundary layer, or showers). White band: clear on the map.',
     cutoff: `${km ? `Scale for this model's ${km} km grid; ` : ''}colours are not comparable between models. ${timeNote(descriptor)}`,
-    ascentOnly
+    ...hidesSink ? { ascentOnly } : {}
   };
 }

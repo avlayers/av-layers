@@ -29,6 +29,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
   const frames = forecast.build ? renderedFrames(forecast.build.manifest).flatMap(frame => frame.id ? [{ id: frame.id, validTime: frame.validTime }] : []) : [];
   const build = forecast.build;
   const activeBuild = build && !forecast.expired ? build : null;
+  const convergenceSupported = forecast.layers.some(item => item.id === 'bl-convergence');
 
   const isAutoModel = !offline && intent.model === AUTO_MODEL_ID;
   const effectiveModelId = isAutoModel ? (activeBuild?.manifest.model ?? null) : intent.model;
@@ -132,7 +133,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             theme={intent.theme}
             units={intent.units}
             windSupported={wind.supported}
-            convergenceSupported={forecast.layers.some(item => item.id === 'bl-convergence')}
+            convergenceSupported={convergenceSupported}
             windVisible={intent.windVisible}
             windStyle={intent.windStyle}
             windPaused={intent.windPaused}
@@ -197,7 +198,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         cloudsVisible={intent.cloudsVisible}
         rainVisible={intent.rainVisible}
         isobarsVisible={intent.isobarsVisible}
-        convergenceOverlay={intent.convergenceVisible && !intent.peeking && forecast.layers.some(item => item.id === 'bl-convergence')}
+        convergenceOverlay={intent.convergenceVisible && !intent.peeking && convergenceSupported}
         ascentOnly={intent.ascentOnly}
         units={intent.units}
         reference={intent.reference}

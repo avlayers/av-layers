@@ -35,3 +35,11 @@ it('draws nothing through cells it did not evaluate', () => {
   field.flags.fill(STATUS_NO_LIFT);
   expect(convergenceLines(field, 'bl-convergence', grid).features).toHaveLength(0);
 });
+
+it('keeps a line crossing the antimeridian continuous', () => {
+  const wrapped: Grid = { ...grid, lon0: 179.97 };
+  for (const line of convergenceLines(mosaic(x => 1.8 - 0.6 * Math.abs(x - 3)), 'bl-convergence', wrapped).features) {
+    const lons = line.geometry.coordinates.map(([lon]) => lon);
+    expect(Math.max(...lons) - Math.min(...lons)).toBeLessThan(1);
+  }
+});
