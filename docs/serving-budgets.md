@@ -23,21 +23,24 @@ combined work across all grids selected by a request.
   the Cache API stores bounded bodies under the existing response pool.
 - **Client forecast transport:** preview, numeric wind and forecast metadata
   share one [scheduler](../packages/client/src/client-request-scheduler.ts).
-  Eight forecast requests stay active. A request owns its count and byte
+  The [app services](../apps/preview/src/app/services.ts) own the limits: 24
+  forecast requests stay active by default (`VITE_FORECAST_REQUESTS`: 16, 24 or
+  32), background work uses all but four of them, and each request may hold up to
+  1 MiB in flight. A request owns its count and byte
   reservation until the body settles or cancellation completes. An explicit
   request reserves its exact known size, its declared identity length, or a
   16 KiB admission watermark, then grows that reservation as streamed bytes
   arrive up to its hard response ceiling; the fetch adapter keeps the 1 MiB
   header reserve. Unknown, malformed and compressed lengths keep the watermark
   until bytes arrive. The queue holds 64 requests.
-  Speculative work starts only below six bodies and the background byte cap;
-  foreground keeps two transfer slots and up to 2 MiB, clamped to the configured
+  Foreground keeps four transfer slots and 4 MiB (two and 2 MiB below 16 active),
+  clamped to the configured
   total. Selected work takes priority over queued speculation and evicts a
   queued background prefetch when all 64 slots are occupied. Promotion of a
   queued task changes queue rank; promotion of an active raster or wind consumer
   reaches the physical request handle without a second fetch. A validated
   exact size reserves that size and fails delivered bytes beyond it. The raster
-  protocol keeps 24 inner requests active by default (`VITE_FORECAST_REQUESTS`: 16, 24 or 32). A tile that has returned HTTP 200 is
+  protocol shares those limits. A tile that has returned HTTP 200 is
   stored in the compressed cache when its caller leaves. The compressed tile cache is 48 MiB including entry overhead.
   Preview retains up to four source handles using
   [viewport memory admission](../apps/preview/src/features/raster/raster-budget.ts), charging 24
@@ -48,11 +51,10 @@ combined work across all grids selected by a request.
   4,096-entry cache. Devices that report at most 4 GiB keep the 8 MiB, 256-entry
   cache, and one view's detail admission stays inside that 8 MiB reserve.
   Preview's 120 MiB forecast envelope reserves 8 MiB for numeric wind,
-  32 MiB for wind images, and 80 MiB for rasters. GPU trails keep two
-  single-channel drawing-buffer copies inside that 32 MiB and park the trail
-  canvas at 1×1. A barb canvas still draws from the 8,388,608-pixel budget.
-  Hiding wind shrinks both canvases to 1×1 and reclaims the canvas reserve
-  while keeping any warm 8 MiB numeric cache charged until cleared.
+  32 MiB for wind images, and 80 MiB for rasters. Wind draws in MapLibre's
+  WebGL2 context with no canvas of its own; its GPU display holds one
+  [lease](../apps/preview/src/features/wind/wind-deck.ts) in the preparation
+  budget, and hiding wind keeps any warm 8 MiB numeric cache charged until cleared.
   Numeric wind skips outside tiles via `windMask`/`fineMask` before admission,
   aligns multi-tile span requests to canonical 8-tile stripes (`<= 1 MiB`), and
   falls back to overview data if a detail chunk is unavailable.
@@ -82,9 +84,9 @@ combined work across all grids selected by a request.
   changes release decoded overviews. Browsers without WebGL2 keep the raster-only
   path. Background warming prepares each acquired frame's 128×128 RGBA lattice
   (64 KiB per height) on the main thread; selection uploads it instead of
-  resampling the native grid. The GPU particle layer keeps the 700 ms field blend;
-  deck.gl draws trails, map-plane barbs and upright labels in
-  MapLibre's WebGL2 context.
+  resampling the native grid. deck.gl draws trails, map-plane barbs and upright
+  labels in MapLibre's WebGL2 context; a new field restarts the trails rather
+  than blending, and a still map redraws only when a trail step is due.
   The timeline reports how many rested frames are decoded.
   MapLibre's texture pool and browser allocations are separate; the
   [input benchmark](preview-performance.md) records retained texture storage.
