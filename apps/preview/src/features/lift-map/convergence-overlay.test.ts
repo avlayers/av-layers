@@ -110,7 +110,7 @@ it('never shows, traces or reads an hour other than the primary layer\'s', async
   expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
   // Back to the hour on screen before the new one arrives: the scene returns.
   f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
-  expect(f.shown.at(-1)?.mosaic.frame).toBe(f.frame);
+  expect(f.shown.at(-1)?.mosaic).toMatchObject({ frame: f.frame });
   expect(f.lines.at(-1)).toMatchObject({ layer: 'bl-convergence' });
 });
 
