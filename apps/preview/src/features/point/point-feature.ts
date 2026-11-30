@@ -2,7 +2,7 @@ import {
   pointSeriesSelection,
   type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
-import type { PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointViewMode } from '@av/windgram';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PointSession } from './point-session';
 
@@ -30,6 +30,8 @@ interface PointFeatureOptions {
   readonly onViewModeChange?: (mode: PointViewMode) => void;
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
+  /** Adds the Models view to the windgram. */
+  readonly compare?: PointCompareView;
   readonly publish: {
     open(point: GeoPoint): void;
     close(): void;
@@ -86,6 +88,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         onViewModeChange: options.onViewModeChange,
         onRequestFullHorizon: options.onRequestFullHorizon,
         onVisibleDaysChange: options.onVisibleDaysChange,
+        compare: options.compare,
         publish: {
           open: point => { meta()?.replaceChildren(); options.publish.open(point); },
           close: () => { options.publish.close(); },

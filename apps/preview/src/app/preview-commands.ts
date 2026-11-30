@@ -33,6 +33,4 @@ export interface PreviewCommands {
   locate(): void;
   closePoint(): void;
   refreshPointDiagnostics(): void;
-  /** Opens or closes the model comparison for the open point. */
-  compareModels(open: boolean): void;
 }

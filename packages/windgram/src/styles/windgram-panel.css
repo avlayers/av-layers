@@ -45,6 +45,16 @@
   overflow: auto;
 }
 
+.av-windgram-compare {
+  min-width: 0;
+  max-height: var(--av-chart-max-height, 58vh);
+  overflow: auto;
+}
+
+.av-windgram-compare[hidden] {
+  display: none;
+}
+
 .av-windgram-panel p {
   margin: 0;
 }
@@ -122,6 +132,7 @@
 }
 
 .wg-scope-seg[hidden],
+.wg-scope-btn[hidden],
 .wg-day-stepper[hidden],
 .wg-chip[hidden] {
   display: none !important;
