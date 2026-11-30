@@ -1,7 +1,7 @@
-import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget } from '@av/client';
+import { ForecastCapacityError, mosaicTexelAt, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget } from '@av/client';
 import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
-import { prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
-import type { LayerId } from '@av/contracts/layers';
+import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
@@ -47,6 +47,20 @@ export interface LiftMapOverlayOptions {
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
 interface LiftView { bounds: GeographicBounds; padded: readonly [number, number, number, number]; visible: readonly [number, number, number, number]; metresPerPixel: number; key: string }
 /** `coarse` marks a preview mosaic shown until the selected frame's detail arrives; `group` is its kind's mosaic group. */
+/** The value the numeric map shows at one place: same build, layer and hour as the map. */
+export interface NumericReadout {
+  readonly build: PinnedBuild;
+  readonly layer: LayerId;
+  readonly frame: string;
+  /** In the layer descriptor's units; null unless `status` is valid. */
+  readonly value: number | null;
+  readonly status: 'valid' | 'no-lift' | 'unavailable' | 'outside';
+  /** Read from a coarser level than the view's full detail. */
+  readonly coarse: boolean;
+}
+
+const STATUS_NAMES = { [STATUS_VALID]: 'valid', [STATUS_NO_LIFT]: 'no-lift', [STATUS_UNAVAILABLE]: 'unavailable' } as const;
+
 interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number; key: string; coarse: boolean; group: string }
 /** The layers the loaded mosaics serve: a kind, its group, and the layer its loads request. */
 interface Family { kind: NumericMapKind; group: string; layer: LayerId }
@@ -201,6 +215,7 @@ export class LiftMapOverlay implements LiftSurface {
   private theme: MapTheme;
   private opacity: number;
   private visible = true;
+  private readonly geometries = new WeakMap<Grid, GridGeometry>();
   private disposed = false;
   private readonly host: LiftLayerHost;
   private readonly trace = new SelectionTrace();
@@ -426,6 +441,25 @@ export class LiftMapOverlay implements LiftSurface {
     this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.chaining = false;
     this.build = build; this.family = family; this.selectedLimited = this.horizonLimited = false;
     this.releaseStale();
+  }
+
+  /**
+   * The shown picture's value at (`lat`, `lon`) from the mosaic already on screen, with no request;
+   * null while nothing is shown or lift is hidden.
+   */
+  readAt(lat: number, lon: number): NumericReadout | null {
+    const shown = this.shown;
+    if (!shown || !this.visible || this.disposed) return null;
+    const { build, layer, frame } = shown.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
+    if (!kind || !grid) return null;
+    let geometry = this.geometries.get(grid);
+    if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
+    const base = { build, layer, frame, coarse: shown.coarse };
+    const index = mosaicTexelAt(shown.mosaic, grid, geometry, lat, lon);
+    if (index < 0) return { ...base, value: null, status: 'outside' };
+    const picture = kind.picture(shown.mosaic, layer), code = picture.flags[index]! & STATUS_MASK;
+    const status = STATUS_NAMES[code as keyof typeof STATUS_NAMES] ?? 'outside';
+    return { ...base, status, value: status === 'valid' ? (picture.values[index]! - picture.offset) / picture.scale : null };
   }
 
   private kindFor(layer: LayerId): NumericMapKind | null {

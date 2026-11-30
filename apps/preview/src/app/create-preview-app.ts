@@ -23,6 +23,7 @@ import { LiftRouter } from './lift-router';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
+import { installMapReadout } from '../features/lift-map/map-readout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
@@ -110,6 +111,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     });
     live.seam = new CoverageSeam(map);
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, live.sky, wind.overlay];
+    // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
+    const removeReadout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
+    ctx.lifecycle.signal.addEventListener('abort', removeReadout, { once: true });
     ops.syncChannels();
 
     /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */

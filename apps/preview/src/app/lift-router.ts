@@ -2,7 +2,7 @@ import type { PinnedBuild, PreparationBudget } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { ChannelView } from '../channels/channel';
 import type { LiftSurface } from '../channels/lift-surface';
-import type { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
+import type { LiftMapOverlay, NumericReadout } from '../features/lift-map/lift-map-overlay';
 import type { OverlayState } from '../features/raster/overlay-state';
 import type { PreviewDraw } from '../features/raster/raster-overview';
 import type { RasterSelection } from '../features/raster/raster-slots';
@@ -75,6 +75,11 @@ export class LiftRouter implements LiftSurface {
   }
 
   preferPreviewFrames(frames: readonly string[], near = frames.length): void { this.intent = [...frames]; this.near = near; this.surface(this.target).preferPreviewFrames(frames, near); }
+
+  /** The numeric map's value under a point, when it is the surface on screen; null otherwise. */
+  readAt(lat: number, lon: number): NumericReadout | null {
+    return this.target === 'lift' ? this.lift.readAt(lat, lon) : null;
+  }
 
   drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
     return this.surface(this.previewSurface(build, layer, frame)).drawPreview(build, layer, frame, target, width, height);

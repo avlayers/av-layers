@@ -43,7 +43,7 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
       const mosaic = box as FieldMosaic, [low, high] = scalarLayer(layer)!.range, spec = LAYERS[layer];
       return {
         values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
-        offset: mosaic.offset, rampLow: low * mosaic.scale, rampSpan: (high - low) * mosaic.scale,
+        offset: mosaic.offset, scale: mosaic.scale, rampLow: low * mosaic.scale, rampSpan: (high - low) * mosaic.scale,
         zeroNoLift: spec.zeroOnNoLiftInterpolation, hideNonPositive: spec.hideNonPositiveValues, noLift: CLEAR
       };
     },

@@ -18,6 +18,8 @@ export interface NumericPicture {
   readonly width: number;
   readonly height: number;
   readonly offset: number;
+  /** Stored units per descriptor unit: value = (stored − offset) / scale. */
+  readonly scale: number;
   readonly rampLow: number;
   readonly rampSpan: number;
   /** No-lift texels count as zero and draw `noLift` where they hold most weight (`zeroOnNoLiftInterpolation`). */
@@ -45,7 +47,7 @@ export function liftPicture(mosaic: LiftMosaic, layer: LiftLayer): NumericPictur
   const agl = layerRecord(layer).lift?.reference === 'agl', spec = LAYERS[layer];
   return {
     values: agl ? mosaic.agl : mosaic.msl, flags: agl ? mosaic.aglFlags : mosaic.mslFlags, width: mosaic.width, height: mosaic.height,
-    offset: LIFT_VALUE_OFFSET, rampLow: 0, rampSpan: MAX_LIFT_VAL,
+    offset: LIFT_VALUE_OFFSET, scale: 1, rampLow: 0, rampSpan: MAX_LIFT_VAL,
     zeroNoLift: spec.zeroOnNoLiftInterpolation, hideNonPositive: spec.hideNonPositiveValues, noLift: liftNoLiftColour(layer)
   };
 }

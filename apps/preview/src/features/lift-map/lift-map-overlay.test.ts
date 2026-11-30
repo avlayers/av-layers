@@ -4,6 +4,7 @@ import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { OverlayState } from '../raster/overlay-state';
+import { prepareGridGeometry } from '@av/contracts/geometry';
 import { liftRamp } from './lift-colour';
 import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
 import { fieldKind, liftKind } from './numeric-kinds';
@@ -585,4 +586,23 @@ it('clears another layer kept on screen when the newly selected layer cannot loa
   expect(f.last()).toBeNull();
   expect(f.state().displayed).toBeNull();
   expect(lift.released).toBe(1);
+  expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
+});
+
+it('reads the value under a point from the mosaic on screen, without loading', async () => {
+  const f = fixture();
+  expect(f.overlay.readAt(32.5, -117.5)).toBeNull();
+  f.overlay.select(build, 'thermal-velocity', frames[0]!);
+  const climb = field(frames[0]!);
+  climb.flags[5] = 1;
+  f.pending[0]!.resolve(climb); await f.settle(); await f.draw();
+  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid, geometry = prepareGridGeometry(grid);
+  const at = (x: number, y: number) => { const point = geometry.gridToGeographic(x, y)!; return f.overlay.readAt(point.lat, point.lon); };
+  const loads = f.source.load.mock.calls.length;
+  expect(at(0, 0)).toMatchObject({ layer: 'thermal-velocity', frame: frames[0], value: 2.5, status: 'valid', coarse: false });
+  expect(at(1, 1)).toMatchObject({ value: null, status: 'no-lift' });
+  expect(at(10, 10)).toMatchObject({ value: null, status: 'outside' });
+  expect(f.source.load.mock.calls.length).toBe(loads);
+  f.overlay.update({ liftVisible: false, peeking: false, opacity: 1, theme: 'classic' } as never);
+  expect(at(0, 0)).toBeNull();
 });
