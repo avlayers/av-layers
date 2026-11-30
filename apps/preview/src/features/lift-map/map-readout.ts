@@ -2,19 +2,16 @@ import { formatAltitude, formatClimbRate, formatNumber, type UnitSystem } from '
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
-import { layerRecord } from '../../layers/registry';
 import type { NumericReadout } from './lift-map-overlay';
 
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
 const OFFSET_PX = 14;
 
-/** One reading in words: the layer's short name, its value in display units and why there is none; lift names its reference once, in the name. */
+/** One reading as its value in display units, or why there is none; a coarse value reads `≈`. */
 export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
-  const record = layerRecord(readout.layer), spec = LAYERS[readout.layer];
-  const name = record.lift ? `Lift ${record.lift.reference.toUpperCase()}` : record.shortName ?? spec.label;
-  if (readout.status !== 'valid' || readout.value === null) return `${name}: ${readout.status === 'valid' ? STATUS_TEXT.unavailable : STATUS_TEXT[readout.status]}`;
-  return `${name}: ${formatValue(readout.value, spec.units, units)}${readout.coarse ? ' (coarse)' : ''}`;
+  if (readout.status !== 'valid' || readout.value === null) return STATUS_TEXT[readout.status === 'valid' ? 'unavailable' : readout.status];
+  return `${readout.coarse ? '≈' : ''}${formatValue(readout.value, LAYERS[readout.layer].units, units)}`;
 }
 
 /** A value in its descriptor units, converted for imperial display where pilots expect it. */
