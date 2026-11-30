@@ -1,4 +1,4 @@
-import { ForecastCapacityError, seamInsertBefore, type LiftLayer, type LiftMapSource, type LiftMosaic, type PinnedBuild, type PreparationBudget } from '@av/client';
+import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget } from '@av/client';
 import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
@@ -13,8 +13,9 @@ import { mapDeck } from '../map/map-deck';
 import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
 import type { PreviewDraw } from '../raster/raster-overview';
 import { matches, type RasterSelection } from '../raster/raster-slots';
-import { colourLiftMosaic, liftNoLiftColour, liftRamp } from './lift-colour';
+import { colourMosaic } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
+import type { NumericMapKind } from './numeric-kinds';
 
 /** Mosaics kept for the current build and view: the selected frame and its neighbours. */
 export const LIFT_RETAINED_MOSAICS = 8;
@@ -45,16 +46,16 @@ export interface LiftMapOverlayOptions {
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
 interface LiftView { bounds: GeographicBounds; padded: readonly [number, number, number, number]; visible: readonly [number, number, number, number]; metresPerPixel: number; key: string }
-/** `coarse` marks a preview mosaic shown until the selected frame's detail arrives. */
-interface Shown { selection: RasterSelection; mosaic: LiftMosaic; serial: number; key: string; coarse: boolean }
+/** `coarse` marks a preview mosaic shown until the selected frame's detail arrives; `group` is its kind's mosaic group. */
+interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number; key: string; coarse: boolean; group: string }
+/** The layers the loaded mosaics serve: a kind, its group, and the layer its loads request. */
+interface Family { kind: NumericMapKind; group: string; layer: LayerId }
 
-const mosaicIds = new WeakMap<LiftMosaic, number>();
+const mosaicIds = new WeakMap<MosaicBox, number>();
 let nextMosaicId = 0;
 /** A number unique to each mosaic object, for preview keys. */
-const mosaicId = (mosaic: LiftMosaic) => { let id = mosaicIds.get(mosaic); if (id === undefined) mosaicIds.set(mosaic, id = ++nextMosaicId); return id; };
+const mosaicId = (mosaic: MosaicBox) => { let id = mosaicIds.get(mosaic); if (id === undefined) mosaicIds.set(mosaic, id = ++nextMosaicId); return id; };
 const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
-const isLift = (layer: LayerId): layer is LiftLayer => layer === 'usable-lift-msl' || layer === 'usable-lift-agl';
-const fineGrid = (build: PinnedBuild): Grid | null => build.manifest.surfaces.find(surface => surface.kind === 'fine')?.grid ?? null;
 const mapFrames = (build: PinnedBuild) => renderedFrames(build.manifest).map(frame => frame.id);
 
 /** The camera's view padded by 25% (as the wind field is), with `metresPerPixel` at its centre. */
@@ -80,7 +81,7 @@ export function viewCovers(loaded: LiftView, next: LiftView): boolean {
 }
 
 /** The visible box of `bounds` in mosaic texel coordinates (texel k spans k … k + 1). */
-export function mosaicCrop(mosaic: LiftMosaic, grid: Grid, bounds: readonly [number, number, number, number]): { x: number; y: number; width: number; height: number } | null {
+export function mosaicCrop(mosaic: MosaicBox, grid: Grid, bounds: readonly [number, number, number, number]): { x: number; y: number; width: number; height: number } | null {
   const geometry = prepareGridGeometry(grid), [west, south, east, north] = bounds, { stride } = mosaic;
   const texel = (lat: number, lon: number) => {
     const point = geometry.geographicToGrid(lat, normalize(lon));
@@ -146,9 +147,10 @@ function deckHost(map: Map): LiftLayerHost {
 }
 
 /**
- * The lift map channel: lift layers drawn from numeric map-data mosaics on the GPU. It keeps the
- * selected mosaic and up to `LIFT_RETAINED_MOSAICS` neighbours for the current build and view, so
- * an hour, MSL/AGL, theme or opacity change re-colours without a network request.
+ * The numeric map channel: layers drawn from numeric map-data mosaics on the GPU, each through
+ * the `NumericMapKind` that draws it (lift, scalar fields). It keeps the selected mosaic and up to
+ * `LIFT_RETAINED_MOSAICS` neighbours for the current build, mosaic group and view, so an hour,
+ * MSL/AGL, theme or opacity change re-colours without a network request.
  *
  * Background loading follows the frame intent: the near frames (scrub neighbours, day targets) at
  * full detail, every other frame at the coarse preview level, and nothing while lift is hidden. A
@@ -162,18 +164,19 @@ export class LiftMapOverlay implements LiftSurface {
   /** The mosaic on screen. */
   private drawn: Shown | null = null;
   private build: PinnedBuild | null = null;
+  private family: Family | null = null;
   private view: LiftView | null = null;
-  private readonly retained = new globalThis.Map<string, LiftMosaic>();
-  /** Mosaics of an earlier view, released once the new view's selected frame draws. */
-  private stale: LiftMosaic[] = [];
+  private readonly retained = new globalThis.Map<string, MosaicBox>();
+  /** Mosaics of an earlier view, build or group, released once nothing draws them. */
+  private stale: MosaicBox[] = [];
   private readonly warmed = new Set<string>();
-  private readonly previews = new globalThis.Map<string, LiftMosaic>();
+  private readonly previews = new globalThis.Map<string, MosaicBox>();
   /** The coarse fill of distant frames runs: each settled preview-slot load starts the next. */
   private chaining = false;
   private readonly failed = new Set<string>();
   /** The map could not host the deck layer, so nothing will draw. */
   private hostFailed = false;
-  /** Build, frame and view key of the selected load in flight. */
+  /** Build, group, frame and view key of the selected load in flight. */
   private selectedFor = '';
   private intent: readonly string[] = [];
   /** How many leading intent frames load at full detail; the rest load at the preview level. */
@@ -193,8 +196,8 @@ export class LiftMapOverlay implements LiftSurface {
   private pendingSelection: RasterSelection | null = null;
   private lastState: OverlayState | null = null;
   private serial = 0;
-  private ramp: Uint8Array;
-  private rampSerial = 1;
+  private ramp: Uint8Array | null = null;
+  private rampSerial = 0;
   private theme: MapTheme;
   private opacity: number;
   private visible = true;
@@ -202,25 +205,29 @@ export class LiftMapOverlay implements LiftSurface {
   private readonly host: LiftLayerHost;
   private readonly trace = new SelectionTrace();
 
-  constructor(private readonly map: Map, private readonly source: LiftMapSource, private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
+  constructor(private readonly map: Map, private readonly kinds: readonly NumericMapKind[], private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
     this.theme = options.theme ?? DEFAULT_THEME;
     this.opacity = options.opacity ?? 1;
-    this.ramp = liftRamp(this.theme);
     this.host = options.host ?? deckHost(map);
     map.on('movestart', this.moveStart);
     map.on('moveend', this.moveEnd);
   }
 
-  /** True when the lift map can never draw `build`: no map-data or grids, an unreadable format, or no deck layer. */
-  unavailable(build: PinnedBuild): boolean {
-    const { manifest } = build;
-    return this.hostFailed || !manifest.mapData || !fineGrid(build) || !manifest.surfaces.some(surface => surface.kind === 'native') || this.source.unsupported(manifest.buildId);
+  /** Whether some kind draws `layer`. */
+  draws(layer: LayerId): boolean { return !!this.kindFor(layer); }
+
+  /** True when this map can never draw `layer` of `build`: no kind, map-data or grids, an unreadable format, or no deck layer. */
+  unavailable(build: PinnedBuild, layer: LayerId): boolean {
+    const { manifest } = build, kind = this.kindFor(layer);
+    return !kind || this.hostFailed || !manifest.mapData || !kind.grid(build) || !manifest.surfaces.some(surface => surface.kind === 'native') || kind.source.unsupported(manifest.buildId);
   }
 
   select(build: PinnedBuild, layer: LayerId, frame: string): void {
     if (this.disposed) return;
-    if (build.expiresAtMs <= Date.now() || !isLift(layer)) { this.clear(); return; }
-    if (this.build !== build) this.resetBuild(build);
+    const kind = this.kindFor(layer);
+    if (build.expiresAtMs <= Date.now() || !kind) { this.clear(); return; }
+    const group = kind.group(layer);
+    if (this.build !== build || this.family?.group !== group) this.resetBuild(build, { kind, group, layer });
     const selection = { build, layer, frame };
     this.requested = selection; this.replacementFailed = this.selectedLimited = this.held = false; this.failure = null;
     this.view ??= liftViewOf(this.map);
@@ -236,8 +243,8 @@ export class LiftMapOverlay implements LiftSurface {
     // A sharper picture of this hour from the previous view stays up instead.
     const coarse = this.drawnFrame(build, frame) ? undefined : this.previews.get(frame);
     if (coarse && !(shown?.coarse && shown.mosaic === coarse && matches(shown.selection, selection) && shown.key === key)) this.reveal(selection, coarse, true);
-    // The load in flight carries both MSL and AGL, so a repeat or layer-only select keeps it.
-    if (this.selectedLoad && this.selectedFor === `${build.manifest.buildId}|${frame}|${key}`) { this.emit(); return; }
+    // The load in flight serves its whole group (lift's MSL and AGL), so a repeat or a select within the group keeps it.
+    if (this.selectedLoad && this.selectedFor === `${build.manifest.buildId}|${group}|${frame}|${key}`) { this.emit(); return; }
     this.loadSelected(selection);
   }
 
@@ -250,18 +257,18 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   isPrepared(build: PinnedBuild, layer: LayerId, frame: string): boolean {
-    return !this.disposed && build === this.build && isLift(layer) && !!this.mosaicFor(frame);
+    return !this.disposed && build === this.build && this.inFamily(layer) && !!this.mosaicFor(frame);
   }
 
   prepare(layer: LayerId, frame: string): void {
-    const build = this.build, view = this.view;
-    if (this.disposed || !build || !view || !isLift(layer) || this.mosaicFor(frame) || !mapFrames(build).includes(frame)) return;
+    const build = this.build, view = this.view, family = this.family;
+    if (this.disposed || !build || !view || !family || !this.inFamily(layer) || this.mosaicFor(frame) || !mapFrames(build).includes(frame)) return;
     this.cancel('prepare');
     const controller = this.prepareLoad = new AbortController();
-    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background', signal: controller.signal }).then(result => {
+    void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background', signal: controller.signal }).then(result => {
       if (this.prepareLoad === controller) this.prepareLoad = null;
       if (result === 'unavailable') return;
-      if (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view) { result.release(); return; }
+      if (controller.signal.aborted || this.disposed || this.build !== build || this.family !== family || this.view !== view) { result.release(); return; }
       this.retain(frame, result); this.emit();
     }, () => { if (this.prepareLoad === controller) this.prepareLoad = null; });
   }
@@ -284,13 +291,13 @@ export class LiftMapOverlay implements LiftSurface {
     const found = this.previewMosaic(build, layer, frame);
     if (found === 'missing') { this.loadPreviews(); return this.failed.has(frame) ? 'unavailable' : 'pending'; }
     if (typeof found === 'string') return found;
-    const { mosaic, grid, visible, lift } = found;
+    const { mosaic, grid, visible, kind } = found;
     if (!mosaic.width || !mosaic.height) return 'ready';
     const crop = mosaicCrop(mosaic, grid, fitBox(visible, width / height)), canvas = crop ? scratchCanvas(width, height) : null;
     const context = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
     if (!crop || !canvas || !context) return 'unavailable';
     const image = context.createImageData(width, height);
-    colourLiftMosaic(mosaic, lift, this.ramp, liftNoLiftColour(lift), image, crop);
+    colourMosaic(kind.picture(mosaic, layer), kind.ramp(layer, this.theme), image, crop);
     context.putImageData(image, 0, 0);
     target.drawImage(canvas, 0, 0);
     return 'ready';
@@ -298,17 +305,18 @@ export class LiftMapOverlay implements LiftSurface {
 
   previewKey(build: PinnedBuild, layer: LayerId, frame: string): string | null {
     const found = this.previewMosaic(build, layer, frame);
-    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.rampSerial}|${found.visible.join(',')}`;
+    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.theme}|${found.visible.join(',')}`;
   }
 
   /** What a day preview of `frame` draws from: the frame's mosaic in this view, `missing` while none is loaded, or why it cannot draw. */
-  private previewMosaic(build: PinnedBuild, layer: LayerId, frame: string): { mosaic: LiftMosaic; lift: LiftLayer; grid: Grid; visible: readonly [number, number, number, number] } | 'missing' | Exclude<PreviewDraw, 'ready'> {
-    if (this.disposed || !isLift(layer) || build.expiresAtMs <= Date.now()) return 'unavailable';
-    const grid = fineGrid(build), visible = liftViewOf(this.map)?.visible;
-    if (!grid || !visible || !mapFrames(build).includes(frame) || this.unavailable(build)) return 'unavailable';
-    if (build !== this.build) return 'pending';
+  private previewMosaic(build: PinnedBuild, layer: LayerId, frame: string): { mosaic: MosaicBox; kind: NumericMapKind; grid: Grid; visible: readonly [number, number, number, number] } | 'missing' | Exclude<PreviewDraw, 'ready'> {
+    const kind = this.kindFor(layer);
+    if (this.disposed || !kind || build.expiresAtMs <= Date.now()) return 'unavailable';
+    const grid = kind.grid(build), visible = liftViewOf(this.map)?.visible;
+    if (!grid || !visible || !mapFrames(build).includes(frame) || this.unavailable(build, layer)) return 'unavailable';
+    if (build !== this.build || !this.inFamily(layer)) return 'pending';
     const mosaic = this.mosaicFor(frame) ?? this.previews.get(frame);
-    return mosaic ? { mosaic, lift: layer, grid, visible } : 'missing';
+    return mosaic ? { mosaic, kind, grid, visible } : 'missing';
   }
 
   refresh(): void {
@@ -333,12 +341,12 @@ export class LiftMapOverlay implements LiftSurface {
 
   setTheme(theme: MapTheme): void {
     if (this.theme === theme || this.disposed) return;
-    this.theme = theme; this.ramp = liftRamp(theme); this.rampSerial++;
+    this.theme = theme;
     this.render();
     if (this.previews.size || this.retained.size) this.options.onPreviewsChanged?.();
   }
 
-  /** Lift mosaics do not depend on the wind display. */
+  /** Numeric mosaics do not depend on the wind display. */
   setWindActive(): void {}
 
   relievePressure(requiredBytes = 1): boolean {
@@ -367,7 +375,7 @@ export class LiftMapOverlay implements LiftSurface {
     const mosaics = new Set([...this.retained.values(), ...this.previews.values(), ...this.stale, ...(this.shown ? [this.shown.mosaic] : []), ...(this.drawn ? [this.drawn.mosaic] : [])]);
     this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.chaining = false; this.stale = [];
     this.requested = this.displayed = this.shown = this.drawn = null;
-    this.build = null; this.view = null; this.intent = [];
+    this.build = null; this.family = null; this.view = null; this.intent = [];
     this.replacementFailed = this.selectedLimited = this.horizonLimited = this.held = false;
     this.render();
     for (const mosaic of mosaics) mosaic.release();
@@ -381,7 +389,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.map.off('movestart', this.moveStart);
     this.map.off('moveend', this.moveEnd);
     this.host.destroy();
-    this.source.dispose();
+    for (const kind of this.kinds) kind.source.dispose();
   }
 
   private readonly moveStart = (): void => { this.cancel('horizon'); this.cancel('preview'); };
@@ -411,38 +419,49 @@ export class LiftMapOverlay implements LiftSurface {
     this.options.onPreviewsChanged?.();
   };
 
-  private resetBuild(build: PinnedBuild): void {
+  /** Starts over for a new build or mosaic group; what is on screen stays until the new selection draws. */
+  private resetBuild(build: PinnedBuild, family: Family): void {
     this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
     this.stale.push(...this.retained.values(), ...this.previews.values());
     this.retained.clear(); this.previews.clear(); this.warmed.clear(); this.failed.clear(); this.chaining = false;
-    this.build = build; this.selectedLimited = this.horizonLimited = false;
+    this.build = build; this.family = family; this.selectedLimited = this.horizonLimited = false;
     this.releaseStale();
   }
 
-  /** Whether the map already shows `frame` of `build` at any level, in this view or the last. */
+  private kindFor(layer: LayerId): NumericMapKind | null {
+    return this.kinds.find(kind => kind.draws(layer)) ?? null;
+  }
+
+  /** Whether the loaded mosaics serve `layer`. */
+  private inFamily(layer: LayerId): boolean {
+    const family = this.family;
+    return !!family && family.kind.draws(layer) && family.kind.group(layer) === family.group;
+  }
+
+  /** Whether the map already shows `frame` of `build` from the current group at any level, in this view or the last. */
   private drawnFrame(build: PinnedBuild, frame: string): boolean {
-    const drawn = this.drawn?.selection;
-    return drawn?.build === build && drawn.frame === frame;
+    const drawn = this.drawn;
+    return drawn?.selection.build === build && drawn.selection.frame === frame && drawn.group === this.family?.group;
   }
 
   /** The current view's mosaic for `frame`, if loaded. */
-  private mosaicFor(frame: string): LiftMosaic | null {
+  private mosaicFor(frame: string): MosaicBox | null {
     const retained = this.retained.get(frame);
     if (retained) return retained;
     const shown = this.shown;
-    return shown && !shown.coarse && shown.selection.build === this.build && shown.selection.frame === frame && shown.key === this.view?.key ? shown.mosaic : null;
+    return shown && !shown.coarse && shown.selection.build === this.build && shown.group === this.family?.group && shown.selection.frame === frame && shown.key === this.view?.key ? shown.mosaic : null;
   }
 
   private loadSelected(selection: RasterSelection): void {
-    const view = this.view;
+    const view = this.view, family = this.family;
     this.cancel('selected');
     this.replacementFailed = this.selectedLimited = false; this.failure = null;
-    if (!view) { this.replacementFailed = true; this.failure = 'transient'; this.emit(); return; }
+    if (!view || !family) { this.replacementFailed = true; this.failure = 'transient'; this.emit(); return; }
     const controller = this.selectedLoad = new AbortController(), { build, frame } = selection;
-    this.selectedFor = `${build.manifest.buildId}|${frame}|${view.key}`;
+    this.selectedFor = `${build.manifest.buildId}|${family.group}|${frame}|${view.key}`;
     this.emit();
-    if (this.visible && !this.drawnFrame(build, frame) && !this.previews.has(frame) && this.previews.size < PREVIEW_MOSAICS && !constrainedNetwork()) this.loadCoarseFirst(selection, view);
-    this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
+    if (this.visible && !this.drawnFrame(build, frame) && !this.previews.has(frame) && this.previews.size < PREVIEW_MOSAICS && !constrainedNetwork()) this.loadCoarseFirst(selection, view, family);
+    family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
       if (this.selectedLoad !== controller || this.disposed) { if (result !== 'unavailable') result.release(); return; }
       this.selectedLoad = null;
       // A frame this view cannot draw (missing, past the byte cap); `unavailable` says when the whole build is.
@@ -464,13 +483,13 @@ export class LiftMapOverlay implements LiftSurface {
    * Loads the selected frame's preview level beside its detail load, about a sixteenth of the
    * cells, and shows it as `overview` if it lands while detail is still loading.
    */
-  private loadCoarseFirst(selection: RasterSelection, view: LiftView): void {
+  private loadCoarseFirst(selection: RasterSelection, view: LiftView, family: Family): void {
     const { build, frame } = selection, key = this.selectedFor;
     this.cancel('preview');
     const controller = this.previewLoad = new AbortController();
-    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'foreground', signal: controller.signal }).then(result => {
+    void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'foreground', signal: controller.signal }).then(result => {
       if (this.previewLoad === controller) this.previewLoad = null;
-      if (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
+      if (controller.signal.aborted || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
       if (result !== 'unavailable') {
         this.previews.set(frame, result);
         if (this.selectedLoad && this.selectedFor === key && this.requested?.build === build && this.requested.frame === frame) this.reveal(this.requested, result, true);
@@ -480,10 +499,10 @@ export class LiftMapOverlay implements LiftSurface {
     }, () => { if (this.previewLoad === controller) { this.previewLoad = null; this.continueChain(); } });
   }
 
-  private reveal(selection: RasterSelection, mosaic: LiftMosaic, coarse = false): void {
+  private reveal(selection: RasterSelection, mosaic: MosaicBox, coarse = false): void {
     this.options.beforeReveal?.(selection);
     const serial = ++this.serial;
-    this.shown = { selection, mosaic, serial, key: this.view?.key ?? '', coarse };
+    this.shown = { selection, mosaic, serial, key: this.view?.key ?? '', coarse, group: this.family?.group ?? '' };
     this.trace.mark('av:uploaded', selection);
     if (!this.render()) { this.hostFailed = true; this.replacementFailed = true; this.emit(); return; }
     // An empty view draws nothing, so nothing would report it drawn.
@@ -493,7 +512,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   private readonly onDrawn = (serial: number): void => { queueMicrotask(() => this.drew(serial)); };
 
-  /** The GPU cannot run the lift shader: every build falls back to the raster. */
+  /** The GPU cannot run the numeric map shader: every build falls back to the raster. */
   private readonly onFailed = (): void => {
     queueMicrotask(() => { if (this.disposed) return; this.hostFailed = true; this.replacementFailed = true; this.emit(); });
   };
@@ -513,19 +532,21 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   private render(): boolean {
-    const shown = this.shown;
-    if (!shown || !isLift(shown.selection.layer)) return this.host.show(null);
+    const shown = this.shown, layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
+    if (!shown || !layer || !kind) return this.host.show(null);
+    const ramp = kind.ramp(layer, this.theme);
+    if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
     return this.host.show({
-      mosaic: shown.mosaic, mosaicSerial: shown.serial, layer: shown.selection.layer, ramp: this.ramp, rampSerial: this.rampSerial,
-      noLift: liftNoLiftColour(shown.selection.layer), opacity: this.visible ? this.opacity : 0, grid: fineGrid(shown.selection.build), onDrawn: this.onDrawn, onFailed: this.onFailed
+      mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer), ramp, rampSerial: this.rampSerial,
+      opacity: this.visible ? this.opacity : 0, grid: kind.grid(shown.selection.build), onDrawn: this.onDrawn, onFailed: this.onFailed
     });
   }
 
-  private inUse(mosaic: LiftMosaic): boolean {
+  private inUse(mosaic: MosaicBox): boolean {
     return this.shown?.mosaic === mosaic || this.drawn?.mosaic === mosaic;
   }
 
-  private referenced(mosaic: LiftMosaic): boolean {
+  private referenced(mosaic: MosaicBox): boolean {
     if (this.inUse(mosaic)) return true;
     for (const item of this.retained.values()) if (item === mosaic) return true;
     for (const item of this.previews.values()) if (item === mosaic) return true;
@@ -542,7 +563,7 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   /** Keeps `mosaic` for `frame` in the current view, evicting the least recently added beyond the cap. */
-  private retain(frame: string, mosaic: LiftMosaic, key = this.view?.key): void {
+  private retain(frame: string, mosaic: MosaicBox, key = this.view?.key): void {
     if (key !== this.view?.key) { this.stale.push(mosaic); return; }
     const previous = this.retained.get(frame);
     this.retained.delete(frame);
@@ -550,7 +571,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (previous && previous !== mosaic && !this.referenced(previous)) previous.release();
     // Evict frames outside the front of the intent first, then the oldest.
     const wanted = new Set(this.intent.slice(0, LIFT_RETAINED_MOSAICS - 1));
-    const evictable = (old: string, item: LiftMosaic) => old !== frame && old !== this.requested?.frame && !this.inUse(item);
+    const evictable = (old: string, item: MosaicBox) => old !== frame && old !== this.requested?.frame && !this.inUse(item);
     while (this.retained.size > LIFT_RETAINED_MOSAICS) {
       const entries = [...this.retained].filter(([old, item]) => evictable(old, item));
       const victim = entries.find(([old]) => !wanted.has(old)) ?? entries[0];
@@ -563,16 +584,16 @@ export class LiftMapOverlay implements LiftSurface {
 
   /** Loads the first horizon frames as mosaics and warms the rest, in intent order, while memory allows. */
   private warmHorizon(): void {
-    const build = this.build, view = this.view, requested = this.requested;
+    const build = this.build, view = this.view, requested = this.requested, family = this.family;
     this.cancel('horizon');
     // A coarse picture waits for its detail, whose draw starts the walk with a true size estimate.
-    if (this.disposed || this.held || !this.visible || this.drawn?.coarse || !build || !view || !requested) return;
+    if (this.disposed || this.held || !this.visible || this.drawn?.coarse || !build || !view || !requested || !family) return;
     const frames = this.intent.slice(0, this.near).filter(frame => frame !== requested.frame && mapFrames(build).includes(frame));
     this.horizonLimited = false;
     const controller = this.horizonLoad = new AbortController(), signal = controller.signal;
     const estimate = this.drawn?.mosaic.bytes || 1;
-    const request = (frame: string) => ({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background' as const, signal });
-    const live = () => !signal.aborted && !this.disposed && this.build === build && this.view === view;
+    const request = (frame: string) => ({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background' as const, signal });
+    const live = () => !signal.aborted && !this.disposed && this.build === build && this.family === family && this.view === view;
     void (async () => {
       let loaded = 0;
       for (const frame of frames) {
@@ -580,12 +601,12 @@ export class LiftMapOverlay implements LiftSurface {
         if (this.retained.has(frame)) { loaded++; continue; }
         if (this.options.budget && !this.options.budget.canReserve(estimate, 'background')) { this.horizonLimited = true; this.emit(); break; }
         if (loaded < HORIZON_MOSAICS) {
-          const result = await this.source.load(request(frame));
+          const result = await family.kind.source.load(request(frame));
           if (result === 'unavailable') { this.failed.add(frame); continue; }
           if (!live()) { result.release(); return; }
           this.retain(frame, result); loaded++; this.emit();
         } else if (!this.warmed.has(frame)) {
-          await this.source.warm(request(frame));
+          await family.kind.source.warm(request(frame));
           if (!live()) return;
           this.warmed.add(frame); this.emit();
         }
@@ -599,8 +620,8 @@ export class LiftMapOverlay implements LiftSurface {
 
   /** Loads one coarse mosaic of the current view, the first in intent order without one. */
   private loadPreviews(): void {
-    const build = this.build, view = this.view;
-    if (this.disposed || this.held || !this.visible || !build || !view || this.previewLoad || this.map.isMoving?.()) return;
+    const build = this.build, view = this.view, family = this.family;
+    if (this.disposed || this.held || !this.visible || !build || !view || !family || this.previewLoad || this.map.isMoving?.()) return;
     const frames = [...this.intent, ...mapFrames(build)].filter((frame, index, all) => all.indexOf(frame) === index && !this.mosaicFor(frame) && !this.previews.has(frame) && !this.failed.has(frame));
     const frame = frames[0];
     if (!frame || this.previews.size >= PREVIEW_MOSAICS) { this.chaining = false; return; }
@@ -609,9 +630,9 @@ export class LiftMapOverlay implements LiftSurface {
     const estimate = Math.max(1, Math.ceil(sample ? sample.bytes : (this.drawn?.mosaic.bytes ?? 0) / PREVIEW_COARSENING ** 2));
     if (this.options.budget && !this.options.budget.canReserve(estimate, 'background')) { this.chaining = false; return; }
     const controller = this.previewLoad = new AbortController();
-    void this.source.load({ build, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'background', signal: controller.signal }).then(result => {
+    void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'background', signal: controller.signal }).then(result => {
       if (this.previewLoad === controller) this.previewLoad = null;
-      if (controller.signal.aborted || this.disposed || this.build !== build || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
+      if (controller.signal.aborted || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
       if (result === 'unavailable') this.failed.add(frame); else this.previews.set(frame, result);
       this.options.onPreviewsChanged?.(); this.emit();
       this.continueChain();

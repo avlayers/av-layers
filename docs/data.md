@@ -189,7 +189,8 @@ Little-endian binary chunk layouts:
   Version 4 stores the cells interleaved. The API and clients read both versions,
   so the API and preview must deploy before the batch publishes version 5.
 - `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
-  values, today `precip-rate` and `thermal-velocity`. The descriptor's `fields`
+  values, one per [`FIELD_ENCODINGS`](../packages/contracts/src/wind-data.ts) entry
+  (today `precip-rate` and `thermal-velocity`). The descriptor's `fields`
   entry gives `layer`, `scale`, `offset`, its pyramid `levels` (strides doubling
   from 1, each with an optional `mask`) and one `shards` list for the whole
   pyramid: chunk ids run level after level, finest first, so stride `s` starts
@@ -198,7 +199,9 @@ Little-endian binary chunk layouts:
   `stored = round(value × scale) + offset` and 0 where the status is unavailable or
   outside. Native tiles are stored when they hold an acquired cell; a level tile
   when it covers a stored tile below. Cells outside the output coverage are
-  outside, and each coarser cell aggregates 2 × 2 cells as the lift pyramid does.
+  outside. Each coarser cell takes its status from 2 × 2 cells as the lift pyramid
+  does, and its value by the entry's `aggregate`: the mean of the valid cells, or
+  the strongest, the valid cell farthest from zero.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.

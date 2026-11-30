@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type FieldEncoding, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -67,7 +67,7 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   });
   const liftBytes = lifts.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
   // Every published scalar field is counted, whether or not the product carries the layer.
-  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(MAP_DATA_FIELDS).length;
+  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(FIELD_ENCODINGS).length;
   const fieldChunks = fieldLevels.reduce((sum, sel) => sum + sel.count, 0);
   const fieldBytes = fieldCount * fieldChunks * (FIELD_CHUNK_BYTES + 32), fieldPages = fieldCount * Math.ceil(fieldChunks / WIND_INDEX_ENTRIES);
   const fieldMasks = fieldCount * fieldLevels.reduce((sum, sel) => sum + (sel.mask?.length ?? 0), 0);
@@ -242,15 +242,7 @@ async function encodeLiftTile(fine: WholeDomainGrid['fine'], stride: number, tx:
   return bytes;
 }
 
-// Scalar fields: native-grid layers published as numeric pyramids (map-data version 5).
-
-/** Layers published as scalar fields, and their storage: stored = round(value × scale) + offset. */
-const MAP_DATA_FIELDS: Readonly<Record<string, { scale: number; offset: number }>> = {
-  // 0.01 mm/h, 0 … 655.35 mm/h.
-  'precip-rate': { scale: 100, offset: 0 },
-  // 0.01 m/s, −10 … 645.35 m/s.
-  'thermal-velocity': { scale: 100, offset: 1000 }
-};
+// Scalar fields: native-grid layers published as numeric pyramids (map-data version 5), stored as `FIELD_ENCODINGS` says.
 
 /** Stored tiles of each field level: native tiles over acquired cells, then every level tile over a stored one below. */
 function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSparsity): TileSelection[] {
@@ -273,7 +265,7 @@ function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSpa
 const writeFieldCell = (view: DataView, pos: number, stored: number, flags: number): void => { view.setUint16(pos, stored, true); view.setUint8(pos + 2, flags); };
 
 /** One native field tile; cells outside the output coverage are outside, and values the encoding cannot hold are unavailable. */
-function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField, encoding: { scale: number; offset: number }, tx: number, ty: number): Uint8Array {
+function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField, encoding: FieldEncoding, tx: number, ty: number): Uint8Array {
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
   for (let i = 0; i < size * size; i++) {
     const x = tx * size + i % size, y = ty * size + Math.floor(i / size), pos = i * FIELD_CELL_BYTES;
@@ -288,8 +280,23 @@ function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCove
   return bytes;
 }
 
-/** One field level tile: each cell aggregates 2×2 stored cells of the level below, as the lift pyramid does. */
-async function encodeFieldLevel(native: WholeDomainGrid['native'], stride: number, tx: number, ty: number, read: (tile: number) => Promise<DataView | null>, signal?: AbortSignal): Promise<Uint8Array> {
+/**
+ * Aggregates up to four stored field cells by `encoding.aggregate`. Status and support follow
+ * `aggregateLift`; `strongest` then keeps the valid input farthest from zero, |stored − offset|.
+ */
+function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, count = inputs.length): LiftCell {
+  const cell = aggregateLift(inputs, count);
+  if (encoding.aggregate === 'mean' || (cell.flags & STATUS_MASK) !== STATUS_VALID) return cell;
+  let strongest = -1;
+  for (let i = 0; i < count; i++) {
+    const input = inputs[i]!, magnitude = Math.abs(input.value - encoding.offset);
+    if ((input.flags & STATUS_MASK) === STATUS_VALID && magnitude > strongest) { strongest = magnitude; cell.value = input.value; }
+  }
+  return cell;
+}
+
+/** One field level tile: each cell aggregates 2×2 stored cells of the level below (`aggregateField`). */
+async function encodeFieldLevel(native: WholeDomainGrid['native'], encoding: FieldEncoding, stride: number, tx: number, ty: number, read: (tile: number) => Promise<DataView | null>, signal?: AbortSignal): Promise<Uint8Array> {
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
   const level = fieldLayout(native, stride), child = fieldLayout(native, stride / 2), tiles = new Map<number, DataView | null>();
   for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
@@ -309,7 +316,7 @@ async function encodeFieldLevel(native: WholeDomainGrid['native'], stride: numbe
       const at = ((cy % size) * size + cx % size) * FIELD_CELL_BYTES;
       input.value = data.getUint16(at, true); input.flags = data.getUint8(at + 2);
     }
-    const cell = aggregateLift(inputs, n);
+    const cell = aggregateField(inputs, encoding, n);
     writeFieldCell(view, pos, (cell.flags & STATUS_MASK) < STATUS_UNAVAILABLE ? cell.value : 0, cell.flags);
   }
   return bytes;
@@ -570,14 +577,14 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
      * level from the one below. Chunk ids run level after level, so each level reads its children
      * back from the chunks already written.
      */
-    const writeField = async (layer: string, field: GridField, encoding: { scale: number; offset: number }) => {
+    const writeField = async (layer: string, field: GridField, encoding: FieldEncoding) => {
       const kind = fieldKind(layer), shards = await writeShards(kind, fieldOffsets.at(-1)!, async chunk => {
         let index = 0;
         while (chunk >= fieldOffsets[index + 1]!) index++;
         const stride = fieldStrideList[index]!, sel = fieldSels[index]!, slot = chunk - fieldOffsets[index]!;
         const columns = fieldLayout(plan.native, stride).columns, tile = sel.tiles ? sel.tiles[slot]! : slot, tx = tile % columns, ty = Math.floor(tile / columns);
         const cells = stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
-          : await encodeFieldLevel(plan.native, stride, tx, ty, async child => {
+          : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
             const childSlot = slotOf(fieldSels[index - 1]!, child);
             return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);
           }, signal);
@@ -593,9 +600,9 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         overview.push({ stride, shards: await writeGrid(`overview-${stride}`, stride) });
       }
       for (const [stride, sel] of liftSels) liftLevels.push({ stride, ...(sel.mask && stride !== 2 ? { mask: sel.mask } : {}), shards: await writeGrid(`lift-${stride}`, stride) });
-      for (const [layer, encoding] of Object.entries(MAP_DATA_FIELDS)) {
+      for (const [layer, encoding] of Object.entries(FIELD_ENCODINGS)) {
         const field = native?.[layer];
-        if (field) fields.push({ layer, ...encoding, ...await writeField(layer, field, encoding) });
+        if (field) fields.push({ layer, scale: encoding.scale, offset: encoding.offset, ...await writeField(layer, field, encoding) });
       }
     } finally {
       await Promise.all([...readers.values()].map(handle => handle.then(file => file.close(), () => undefined)));

@@ -17,15 +17,14 @@ export interface SurfaceCallbacks {
   onSelectedPending(pending: boolean, selection: RasterSelection | null): void;
 }
 
-const isLift = (layer: LayerId) => layer === 'usable-lift-msl' || layer === 'usable-lift-agl';
-
 /**
- * Routes the forecast layer channel per build and layer: lift layers on builds with readable
- * map-data go to the lift map, everything else (rain, older builds) to the palette raster. A
- * build the lift map cannot draw falls back to the raster for good, and a frame it fails to
- * load falls back for that frame. Only the active surface's callbacks reach the app; the
- * previous surface keeps its drawn scene until the new one shows something, and a retiring
- * lift map stops loading.
+ * Routes the forecast layer channel per build and layer: layers the numeric map draws (lift,
+ * scalar fields) on builds with readable map-data go to it, everything else (older builds,
+ * palette-only layers) to the palette raster. A build the numeric map cannot draw falls back to
+ * the raster for good, and a frame it fails to load falls back for that frame, while the build
+ * has raster tiles of the layer; a layer without them stays on the numeric map, which reports
+ * the failure. Only the active surface's callbacks reach the app; the previous surface keeps its
+ * drawn scene until the new one shows something, and a retiring numeric map stops loading.
  */
 export class LiftRouter implements LiftSurface {
   readonly lift: LiftMapOverlay;
@@ -49,7 +48,9 @@ export class LiftRouter implements LiftSurface {
   /** Which surface draws `layer` of `build`. */
   targetFor(build: PinnedBuild, layer: LayerId, frame?: string): Target {
     const id = build.manifest.buildId;
-    return isLift(layer) && !this.fallback.has(id) && !(frame !== undefined && this.fallback.has(`${id}|${frame}`)) && !this.lift.unavailable(build) ? 'lift' : 'raster';
+    if (!this.lift.draws(layer)) return 'raster';
+    if (!build.templates[layer]) return 'lift';
+    return !this.fallback.has(id) && !(frame !== undefined && this.fallback.has(`${id}|${frame}`)) && !this.lift.unavailable(build, layer) ? 'lift' : 'raster';
   }
 
   select(build: PinnedBuild, layer: LayerId, frame: string): void {
@@ -144,8 +145,8 @@ export class LiftRouter implements LiftSurface {
     if (!replay) this.latest[from] = state;
     if (from !== this.target) return;
     const last = this.last;
-    const whole = !!last && this.lift.unavailable(last.build);
-    if (from === 'lift' && !replay && state.replacementFailed && last && isLift(last.layer) && (whole || this.lift.lastFailure === 'frame')) {
+    const whole = !!last && this.lift.unavailable(last.build, last.layer);
+    if (from === 'lift' && !replay && state.replacementFailed && last && this.lift.draws(last.layer) && last.build.templates[last.layer] && (whole || this.lift.lastFailure === 'frame')) {
       // No readable map-data: this build draws from the palette raster from now on. A frame it
       // cannot draw falls back for that frame; memory pressure or a network failure keeps the lift map.
       this.fallback.add(whole ? last.build.manifest.buildId : `${last.build.manifest.buildId}|${last.frame}`);

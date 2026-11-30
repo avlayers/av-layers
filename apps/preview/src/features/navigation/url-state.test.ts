@@ -54,6 +54,12 @@ describe('previewUrl', () => {
     expect(again.units).toBe(parsed.units);
   });
 
+  it('round-trips a custom layer drawn from its scalar field', () => {
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', layer: 'thermal-velocity', opacity: 1, lat: 1, lon: 2, zoom: 4, units: 'metric' });
+    expect(url).toContain('layer=thermal-velocity');
+    expect(previewQuery(url.slice(url.indexOf('?')), false).layer).toBe('thermal-velocity');
+  });
+
   it('omits default options and keeps two-decimal precision', () => {
     const url = previewUrl('/', { model: 'gfs', reference: 'agl', opacity: 0.5, lat: 1.23456, lon: 2.34567, zoom: 4.678, units: 'metric', windStyle: 'trails', windHeight: 'surface' });
     expect(url).toBe('/?model=gfs&ref=agl&opacity=0.5&lat=1.2346&lon=2.3457&z=4.68');

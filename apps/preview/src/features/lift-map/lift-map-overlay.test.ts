@@ -1,20 +1,34 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { LiftMapSource, LiftMosaic, LiftViewRequest, PinnedBuild } from '@av/client';
+import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { OverlayState } from '../raster/overlay-state';
+import { liftRamp } from './lift-colour';
 import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
+import { fieldKind, liftKind } from './numeric-kinds';
 
 vi.mock('../map/map-deck', () => ({ mapDeck: () => { throw new Error('tests use a stub host'); } }));
 
-interface Pending { request: LiftViewRequest; resolve: (value: LiftMosaic | 'unavailable') => void; reject: (error: unknown) => void }
+type LiftViewRequest = FieldViewRequest;
+interface Pending { request: LiftViewRequest; resolve: (value: MosaicBox | 'unavailable') => void; reject: (error: unknown) => void }
 
 function mosaic(frame: string, stride = 1, width = 4): LiftMosaic & { released: number } {
   const n = width * width;
   const item = {
     buildId: 'b', frame, stride, originX: 0, originY: 0, width, height: width,
     msl: new Uint16Array(n), agl: new Uint16Array(n), mslFlags: new Uint8Array(n), aglFlags: new Uint8Array(n), bytes: n * 6, released: 0,
+    release() { item.released++; }
+  };
+  return item;
+}
+
+/** A climb-strength field mosaic: stored = round(m/s × 100) + 1000. */
+function field(frame: string, width = 4): FieldMosaic & { released: number } {
+  const n = width * width;
+  const item = {
+    buildId: 'b', frame, layer: 'thermal-velocity', stride: 1, originX: 0, originY: 0, width, height: width, scale: 100, offset: 1000,
+    values: new Uint16Array(n).fill(1250), flags: new Uint8Array(n), bytes: n * 3, released: 0,
     release() { item.released++; }
   };
   return item;
@@ -33,9 +47,9 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false) {
     isMoving: () => moving
   };
   const pending: Pending[] = [], coarse: Pending[] = [], warms: LiftViewRequest[] = [];
-  const load = vi.fn((request: LiftViewRequest) => new Promise<LiftMosaic | 'unavailable'>((resolve, reject) => { pending.push({ request, resolve, reject }); }));
+  const load = vi.fn((request: LiftViewRequest) => new Promise<MosaicBox | 'unavailable'>((resolve, reject) => { pending.push({ request, resolve, reject }); }));
   const coarseLoad = vi.fn((request: LiftViewRequest) => holdCoarse
-    ? new Promise<LiftMosaic | 'unavailable'>((resolve, reject) => { coarse.push({ request, resolve, reject }); })
+    ? new Promise<MosaicBox | 'unavailable'>((resolve, reject) => { coarse.push({ request, resolve, reject }); })
     : Promise.resolve('unavailable' as const));
   // A coarsened foreground load is the coarse-first picture; `source.load` counts the rest.
   const isCoarseFirst = (request: LiftViewRequest) => request.priority === 'foreground' && request.coarsen !== undefined;
@@ -50,7 +64,9 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false) {
   const host: LiftLayerHost = { show: props => { shown.push(props); return hosted || !props?.mosaic; }, destroy: vi.fn() };
   const states: OverlayState[] = [];
   const routed = { ...source, load: (request: LiftViewRequest) => isCoarseFirst(request) ? coarseLoad(request) : load(request) };
-  const overlay = new LiftMapOverlay(map as unknown as Map, routed as unknown as LiftMapSource, state => states.push(state), { host, ...options });
+  // Both kinds load through the one stub; requests name their layer.
+  const kinds = [liftKind(routed as unknown as LiftMapSource), fieldKind(routed as unknown as FieldMapSource)];
+  const overlay = new LiftMapOverlay(map as unknown as Map, kinds, state => states.push(state), { host, ...options });
   const last = () => shown.at(-1) ?? null;
   /** Reports the layer's current mosaic as drawn, as deck.gl does after the frame. */
   const draw = async () => { const props = last(); if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); await Promise.resolve(); await Promise.resolve(); };
@@ -105,7 +121,7 @@ it('changes theme, opacity and MSL/AGL without loading', async () => {
   f.overlay.setOpacity(0.3);
   expect(f.last()!.opacity).toBe(0.3);
   f.overlay.select(build, 'usable-lift-agl', frames[0]!);
-  expect(f.last()!.layer).toBe('usable-lift-agl');
+  expect(f.last()!.picture).toMatchObject({ values: shown.agl, flags: shown.aglFlags, zeroNoLift: true, hideNonPositive: true });
   expect(f.last()!.mosaic).toBe(shown);
   await f.draw();
   expect(f.state().displayed?.layer).toBe('usable-lift-agl');
@@ -195,10 +211,11 @@ it('reports a frame it cannot draw as a failed replacement without giving up on 
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve('unavailable'); await f.settle();
   expect(f.state()).toMatchObject({ requested: { frame: frames[0] }, displayed: null, replacementFailed: true });
-  expect(f.overlay.unavailable(build)).toBe(false);
+  expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(false);
+  expect(f.overlay.unavailable(build, 'cape-jkg')).toBe(true);
   f.source.unsupported.mockReturnValue(true);
-  expect(f.overlay.unavailable(build)).toBe(true);
-  expect(f.overlay.unavailable(fixtureBuild())).toBe(true);
+  expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(true);
+  expect(f.overlay.unavailable(fixtureBuild(), 'usable-lift-msl')).toBe(true);
 });
 
 it('gives up on every build when the map cannot host the layer', async () => {
@@ -207,7 +224,7 @@ it('gives up on every build when the map cannot host the layer', async () => {
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle();
   expect(f.state().replacementFailed).toBe(true);
-  expect(f.overlay.unavailable(build)).toBe(true);
+  expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(true);
 });
 
 it('keeps a view reload running when the frame on screen is selected again', async () => {
@@ -222,7 +239,7 @@ it('keeps a view reload running when the frame on screen is selected again', asy
   expect(f.state().viewLoading).toBe(true);
   const next = mosaic(frames[0]!);
   f.pending[1]!.resolve(next); await f.settle(); await f.draw();
-  expect(f.last()).toMatchObject({ mosaic: next, layer: 'usable-lift-agl' });
+  expect(f.last()).toMatchObject({ mosaic: next, picture: { values: next.agl } });
 });
 
 it('restarts the horizon from a new intent and keeps loading neighbours after many visited frames', async () => {
@@ -409,7 +426,7 @@ it('shows a distant hour coarse first, as an overview, then swaps in detail', as
   f.pending.find(item => item.request.frame === frames[2])!.resolve(coarse); await f.settle();
   const before = f.source.load.mock.calls.length;
   f.overlay.select(build, 'usable-lift-agl', frames[2]!);
-  expect(f.last()).toMatchObject({ mosaic: coarse, layer: 'usable-lift-agl' });
+  expect(f.last()).toMatchObject({ mosaic: coarse, picture: { values: coarse.agl } });
   expect(f.source.load).toHaveBeenCalledTimes(before + 1);
   expect(f.overlay.isPrepared(build, 'usable-lift-agl', frames[2]!)).toBe(false);
   await f.draw();
@@ -419,7 +436,7 @@ it('shows a distant hour coarse first, as an overview, then swaps in detail', as
   expect(f.source.load).toHaveBeenCalledTimes(before + 1);
   const detail = mosaic(frames[2]!);
   f.pending.at(-1)!.resolve(detail); await f.settle(); await f.draw();
-  expect(f.last()).toMatchObject({ mosaic: detail, layer: 'usable-lift-msl' });
+  expect(f.last()).toMatchObject({ mosaic: detail, picture: { values: detail.msl } });
   expect(f.state().quality).toBe('detail');
   expect(coarse.released).toBe(0);
 });
@@ -521,4 +538,39 @@ it('names each day preview by its mosaic, ramp and view, and names none it canno
   expect(f.overlay.previewKey(build, 'usable-lift-agl', frames[1]!)).not.toBe(f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!));
   vi.setSystemTime(build.expiresAtMs);
   expect(f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!)).toBeNull();
+});
+
+it('draws a scalar field layer from its own mosaics on the native grid, with its record ramp', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'thermal-velocity', frames[0]!);
+  expect(f.pending[0]!.request.layer).toBe('thermal-velocity');
+  const climb = field(frames[0]!);
+  f.pending[0]!.resolve(climb); await f.settle(); await f.draw();
+  const native = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
+  // 0 … 5 m/s at scale 100: the ramp starts at stored 1000 and spans 500.
+  expect(f.last()).toMatchObject({ mosaic: climb, grid: native, picture: { values: climb.values, offset: 1000, rampLow: 0, rampSpan: 500, zeroNoLift: false, hideNonPositive: false } });
+  expect(f.last()!.ramp).not.toBe(liftRamp('stone'));
+  expect(f.state().displayed?.layer).toBe('thermal-velocity');
+  expect(f.overlay.isPrepared(build, 'thermal-velocity', frames[0]!)).toBe(true);
+  expect(f.overlay.isPrepared(build, 'usable-lift-msl', frames[0]!)).toBe(false);
+  const serial = f.last()!.rampSerial;
+  f.overlay.setTheme('slate');
+  expect(f.last()!.rampSerial).toBe(serial + 1);
+});
+
+it('loads again on a switch between lift and a scalar field, keeping the old scene until the new one draws', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  const lift = mosaic(frames[0]!);
+  f.pending[0]!.resolve(lift); await f.settle(); await f.draw();
+  f.overlay.select(build, 'thermal-velocity', frames[0]!);
+  expect(f.pending).toHaveLength(2);
+  expect(f.last()!.mosaic).toBe(lift);
+  const climb = field(frames[0]!);
+  f.pending[1]!.resolve(climb); await f.settle(); await f.draw();
+  expect(f.last()!.mosaic).toBe(climb);
+  expect(lift.released).toBe(1);
+  f.overlay.select(build, 'usable-lift-agl', frames[0]!);
+  expect(f.pending).toHaveLength(3);
+  expect(f.pending[2]!.request.layer).toBe('usable-lift-agl');
 });

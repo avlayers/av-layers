@@ -1,20 +1,22 @@
 import { Layer, project32, type LayerContext, type UpdateParameters } from '@deck.gl/core';
 import type { Texture } from '@luma.gl/core';
 import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
-import type { LiftLayer, LiftMosaic } from '@av/client';
+import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
-import { LIFT_VALUE_OFFSET } from '@av/contracts/wind-data';
-import { MAX_LIFT_VAL, STOP_RAMP_SIZE } from '../raster/tile-remap-core';
-import type { Rgba } from './lift-colour';
+import { STOP_RAMP_SIZE } from '../raster/tile-remap-core';
+import type { NumericPicture } from './lift-colour';
+
+type MosaicPlacement = Pick<MosaicBox, 'stride' | 'originX' | 'originY' | 'width' | 'height'>;
 
 export interface LiftMapLayerProps {
-  mosaic: LiftMosaic | null;
+  /** Where the picture's texels sit on `grid`. */
+  mosaic: MosaicPlacement | null;
   /** Changes exactly when the mosaic's contents change. */
   mosaicSerial: number;
-  layer: LiftLayer;
+  /** The layer of the mosaic to draw; a new `values` plane uploads again. */
+  picture: NumericPicture | null;
   ramp: Uint8Array;
   rampSerial: number;
-  noLift: Rgba;
   opacity: number;
   grid: Grid | null;
   /**
@@ -42,12 +44,12 @@ function latticeOffsets(size: number): number[] {
 }
 
 /**
- * The mesh for a mosaic: a vertex lattice in texel space, placed at the fine-grid position of
+ * The mesh for a mosaic: a vertex lattice in texel space, placed at the `grid` position of
  * each lattice point. Longitudes stay continuous across the antimeridian: regular lat/lon
  * ones are not wrapped, and projected ones are unwrapped around the first projectable point.
  * Projected grids drop triangles with an unprojectable corner.
  */
-export function liftGeometry(mosaic: Pick<LiftMosaic, 'stride' | 'originX' | 'originY' | 'width' | 'height'>, grid: Grid): LiftGeometry {
+export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry {
   const { stride, originX, originY } = mosaic, us = latticeOffsets(mosaic.width), vs = latticeOffsets(mosaic.height);
   const columns = us.length, rows = vs.length, positions = new Float32Array(columns * rows * 2), texCoords = new Float32Array(columns * rows * 2);
   const valid = new Uint8Array(columns * rows), geometry = grid.kind === 'regular-latlon' ? null : prepareGridGeometry(grid);
@@ -75,23 +77,26 @@ export function liftGeometry(mosaic: Pick<LiftMosaic, 'stride' | 'originX' | 'or
   return { positions, texCoords, indices: Uint32Array.from(indices), key: geometryKey(mosaic) };
 }
 
-const geometryKey = (mosaic: Pick<LiftMosaic, 'stride' | 'originX' | 'originY' | 'width' | 'height'>): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
+const geometryKey = (mosaic: MosaicPlacement): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
-interface LiftUniforms { noLift: readonly [number, number, number, number]; agl: number; valueOffset: number; maxValue: number; opacity: number }
+type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number };
 
+/** `NumericPicture` as uniforms. */
 const liftMapModule: LumaModule = {
   name: 'liftMap',
   fs: `\
 layout(std140) uniform liftMapUniforms {
   vec4 noLift;
-  float agl;
+  float zeroNoLift;
+  float hideNonPositive;
   float valueOffset;
-  float maxValue;
+  float rampLow;
+  float rampSpan;
   float opacity;
 } liftMap;
 `,
-  uniformTypes: { noLift: 'vec4<f32>', agl: 'f32', valueOffset: 'f32', maxValue: 'f32', opacity: 'f32' },
+  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32' },
   getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
 };
 
@@ -108,7 +113,7 @@ void main(void) {
 }
 `;
 
-/** Mirrors colourLiftTexel (lift-colour.ts) exactly; the browser smoke compares the two. */
+/** Mirrors colourTexel (lift-colour.ts) exactly; the browser smoke compares the two. */
 const FS = `#version 300 es
 #define SHADER_NAME lift-map-fs
 precision highp float;
@@ -122,7 +127,7 @@ out vec4 fragColor;
 
 void main(void) {
   ivec2 size = textureSize(u_values, 0);
-  bool agl = liftMap.agl > 0.5;
+  bool zeroNoLift = liftMap.zeroNoLift > 0.5;
   vec2 p = v_tex - 0.5;
   ivec2 i0 = ivec2(floor(p));
   vec2 f = fract(p);
@@ -135,23 +140,23 @@ void main(void) {
     float w = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y);
     if (status >= 2u) { gap = true; continue; }
     float texel = float(texelFetch(u_values, at, 0).r) - liftMap.valueOffset;
-    if (status == 1u && agl) { texel = 0.0; noLiftWeight += w; }
+    if (status == 1u && zeroNoLift) { texel = 0.0; noLiftWeight += w; }
     value += w * texel;
   }
   if (gap) {
     ivec2 n = clamp(ivec2(floor(v_tex)), ivec2(0), size - 1);
     uint status = texelFetch(u_flags, n, 0).r & 3u;
     if (status >= 2u) discard;
-    bool noLiftNearest = status == 1u && agl;
+    bool noLiftNearest = status == 1u && zeroNoLift;
     value = noLiftNearest ? 0.0 : float(texelFetch(u_values, n, 0).r) - liftMap.valueOffset;
     noLiftWeight = noLiftNearest ? 1.0 : 0.0;
   }
-  if (agl && noLiftWeight > 0.5) {
+  if (zeroNoLift && noLiftWeight > 0.5) {
     if (liftMap.noLift.a > 0.0) { fragColor = vec4(liftMap.noLift.rgb, liftMap.noLift.a * liftMap.opacity); return; }
     discard;
   }
-  if (agl && value <= 0.0) discard;
-  float t = clamp(value / liftMap.maxValue, 0.0, 1.0);
+  if (liftMap.hideNonPositive > 0.5 && value <= 0.0) discard;
+  float t = clamp((value - liftMap.rampLow) / liftMap.rampSpan, 0.0, 1.0);
   vec4 c = texture(u_ramp, vec2(t * ${(STOP_RAMP_SIZE - 1).toFixed(1)} / ${STOP_RAMP_SIZE.toFixed(1)} + 0.5 / ${STOP_RAMP_SIZE.toFixed(1)}, 0.5));
   if (c.a <= 0.0) discard;
   fragColor = vec4(c.rgb, c.a * liftMap.opacity);
@@ -165,27 +170,27 @@ interface LiftMapState {
   values?: Texture;
   flags?: Texture;
   ramp?: Texture;
-  uploaded?: { serial: number; layer: LiftLayer };
+  uploaded?: { serial: number; values: Uint16Array };
   rampSerial?: number;
   drawnSerial?: number;
   failed?: boolean;
-  uniforms: { noLift: [number, number, number, number]; agl: number; valueOffset: number; maxValue: number; opacity: number };
+  uniforms: LiftUniforms;
   bindings?: { u_values: Texture; u_flags: Texture; u_ramp: Texture };
 }
 
 /**
- * Draws a lift mosaic on the map: values and flags as integer textures, coloured in the
- * fragment shader by the theme ramp. A theme, opacity or MSL/AGL change touches no network.
+ * Draws one layer of a numeric mosaic on the map: values and flags as integer textures, coloured
+ * in the fragment shader by a ramp and the picture's value rule. A theme, opacity or MSL/AGL
+ * change touches no network.
  */
 export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   static override layerName = 'LiftMapLayer';
   static override defaultProps = {
     mosaic: { type: 'object', value: null, compare: false },
     mosaicSerial: { type: 'number', value: 0 },
-    layer: { type: 'string', value: 'usable-lift-msl' },
+    picture: { type: 'object', value: null, compare: 1 },
     ramp: { type: 'object', value: new Uint8Array(STOP_RAMP_SIZE * 4), compare: false },
     rampSerial: { type: 'number', value: 0 },
-    noLift: { type: 'array', value: [0, 0, 0, 0], compare: true },
     opacity: { type: 'number', value: 1 },
     grid: { type: 'object', value: null, compare: false },
     onDrawn: { type: 'function', value: undefined, compare: false },
@@ -206,17 +211,17 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override initializeState(): void {
-    this.state = { uniforms: { noLift: [0, 0, 0, 0], agl: 0, valueOffset: LIFT_VALUE_OFFSET, maxValue: MAX_LIFT_VAL, opacity: 1 } };
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1 } };
   }
 
   override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
     super.updateState(params);
-    const { mosaic, grid } = params.props;
-    if (!mosaic || !grid || !mosaic.width || !mosaic.height) { this.destroyResources(); return; }
+    const { mosaic, picture, grid } = params.props;
+    if (!mosaic || !picture || !grid || !mosaic.width || !mosaic.height) { this.destroyResources(); return; }
     const key = geometryKey(mosaic);
     if (this.state.geometryKey !== key || this.state.grid !== grid || !this.state.model) this.buildModel(liftGeometry(mosaic, grid), grid);
-    const { uploaded } = this.state, { mosaicSerial, layer } = params.props;
-    if (!uploaded || uploaded.serial !== mosaicSerial || uploaded.layer !== layer || !this.state.values) this.uploadMosaic(mosaic, layer, mosaicSerial);
+    const { uploaded } = this.state, { mosaicSerial } = params.props;
+    if (!uploaded || uploaded.serial !== mosaicSerial || uploaded.values !== picture.values || !this.state.values) this.uploadPicture(picture, mosaicSerial);
     if (this.state.rampSerial !== params.props.rampSerial || !this.state.ramp) this.uploadRamp(params.props.ramp, params.props.rampSerial);
   }
 
@@ -226,11 +231,12 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override draw(): void {
-    const { model, values, flags, ramp, uploaded } = this.state;
-    if (!model || !values || !flags || !ramp || !uploaded) return;
-    const [r, g, b, a] = this.props.noLift, uniforms = this.state.uniforms;
+    const { model, values, flags, ramp, uploaded } = this.state, picture = this.props.picture;
+    if (!model || !values || !flags || !ramp || !uploaded || !picture) return;
+    const [r, g, b, a] = picture.noLift, uniforms = this.state.uniforms;
     uniforms.noLift[0] = r / 255; uniforms.noLift[1] = g / 255; uniforms.noLift[2] = b / 255; uniforms.noLift[3] = a / 255;
-    uniforms.agl = uploaded.layer === 'usable-lift-agl' ? 1 : 0; uniforms.opacity = this.props.opacity;
+    uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
+    uniforms.valueOffset = picture.offset; uniforms.rampLow = picture.rampLow; uniforms.rampSpan = picture.rampSpan; uniforms.opacity = this.props.opacity;
     model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp });
     model.shaderInputs.setProps({ liftMap: uniforms });
     // A pipeline that failed to link, or is still compiling, draws nothing: report only real draws.
@@ -273,13 +279,12 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     return texture;
   }
 
-  private uploadMosaic(mosaic: LiftMosaic, layer: LiftLayer, serial: number): void {
-    const agl = layer === 'usable-lift-agl';
+  private uploadPicture(picture: NumericPicture, serial: number): void {
     this.state.bindings = undefined;
-    this.state.values = this.texture(this.state.values, 'r16uint', mosaic.width, mosaic.height, agl ? mosaic.agl : mosaic.msl);
-    this.state.flags = this.texture(this.state.flags, 'r8uint', mosaic.width, mosaic.height, agl ? mosaic.aglFlags : mosaic.mslFlags);
+    this.state.values = this.texture(this.state.values, 'r16uint', picture.width, picture.height, picture.values);
+    this.state.flags = this.texture(this.state.flags, 'r8uint', picture.width, picture.height, picture.flags);
     if (this.state.uploaded?.serial !== serial) this.state.drawnSerial = undefined;
-    this.state.uploaded = { serial, layer };
+    this.state.uploaded = { serial, values: picture.values };
   }
 
   private uploadRamp(ramp: Uint8Array, serial: number): void {

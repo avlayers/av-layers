@@ -1,5 +1,6 @@
 import { AUTO_MODEL_ID, normalizePoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
+import { drawable } from '../features/forecast/forecast-model';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
@@ -60,7 +61,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
       const id = target === 'lift' ? liftLayerFor(ctx.intent().reference) : target;
-      if (current && frame && current.templates[id]) live.overlay?.prepare(id, frame);
+      if (current && frame && drawable(current, id)) live.overlay?.prepare(id, frame);
     },
     prepareWeatherChannel(channel) {
       const frame = ctx.selectedFrame();

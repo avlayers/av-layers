@@ -51,3 +51,9 @@ export function themeLiftLegendColors(theme: MapTheme, edges: readonly number[] 
   }
   return colors;
 }
+
+/** Legend swatches of `stops` at `values`, kept visible where the ramp is faint. */
+export function stopLegendColors(stops: readonly RgbaStop[], values: readonly number[]): string[] {
+  const pixel = new Uint8Array(4);
+  return values.map(value => { sampleStops(stops, value, pixel, 0); return rgbaCss(pixel[0]!, pixel[1]!, pixel[2]!, Math.max(96, pixel[3]!)); });
+}

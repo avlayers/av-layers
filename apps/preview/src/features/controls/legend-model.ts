@@ -1,8 +1,8 @@
 import { activePalettes, type PinnedBuild, type UnitSystem } from '@av/client';
 import { LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, type LayerId } from '@av/contracts/layers';
 import { shortLayerName } from '../forecast/forecast-model';
-import { layerRecord } from '../../layers/registry';
-import { themeLiftLegendColors } from '../../themes/palette';
+import { layerRecord, scalarLayer } from '../../layers/registry';
+import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 
 export interface LegendStop { readonly color: string; readonly label: string }
@@ -15,7 +15,14 @@ export interface LegendModel {
   readonly cutoff: string;
 }
 
+const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval')
+  ? 'Aggregated over the forecast interval ending at the selected time.' : 'Instantaneous value at the selected valid time.';
+
+/** Legend stops a scalar layer shows across its ramp range. */
+const SCALAR_LEGEND_STOPS = 6;
+
 export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME): LegendModel | null {
+  if (scalarLayer(layer)) return scalarLegend(build, layer, theme);
   const palette = activePalettes(build.manifest.descriptors.palettes, layer, build.manifest.descriptors.layers)[0];
   if (!palette) return null;
   const descriptor = build.manifest.descriptors.layers[layer], lift = layerRecord(layer).lift;
@@ -52,6 +59,21 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
     stops,
     reference: `${descriptor.label} in ${palette.units}.`,
     noLift: descriptor.hideNonPositiveValues ? 'Zero or trace values are clear on the map.' : 'Shaded across all covered cells.',
-    cutoff: descriptor.timeSupport.startsWith('interval') ? 'Aggregated over the forecast interval ending at the selected time.' : 'Instantaneous value at the selected valid time.'
+    cutoff: timeNote(descriptor)
+  };
+}
+
+/** A layer drawn from its scalar field: the record's ramp at even steps of its range, and its help text. */
+function scalarLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
+  const { range: [low, high], stops, help } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
+  const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
+  const colors = stopLegendColors(stops[theme], values);
+  return {
+    title: `${shortLayerName(layer, descriptor)} (${descriptor.units})`,
+    unitLabel: `${shortLayerName(layer, descriptor)} ${descriptor.units}`,
+    stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 ? `${Number(value.toFixed(1))}+` : String(Number(value.toFixed(1))) })),
+    reference: help,
+    noLift: descriptor.hideNonPositiveValues ? 'Zero or trace values are clear on the map.' : `Clear at ${low} ${descriptor.units} and below.`,
+    cutoff: timeNote(descriptor)
   };
 }

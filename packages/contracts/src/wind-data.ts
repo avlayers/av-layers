@@ -1,6 +1,7 @@
 import z from 'zod';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import type { Grid } from './geometry.ts';
+import type { LayerId } from './layers.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_OVERVIEW_TILE_SIZE = 32;
@@ -37,6 +38,21 @@ export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
 export const MAX_FRAME_FIELDS = 8;
 /** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
 export const fieldKind = (layer: string): string => `field-${layer}`;
+
+/**
+ * How a layer is stored as a scalar field: stored = round(value × scale) + offset, as uint16.
+ * `aggregate` reduces 2×2 valid children to one coarser cell: `mean`, or `strongest`, the child
+ * with the largest |value| (sign kept), so thin signed lines survive zooming out.
+ */
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'strongest' }
+
+/** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
+export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {
+  // 0.01 mm/h, 0 … 655.35 mm/h.
+  'precip-rate': { scale: 100, offset: 0, aggregate: 'mean' },
+  // 0.01 m/s, −10 … 645.35 m/s.
+  'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' }
+};
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;

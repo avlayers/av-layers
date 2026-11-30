@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
 import { createLocationController } from '../features/location/location-controller';
@@ -7,6 +7,7 @@ import { CoverageSeam } from '../features/map/coverage-seam';
 import { createMap, createMapCamera } from '../features/map/map-controller';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
+import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
@@ -81,7 +82,8 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     });
     // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
     const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
-    // Lift layers draw from numeric map-data on the GPU; rain and builds without readable map-data use the palette raster.
+    // Lift and scalar-field layers draw from numeric map-data on the GPU; other layers and builds without readable map-data use the palette raster.
+    const numericSource = { baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         if (!overlayUiChanged(view.overlay.value, next)) return;
@@ -94,9 +96,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       },
       beforeReveal: selection => { wind.session.beforeRasterReveal(selection); ops.syncSky(selection); },
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); }
-    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, new LiftMapSource({
-      baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: spec => forecastScheduler.request(spec), coalesceSpans: true
-    }), onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
+    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(numericSource)), fieldKind(new FieldMapSource(numericSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
       protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged
@@ -105,9 +105,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.sky = new SkyComposite(map, services.api, {
       theme: cur.theme, opacity: cur.opacity, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
       budget: preparationBudget,
-      fields: new FieldMapSource({
-        baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: spec => forecastScheduler.request(spec), coalesceSpans: true
-      }),
+      fields: new FieldMapSource(numericSource),
       onStatus: skyStatus => writer.notices({ skyStatus })
     });
     live.seam = new CoverageSeam(map);

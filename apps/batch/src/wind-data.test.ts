@@ -377,6 +377,52 @@ describe('lift pyramid', () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it('keeps a single strong signed cell at every coarser level of a strongest-aggregated field', async () => {
+    vi.resetModules();
+    vi.doMock('@av/contracts/wind-data', async (importOriginal: () => Promise<object>) => ({
+      ...await importOriginal(), FIELD_ENCODINGS: { 'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'strongest' } }
+    }));
+    const root = await mkdtemp(join(tmpdir(), 'av-field-strongest-'));
+    try {
+      const { createWindDataWriter: writerFor } = await import('./wind-data.js');
+      const fine = { kind: 'regular-latlon' as const, width: 300, height: 200, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+      // Field strides 1, 2 and 4: 4, 2 and 1 tiles across.
+      const native = { ...fine, width: 200, height: 50, dx: 1, dy: 1 }, plan = { native, fine };
+      const dense = (width: number, height: number, inside: (x: number, y: number) => boolean) => {
+        const output = new Uint8Array(Math.ceil(width * height / 8));
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (inside(x, y)) { const i = y * width + x; output[i >> 3] |= 1 << (i & 7); }
+        return sparseCoverageFromDense({ width, height, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo: new Uint8Array(output.length) });
+      };
+      const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, () => true);
+      const stored = coverage.blockIds.length * 256, nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!;
+      const lift = { values: new Float32Array(stored).fill(1500), flags: new Uint8Array(stored) };
+      const activeIndices = Uint32Array.from({ length: native.width * native.height }, (_, i) => i);
+      const n = activeIndices.length, values = (v: number) => new Float32Array(n).fill(v), zeros = () => new Uint8Array(n);
+      const aux = (v: number) => ({ values: values(v), missing: zeros() });
+      const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
+        missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
+      const prepared = { plan, fine: { mask: { coverage } }, native: { mask: { coverage: nativeCoverage } } } as unknown as WholeDomainPrepared;
+      const climb = { values: new Float32Array(nativeStored).fill(0.5), flags: new Uint8Array(nativeStored) };
+      climb.values[sparseCoverageLookup(nativeCoverage, 5, 3)!.offset] = -8;
+      const writer = writerFor(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
+      await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: new Float32Array(fine.width * fine.height), valid: new Uint8Array(fine.width * fine.height).fill(1) }, undefined,
+        { 'thermal-velocity': climb });
+      const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
+      // The descriptor names no reducer.
+      expect(descriptor.fields).toMatchObject([{ layer: 'thermal-velocity', scale: 100, offset: 1000, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }] }]);
+      expect(Object.keys(descriptor.fields[0])).not.toContain('aggregate');
+      const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/field-thermal-velocity-0.bin')), out = new Uint8Array(bytes.length);
+      for (let at = 0; at < bytes.length; at += FIELD_CHUNK_BYTES) out.set(fromBytePlanes(bytes.subarray(at, at + FIELD_CHUNK_BYTES), 3), at);
+      const view = new DataView(out.buffer), at = (chunk: number, x: number, y: number) => view.getUint16(chunk * FIELD_CHUNK_BYTES + (y * 64 + x) * 3, true);
+      // Chunks 0–3 are stride 1, 4–5 stride 2 and 6 stride 4.
+      expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)]).toEqual([200, 200, 200]);
+      expect([at(0, 4, 3), at(4, 3, 1), at(6, 0, 0)]).toEqual([1050, 1050, 1050]);
+    } finally {
+      vi.doUnmock('@av/contracts/wind-data'); vi.resetModules();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('treats halo cells as outside, keeps odd edge rows covered and aggregates each lift layer on its own', async () => {
     const root = await mkdtemp(join(tmpdir(), 'av-lift-halo-'));
     try {

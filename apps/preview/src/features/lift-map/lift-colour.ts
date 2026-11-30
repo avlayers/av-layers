@@ -1,35 +1,77 @@
 import type { LiftLayer, LiftMosaic } from '@av/client';
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
+import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { LIFT_VALUE_OFFSET } from '@av/contracts/wind-data';
+import { layerRecord } from '../../layers/registry';
 import { MAX_LIFT_VAL, STOP_RAMP_SIZE, compiledPalette, rampLutFor } from '../raster/tile-remap-core';
 import type { MapTheme } from '../../themes/registry';
 
 export type Rgba = readonly [number, number, number, number];
 
+/**
+ * One layer of a numeric mosaic as the map colours it: stored values and flags, and the rule
+ * that turns them into a ramp position. value = stored − `offset`; the ramp runs from
+ * `rampLow` over `rampSpan`, both in those units.
+ */
+export interface NumericPicture {
+  readonly values: Uint16Array;
+  readonly flags: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly offset: number;
+  readonly rampLow: number;
+  readonly rampSpan: number;
+  /** No-lift texels count as zero and draw `noLift` where they hold most weight (`zeroOnNoLiftInterpolation`). */
+  readonly zeroNoLift: boolean;
+  /** Values at or below zero draw nothing (`hideNonPositiveValues`). */
+  readonly hideNonPositive: boolean;
+  readonly noLift: Rgba;
+}
+
+const CLEAR: Rgba = [0, 0, 0, 0];
+
 /** The theme's 1024-entry lift ramp over 0 … 6700 m. */
 export const liftRamp = (theme: MapTheme): Uint8Array => rampLutFor(theme);
 
-/** The published no-lift colour for AGL lift, or transparent. MSL lift has no no-lift colour. */
+let publishedNoLift: Rgba | null = null;
+/** The published no-lift colour for a layer that zeroes no-lift cells (AGL lift), or transparent. */
 export function liftNoLiftColour(layer: LiftLayer): Rgba {
   const noLift = compiledPalette().noLift;
-  return layer === 'usable-lift-agl' && noLift ? [noLift[0]!, noLift[1]!, noLift[2]!, noLift[3]!] : [0, 0, 0, 0];
+  if (!LAYERS[layer].zeroOnNoLiftInterpolation || !noLift) return CLEAR;
+  return publishedNoLift ??= [noLift[0]!, noLift[1]!, noLift[2]!, noLift[3]!];
+}
+
+/** A lift layer's plane of a lift mosaic, in metres over 0 … `MAX_LIFT_VAL`. */
+export function liftPicture(mosaic: LiftMosaic, layer: LiftLayer): NumericPicture {
+  const agl = layerRecord(layer).lift?.reference === 'agl', spec = LAYERS[layer];
+  return {
+    values: agl ? mosaic.agl : mosaic.msl, flags: agl ? mosaic.aglFlags : mosaic.mslFlags, width: mosaic.width, height: mosaic.height,
+    offset: LIFT_VALUE_OFFSET, rampLow: 0, rampSpan: MAX_LIFT_VAL,
+    zeroNoLift: spec.zeroOnNoLiftInterpolation, hideNonPositive: spec.hideNonPositiveValues, noLift: liftNoLiftColour(layer)
+  };
+}
+
+/** A 1024-entry RGBA ramp sampling `sample(value, out, offset)` from `low` to `high`. */
+export function sampledRamp(low: number, high: number, sample: (value: number, out: Uint8Array, offset: number) => void): Uint8Array {
+  const ramp = new Uint8Array(STOP_RAMP_SIZE * 4);
+  for (let i = 0; i < STOP_RAMP_SIZE; i++) sample(low + (i / (STOP_RAMP_SIZE - 1)) * (high - low), ramp, i * 4);
+  return ramp;
 }
 
 const clampIndex = (value: number, size: number) => Math.min(size - 1, Math.max(0, value));
 
-/**
- * Colours one point at texel coordinate (`x`, `y`), where texel centres sit at k + 0.5, into
- * `out` as straight-alpha RGBA (alpha 0 = discarded). This is the lift map fragment shader on
- * the CPU at opacity 1; the GPU layer is tested against it. The shader also multiplies alpha
- * by the layer opacity.
- */
+/** `colourLiftTexel` with an explicit no-lift colour, for the browser check and tests. */
 export function colourLiftTexel(mosaic: LiftMosaic, layer: LiftLayer, x: number, y: number, ramp: Uint8Array, noLift: Rgba, out: Uint8ClampedArray | Uint8Array, offset = 0): void {
-  const agl = layer === 'usable-lift-agl';
-  colourTexel(agl ? mosaic.agl : mosaic.msl, agl ? mosaic.aglFlags : mosaic.mslFlags, agl, mosaic.width, mosaic.height, x, y, ramp, noLift, out, offset);
+  colourTexel({ ...liftPicture(mosaic, layer), noLift }, x, y, ramp, out, offset);
 }
 
-/** `colourLiftTexel` on one layer's planes; it allocates nothing, since day previews call it per pixel. */
-function colourTexel(raw: Uint16Array, flags: Uint8Array, agl: boolean, width: number, height: number, x: number, y: number, ramp: Uint8Array, noLift: Rgba, out: Uint8ClampedArray | Uint8Array, offset: number): void {
+/**
+ * Colours one point at texel coordinate (`x`, `y`), where texel centres sit at k + 0.5, into
+ * `out` as straight-alpha RGBA (alpha 0 = discarded). This is the numeric map fragment shader
+ * (lift-map-layer.ts) on the CPU at opacity 1; the GPU layer is tested against it. The shader
+ * also multiplies alpha by the layer opacity. It allocates nothing, since day previews call it per pixel.
+ */
+export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0): void {
+  const { values: raw, flags, width, height, zeroNoLift, noLift } = picture;
   if (!width || !height) { out.fill(0, offset, offset + 4); return; }
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
   let value = 0, noLiftWeight = 0, gap = false;
@@ -37,25 +79,25 @@ function colourTexel(raw: Uint16Array, flags: Uint8Array, agl: boolean, width: n
     const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
     const status = flags[i]! & STATUS_MASK, weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
     if (status >= STATUS_UNAVAILABLE) { gap = true; continue; }
-    let texelValue = raw[i]! - LIFT_VALUE_OFFSET;
-    if (status === STATUS_NO_LIFT && agl) { texelValue = 0; noLiftWeight += weight; }
+    let texelValue = raw[i]! - picture.offset;
+    if (status === STATUS_NO_LIFT && zeroNoLift) { texelValue = 0; noLiftWeight += weight; }
     value += weight * texelValue;
   }
   if (gap) {
     const i = clampIndex(Math.floor(y), height) * width + clampIndex(Math.floor(x), width), status = flags[i]! & STATUS_MASK;
     if (status >= STATUS_UNAVAILABLE) { out.fill(0, offset, offset + 4); return; }
-    const noLiftNearest = status === STATUS_NO_LIFT && agl;
-    value = noLiftNearest ? 0 : raw[i]! - LIFT_VALUE_OFFSET;
+    const noLiftNearest = status === STATUS_NO_LIFT && zeroNoLift;
+    value = noLiftNearest ? 0 : raw[i]! - picture.offset;
     noLiftWeight = noLiftNearest ? 1 : 0;
   }
-  if (agl && noLiftWeight > 0.5) {
+  if (zeroNoLift && noLiftWeight > 0.5) {
     if (noLift[3] > 0) { out[offset] = noLift[0]; out[offset + 1] = noLift[1]; out[offset + 2] = noLift[2]; out[offset + 3] = noLift[3]; }
     else out.fill(0, offset, offset + 4);
     return;
   }
-  if (agl && value <= 0) { out.fill(0, offset, offset + 4); return; }
+  if (picture.hideNonPositive && value <= 0) { out.fill(0, offset, offset + 4); return; }
   // Linear ramp lookup at t × 1023, as `texture()` filters the 1024-texel ramp.
-  const position = Math.min(1, Math.max(0, value / MAX_LIFT_VAL)) * (STOP_RAMP_SIZE - 1), low = Math.floor(position), high = Math.min(STOP_RAMP_SIZE - 1, low + 1), t = position - low;
+  const position = Math.min(1, Math.max(0, (value - picture.rampLow) / picture.rampSpan)) * (STOP_RAMP_SIZE - 1), low = Math.floor(position), high = Math.min(STOP_RAMP_SIZE - 1, low + 1), t = position - low;
   const alpha = ramp[low * 4 + 3]! + (ramp[high * 4 + 3]! - ramp[low * 4 + 3]!) * t;
   if (alpha <= 0) { out.fill(0, offset, offset + 4); return; }
   for (let channel = 0; channel < 3; channel++) out[offset + channel] = Math.round(ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t);
@@ -63,14 +105,13 @@ function colourTexel(raw: Uint16Array, flags: Uint8Array, agl: boolean, width: n
 }
 
 /** Texel-space rectangle drawn into a target image. */
-interface LiftCrop { x: number; y: number; width: number; height: number }
+interface TexelCrop { x: number; y: number; width: number; height: number }
 
-/** Colours `crop` of a mosaic into `target`, sampling each pixel centre. */
-export function colourLiftMosaic(mosaic: LiftMosaic, layer: LiftLayer, ramp: Uint8Array, noLift: Rgba, target: ImageData, crop: LiftCrop): void {
-  const { width, height, data } = target, agl = layer === 'usable-lift-agl';
-  const raw = agl ? mosaic.agl : mosaic.msl, flags = agl ? mosaic.aglFlags : mosaic.mslFlags;
+/** Colours `crop` of a picture into `target`, sampling each pixel centre. */
+export function colourMosaic(picture: NumericPicture, ramp: Uint8Array, target: ImageData, crop: TexelCrop): void {
+  const { width, height, data } = target;
   for (let row = 0; row < height; row++) {
     const y = crop.y + (row + 0.5) * crop.height / height;
-    for (let column = 0; column < width; column++) colourTexel(raw, flags, agl, mosaic.width, mosaic.height, crop.x + (column + 0.5) * crop.width / width, y, ramp, noLift, data, (row * width + column) * 4);
+    for (let column = 0; column < width; column++) colourTexel(picture, crop.x + (column + 0.5) * crop.width / width, y, ramp, data, (row * width + column) * 4);
   }
 }
