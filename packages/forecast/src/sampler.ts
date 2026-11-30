@@ -4,6 +4,14 @@ import { CONVERGENCE_LAYER_IDS, LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTS
 type ReductionSpec = Pick<LayerSpec, 'supportsNoLift' | 'supportsLiftFlags' | 'noLiftSampleValue' | 'zeroOnNoLiftInterpolation'> & { readonly noLiftUnknown?: boolean };
 const NOT_EVALUATED_SPECS: Partial<Record<LayerId, ReductionSpec>> = Object.fromEntries(CONVERGENCE_LAYER_IDS.map(id => [id, { ...LAYERS[id], noLiftUnknown: true }]));
 const reductionSpec = (layer: LayerId | ReductionSpec): ReductionSpec => typeof layer === 'string' ? NOT_EVALUATED_SPECS[layer] ?? LAYERS[layer] : layer;
+const notEvaluated = new WeakMap<ReductionSpec, ReductionSpec>();
+/** How to sample `layer` under the `spec` a build published for it (`sampleCells`); convergence layers sample no-lift as not evaluated. */
+export function publishedReduction(layer: LayerId, spec: ReductionSpec): ReductionSpec {
+  if (!NOT_EVALUATED_SPECS[layer]) return spec;
+  let marked = notEvaluated.get(spec);
+  if (!marked) notEvaluated.set(spec, marked = { ...spec, noLiftUnknown: true });
+  return marked;
+}
 import { isValidGridGeometry, LAMBERT_GRID_FIELDS, locateSampleCell, nearerContributor, prepareGridGeometry, ROTATED_GRID_FIELDS, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry, type LambertConformalGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
 export { nearerContributor } from '@av/contracts/geometry';
 import { getBit, isCovered, type CoverageMask } from '@av/contracts/coverage-query';

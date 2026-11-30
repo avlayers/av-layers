@@ -5,7 +5,7 @@ import {
 } from '@av/contracts';
 import {
   packedCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample,
-  readProfileRecord, sampleCells, samplingCovered, type NativeProfile,
+  publishedReduction, readProfileRecord, sampleCells, samplingCovered, type NativeProfile,
   type SamplePlan
 } from '@av/forecast';
 import {
@@ -86,7 +86,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
           const shard = shards[packed.shard]!;
           jobs.push({ shard, ...packed.byteRange, apply(bytes) {
             for (const { frameId, layer, channel } of samples) {
-              const sample = sampleCells(plan, packedCellsFromRange(packed, bytes, channel), m.descriptors.layers[layer]);
+              const sample = sampleCells(plan, packedCellsFromRange(packed, bytes, channel), publishedReduction(layer, m.descriptors.layers[layer]));
               const formatted = { ...sample, status: SAMPLE_STATUSES[sample.status], surfaceId: surface.id };
               allValues.get(frameId)![layer] = formatted;
               if (layers.includes(layer)) values.get(frameId)![layer] = formatted;
