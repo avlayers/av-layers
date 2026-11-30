@@ -110,9 +110,9 @@ describe('implemented method snapshots', () => {
     expect(parsed.methods[LIFT_METHOD.id].requiredInputs).not.toContain('pressureLevelsHpa');
   });
 
-  it('admits only the needed precipitation definition for a precipitation-only product', () => {
-    const descriptors = createProductDescriptors({ ...INDEXED_PRODUCT, layers: ['precip-rate'] });
-    expect(Object.keys(descriptors.methods)).toEqual(['trailing-precipitation-rate-v2']);
+  it('admits only the needed precipitation definition beside one lift layer', () => {
+    const descriptors = createProductDescriptors({ ...INDEXED_PRODUCT, layers: ['usable-lift-msl', 'precip-rate'] });
+    expect(Object.keys(descriptors.methods)).toEqual([descriptors.layers['usable-lift-msl']!.methodId, 'trailing-precipitation-rate-v2']);
     expect(descriptors.methods[PRECIPITATION_ALL_HOURS_METHOD.id]?.requiredInputs).toEqual(['precipitationMmPerHour']);
     expect(Object.values(descriptors.methods[PRECIPITATION_ALL_HOURS_METHOD.id]!.inputs)).toEqual([
       { id: 'precipitationMmPerHour', quantity: 'liquid-water-equivalent-precipitation-rate', units: 'mm/h', dimensions: 'cell', verticalReference: 'surface', timeSupport: 'interval-mean', missingness: 'explicit-cell-mask' }

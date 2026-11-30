@@ -216,8 +216,10 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
       || m.layers.some(layer => !product.layers.includes(layer))) {
     fail(503, 'publication-invalid', 'Publication does not match admitted product');
   }
-  const expected = withPublishedPresentation(createWholeDomainDescriptors({ ...product, layers: m.layers }), m);
-  if (product.terrainSubdivisionFactor === undefined || !sameJsonValue(m.descriptors, expected)) fail(503, 'publication-invalid', 'Publication does not match admitted product');
+  const admitted = { ...product, layers: m.layers };
+  const matches = (legacyRainTiles: boolean) => sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyRainTiles }), m));
+  // Legacy rain tiles: delete the `true` branch once builds published before precip-rate became samples-only have expired.
+  if (product.terrainSubdivisionFactor === undefined || !(matches(false) || matches(true))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
   let plan: ReturnType<typeof planWholeDomainGrid>;
   try { plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor); }
   catch { return fail(503, 'publication-invalid', 'Invalid product grid'); }

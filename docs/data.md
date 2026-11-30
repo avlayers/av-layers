@@ -31,7 +31,10 @@ Samples carry the value and status.
 Each build's manifest descriptors list its available layers and delivery.
 [Native fields](../packages/contracts/src/layers.ts) add lift, flux,
 surface, cloud, stability and wind samples. Map layers carry palettes; native
-scalar channels use point queries.
+scalar channels use point queries. Maps draw `precip-rate` from its
+[`field-precip-rate`](#numeric-wind-map-data) map data. Builds published before
+that change list `precip-rate` with the `rain` palette, and the API serves their
+tiles until those builds expire.
 
 GFS, RRFS and HRDPS use surface CAPE and valid-time 10 m gusts (`GUST` or
 `GUST_AGL-10m`); HRDPS masks `CAPE_Sfc` sentinels (`-1`, `-999`) as unavailable. ICON-EU uses

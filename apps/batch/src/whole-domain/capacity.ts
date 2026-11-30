@@ -1,5 +1,5 @@
-import { CELL_BYTES, coverageAtZoom, LAYERS, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, RASTER_TILE_SIZE, renderedLayers, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
-import { prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
+import { CELL_BYTES, coverageAtZoom, LAYERS, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
+import { DENSE_FRAME_LAYERS, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
 import type { PreparedPackedTerrainColumns } from '@av/forecast/refinement';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from '../capacity.js';
 import { rasterWorkerCount, RASTER_WORKER_RESERVE_BYTES } from '../raster-pool.js';
@@ -109,18 +109,21 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   const fineActive = fine.coverage.offsets[fine.coverage.blockIds.length]!;
   const layouts = wholeDomainSampleGroupLayouts(input);
   const nativeSampleBytes = (layouts.native?.storedCells ?? 0) * frames * nativeLayers * CELL_BYTES, fineSampleBytes = (layouts.fine?.storedCells ?? 0) * mapFrames * fineLayers * CELL_BYTES;
-  const nativeSampleOnly = input.product.layers.filter(layer => layerSurface(layer) === 'native' && LAYERS[layer].delivery === 'samples-only').length;
-  const renderedNativeLayers = nativeLayers - nativeSampleOnly;
+  const renderedNativeLayers = nativeLayers - input.product.layers.filter(layer => layerSurface(layer) === 'native' && LAYERS[layer].delivery === 'samples-only').length;
+  const profiled = publishesNativeProfiles(input.product.layers);
+  // deriveFrame fields are dense on the native grid; other native layers stay packed.
+  const denseLayers = input.product.layers.filter(layer => DENSE_FRAME_LAYERS.includes(layer));
+  const denseNativeLayers = denseLayers.filter(layer => layerSurface(layer) === 'native').length;
   const tiles = mapFrames * (renderedNativeLayers * coveredTiles(coverageAtZoom(input.nativeMask, input.product.maxNativeZoom)) +
     fineLayers * coveredTiles(coverageAtZoom(fine, input.product.maxNativeZoom)));
   if (fineActive < 1 || fine.coverage.blockIds.length < 1) throw new Error('Fine coverage has no sample blocks');
   const nativeCells = input.plan.native.width * input.plan.native.height;
-  const nativeFields = nativeCells * (mapFrames ? renderedLayers(input.product.layers).length : renderedNativeLayers) * CELL_BYTES;
+  const nativeFields = nativeCells * (mapFrames ? denseLayers.length : denseNativeLayers) * CELL_BYTES;
   const fineFields = mapFrames ? fineActive * TERRAIN_COLUMN_METHOD.outputs.length * CELL_BYTES : 0;
   const coverageBytes = (mask: SparseCoverageMask) => mask.tiles.byteLength + mask.coverage.blockIds.byteLength + mask.coverage.offsets.byteLength + mask.coverage.output.byteLength + mask.coverage.halo.byteLength;
   const fineMaskBytes = coverageBytes(fine);
   const sharedInputBytes = Math.max(nativeCells * renderedNativeLayers * CELL_BYTES + nativeMaskBytes, fineActive * fineLayers * CELL_BYTES + fineMaskBytes);
-  const profileLayout = nativeSampleOnly ? prepareShardedSamplePackLayout(input.plan.native, input.nativeBlocks, input.groupFrames ?? frames, MAX_V5_SHARD_BYTES, profileRecordBytes(maxLevels)) : null;
+  const profileLayout = profiled ? prepareShardedSamplePackLayout(input.plan.native, input.nativeBlocks, input.groupFrames ?? frames, MAX_V5_SHARD_BYTES, profileRecordBytes(maxLevels)) : null;
   const profileBytes = (profileLayout?.storedCells ?? 0) * frames * profileRecordBytes(maxLevels);
   const numericBytes = nativeSampleBytes + fineSampleBytes + profileBytes;
   const shards = [...(layouts.native?.shards ?? []), ...(layouts.fine?.shards ?? []), ...(profileLayout?.shards ?? [])];
@@ -133,8 +136,8 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     nativeFrame,
     prefetchFrame: nativeFrame,
     nativeFields,
-    packedNativeFields: nativeActive * nativeSampleOnly * CELL_BYTES,
-    profiles: nativeSampleOnly ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
+    packedNativeFields: nativeActive * (nativeLayers - denseNativeLayers) * CELL_BYTES,
+    profiles: profiled ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,

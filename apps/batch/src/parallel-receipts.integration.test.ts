@@ -141,7 +141,8 @@ describe('whole-domain parallel receipt integrity', () => {
     try { manifest = manifestV5Schema.parse(JSON.parse(await readFile(await finalize(out, onValidated), 'utf8'))); }
     finally { clock.mockRestore(); }
     expect(manifest.version).toBe(5);
-    expect(manifest.artifacts).toHaveLength(manifest.frames.length * manifest.layers.length);
+    expect(manifest.layers).toContain('precip-rate');
+    expect(manifest.artifacts.map(artifact => artifact.layer)).toEqual(manifest.frames.flatMap(() => ['usable-lift-msl', 'usable-lift-agl']));
     expect(manifest.metrics.phasesMs).toMatchObject({ preparationMs: plan.preparation!.elapsedMs, assemblyMs: expect.any(Number), validateMs: expect.any(Number) });
     const phases = manifest.metrics.phasesMs as { assemblyMs: number; validateMs: number };
     expect(phases.assemblyMs).toBeGreaterThanOrEqual(25);

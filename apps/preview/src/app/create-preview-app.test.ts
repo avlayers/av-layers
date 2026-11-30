@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild, legacyRainTileDescriptors } from '../../../../tests/forecast-fixture';
 import type { PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';
@@ -107,7 +107,7 @@ async function harness(wind = false) {
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {});
   const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null } as unknown as HTMLElement;
-  const build = fixtureBuild({ mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+  const build = fixtureBuild({ ...legacyRainTileDescriptors(), mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
   if (wind) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const frames = build.manifest.frames;
   const requests: { resolve: (result: unknown) => void; signal: AbortSignal }[] = [];

@@ -1,6 +1,6 @@
 import { INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleResponseV5Schema, type ManifestV5 } from '@av/contracts';
+import { CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleResponseV5Schema, type LayerId, type ManifestV5 } from '@av/contracts';
 import { ApiClient, layerMaxZoom, previewRasterSource } from '@av/client';
 import { createApp } from '../src/index';
 import { coverageMemory } from '../src/coverage';
@@ -61,10 +61,10 @@ describe('frame-group v5 serving', () => {
       return fixture.request(url.pathname + url.search);
     } });
     const pinned = await api.latest(options.product.modelId);
-    for (const layer of pinned.manifest.layers) {
-      const zoom = layerMaxZoom(pinned.manifest, layer);
-      expect(zoom).toBe(options.maxZoom);
-      expect(previewRasterSource(pinned.templates[layer], pinned.manifest.frames[0].id, zoom, 'Fixture').maxzoom).toBe(zoom);
+    for (const layer of pinned.manifest.layers) expect(layerMaxZoom(pinned.manifest, layer)).toBe(options.maxZoom);
+    expect(Object.keys(pinned.templates)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
+    for (const [layer, template] of Object.entries(pinned.templates)) {
+      expect(previewRasterSource(template, pinned.manifest.frames[0].id, layerMaxZoom(pinned.manifest, layer as LayerId), 'Fixture').maxzoom).toBe(options.maxZoom);
     }
     const indices = fixture.manifest.frames.map((_, index) => index);
     const series = await api.sample(pinned, { ...commonPoint, frames: 'all' });

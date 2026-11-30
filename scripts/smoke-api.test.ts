@@ -138,7 +138,7 @@ it('bounds the complete publication check even when nested readiness retries kee
     setTimeout(() => controller.abort(new Error('Probe deadline reached')), milliseconds);
     return controller.signal;
   });
-  const manifest = fixtureManifestV5({ layers: ['precip-rate'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   const fetchImpl = vi.fn<typeof fetch>(async () => new Response('offline', { status: 503 }));
   const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl })).rejects.toThrow('Probe deadline reached');
   await vi.advanceTimersByTimeAsync(60_000);
@@ -159,7 +159,7 @@ it('rejects oversized declared or streamed probe bodies and cancels the stream',
 });
 
 it('uses one pinned build for the shared sample/tile probe and propagates serving failures', async () => {
-  const manifest = fixtureManifestV5({ layers: ['precip-rate'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: Object.fromEntries(manifest.layers.map(layer => [layer, 'unused'])) as PinnedBuild['templates'] };
   const latest = vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
   const sampleLayer = () => ({ value: 1, surfaceId: manifest.surfaces[0]!.id, status: 'valid' as const, support: 0, interpolated: false });
@@ -203,12 +203,12 @@ describe('deployment publication readiness', () => {
   const catalog = () => PRODUCTS.map(({ modelId }) => ({ model: modelId, available: modelId !== eventModel,
     ...(modelId === eventModel ? { error: 'publication-unavailable' } : {}) }));
   function fixture(models: unknown = catalog()) {
-    const builds = new Map(PRODUCTS.map(({ modelId }) => [modelId, fixtureBuild({ model: modelId, layers: ['precip-rate'] })]));
+    const builds = new Map(PRODUCTS.map(({ modelId }) => [modelId, fixtureBuild({ model: modelId, layers: ['usable-lift-msl'] })]));
     const latest = vi.spyOn(ApiClient.prototype, 'latest').mockImplementation(async model => builds.get(model)!);
     const sample = vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async ({ manifest }, request) => ({
       version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon,
       method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
-      frames: manifest.frames.map(frame => ({ ...frame, layers: { 'precip-rate': {
+      frames: manifest.frames.map(frame => ({ ...frame, layers: { 'usable-lift-msl': {
         value: 1, surfaceId: manifest.surfaces[0]!.id, status: 'valid', support: 0, interpolated: false
       } } }))
     }));
@@ -394,7 +394,7 @@ it('samples every v5 surface through one, listed and all frame selections', asyn
 });
 
 it('uses a bounded covered land candidate when the descriptor center is outside coverage', async () => {
-  const manifest = fixtureManifestV5({ layers: ['precip-rate'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   manifest.descriptors.bounds = [-180, -55, 180, 65];
   const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} as PinnedBuild['templates'] };
   vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
@@ -417,7 +417,7 @@ it('uses a bounded covered land candidate when the descriptor center is outside 
 });
 
 it('fails clearly when every bounded candidate is outside coverage', async () => {
-  const manifest = fixtureManifestV5({ layers: ['precip-rate'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   manifest.descriptors.bounds = [-180, -55, 180, 65];
   const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} as PinnedBuild['templates'] };
   vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
@@ -440,7 +440,7 @@ it('fails clearly when every bounded candidate is outside coverage', async () =>
 });
 
 it.each([false, true])('pages native profiles and records tile metrics with front-cache hit=%s', async frontHit => {
-  const legacy = fixtureManifestV5({ layers: ['precip-rate'] });
+  const legacy = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   const product = DEFAULT_PRODUCT, nativeLayers = product.layers.filter(layer => layerSurface(layer) === 'native');
   const frames = product.frameHours.map(hour => ({ ...legacy.frames[0]!, id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(Date.parse(legacy.cycle) + hour * 3_600_000).toISOString() }));
   const manifest = { ...legacy, version: 5, layers: product.layers, descriptors: createWholeDomainDescriptors(product), frames, mapFrameCount: 24,
@@ -485,7 +485,7 @@ it.each([false, true])('pages native profiles and records tile metrics with fron
 });
 
 it('accepts zero and missing weather samples from one pinned build', async () => {
-  const manifest = fixtureManifestV5({ layers: ['precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg'] });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl', 'precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg'] });
   const build: PinnedBuild = { manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) };
   type WeatherSample = { frames: Array<{ layers: Record<string, { status: string; value: number | null }> }> };
   const sample = vi.fn(async (): Promise<WeatherSample> => ({ frames: [{ layers: Object.fromEntries(['precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg'].map(layer => [layer, { status: 'valid', value: 0 }])) }] }));

@@ -89,7 +89,7 @@ uploads and receipt partition before publication. See the
 [batch guide](../apps/batch/README.md#parallel-builds) for the worker flow and
 [capacity checks](../apps/batch/src/capacity.ts) for build budgets.
 
-Each layer and frame writes one composited PMTiles archive. Version-5 manifests
+Each lift layer and frame writes one composited PMTiles archive. Version-5 manifests
 assign each layer to a native or fine surface with sparse coverage and bounded
 sample shards. Point queries read bounded ranges per selected surface and frame
 group. Tiles and point queries share packed fields and interpolation logic.

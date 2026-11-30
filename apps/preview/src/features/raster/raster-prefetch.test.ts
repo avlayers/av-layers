@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild, legacyRainTileDescriptors } from '../../../../../tests/forecast-fixture';
 import { predictSelections, timelineFrames } from './raster-prefetch';
 import type { RasterSelection } from './raster-slots';
 
-const build = fixtureBuild();
+const build = fixtureBuild(legacyRainTileDescriptors());
 const at = (layer: RasterSelection['layer'], frame: string): RasterSelection => ({ build, layer, frame });
 const ids = (selections: RasterSelection[]) => selections.map(s => `${s.layer}@${s.frame}`);
 
@@ -24,7 +24,7 @@ it('follows the scrub direction and turns back at the last frame', () => {
 
 it('puts a preferred selection from the same build first', () => {
   expect(ids(predictSelections(at('usable-lift-msl', 'f009'), at('precip-rate', 'f003'), 1))[0]).toBe('precip-rate@f003');
-  expect(ids(predictSelections(at('usable-lift-msl', 'f009'), { ...at('precip-rate', 'f003'), build: fixtureBuild() }, 1))[0]).toBe('usable-lift-msl@f012');
+  expect(ids(predictSelections(at('usable-lift-msl', 'f009'), { ...at('precip-rate', 'f003'), build: fixtureBuild(legacyRainTileDescriptors()) }, 1))[0]).toBe('usable-lift-msl@f012');
   expect(predictSelections(null, null, undefined)).toEqual([]);
 });
 

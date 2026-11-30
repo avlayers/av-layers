@@ -111,7 +111,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   } },
   'precip-rate': { surface: 'native', spec: {
     label: 'Precipitation rate', quantity: 'precipitation-rate', verticalReference: 'surface',
-    timeSupport: 'interval-mean', methodId: ALL_HOURS_PRECIP_METHOD_ID, kind: 'scalar', units: 'mm/h', palette: 'rain',
+    timeSupport: 'interval-mean', methodId: ALL_HOURS_PRECIP_METHOD_ID, kind: 'scalar', units: 'mm/h', delivery: 'samples-only',
     supportsNoLift: false, supportsLiftFlags: false, noLiftSampleValue: null, zeroOnNoLiftInterpolation: false, hideNonPositiveValues: false
   } },
   'thermal-velocity': nativeLayer('soaring', {
@@ -146,7 +146,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];
 type DefaultRenderedLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['spec'] extends { delivery: 'samples-only' } ? never : K }[LayerId];
 const FINE_LAYERS = ['usable-lift-msl', 'usable-lift-agl'] as const satisfies readonly FineLayerId[];
-const DEFAULT_RENDERED_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'] as const satisfies readonly DefaultRenderedLayerId[];
+const DEFAULT_RENDERED_LAYERS = ['usable-lift-msl', 'usable-lift-agl'] as const satisfies readonly DefaultRenderedLayerId[];
 const FINE_LAYER_SET: ReadonlySet<LayerId> = /* @__PURE__ */ new Set<FineLayerId>(FINE_LAYERS satisfies Exclude<FineLayerId, (typeof FINE_LAYERS)[number]> extends never ? readonly FineLayerId[] : never);
 const DEFAULT_RENDERED_SET: ReadonlySet<LayerId> = /* @__PURE__ */ new Set<DefaultRenderedLayerId>(DEFAULT_RENDERED_LAYERS satisfies Exclude<DefaultRenderedLayerId, (typeof DEFAULT_RENDERED_LAYERS)[number]> extends never ? readonly DefaultRenderedLayerId[] : never);
 
@@ -172,11 +172,9 @@ export function isLayerId(value: string): value is LayerId {
 export function layerSurface(layer: LayerId): 'native' | 'fine' {
   return FINE_LAYER_SET.has(layer) ? 'fine' : 'native';
 }
+/** Native-method layers read model columns, so their builds publish native profile packs. */
 export function publishesNativeProfiles(layers: readonly LayerId[]): boolean {
-  return layers.some(id => {
-    const entry = LAYER_REGISTRY[id];
-    return entry.surface === 'native' && 'delivery' in entry.spec && entry.spec.delivery === 'samples-only';
-  });
+  return layers.some(id => 'methodGroup' in LAYER_REGISTRY[id]);
 }
 export function renderedLayers(layers: readonly LayerId[], descriptors?: Readonly<Record<string, Pick<LayerSpec, 'delivery'>>>): LayerId[] {
   return layers.filter(id => descriptors ? descriptors[id]?.delivery !== 'samples-only' : DEFAULT_RENDERED_SET.has(id));
@@ -197,7 +195,6 @@ export function paletteBinIndex(layer: LayerId, value: number | null, status: nu
   const spec = LAYERS[layer];
   if ((spec.supportsNoLift && code === STATUS_NO_LIFT) || value === null || !Number.isFinite(value) || (spec.hideNonPositiveValues && value <= 0)) return -1;
   const palette = PALETTES[layerPalette(layer)];
-  if ('transparentBelow' in palette && value < palette.transparentBelow) return -1;
   const maxBin = Math.min(colorCount ?? palette.colors.length, palette.edges.length) - 1;
   for (let i = maxBin; i > 0; i--) if (value >= palette.edges[i]) return i;
   return 0;

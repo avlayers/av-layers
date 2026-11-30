@@ -12,6 +12,7 @@ interface PointBuildOptions {
   profiles?: boolean;
   profileLevels?: number;
   layers?: readonly LayerId[];
+  descriptors?: ManifestV5['descriptors'];
 }
 
 /** GFS fields on a tiny grid with selectable surfaces and frame axes. */
@@ -22,7 +23,7 @@ export function fixturePointBuild(options: PointBuildOptions = {}): PinnedBuild 
   const frames = frameHours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`,
     validTime: new Date(cycle + hour * 3600000).toISOString(), intervalEnd: new Date(cycle + hour * 3600000).toISOString(),
     intervalStart: new Date(cycle + (hour - sourceIntervalHours(product, hour)) * 3600000).toISOString() }));
-  const build = fixtureBuild({ frames, mapFrameCount: count, layers: [...(options.layers ?? product.layers)] });
+  const build = fixtureBuild({ frames, mapFrameCount: count, layers: [...(options.layers ?? product.layers)], ...(options.descriptors ? { descriptors: options.descriptors } : {}) });
   if (options.profiles) attachProfiles(build.manifest, `builds/gfs/${build.manifest.buildId}`, options.profileLevels);
   return build;
 }

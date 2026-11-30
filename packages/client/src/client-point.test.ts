@@ -6,6 +6,7 @@ import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
 import type { PointSeries } from './client-types';
 import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample } from '../../../tests/client-point-fixture';
+import { legacyRainTileDescriptors } from '../../../tests/forecast-fixture';
 
 const point = { lat: 32.9, lon: -117.25 };
 function setup() {
@@ -50,7 +51,8 @@ describe('cached point forecast pages', () => {
   });
 
   it.each([{ lift: [] }, { lift: ['usable-lift-agl'] }] as const)('requests only the lift channels a profiled build publishes ($lift)', async ({ lift }) => {
-    const build = fixtureProfileBuild({ layers: ['precip-rate', ...lift], frameHours: [1, 2], mapFrameCount: 1 });
+    // A build without lift needs another tiled layer: precip-rate as published before it became samples-only.
+    const build = fixtureProfileBuild({ layers: ['precip-rate', ...lift], frameHours: [1, 2], mapFrameCount: 1, ...(lift.length ? {} : legacyRainTileDescriptors()) });
     manifestV5Schema.parse(build.manifest);
     const fetchImpl = vi.fn<typeof fetch>(async input => new Response(JSON.stringify(fixturePointFetch(build, String(input)))));
     const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(build.manifest.createdAt) });

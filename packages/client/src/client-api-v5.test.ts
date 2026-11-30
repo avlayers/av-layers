@@ -2,7 +2,7 @@ import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ExpiredBuildError, InvalidApiResponseError } from './index';
 import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, sampleResponseV5Schema, LIFT_METHOD,
-  computeFreshness, latestV5Schema, profileResponseSchema, estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES,
+  computeFreshness, latestV5Schema, profileResponseSchema, renderedLayers, estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES,
   type LayerId, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { deriveSoaringViews } from '@av/soaring';
 import { profileRecordBytes } from '@av/forecast';
@@ -21,7 +21,7 @@ const manifest: ManifestV5 = manifestV5Schema.parse({
   method: { id: [...new Set(INDEXED_PRODUCT.layers.map(layer => descriptors.layers[layer].methodId))].join('+'), hash: hash('a') },
   frames: [{ id: 'h001', validTime: created, intervalStart: '2026-10-31T23:00:00.000Z', intervalEnd: created }],
   layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'],
-  artifacts: (['usable-lift-msl', 'usable-lift-agl', 'precip-rate'] as LayerId[]).map(layer => ({ layer, frame: 'h001', tilesKey: `${prefix}/${layer}/h001.pmtiles`, tilesSha256: hash('b') })),
+  artifacts: (['usable-lift-msl', 'usable-lift-agl'] as LayerId[]).map(layer => ({ layer, frame: 'h001', tilesKey: `${prefix}/${layer}/h001.pmtiles`, tilesSha256: hash('b') })),
   surfaces: [
     {
       id: 'fine', kind: 'fine', grid: { kind: 'regular-latlon', width: 2, height: 2, lon0: 0, lat0: 1, dx: 1, dy: -1, wrapLongitude: false, earthRadiusM: 6371229 }, gridHash,
@@ -38,14 +38,14 @@ const manifest: ManifestV5 = manifestV5Schema.parse({
     }
   ],
   source: { provider: 'NOAA', provenanceKey: `${prefix}/provenance.json`, provenanceSha256: hash('a') },
-  tool: { useStoredMslNoLift: true }, palettes: ['lift', 'rain'], metrics: {}
+  tool: { useStoredMslNoLift: true }, palettes: ['lift'], metrics: {}
 });
 
 function latestPayload() {
   return latestV5Schema.parse({
     pointer: { version: 1, model: 'gfs', latestBuildId: buildId, retained: [{ buildId, manifestKey: `${prefix}/manifest.json`, cycle: created, expiresAt }] },
     manifest,
-    templates: Object.fromEntries(manifest.layers.map(layer => [layer, `https://api.test/tiles/gfs/${buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`])),
+    templates: Object.fromEntries(renderedLayers(manifest.layers, manifest.descriptors.layers).map(layer => [layer, `https://api.test/tiles/gfs/${buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`])),
     freshness: computeFreshness(manifest, Date.parse(created))
   });
 }
@@ -207,7 +207,7 @@ describe('ApiClient v5 pinning', () => {
     const build = await api.latest('gfs');
     expect(build.manifest.layers).toContain('thermal-velocity');
     expect(build.templates).not.toHaveProperty('thermal-velocity');
-    expect(Object.keys(build.templates)).toEqual(manifest.layers);
+    expect(Object.keys(build.templates)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
   });
 
   it.each(['shared', 'own'] as const)('samples a known field from a publication that appends a sample-only scalar (%s)', async mode => {
@@ -333,7 +333,7 @@ describe('ApiClient v5 pinning', () => {
   });
 
   it('requires every rendered layer template', async () => {
-    const payload = nativeLatestPayload(); delete payload.templates!['precip-rate'];
+    const payload = nativeLatestPayload(); delete payload.templates!['usable-lift-agl'];
     const { client: api } = client(() => payload);
     await expect(api.latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
   });
@@ -344,7 +344,8 @@ describe('ApiClient v5 pinning', () => {
     const build = await api.latest('gfs');
     expect(fetchImpl).toHaveBeenCalledWith('https://api.test/v1/models/gfs/latest?expand=manifest', expect.anything());
     expect(build.manifest.surfaces.every(surface => surface.samples.format === 'frame-group-block-shards-v1')).toBe(true);
-    expect(build.templates['precip-rate']).toContain('/precip-rate/');
+    expect(build.templates['usable-lift-agl']).toContain('/usable-lift-agl/');
+    expect(build.templates).not.toHaveProperty('precip-rate');
     expect(build.expiresAtMs).toBe(Date.parse(expiresAt));
   });
 

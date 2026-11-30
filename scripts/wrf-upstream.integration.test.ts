@@ -183,7 +183,7 @@ it('builds and serves committed private UPP runs in both hemispheres', async ({ 
         const virtualTemperature = 286.15 * (1 + 0.61 * 0.007);
         const omega = -0.5 * 95_000 * 9.80665 / (287.05 * virtualTemperature);
         expect(Math.abs(firstLevel.omegaPaS! - omega)).toBeLessThan(0.051);
-        const tile = await read(`/tiles/${model}/${buildId}/precip-rate/f001/0/0/0.webp`);
+        const tile = await read(`/tiles/${model}/${buildId}/usable-lift-agl/f001/0/0/0.webp`);
         expect(tile.headers.get('content-type')).toBe('image/webp');
         expect(Number(tile.headers.get('x-av-r2-reads'))).toBeGreaterThan(1);
         expect(Buffer.from(await tile.arrayBuffer()).subarray(8, 12).toString()).toBe('WEBP');

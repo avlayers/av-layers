@@ -73,7 +73,7 @@ it.each(['gfs', 'icon-eu', 'rrfs'])('admits retained %s extended profiles with r
   expect(bytes.length).toBeLessThan(256 * 1024);
   expect(decoded.frames).toHaveLength(model === 'gfs' ? 144 : 48);
   expect(renderedFrames(decoded)).toHaveLength(24);
-  expect(decoded.artifacts).toHaveLength(72);
+  expect(decoded.artifacts).toHaveLength(48);
   expect(decoded.surfaces[0]!.samples.channelCount).toBe(hours.length * 18);
   expect(decoded.surfaces[1]!.samples.channelCount).toBe(48);
   if (model === 'rrfs') {
