@@ -79,10 +79,9 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     syncLayers() {
-      const current = ctx.build(), layers = layerOptions(current);
-      writer.forecast({ layers });
-      // A build without lift draws its first field: name it, so the Field picker and opacity follow what is drawn.
-      const customLayer = validatedCustomLayer(current, ctx.intent().customLayer) ?? (layers[0] && layers[0].id !== 'lift' ? layers[0].id : null);
+      const current = ctx.build();
+      writer.forecast({ layers: layerOptions(current) });
+      const customLayer = validatedCustomLayer(current, ctx.intent().customLayer);
       // Falling back to lift also moves opacity to lift's.
       if (customLayer !== ctx.intent().customLayer) { writer.intent({ customLayer }); ops.syncChannels(); }
     },
