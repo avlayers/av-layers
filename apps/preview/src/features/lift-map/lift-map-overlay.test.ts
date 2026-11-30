@@ -111,6 +111,18 @@ it('calls beforeReveal before the displayed frame changes and marks pending unti
   expect(f.state().displayed?.frame).toBe(frames[0]);
 });
 
+it('keeps a scene its own field\'s opacity until the other field draws', async () => {
+  const f = fixture();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  const view = { liftVisible: true, peeking: false, theme: 'classic', opacityChoices: {} } as const;
+  f.overlay.update({ ...view, opacity: 0.5 } as never);
+  expect(f.last()!.opacity).toBe(0.5);
+  // Climb was chosen: the intent's opacity is Climb's 100%, but Lift is still the scene on screen.
+  f.overlay.update({ ...view, opacity: 1, opacityChoices: { 'classic:lift': 0.4 } } as never);
+  expect(f.last()!.opacity).toBe(0.4);
+});
+
 it('changes theme, opacity and MSL/AGL without loading', async () => {
   const f = fixture();
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);

@@ -58,7 +58,7 @@ export function previewUrl(pathname: string, state: {
   model: string;
   reference: AltitudeReference;
   layer?: LayerId | null;
-  /** The pilot's opacity for the shown theme and field; absent while it is the theme's default. */
+  /** The pilot's opacity for the shown theme and field; absent until the pilot sets one there. */
   opacity?: number;
   lat: number;
   lon: number;

@@ -9,6 +9,8 @@ import type { LiftSurface } from '../../channels/lift-surface';
 import { constrainedNetwork } from '../../platform/network';
 import { SelectionTrace } from '../../platform/trace';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
+import { isLiftLayer } from '../../layers/registry';
+import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { mapDeck } from '../map/map-deck';
 import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
 import type { PreviewDraw } from '../raster/raster-overview';
@@ -213,6 +215,7 @@ export class LiftMapOverlay implements LiftSurface {
   private rampSerial = 0;
   private theme: MapTheme;
   private opacity: number;
+  private choices: OpacityChoices | null = null;
   private visible = true;
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
   private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0 };
@@ -343,9 +346,9 @@ export class LiftMapOverlay implements LiftSurface {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
-    const visible = view.liftVisible && !view.peeking, shownAgain = visible && !this.visible;
-    if (visible === this.visible && view.opacity === this.opacity) return;
-    this.visible = visible;
+    const visible = view.liftVisible && !view.peeking, shownAgain = visible && !this.visible, choices = view.opacityChoices ?? null;
+    if (visible === this.visible && view.opacity === this.opacity && choices === this.choices) return;
+    this.visible = visible; this.choices = choices;
     // Hidden lift keeps the selected frame (it sets the hour other channels show) and warms nothing.
     if (!visible) { this.cancel('horizon'); this.cancel('preview'); this.chaining = false; }
     this.setOpacity(view.opacity);
@@ -587,6 +590,14 @@ export class LiftMapOverlay implements LiftSurface {
     if (!this.held) this.warmHorizon();
   }
 
+  /**
+   * The drawn layer's own opacity, so a Lift scene left on screen while Climb loads keeps Lift's
+   * opacity; without the pilot's choices (direct `setOpacity`) every layer takes the one value.
+   */
+  private opacityOf(layer: LayerId): number {
+    return this.choices ? layerOpacity({ theme: this.theme, customLayer: isLiftLayer(layer) ? null : layer, opacityChoices: this.choices }) : this.opacity;
+  }
+
   private render(): boolean {
     const shown = this.shown, layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
     if (!shown || !layer || !kind) return this.host.show(null);
@@ -594,7 +605,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
     return this.host.show({
       mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer), ramp, rampSerial: this.rampSerial,
-      opacity: this.visible ? this.opacity : 0, grid: kind.grid(shown.selection.build), onDrawn: this.onDrawn, onFailed: this.onFailed
+      opacity: this.visible ? this.opacityOf(layer) : 0, grid: kind.grid(shown.selection.build), onDrawn: this.onDrawn, onFailed: this.onFailed
     });
   }
 
