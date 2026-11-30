@@ -4,12 +4,19 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
-import { decodeLift, decodeTileMask, FINE_CELL, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, windOverviewLayout } from '@av/contracts/wind-data';
+import { decodeLift, decodeTileMask, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { aggregateLift, createWindDataWriter, estimateWindData, encodeFineTargets, localWindData } from './wind-data.js';
+
+/** A written lift shard with each byte-plane chunk interleaved again, as v4 stored it. */
+function liftShard(bytes: Uint8Array): DataView {
+  const chunk = 32 * 32 * LIFT_OVERVIEW_CELL_BYTES, out = new Uint8Array(bytes.length);
+  for (let at = 0; at < bytes.length; at += chunk) out.set(fromBytePlanes(bytes.subarray(at, at + chunk), LIFT_OVERVIEW_CELL_BYTES), at);
+  return new DataView(out.buffer);
+}
 
 it('admits the complete encoded, index and descriptor estimate before creating artifacts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wind-budget-'));
@@ -127,7 +134,7 @@ it('encodes v4 fine cells with both lift layers, statuses, support and coverage'
   expect(cell(64)).toMatchObject({ mslFlags: STATUS_OUTSIDE, packed: STATUS_OUTSIDE });
 });
 
-it('writes and verifies a v4 frame through the local map-data reader', async () => {
+it('writes and verifies a v5 frame through the local map-data reader', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wind-fine-'));
   try {
     const grid = { kind: 'regular-latlon' as const, width: 8, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
@@ -139,7 +146,7 @@ it('writes and verifies a v4 frame through the local map-data reader', async () 
     const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
     const frame = { hgtM: [new Float32Array()], activeIndices: new Uint32Array() } as unknown as NormalizedFrame;
     await writer.writeFrame(frame, 'f1', { msl: field, agl: field }, prepared, terrain);
-    expect(JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8')).version).toBe(4);
+    expect(JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8')).version).toBe(5);
     expect(writer.finishShard().frames).toHaveLength(1);
     const reference = await writer.finish(), controller = new AbortController();
     const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }],
@@ -302,7 +309,7 @@ describe('lift pyramid', () => {
       // Level 2 tiles equal fine tiles: 2 of 5 × 4 stored. Level 4: 1 of 3 × 2. Level 8 and up: one tile.
       expect(descriptor.lift.map((level: { shards: { count: number }[] }) => level.shards[0]!.count)).toEqual([2, 1, 1, 1]);
       expect(descriptor.fineMask).toBeDefined(); expect(descriptor.lift[0].mask).toBeUndefined();
-      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const read = async (stride: number) => liftShard(await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`)));
       const at = (view: DataView, tile: number, x: number, y: number) => ({ msl: decodeLift(view.getUint16(tile * 6144 + (y * 32 + x) * 6, true)),
         agl: decodeLift(view.getUint16(tile * 6144 + (y * 32 + x) * 6 + 2, true)), mslFlags: view.getUint8(tile * 6144 + (y * 32 + x) * 6 + 4) });
       for (const stride of liftOverviewStrides(fine)) expect(at(await read(stride), 0, 0, 0)).toEqual({ msl: 1500, agl: 700, mslFlags: STATUS_VALID });
@@ -344,7 +351,7 @@ describe('lift pyramid', () => {
       const descriptor = JSON.parse(await readFile(join(root, 'builds/gfs/build/map-data/f1.json'), 'utf8'));
       const fineTiles = decodeTileMask(descriptor.fineMask, 20)!, slot = (tile: number) => fineTiles.slot(tile);
       expect([slot(0), slot(1), slot(15)].every(value => value >= 0)).toBe(true);
-      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const read = async (stride: number) => liftShard(await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`)));
       const at = (view: DataView, tile: number, x: number, y: number) => { const pos = tile * 6144 + (y * 32 + x) * 6;
         return { msl: decodeLift(view.getUint16(pos, true)), agl: decodeLift(view.getUint16(pos + 2, true)), mslFlags: view.getUint8(pos + 4), aglFlags: view.getUint8(pos + 5) }; };
       const lift2 = await read(2), lift4 = await read(4);
@@ -400,7 +407,7 @@ describe('lift pyramid', () => {
       // Level 4 tiles 1 and 5 of 3 × 2; level 8 covers both of its 2 × 1 tiles, so it has no mask.
       expect(descriptor.lift.map((level: { shards: { count: number }[] }) => level.shards[0]!.count)).toEqual([2, 2, 2, 1]);
       expect(descriptor.lift[2].mask).toBeUndefined();
-      const read = async (stride: number) => new DataView((await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`))).buffer);
+      const read = async (stride: number) => liftShard(await readFile(join(root, `builds/gfs/build/map-data/f1/lift-${stride}-0.bin`)));
       const at = (view: DataView, slot: number, x: number, y: number) => ({ msl: decodeLift(view.getUint16(slot * 6144 + (y * 32 + x) * 6, true)), mslFlags: view.getUint8(slot * 6144 + (y * 32 + x) * 6 + 4) });
       const lift2 = await read(2), lift4 = await read(4), lift8 = await read(8);
       expect(at(lift2, 0, 0, 0)).toEqual({ msl: 1000, mslFlags: STATUS_VALID });

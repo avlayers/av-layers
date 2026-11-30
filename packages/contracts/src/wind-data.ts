@@ -17,15 +17,59 @@ export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
 export const WIND_FINE_CELL_BYTES = 10;
-/** Map-data frame descriptor version. Version 4 carries both lift layers, the lift pyramid and one wind height per overview chunk. */
-export const WIND_FRAME_VERSION = 4;
+/**
+ * Map-data frame descriptor version the batch writes. Version 4 carries both lift layers, the lift
+ * pyramid and one wind height per overview chunk; version 5 stores fine and lift chunks as byte
+ * planes. Readers accept `WIND_FRAME_VERSIONS`, so a client deploy can precede the batch one.
+ */
+export const WIND_FRAME_VERSION = 5;
+export const WIND_FRAME_VERSIONS = [4, 5] as const;
 /** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
 export const LIFT_VALUE_OFFSET = 1000;
 export const LIFT_OVERVIEW_TILE_SIZE = 32;
 /** uint16 MSL, uint16 AGL, uint8 MSL flags, uint8 AGL flags. */
 export const LIFT_OVERVIEW_CELL_BYTES = 6;
-/** Byte offsets inside one 10-byte v4 fine cell (little-endian; byte 9 is reserved). */
+/** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
+
+/** True when a descriptor's fine and lift chunks are stored as byte planes (version 5). */
+export const planarChunks = (frame: Pick<WindFrame, 'version'>): boolean => frame.version >= 5;
+
+/**
+ * Cells of `cellBytes` bytes as byte planes: byte 0 of every cell, then byte 1 of every cell, and
+ * so on. Neighbouring cells share their high bytes and flags, so planes compress far better on the wire.
+ */
+export function toBytePlanes(cells: Uint8Array, cellBytes: number): Uint8Array {
+  const count = cells.length / cellBytes, out = new Uint8Array(cells.length);
+  if (!Number.isInteger(count)) throw new RangeError('Chunk is not a whole number of cells');
+  for (let b = 0; b < cellBytes; b++) for (let i = 0, o = b * count; i < count; i++) out[o + i] = cells[i * cellBytes + b]!;
+  return out;
+}
+
+/** The inverse of `toBytePlanes`: cells of `cellBytes` bytes, interleaved as in version 4. */
+export function fromBytePlanes(planes: Uint8Array, cellBytes: number): Uint8Array {
+  return interleavePlanes(planes, cellBytes, new Uint8Array(planes.length));
+}
+
+let scratch = new Uint8Array(0);
+
+/**
+ * `fromBytePlanes` in place, through a shared scratch buffer, so a cached chunk is not held twice.
+ * Call it once per buffer: a second call would scramble the cells.
+ */
+export function interleaveBytePlanesInPlace(bytes: Uint8Array, cellBytes: number): Uint8Array {
+  if (scratch.length < bytes.length) scratch = new Uint8Array(bytes.length);
+  const planes = scratch.subarray(0, bytes.length);
+  planes.set(bytes);
+  return interleavePlanes(planes, cellBytes, bytes);
+}
+
+function interleavePlanes(planes: Uint8Array, cellBytes: number, out: Uint8Array): Uint8Array {
+  const count = planes.length / cellBytes;
+  if (!Number.isInteger(count)) throw new RangeError('Chunk is not a whole number of cells');
+  for (let b = 0; b < cellBytes; b++) for (let i = 0, o = b * count; i < count; i++) out[i * cellBytes + b] = planes[o + i]!;
+  return out;
+}
 
 export const encodeLift = (metres: number): number => {
   const stored = Math.round(metres) + LIFT_VALUE_OFFSET;
@@ -102,7 +146,7 @@ const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive(
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
   frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256)
 });
-export const windFrameSchema = z.strictObject({ version: z.literal(WIND_FRAME_VERSION), frame: z.string(), levels: z.number().int().min(1).max(256),
+export const windFrameSchema = z.strictObject({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), frame: z.string(), levels: z.number().int().min(1).max(256),
   tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(64),
   windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
   wind: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES),

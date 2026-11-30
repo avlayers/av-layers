@@ -1,6 +1,6 @@
 import { normalizeLon, prepareGridGeometry, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, validateOverviewMode, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, type TileMask } from '@av/contracts/wind-data';
 import { nearerContributor, type SamplePlan } from '@av/forecast/sampler';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
 
@@ -130,9 +130,13 @@ export function validFineCell(view: DataView, pos: number): boolean {
     && validLiftFlags(view.getUint8(pos + FINE_CELL.mslFlags)) && validLiftFlags(view.getUint8(pos + FINE_CELL.aglFlags));
 }
 
-/** A lift pyramid tile: 32×32 six-byte cells with valid flag bytes. */
-export function validateLiftChunk(bytes: Uint8Array): DataView {
-  if (bytes.length !== LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES) throw new Error('Invalid lift chunk size');
+/**
+ * A lift pyramid tile: 32×32 six-byte cells with valid flag bytes. A planar (v5) tile is
+ * interleaved in place first, so the cache holds one copy; decode each fetched buffer once.
+ */
+export function validateLiftChunk(stored: Uint8Array, planar = false): DataView {
+  if (stored.length !== LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES) throw new Error('Invalid lift chunk size');
+  const bytes = planar ? interleaveBytePlanesInPlace(stored, LIFT_OVERVIEW_CELL_BYTES) : stored;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let i = 0; i < bytes.length; i += LIFT_OVERVIEW_CELL_BYTES) {
     if (!validLiftFlags(view.getUint8(i + 4)) || !validLiftFlags(view.getUint8(i + 5))) throw new Error('Invalid lift chunk');
@@ -140,14 +144,20 @@ export function validateLiftChunk(bytes: Uint8Array): DataView {
   return view;
 }
 
-export function validateChunk(kind: string, bytes: Uint8Array, tileSize: number, levels: number, isOverview: boolean): PackedWindChunk | DataView {
+/**
+ * Validates one fetched chunk. `planar` (v5) fine and lift chunks are interleaved in place as in
+ * v4, so readers see one layout and the cache holds one copy; decode each fetched buffer once.
+ */
+export function validateChunk(kind: string, stored: Uint8Array, tileSize: number, levels: number, isOverview: boolean, planar = false): PackedWindChunk | DataView {
+  let bytes = stored;
   if (kind === 'wind') {
     const columns = decodePackedWindChunk(bytes);
     if (columns.count !== tileSize ** 2 || columns.levels !== levels) throw new Error('Numeric chunk dimensions mismatch');
     return columns;
   }
-  if (kind.startsWith('lift-')) return validateLiftChunk(bytes);
+  if (kind.startsWith('lift-')) return validateLiftChunk(bytes, planar);
   if (isOverview) return validateOverviewMode(bytes);
+  if (planar) bytes = interleaveBytePlanesInPlace(bytes, WIND_FINE_CELL_BYTES);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let i = 0; i < bytes.length; i += WIND_FINE_CELL_BYTES) if (!validFineCell(view, i)) throw new Error('Invalid numeric companion');
   return view;

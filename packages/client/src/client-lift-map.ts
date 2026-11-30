@@ -1,6 +1,6 @@
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, liftOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, liftOverviewLayout, planarChunks, type TileMask } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
@@ -68,7 +68,7 @@ export function selectLiftStride(strides: readonly number[], fineMetres: number,
 
 /** Where each fetched tile lands in the mosaic, in level nodes. */
 interface Placement { slot: number; x: number; y: number; columns: number; rows: number }
-interface LiftPlan { root: string; stride: number; tasks: WindChunkTask[]; placements: Placement[]; box: { x: number; y: number; width: number; height: number }; transport: WindTransport }
+interface LiftPlan { root: string; stride: number; planar: boolean; tasks: WindChunkTask[]; placements: Placement[]; box: { x: number; y: number; width: number; height: number }; transport: WindTransport }
 
 /** Largest mosaic, so that masked holes or a wide box cannot allocate far past the fetched bytes. */
 const LIFT_MOSAIC_MAX_BYTES = 2 * LIFT_VIEW_MAX_BYTES;
@@ -96,7 +96,7 @@ function placeTiles(cells: Array<{ logical: number; slot: number }>, size: numbe
 }
 
 /**
- * Loads lift mosaics from v4 map-data: the fine cells near the ground, or a `lift-{stride}`
+ * Loads lift mosaics from v4 or v5 map-data: the fine cells near the ground, or a `lift-{stride}`
  * pyramid level when zoomed out. Chunks share the wind [cache](client-wind-cache.ts), so fine
  * chunks the wind layer already fetched are not fetched again.
  */
@@ -190,7 +190,7 @@ export class LiftMapSource {
         const { placements, box } = placeTiles(cells, stride === 1 ? FINE_TILE : LIFT_OVERVIEW_TILE_SIZE, levelWidth, levelHeight, grid.wrapLongitude);
         if (box.width * box.height * 6 > LIFT_MOSAIC_MAX_BYTES) continue;
         const kind = stride === 1 ? 'fine' : `lift-${stride}`;
-        return { root, stride, transport, placements, box, tasks: cells.map(cell => ({ kind, tile: cell.slot, bytes: chunkBytes })) };
+        return { root, stride, planar: planarChunks(layout.descriptor), transport, placements, box, tasks: cells.map(cell => ({ kind, tile: cell.slot, bytes: chunkBytes })) };
       }
       return null;
     };
@@ -204,7 +204,7 @@ export class LiftMapSource {
   }
 
   private async fetch(plan: LiftPlan, request: LiftViewRequest): Promise<Map<number, DataView>> {
-    const decode = (kind: string, bytes: Uint8Array) => kind === 'fine' ? validateChunk('fine', bytes, 0, 0, false) : validateLiftChunk(bytes);
+    const decode = (kind: string, bytes: Uint8Array) => kind === 'fine' ? validateChunk('fine', bytes, 0, 0, false, plan.planar) : validateLiftChunk(bytes, plan.planar);
     const chunks = await plan.transport.fetchChunks(plan.root, request.build.expiresAtMs, plan.tasks, request.signal, decode);
     const bySlot = new Map<number, DataView>();
     for (const chunk of chunks) bySlot.set(chunk.tile, chunk.decoded as DataView);

@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_VALUE_OFFSET, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_VALUE_OFFSET, fromBytePlanes, toBytePlanes, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -406,7 +406,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       if (!handle) { handle = open(resolve(directory, id, name), 'r'); readers.set(name, handle); }
       const data = new Uint8Array(chunkBytes), { bytesRead } = await (await handle).read(data, 0, chunkBytes, slot % WIND_INDEX_ENTRIES * chunkBytes);
       if (bytesRead !== chunkBytes) throw new Error('Lift pyramid child missing');
-      return new DataView(data.buffer);
+      return new DataView(fromBytePlanes(data, kind === 'fine' ? WIND_FINE_CELL_BYTES : LIFT_OVERVIEW_CELL_BYTES).buffer);
     };
     /** Writes every tile of one overview level, all modes interleaved, for the next level and the published chunks to read. */
     const writeOverviewScratch = async (stride: number): Promise<void> => {
@@ -447,12 +447,14 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
             signal?.throwIfAborted();
             const logicalTile = sel?.tiles ? sel.tiles[first + n]! : first + n;
             const x0 = (logicalTile % width) * size, y0 = Math.floor(logicalTile / width) * size;
-            const data = liftLayout ? await encodeLiftTile(plan.fine, stride!, logicalTile % width, Math.floor(logicalTile / width), readChild, signal)
+            const cells = liftLayout ? await encodeLiftTile(plan.fine, stride!, logicalTile % width, Math.floor(logicalTile / width), readChild, signal)
               : overview ? await readOverviewMode(stride!, overview.tiles, logicalTile) : kind === 'wind' ? encodeWindColumns(Array.from({ length: size * size }, (_, i) => {
               const x = x0 + i % size, y = y0 + Math.floor(i / size);
               const slot = x < grid.width && y < grid.height ? slotFor(y * grid.width + x) : -1;
               return slot < 0 ? null : normalizedWindColumn(frame, slot);
             }), frame.hgtM.length + 1) : encodeFineTargets(prepared, terrain, lift, x0, y0);
+            // Version 5 stores fine and lift chunks as byte planes.
+            const data = liftLayout ? toBytePlanes(cells, LIFT_OVERVIEW_CELL_BYTES) : kind === 'fine' ? toBytePlanes(cells, WIND_FINE_CELL_BYTES) : cells;
             if (data.length > WIND_CHUNK_LIMIT) throw new Error('Wind chunk exceeds byte budget');
             const chunkDigest = createHash('sha256').update(data).digest();
             chunkDigest.copy(indexes, n * 32);

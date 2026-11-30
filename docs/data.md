@@ -136,7 +136,7 @@ builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
 [wind-data.ts](../packages/contracts/src/wind-data.ts) owns the wire contract:
 
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}` returns a JSON
-  `WindFrameDescriptor` (`version: 4`, `tileSize: 16`, `fineTileSize: 64`,
+  `WindFrameDescriptor` (`version: 5`, or `4` on older builds; `tileSize: 16`, `fineTileSize: 64`,
   `levels`, `wind`, `fine`, optional `overview`, the `lift` pyramid (each level with
   `stride`, optional `mask` and `shards`), and optional canonical base64
   bitsets `windMask` / `fineMask`). When a mask is present, bit `i` (`bytes[i >> 3] & (1 << (i & 7))`)
@@ -179,6 +179,12 @@ Little-endian binary chunk layouts:
   screen pixels (fine tiles when no `lift-{stride}` level is that fine), keeps a
   level up to 2.5 pixels a cell while zooming, and steps coarser while the
   fetched set would pass 1 MiB or the mosaic 2 MiB.
+- Version 5 stores each `fine` and `lift-{stride}` chunk as byte planes: byte 0
+  of every cell in row-major order, then byte 1 of every cell, and so on. The
+  cell layouts above are unchanged; only the byte order changes, which compresses
+  about a quarter smaller. Each chunk's SHA-256 covers its stored (planar) bytes.
+  Version 4 stores the cells interleaved. The API and clients read both versions,
+  so the API and preview must deploy before the batch publishes version 5.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.

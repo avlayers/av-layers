@@ -1539,10 +1539,20 @@
             "type": "integer"
           },
           "version": {
-            "enum": [
-              4
-            ],
-            "type": "number"
+            "anyOf": [
+              {
+                "enum": [
+                  4
+                ],
+                "type": "number"
+              },
+              {
+                "enum": [
+                  5
+                ],
+                "type": "number"
+              }
+            ]
           },
           "wind": {
             "items": {
