@@ -45,8 +45,8 @@ const RAIL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'E
  */
 const RAIL_TOUCH_PX = 4;
 const PREFER_REST_MS = 150;
-/** Phone-width screens skip the enlarged preview: it would cover most of the map the finger is comparing. */
-const LOUPE_HIDDEN_MEDIA = '(max-width: 720px)';
+/** Phones, upright or in landscape, skip the enlarged preview: it would cover most of the map being compared. */
+const LOUPE_HIDDEN_MEDIA = '(max-width: 720px), (max-height: 560px)';
 
 export function createCompactTimeline(host: HTMLElement, options: CompactTimelineOptions): CompactTimeline {
   const doc = host.ownerDocument;
@@ -56,6 +56,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   const win = createFrameWindow(options);
   const gesture = createGesture();
   const previews = options.preview ? createDayPreviews(options.preview, doc.defaultView) : null;
+  const loupeHidden = previews ? doc.defaultView?.matchMedia?.(LOUPE_HIDDEN_MEDIA) : undefined;
   /** Day the enlarged preview shows (pressed, dragged, hovered or focused); null when closed. */
   let loupeDay: string | null = null, preferTimer: ReturnType<typeof setTimeout> | null = null;
   /** A touch on the rail seeks only once it travels or lifts as a tap, so a finger reaching for a day doesn't move the hour. */
@@ -120,7 +121,8 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   }
 
   function setLoupe(day: string | null): void {
-    if (!previews || day === loupeDay || (day !== null && doc.defaultView?.matchMedia?.(LOUPE_HIDDEN_MEDIA).matches)) return;
+    if (day !== null && loupeHidden?.matches) day = null;
+    if (!previews || day === loupeDay) return;
     loupeDay = day;
     if (day === null) { view.setDayLoupe(null); view.loupeCanvas.width = 0; view.loupeCanvas.height = 0; }
     previews.schedule(paintPreviews);

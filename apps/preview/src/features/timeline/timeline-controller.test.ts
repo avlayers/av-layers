@@ -1319,13 +1319,38 @@ it('shows the enlarged preview only once a press slides, follows it across days,
   timeline.destroy();
 });
 
-it('keeps the enlarged preview closed on phone-width screens', () => {
-  const { root, row, timeline, onSelect } = previewSetup();
-  Object.defineProperty(doc, 'defaultView', { value: { matchMedia: (query: string) => ({ matches: query === '(max-width: 720px)' }) } });
+function mediaSetup(matches: (query: string) => boolean) {
+  const media = { matches: false };
+  doc = new Document();
+  Object.defineProperty(doc, 'defaultView', { value: { matchMedia: (query: string) => { media.matches = matches(query); return media; } } });
+  const host = doc.createElement('div');
+  const onSelect = vi.fn();
+  const timeline = createCompactTimeline(host as unknown as HTMLElement, { onSelect, timeZone: 'UTC', preview: { draw: (() => 'ready') as never, prefer: vi.fn() } });
+  timeline.update(comparison, 'd1-14');
+  const { root, row } = dayRow(host);
+  return { media, root, row, timeline, onSelect, loupe: byClass(root, 'ct-day-loupe') };
+}
+
+it.each([
+  ['an upright phone', (query: string) => query.includes('(max-width: 720px)')],
+  ['a phone in landscape', (query: string) => query.includes('(max-height: 560px)')]
+])('keeps the enlarged preview closed on %s', (_name, matches) => {
+  const { row, timeline, onSelect, loupe } = mediaSetup(matches);
   touch(row, 'pointerdown', 80);
   touch(row, 'pointermove', 140);
-  expect(byClass(root, 'ct-day-loupe').getAttribute('hidden')).toBe('');
+  expect(loupe.getAttribute('hidden')).toBe('');
   expect(onSelect).toHaveBeenCalled();
+  timeline.destroy();
+});
+
+it('shows the enlarged preview on larger screens and closes it when the screen shrinks mid-drag', () => {
+  const { media, row, timeline, loupe } = mediaSetup(() => false);
+  pointer(row, 'pointerdown', 80);
+  pointer(row, 'pointermove', 88);
+  expect(loupe.getAttribute('hidden')).toBeNull();
+  media.matches = true;
+  pointer(row, 'pointermove', 140);
+  expect(loupe.getAttribute('hidden')).toBe('');
   timeline.destroy();
 });
 
