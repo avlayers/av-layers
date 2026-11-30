@@ -60,6 +60,23 @@ describe('scalar sampling', () => {
     prepared.bind(field, spec)(0, 0, result);
     expect(result).toEqual(sampleGrid(grid, field, 1, 0.5, spec));
   });
+  it('never blends a not-evaluated convergence cell as zero: mixed samples take the nearest cell', () => {
+    for (const sign of [1, -1]) {
+      const field = { values: Float32Array.of(0.5 * sign, 0.5 * sign, 0.5 * sign, 0), flags: Uint8Array.of(0, 0, 0, STATUS_NO_LIFT) };
+      for (const [lat, lon, expected] of [[0.5, 0.5, 0.5 * sign], [0.9, 0.1, 0.5 * sign], [0.1, 0.9, null]] as const) {
+        const sample = sampleGrid(grid, field, lat, lon, 'bl-convergence');
+        expect(sample).toMatchObject({ value: expected, status: expected === null ? STATUS_NO_LIFT : STATUS_VALID, interpolated: false });
+        const mask = { grid, output: Uint8Array.of(15), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+        const result = { value: null as number | null, status: 3, support: 0, interpolated: false };
+        prepareGridSampling(mask, Float64Array.of(lat), Float64Array.of(lon)).bind(field, 'bl-convergence')(0, 0, result);
+        expect(result).toEqual(sample);
+      }
+    }
+    const evaluated = { values: Float32Array.of(0.25, 0.25, 0.25, 0.25), flags: new Uint8Array(4) };
+    expect(sampleGrid(grid, evaluated, 0.5, 0.5, 'bl-convergence')).toMatchObject({ value: 0.25, interpolated: true });
+    const none = { values: new Float32Array(4), flags: new Uint8Array(4).fill(STATUS_NO_LIFT) };
+    expect(sampleGrid(grid, none, 0.5, 0.5, 'bl-convergence')).toMatchObject({ value: null, status: STATUS_NO_LIFT });
+  });
   it('falls back to nearest contributor without renormalizing, row then column on ties', () => {
     const field = { values: Float32Array.of(10, 20, 30, 40), flags: Uint8Array.of(0, STATUS_UNAVAILABLE, 0, 0) };
     expect(sampleGrid(grid, field, 0.5, 0.5, 'precip-rate')).toMatchObject({ value: 10, interpolated: false });
