@@ -5,7 +5,7 @@ import type { ModelComparison } from '../features/point/model-compare';
 import { easePointIntoClearView } from '../features/point/point-camera';
 import { createPointFeature, type PointFeature, type PointWind } from '../features/point/point-feature';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
-import type { PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointViewMode } from '@av/windgram';
 import type { PreviewStore } from '../stores/app-store';
 
 type Coords = { lat: number; lon: number };
@@ -37,8 +37,8 @@ interface PointWiringOptions {
   readonly setViewMode: (mode: PointViewMode) => void;
   readonly setHorizon: (horizon: PointHorizon) => void;
   readonly destroyed: () => boolean;
-  readonly api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
-  readonly timeZone: () => string;
+  /** Reads other models for the Models view; without it the point card has no Models view. */
+  readonly api?: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
   readonly selectModel: (model: ModelId) => void;
 }
 
@@ -53,9 +53,9 @@ export interface PointWiring {
   syncBarReserve(): void;
   /** Stops a pending ease when the user moves the map. */
   cancelEase(): void;
-  /** Opens or closes the model comparison for the open point; nothing loads until it opens. */
-  compare(open: boolean): void;
-  /** Reopens the point a comparison row switched models from, once the new build is in; null (the load failed) drops the request. */
+  /** Leaves the Models view of the point card, if it is open. */
+  closeModels(): void;
+  /** Reopens the point a comparison row switched models from, in the Models view, once the new build is in; null (the load failed) drops the request. */
   buildChanged(build: PinnedBuild | null): void;
 }
 
@@ -83,12 +83,38 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       if (!options.destroyed() && ease === token && view.point.value.open) easePointIntoClearView(map, root, token.point);
     });
   };
-  let comparison: ModelComparison | null = null, comparing = false, reopenAt: { point: Coords; model: ModelId } | null = null;
+  // The Models view of the point card. Nothing loads until it is shown; it stays open across the
+  // model switch one of its rows asks for, and closes with the point or when another point opens.
+  let comparison: ModelComparison | null = null, comparing = false, keepComparing = false;
+  let shown: { host: HTMLElement; days: readonly string[]; timeZone: string } | null = null;
+  let reopenAt: { point: Coords; model: ModelId; comparing: boolean } | null = null;
   const stopComparing = (): void => {
-    comparing = false;
+    comparing = false; shown = null;
     comparison?.close();
-    const details = root.querySelector<HTMLDetailsElement>('#point-compare');
-    if (details) details.open = false;
+  };
+  const api = options.api;
+  const compareView: PointCompareView | undefined = api && {
+    isOpen: () => comparing,
+    close: stopComparing,
+    show(host, days, timeZone) {
+      comparing = true; shown = { host, days, timeZone };
+      if (comparison) { comparison.show(host, days, timeZone); return; }
+      void import('../features/lazy').then(({ createModelComparison }) => {
+        comparison ??= createModelComparison({
+          api,
+          point: () => coords,
+          builds: () => { const current = options.build(); return current ? [current] : []; },
+          units: () => view.intent.value.units,
+          currentModel: () => options.build()?.manifest.model ?? null,
+          selectModel: model => {
+            // The model on the map already shows this point; reloading it would only close the card.
+            if (model === options.build()?.manifest.model) return;
+            reopenAt = coords && { point: coords, model, comparing }; options.selectModel(model);
+          }
+        });
+        if (comparing && shown && !options.destroyed()) comparison.show(shown.host, shown.days, shown.timeZone);
+      }, () => { /* A later show retries the lazy import. */ });
+    }
   };
   const forget = (): void => {
     stopComparing();
@@ -115,13 +141,16 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     onViewModeChange: options.setViewMode,
     onRequestFullHorizon: () => { if (view.intent.value.pointHorizon !== 'forecast') options.setHorizon('forecast'); },
     onVisibleDaysChange: days => options.timeline()?.setHighlightedDays?.(days),
+    compare: compareView,
     publish: {
       open: point => {
         ease = { point, settled: false };
         coords = point;
         elevation = { metres: null, reference: null };
         marker.show(point);
-        stopComparing(); reopenAt = null;
+        // Switching models closes the point first, so a reopen for the switch restores the view.
+        if (keepComparing) comparing = true; else stopComparing();
+        keepComparing = false; reopenAt = null;
         writer.point({ open: true, location: coordsLabel(point), detailLocation: coordsLabel(point) });
         easeAfterLayout(ease);
       },
@@ -151,38 +180,15 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       feature.close();
     },
     cancelEase() { ease = null; },
+    closeModels() { if (comparing) stopComparing(); },
     buildChanged(build) {
       // Only the build the comparison switched to reopens the point; any other build drops the request.
       const at = reopenAt;
       reopenAt = null;
-      if (at && build && at.model === build.manifest.model && !options.destroyed()) void feature.open(at.point);
-    },
-    compare(open) {
-      if (!open) { stopComparing(); return; }
-      comparing = true;
-      if (comparison) { comparison.open(); return; }
-      void import('../features/lazy').then(({ createModelComparison }) => {
-        comparison ??= createModelComparison({
-          api: options.api,
-          body: () => root.querySelector('#point-compare-body'),
-          status: () => root.querySelector('#point-compare-status'),
-          point: () => coords,
-          validTimeMs: () => {
-            const frame = options.build()?.manifest.frames.find(item => item.id === options.selectedFrame());
-            return frame ? Date.parse(frame.validTime) : null;
-          },
-          builds: () => { const current = options.build(); return current ? [current] : []; },
-          units: () => view.intent.value.units,
-          timeZone: options.timeZone,
-          currentModel: () => options.build()?.manifest.model ?? null,
-          selectModel: model => {
-            // The model on the map already shows this point; reloading it would only close the card.
-            if (model === options.build()?.manifest.model) return;
-            reopenAt = coords && { point: coords, model }; options.selectModel(model);
-          }
-        });
-        if (comparing && !options.destroyed()) comparison.open();
-      }, () => { /* A later open retries the lazy import. */ });
+      if (!at || !build || at.model !== build.manifest.model || options.destroyed()) return;
+      keepComparing = at.comparing;
+      // An open that never reaches the card must not carry the view to the next point.
+      void feature.open(at.point).finally(() => { keepComparing = false; });
     }
   };
 }

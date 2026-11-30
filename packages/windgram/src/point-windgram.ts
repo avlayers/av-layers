@@ -53,6 +53,16 @@ import { DEFAULT_WINDGRAM_FIELD_MODE, type WindgramFieldMode } from './windgram-
 import { findVisibleChartHourIndex } from './windgram-dom.ts';
 import { formatHourReadout, type WindgramTelemetryStrip } from './windgram-readout.ts';
 
+/** The Models view: the host page fills `host` with a comparison of the given local days at the point. */
+export interface PointCompareView {
+  /** Whether the view was left open; a new panel for the point opens on it. */
+  isOpen(): boolean;
+  /** Shows the comparison of `days` (YYYY-MM-DD in `timeZone`) in `host`; called again whenever they or the host change. */
+  show(host: HTMLElement, days: readonly string[], timeZone: string): void;
+  /** The pilot picked another view. */
+  close(): void;
+}
+
 export interface PointWindgramOptions {
   readonly point: GeoPoint;
   readonly frameId: string | null;
@@ -69,6 +79,8 @@ export interface PointWindgramOptions {
   readonly onViewModeChange?: (mode: PointViewMode) => void;
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
+  /** Adds the Models view to the bar. */
+  readonly compare?: PointCompareView;
   onFrame(id: string): void;
 }
 
@@ -116,9 +128,9 @@ function createPointWindgram(
 
   const idPrefix = `av-point-windgram-${++nextPanelId}`;
   const {
-    section, time, liftSummary, profileStatus, incomplete, chartHost, srReadout, bar,
-    modeButtons, stepper, stepPrevBtn, stepLabelEl, stepNextBtn, snapTolBtn, keyPop, keyCard,
-  } = buildPointPanel(owner, container, idPrefix, supportsMultiDay);
+    section, time, liftSummary, profileStatus, incomplete, chartHost, compareHost, srReadout, bar,
+    modeButtons, compareBtn, stepper, stepPrevBtn, stepLabelEl, stepNextBtn, snapTolBtn, keyPop, keyCard,
+  } = buildPointPanel(owner, container, idPrefix, supportsMultiDay, options.compare !== undefined);
 
   const resolvePointOffsetMinutes = (validIso?: string | null): number => {
     const ms = validIso ? Date.parse(validIso) : NaN;
@@ -134,12 +146,20 @@ function createPointWindgram(
   const initialWindowStartKey = resolveInitialWindowStartKey(manifestCalendar.dayKeys, todayLocalKey);
   let fieldMode: WindgramFieldMode = options.fieldMode ?? DEFAULT_WINDGRAM_FIELD_MODE;
   let viewMode: PointViewMode = supportsMultiDay ? (options.viewMode ?? DEFAULT_POINT_VIEW_MODE) : '1d';
+  // The day view last handed in, so a new one picked elsewhere leaves the Models view.
+  let passedMode = options.viewMode;
+  // Models shows the 3-day window whatever day view is kept underneath it.
+  const activeMode = (): PointViewMode => comparing && supportsMultiDay ? '3d' : viewMode;
   let windowAnchorKey: string | null = initialWindowStartKey;
   let keepWindowAnchor = true;
   let onFrame = options.onFrame;
   let onViewModeChange = options.onViewModeChange;
   let onRequestFullHorizon = options.onRequestFullHorizon;
   let onVisibleDaysChange = options.onVisibleDaysChange;
+  let compare = options.compare;
+  // The Models view stands in for the chart over the same days the 3-Day view would show.
+  let comparing = compare?.isOpen() ?? false;
+  let chartHeightPx = 0;
   let lastPublishedDaysKey = '';
   let keySignature = '';
   let activeWidth = 0;
@@ -210,15 +230,31 @@ function createPointWindgram(
   };
 
   for (const [id, btn] of modeButtons) {
-    btn.addEventListener('click', () => switchMode(id));
+    btn.addEventListener('click', () => {
+      if (disposed) return;
+      if (comparing) {
+        comparing = false;
+        compare?.close();
+        if (viewMode === id || !supportsMultiDay) { update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset); return; }
+      }
+      switchMode(id);
+    });
   }
+
+  compareBtn.addEventListener('click', () => {
+    if (disposed || !compare || comparing) return;
+    comparing = true;
+    // Models reads the 3-day window without changing the day view the pilot keeps.
+    if (supportsMultiDay && data.dayKeys.length < manifestCalendar.dayKeys.length) onRequestFullHorizon?.();
+    update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+  });
 
   stepPrevBtn.addEventListener('click', () => {
     if (disposed) return;
     const timeZone = data.forecast.site.timeZone;
     const validAt = currentPointValidTime();
     const curDay = (validAt && localDateKey(validAt, timeZone)) || data.dayKeys[0];
-    if (viewMode === '3d' && data.dayKeys.length > 1) {
+    if (activeMode() === '3d' && data.dayKeys.length > 1) {
       const win = resolveStitchedDayWindow(data.dayKeys, { focusDayKey: curDay, anchorStartKey: windowAnchorKey, keepAnchor: keepWindowAnchor });
       if (!win.canStepPrev) return;
       const nextStartKey = data.dayKeys[win.startIndex - 1]!;
@@ -241,7 +277,7 @@ function createPointWindgram(
     const timeZone = data.forecast.site.timeZone;
     const validAt = currentPointValidTime();
     const curDay = (validAt && localDateKey(validAt, timeZone)) || data.dayKeys[0];
-    if (viewMode === '3d') {
+    if (activeMode() === '3d') {
       if (data.dayKeys.length < manifestCalendar.dayKeys.length) {
         onRequestFullHorizon?.();
       }
@@ -361,7 +397,12 @@ function createPointWindgram(
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
-    chartHost.hidden = bar.hidden = !showChart;
+    const showCompare = showChart && comparing && compare !== undefined;
+    // Keep the chart's height so the card does not jump between views.
+    if (!chartHost.hidden && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
+    bar.hidden = !showChart;
+    chartHost.hidden = !showChart || showCompare;
+    compareHost.hidden = !showCompare;
     liftSummary.hidden = liftLayers.length === 0 || showChart;
     if (!showChart || targetDayKey === undefined) {
       publishVisibleDays(null);
@@ -376,12 +417,17 @@ function createPointWindgram(
     }
 
     // Update [1-Day | 3-Day] segmented toggle state + Day/Window stepper
-    const effectiveMode: PointViewMode = supportsMultiDay && viewMode === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
-    for (const [id, btn] of modeButtons) {
-      const active = viewMode === id;
+    const effectiveMode: PointViewMode = supportsMultiDay && activeMode() === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
+    for (const [id, btn] of [...modeButtons, ['models', compareBtn] as const]) {
+      const active = id === 'models' ? showCompare : !showCompare && viewMode === id;
       btn.className = active ? 'wg-scope-btn is-active' : 'wg-scope-btn';
       btn.ariaPressed = String(active);
     }
+    const showComparison = (days: readonly string[]) => {
+      time.hidden = profileStatus.hidden = true;
+      if (compareHost.style) compareHost.style.minHeight = chartHeightPx > 0 ? `${chartHeightPx}px` : '';
+      compare!.show(compareHost, days, timeZone);
+    };
 
     const widthPx = chartHost.clientWidth > 0 ? chartHost.clientWidth : 420;
     const heightPx = chartHeight();
@@ -408,6 +454,7 @@ function createPointWindgram(
       stepLabelEl.title = '';
       stepLabelEl.removeAttribute?.('title');
       publishVisibleDays(win.windowDays);
+      if (showCompare) { showComparison(win.windowDays); return; }
       view = stitchedDayViews(win.windowDays, targetDayKey, data.bestDayKey, widthPx, heightPx);
     } else {
       const allKeys = manifestCalendar.dayKeys;
@@ -426,7 +473,8 @@ function createPointWindgram(
         stepLabelEl.title = '';
         stepLabelEl.removeAttribute?.('title');
       }
-      publishVisibleDays(viewMode === '3d' ? [targetDayKey] : null);
+      publishVisibleDays(activeMode() === '3d' ? [targetDayKey] : null);
+      if (showCompare) { showComparison([targetDayKey]); return; }
 
       const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
       const daylightView = views.daylight;
@@ -487,23 +535,28 @@ function createPointWindgram(
     onViewModeChange = nextOptions.onViewModeChange;
     onRequestFullHorizon = nextOptions.onRequestFullHorizon;
     onVisibleDaysChange = nextOptions.onVisibleDaysChange;
+    compare = nextOptions.compare;
+    // The host closed the view, for example for a day view picked elsewhere.
+    if (!compare?.isOpen()) comparing = false;
     if (nextOptions.fieldMode !== undefined) {
       fieldMode = nextOptions.fieldMode;
     }
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {
-      viewMode = nextOptions.viewMode;
+      // Picking a day view elsewhere, such as with a keyboard shortcut, leaves the Models view.
+      if (comparing && nextOptions.viewMode !== passedMode) { comparing = false; compare?.close(); }
+      viewMode = passedMode = nextOptions.viewMode;
     }
     if (typeof nextOptions.mapOffsetMinutes === 'number') explicitMapOffset = nextOptions.mapOffsetMinutes;
     update(nextOptions.frameId, nextOptions.unitSystem, nextOptions.mapFrameId, nextOptions.loading, explicitMapOffset);
   };
 
-  if (viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
+  if (activeMode() === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
     onRequestFullHorizon?.();
   }
   update(selectedFrameId, units, mapFrameId, loading);
 
   const resize = () => {
-    if (disposed || container.children[0] !== section || chartHost.clientWidth <= 0) return;
+    if (disposed || container.children[0] !== section || chartHost.hidden || chartHost.clientWidth <= 0) return;
     if (chartHost.clientWidth !== activeWidth || chartHeight() !== activeHeight) update(selectedFrameId, units, mapFrameId, loading);
   };
   browser?.addEventListener('resize', resize);
@@ -538,6 +591,8 @@ export function renderPointWindgram(
 ): Update {
   if (!hasNativeProfiles(build)) {
     disposePointWindgram(container);
+    // The series panel has no Models view; a later windgram opens on the chart.
+    if (options.compare?.isOpen()) options.compare.close();
     return renderPointSeries(container, { frames: input.frames }, build, options);
   }
   const existing = states.get(container);

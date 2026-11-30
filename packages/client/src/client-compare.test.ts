@@ -1,22 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModelEntry } from '@av/contracts/publication';
-import { compareModelsAtPoint, comparisonSpread, type ModelComparisonRow } from './client-compare.ts';
+import { compareModelDays, strongestClimb, type ModelDaysRow } from './client-compare.ts';
 import type { PinnedBuild } from './client-types.ts';
 
-// The Alps: inside GFS and ICON-EU, outside every North American model.
+// The Alps: inside GFS and ICON-EU, outside every North American model. Local time is UTC+1.
 const point = { lat: 46.5, lon: 10 };
-const validTime = '2026-12-01T12:00:00Z', validTimeMs = Date.parse(validTime);
-const frame = (id: string, at: string) => ({ id, validTime: at, intervalStart: at, intervalEnd: at });
+const timeZone = 'Europe/Zurich';
+const days = ['2026-12-01', '2026-12-02'];
+const hourly = (from: string, count: number) => Array.from({ length: count }, (_, i) => {
+  const at = new Date(Date.parse(from) + i * 3_600_000).toISOString();
+  return { id: `f${String(i).padStart(3, '0')}`, validTime: at, intervalStart: at, intervalEnd: at };
+});
 
-function build(model: string, layers: readonly string[], frames = [frame('f012', validTime)]): PinnedBuild {
+function build(model: string, layers: readonly string[], frames = hourly('2026-12-01T00:00:00Z', 48)): PinnedBuild {
   return {
-    manifest: { model, buildId: `${model}-b`, cycle: '2026-12-01T00:00:00Z', layers, frames, descriptors: { bounds: [-180, -90, 180, 90] } },
+    manifest: { model, buildId: `${model}-b`, cycle: '2026-12-01T00:00:00Z', layers, frames, descriptors: { bounds: [-180, -90, 180, 90], maxSampleValues: 256 } },
     templates: {}, expiresAtMs: Date.now() + 3_600_000
   } as unknown as PinnedBuild;
 }
 
 const value = (v: number | null, status = 'valid') => ({ value: v, status, support: 0, interpolated: false, surfaceId: 's' });
+const all = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'];
 
+/** Climb peaks at 13:00 UTC (14:00 local) on day one; GFS has no usable lift. */
 function api(options: { catalog?: CatalogModelEntry[] | Error; builds: Record<string, PinnedBuild | Error> }) {
   return {
     catalog: vi.fn(async () => { if (options.catalog instanceof Error) throw options.catalog; return options.catalog ?? []; }),
@@ -26,39 +32,58 @@ function api(options: { catalog?: CatalogModelEntry[] | Error; builds: Record<st
       return found;
     }),
     sample: vi.fn(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
-      frames: [{ id: (request.frames as string[])[0], layers: Object.fromEntries((request.layers ?? []).map(layer => [layer,
-        layer === 'usable-lift-msl' ? (pinned.manifest.model === 'gfs' ? value(null, 'no-usable-lift') : value(2100))
-          : layer === 'bl-mean-wind-u' ? value(-5) : layer === 'bl-mean-wind-v' ? value(0) : value(layer === 'thermal-velocity' ? 1.8 : 2300)])) }]
+      frames: (request.frames as string[]).map(id => {
+        const frame = pinned.manifest.frames.find(item => item.id === id)!, hour = new Date(frame.validTime).getUTCHours(), first = frame.validTime < '2026-12-02';
+        const climb = first ? 3 - Math.abs(hour - 13) * 0.4 : 1;
+        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer,
+          layer === 'usable-lift-msl' ? (pinned.manifest.model === 'gfs' ? value(null, 'no-usable-lift') : value(1500 + climb * 300))
+            : layer === 'thermal-velocity' ? value(climb) : layer === 'bl-mean-wind-u' ? value(-5) : value(0)])) };
+      })
     }))
   };
 }
 
-const states = (rows: readonly ModelComparisonRow[]) => Object.fromEntries(rows.map(row => [row.model, row.state]));
+const states = (rows: readonly ModelDaysRow[]) => Object.fromEntries(rows.map(row => [row.model, row.state]));
 
-describe('compareModelsAtPoint', () => {
-  it('loads only models whose domain holds the point and reads each at the frame covering the time', async () => {
-    const all = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'];
+describe('compareModelDays', () => {
+  it('reads each covering model over the days\' flying hours and reports each day\'s peak', async () => {
     const client = api({ builds: { gfs: build('gfs', all), 'icon-eu': build('icon-eu', [...all, 'cape-jkg']) } });
     const seen: string[][] = [];
-    const rows = await compareModelsAtPoint(client as never, { point, validTimeMs, signal: new AbortController().signal, onRows: next => seen.push(next.map(row => row.state)) });
+    const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, onRows: next => seen.push(next.map(row => row.state)) });
     expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', hrdps: 'outside' });
-    expect(client.latest.mock.calls.map(call => call[0]).sort()).toEqual(['gfs', 'icon-eu']);
-    expect(client.sample.mock.calls.every(call => !(call[1].layers as string[]).includes('cape-jkg'))).toBe(true);
     expect(seen[0]).toContain('loading');
+    // 09:00–18:00 local on two days is 20 hours, sampled once per model without cape.
+    expect(client.sample).toHaveBeenCalledTimes(2);
+    expect(client.sample.mock.calls[0]![1].frames).toHaveLength(20);
+    expect(client.sample.mock.calls.every(call => !(call[1].layers as string[]).includes('cape-jkg'))).toBe(true);
     const icon = rows.find(row => row.model === 'icon-eu')!, gfs = rows.find(row => row.model === 'gfs')!;
-    expect(icon.state === 'ready' && icon.values).toEqual({ liftTopMslM: 2100, noLift: false, climbMps: 1.8, lclMslM: 2300, windSpeedMps: 5, windDirectionDeg: 90 });
-    expect(gfs.state === 'ready' && [gfs.values.liftTopMslM, gfs.values.noLift]).toEqual([null, true]);
-    expect(icon.state === 'ready' && icon.frame.id).toBe('f012');
+    if (icon.state !== 'ready' || gfs.state !== 'ready') throw new Error('not ready');
+    expect(icon.days['2026-12-01']).toEqual({ climbMps: 3, climbAt: '2026-12-01T13:00:00.000Z', liftTopMslM: 2400, noLift: false, windSpeedMps: 5, windDirectionDeg: 90 });
+    expect(icon.days['2026-12-02']).toMatchObject({ climbMps: 1, liftTopMslM: 1800 });
+    expect(gfs.days['2026-12-01']).toMatchObject({ climbMps: 3, liftTopMslM: null, noLift: true });
+    expect(strongestClimb(rows, '2026-12-01')).toBe(3);
   });
 
-  it('says which models have no live build, no frame at the time, or failed, and reuses pinned builds', async () => {
+  it('gives null for a day the run does not reach and splits long spans to the value limit', async () => {
+    const short = build('gfs', all, hourly('2026-12-01T00:00:00Z', 20));
+    (short.manifest.descriptors as { maxSampleValues: number }).maxSampleValues = 32;
+    const client = api({ builds: { gfs: short, 'icon-eu': new Error('503') } });
+    const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
+    expect(states(rows)).toMatchObject({ gfs: 'ready', 'icon-eu': 'unavailable' });
+    const gfs = rows.find(row => row.model === 'gfs')!;
+    expect(gfs.state === 'ready' && gfs.days['2026-12-02']).toBeNull();
+    // 09:00–18:00 local is 08:00–17:00 UTC, 10 frames; 32 values over 4 layers allows 8 per request.
+    expect(client.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([8, 2]);
+  });
+
+  it('says which models have no live build and reuses pinned builds', async () => {
     const gfs = build('gfs', ['usable-lift-msl']);
     const client = api({
       catalog: [{ model: 'rrfs', available: true, bounds: [-180, -90, 180, 90] }, { model: 'hrdps', available: false, bounds: [-180, -90, 180, 90] }],
-      builds: { 'icon-eu': build('icon-eu', ['usable-lift-msl'], [frame('f001', '2026-11-30T00:00:00Z')]), rrfs: new Error('503') }
+      builds: { 'icon-eu': build('icon-eu', ['usable-lift-msl']), rrfs: new Error('503') }
     });
-    const rows = await compareModelsAtPoint(client as never, { point, validTimeMs, signal: new AbortController().signal, builds: [gfs] });
-    expect(states(rows)).toMatchObject({ gfs: 'ready', 'icon-eu': 'no-hour', rrfs: 'unavailable', hrdps: 'unavailable' });
+    const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, builds: [gfs] });
+    expect(states(rows)).toMatchObject({ gfs: 'ready', 'icon-eu': 'ready', rrfs: 'unavailable', hrdps: 'unavailable' });
     expect(client.latest).not.toHaveBeenCalledWith('gfs', expect.anything());
     expect(client.latest).not.toHaveBeenCalledWith('hrdps', expect.anything());
   });
@@ -67,13 +92,7 @@ describe('compareModelsAtPoint', () => {
     const controller = new AbortController(), onRows = vi.fn();
     const client = api({ builds: { gfs: build('gfs', ['usable-lift-msl']) } });
     client.latest.mockImplementation(async () => { controller.abort(); throw new DOMException('aborted', 'AbortError'); });
-    await expect(compareModelsAtPoint(client as never, { point, validTimeMs, signal: controller.signal, onRows })).rejects.toThrow();
+    await expect(compareModelDays(client as never, { point, days, timeZone, signal: controller.signal, onRows })).rejects.toThrow();
     expect(onRows).toHaveBeenCalledTimes(1);
-  });
-
-  it('measures the spread of ready values only', () => {
-    const ready = (liftTopMslM: number | null) => ({ state: 'ready', values: { liftTopMslM } }) as unknown as ModelComparisonRow;
-    expect(comparisonSpread([ready(2100), ready(1800), ready(null), { state: 'outside' } as ModelComparisonRow], values => values.liftTopMslM)).toBe(300);
-    expect(comparisonSpread([ready(2100)], values => values.liftTopMslM)).toBeNull();
   });
 });

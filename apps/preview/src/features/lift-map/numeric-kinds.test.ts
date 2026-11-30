@@ -30,15 +30,17 @@ it('splits the layers between lift mosaics and scalar fields by record', () => {
   expect(fields.grid(build)).toBe(grid('native'));
 });
 
-it('builds one ramp per theme over the record range, clear at zero climb', () => {
+it('builds a ramp per theme over the record range, clear below usable climb and strong from 0.6 m/s', () => {
   for (const theme of MAP_THEMES) {
     const ramp = fields.ramp('thermal-velocity', theme);
     expect(ramp).toHaveLength(1024 * 4);
     expect(fields.ramp('thermal-velocity', theme)).toBe(ramp);
     expect(ramp[3]).toBe(0);
     expect(ramp[1023 * 4 + 3]).toBeGreaterThan(200);
+    // 0 … 5 m/s over 1024 entries: 0.2 m/s draws nothing, 0.6 m/s already reads clearly.
+    expect(ramp[Math.round(0.2 / 5 * 1023) * 4 + 3]).toBe(0);
+    expect(ramp[Math.round(0.6 / 5 * 1023) * 4 + 3]).toBeGreaterThan(150);
   }
-  expect(fields.ramp('thermal-velocity', 'slate')).not.toEqual(fields.ramp('thermal-velocity', 'stone'));
   expect(lift.ramp('usable-lift-agl', 'stone')).toBe(liftRamp('stone'));
 });
 

@@ -1,62 +1,77 @@
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
+import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
-import { selectAutoFrame } from './client-auto.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
 
-/** Layers one comparison row reads, when the model publishes them. */
-export const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const satisfies readonly LayerId[];
+/** Layers one comparison reads, when the model publishes them. */
+export const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const satisfies readonly LayerId[];
 
-/** One model's values at the point; null where the model does not publish the layer or has no valid value. */
-export interface ModelComparisonValues {
-  readonly liftTopMslM: number | null;
-  /** The lift layer says there is no usable lift here, which differs from having no data. */
-  readonly noLift: boolean;
+/** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
+export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
+
+/** One model's best hour of one local day at the point. */
+export interface ModelDayPeak {
+  /** Strongest climb over the day's flying hours, or null without a valid value. */
   readonly climbMps: number | null;
-  readonly lclMslM: number | null;
+  /** Valid time of the strongest climb. */
+  readonly climbAt: string | null;
+  /** Highest top of usable lift over the day's flying hours. */
+  readonly liftTopMslM: number | null;
+  /** Every flying hour with a lift value says there is no usable lift. */
+  readonly noLift: boolean;
+  /** Boundary-layer wind at the strongest climb's hour. */
   readonly windSpeedMps: number | null;
   readonly windDirectionDeg: number | null;
 }
 
 interface RowBase { readonly model: ModelId; readonly label: string; readonly spacingM: number | null }
-export type ModelComparisonRow =
+export type ModelDaysRow =
   | RowBase & { readonly state: 'loading' }
   /** The point is outside the model's domain; nothing was loaded for it. */
   | RowBase & { readonly state: 'outside' }
-  /** No live build, or the build or its sample could not be read. */
+  /** No live build, or the build or its samples could not be read. */
   | RowBase & { readonly state: 'unavailable' }
-  /** The live build has no frame covering the requested time. */
-  | RowBase & { readonly state: 'no-hour'; readonly build: PinnedBuild }
-  | RowBase & { readonly state: 'ready'; readonly build: PinnedBuild; readonly frame: { readonly id: string; readonly validTime: string }; readonly values: ModelComparisonValues };
+  /** Each requested day maps to that day's peak, or null when the run has no flying hour that day. */
+  | RowBase & { readonly state: 'ready'; readonly build: PinnedBuild; readonly days: Readonly<Record<string, ModelDayPeak | null>> };
 
-export interface CompareOptions {
+export interface CompareDaysOptions {
   readonly point: GeoPoint;
-  readonly validTimeMs: number;
+  /** Local dates (YYYY-MM-DD) at the point, in display order. */
+  readonly days: readonly string[];
+  /** The point's IANA time zone, which sets the local days and flying hours. */
+  readonly timeZone: string;
   readonly signal: AbortSignal;
   /** Builds already pinned by the caller, reused instead of fetched while live. */
   readonly builds?: readonly PinnedBuild[];
   /** Called each time a row changes, with every row in model order. */
-  readonly onRows?: (rows: readonly ModelComparisonRow[]) => void;
+  readonly onRows?: (rows: readonly ModelDaysRow[]) => void;
   readonly now?: () => number;
 }
 
 const covers = (bounds: GeographicBounds | readonly number[] | undefined, point: GeoPoint) =>
   bounds !== undefined && withinGeographicBounds(point.lat, point.lon, bounds as GeographicBounds);
 
+/** Local date and hour of `iso` in `timeZone`. */
+function localDayHour(iso: string, format: Intl.DateTimeFormat): { day: string; hour: number } {
+  const parts = Object.fromEntries(format.formatToParts(new Date(iso)).map(part => [part.type, part.value]));
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) % 24 };
+}
+
 /**
- * Every published model at one point and time: the models whose domain holds the point each load
- * their live build and one sample of `COMPARE_LAYERS` at the frame covering `validTimeMs`; the
- * rest are reported as outside without any request. Rejects only when `signal` aborts.
+ * Every published model at one point over a few local days: the models whose domain holds the
+ * point each load their live build and one sample of `COMPARE_LAYERS` over the days' flying
+ * hours, and report each day's strongest climb (with its hour and boundary-layer wind) and highest
+ * top of lift. The rest are reported as outside without a request. Rejects only when `signal` aborts.
  */
-export async function compareModelsAtPoint(api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>, options: CompareOptions): Promise<ModelComparisonRow[]> {
+export async function compareModelDays(api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>, options: CompareDaysOptions): Promise<ModelDaysRow[]> {
   const { point, signal, now = Date.now } = options;
   let catalog: readonly CatalogModelEntry[] | null = null;
   try { catalog = await api.catalog({ signal }); }
   catch { signal.throwIfAborted(); }
-  const rows: ModelComparisonRow[] = MODEL_OPTIONS.map(option => {
+  const rows: ModelDaysRow[] = MODEL_OPTIONS.map(option => {
     const entry = catalog?.find(item => item.model === option.modelId);
     const base: RowBase = { model: option.modelId, label: option.label, spacingM: entry?.nominalDxMeters ?? option.nominalDxMeters ?? null };
     if (!covers(entry?.bounds ?? option.bounds, point)) return { ...base, state: 'outside' };
@@ -75,38 +90,59 @@ export async function compareModelsAtPoint(api: Pick<ApiClient, 'catalog' | 'lat
   return rows;
 }
 
-async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBase, options: CompareOptions): Promise<ModelComparisonRow> {
-  const { point, validTimeMs, signal, now = Date.now } = options;
+async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBase, options: CompareDaysOptions): Promise<ModelDaysRow> {
+  const { point, signal, now = Date.now } = options;
   const base: RowBase = { model: row.model, label: row.label, spacingM: row.spacingM };
   try {
     const reused = options.builds?.find(build => build.manifest.model === row.model && build.expiresAtMs > now());
     const build = reused ?? await api.latest(row.model, { signal });
     if (!withinGeographicBounds(point.lat, point.lon, build.manifest.descriptors.bounds)) return { ...base, state: 'outside' };
-    const frame = selectAutoFrame(renderedFrames(build.manifest), validTimeMs);
-    if (!frame) return { ...base, state: 'no-hour', build };
     const layers = COMPARE_LAYERS.filter(layer => build.manifest.layers.includes(layer));
     if (!layers.length) return { ...base, state: 'unavailable' };
-    const sample = await api.sample(build, { lat: point.lat, lon: point.lon, frames: [frame.id], layers, signal });
-    const values = sample.frames[0]?.layers ?? {};
-    if (Object.values(values).length && Object.values(values).every(value => value.status === 'outside-domain')) return { ...base, state: 'outside' };
-    const read = (layer: LayerId) => values[layer]?.status === 'valid' ? values[layer].value : null;
-    const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-    return {
-      ...base, state: 'ready', build, frame: { id: frame.id, validTime: frame.validTime },
-      values: {
-        liftTopMslM: read('usable-lift-msl'), noLift: values['usable-lift-msl']?.status === 'no-usable-lift',
-        climbMps: read('thermal-velocity'), lclMslM: read('surface-lcl-msl'),
-        windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg
+    const format = new Intl.DateTimeFormat('en-CA', { timeZone: options.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+    const wanted = new Set(options.days);
+    const hours = build.manifest.frames.flatMap(frame => {
+      const local = localDayHour(frame.validTime, format);
+      return wanted.has(local.day) && local.hour >= COMPARE_DAY_HOURS.first && local.hour <= COMPARE_DAY_HOURS.last ? [{ frame, day: local.day }] : [];
+    });
+    const days: Record<string, ModelDayPeak | null> = Object.fromEntries(options.days.map(day => [day, null]));
+    if (hours.length) {
+      // Usually one request per model; longer spans split to stay within the API's per-request value limit.
+      const limit = Math.max(1, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length));
+      const frames = new Map<string, Record<string, { value: number | null; status: string }>>();
+      for (let start = 0; start < hours.length; start += limit) {
+        const sample = await api.sample(build, { lat: point.lat, lon: point.lon, frames: hours.slice(start, start + limit).map(hour => hour.frame.id), layers, signal });
+        for (const frame of sample.frames) frames.set(frame.id, frame.layers);
       }
-    };
+      const values = [...frames.values()].flatMap(layers => Object.values(layers));
+      if (values.length && values.every(value => value.status === 'outside-domain')) return { ...base, state: 'outside' };
+      for (const day of options.days) {
+        const dayHours = hours.filter(hour => hour.day === day);
+        if (!dayHours.length) continue;
+        let climb: number | null = null, climbAt: string | null = null, top: number | null = null, lifts = 0, noLift = 0, wind = windFromComponents(null, null);
+        for (const { frame } of dayHours) {
+          const layers = frames.get(frame.id) ?? {};
+          const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
+          const rate = read('thermal-velocity'), lift = read('usable-lift-msl');
+          if (rate !== null && (climb === null || rate > climb)) {
+            climb = rate; climbAt = frame.validTime;
+            wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
+          }
+          if (lift !== null && (top === null || lift > top)) top = lift;
+          if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
+        }
+        days[day] = { climbMps: climb, climbAt, liftTopMslM: top, noLift: lifts > 0 && noLift === lifts, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
+      }
+    }
+    return { ...base, state: 'ready', build, days };
   } catch {
     signal.throwIfAborted();
     return { ...base, state: 'unavailable' };
   }
 }
 
-/** Largest minus smallest of the ready rows' values, or null with fewer than two values. */
-export function comparisonSpread(rows: readonly ModelComparisonRow[], pick: (values: ModelComparisonValues) => number | null): number | null {
-  const values = rows.flatMap(row => row.state === 'ready' ? [pick(row.values)] : []).filter((value): value is number => value !== null);
-  return values.length < 2 ? null : Math.max(...values) - Math.min(...values);
+/** The strongest climb of `day` across ready rows, or null with none; the table marks it. */
+export function strongestClimb(rows: readonly ModelDaysRow[], day: string): number | null {
+  const values = rows.flatMap(row => row.state === 'ready' ? [row.days[day]?.climbMps ?? null] : []).filter((value): value is number => value !== null);
+  return values.length ? Math.max(...values) : null;
 }

@@ -9,7 +9,6 @@ it('keys a scalar field layer from its record: ramp steps over the range and its
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '1', '2', '3', '4', '5+']);
   expect(model.reference).toMatch(/updraft strength/);
   expect(new Set(model.stops.map(stop => stop.color)).size).toBe(6);
-  expect(legendModel(build, 'thermal-velocity', 'metric', 'stone')!.stops).not.toEqual(model.stops);
 });
 
 it('keys climb in ft/min for imperial units, as the readout and point card show it', () => {

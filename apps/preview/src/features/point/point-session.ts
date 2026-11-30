@@ -2,7 +2,7 @@ import {
   pointSeriesSelection, type GeoPoint, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
-import type { PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointViewMode } from '@av/windgram';
 import { renderBuildDetails } from './build-details';
 
 type PointWindgram = typeof import('@av/windgram');
@@ -22,6 +22,8 @@ export interface PointSessionOptions {
   readonly onViewModeChange?: (mode: PointViewMode) => void;
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
+  /** Adds the Models view to the windgram. */
+  readonly compare?: PointCompareView;
   readonly publish: {
     open(point: GeoPoint): void;
     close(): void;
@@ -100,6 +102,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       onViewModeChange: options.onViewModeChange,
       onRequestFullHorizon: options.onRequestFullHorizon,
       onVisibleDaysChange: options.onVisibleDaysChange,
+      compare: options.compare,
       onFrame(id) {
         if (options.getBuild() !== context.build || !options.ensureLive() || !series.selectFrame(context, id)) return;
         options.selectFrameById(id);

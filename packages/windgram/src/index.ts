@@ -1,4 +1,4 @@
-export { disposePointWindgram, renderPointWindgram, type PointWindgramOptions } from './point-windgram.ts';
+export { disposePointWindgram, renderPointWindgram, type PointCompareView, type PointWindgramOptions } from './point-windgram.ts';
 export { adoptDocumentStyleSheet } from './style-registry.ts';
 export { resolveCivilTimeZone, timeZoneForLongitude, timeZoneOffsetMinutesAt } from '@av/client/timezone';
 export {
