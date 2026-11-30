@@ -85,5 +85,14 @@ describe('boundary-layer convergence', () => {
     });
     const missing = fixture(); missing.frame.auxSurface!.pblHeightM!.missing.fill(1);
     expect(derive(missing)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+    // Unknown flux or rain is unavailable, not a stable or dry answer.
+    const noFlux = fixture(); noFlux.frame.missing.sensibleHeatFlux.fill(1);
+    expect(derive(noFlux)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+    const noRain = fixture(); noRain.frame.missing.precipitation![centre] = 1;
+    expect(derive(noRain)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+  });
+
+  it('drops w beyond the sample encoding as a bad input', () => {
+    expect(derive(fixture((x, y) => x === 7 && y === 7 ? 40 : 0.5))['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
   });
 });

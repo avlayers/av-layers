@@ -72,7 +72,9 @@ function kernel(step: number) {
 }
 
 const at = (field: AuxField | undefined, i: number): number => field && !field.missing[i] ? field.values[i]! : NaN;
-const CONVECTIVE = 1, SHOWER = 2, NOT_EVALUATED = 1, EVALUATED = 2;
+const CONVECTIVE = 1, SHOWER = 2, UNKNOWN = 4, NOT_EVALUATED = 1, EVALUATED = 2;
+/** Beyond the sample encoding's ±32.767 m/s: a bad input, not air motion. */
+const MAX_W_MPS = 32;
 
 /** The parts of a native column input (`NativeDiagnosticInput`) the pass reads. */
 interface ConvergenceColumn {
@@ -115,21 +117,23 @@ export function convergencePass(frame: NormalizedFrame) {
     }
     const shf = frame.missing.sensibleHeatFlux[i] ? NaN : frame.sensibleHeatFluxWm2[i]!;
     const showers = !!rain && !!rainMissing && !rainMissing[i] && rain[i]! > P.showerRateMmPerHour;
-    state[i] = (input.daylight && shf > 0 ? CONVECTIVE : 0) | (showers ? SHOWER : 0);
+    // Missing flux or rain leaves the gate unknown, so the cell is unavailable rather than not evaluated.
+    const unknown = Number.isNaN(shf) || !!rainMissing?.[i];
+    state[i] = (input.daylight && shf > 0 ? CONVECTIVE : 0) | (showers ? SHOWER : 0) | (unknown ? UNKNOWN : 0);
     depth[i] = h;
     ground.uMps = at(u10, i); ground.vMps = at(v10, i);
     const wind = earthVectorToGrid(ground.uMps, ground.vMps, { cos: cos[i]!, sin: sin[i]! });
     ground.wMps = groundW[i] = wind.u * derivative(terrain, i, true) + wind.v * derivative(terrain, i, false);
     if (!(h >= P.minimumDepthM)) return;
     boundaryLayerMotion(input.levels, count, input.terrainM, input.surfacePressureHpa, h, ground, motion);
-    rawW[i] = motion.wMps;
+    rawW[i] = Math.abs(motion.wMps) <= MAX_W_MPS ? motion.wMps : NaN;
     const layer = earthVectorToGrid(motion.uMps, motion.vMps, { cos: cos[i]!, sin: sin[i]! });
     blU[i] = layer.u; blV[i] = layer.v;
   }
 
-  /** 0 without a depth; evaluated when deep enough, convective somewhere in the 3×3 and showery nowhere in it. */
+  /** 0 without a depth or with an unknown gate; evaluated when deep enough, convective somewhere in the 3×3 and showery nowhere in it. */
   function gateOf(i: number): number {
-    if (!Number.isFinite(depth[i]!)) return 0;
+    if (!Number.isFinite(depth[i]!) || state[i]! & UNKNOWN) return 0;
     if (!(depth[i]! >= P.minimumDepthM)) return NOT_EVALUATED;
     const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
     let convective = false;
