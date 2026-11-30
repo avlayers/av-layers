@@ -1,26 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
-import { boundaryLayerMotion, type VerticalMotionLevel } from './convergence.js';
+import { boundaryLayerW, type VerticalMotionLevel } from './convergence.js';
 
 // A 10 °C isothermal column, dry, with pressure from the hypsometric equation.
 const scaleHeightM = 287.05 * 283.15 / 9.80665, terrainM = 500, surfaceHpa = 950;
 const pressureAt = (z: number) => surfaceHpa * Math.exp(-(z - terrainM) / scaleHeightM);
 const column = (w: (z: number) => number, heights = [600, 800, 1000, 1200, 1500, 2000, 2500, 3000]): VerticalMotionLevel[] =>
   heights.map(heightM => ({ heightM, temperatureC: 10, pressureHpa: pressureAt(heightM), dewPointC: null,
-    omegaPaS: omegaFromGeometricWPaS(w(heightM), pressureAt(heightM), 10), uMps: heightM / 100, vMps: -2 }));
-const motion = (levels: VerticalMotionLevel[], depthM: number, groundW = 0) =>
-  boundaryLayerMotion(levels, levels.length, terrainM, surfaceHpa, depthM, { wMps: groundW, uMps: 0, vMps: -2 }, { wMps: 0, uMps: 0, vMps: 0 });
-const mean = (levels: VerticalMotionLevel[], depthM: number, groundW = 0) => { const w = motion(levels, depthM, groundW).wMps; return Number.isNaN(w) ? null : w; };
+    omegaPaS: omegaFromGeometricWPaS(w(heightM), pressureAt(heightM), 10) }));
+const mean = (levels: VerticalMotionLevel[], depthM: number, groundW = 0) => {
+  const w = boundaryLayerW(levels, levels.length, terrainM, surfaceHpa, depthM, groundW);
+  return Number.isNaN(w) ? null : w;
+};
 
-describe('boundaryLayerMotion', () => {
-  it('averages the wind over the same layer as w', () => {
-    const result = motion(column(() => 0.8), 1500);
-    expect(result.vMps).toBeCloseTo(-2, 6);
-    // u = z / 100 over 875–2000 m, mass-weighted towards the bottom.
-    expect(result.uMps).toBeGreaterThan(13);
-    expect(result.uMps).toBeLessThan(14.375);
-  });
-
+describe('boundaryLayerW', () => {
   it('returns a uniform updraft', () => {
     expect(mean(column(() => 0.8), 1500)).toBeCloseTo(0.8, 6);
   });

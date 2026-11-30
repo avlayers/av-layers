@@ -84,17 +84,19 @@ export function formatPointMapLift(lift: ReturnType<typeof pointMapLift>, units:
 /** A layer's value when valid, else null. */
 const validValue = (frame: FrameSample, layer: LayerId): number | null => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
 
-/** Convergence at a point in words: rising or sinking BL air and what drives it, or null when not published. */
+/** Below this the encoded mean (1 mm/s steps) is called steady. */
+const STEADY_MPS = 0.05;
+
+/** Convergence at a point in words: rising, sinking or steady BL air and a likely terrain part, or null when not published. */
 function convergenceText(frame: FrameSample, units: UnitSystem): string | null {
   const cell = frame.layers['bl-convergence'];
   if (!cell || cell.status === 'outside-domain') return null;
   if (cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
   if (cell.status !== 'valid' || cell.value === null) return 'BL convergence unavailable';
-  const read = (layer: LayerId) => validValue(frame, layer);
-  const w = cell.value, terrain = read('bl-terrain-w'), winds = read('bl-wind-convergence');
-  const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? 'mostly terrain-forced'
-    : winds !== null && Math.sign(winds) === Math.sign(w) ? (w > 0 ? 'BL winds converging' : 'BL winds spreading') : null;
-  return `BL air ${w >= 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units)}${cause ? ` (${cause})` : ''}`;
+  const w = cell.value, terrain = validValue(frame, 'bl-terrain-w');
+  if (Math.abs(w) < STEADY_MPS) return 'BL air steady';
+  const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? ' (terrain contribution likely)' : '';
+  return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units)}${cause}`;
 }
 
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {

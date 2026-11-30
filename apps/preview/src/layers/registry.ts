@@ -127,7 +127,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'bl-convergence': { shortName: 'Convergence', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
-    help: 'Model air rising or sinking, averaged through the upper boundary layer. Look for lines that persist and drift over several hours. This is air motion on the model grid, not your climb rate; grey is not evaluated (shallow, stable or showery).'
+    help: 'Model air rising or sinking, averaged through the upper three quarters of the deepest boundary layer in the surrounding 3×3 cells. Look for lines that persist and drift over several hours. This is air motion on the model grid, not your climb rate; grey is not evaluated (shallow, stable or showery).'
   } },
   'bl-terrain-w': {},
   'bl-wind-convergence': {}
