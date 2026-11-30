@@ -38,3 +38,8 @@ Chart modules each own one concern:
 - Interaction: [`windgram-dom.ts`](src/windgram-dom.ts) mounts the chart;
   [`windgram-interaction.ts`](src/windgram-interaction.ts) handles pointer and keys;
   [`windgram-callout.ts`](src/windgram-callout.ts) registers the hover callouts.
+
+[`fixtures/`](src/fixtures/gallery.ts) draws synthetic soundings of common weather
+situations (`@av/windgram/fixtures`); the chart key's **Examples** link opens it.
+Add a scenario to [`scenarios.ts`](src/fixtures/scenarios.ts) and a display axis to
+`VARIANTS` in the gallery.

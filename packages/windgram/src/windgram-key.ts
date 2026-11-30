@@ -65,6 +65,9 @@ const LAPSE_SHORT_LABELS = [
 
 const CLIMB_SHORT_LABELS = ['Marginal', 'Light', 'Moderate', 'Good', 'Strong', 'Booming'] as const;
 
+/** Opens the preview's fixtures page, which draws every sample weather situation. */
+const EXAMPLES_LINK = '<a class="wg-key-examples" href="windgram-fixtures.html" target="_blank" rel="noopener">Examples</a>';
+
 export function renderWindgramKey(
   system: UnitSystem,
   usesDsm = false,
@@ -107,7 +110,7 @@ export function renderWindgramKey(
     }).join('');
     return (
       `<div class="windgram-legend">` +
-      `<div class="wg-key-head"><strong>Visual Chart Key</strong><span>Lapse rate · ${escape(lapseUnit)}</span></div>` +
+      `<div class="wg-key-head"><strong>Visual Chart Key</strong><span>Lapse rate · ${escape(lapseUnit)}</span>${EXAMPLES_LINK}</div>` +
       `<div class="wg-key-spectrum">` +
       `<div class="wg-key-bands wg-key-bands-4" role="list" aria-label="Environmental lapse rate bands">${lapseCells}</div>` +
       `</div>` +
@@ -178,7 +181,7 @@ export function renderWindgramKey(
 
   return (
     `<div class="windgram-legend">` +
-    `<div class="wg-key-head"><strong>Visual Chart Key</strong><span>Net climb · ${escape(liftUnit)} (includes ${escape(sinkLabel)} sink)</span></div>` +
+    `<div class="wg-key-head"><strong>Visual Chart Key</strong><span>Net climb · ${escape(liftUnit)} (includes ${escape(sinkLabel)} sink)</span>${EXAMPLES_LINK}</div>` +
     `<div class="wg-key-spectrum">` +
     `<div class="wg-key-bands wg-key-bands-6" role="list" aria-label="Net thermal climb bands">${climbCells}</div>` +
     `<div class="wg-key-backdrops">` +
