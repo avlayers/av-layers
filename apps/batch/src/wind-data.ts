@@ -282,15 +282,15 @@ function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCove
 
 /**
  * Aggregates up to four stored field cells by `encoding.aggregate`. Status and support follow
- * `aggregateLift`; `strongest` then keeps the valid input farthest from zero, |stored − offset|.
+ * `aggregateLift`; `max` then keeps the largest valid stored value, which is the most positive value.
  */
 function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, count = inputs.length): LiftCell {
   const cell = aggregateLift(inputs, count);
   if (encoding.aggregate === 'mean' || (cell.flags & STATUS_MASK) !== STATUS_VALID) return cell;
-  let strongest = -1;
+  let max = -1;
   for (let i = 0; i < count; i++) {
-    const input = inputs[i]!, magnitude = Math.abs(input.value - encoding.offset);
-    if ((input.flags & STATUS_MASK) === STATUS_VALID && magnitude > strongest) { strongest = magnitude; cell.value = input.value; }
+    const input = inputs[i]!;
+    if ((input.flags & STATUS_MASK) === STATUS_VALID && input.value > max) { max = input.value; cell.value = input.value; }
   }
   return cell;
 }

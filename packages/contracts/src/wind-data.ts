@@ -41,10 +41,10 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
 
 /**
  * How a layer is stored as a scalar field: stored = round(value × scale) + offset, as uint16.
- * `aggregate` reduces 2×2 valid children to one coarser cell: `mean`, or `strongest`, the child
- * with the largest |value| (sign kept), so thin signed lines survive zooming out.
+ * `aggregate` reduces 2×2 valid children to one coarser cell: `mean`, or `max`, the most positive
+ * valid child, so a thin line of ascent survives zooming out and a sink beside it cannot hide it.
  */
-export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'strongest' }
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' }
 
 /** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
 export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {

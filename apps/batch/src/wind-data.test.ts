@@ -377,12 +377,12 @@ describe('lift pyramid', () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
-  it('keeps a single strong signed cell at every coarser level of a strongest-aggregated field', async () => {
+  it('keeps a single ascent cell at every coarser level of a max-aggregated field, even beside a stronger sink', async () => {
     vi.resetModules();
     vi.doMock('@av/contracts/wind-data', async (importOriginal: () => Promise<object>) => ({
-      ...await importOriginal(), FIELD_ENCODINGS: { 'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'strongest' } }
+      ...await importOriginal(), FIELD_ENCODINGS: { 'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'max' } }
     }));
-    const root = await mkdtemp(join(tmpdir(), 'av-field-strongest-'));
+    const root = await mkdtemp(join(tmpdir(), 'av-field-max-'));
     try {
       const { createWindDataWriter: writerFor } = await import('./wind-data.js');
       const fine = { kind: 'regular-latlon' as const, width: 300, height: 200, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
@@ -403,7 +403,8 @@ describe('lift pyramid', () => {
         missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
       const prepared = { plan, fine: { mask: { coverage } }, native: { mask: { coverage: nativeCoverage } } } as unknown as WholeDomainPrepared;
       const climb = { values: new Float32Array(nativeStored).fill(0.5), flags: new Uint8Array(nativeStored) };
-      climb.values[sparseCoverageLookup(nativeCoverage, 5, 3)!.offset] = -8;
+      climb.values[sparseCoverageLookup(nativeCoverage, 5, 3)!.offset] = 8;
+      climb.values[sparseCoverageLookup(nativeCoverage, 4, 3)!.offset] = -9;
       const writer = writerFor(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
       await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: new Float32Array(fine.width * fine.height), valid: new Uint8Array(fine.width * fine.height).fill(1) }, undefined,
         { 'thermal-velocity': climb });
@@ -415,8 +416,9 @@ describe('lift pyramid', () => {
       for (let at = 0; at < bytes.length; at += FIELD_CHUNK_BYTES) out.set(fromBytePlanes(bytes.subarray(at, at + FIELD_CHUNK_BYTES), 3), at);
       const view = new DataView(out.buffer), at = (chunk: number, x: number, y: number) => view.getUint16(chunk * FIELD_CHUNK_BYTES + (y * 64 + x) * 3, true);
       // Chunks 0–3 are stride 1, 4–5 stride 2 and 6 stride 4.
-      expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)]).toEqual([200, 200, 200]);
-      expect([at(0, 4, 3), at(4, 3, 1), at(6, 0, 0)]).toEqual([1050, 1050, 1050]);
+      expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)]).toEqual([1800, 1800, 1800]);
+      expect(at(0, 4, 3)).toBe(100);
+      expect([at(0, 6, 3), at(4, 3, 1), at(6, 0, 0)]).toEqual([1050, 1050, 1050]);
     } finally {
       vi.doUnmock('@av/contracts/wind-data'); vi.resetModules();
       await rm(root, { recursive: true, force: true });

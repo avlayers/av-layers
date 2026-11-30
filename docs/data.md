@@ -201,7 +201,7 @@ Little-endian binary chunk layouts:
   when it covers a stored tile below. Cells outside the output coverage are
   outside. Each coarser cell takes its status from 2 × 2 cells as the lift pyramid
   does, and its value by the entry's `aggregate`: the mean of the valid cells, or
-  the strongest, the valid cell farthest from zero.
+  `max`, the most positive valid cell, so a thin ascent line beside a sink survives.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
