@@ -88,12 +88,16 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
   return { surface: 'native', methodGroup, spec: palette ? { ...base, palette } : { ...base, delivery: 'samples-only' } };
 }
 
+/** Layers of the boundary-layer convergence pass: mean up/down, its terrain-forced part, and wind convergence. */
+export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
+export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
+
 export const LAYER_IDS = [
   'usable-lift-msl', 'usable-lift-agl', 'precip-rate',
   'thermal-velocity', 'thermal-top-msl', 'pbl-height-agl', 'sensible-heat-flux', 'latent-heat-flux',
   'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', 'sfc-temp-c', 'sfc-dewpoint-c', 'mslp-hpa',
   'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'bl-mean-wind-u', 'bl-mean-wind-v',
-  'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'
+  ...CONVERGENCE_LAYER_IDS
 ] as const;
 export type LayerId = (typeof LAYER_IDS)[number];
 const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);

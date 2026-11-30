@@ -1,6 +1,6 @@
 /** Map native arrays to sparse point channels and fixed-width profile records. */
 import {
-  getBit, MAX_GRID_CELLS, sparseCoverageLookup, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, acceptDirectScalar, isNativeThermalLayer,
+  getBit, MAX_GRID_CELLS, sparseCoverageLookup, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, acceptDirectScalar, isConvergenceLayer, isNativeThermalLayer,
   SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED,
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
@@ -11,7 +11,7 @@ import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
 import type { GridField } from './sampler.js';
 import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from './profile-pack.js';
 import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
-import { CONVERGENCE_LAYERS, convergencePass, type ConvergenceLayer } from './convergence.js';
+import { convergencePass } from './convergence.js';
 
 const number = (n: number): number | null => Number.isFinite(n) ? n : null;
 const at = (field: AuxField | undefined, i: number): number | null => field && !field.missing[i] ? number(field.values[i]!) : null;
@@ -62,13 +62,12 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
   const rejections: Partial<Record<LayerId, number>> = {};
-  const isConvergence = (layer: LayerId): layer is ConvergenceLayer => (CONVERGENCE_LAYERS as readonly LayerId[]).includes(layer);
   const channels = layers.map(layer => {
     const field = { values: new Float32Array(size).fill(NaN), flags: new Uint8Array(size).fill(STATUS_OUTSIDE), ...(coverage ? { coverage } : {}) };
     fields[layer] = field;
     return { layer, field, binding: directSurfaceBinding(layer), supportsLiftFlags: isNativeThermalLayer(layer) };
-  }).filter(channel => !isConvergence(channel.layer));
-  const convergence = layers.some(isConvergence) ? convergencePass(frame) : undefined;
+  }).filter(channel => !isConvergenceLayer(channel.layer));
+  const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame) : undefined;
   const wantsColumn = layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
   const readColumn = columnReader(frame, wantsColumn || !!convergence);
   const values: Partial<Record<LayerId, number | null>> = {};
@@ -82,7 +81,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     const count = readColumn.read(i), input = readColumn.input;
     input.daylight = daylight;
     const diagnostic = wantsColumn ? deriveNativeColumnDiagnostics(input, count) : undefined;
-    convergence?.column(i, { terrainM: input.terrainM, surfacePressureHpa: input.surfacePressureHpa, levels: levels(input), count, daylight });
+    convergence?.column(i, input, count);
     const support = diagnostic ? (diagnostic.cumulus ? SUPPORT_CUMULUS : 0) | (diagnostic.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (diagnostic.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0) : 0;
     values['sfc-temp-c'] = number(input.surfaceTemperatureC); values['sfc-dewpoint-c'] = input.surfaceDewPointC ?? null;
     values['sensible-heat-flux'] = input.sensibleHeatFluxWm2 ?? null; values['latent-heat-flux'] = input.latentHeatFluxWm2 ?? null;
@@ -110,8 +109,6 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   }
   return { fields, write, finish, rejections };
 }
-
-const levels = (input: NativeDiagnosticInput) => input.levels as readonly NativeLevel[];
 
 interface NativeProfileReader {
   readonly byteLength: number;

@@ -1,5 +1,5 @@
 /** Load a point's selected sample first, with bounded pages for the remaining forecast. */
-import type { LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { maxProfileFrames } from '@av/contracts/point-products';
 import { renderedFrames, surfaceFrameCount, type ManifestV5 } from '@av/contracts/publication';
 import type { PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoader, PointTerrain } from './client-types.ts';
@@ -22,7 +22,7 @@ export function fieldSeriesPages(frameIds: readonly string[], fieldCount: number
   return pages;
 }
 // Chart scalars and the inputs to /profile cloud and wind diagnostics.
-const profileFields: readonly LayerId[] = [...diagnostics, 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'pbl-height-agl', 'wind-gust-10m',
+const profileFields: readonly LayerId[] = [...diagnostics, ...CONVERGENCE_LAYER_IDS, 'pbl-height-agl', 'wind-gust-10m',
   'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low'];
 
 /** Published map-lift layers and the frames where those layers can be sampled. */

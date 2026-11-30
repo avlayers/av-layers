@@ -7,4 +7,4 @@ export * from './inputs.js';
 export { resolveProductFrameHours } from './daylight.js';
 export * from './frame.js';
 export { prepareNativeProfiles } from './native-fields.js';
-export { CONVERGENCE_LAYERS, convergenceWorkingBytes } from './convergence.js';
+export { convergenceWorkingBytes } from './convergence.js';

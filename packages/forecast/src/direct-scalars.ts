@@ -1,4 +1,4 @@
-import { publishesNativeProfiles, weatherFieldDefinition, type LayerId, type WeatherLayerId } from '@av/contracts';
+import { CONVERGENCE_LAYER_IDS, publishesNativeProfiles, weatherFieldDefinition, type LayerId, type WeatherLayerId } from '@av/contracts';
 import { AUX_LEVEL_IDS, AUX_SURFACE_IDS, type AuxLevelId, type AuxSurfaceId } from './inputs.js';
 
 const DIRECT_SURFACE = {
@@ -12,7 +12,7 @@ const DIRECT_SURFACE = {
   'wind-gust-10m': 'gust10mMps'
 } as const satisfies Partial<Record<LayerId, AuxSurfaceId>>;
 
-const BL_WIND_CONSUMERS = ['bl-mean-wind-u', 'bl-mean-wind-v', 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
+const BL_WIND_CONSUMERS = ['bl-mean-wind-u', 'bl-mean-wind-v', ...CONVERGENCE_LAYER_IDS] as const;
 const PBL_CONSUMERS = ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', ...BL_WIND_CONSUMERS] as const;
 const PROFILE_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps', 'omegaPaS'] as const satisfies readonly AuxLevelId[];
 const SCALAR_AUX: Partial<Record<AuxSurfaceId, WeatherLayerId>> = {
