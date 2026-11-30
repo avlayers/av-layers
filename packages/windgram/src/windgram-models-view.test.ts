@@ -40,8 +40,8 @@ it('swaps the chart for the comparison of the 3-day window and back', () => {
   expect(view.button('models').hidden).toBe(false);
   expect(view.models.hidden).toBe(true);
   view.button('models').dispatchEvent(new Event('click'));
-  // Opening Models from the 1-Day view widens to the 3-day window the comparison reads.
-  expect(view.onViewModeChange).toHaveBeenCalledExactlyOnceWith('3d');
+  // Models reads the 3-day window but keeps 1-Day as the pilot's day view.
+  expect(view.onViewModeChange).not.toHaveBeenCalled();
   expect(compare.show).toHaveBeenLastCalledWith(view.models, win.windowDays, 'America/New_York');
   expect([view.chart.hidden, view.models.hidden]).toEqual([true, false]);
   expect(view.button('models').ariaPressed).toBe('true');
@@ -51,6 +51,7 @@ it('swaps the chart for the comparison of the 3-day window and back', () => {
   expect(compare.show).toHaveBeenLastCalledWith(view.models, view.days.slice(1, 4), 'America/New_York');
   view.button('3d').dispatchEvent(new Event('click'));
   expect(compare.close).toHaveBeenCalledOnce();
+  expect(view.onViewModeChange).toHaveBeenCalledExactlyOnceWith('3d');
   expect([view.chart.hidden, view.models.hidden]).toEqual([false, true]);
   expect(view.button('3d').ariaPressed).toBe('true');
 });

@@ -146,6 +146,10 @@ function createPointWindgram(
   const initialWindowStartKey = resolveInitialWindowStartKey(manifestCalendar.dayKeys, todayLocalKey);
   let fieldMode: WindgramFieldMode = options.fieldMode ?? DEFAULT_WINDGRAM_FIELD_MODE;
   let viewMode: PointViewMode = supportsMultiDay ? (options.viewMode ?? DEFAULT_POINT_VIEW_MODE) : '1d';
+  // The day view last handed in, so a new one picked elsewhere leaves the Models view.
+  let passedMode = options.viewMode;
+  // Models shows the 3-day window whatever day view is kept underneath it.
+  const activeMode = (): PointViewMode => comparing && supportsMultiDay ? '3d' : viewMode;
   let windowAnchorKey: string | null = initialWindowStartKey;
   let keepWindowAnchor = true;
   let onFrame = options.onFrame;
@@ -240,8 +244,9 @@ function createPointWindgram(
   compareBtn.addEventListener('click', () => {
     if (disposed || !compare || comparing) return;
     comparing = true;
-    if (supportsMultiDay && viewMode !== '3d') switchMode('3d');
-    else update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+    // Models reads the 3-day window without changing the day view the pilot keeps.
+    if (supportsMultiDay && data.dayKeys.length < manifestCalendar.dayKeys.length) onRequestFullHorizon?.();
+    update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
   });
 
   stepPrevBtn.addEventListener('click', () => {
@@ -249,7 +254,7 @@ function createPointWindgram(
     const timeZone = data.forecast.site.timeZone;
     const validAt = currentPointValidTime();
     const curDay = (validAt && localDateKey(validAt, timeZone)) || data.dayKeys[0];
-    if (viewMode === '3d' && data.dayKeys.length > 1) {
+    if (activeMode() === '3d' && data.dayKeys.length > 1) {
       const win = resolveStitchedDayWindow(data.dayKeys, { focusDayKey: curDay, anchorStartKey: windowAnchorKey, keepAnchor: keepWindowAnchor });
       if (!win.canStepPrev) return;
       const nextStartKey = data.dayKeys[win.startIndex - 1]!;
@@ -272,7 +277,7 @@ function createPointWindgram(
     const timeZone = data.forecast.site.timeZone;
     const validAt = currentPointValidTime();
     const curDay = (validAt && localDateKey(validAt, timeZone)) || data.dayKeys[0];
-    if (viewMode === '3d') {
+    if (activeMode() === '3d') {
       if (data.dayKeys.length < manifestCalendar.dayKeys.length) {
         onRequestFullHorizon?.();
       }
@@ -412,7 +417,7 @@ function createPointWindgram(
     }
 
     // Update [1-Day | 3-Day] segmented toggle state + Day/Window stepper
-    const effectiveMode: PointViewMode = supportsMultiDay && viewMode === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
+    const effectiveMode: PointViewMode = supportsMultiDay && activeMode() === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
     for (const [id, btn] of [...modeButtons, ['models', compareBtn] as const]) {
       const active = id === 'models' ? showCompare : !showCompare && viewMode === id;
       btn.className = active ? 'wg-scope-btn is-active' : 'wg-scope-btn';
@@ -468,7 +473,7 @@ function createPointWindgram(
         stepLabelEl.title = '';
         stepLabelEl.removeAttribute?.('title');
       }
-      publishVisibleDays(viewMode === '3d' ? [targetDayKey] : null);
+      publishVisibleDays(activeMode() === '3d' ? [targetDayKey] : null);
       if (showCompare) { showComparison([targetDayKey]); return; }
 
       const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
@@ -537,14 +542,14 @@ function createPointWindgram(
     }
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {
       // Picking a day view elsewhere, such as with a keyboard shortcut, leaves the Models view.
-      if (comparing && nextOptions.viewMode !== viewMode) { comparing = false; compare?.close(); }
-      viewMode = nextOptions.viewMode;
+      if (comparing && nextOptions.viewMode !== passedMode) { comparing = false; compare?.close(); }
+      viewMode = passedMode = nextOptions.viewMode;
     }
     if (typeof nextOptions.mapOffsetMinutes === 'number') explicitMapOffset = nextOptions.mapOffsetMinutes;
     update(nextOptions.frameId, nextOptions.unitSystem, nextOptions.mapFrameId, nextOptions.loading, explicitMapOffset);
   };
 
-  if (viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
+  if (activeMode() === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
     onRequestFullHorizon?.();
   }
   update(selectedFrameId, units, mapFrameId, loading);
