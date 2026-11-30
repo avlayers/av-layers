@@ -183,6 +183,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       },
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
+      api: services.api, timeZone: () => ctx.forecast().timeZone, selectModel: model => commands.selectModel(model),
       destroyed: () => state.destroyed
     });
 

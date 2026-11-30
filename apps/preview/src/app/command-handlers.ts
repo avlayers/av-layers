@@ -141,7 +141,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     locate() { live.locationController?.locate(); },
     closePoint() { live.point?.close(); },
-    refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
+    refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); },
+    compareModels(open) { live.point?.compare(open); }
   };
   return commands;
 }

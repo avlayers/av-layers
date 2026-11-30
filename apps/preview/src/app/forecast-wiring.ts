@@ -37,6 +37,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         const customLayer = validatedCustomLayer(next, ctx.intent().customLayer);
         if (customLayer !== ctx.intent().customLayer) writer.intent({ customLayer });
         live.wind?.syncSupport(); ops.updateTimeUi(); ops.updateOverlay(); ops.updateFreshness();
+        live.point?.buildChanged(next);
       },
       onSameBuild(frame) {
         if (live.point?.feature.frameId === ctx.selectedFrame()) live.point.feature.followMapFrame(frame);
