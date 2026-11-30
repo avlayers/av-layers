@@ -81,10 +81,11 @@ function surfaceCape(levels: readonly { heightM: number; temperatureC: number; p
   const L = C.latentHeatVaporizationJkg;
   let parcel = t, z = terrainM, cape = 0;
   for (const level of levels) {
-    for (let zz = z + 50; zz <= level.heightM; zz += 50) {
+    for (let zz = z; zz < level.heightM; zz += 50) {
+      const dz = Math.min(50, level.heightM - zz);
       const tk = parcel + K, rs = saturationMixingRatioGPerKg(level.pressureHpa, parcel) / 1000;
-      parcel -= rs > r0 ? DRY * 50
-        : 50 * G * (1 + L * rs / (RD * tk)) / (C.dryAirHeatCapacityJkgK + L * L * rs * C.waterDryAirMolarMassRatio / (RD * tk * tk));
+      parcel -= rs > r0 ? DRY * dz
+        : dz * G * (1 + L * rs / (RD * tk)) / (C.dryAirHeatCapacityJkgK + L * L * rs * C.waterDryAirMolarMassRatio / (RD * tk * tk));
     }
     const excess = parcel - level.temperatureC;
     if (excess > 0) cape += G * excess / (level.temperatureC + K) * (level.heightM - z);

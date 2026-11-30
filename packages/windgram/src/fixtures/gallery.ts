@@ -35,46 +35,48 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   const node = elementFactory(owner);
   const forecasts = SCENARIOS.map(scenario => ({ scenario, forecast: scenarioForecast(scenario) }));
   adoptPanelStyles(owner);
-  let charts: WindgramMount[] = [];
+  const charts: WindgramMount[] = [];
 
   const toolbar = node('form', 'wg-fixtures-bar');
   const keyCard = node('div', 'av-windgram-key');
   const key = node('details', 'wg-fixtures-key');
   key.append(node('summary', undefined, 'Chart key'), keyCard);
+  const hosts = forecasts.map(({ scenario }) => {
+    const card = node('section', 'av-windgram-panel wg-fixture');
+    card.id = scenario.id;
+    const title = node('h2'), link = node('a', undefined, scenario.title), chartHost = node('div', 'av-windgram-host');
+    link.href = `#${scenario.id}`;
+    title.append(link);
+    card.append(title, node('p', 'wg-fixture-summary', scenario.summary), chartHost);
+    return chartHost;
+  });
   const grid = node('div', 'wg-fixtures-grid');
+  grid.append(...hosts.map(chartHost => chartHost.parentElement!));
+  const initial = readVariant(new URLSearchParams(win.location.search));
+  toolbar.append(...Object.entries(VARIANTS).map(([name, options]) => {
+    const label = node('label', undefined, `${name} `), select = node('select');
+    select.name = name;
+    select.append(...options.map(option => node('option', undefined, option)));
+    select.value = initial[name as keyof Variant];
+    label.append(select);
+    return label;
+  }));
   host.replaceChildren(toolbar, key, grid);
 
+  /** Redraws every chart in place at its host's current width, keeping focus and scroll. */
   const render = () => {
     const variant = readVariant(new URLSearchParams(win.location.search));
-    for (const chart of charts) chart.dispose();
     keyCard.innerHTML = renderWindgramKey(variant.units, false, variant.field);
-    charts = [];
-    grid.replaceChildren(...forecasts.map(({ scenario }) => {
-      const card = node('section', 'av-windgram-panel wg-fixture');
-      card.id = scenario.id;
-      const title = node('h2'), link = node('a', undefined, scenario.title);
-      link.href = `#${scenario.id}`;
-      title.append(link);
-      card.append(title, node('p', 'wg-fixture-summary', scenario.summary), node('div', 'av-windgram-host'));
-      return card;
-    }));
     forecasts.forEach(({ scenario, forecast }, i) => {
-      const chartHost = grid.children[i]!.querySelector<HTMLElement>('.av-windgram-host')!;
+      const chartHost = hosts[i]!;
       const view = buildWindgramView(forecast, {
         unitSystem: variant.units, fieldMode: variant.field, timeZone: FIXTURE_SITE.timeZone, widthPx: chartHost.clientWidth || 420,
         compact: true, heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
       });
-      charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}`, inspectionMode: 'magnetic', calloutVariant: variant.callout, calloutTrigger: 'interact' }));
+      const chart = charts[i];
+      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}`, inspectionMode: 'magnetic', calloutVariant: variant.callout, calloutTrigger: 'interact' }));
+      else { chart.setCalloutVariant(variant.callout); chart.update(view); }
     });
-    toolbar.replaceChildren(...Object.entries(VARIANTS).map(([name, options]) => {
-      const label = node('label', undefined, `${name} `);
-      const select = node('select');
-      select.name = name;
-      select.append(...options.map(option => node('option', undefined, option)));
-      select.value = variant[name as keyof Variant];
-      label.append(select);
-      return label;
-    }));
   };
 
   const onChange = () => {
@@ -82,11 +84,18 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
     win.history.replaceState(null, '', `?${query}${win.location.hash}`);
     render();
   };
+  let width = 0;
+  const resize = new win.ResizeObserver(() => {
+    const next = hosts[0]!.clientWidth;
+    if (next !== width) { width = next; render(); }
+  });
   toolbar.addEventListener('change', onChange);
   render();
+  resize.observe(grid);
   if (win.location.hash) owner.getElementById(decodeURIComponent(win.location.hash.slice(1)))?.scrollIntoView();
   return () => {
     toolbar.removeEventListener('change', onChange);
+    resize.disconnect();
     for (const chart of charts) chart.dispose();
     host.replaceChildren();
   };

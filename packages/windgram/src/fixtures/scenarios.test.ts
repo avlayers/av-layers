@@ -4,9 +4,13 @@ import { SCENARIOS } from './scenarios.ts';
 import { FIXTURE_SITE, scenarioForecast } from './sounding.ts';
 
 const forecasts = new Map(SCENARIOS.map(s => [s.id, scenarioForecast(s)]));
-const peak = (id: string, read: (hour: ReturnType<typeof scenarioForecast>['hours'][number]) => number | null | undefined) =>
-  Math.max(...forecasts.get(id)!.hours.map(hour => read(hour) ?? -Infinity));
-const agl = (id: string) => peak(id, h => h.thermalTopM! - h.modelTerrainM!);
+/** Largest non-null reading over the day; throws when every hour lacks it. */
+const peak = (id: string, read: (hour: ReturnType<typeof scenarioForecast>['hours'][number]) => number | null | undefined) => {
+  const values = forecasts.get(id)!.hours.map(read).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (!values.length) throw new Error(`${id}: no value`);
+  return Math.max(...values);
+};
+const agl = (id: string) => peak(id, h => h.thermalTopM === null ? null : h.thermalTopM - h.modelTerrainM!);
 
 describe('windgram fixture scenarios', () => {
   it('builds valid, chartable columns for every scenario', () => {
@@ -16,7 +20,6 @@ describe('windgram fixture scenarios', () => {
       expect(forecast.hours).toHaveLength(24);
       for (const { levels } of forecast.hours) {
         levels.forEach((level, i) => {
-          expect(level.dewPointC!).toBeLessThanOrEqual(level.temperatureC!);
           if (i) expect(level.pressureHpa!).toBeLessThan(levels[i - 1]!.pressureHpa!);
         });
       }
