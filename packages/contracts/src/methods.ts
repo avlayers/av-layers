@@ -1,5 +1,5 @@
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
-import { DEFAULT_SOARING_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS } from '@av/soaring/parameters';
+import { CONVERGENCE_PARAMETERS, DEFAULT_SOARING_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS } from '@av/soaring/parameters';
 import { DEFAULT_HORIZON_DEG } from '@av/solar/parameters';
 import { ALL_HOURS_PRECIP_METHOD_ID, LIFT_METHOD_ID, LAYER_IDS, nativeLayerMethodGroup, nativeMethodId, type LayerId, type NativeMethodGroup } from './layers.js';
 import type { ProductDefinition } from './product.js';
@@ -147,35 +147,43 @@ const nativeInputs = {
   soaring: ['terrainM', 'surfacePressurePa', 'temp2mK', 'specificHumidity2mKgKg', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'hgtM', 'tempK', 'pblHeightM', 'spfhKgKg', 'rhPercent'],
   cloud: ['terrainM', 'surfacePressurePa', 'temp2mK', 'specificHumidity2mKgKg'],
   surface: ['temp2mK', 'specificHumidity2mKgKg', 'surfacePressurePa', 'mslpPa', 'capeJkg', 'cloudTotalPct', 'cloudLowPct'],
-  wind: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'pblHeightM', 'hgtM', 'tempK', 'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps', 'gust10mMps']
+  wind: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'pblHeightM', 'hgtM', 'tempK', 'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps', 'gust10mMps'],
+  convergence: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'precipitationMmPerHour', 'pblHeightM', 'hgtM', 'tempK', 'spfhKgKg', 'omegaPaS', 'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps']
 } as const satisfies Record<NativeMethodGroup, readonly NormalizedInputId[]>;
 export const NATIVE_METHOD_PARAMETERS = Object.freeze({ ...THERMODYNAMIC_CONSTANTS, ...NATIVE_DIAGNOSTIC_PARAMETERS,
   lenschowScale: DEFAULT_SOARING_PARAMETERS.lenschowScale,
   lenschowShape: DEFAULT_SOARING_PARAMETERS.lenschowShape,
   lenschowPeakZeta: DEFAULT_SOARING_PARAMETERS.lenschowPeakZeta,
   minimumSolarElevationDeg: DEFAULT_HORIZON_DEG });
+const CONVERGENCE_METHOD_PARAMETERS = Object.freeze({ ...CONVERGENCE_PARAMETERS, minimumLevelAglM: NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM,
+  minimumSolarElevationDeg: DEFAULT_HORIZON_DEG });
+const nativeCaveats: Record<NativeMethodGroup, string> = {
+  soaring: 'Native shallow-column model-PBL and heat-flux closures retain positive convection below the map sink threshold. Nighttime convection is zero.',
+  cloud: 'Surface LCL uses the native surface parcel and Bolton condensation temperature.',
+  surface: 'Source CAPE parcel and cloud-layer definitions are recorded in provenance. Instantaneous gust inputs retain their source diagnostic meaning.',
+  wind: 'Earth-relative vectors integrate from model ground to resolved thermal top or model PBL top, with the 10 m vector anchored at ground; missing segments remain unavailable.',
+  convergence: 'Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells.'
+};
+interface NativeMethod {
+  id: string; requiredInputs: readonly NormalizedInputId[]; inputs: Readonly<Record<string, (typeof NORMALIZED_INPUTS)[NormalizedInputId]>>;
+  outputs: readonly LayerId[]; spatialSupport: 'column' | 'gaussian-neighborhood'; parameters: Readonly<Record<string, number>>; caveats: readonly string[];
+}
 function nativeMethodsForCoordinate(coordinate: 'isobaric' | 'model-levels') {
   const pressure = coordinate === 'isobaric' ? 'pressureLevelsHpa' : 'pressurePa';
   return Object.freeze(Object.fromEntries((Object.keys(nativeInputs) as NativeMethodGroup[]).map(group => {
     const id = nativeMethodId(group, coordinate);
     const inputs: readonly NormalizedInputId[] = group === 'surface' || group === 'cloud' ? nativeInputs[group] : [...nativeInputs[group], pressure];
-    return [group, Object.freeze({ id, requiredInputs: Object.freeze(inputs),
+    return [group, Object.freeze<NativeMethod>({ id, requiredInputs: Object.freeze(inputs),
       inputs: Object.freeze(Object.fromEntries(inputs.map(input => [input, NORMALIZED_INPUTS[input]]))),
       outputs: Object.freeze(LAYER_IDS.filter(layer => nativeLayerMethodGroup(layer) === group)),
-      spatialSupport: 'column' as const,
-      parameters: NATIVE_METHOD_PARAMETERS,
+      spatialSupport: group === 'convergence' ? 'gaussian-neighborhood' as const : 'column' as const,
+      parameters: group === 'convergence' ? CONVERGENCE_METHOD_PARAMETERS : NATIVE_METHOD_PARAMETERS,
       caveats: Object.freeze([
         'All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.',
         'Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.',
-        group === 'wind' ? 'Earth-relative vectors integrate from model ground to resolved thermal top or model PBL top, with the 10 m vector anchored at ground; missing segments remain unavailable.'
-          : group === 'cloud' ? 'Surface LCL uses the native surface parcel and Bolton condensation temperature.'
-          : group === 'surface' ? 'Source CAPE parcel and cloud-layer definitions are recorded in provenance. Instantaneous gust inputs retain their source diagnostic meaning.'
-          : 'Native shallow-column model-PBL and heat-flux closures retain positive convection below the map sink threshold. Nighttime convection is zero.'
+        nativeCaveats[group]
       ]) })];
-  }))) as Readonly<Record<NativeMethodGroup, {
-    id: string; requiredInputs: readonly NormalizedInputId[]; inputs: Readonly<Record<string, (typeof NORMALIZED_INPUTS)[NormalizedInputId]>>;
-    outputs: readonly LayerId[]; spatialSupport: 'column'; parameters: typeof NATIVE_METHOD_PARAMETERS; caveats: readonly string[];
-  }>>;
+  }))) as Readonly<Record<NativeMethodGroup, NativeMethod>>;
 }
 export const NATIVE_METHODS_BY_VERTICAL_COORDINATE = Object.freeze({
   isobaric: nativeMethodsForCoordinate('isobaric'),

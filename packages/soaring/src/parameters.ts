@@ -31,3 +31,15 @@ export const NATIVE_DIAGNOSTIC_PARAMETERS = /* @__PURE__ */ Object.freeze({
   minimumShearMps: 0.2,
   cloudCapSinkRateMps: 1
 } as const);
+
+/** BL convergence: mass-weighted mean w over the upper three quarters of the boundary layer, Gaussian-filtered. */
+export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
+  lowerDepthFraction: 0.25,
+  minimumDepthM: 300,
+  showerRateMmPerHour: 1,
+  filterWidthCells: 1,
+  minimumFilterSigmaM: 2000,
+  filterTruncationSigmas: 3,
+  minimumFilterWeight: 0.7,
+  terrainDecayMeanFactor: 0.375
+} as const);

@@ -51,7 +51,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   // 0.01 mm/h, 0 … 655.35 mm/h.
   'precip-rate': { scale: 100, offset: 0, aggregate: 'mean' },
   // 0.01 m/s, −10 … 645.35 m/s.
-  'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' }
+  'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' },
+  // 1 mm/s, ±32.768 m/s; `max` keeps a thin line of ascent when zoomed out.
+  'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' }
 };
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */

@@ -17,7 +17,7 @@ export const methodDescriptorSchema = z.object({
   requiredInputs: z.array(inputIdSchema).min(1).max(16),
   inputs: z.record(inputIdSchema, normalizedInputSchema),
   outputs: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,63}$/)).min(1).max(16),
-  spatialSupport: z.enum(['column', 'bilinear-neighborhood']),
+  spatialSupport: z.enum(['column', 'bilinear-neighborhood', 'gaussian-neighborhood']),
   parameters: z.record(parameterKeySchema, z.number().finite()),
   caveats: z.array(z.string().min(1).max(512)).min(1).max(8)
 }).strict().superRefine((method, ctx) => {

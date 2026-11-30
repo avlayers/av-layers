@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
-import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, windOverviewLayout } from '@av/contracts/wind-data';
+import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
@@ -26,9 +26,9 @@ it('admits the complete encoded, index and descriptor estimate before creating a
     const chunkBytes = 12 + 16 * 16 * (9 + 13 * (levels + 1)), fineBytes = 64 * 64 * WIND_FINE_CELL_BYTES;
     // The overview publishes one chunk per mode, all in one shard.
     const overview = windOverviewLayout(grid, 2), overviewBytes = overview.count * overview.chunkBytes, liftBytes = liftOverviewLayout(grid, 2).chunkBytes;
-    // Two scalar fields of one chunk each, one page apiece.
-    const fieldBytes = 2 * (FIELD_CHUNK_BYTES + 32);
-    const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + fieldBytes + (3 + overview.count) * 32 + 1024 + 6 * 256) + 1024 + frames * 256;
+    // Every scalar field is one chunk on one page.
+    const fields = Object.keys(FIELD_ENCODINGS).length, fieldBytes = fields * (FIELD_CHUNK_BYTES + 32);
+    const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + fieldBytes + (3 + overview.count) * 32 + 1024 + (4 + fields) * 256) + 1024 + frames * 256;
     const capacity = { mapFrames: frames, numericBytes: BUILD_BUDGETS.numericBytes - estimate, estimatedPeakBytes: 0 };
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, capacity)).not.toThrow();
     expect(() => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, numericBytes: capacity.numericBytes + 1 })).toThrow('Wind data exceeds build capacity');

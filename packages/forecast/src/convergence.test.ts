@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { setBit, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid } from '@av/contracts';
+import { omegaFromGeometricWPaS } from '@av/thermodynamics';
+import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { deriveFrame } from './frame.js';
+import type { AuxField } from './inputs.js';
+
+// 15×15 dense 0.02° latitude-longitude grid at the equator (about 2.2 km cells), noon on the solstice.
+const size = 15, centre = 7 * size + 7, levels = [950, 900, 850, 800, 750];
+const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: size, height: size, lon0: 0, lat0: 0.14, dx: 0.02, dy: -0.02, wrapLongitude: false };
+const metresPerCell = 0.02 * Math.PI / 180 * 6371229;
+const layers = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
+
+function fixture(w: (x: number, y: number) => number = () => 0.5, wind: (x: number, y: number) => [number, number] = () => [0, 0]) {
+  const active = Uint32Array.from({ length: size * size }, (_, i) => i), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', 12, 1);
+  const each = (f: (x: number, y: number) => number) => Float32Array.from(active, i => f(i % size, Math.floor(i / size)));
+  const aux = (f: (x: number, y: number) => number): AuxField => ({ values: each(f), missing: new Uint8Array(active.length) });
+  frame.precipitationMmPerHour!.fill(0);
+  frame.pressureLevelsHpa = levels;
+  frame.hgtM = [600, 1050, 1500, 2000, 2500].map(z => each(() => z));
+  frame.tempK = [18, 14, 10, 7, 4].map(t => each(() => t + 273.15));
+  frame.missing.hgt = levels.map(() => new Uint8Array(active.length));
+  frame.missing.temp = levels.map(() => new Uint8Array(active.length));
+  frame.auxSurface = { pblHeightM: aux(() => 1500), u10mMps: aux((x, y) => wind(x, y)[0]), v10mMps: aux((x, y) => wind(x, y)[1]) };
+  frame.auxLevels = {
+    spfhKgKg: levels.map(() => aux(() => 0.005)),
+    uWindMps: levels.map(() => aux((x, y) => wind(x, y)[0])), vWindMps: levels.map(() => aux((x, y) => wind(x, y)[1])),
+    omegaPaS: levels.map((p, j) => aux((x, y) => omegaFromGeometricWPaS(w(x, y), p, [18, 14, 10, 7, 4][j]!, 0.005)))
+  };
+  const mask: CoverageMask = { grid, output: new Uint8Array(Math.ceil(size * size / 8)), halo: new Uint8Array(Math.ceil(size * size / 8)), tiles: Uint8Array.of(1), maxZoom: 0 };
+  for (const index of active) setBit(mask.output, index);
+  return { frame, mask };
+}
+const derive = ({ frame, mask }: ReturnType<typeof fixture>) => deriveFrame(frame, mask, { layers: [...layers] });
+
+describe('boundary-layer convergence', () => {
+  it('recovers a uniform updraft from omega and leaves calm flat ground at zero', () => {
+    const fields = derive(fixture());
+    expect(fields['bl-convergence']!.flags[centre]).toBe(STATUS_VALID);
+    // Calm ground has w = 0, which tapers the layer's lowest part below the 600 m level.
+    expect(fields['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
+    expect(fields['bl-convergence']!.values[centre]).toBeLessThan(0.5);
+    expect(fields['bl-terrain-w']!.values[centre]).toBe(0);
+    expect(fields['bl-wind-convergence']!.values[centre]).toBeCloseTo(0, 9);
+  });
+
+  it('measures BL wind convergence from the mean wind', () => {
+    // u = -1e-4 s⁻¹ × east distance: convergence 1e-4 s⁻¹.
+    const fields = derive(fixture(undefined, x => [-1e-4 * (x - 7) * metresPerCell, 0]));
+    expect(fields['bl-wind-convergence']!.values[centre]).toBeCloseTo(1e-4, 6);
+  });
+
+  it('puts terrain-following ground w into the layer and its own channel', () => {
+    // 3% slope rising eastward, 5 m/s westerly: ground w 0.15 m/s.
+    const fixed = fixture(() => 0, () => [5, 0]);
+    fixed.frame.terrainM = Float32Array.from(fixed.frame.activeIndices, i => 100 + 0.03 * (i % size) * metresPerCell);
+    const fields = derive(fixed);
+    expect(fields['bl-terrain-w']!.values[centre]).toBeCloseTo(0.375 * 0.15, 3);
+    expect(fields['bl-convergence']!.values[centre]).toBeGreaterThan(0);
+  });
+
+  it('smooths a one-cell spike and keeps the filter centred', () => {
+    const fields = derive(fixture((x, y) => x === 7 && y === 7 ? 1 : 0));
+    const peak = fields['bl-convergence']!.values[centre]!, beside = fields['bl-convergence']!.values[centre + 1]!;
+    expect(peak).toBeGreaterThan(beside);
+    expect(peak).toBeLessThan(0.5);
+    expect(fields['bl-convergence']!.values[centre - 1]).toBeCloseTo(beside, 6);
+  });
+
+  it('marks shallow, dark, showery and edge cells not evaluated and missing depth unavailable', () => {
+    const shallow = fixture(); shallow.frame.auxSurface!.pblHeightM!.values.fill(250);
+    expect(derive(shallow)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
+    const stable = fixture(); stable.frame.sensibleHeatFluxWm2.fill(-5);
+    expect(derive(stable)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
+    const showers = fixture(); showers.frame.precipitationMmPerHour![centre + 1] = 2;
+    expect(derive(showers)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
+    // An edge cell keeps under 70% of its kernel inside the grid.
+    expect(derive(fixture())['bl-convergence']!.flags[7]).toBe(STATUS_NO_LIFT);
+    const missing = fixture(); missing.frame.auxSurface!.pblHeightM!.missing.fill(1);
+    expect(derive(missing)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+  });
+});

@@ -283,6 +283,7 @@ export function deriveFrame(
     }
 
   }
+  native?.finish();
   if (options?.scalarRejections && native) Object.assign(options.scalarRejections, native.rejections);
   return result;
 }

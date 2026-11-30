@@ -12,7 +12,8 @@ const DIRECT_SURFACE = {
   'wind-gust-10m': 'gust10mMps'
 } as const satisfies Partial<Record<LayerId, AuxSurfaceId>>;
 
-const PBL_CONSUMERS = ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const;
+const BL_WIND_CONSUMERS = ['bl-mean-wind-u', 'bl-mean-wind-v', 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
+const PBL_CONSUMERS = ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', ...BL_WIND_CONSUMERS] as const;
 const PROFILE_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps', 'omegaPaS'] as const satisfies readonly AuxLevelId[];
 const SCALAR_AUX: Partial<Record<AuxSurfaceId, WeatherLayerId>> = {
   capeJkg: 'cape-jkg', cloudTotalPct: 'cloud-cover-total', cloudLowPct: 'cloud-cover-low'
@@ -36,7 +37,7 @@ export function requiredAuxiliaryFields(layers: readonly LayerId[], requirements
     if (source) surface.add(source);
   }
   if (layers.some(layer => (PBL_CONSUMERS as readonly string[]).includes(layer))) surface.add('pblHeightM');
-  if (layers.includes('bl-mean-wind-u') || layers.includes('bl-mean-wind-v') || requirements.numericWind) {
+  if (layers.some(layer => (BL_WIND_CONSUMERS as readonly string[]).includes(layer)) || requirements.numericWind) {
     surface.add('u10mMps'); surface.add('v10mMps');
     levels.add('uWindMps'); levels.add('vWindMps');
   }
