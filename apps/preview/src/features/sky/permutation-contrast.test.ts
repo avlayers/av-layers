@@ -106,7 +106,7 @@ describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutati
         ? new Uint8ClampedArray(rawLiftTile)
         : (() => {
             const copy = new Uint8ClampedArray(rawLiftTile);
-            remapRgbaInPlace(copy, w, h, 'lift', theme);
+            remapRgbaInPlace(copy, w, h, theme);
             return copy;
           })();
 

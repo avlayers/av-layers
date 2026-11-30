@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LIFT_COLORS, RAIN_COLORS } from '@av/contracts/layers';
+import { LIFT_COLORS } from '@av/contracts/layers';
 import { remapTileToBitmap } from './tile-remap';
 import { remapRgbaInPlace } from './tile-remap-core';
 
@@ -21,7 +21,7 @@ describe('remapRgbaInPlace', () => {
       ...hexPixel(LIFT_COLORS[16]!)
     ]);
     const copy = new Uint8ClampedArray(src);
-    remapRgbaInPlace(copy, 3, 1, 'lift', 'classic');
+    remapRgbaInPlace(copy, 3, 1, 'classic');
     expect([...copy]).toEqual([...src]);
   });
 
@@ -33,13 +33,13 @@ describe('remapRgbaInPlace', () => {
       ...hexPixel(LIFT_COLORS[18]!)
     ]);
     const stone = new Uint8ClampedArray(src);
-    remapRgbaInPlace(stone, 4, 1, 'lift', 'stone');
+    remapRgbaInPlace(stone, 4, 1, 'stone');
     expect(stone[3]).toBe(0);
     expect(stone[8]).toBeGreaterThan(stone[10]!);
     expect(stone[12]).toBeGreaterThan(stone[14]!);
 
     const slate = new Uint8ClampedArray(src);
-    remapRgbaInPlace(slate, 4, 1, 'lift', 'slate');
+    remapRgbaInPlace(slate, 4, 1, 'slate');
     expect(slate[3]).toBe(0);
     expect(slate[12]).toBeGreaterThan(slate[4]!);
     expect(slate[13]).toBeGreaterThan(slate[5]!);
@@ -54,7 +54,7 @@ describe('remapRgbaInPlace', () => {
       ...hexPixel(LIFT_COLORS[6]!)
     ]);
     const chart = new Uint8ClampedArray(gradient);
-    remapRgbaInPlace(chart, 4, 1, 'lift', 'chart');
+    remapRgbaInPlace(chart, 4, 1, 'chart');
     // Boundary pixel crossing 500m contour step has boosted contour opacity
     expect(chart[7]).toBeGreaterThanOrEqual(195);
   });
@@ -68,28 +68,9 @@ describe('remapRgbaInPlace', () => {
       0, 0, 0, 0,
       ...hexPixel(LIFT_COLORS[6]!, 255)
     ]);
-    remapRgbaInPlace(mslPixels, 2, 1, 'lift', 'stone', aglMask);
+    remapRgbaInPlace(mslPixels, 2, 1, 'stone', aglMask);
     expect(mslPixels[7]).toBeGreaterThan(100);
     expect(mslPixels[3]).toBeLessThan(mslPixels[7]!);
-  });
-
-  it('maps precipitation into cool cyan-indigo hues and diagonal hatches in Chart mode', () => {
-    const rain = new Uint8ClampedArray([
-      ...hexPixel(RAIN_COLORS[0]!),
-      ...hexPixel(RAIN_COLORS[4]!),
-      ...hexPixel(RAIN_COLORS[6]!)
-    ]);
-    remapRgbaInPlace(rain, 3, 1, 'rain', 'stone');
-    expect(rain[2]).toBeGreaterThan(rain[0]!);
-    expect(rain[6]).toBeGreaterThan(rain[4]!);
-    expect(rain[10]).toBeGreaterThan(rain[8]!);
-
-    // 8x1 uniform moderate rain strip in 'chart' hatch mode alternates opaque stripes with translucent gaps
-    const strip = new Uint8ClampedArray(8 * 4);
-    const px = hexPixel(RAIN_COLORS[3]!);
-    for (let i = 0; i < 8; i++) strip.set(px, i * 4);
-    remapRgbaInPlace(strip, 8, 1, 'rain', 'chart');
-    expect(strip[3]).toBeGreaterThan(strip[6 * 4 + 3]! * 2);
   });
 
   it('retires a worker that emits a fatal onerror and completes queued and subsequent jobs via fallback', async () => {
@@ -148,9 +129,9 @@ describe('remapRgbaInPlace', () => {
       const payload2 = new Uint8Array(64).buffer;
       const payload3 = new Uint8Array(64).buffer;
 
-      const job1 = remapTileToBitmap(payload1, 'lift', 'stone');
-      const job2 = remapTileToBitmap(payload2, 'lift', 'stone');
-      const job3 = remapTileToBitmap(payload3, 'lift', 'stone');
+      const job1 = remapTileToBitmap(payload1, 'stone');
+      const job2 = remapTileToBitmap(payload2, 'stone');
+      const job3 = remapTileToBitmap(payload3, 'stone');
 
       await expect(job1).rejects.toThrow(/Simulated fatal worker crash/);
       await expect(job2).rejects.toThrow(/Simulated fatal worker crash/);
@@ -161,7 +142,7 @@ describe('remapRgbaInPlace', () => {
       expect(postCalls).toBe(2);
 
       // Subsequent jobs also run directly via fallback without dispatching to dead workers
-      const bmp4 = await remapTileToBitmap(new Uint8Array(64).buffer, 'lift', 'stone');
+      const bmp4 = await remapTileToBitmap(new Uint8Array(64).buffer, 'stone');
       expect(bmp4.width).toBe(4);
       expect(postCalls).toBe(2);
     } finally {

@@ -324,7 +324,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
 
   it('produces identical RGBA output on empty and sparse tiles with ROI bounding-box culling', () => {
     const empty = new Uint8ClampedArray(64 * 64 * 4);
-    remapRgbaInPlace(empty, 64, 64, 'lift', 'stone');
+    remapRgbaInPlace(empty, 64, 64, 'stone');
     expect(empty.every(v => v === 0)).toBe(true);
 
     const sparse = new Uint8ClampedArray(64 * 64 * 4);
@@ -338,7 +338,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
         sparse[off + 3] = 255;
       }
     }
-    remapRgbaInPlace(sparse, 64, 64, 'lift', 'stone');
+    remapRgbaInPlace(sparse, 64, 64, 'stone');
     // Interior of patch is opaque & remapped; far corners stay strictly 0
     expect(sparse[(28 * 64 + 24) * 4 + 3]).toBeGreaterThan(150);
     expect(sparse[3]).toBe(0);

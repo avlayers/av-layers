@@ -3,8 +3,7 @@ import {
   createBitmapWorkspace,
   decodeAndRemapBitmap,
   needsRemap,
-  type RemapBitmapWorkspace,
-  type RemapKind
+  type RemapBitmapWorkspace
 } from './tile-remap-core';
 import type { WorkerRemapRequest, WorkerRemapResponse } from './tile-remap.worker';
 
@@ -41,7 +40,6 @@ interface QueuedTask {
   readonly id: number;
   readonly data: ArrayBuffer;
   readonly maskData: ArrayBuffer | null;
-  readonly kind: RemapKind;
   readonly theme: MapTheme;
   readonly transferInput: boolean;
   readonly signal?: AbortSignal;
@@ -166,7 +164,6 @@ function pumpPool(): void {
       id: task.id,
       data: dataBuf,
       maskData: maskBuf,
-      kind: task.kind,
       theme: task.theme
     };
     slot.worker.postMessage(req, transfer);
@@ -184,19 +181,18 @@ function drainQueuesToFallback(): void {
       task.reject(abortError());
       continue;
     }
-    void runFallback(task.data, task.kind, task.theme, task.maskData).then(task.resolve, task.reject);
+    void runFallback(task.data, task.theme, task.maskData).then(task.resolve, task.reject);
   }
 }
 
 async function runFallback(
   data: ArrayBuffer,
-  kind: RemapKind,
   theme: MapTheme,
   maskData?: ArrayBuffer | null
 ): Promise<ImageBitmap> {
   const ws = fallbackIdle.pop() ?? createBitmapWorkspace();
   try {
-    return await decodeAndRemapBitmap(ws, data, kind, theme, maskData);
+    return await decodeAndRemapBitmap(ws, data, theme, maskData);
   } finally {
     if (fallbackIdle.length < 4) fallbackIdle.push(ws);
   }
@@ -205,7 +201,6 @@ async function runFallback(
 /** Decodes and remaps a forecast tile into a GPU-ready `ImageBitmap` with priority scheduling. */
 export function remapTileToBitmap(
   data: ArrayBuffer,
-  kind: RemapKind,
   theme: MapTheme,
   maskData?: ArrayBuffer | null,
   options: RemapTileOptions = {}
@@ -215,7 +210,7 @@ export function remapTileToBitmap(
     return createImageBitmap(new Blob([data], { type: 'image/webp' }));
   }
   const slots = ensurePool();
-  if (!slots) return runFallback(data, kind, theme, maskData);
+  if (!slots) return runFallback(data, theme, maskData);
 
   return new Promise<ImageBitmap>((resolve, reject) => {
     const id = nextTaskId++;
@@ -224,7 +219,6 @@ export function remapTileToBitmap(
       id,
       data,
       maskData: maskData ?? null,
-      kind,
       theme,
       transferInput: Boolean(options.transferInput),
       signal: options.signal,

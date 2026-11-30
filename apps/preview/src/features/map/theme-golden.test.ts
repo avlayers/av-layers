@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { LIFT_COLORS, RAIN_COLORS } from '@av/contracts/layers';
+import { LIFT_COLORS } from '@av/contracts/layers';
 import { compositeBasemapStyle } from './basemap';
 import { resolveChannelStyles } from './channel-styles';
 import { themeLiftLegendColors } from '../../themes/palette';
@@ -11,7 +11,7 @@ import { remapRgbaInPlace } from '../raster/tile-remap-core';
 
 /**
  * Rendering-level fingerprint of each kept theme: basemap style, channel tokens, palettes,
- * legends and the remapped pixels of a tile that contains every server palette colour.
+ * legends and the remapped pixels of a tile that contains every server lift palette colour.
  * Structural refactors must leave it unchanged; regenerate with UPDATE_THEME_GOLDEN=1
  * only for an intended visual change.
  */
@@ -29,9 +29,9 @@ function paletteTile(colors: readonly string[]): Uint8ClampedArray {
   return pixels;
 }
 
-function remapHash(kind: 'lift' | 'rain', theme: MapTheme): string {
-  const pixels = paletteTile(kind === 'lift' ? LIFT_COLORS : RAIN_COLORS);
-  remapRgbaInPlace(pixels, 64, 64, kind, theme);
+function remapHash(theme: MapTheme): string {
+  const pixels = paletteTile(LIFT_COLORS);
+  remapRgbaInPlace(pixels, 64, 64, theme);
   return createHash('sha256').update(pixels).digest('hex');
 }
 
@@ -43,9 +43,8 @@ function fingerprint(theme: MapTheme): unknown {
     basemap: createHash('sha256').update(JSON.stringify(compositeBasemapStyle(theme))).digest('hex'),
     channels: { cloudContours: styles.cloudContours, rainEdge: styles.rainEdge, isobar: styles.isobar },
     liftStops: themeOption(theme).liftStops,
-    rainStops: themeOption(theme).rainStops,
     legends: { lift: themeLiftLegendColors(theme), rain: themeOption(theme).rainLegend, cloud: themeOption(theme).cloudLegend },
-    remap: { lift: remapHash('lift', theme), rain: remapHash('rain', theme) }
+    remap: { lift: remapHash(theme) }
   };
 }
 

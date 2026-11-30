@@ -1,11 +1,10 @@
-import { createBitmapWorkspace, decodeAndRemapBitmap, type RemapKind } from './tile-remap-core';
+import { createBitmapWorkspace, decodeAndRemapBitmap } from './tile-remap-core';
 import type { MapTheme } from '../../themes/registry';
 
 export interface WorkerRemapRequest {
   readonly id: number;
   readonly data: ArrayBuffer;
   readonly maskData: ArrayBuffer | null;
-  readonly kind: RemapKind;
   readonly theme: MapTheme;
 }
 
@@ -22,8 +21,8 @@ const scope = self as unknown as WorkerScope;
 const workspace = createBitmapWorkspace();
 
 scope.onmessage = event => {
-  const { id, data, maskData, kind, theme } = event.data;
-  void decodeAndRemapBitmap(workspace, data, kind, theme, maskData)
+  const { id, data, maskData, theme } = event.data;
+  void decodeAndRemapBitmap(workspace, data, theme, maskData)
     .then(bitmap => {
       scope.postMessage({ id, bitmap }, [bitmap]);
     })

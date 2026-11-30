@@ -4,7 +4,6 @@ import { LIFT_EDGES } from '@av/contracts/layers';
 export const MAX_LIFT_M = LIFT_EDGES[LIFT_EDGES.length - 1] ?? 6700;
 
 type LiftEncodingMode = 'smooth' | 'stepped-contour' | 'classic-raw';
-type RainEncodingMode = 'smooth-iso' | 'radar-glow' | 'hatch' | 'classic-raw';
 export type CloudStyleId = 'sunlit-veil' | 'nephanalysis' | 'satellite-ir';
 
 export interface RgbaStop {
@@ -91,12 +90,11 @@ export interface ThemeRecord<Id extends string = string> {
   readonly shortLabel: string;
   readonly summary: string;
   readonly swatch: string;
-  /** False draws lift and rain tiles in the published server palette, unchanged. */
+  /** False draws lift tiles in the published server palette, unchanged. */
   readonly remap: boolean;
   readonly darkChrome: boolean;
   readonly liftMode: LiftEncodingMode;
   readonly liftContourStepM: number;
-  readonly rainMode: RainEncodingMode;
   readonly cloudStyle: CloudStyleId;
   readonly isobar: IsobarThemeTokens;
   readonly cloudContours: CloudContourTokens;
@@ -104,7 +102,6 @@ export interface ThemeRecord<Id extends string = string> {
   /** Lift channel description in the dock. */
   readonly liftDetail: string;
   readonly liftStops: readonly RgbaStop[];
-  readonly rainStops: readonly RgbaStop[];
   readonly cloudLegend: readonly MiniScaleStop[];
   readonly rainLegend: readonly MiniScaleStop[];
   readonly basemap: BasemapTokens;

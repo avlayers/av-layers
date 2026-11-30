@@ -24,8 +24,6 @@ interface LayerRecord {
   readonly shortName?: string;
   /** Drawn by its own map channel and never offered as a custom layer. */
   readonly hidden?: true;
-  /** Theme ramp its tiles are remapped to; defaults to the lift ramp. */
-  readonly remapRamp?: 'rain';
 }
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
@@ -38,7 +36,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     reference: 'agl', legendTitle: unit => `Lift above ground (${unit} AGL)`,
     legendReference: 'AGL shows usable lift height above ground.', publishedGroundColors: false
   } },
-  'precip-rate': { hidden: true, remapRamp: 'rain' },
+  'precip-rate': { hidden: true },
   'thermal-velocity': {},
   'thermal-top-msl': {},
   'pbl-height-agl': {},
@@ -75,9 +73,8 @@ export const pairedLiftLayer = (layer: LayerId): LayerId | null => {
   return lift ? liftLayerFor(lift.reference === 'agl' ? 'msl' : 'agl') : null;
 };
 
-/** The theme ramp and optional mask layer used when a layer's tiles are remapped. */
-export const remapFor = (layer: LayerId): { ramp: 'rain' | 'lift'; mask: LayerId | null } =>
-  ({ ramp: LAYER_RECORDS[layer].remapRamp ?? 'lift', mask: LAYER_RECORDS[layer].lift?.remapMask ?? null });
+/** The layer whose tile masks this one's when its tiles are remapped, or null. */
+export const remapMaskFor = (layer: LayerId): LayerId | null => LAYER_RECORDS[layer].lift?.remapMask ?? null;
 
 /** The layer a tile URL belongs to, read from its `/<layer id>/` path segment. */
 export const layerInUrl = (url: string): LayerId | null => LAYER_IDS.find(id => url.includes(`/${id}/`)) ?? null;

@@ -7,11 +7,11 @@ import type { MapTheme } from '../../themes/registry';
 export type Rgba = readonly [number, number, number, number];
 
 /** The theme's 1024-entry lift ramp over 0 … 6700 m. */
-export const liftRamp = (theme: MapTheme): Uint8Array => rampLutFor('lift', theme);
+export const liftRamp = (theme: MapTheme): Uint8Array => rampLutFor(theme);
 
 /** The published no-lift colour for AGL lift, or transparent. MSL lift has no no-lift colour. */
 export function liftNoLiftColour(layer: LiftLayer): Rgba {
-  const noLift = compiledPalette('lift').noLift;
+  const noLift = compiledPalette().noLift;
   return layer === 'usable-lift-agl' && noLift ? [noLift[0]!, noLift[1]!, noLift[2]!, noLift[3]!] : [0, 0, 0, 0];
 }
 
