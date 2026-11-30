@@ -5,8 +5,6 @@ import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type MosaicLevel, type MosaicPlan, type MosaicViewRequest, type Placement } from './client-numeric-mosaic.ts';
 import { validateChunk, validateLiftChunk } from './client-wind-sampling.ts';
 
-export { MOSAIC_VIEW_MAX_BYTES as LIFT_VIEW_MAX_BYTES, fineCellMetres, selectLiftStride } from './client-numeric-mosaic.ts';
-
 export type LiftLayer = 'usable-lift-msl' | 'usable-lift-agl';
 
 /** One lift mosaic: stored lift values (`encodeLift`) and flag bytes for a box of level nodes. */

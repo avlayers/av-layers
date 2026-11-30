@@ -4,7 +4,8 @@ import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { encodeWindColumns } from '@av/forecast/wind';
 import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
-import { LIFT_VIEW_MAX_BYTES, LiftMapSource, fineCellMetres, selectLiftStride } from './client-lift-map.ts';
+import { LiftMapSource } from './client-lift-map.ts';
+import { MOSAIC_VIEW_MAX_BYTES as LIFT_VIEW_MAX_BYTES, fineCellMetres, selectLiftStride } from './client-numeric-mosaic.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
 

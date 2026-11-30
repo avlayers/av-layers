@@ -61,11 +61,6 @@ export function sampledRamp(low: number, high: number, sample: (value: number, o
 
 const clampIndex = (value: number, size: number) => Math.min(size - 1, Math.max(0, value));
 
-/** `colourLiftTexel` with an explicit no-lift colour, for the browser check and tests. */
-export function colourLiftTexel(mosaic: LiftMosaic, layer: LiftLayer, x: number, y: number, ramp: Uint8Array, noLift: Rgba, out: Uint8ClampedArray | Uint8Array, offset = 0): void {
-  colourTexel({ ...liftPicture(mosaic, layer), noLift }, x, y, ramp, out, offset);
-}
-
 /** What `sampleTexel` reads at one point: the blended value (stored − offset) and the weight of no-lift texels in it. */
 export interface TexelSample { value: number; noLiftWeight: number; /** The nearest texel's status where a gap leaves nothing. */ status: number }
 

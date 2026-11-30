@@ -3,7 +3,7 @@ import type { LiftMosaic } from '@av/client';
 import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
 import { MAP_THEMES } from '../../themes/registry';
-import { colourLiftTexel, colourMosaic, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
+import { colourMosaic, colourTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
 
 /** A mosaic from rows of [msl, mslStatus, agl, aglStatus]. */
 function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosaic {
@@ -14,7 +14,7 @@ function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosai
 }
 const hex = (colour: string) => [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
 const colour = (m: LiftMosaic, layer: 'usable-lift-msl' | 'usable-lift-agl', x: number, y: number, ramp: Uint8Array, noLift: Rgba = [0, 0, 0, 0]) => {
-  const out = new Uint8Array(4); colourLiftTexel(m, layer, x, y, ramp, noLift, out); return [...out];
+  const out = new Uint8Array(4); colourTexel({ ...liftPicture(m, layer), noLift }, x, y, ramp, out); return [...out];
 };
 const at = (ramp: Uint8Array, value: number) => { const i = Math.round(value / 6700 * 1023) * 4; return [...ramp.subarray(i, i + 4)]; };
 
