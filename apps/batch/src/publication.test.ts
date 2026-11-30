@@ -283,7 +283,7 @@ describe('immutable publication', () => {
   expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-17T18:00:00.001Z'))).toThrow('useful forecast horizon');
 });
 
-it('admits a Virginia publication up to 3 hours before its cycle origin', () => {
+it('admits a Virginia publication up to 6 hours before its cycle origin, matching av-wrf live freshness', () => {
   const cycle = '2026-11-30T12:00:00.000Z', origin = Date.parse(cycle);
   const frames = Array.from({ length: 24 }, (_, index) => {
     const hour = index + 1, valid = origin + hour * 3_600_000;
@@ -291,8 +291,8 @@ it('admits a Virginia publication up to 3 hours before its cycle origin', () => 
   });
   const manifest = { model: 'wrf-va-1km', cycle, frames };
   expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T09:48:00.000Z'))).not.toThrow();
-  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T09:00:00.000Z'))).not.toThrow();
-  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T08:59:59.999Z'))).toThrow('useful forecast horizon');
+  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T06:00:00.000Z'))).not.toThrow();
+  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-30T05:59:59.999Z'))).toThrow('useful forecast horizon');
   expect(() => assertUsefulHorizon({ ...manifest, model: 'gfs' }, origin - 1)).toThrow('useful forecast horizon');
 });
 
