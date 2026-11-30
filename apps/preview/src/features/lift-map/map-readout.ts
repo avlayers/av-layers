@@ -2,6 +2,7 @@ import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { layerRecord } from '../../layers/registry';
 import type { NumericReadout } from './lift-map-overlay';
 
 /** Why a point has no value, in the point card's words. */
@@ -10,7 +11,10 @@ const OFFSET_PX = 14;
 
 /** One reading as its value in display units, or why there is none; a coarse value reads `≈`. */
 export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
-  if (readout.status !== 'valid' || readout.value === null) return STATUS_TEXT[readout.status === 'valid' ? 'unavailable' : readout.status];
+  if (readout.status !== 'valid' || readout.value === null) {
+    const status = readout.status === 'valid' ? 'unavailable' : readout.status;
+    return status === 'no-lift' && layerRecord(readout.layer).scalar?.veil ? 'not evaluated' : STATUS_TEXT[status];
+  }
   return `${readout.coarse ? '≈' : ''}${formatValue(readout.value, LAYERS[readout.layer].units, units)}`;
 }
 

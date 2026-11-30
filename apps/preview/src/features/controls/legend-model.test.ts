@@ -18,3 +18,12 @@ it('keys climb in ft/min for imperial units, as the readout and point card show 
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '200', '390', '590', '790', '980+']);
   expect(model.noLift).toBe('Clear at 0 ft/min and below.');
 });
+
+it('keys convergence by the swatch bands in the native grid scale', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+  const model = legendModel(build, 'bl-convergence', 'metric', 'stone')!;
+  expect(model.title).toBe('Convergence (m/s)');
+  expect(model.stops).toHaveLength(11);
+  expect(model.stops[3]!.color).toBe('#85DEB7');
+  expect(model.cutoff).toMatch(/not comparable between models/);
+});

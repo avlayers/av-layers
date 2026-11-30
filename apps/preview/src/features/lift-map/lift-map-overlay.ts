@@ -318,7 +318,7 @@ export class LiftMapOverlay implements LiftSurface {
     const context = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
     if (!crop || !canvas || !context) return 'unavailable';
     const image = context.createImageData(width, height);
-    colourMosaic(kind.picture(mosaic, layer), kind.ramp(layer, this.theme), image, crop);
+    colourMosaic(kind.picture(mosaic, layer, grid), kind.ramp(layer, this.theme), image, crop);
     context.putImageData(image, 0, 0);
     target.drawImage(canvas, 0, 0);
     return 'ready';
@@ -473,7 +473,7 @@ export class LiftMapOverlay implements LiftSurface {
       x = ((x % levelWidth) + levelWidth) % levelWidth;
     }
     if (!(x >= 0 && y >= 0 && x <= mosaic.width && y <= mosaic.height)) return outside;
-    const picture = kind.picture(mosaic, layer), sample = this.sample;
+    const picture = kind.picture(mosaic, layer, grid), sample = this.sample;
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0)) return { ...base, value: null, status: 'no-lift' };
@@ -601,11 +601,11 @@ export class LiftMapOverlay implements LiftSurface {
   private render(): boolean {
     const shown = this.shown, layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
     if (!shown || !layer || !kind) return this.host.show(null);
-    const ramp = kind.ramp(layer, this.theme);
+    const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
     return this.host.show({
-      mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer), ramp, rampSerial: this.rampSerial,
-      opacity: this.visible ? this.opacityOf(layer) : 0, grid: kind.grid(shown.selection.build), onDrawn: this.onDrawn, onFailed: this.onFailed
+      mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer, grid), ramp, rampSerial: this.rampSerial,
+      opacity: this.visible ? this.opacityOf(layer) : 0, grid, onDrawn: this.onDrawn, onFailed: this.onFailed
     });
   }
 

@@ -1,7 +1,7 @@
 import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftLayer, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
-import { isLiftLayer, scalarLayer } from '../../layers/registry';
+import { isLiftLayer, scalarLayer, scalarScale } from '../../layers/registry';
 import { sampleStops } from '../../themes/palette';
 import type { MapTheme } from '../../themes/registry';
 import { liftPicture, liftRamp, sampledRamp, type NumericPicture } from './lift-colour';
@@ -16,8 +16,8 @@ export interface NumericMapKind {
   group(layer: LayerId): string;
   readonly source: Pick<FieldMapSource, 'warm' | 'unsupported' | 'dispose'> & { load(request: FieldViewRequest): Promise<MosaicBox | 'unavailable'> };
   grid(build: PinnedBuild): Grid | null;
-  /** `mosaic` is one this kind's source loaded. */
-  picture(mosaic: MosaicBox, layer: LayerId): NumericPicture;
+  /** `mosaic` is one this kind's source loaded, on `grid` (this kind's grid of its build). */
+  picture(mosaic: MosaicBox, layer: LayerId, grid: Grid | null): NumericPicture;
   /** The 1024-entry RGBA ramp `picture` positions index; the same array for the same layer and theme. */
   ramp(layer: LayerId, theme: MapTheme): Uint8Array;
 }
@@ -39,12 +39,14 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
   const ramps = new Map<string, Uint8Array>();
   return {
     draws: layer => !!scalarLayer(layer), group: layer => layer, source, grid: build => surfaceGrid(build, 'native'),
-    picture(box, layer) {
-      const mosaic = box as FieldMosaic, [low, high] = scalarLayer(layer)!.range, spec = LAYERS[layer];
+    picture(box, layer, grid) {
+      const mosaic = box as FieldMosaic, record = scalarLayer(layer)!, [low, high] = record.range, spec = LAYERS[layer];
+      const units = mosaic.scale * scalarScale(layer, grid);
       return {
         values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
-        offset: mosaic.offset, scale: mosaic.scale, rampLow: low * mosaic.scale, rampSpan: (high - low) * mosaic.scale,
-        zeroNoLift: spec.zeroOnNoLiftInterpolation, hideNonPositive: spec.hideNonPositiveValues, noLift: CLEAR
+        offset: mosaic.offset, scale: mosaic.scale, rampLow: low * units, rampSpan: (high - low) * units,
+        zeroNoLift: spec.zeroOnNoLiftInterpolation || !!record.veil,
+        hideNonPositive: spec.hideNonPositiveValues || (!!record.positiveWhenCoarse && mosaic.stride > 1), noLift: record.veil ?? CLEAR
       };
     },
     ramp(layer, theme) {
