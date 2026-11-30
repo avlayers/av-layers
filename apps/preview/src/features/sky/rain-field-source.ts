@@ -1,15 +1,45 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import {
-  createSourceRasterTileProtocol, frameTileUrl, layerMaxZoom,
-  type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileHandle, type RasterTileSourceProtocol
+  createSourceRasterTileProtocol, fieldValue, frameTileUrl, layerMaxZoom, mosaicTexelAt,
+  type FieldMapSource, type FieldMosaic, type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileSourceProtocol
 } from '@av/client';
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
+import { normalizeLon, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planRasterCrop, type RasterCrop } from '../raster/raster-crop';
-import { decodePrecipRgbaToField, type PrecipField } from './precip-field';
+import { decodePrecipRgbaToField, precipFieldFromRates, type PrecipBounds, type PrecipField } from './precip-field';
+import { invMercY, MAX_LAT, mercY } from './mercator';
 import { alignedTo } from './lon-window';
 import type { ViewportBounds } from './synoptic-sampler';
 
 const RAIN_FIELD_SIZE = 224;
+const METRES_PER_DEGREE = 111_320;
+
+/** Something a decode started that its caller can cancel. */
+export interface CancellableLoad { cancel(): void }
+
+/** Whether the build can draw rain at all: numeric rain from map-data, or the rain image tiles. */
+export function hasRain(build: PinnedBuild): boolean {
+  return build.templates['precip-rate'] !== undefined || (build.manifest.mapData !== undefined && build.manifest.surfaces?.some(surface => surface.kind === 'native') === true);
+}
+
+/**
+ * Rain rates on a `cols × rows` Mercator lattice over `bounds`, sampled at each cell centre from
+ * the mosaic texel nearest to it. Cells the mosaic does not cover, or whose nearest texel is not
+ * valid, are dry.
+ */
+export function ratesFromMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, bounds: PrecipBounds, cols: number, rows: number): Float32Array {
+  const rates = new Float32Array(cols * rows), yNorth = mercY(bounds.north), ySouth = mercY(bounds.south), lons = new Float64Array(cols);
+  for (let c = 0; c < cols; c++) lons[c] = normalizeLon(bounds.west + ((c + 0.5) / cols) * (bounds.east - bounds.west));
+  for (let r = 0; r < rows; r++) {
+    const lat = invMercY(yNorth - ((r + 0.5) / rows) * (yNorth - ySouth));
+    for (let c = 0; c < cols; c++) {
+      const index = mosaicTexelAt(mosaic, grid, geometry, lat, lons[c]!);
+      const value = index < 0 ? null : fieldValue(mosaic, index);
+      if (value !== null && value > 0) rates[r * cols + c] = value;
+    }
+  }
+  return rates;
+}
 const MAX_RAIN_FIELD_CACHE = 96;
 
 function planRainCrop(raw: ViewportBounds, mapZoom: number, maxzoom: number): RasterCrop | null {
@@ -40,6 +70,12 @@ function precipFieldCoversView(field: PrecipField, view: ViewportBounds, maxzoom
   return (field.east - field.west) <= maxAllowedSpan;
 }
 
+/** A crop's geographic box, with `east` past `west` across the antimeridian. */
+function cropBounds(crop: RasterCrop): PrecipBounds {
+  const west = crop.coordinates[0][0], north = crop.coordinates[0][1], east = crop.coordinates[1][0], south = crop.coordinates[2][1];
+  return { west, south: Math.max(-MAX_LAT, south), east: east > west ? east : east + 360, north: Math.min(MAX_LAT, north) };
+}
+
 function fieldBytes(field: PrecipField): number {
   return field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength;
 }
@@ -56,13 +92,16 @@ export class RainFieldSource {
   private readonly fieldCache = new Map<string, PrecipField>();
   private readonly leases = new Map<string, PreparationLease>();
   private readonly budget: PreparationBudget | undefined;
+  private readonly fields: FieldMapSource | undefined;
+  private readonly geometries = new WeakMap<Grid, GridGeometry>();
 
   constructor(
     private readonly map: MapLibreMap,
     baseUrl: string,
-    options: { fetchImpl?: typeof fetch; request?: (spec: ForecastRequestSpec) => ForecastRequestHandle; budget?: PreparationBudget }
+    options: { fetchImpl?: typeof fetch; request?: (spec: ForecastRequestSpec) => ForecastRequestHandle; budget?: PreparationBudget; fields?: FieldMapSource }
   ) {
     this.budget = options.budget;
+    this.fields = options.fields;
     this.protocol = createSourceRasterTileProtocol(baseUrl, {
       maxSources: 2,
       budget: options.budget,
@@ -112,12 +151,9 @@ export class RainFieldSource {
     frame: string,
     crop: RasterCrop,
     priority: 'foreground' | 'background',
-    handlesOut: RasterTileHandle[],
+    handlesOut: CancellableLoad[],
     isCurrent: () => boolean
   ): Promise<PrecipField | null> {
-    const template = build.templates['precip-rate'];
-    if (!template) return null;
-
     const buildId = build.manifest.buildId;
     const cacheKey = `${buildId}:${frame}:${crop.zoom}:${crop.left}:${crop.top}:${crop.right}:${crop.bottom}`;
     const existing = this.fieldCache.get(cacheKey);
@@ -125,6 +161,12 @@ export class RainFieldSource {
       this.touch(cacheKey, existing);
       return existing;
     }
+    if (this.fields) {
+      const numeric = await this.decodeNumeric(this.fields, build, frame, crop, cacheKey, priority, handlesOut, isCurrent);
+      if (numeric !== 'unavailable') return numeric;
+    }
+    const template = build.templates['precip-rate'];
+    if (!template) return null;
 
     const protocol = this.protocol;
     protocol.setBuildExpiry(buildId, build.expiresAtMs);
@@ -174,16 +216,7 @@ export class RainFieldSource {
       }
 
       const pixels = ctx.getImageData(0, 0, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE).data;
-      const west = crop.coordinates[0][0];
-      const north = crop.coordinates[0][1];
-      const east = crop.coordinates[1][0];
-      const south = crop.coordinates[2][1];
-      const field = decodePrecipRgbaToField(pixels, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, {
-        west,
-        south,
-        east: east > west ? east : east + 360,
-        north
-      }, cacheKey);
+      const field = decodePrecipRgbaToField(pixels, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, cropBounds(crop), cacheKey);
 
       this.retain(cacheKey, field, priority);
       return field;
@@ -195,6 +228,30 @@ export class RainFieldSource {
     }
   }
 
+  /** Rain from the build's numeric `precip-rate` field; `'unavailable'` when the build does not publish one. */
+  private async decodeNumeric(fields: FieldMapSource, build: PinnedBuild, frame: string, crop: RasterCrop, cacheKey: string, priority: 'foreground' | 'background', handlesOut: CancellableLoad[], isCurrent: () => boolean): Promise<PrecipField | null | 'unavailable'> {
+    const grid = build.manifest.surfaces?.find(surface => surface.kind === 'native')?.grid;
+    if (!grid || !build.manifest.mapData) return 'unavailable';
+    const bounds = cropBounds(crop), midLat = (bounds.south + bounds.north) / 2;
+    const span = bounds.east - bounds.west, controller = new AbortController();
+    handlesOut.push({ cancel: () => controller.abort() });
+    const request: [number, number, number, number] = span >= 359.5 ? [-180, bounds.south, 180, bounds.north] : [normalizeLon(bounds.west), bounds.south, normalizeLon(bounds.east), bounds.north];
+    const metresPerPixel = span * METRES_PER_DEGREE * Math.cos(midLat * Math.PI / 180) / RAIN_FIELD_SIZE;
+    let mosaic: FieldMosaic | 'unavailable';
+    try { mosaic = await fields.load({ build, frame, layer: 'precip-rate', bounds: request, metresPerPixel, priority, signal: controller.signal }); }
+    // A refused lease or a failed chunk read leaves the image tiles to try; a cancelled load wants nothing.
+    catch { return controller.signal.aborted || !isCurrent() ? null : 'unavailable'; }
+    if (mosaic === 'unavailable') return 'unavailable';
+    try {
+      if (!isCurrent()) return null;
+      let geometry = this.geometries.get(grid);
+      if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
+      const field = precipFieldFromRates(ratesFromMosaic(mosaic, grid, geometry, bounds, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE), RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, bounds, cacheKey);
+      this.retain(cacheKey, field, priority);
+      return field;
+    } finally { mosaic.release(); }
+  }
+
   /** Drops every retained field and its budget lease; tiles cached by the protocol stay charged to the budget. */
   release(): void {
     for (const key of [...this.fieldCache.keys()]) this.evict(key);
@@ -202,6 +259,7 @@ export class RainFieldSource {
 
   dispose(): void {
     this.protocol.dispose();
+    this.fields?.dispose();
     this.release();
   }
 

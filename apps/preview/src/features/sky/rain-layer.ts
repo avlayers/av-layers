@@ -1,11 +1,11 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import type { ForecastRequestHandle, ForecastRequestSpec, PinnedBuild, PreparationBudget, RasterTileHandle } from '@av/client';
+import type { FieldMapSource, ForecastRequestHandle, ForecastRequestSpec, PinnedBuild, PreparationBudget } from '@av/client';
 import type { ResolvedChannelStyles } from '../map/channel-styles';
 import type { PrecipField } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { RainContourLayer } from './rain-contour-layer';
 import { RainCuffLayer } from './rain-cuff-layer';
-import { RainFieldSource } from './rain-field-source';
+import { hasRain, RainFieldSource, type CancellableLoad } from './rain-field-source';
 import { pilotHorizonFrameOrder, type ViewportBounds } from './synoptic-sampler';
 
 export interface LiveRainRenderState {
@@ -25,8 +25,8 @@ export class RainLayerController {
   private readonly cuff: RainCuffLayer;
   private readonly contours: RainContourLayer;
   private activeField: PrecipField | null = null;
-  private activeFgHandles: RasterTileHandle[] = [];
-  private activeWarmHandles: RasterTileHandle[] = [];
+  private activeFgHandles: CancellableLoad[] = [];
+  private activeWarmHandles: CancellableLoad[] = [];
   private jobToken = 0;
   private warmToken = 0;
   private disposed = false;
@@ -42,20 +42,21 @@ export class RainLayerController {
       fetchImpl?: typeof fetch;
       request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
       budget?: PreparationBudget;
+      fields?: FieldMapSource;
     }
   ) {
     this.animator = supported
       ? new RainAnimator(map, { darkChrome: options.styles.darkChrome, opacity: options.opacity, visible: options.visible })
       : null;
     this.source = supported
-      ? new RainFieldSource(map, baseUrl, { fetchImpl: options.fetchImpl, request: options.request, budget: options.budget })
+      ? new RainFieldSource(map, baseUrl, { fetchImpl: options.fetchImpl, request: options.request, budget: options.budget, fields: options.fields })
       : null;
     this.cuff = new RainCuffLayer(map);
     this.contours = new RainContourLayer(map);
   }
 
   findCachedField(build: PinnedBuild, frame: string, raw: ViewportBounds): PrecipField | null {
-    if (!build.templates['precip-rate'] || !this.source) return null;
+    if (!hasRain(build) || !this.source) return null;
     return this.source.find(build, frame, raw, this.activeField);
   }
 
@@ -67,7 +68,7 @@ export class RainLayerController {
     state: LiveRainRenderState
   ): boolean {
     if (this.disposed || !this.source) return false;
-    if (!build.templates['precip-rate']) {
+    if (!hasRain(build)) {
       this.clear();
       return true;
     }
@@ -105,7 +106,7 @@ export class RainLayerController {
 
     if (this.tryPaintCached(build, frame, raw, initial)) return true;
 
-    if (!build.templates['precip-rate']) {
+    if (!hasRain(build)) {
       this.clear();
       return false;
     }
@@ -116,7 +117,7 @@ export class RainLayerController {
     this.pauseWarming();
     this.cancelForegroundHandles();
     const token = ++this.jobToken;
-    const handles: RasterTileHandle[] = [];
+    const handles: CancellableLoad[] = [];
     this.activeFgHandles = handles;
 
     const field = await source.decode(build, frame, crop, 'foreground', handles, () => !this.disposed && token === this.jobToken);
@@ -137,7 +138,7 @@ export class RainLayerController {
    */
   warmHorizon(build: PinnedBuild, anchorFrame: string, raw: ViewportBounds): void {
     const source = this.source;
-    if (this.disposed || !source || !build.templates['precip-rate']) return;
+    if (this.disposed || !source || !hasRain(build)) return;
     const crop = source.planCrop(build, raw);
     if (!crop) return;
 
@@ -149,7 +150,7 @@ export class RainLayerController {
       for (const frame of ordered) {
         if (this.disposed || token !== this.warmToken || build.expiresAtMs <= Date.now()) return;
         if (this.findCachedField(build, frame, raw)) continue;
-        const handles: RasterTileHandle[] = [];
+        const handles: CancellableLoad[] = [];
         this.activeWarmHandles = handles;
         await source.decode(build, frame, crop, 'background', handles, () => !this.disposed && token === this.warmToken);
         if (this.activeWarmHandles === handles) this.activeWarmHandles = [];

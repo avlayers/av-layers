@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, LiftMapSource, timeZoneOffsetMinutesAt } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
 import { createLocationController } from '../features/location/location-controller';
@@ -105,6 +105,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.sky = new SkyComposite(map, services.api, apiBaseUrl, {
       theme: cur.theme, opacity: cur.opacity, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
       fetchImpl: forecastScheduler.fetch, request: spec => forecastScheduler.request(spec), budget: preparationBudget,
+      fields: new FieldMapSource({
+        baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: spec => forecastScheduler.request(spec), coalesceSpans: true
+      }),
       onStatus: skyStatus => writer.notices({ skyStatus })
     });
     live.seam = new CoverageSeam(map);

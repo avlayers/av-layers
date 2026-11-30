@@ -82,7 +82,14 @@ export function decodePrecipRgbaToField(
       raw[dstRow + c] = lut[rgbKey]! * (a / 255);
     }
   }
+  return precipFieldFromRates(raw, cols, rows, bounds, key);
+}
 
+/**
+ * A smoothed `mm/h` field from `cols × rows` rates in Web Mercator Y (row 0 at `bounds.north`),
+ * with a precomputed `cellWeights` (`mmh^0.92`) CDF so heavy rain cores concentrate drops realistically.
+ */
+export function precipFieldFromRates(raw: Float32Array, cols: number, rows: number, bounds: PrecipBounds, key = ''): PrecipField {
   // Two-pass separable 1-2-1 smoothing for organic storm boundaries & smooth inward cuffs
   const tmp = new Float32Array(cols * rows);
   const mmh = new Float32Array(cols * rows);
