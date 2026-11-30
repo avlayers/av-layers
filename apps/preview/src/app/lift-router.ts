@@ -76,10 +76,16 @@ export class LiftRouter implements LiftSurface {
   preferPreviewFrames(frames: readonly string[], near = frames.length): void { this.intent = [...frames]; this.near = near; this.surface(this.target).preferPreviewFrames(frames, near); }
 
   drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
-    // Day previews of the selected build and layer come from the surface on screen, which has
-    // that build loaded, even for frames the other surface would draw.
-    const surface = this.last?.build === build && this.last.layer === layer ? this.target : this.targetFor(build, layer, frame);
-    return this.surface(surface).drawPreview(build, layer, frame, target, width, height);
+    return this.surface(this.previewSurface(build, layer, frame)).drawPreview(build, layer, frame, target, width, height);
+  }
+
+  previewKey(build: PinnedBuild, layer: LayerId, frame: string): string | null {
+    return this.surface(this.previewSurface(build, layer, frame)).previewKey?.(build, layer, frame) ?? null;
+  }
+
+  /** Day previews of the selected build and layer come from the surface on screen, which has that build loaded, even for frames the other surface would draw. */
+  private previewSurface(build: PinnedBuild, layer: LayerId, frame: string): Target {
+    return this.last?.build === build && this.last.layer === layer ? this.target : this.targetFor(build, layer, frame);
   }
 
   refresh(): void { this.both(surface => surface.refresh()); }

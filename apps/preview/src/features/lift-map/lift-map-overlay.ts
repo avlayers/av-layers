@@ -48,6 +48,10 @@ interface LiftView { bounds: GeographicBounds; padded: readonly [number, number,
 /** `coarse` marks a preview mosaic shown until the selected frame's detail arrives. */
 interface Shown { selection: RasterSelection; mosaic: LiftMosaic; serial: number; key: string; coarse: boolean }
 
+const mosaicIds = new WeakMap<LiftMosaic, number>();
+let nextMosaicId = 0;
+/** A number unique to each mosaic object, for preview keys. */
+const mosaicId = (mosaic: LiftMosaic) => { let id = mosaicIds.get(mosaic); if (id === undefined) mosaicIds.set(mosaic, id = ++nextMosaicId); return id; };
 const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
 const isLift = (layer: LayerId): layer is LiftLayer => layer === 'usable-lift-msl' || layer === 'usable-lift-agl';
 const fineGrid = (build: PinnedBuild): Grid | null => build.manifest.surfaces.find(surface => surface.kind === 'fine')?.grid ?? null;
@@ -276,21 +280,35 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
-    if (this.disposed || !isLift(layer) || build.expiresAtMs <= Date.now() || !(width > 0) || !(height > 0)) return 'unavailable';
-    const grid = fineGrid(build), visible = liftViewOf(this.map)?.visible;
-    if (!grid || !visible || !mapFrames(build).includes(frame) || this.unavailable(build)) return 'unavailable';
-    if (build !== this.build) return 'pending';
-    const mosaic = this.mosaicFor(frame) ?? this.previews.get(frame);
-    if (!mosaic) { this.loadPreviews(); return this.failed.has(frame) ? 'unavailable' : 'pending'; }
+    if (!(width > 0) || !(height > 0)) return 'unavailable';
+    const found = this.previewMosaic(build, layer, frame);
+    if (found === 'missing') { this.loadPreviews(); return this.failed.has(frame) ? 'unavailable' : 'pending'; }
+    if (typeof found === 'string') return found;
+    const { mosaic, grid, visible, lift } = found;
     if (!mosaic.width || !mosaic.height) return 'ready';
     const crop = mosaicCrop(mosaic, grid, fitBox(visible, width / height)), canvas = crop ? scratchCanvas(width, height) : null;
     const context = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
     if (!crop || !canvas || !context) return 'unavailable';
     const image = context.createImageData(width, height);
-    colourLiftMosaic(mosaic, layer, this.ramp, liftNoLiftColour(layer), image, crop);
+    colourLiftMosaic(mosaic, lift, this.ramp, liftNoLiftColour(lift), image, crop);
     context.putImageData(image, 0, 0);
     target.drawImage(canvas, 0, 0);
     return 'ready';
+  }
+
+  previewKey(build: PinnedBuild, layer: LayerId, frame: string): string | null {
+    const found = this.previewMosaic(build, layer, frame);
+    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.rampSerial}|${found.visible.join(',')}`;
+  }
+
+  /** What a day preview of `frame` draws from: the frame's mosaic in this view, `missing` while none is loaded, or why it cannot draw. */
+  private previewMosaic(build: PinnedBuild, layer: LayerId, frame: string): { mosaic: LiftMosaic; lift: LiftLayer; grid: Grid; visible: readonly [number, number, number, number] } | 'missing' | Exclude<PreviewDraw, 'ready'> {
+    if (this.disposed || !isLift(layer) || build.expiresAtMs <= Date.now()) return 'unavailable';
+    const grid = fineGrid(build), visible = liftViewOf(this.map)?.visible;
+    if (!grid || !visible || !mapFrames(build).includes(frame) || this.unavailable(build)) return 'unavailable';
+    if (build !== this.build) return 'pending';
+    const mosaic = this.mosaicFor(frame) ?? this.previews.get(frame);
+    return mosaic ? { mosaic, lift: layer, grid, visible } : 'missing';
   }
 
   refresh(): void {

@@ -111,6 +111,11 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, live.sky, wind.overlay];
     ops.syncChannels();
 
+    /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */
+    const previewCard = (index: number) => {
+      const current = ctx.build(), requested = view.overlay.value.requested, frame = current ? renderedFrames(current.manifest)[index] : undefined;
+      return current && frame && requested?.build === current && ctx.intent().liftVisible ? { build: current, layer: requested.layer, frame: frame.id } : null;
+    };
     const geography = createPreviewGeography(map, () => ctx.intent().theme, () => live.timeline?.refreshPreviews?.(), () => ctx.intent().liftVisible);
     ctx.lifecycle.signal.addEventListener('abort', () => geography.destroy(), { once: true });
     live.timeline = createCompactTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
@@ -128,14 +133,16 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {
-          const current = ctx.build(), requested = view.overlay.value.requested;
-          if (!current || !requested || requested.build !== current || !ctx.intent().liftVisible) return 'unavailable';
-          const frame = renderedFrames(current.manifest)[index];
-          if (!frame) return 'unavailable';
+          const card = previewCard(index);
+          if (!card) return 'unavailable';
           geography.drawBase(target, width, height);
-          const drawn = overlay.drawPreview(current, requested.layer, frame.id, target, width, height);
+          const drawn = overlay.drawPreview(card.build, card.layer, card.frame, target, width, height);
           if (drawn === 'ready') geography.drawLines(target, width, height);
           return drawn;
+        },
+        key(index) {
+          const card = previewCard(index), surface = card ? overlay.previewKey(card.build, card.layer, card.frame) : null;
+          return surface === null ? null : `${card!.build.manifest.buildId}|${surface}|${ctx.intent().theme}|${geography.version}`;
         },
         prefer(indices) {
           const current = ctx.build(), selected = ctx.selectedFrame();

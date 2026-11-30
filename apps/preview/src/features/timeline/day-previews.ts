@@ -1,13 +1,16 @@
 /**
  * Paints day preview canvases from a `DayPreviewSource` (the raster overview, wired in
  * `create-preview-app.ts`), at most once per animation frame. Canvases are sized to their CSS box at up to
- * 2× device pixels and cleared before each draw, so a card never keeps another frame's pixels.
+ * 2× device pixels and cleared before each draw, so a card never keeps another frame's pixels; a card
+ * whose source key is unchanged keeps its picture and skips the draw.
  */
 import type { PreviewDraw } from '../raster/raster-overview';
 
 export interface DayPreviewSource {
   /** Draws frame `index` of the rendered axis into `target` at `width` × `height` device pixels. */
   draw(index: number, target: CanvasRenderingContext2D, width: number, height: number): PreviewDraw;
+  /** Names the picture `draw` would make for `index`; a card whose last ready picture has the same key is left alone. Null always draws. */
+  key?(index: number): string | null;
   /** Frames the cards show, so the source can prepare them first. */
   prefer(indices: readonly number[]): void;
 }
@@ -29,6 +32,8 @@ const FALLBACK_BOX = { width: 64, height: 36 };
 
 export function createDayPreviews(source: DayPreviewSource, frameClock: Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame' | 'devicePixelRatio'> | null): DayPreviews {
   let request: number | null = null, queued: (() => void) | null = null, hidden = false, retried = false;
+  /** Each canvas's last ready picture: source key and device size. */
+  const painted = new WeakMap<HTMLCanvasElement, string>();
   const raf = frameClock && typeof frameClock.requestAnimationFrame === 'function' ? frameClock : null;
   return {
     schedule(paint) {
@@ -48,12 +53,18 @@ export function createDayPreviews(source: DayPreviewSource, frameClock: Pick<Win
       const box = canvas.getBoundingClientRect(), css = box.width > 0 && box.height > 0 ? box : FALLBACK_BOX;
       const dpr = Math.min(MAX_DPR, Math.max(1, frameClock?.devicePixelRatio ?? 1));
       const width = Math.round(css.width * dpr), height = Math.round(css.height * dpr);
+      const sourceKey = index >= 0 ? source.key?.(index) ?? null : null, key = sourceKey === null ? null : `${sourceKey}@${width}x${height}`;
+      if (key !== null && painted.get(canvas) === key && canvas.width === width && canvas.height === height) return 'ready';
+      painted.delete(canvas);
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       context.clearRect(0, 0, canvas.width, canvas.height);
       if (index < 0 || width <= 0 || height <= 0) return 'unavailable';
       const state = source.draw(index, context, width, height);
       if (css === FALLBACK_BOX && state !== 'unavailable') hidden = true;
+      // The draw can change what the key names (a basemap outline rebuilt for a new theme), so store the key after it.
+      const drawnKey = state === 'ready' ? source.key?.(index) ?? null : null;
+      if (drawnKey !== null) painted.set(canvas, `${drawnKey}@${width}x${height}`);
       return state;
     },
     // Not de-duplicated here: the same indices can name other frames after a build change, and the source
@@ -69,7 +80,7 @@ export function createDayPreviews(source: DayPreviewSource, frameClock: Pick<Win
     destroy(canvases) {
       if (request !== null) raf?.cancelAnimationFrame(request);
       request = null; queued = null;
-      for (const canvas of canvases) { canvas.width = 0; canvas.height = 0; }
+      for (const canvas of canvases) { canvas.width = 0; canvas.height = 0; painted.delete(canvas); }
     }
   };
 }
