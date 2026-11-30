@@ -11,12 +11,15 @@ export interface RasterMetrics {
 /** Publish the same sampling rule that rasterization uses for this build. */
 export const RASTER_SAMPLING = { useStoredMslNoLift: true } as const;
 
-function compilePalettes(liftInterpolation?: PaletteColorMode): Record<string, PaletteColorTable> {
-  return Object.fromEntries(Object.entries(PALETTES).map(([id, palette]) => [
-    id, compilePaletteColor(palette, id === 'lift' ? liftInterpolation ?? paletteInterpolation(palette) : paletteInterpolation(palette))
-  ]));
+/** Lift is the only layer still published as image tiles; rain and cloud are numeric fields. */
+function compileLiftPalette(liftInterpolation?: PaletteColorMode): PaletteColorTable {
+  return compilePaletteColor(PALETTES.lift, liftInterpolation ?? paletteInterpolation(PALETTES.lift));
 }
-const defaultPalettes = compilePalettes();
+const defaultLiftPalette = compileLiftPalette();
+function imagePalette(layer: LayerId, lift: PaletteColorTable): PaletteColorTable {
+  if (layerPalette(layer) !== 'lift') throw new RangeError(`Layer ${layer} is not published as image tiles`);
+  return lift;
+}
 
 export function mercatorPoint(z: number, x: number, y: number, px: number, py: number): { lat: number; lon: number } {
   const scale = 256 * 2 ** z;
@@ -124,7 +127,7 @@ export function createRasterizer(mask: SamplingMask, budget = 24 * 1024 * 1024, 
   prepareMs: 0, rasterMs: 0, tiles: 0, blankTiles: 0
 }, liftInterpolation?: PaletteColorMode) {
   if (!Number.isSafeInteger(budget) || budget < 0) throw new RangeError('Invalid raster geometry budget');
-  const palettes = liftInterpolation === undefined ? defaultPalettes : compilePalettes(liftInterpolation);
+  const liftPalette = liftInterpolation === undefined ? defaultLiftPalette : compileLiftPalette(liftInterpolation);
   type CachedGeometry = { kind: 'tile'; geometry: PreparedGridSampling; byteLength: number; axes?: PreparedGridAxis[] } |
     { kind: 'latitude' | 'longitude'; axis: PreparedGridAxis; byteLength: number };
   const cache = new Map<string, CachedGeometry>();
@@ -180,7 +183,7 @@ export function createRasterizer(mask: SamplingMask, budget = 24 * 1024 * 1024, 
   }
 
   function renderRgba(field: GridField, layer: LayerId, z: number, x: number, y: number): RasterPixels {
-    const plan = prepared(z, x, y), started = performance.now(), result = raster(field, mask, plan, layer, palettes[layerPalette(layer)]);
+    const plan = prepared(z, x, y), started = performance.now(), result = raster(field, mask, plan, layer, imagePalette(layer, liftPalette));
     stats.rasterMs += performance.now() - started; stats.tiles++;
     if (result.blank) stats.blankTiles++;
     return result;
@@ -194,6 +197,6 @@ export function createRasterizer(mask: SamplingMask, budget = 24 * 1024 * 1024, 
 }
 
 export function renderTileRgba(field: GridField, mask: SamplingMask, layer: LayerId, z: number, x: number, y: number, liftInterpolation?: PaletteColorMode): Uint8Array {
-  const palettes = liftInterpolation === undefined ? defaultPalettes : compilePalettes(liftInterpolation);
-  return raster(field, mask, preparedTileGeometry(mask, z, x, y), layer, palettes[layerPalette(layer)]).rgba;
+  const liftPalette = liftInterpolation === undefined ? defaultLiftPalette : compileLiftPalette(liftInterpolation);
+  return raster(field, mask, preparedTileGeometry(mask, z, x, y), layer, imagePalette(layer, liftPalette)).rgba;
 }
