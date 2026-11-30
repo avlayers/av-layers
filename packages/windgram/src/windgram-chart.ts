@@ -1,3 +1,4 @@
+import { formatNumber } from '@av/client';
 import {
   DEFAULT_WINDGRAM_FIELD_MODE,
   WINDGRAM_HYBRID_SKY_COLOR,
@@ -308,7 +309,7 @@ export function renderWindgramSvg(
     const x = panel ? labelX(tick.x, panel.left, panel.left + panel.width) : labelX(tick.x);
     const liftStr = hour?.thermalVelocityMps == null
       ? '—'
-      : `${Number(convertQuantity(hour.thermalVelocityMps, 'lift', system)!.toFixed(system === 'metric' ? 1 : 0))}`;
+      : formatNumber(convertQuantity(hour.thermalVelocityMps, 'lift', system)!, system === 'metric' ? 1 : 0);
     parts.push(text(x, stitched ? 28 : 16, tick.label, `text-anchor="middle" class="wg-hour wg-hour-top${stitched ? ' wg-hour-stitched' : ''}"`));
     parts.push(text(x, stitched ? 41.5 : 31, liftStr, `text-anchor="middle" class="wg-lift${stitched ? ' wg-lift-stitched' : ''}"`));
     parts.push(text(x, view.bottom + 15, tick.label, `text-anchor="middle" class="wg-hour${stitched ? ' wg-hour-stitched' : ''}"`));

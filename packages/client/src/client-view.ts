@@ -17,9 +17,8 @@ const numberFormats = new Map<number, Intl.NumberFormat>();
 /** A number with thousands separators and exactly `digits` decimals (`10,500`, `2.5`); a value that rounds to zero reads `0`, never `-0`. */
 export function formatNumber(value: number, digits = 0): string {
   let format = numberFormats.get(digits);
-  if (!format) numberFormats.set(digits, format = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
-  const scale = 10 ** digits;
-  return format.format(Math.round(value * scale) / scale || 0);
+  if (!format) numberFormats.set(digits, format = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits, signDisplay: 'negative' }));
+  return format.format(value);
 }
 
 export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {

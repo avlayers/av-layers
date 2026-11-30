@@ -1,5 +1,6 @@
 // Hover-tile cell content for quadrants 1-3: wind, climb, and sky for one reading.
 
+import { formatNumber } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
 import { skyCoverageCode } from './windgram-clouds.ts';
@@ -64,7 +65,7 @@ function formatCompactClimb(mps: number, system: UnitSystem): string {
   const abs = Math.abs(mps);
   if (system === 'imperial') {
     const fpm = Math.round((abs / FEET_PER_MINUTE_TO_MPS) / 5) * 5;
-    return fpm > 0 ? `${sign}${fpm.toLocaleString('en-US')} fpm` : '0 fpm';
+    return fpm > 0 ? `${sign}${formatNumber(fpm)} fpm` : '0 fpm';
   }
   const rounded = Math.round(abs * 10) / 10;
   return rounded > 0 ? `${sign}${rounded.toFixed(1)} m/s` : '0.0 m/s';
@@ -74,13 +75,13 @@ function formatCompactSpan(metres: number, system: UnitSystem): string {
   const converted = convertQuantity(Math.max(10, metres), 'elevation', system) ?? metres;
   if (system === 'metric') {
     const rounded = converted >= 100 ? Math.round(converted / 10) * 10 : Math.max(10, Math.round(converted / 5) * 5);
-    return `${rounded.toLocaleString('en-US')} m`;
+    return `${formatNumber(rounded)} m`;
   }
   if (converted >= 10_000) {
     return `${(converted / 1000).toFixed(1)}k ft`;
   }
   const roundedFt = Math.max(50, Math.round(converted / 50) * 50);
-  return `${roundedFt.toLocaleString('en-US')} ft`;
+  return `${formatNumber(roundedFt)} ft`;
 }
 
 /** Cloud, inversion, rain, and shear state at the inspected height. */

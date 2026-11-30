@@ -1,5 +1,5 @@
 // Format inspector readings; DOM interaction lives in windgram-interaction.ts.
-import { formatMapLiftCell, formatPlaceTime, formatPointMapLift } from '@av/client';
+import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
@@ -275,7 +275,7 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     shiftDetail,
     reading.precipitationMmHr === null ? 'Precipitation rate unavailable' : `${rainLabel} ${formatQuantity(reading.precipitationMmHr, 'rainRate', undefined, system)}`,
     reading.warmLayerAloft ? 'Warm layer aloft (>0.5 °C above sub-freezing layer)' : null,
-    `${view.capeLabel} ${reading.capeJkg === null ? 'unavailable' : `${Math.round(reading.capeJkg)} J/kg`}`,
+    `${view.capeLabel} ${reading.capeJkg === null ? 'unavailable' : `${formatNumber(reading.capeJkg)} J/kg`}`,
     fineTerrainDetail,
     ...([['Model ground', reading.modelTerrainM], ['Native potential cloud base (surface LCL)', reading.cloudBaseM],
       ['Native effective cloud limit', reading.effectiveCloudLimitM],

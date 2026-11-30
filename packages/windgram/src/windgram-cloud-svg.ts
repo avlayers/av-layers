@@ -1,5 +1,6 @@
 // Cloud base glyphs, their thinning, and the top-of-plot sky-cover strip.
 
+import { formatNumber } from '@av/client';
 import type { SkyCoverSpan } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { CLOUD_PATH } from './windgram-glyphs.ts';
@@ -7,7 +8,7 @@ import { escapeMarkup as escape, svgText as text } from './windgram-markup.ts';
 import { panelShowsX } from './windgram-panels.ts';
 import type { WindgramCloud, WindgramDayPanel, WindgramView } from './windgram-view.ts';
 
-const altitude = (m: number, system: UnitSystem) => Math.round(convertQuantity(m, 'elevation', system)!).toLocaleString('en-US');
+const altitude = (m: number, system: UnitSystem) => formatNumber(convertQuantity(m, 'elevation', system)!);
 
 export function cloudGlyph(cloud: WindgramCloud, scale: number, system: UnitSystem, hybrid: boolean) {
   if (hybrid && cloud.cumulus) {
@@ -18,7 +19,7 @@ export function cloudGlyph(cloud: WindgramCloud, scale: number, system: UnitSyst
     const covTag = cloud.coverageCode ? ` (${cloud.coverageCode}${cloud.coverPercent != null ? ` ${cloud.coverPercent}%` : ''})` : '';
     const depthTag = cloud.depthM && cloud.depthM >= 60 ? ` · ${altitude(cloud.depthM, system)} ${elevUnit} deep` : '';
     const topTempTag = cloud.topTempC != null ? ` · top ${formatQuantity(cloud.topTempC, 'temperature', 0, system)}` : '';
-    const capeText = cloud.capeJkg != null && cloud.capeJkg >= 450 ? ` · CAPE ${Math.round(cloud.capeJkg)} J/kg` : '';
+    const capeText = cloud.capeJkg != null && cloud.capeJkg >= 450 ? ` · CAPE ${formatNumber(cloud.capeJkg)} J/kg` : '';
     const titlePrefix = glaciatedOd ? 'Overdeveloped cloud · cold top' : isOd ? 'Overdevelopment / spreadout risk' : 'Cumulus cloud base';
     return (
       `<g class="wg-cloud-symbol wg-cloud-active-cu${isOd ? ' wg-cloud-active-od' : ''}${glaciatedOd ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${regime}" transform="translate(${fmt(cloud.x)} ${fmt(cloud.y)}) scale(${fmt(scale)})">` +
