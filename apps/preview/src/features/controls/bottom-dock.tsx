@@ -4,6 +4,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
 import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
+import { drawable } from '../forecast/forecast-model';
 import { legendModel, type LegendModel } from './legend-model';
 
 interface BottomDockProps {
@@ -271,7 +272,8 @@ function cachedLegendModel(
 
 export function BottomDock(props: BottomDockProps) {
   const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly);
-  const overlayModel = props.convergenceOverlay && props.build && props.layer !== 'bl-convergence' ? legendModel(props.build, 'bl-convergence', props.units, props.theme, props.ascentOnly) : null;
+  // The build on screen, which lags a model switch, must itself publish convergence.
+  const overlayModel = props.convergenceOverlay && props.build && props.layer !== 'bl-convergence' && drawable(props.build, 'bl-convergence') ? legendModel(props.build, 'bl-convergence', props.units, props.theme, props.ascentOnly) : null;
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
   const resolved: ResolvedDockProps = { ...props, model, overlayModel, unitLabel };

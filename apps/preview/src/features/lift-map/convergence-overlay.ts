@@ -26,7 +26,7 @@ export class ConvergenceOverlay implements MapChannel {
   constructor(map: Map, source: FieldMapSource, options: { budget?: PreparationBudget; view: ChannelView; host?: LiftLayerHost; lines?: Pick<ConvergenceLineLayer, 'show' | 'destroy'> }) {
     this.lines = options.lines ?? new ConvergenceLineLayer(map);
     this.map = new LiftMapOverlay(map, [fieldKind(source)], () => this.drawLines(), {
-      onDrawn: () => this.drawLines(), budget: options.budget, host: options.host, theme: options.view.theme, opacity: options.view.opacity, owner: 'convergence', visibility: 'convergenceVisible'
+      onDrawn: () => this.drawLines(), budget: options.budget, host: options.host, theme: options.view.theme, opacity: options.view.opacity, owner: 'convergence', visibility: 'convergenceVisible', sliderOpacity: true
     });
     this.update(options.view);
   }

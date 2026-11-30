@@ -48,6 +48,8 @@ export interface LiftMapOverlayOptions {
   owner?: DeckOwner;
   /** After each new mosaic reaches the screen. */
   onDrawn?: () => void;
+  /** Draw at the slider's opacity, not this layer's own saved choice: an overlay has no slider of its own. */
+  sliderOpacity?: boolean;
   /** The view flag that shows this map; `liftVisible` by default. */
   visibility?: 'liftVisible' | 'convergenceVisible';
 }
@@ -353,7 +355,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
-    const visible = view[this.options.visibility ?? 'liftVisible'] && !view.peeking, shownAgain = visible && !this.visible, choices = view.opacityChoices ?? null;
+    const visible = view[this.options.visibility ?? 'liftVisible'] && !view.peeking, shownAgain = visible && !this.visible, choices = this.options.sliderOpacity ? null : view.opacityChoices ?? null;
     if (view.ascentOnly !== this.ascentOnly) {
       this.ascentOnly = view.ascentOnly;
       if (this.family && canHideSink(this.family.layer)) { this.render(); this.options.onPreviewsChanged?.(); }
@@ -491,7 +493,8 @@ export class LiftMapOverlay implements LiftSurface {
     const picture = kind.picture(mosaic, layer, grid, this.ascentOnly), sample = this.sample;
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
-    if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0)) return { ...base, value: null, status: 'no-lift' };
+    // Sink an up/down layer hides is still a reading, not an unevaluated cell.
+    if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) return { ...base, value: null, status: 'no-lift' };
     return { ...base, status: 'valid', value: sample.value / picture.scale };
   }
 
