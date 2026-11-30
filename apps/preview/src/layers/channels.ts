@@ -1,4 +1,4 @@
-import { SKY_COVER_TIERS } from '@av/contracts/layers';
+import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import type { UnitSystem } from '@av/client';
 import type { ChannelView } from '../channels/channel';
 import { themeOption, type MapTheme } from '../themes/registry';
@@ -136,3 +136,23 @@ export const PEEK_CHANNEL: ChannelRecord<'peek'> = {
 export const DOCK_CHANNELS: readonly ChannelRecord[] = [...WEATHER_CHANNELS, PEEK_CHANNEL];
 
 export const weatherChannel = (key: WeatherChannelKey): WeatherChannelRecord => WEATHER_CHANNELS.find(channel => channel.key === key)!;
+
+/** A Field picker button: hover-card copy and glyph for Lift or a field layer. */
+interface FieldButtonRecord {
+  readonly title: string;
+  readonly detail: (theme: MapTheme) => string;
+  readonly glyph: readonly GlyphShape[];
+}
+
+const FIELD_BUTTONS: Partial<Record<'lift' | LayerId, FieldButtonRecord>> = {
+  lift: { title: 'Thermal Lift', detail: theme => themeOption(theme).liftDetail, glyph: weatherChannel('lift').glyph },
+  'thermal-velocity': {
+    title: 'Climb Strength',
+    detail: () => 'Thermal updraft strength; a glider climbs slower by its sink rate',
+    // A glider circling up in a thermal.
+    glyph: [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')]
+  }
+};
+
+/** The Field button record for a field, or null for a field without one. */
+export const fieldButton = (field: 'lift' | LayerId): FieldButtonRecord | null => FIELD_BUTTONS[field] ?? null;
