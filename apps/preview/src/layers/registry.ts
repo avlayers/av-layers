@@ -40,22 +40,20 @@ interface LayerRecord {
   readonly hidden?: true;
 }
 
-/** Climb strength over 0 … 5 m/s: clear at 0, teal to deep blue. */
-const CLIMB_LIGHT: readonly RgbaStop[] = [
-  { at: 0, r: 204, g: 236, b: 230, a: 0 },
-  { at: 0.5, r: 153, g: 216, b: 201, a: 90 },
-  { at: 1.5, r: 65, g: 174, b: 159, a: 170 },
-  { at: 2.5, r: 35, g: 139, b: 150, a: 205 },
-  { at: 3.5, r: 33, g: 102, b: 172, a: 225 },
-  { at: 5, r: 37, g: 52, b: 148, a: 240 }
-];
-const CLIMB_DARK: readonly RgbaStop[] = [
-  { at: 0, r: 20, g: 70, b: 80, a: 0 },
-  { at: 0.5, r: 32, g: 110, b: 118, a: 80 },
-  { at: 1.5, r: 46, g: 160, b: 160, a: 160 },
-  { at: 2.5, r: 80, g: 200, b: 190, a: 200 },
-  { at: 3.5, r: 140, g: 226, b: 214, a: 225 },
-  { at: 5, r: 214, g: 248, b: 240, a: 245 }
+/**
+ * Climb strength over 0 … 5 m/s: clear below 0.3 m/s (no usable climb), then green through
+ * yellow and orange to red and magenta, opaque enough to read over terrain, sea and cloud and
+ * distinct from lift's earth tones and rain's blues.
+ */
+const CLIMB: readonly RgbaStop[] = [
+  { at: 0, r: 120, g: 200, b: 90, a: 0 },
+  { at: 0.3, r: 120, g: 200, b: 90, a: 0 },
+  { at: 0.6, r: 110, g: 196, b: 82, a: 165 },
+  { at: 1, r: 176, g: 222, b: 60, a: 195 },
+  { at: 1.5, r: 248, g: 214, b: 48, a: 215 },
+  { at: 2.5, r: 246, g: 146, b: 38, a: 230 },
+  { at: 3.5, r: 222, g: 56, b: 46, a: 240 },
+  { at: 5, r: 160, g: 32, b: 124, a: 245 }
 ];
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
@@ -70,7 +68,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   } },
   'precip-rate': { hidden: true },
   'thermal-velocity': { shortName: 'Climb', scalar: {
-    range: [0, 5], stops: { stone: CLIMB_LIGHT, chart: CLIMB_LIGHT, classic: CLIMB_LIGHT, slate: CLIMB_DARK },
+    range: [0, 5], stops: { stone: CLIMB, chart: CLIMB, classic: CLIMB, slate: CLIMB },
     help: 'The model\'s thermal updraft strength. A glider climbs slower: subtract its sink rate.'
   } },
   'thermal-top-msl': {},
