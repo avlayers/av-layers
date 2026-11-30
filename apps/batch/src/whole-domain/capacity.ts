@@ -1,5 +1,5 @@
-import { CELL_BYTES, coverageAtZoom, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
-import { CONVERGENCE_LAYERS, convergenceWorkingBytes, DENSE_FRAME_LAYERS, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
+import { CELL_BYTES, coverageAtZoom, isConvergenceLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
+import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
 import type { PreparedPackedTerrainColumns } from '@av/forecast/refinement';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from '../capacity.js';
 import { rasterWorkerCount, RASTER_WORKER_RESERVE_BYTES } from '../raster-pool.js';
@@ -138,7 +138,7 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     nativeFields,
     packedNativeFields: nativeActive * (nativeLayers - denseNativeLayers) * CELL_BYTES,
     profiles: profiled ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
-    convergence: CONVERGENCE_LAYERS.some(layer => input.product.layers.includes(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
+    convergence: input.product.layers.some(isConvergenceLayer) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,

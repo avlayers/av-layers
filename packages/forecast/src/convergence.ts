@@ -6,13 +6,12 @@
  * Used by `prepareNativeFields`.
  */
 import {
-  earthVectorToGrid, prepareGridGeometry, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid, type LayerId
+  CONVERGENCE_LAYER_IDS, earthVectorToGrid, prepareGridGeometry, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid
 } from '@av/contracts';
 import { boundaryLayerMotion, CONVERGENCE_PARAMETERS as P, type BoundaryLayerMotion, type VerticalMotionLevel } from '@av/soaring';
 import type { AuxField, NormalizedFrame } from './inputs.js';
 
-export const CONVERGENCE_LAYERS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const satisfies readonly LayerId[];
-export type ConvergenceLayer = (typeof CONVERGENCE_LAYERS)[number];
+type ConvergenceLayer = (typeof CONVERGENCE_LAYER_IDS)[number];
 
 /** Per-cell geometry and filter scratch shared by every frame of one grid and active set. */
 interface Neighbourhood {
@@ -31,7 +30,7 @@ interface Neighbourhood {
 
 const neighbourhoods = new WeakMap<Grid, Neighbourhood>();
 /** Bytes `convergencePass` keeps for a grid of `cells` with `active` acquired cells. */
-export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 12 + active * (13 * 4 + 1);
+export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 12 + active * (14 * 4 + 2);
 
 const sameIndices = (a: Uint32Array, b: Uint32Array) => a === b || (a.length === b.length && a.every((value, i) => value === b[i]));
 
@@ -75,12 +74,12 @@ function kernel(step: number) {
 const at = (field: AuxField | undefined, i: number): number => field && !field.missing[i] ? field.values[i]! : NaN;
 const CONVECTIVE = 1, SHOWER = 2, NOT_EVALUATED = 1, EVALUATED = 2;
 
+/** The parts of a native column input (`NativeDiagnosticInput`) the pass reads. */
 interface ConvergenceColumn {
   readonly terrainM: number;
-  readonly surfacePressureHpa: number | null | undefined;
+  readonly surfacePressureHpa?: number | null;
   readonly levels: readonly VerticalMotionLevel[];
-  readonly count: number;
-  readonly daylight: boolean;
+  readonly daylight?: boolean;
 }
 
 /** Collects each active column, then `finish` writes the three filtered layers through `write`. */
@@ -107,7 +106,7 @@ export function convergencePass(frame: NormalizedFrame) {
     return Number.isFinite(vb) ? (vb - vi) / span : (vi - va) / span;
   };
 
-  function column(i: number, input: ConvergenceColumn): void {
+  function column(i: number, input: ConvergenceColumn, count: number): void {
     const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
     let h = NaN;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -122,7 +121,7 @@ export function convergencePass(frame: NormalizedFrame) {
     const wind = earthVectorToGrid(ground.uMps, ground.vMps, { cos: cos[i]!, sin: sin[i]! });
     ground.wMps = groundW[i] = wind.u * derivative(terrain, i, true) + wind.v * derivative(terrain, i, false);
     if (!(h >= P.minimumDepthM)) return;
-    boundaryLayerMotion(input.levels, input.count, input.terrainM, input.surfacePressureHpa, h, ground, motion);
+    boundaryLayerMotion(input.levels, count, input.terrainM, input.surfacePressureHpa, h, ground, motion);
     rawW[i] = motion.wMps;
     const layer = earthVectorToGrid(motion.uMps, motion.vMps, { cos: cos[i]!, sin: sin[i]! });
     blU[i] = layer.u; blV[i] = layer.v;
@@ -182,7 +181,7 @@ export function convergencePass(frame: NormalizedFrame) {
       windConvergence[i] = on ? hood.curvature[i]! * blV[i]! - derivative(blU, i, true) - derivative(blV, i, false) : NaN;
     }
     ([rawW, terrainW, windConvergence] as const).forEach((source, s) => {
-      const layer = CONVERGENCE_LAYERS[s]!;
+      const layer = CONVERGENCE_LAYER_IDS[s]!;
       filter(source, gate, filtered);
       for (let i = 0; i < n; i++) {
         const value = filtered[i]!;

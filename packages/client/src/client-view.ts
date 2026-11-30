@@ -81,13 +81,16 @@ export function formatPointMapLift(lift: ReturnType<typeof pointMapLift>, units:
   ].join(' · ');
 }
 
+/** A layer's value when valid, else null. */
+const validValue = (frame: FrameSample, layer: LayerId): number | null => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
+
 /** Convergence at a point in words: rising or sinking BL air and what drives it, or null when not published. */
 function convergenceText(frame: FrameSample, units: UnitSystem): string | null {
   const cell = frame.layers['bl-convergence'];
   if (!cell || cell.status === 'outside-domain') return null;
   if (cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
   if (cell.status !== 'valid' || cell.value === null) return 'BL convergence unavailable';
-  const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
+  const read = (layer: LayerId) => validValue(frame, layer);
   const w = cell.value, terrain = read('bl-terrain-w'), winds = read('bl-wind-convergence');
   const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? 'mostly terrain-forced'
     : winds !== null && Math.sign(winds) === Math.sign(w) ? (w > 0 ? 'BL winds converging' : 'BL winds spreading') : null;
@@ -95,7 +98,7 @@ function convergenceText(frame: FrameSample, units: UnitSystem): string | null {
 }
 
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
-  const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
+  const read = (layer: LayerId) => validValue(frame, layer);
   const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
   const w10 = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), bl = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
   const windFactor = windUnits === 'knots' ? KNOTS_PER_MPS : windUnits === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;

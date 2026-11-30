@@ -110,6 +110,10 @@ it('rejects an encoded object set that cannot fit its receipt before creating ar
   const grid = { kind: 'regular-latlon' as const, width: 16 * 512 * 32, height: 16, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
   expect(() => createWindDataWriter('.', 'gfs', 'build', 1, { native: grid, fine: grid },
     { mapFrames: 120, numericBytes: 0, estimatedPeakBytes: 0 })).toThrow('Wind objects exceed receipt budget');
+  // A shard receipt lists only its own frames.
+  const write = (mapFrames: number, shardMapFrames: number) => () => createWindDataWriter('.', 'gfs', 'build', 1, { native: grid, fine: grid }, { mapFrames, shardMapFrames, numericBytes: 0, estimatedPeakBytes: 0 });
+  expect(write(120, 1)).not.toThrow('Wind objects exceed receipt budget');
+  expect(write(1, 120)).toThrow('Wind objects exceed receipt budget');
 });
 
 it('encodes v4 fine cells with both lift layers, statuses, support and coverage', () => {
