@@ -29,17 +29,16 @@ function readVariant(query: URLSearchParams): Variant {
   return { field: pick('field'), units: pick('units'), height: pick('height'), callout: pick('callout') };
 }
 
-/** Computed values at the hour of the deepest thermals, so each caption states what the chart draws. */
+/** Computed values at the hour of the highest usable lift, so each caption states what the chart draws. */
 function peakFacts({ hours }: SiteForecast, units: UnitSystem): string {
-  const day = hours.filter(h => h.thermalVelocityMps !== null && h.thermalVelocityMps > 0);
-  const peak = day.reduce((best, h) => (h.thermalTopM ?? 0) > (best.thermalTopM ?? 0) ? h : best, day[0] ?? hours[12]!);
+  const peak = hours.reduce((best, h) => (h.mapLift.aglM ?? -1) > (best.mapLift.aglM ?? -1) ? h : best, hours[13]!);
   const ground = peak.modelTerrainM ?? 0;
-  const height = (m: number | null) => m === null ? '—' : formatQuantity(m - ground, 'elevation', undefined, units);
+  const agl = (m: number | null) => `${formatQuantity(m, 'elevation', undefined, units)} AGL`;
   const hour = new Date(peak.validAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: FIXTURE_SITE.timeZone });
   return [
-    `${hour}: thermal top ${height(peak.thermalTopM)} AGL`, `w* ${formatQuantity(peak.thermalVelocityMps, 'lift', 1, units)}`,
-    (peak.cuPotentialM ?? 0) > 0 ? `Cu base ${height(peak.surfaceLclM)} AGL` : 'no cumulus',
-    `CAPE ${Math.round(Math.max(...hours.map(h => h.surface.capeJkg ?? 0)) / 10) * 10} J/kg`,
+    `${hour}: usable lift ${peak.mapLift.aglM === null ? 'none' : agl(peak.mapLift.aglM)}`, `w* ${formatQuantity(peak.thermalVelocityMps, 'lift', units === 'metric' ? 1 : 0, units)}`,
+    peak.cuPotentialM != null && peak.cuPotentialM > 0 && peak.surfaceLclM !== null ? `Cu base ${agl(peak.surfaceLclM - ground)}` : 'no cumulus',
+    `CAPE ${Math.round((peak.surface.capeJkg ?? 0) / 10) * 10} J/kg`,
     `10 m wind ${formatQuantity(peak.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatQuantity(peak.surface.windGustMps, 'wind', 0, units)}`,
   ].join(' · ');
 }
