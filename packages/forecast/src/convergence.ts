@@ -1,58 +1,79 @@
 /**
- * Boundary-layer convergence over one native frame: each column's mean w (`blMeanUpwardVelocityMps`)
- * and the neighbourhood work around it. The 3×3 maximum PBL depth sets the layer, a shallow, dark
- * and stable or showery 3×3 is not evaluated, the ground carries the 10 m wind's terrain-following
- * w, and every output is Gaussian-filtered over evaluated cells. Used by `prepareNativeFields`.
+ * Boundary-layer convergence over one native frame: each column's layer-mean w and wind
+ * (`boundaryLayerMotion`) and the neighbourhood work around them. The 3×3 maximum PBL depth sets
+ * the layer, a shallow, dark-and-stable or showery 3×3 is not evaluated, the ground carries the
+ * 10 m wind's terrain-following w, and every output is Gaussian-filtered over evaluated cells.
+ * Used by `prepareNativeFields`.
  */
 import {
   earthVectorToGrid, prepareGridGeometry, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid, type LayerId
 } from '@av/contracts';
-import { blMeanUpwardVelocityMps, CONVERGENCE_PARAMETERS as P, type VerticalMotionLevel } from '@av/soaring';
+import { boundaryLayerMotion, CONVERGENCE_PARAMETERS as P, type BoundaryLayerMotion, type VerticalMotionLevel } from '@av/soaring';
 import type { AuxField, NormalizedFrame } from './inputs.js';
 
 export const CONVERGENCE_LAYERS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const satisfies readonly LayerId[];
 export type ConvergenceLayer = (typeof CONVERGENCE_LAYERS)[number];
 
-/** Per-active-cell geometry shared by every frame of one acquisition. */
+/** Per-cell geometry and filter scratch shared by every frame of one grid and active set. */
 interface Neighbourhood {
+  readonly activeIndices: Uint32Array;
   /** Active ordinal of each grid cell, or -1. */
   readonly ordinal: Int32Array;
-  /** Grid-basis rotation and metres per column and row, per active cell. */
-  readonly cos: Float32Array; readonly sin: Float32Array; readonly mx: Float32Array; readonly my: Float32Array;
+  /** Grid-basis rotation (NaN without metrics), metres per column and row, and filter sigma, per active cell. */
+  readonly cos: Float32Array; readonly sin: Float32Array; readonly mx: Float32Array; readonly my: Float32Array; readonly sigma: Float32Array;
   /** tan(latitude) / earth radius on regular latitude-longitude grids, else 0. */
   readonly curvature: Float32Array;
   /** Storage step signs along x and y. */
   readonly sx: number; readonly sy: number;
+  /** Row-pass weighted sums and weights, per grid cell. */
+  readonly rowSum: Float32Array; readonly rowWeight: Float32Array;
 }
 
-const neighbourhoods = new WeakMap<Uint32Array, Neighbourhood>();
+const neighbourhoods = new WeakMap<Grid, Neighbourhood>();
 /** Bytes `convergencePass` keeps for a grid of `cells` with `active` acquired cells. */
-export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 4 + active * (5 * 4 + 5 * 4 + 2);
+export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 12 + active * (13 * 4 + 1);
+
+const sameIndices = (a: Uint32Array, b: Uint32Array) => a === b || (a.length === b.length && a.every((value, i) => value === b[i]));
 
 function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbourhood {
-  const cached = neighbourhoods.get(activeIndices);
-  if (cached) return cached;
+  const cached = neighbourhoods.get(grid);
+  if (cached && sameIndices(cached.activeIndices, activeIndices)) return cached;
   const { width, height } = grid, n = activeIndices.length, geometry = prepareGridGeometry(grid);
-  const ordinal = new Int32Array(width * height).fill(-1);
-  const cos = new Float32Array(n), sin = new Float32Array(n), mx = new Float32Array(n).fill(NaN), my = new Float32Array(n).fill(NaN), curvature = new Float32Array(n);
+  const ordinal = new Int32Array(width * height).fill(-1), curvature = new Float32Array(n);
+  const [cos, sin, mx, my, sigma] = Array.from({ length: 5 }, () => new Float32Array(n).fill(NaN));
   for (let i = 0; i < n; i++) {
     const index = activeIndices[i]!, point = geometry.gridToGeographic(index % width, Math.floor(index / width));
     ordinal[index] = i;
     const metrics = point && geometry.rotationAndMetrics(point.lat, point.lon);
     if (!point || !metrics) continue;
     cos[i] = metrics.cos; sin[i] = metrics.sin; mx[i] = Math.abs(metrics.metersPerColumn); my[i] = Math.abs(metrics.metersPerRow);
+    sigma[i] = Math.max(P.filterWidthCells * Math.sqrt(mx[i]! * my[i]!), P.minimumFilterSigmaM);
+    // Rotated grids omit their rotated-latitude term, negligible over a regional domain.
     if (grid.kind === 'regular-latlon') curvature[i] = Math.tan(point.lat * Math.PI / 180) / grid.earthRadiusM;
   }
   const [dx, dy] = grid.kind === 'lambert-conformal' ? [grid.dxM, grid.dyM] : [grid.dx, grid.dy];
-  const result = { ordinal, cos, sin, mx, my, curvature, sx: Math.sign(dx), sy: Math.sign(dy) };
-  neighbourhoods.set(activeIndices, result);
+  const result = { activeIndices: activeIndices.slice(), ordinal, cos, sin, mx, my, sigma, curvature, sx: Math.sign(dx), sy: Math.sign(dy),
+    rowSum: new Float32Array(width * height), rowWeight: new Float32Array(width * height) };
+  neighbourhoods.set(grid, result);
+  return result;
+}
+
+/** Kernel half-width cap in cells, for high-latitude rows of latitude-longitude grids. */
+const MAX_RADIUS = 8;
+const kernels = new Map<number, { taps: Float32Array; radius: number; sum: number }>();
+/** Gaussian taps `step` sigmas apart (quantized to 1/256), truncated at `filterTruncationSigmas` and `MAX_RADIUS`. */
+function kernel(step: number) {
+  const key = Math.max(1, Math.round(step * 256)), cached = kernels.get(key);
+  if (cached) return cached;
+  const radius = Math.min(MAX_RADIUS, Math.ceil(P.filterTruncationSigmas * 256 / key)), taps = new Float32Array(2 * radius + 1);
+  for (let k = -radius; k <= radius; k++) taps[k + radius] = Math.exp(-((k * key / 256) ** 2) / 2);
+  const result = { taps, radius, sum: taps.reduce((a, b) => a + b, 0) };
+  kernels.set(key, result);
   return result;
 }
 
 const at = (field: AuxField | undefined, i: number): number => field && !field.missing[i] ? field.values[i]! : NaN;
-const CONVECTIVE = 1, SHOWER = 2;
-/** Kernel half-width cap in cells, for high-latitude rows of latitude-longitude grids. */
-const MAX_RADIUS = 8;
+const CONVECTIVE = 1, SHOWER = 2, NOT_EVALUATED = 1, EVALUATED = 2;
 
 export interface ConvergenceColumn {
   readonly terrainM: number;
@@ -60,111 +81,115 @@ export interface ConvergenceColumn {
   readonly levels: readonly VerticalMotionLevel[];
   readonly count: number;
   readonly daylight: boolean;
-  readonly blMeanWindU: number | null | undefined;
-  readonly blMeanWindV: number | null | undefined;
 }
 
 /** Collects each active column, then `finish` writes the three filtered layers through `write`. */
 export function convergencePass(frame: NormalizedFrame) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
-  const hood = neighbourhood(grid, activeIndices), { ordinal, cos, sin, mx, my, sx, sy } = hood;
-  const rawW = new Float32Array(n).fill(NaN), groundW = new Float32Array(n).fill(NaN), depth = new Float32Array(n).fill(NaN);
-  const blU = new Float32Array(n).fill(NaN), blV = new Float32Array(n).fill(NaN), state = new Uint8Array(n);
+  const hood = neighbourhood(grid, activeIndices), { ordinal, cos, sin, mx, my, sigma, sx, sy } = hood;
+  const [rawW, groundW, depth, blU, blV] = Array.from({ length: 5 }, () => new Float32Array(n).fill(NaN));
+  const state = new Uint8Array(n), motion: BoundaryLayerMotion = { wMps: NaN, uMps: NaN, vMps: NaN }, ground = { ...motion };
   const pbl = frame.auxSurface?.pblHeightM, u10 = frame.auxSurface?.u10mMps, v10 = frame.auxSurface?.v10mMps;
-  const terrain = (j: number) => frame.missing.terrain[j] ? NaN : frame.terrainM[j]!;
+  const rain = frame.precipitationMmPerHour, rainMissing = frame.missing.precipitation;
+  const terrain = Float32Array.from(frame.terrainM, (value, i) => frame.missing.terrain[i] ? NaN : value);
 
-  /** Active ordinal of the cell (dx, dy) from active cell `i`, or -1. */
-  const step = (i: number, dx: number, dy: number): number => {
-    const index = activeIndices[i]!;
-    let x = index % width + dx;
-    const y = Math.floor(index / width) + dy;
+  /** Active ordinal of grid cell (x, y), or -1. */
+  const cell = (x: number, y: number): number => {
     if (wrapLongitude) x = ((x % width) + width) % width;
     return x < 0 || x >= width || y < 0 || y >= height ? -1 : ordinal[y * width + x]!;
   };
-  /** Physical-axis derivative of `value` at `i`: centred, else one-sided, else NaN. */
-  const derivative = (i: number, value: (j: number) => number, axis: 'x' | 'y'): number => {
-    const [a, b] = axis === 'x' ? [step(i, -1, 0), step(i, 1, 0)] : [step(i, 0, -1), step(i, 0, 1)];
-    const va = a >= 0 ? value(a) : NaN, vb = b >= 0 ? value(b) : NaN, vi = value(i);
-    const span = (axis === 'x' ? sx * mx[i]! : sy * my[i]!);
+  /** Physical-axis derivative of `values` at active cell `i`: centred, else one-sided, else NaN. */
+  const derivative = (values: Float32Array, i: number, alongX: boolean): number => {
+    const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
+    const a = alongX ? cell(x - 1, y) : cell(x, y - 1), b = alongX ? cell(x + 1, y) : cell(x, y + 1);
+    const va = a >= 0 ? values[a]! : NaN, vb = b >= 0 ? values[b]! : NaN, vi = values[i]!, span = alongX ? sx * mx[i]! : sy * my[i]!;
     if (Number.isFinite(va) && Number.isFinite(vb)) return (vb - va) / (2 * span);
-    if (Number.isFinite(vb) && Number.isFinite(vi)) return (vb - vi) / span;
-    if (Number.isFinite(va) && Number.isFinite(vi)) return (vi - va) / span;
-    return NaN;
+    return Number.isFinite(vb) ? (vb - vi) / span : (vi - va) / span;
   };
-  const shower = frame.precipitationMmPerHour && frame.missing.precipitation
-    ? (j: number) => !frame.missing.precipitation![j] && frame.precipitationMmPerHour![j]! > P.showerRateMmPerHour : () => false;
 
   function column(i: number, input: ConvergenceColumn): void {
+    const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
     let h = NaN;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const j = step(i, dx, dy), value = j >= 0 ? at(pbl, j) : NaN;
+      const j = cell(x + dx, y + dy), value = j >= 0 ? at(pbl, j) : NaN;
       if (Number.isFinite(value) && !(value <= h)) h = value;
     }
     const shf = frame.missing.sensibleHeatFlux[i] ? NaN : frame.sensibleHeatFluxWm2[i]!;
-    state[i] = (input.daylight && shf > 0 ? CONVECTIVE : 0) | (shower(i) ? SHOWER : 0);
-    blU[i] = input.blMeanWindU ?? NaN; blV[i] = input.blMeanWindV ?? NaN; depth[i] = h;
-    const wind = earthVectorToGrid(at(u10, i), at(v10, i), { cos: cos[i]!, sin: sin[i]! });
-    const ground = wind.u * derivative(i, terrain, 'x') + wind.v * derivative(i, terrain, 'y');
-    groundW[i] = ground;
-    if (h >= P.minimumDepthM) rawW[i] = blMeanUpwardVelocityMps(input.levels, input.count, input.terrainM, input.surfacePressureHpa, h, ground) ?? NaN;
+    const showers = !!rain && !!rainMissing && !rainMissing[i] && rain[i]! > P.showerRateMmPerHour;
+    state[i] = (input.daylight && shf > 0 ? CONVECTIVE : 0) | (showers ? SHOWER : 0);
+    depth[i] = h;
+    ground.uMps = at(u10, i); ground.vMps = at(v10, i);
+    const wind = earthVectorToGrid(ground.uMps, ground.vMps, { cos: cos[i]!, sin: sin[i]! });
+    ground.wMps = groundW[i] = wind.u * derivative(terrain, i, true) + wind.v * derivative(terrain, i, false);
+    if (!(h >= P.minimumDepthM)) return;
+    boundaryLayerMotion(input.levels, input.count, input.terrainM, input.surfacePressureHpa, h, ground, motion);
+    rawW[i] = motion.wMps;
+    const layer = earthVectorToGrid(motion.uMps, motion.vMps, { cos: cos[i]!, sin: sin[i]! });
+    blU[i] = layer.u; blV[i] = layer.v;
   }
 
-  /** 3×3 gates: deep enough, convective somewhere, showers nowhere. */
-  function evaluated(i: number): boolean {
-    if (!(depth[i]! >= P.minimumDepthM)) return false;
+  /** 0 without a depth; evaluated when deep enough, convective somewhere in the 3×3 and showery nowhere in it. */
+  function gateOf(i: number): number {
+    if (!Number.isFinite(depth[i]!)) return 0;
+    if (!(depth[i]! >= P.minimumDepthM)) return NOT_EVALUATED;
+    const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
     let convective = false;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const j = step(i, dx, dy);
+      const j = cell(x + dx, y + dy);
       if (j < 0) continue;
-      if (state[j]! & SHOWER) return false;
+      if (state[j]! & SHOWER) return NOT_EVALUATED;
       convective ||= (state[j]! & CONVECTIVE) !== 0;
     }
-    return convective;
+    return convective ? EVALUATED : NOT_EVALUATED;
+  }
+
+  /** Masked separable Gaussian of `source` over evaluated cells into `out`; NaN under `minimumFilterWeight` of the kernel. */
+  function filter(source: Float32Array, gate: Uint8Array, out: Float32Array): void {
+    const { rowSum, rowWeight } = hood;
+    for (let i = 0; i < n; i++) {
+      const index = activeIndices[i]!, x = index % width, y = (index - x) / width, { taps, radius } = kernel(mx[i]! / sigma[i]!);
+      let sum = 0, weight = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const j = cell(x + k, y), value = j >= 0 && gate[j] === EVALUATED ? source[j]! : NaN;
+        if (Number.isFinite(value)) { sum += taps[k + radius]! * value; weight += taps[k + radius]!; }
+      }
+      rowSum[index] = sum; rowWeight[index] = weight;
+    }
+    for (let i = 0; i < n; i++) {
+      out[i] = NaN;
+      if (gate[i] !== EVALUATED || !Number.isFinite(source[i]!)) continue;
+      const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
+      const along = kernel(mx[i]! / sigma[i]!), { taps, radius, sum: total } = kernel(my[i]! / sigma[i]!);
+      let sum = 0, weight = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const j = cell(x, y + k);
+        if (j < 0) continue;
+        const row = activeIndices[j]!;
+        sum += taps[k + radius]! * rowSum[row]!; weight += taps[k + radius]! * rowWeight[row]!;
+      }
+      if (weight >= P.minimumFilterWeight * total * along.sum) out[i] = sum / weight;
+    }
   }
 
   function finish(write: (i: number, layer: ConvergenceLayer, value: number, status: number) => void): void {
-    // gate: 0 unavailable, 1 not evaluated, 2 evaluated. Then terrain w and grid-basis wind divergence reuse the column arrays.
-    const gate = new Uint8Array(n), terrainW = groundW, windConvergence = depth;
-    for (let i = 0; i < n; i++) gate[i] = evaluated(i) ? 2 : Number.isFinite(depth[i]!) ? 1 : 0;
+    const gate = Uint8Array.from({ length: n }, (_, i) => gateOf(i));
+    // Terrain w and wind convergence reuse the column arrays; each source is then filtered in turn.
+    const terrainW = groundW, windConvergence = depth, filtered = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const wind = earthVectorToGrid(blU[i]!, blV[i]!, { cos: cos[i]!, sin: sin[i]! });
-      blU[i] = wind.u; blV[i] = wind.v;
-    }
-    // Curvature is non-zero only on latitude-longitude grids, where grid v is northward.
-    for (let i = 0; i < n; i++) {
-      const on = gate[i] === 2;
+      const on = gate[i] === EVALUATED;
       terrainW[i] = on ? P.terrainDecayMeanFactor * groundW[i]! : NaN;
-      windConvergence[i] = on ? hood.curvature[i]! * blV[i]! - derivative(i, j => blU[j]!, 'x') - derivative(i, j => blV[j]!, 'y') : NaN;
+      // Curvature is non-zero only on latitude-longitude grids, where grid v is northward.
+      windConvergence[i] = on ? hood.curvature[i]! * blV[i]! - derivative(blU, i, true) - derivative(blV, i, false) : NaN;
     }
-    const sources = [rawW, terrainW, windConvergence] as const, sums = [0, 0, 0], weights = [0, 0, 0];
-    const wx: number[] = [], wy: number[] = [];
-    for (let i = 0; i < n; i++) {
-      if (gate[i] !== 2) { for (const layer of CONVERGENCE_LAYERS) write(i, layer, NaN, gate[i] ? STATUS_NO_LIFT : STATUS_UNAVAILABLE); continue; }
-      const sigma = Math.max(P.filterWidthCells * Math.sqrt(mx[i]! * my[i]!), P.minimumFilterSigmaM);
-      const kernel = (out: number[], metres: number) => {
-        const radius = Math.min(MAX_RADIUS, Math.ceil(P.filterTruncationSigmas * sigma / metres));
-        out.length = 0;
-        for (let k = -radius; k <= radius; k++) out.push(Math.exp(-((k * metres) ** 2) / (2 * sigma * sigma)));
-        return radius;
-      };
-      const rx = kernel(wx, mx[i]!), ry = kernel(wy, my[i]!);
-      const total = wx.reduce((a, b) => a + b, 0) * wy.reduce((a, b) => a + b, 0);
-      sums.fill(0); weights.fill(0);
-      for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++) {
-        const j = step(i, dx, dy);
-        if (j < 0 || gate[j] !== 2) continue;
-        const weight = wx[dx + rx]! * wy[dy + ry]!;
-        for (let s = 0; s < 3; s++) {
-          const value = sources[s]![j]!;
-          if (Number.isFinite(value)) { sums[s]! += weight * value; weights[s]! += weight; }
-        }
+    ([rawW, terrainW, windConvergence] as const).forEach((source, s) => {
+      const layer = CONVERGENCE_LAYERS[s]!;
+      filter(source, gate, filtered);
+      for (let i = 0; i < n; i++) {
+        const value = filtered[i]!;
+        if (gate[i] === NOT_EVALUATED) write(i, layer, 0, STATUS_NO_LIFT);
+        else write(i, layer, value, Number.isFinite(value) ? STATUS_VALID : STATUS_UNAVAILABLE);
       }
-      CONVERGENCE_LAYERS.forEach((layer, s) => {
-        if (!Number.isFinite(sources[s]![i]!)) write(i, layer, NaN, STATUS_UNAVAILABLE);
-        else if (weights[s]! < P.minimumFilterWeight * total) write(i, layer, NaN, STATUS_NO_LIFT);
-        else write(i, layer, sums[s]! / weights[s]!, STATUS_VALID);
-      });
-    }
+    });
   }
 
   return { column, finish };
