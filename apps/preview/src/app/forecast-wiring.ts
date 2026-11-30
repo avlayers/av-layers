@@ -1,5 +1,4 @@
 import { isGlobeView, normalizePoint, watchBuildExpiry } from '@av/client';
-import { layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { createForecastSession } from '../features/forecast/forecast-session';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
@@ -33,9 +32,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         state.urlReady = true;
         ops.clearFrameIntent();
         ctx.services.pointSeries.retainBuild(next.manifest.buildId);
-        writer.forecast({ layers: layerOptions(next) });
-        const customLayer = validatedCustomLayer(next, ctx.intent().customLayer);
-        if (customLayer !== ctx.intent().customLayer) writer.intent({ customLayer });
+        ops.syncLayers();
         live.wind?.syncSupport(); ops.updateTimeUi(); ops.updateOverlay(); ops.updateFreshness();
         live.point?.buildChanged(next);
       },

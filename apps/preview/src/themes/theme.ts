@@ -101,6 +101,8 @@ export interface ThemeRecord<Id extends string = string> {
   readonly rainEdge: RainEdgeTokens;
   /** Lift channel description in the dock. */
   readonly liftDetail: string;
+  /** Opacity of the lift layer and of field layers (Climb) until the pilot sets one for this theme. */
+  readonly opacity: { readonly lift: number; readonly field: number };
   readonly liftStops: readonly RgbaStop[];
   readonly cloudLegend: readonly MiniScaleStop[];
   readonly rainLegend: readonly MiniScaleStop[];

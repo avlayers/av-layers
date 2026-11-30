@@ -47,7 +47,9 @@ MapLibre's WebGL2 context (`MapLibreOverlay`, interleaved) and re-attach on
 The basemap combines AWS Terrarium DEM color-relief and multidirectional
 hillshade with OpenFreeMap vector roads, borders, airfields, peaks, and place
 labels across four map themes (Stone, Slate, Chart and Classic). Each theme
-fixes its own lift palette and cloud and rain styling. Retired theme ids in old
+fixes its own lift palette and cloud and rain styling. It also sets the default opacity of Lift and of Climb
+(Classic 50% and 100%, the others 90%); the opacity slider keeps a choice per
+theme and field, and a link carries it only when it differs from that default. Retired theme ids in old
 links fall back to the nearest kept theme.
 The offline fixture keeps the neutral background.
 

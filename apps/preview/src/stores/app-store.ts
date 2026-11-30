@@ -9,12 +9,15 @@ import type { OverlayState } from '../features/raster/raster-overlay';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
 import type { LayerOption } from '../features/forecast/forecast-model';
+import { layerOpacity, type OpacityChoices } from './layer-opacity';
 
 export interface PreviewIntent {
   readonly model: ModelId;
   readonly reference: AltitudeReference;
   readonly customLayer: LayerId | null;
+  /** Lift and field opacity for this theme and field; the store derives it from `opacityChoices`. */
   readonly opacity: number;
+  readonly opacityChoices: OpacityChoices;
   readonly units: UnitSystem;
   readonly theme: MapTheme;
   readonly liftVisible: boolean;
@@ -34,7 +37,7 @@ export interface PreviewIntent {
 }
 
 type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'peeking' | 'pointViewMode'>;
-type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults> & Partial<CompositeIntentDefaults>;
+type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity'> & Partial<CompositeIntentDefaults>;
 
 interface ForecastView {
   readonly build: PinnedBuild | null;
@@ -111,7 +114,7 @@ export interface PreviewStore {
 }
 
 export interface PreviewWriter {
-  intent(update: Partial<PreviewIntent>): void;
+  intent(update: Partial<Omit<PreviewIntent, 'opacity'>>): void;
   forecast(update: Partial<ForecastView>): void;
   overlay(update: OverlayState): void;
   wind(update: Partial<WindView>): void;
@@ -170,16 +173,17 @@ function applyPatch<T extends object>(target: Signal<T>, update: Partial<T>): vo
  * no browser side effects; `createPreviewStore` returns an independent instance.
  */
 export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
-  const normalizedIntent: PreviewIntent = Object.freeze({
+  const defaulted = {
     theme: DEFAULT_THEME,
     liftVisible: true,
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: false,
     peeking: false,
-    pointViewMode: '3d',
+    pointViewMode: '3d' as const,
     ...initial.intent
-  });
+  };
+  const normalizedIntent: PreviewIntent = Object.freeze({ ...defaulted, opacity: layerOpacity(defaulted) });
   const [intent, intentView] = signalOf(normalizedIntent);
   const [forecast, forecastView] = signalOf(initial.forecast);
   const [overlay, overlayView] = signalOf(initial.overlay);
@@ -189,7 +193,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
   const [notices, noticesView] = signalOf(initial.notices);
 
   const writer: PreviewWriter = {
-    intent(update) { applyPatch(intent, update); },
+    intent(update) { applyPatch(intent, { ...update, opacity: layerOpacity({ ...intent.value, ...update }) }); },
     forecast(update) { applyPatch(forecast, update); },
     overlay(update) { if (overlay.value !== update) overlay.value = update; },
     wind(update) { applyPatch(wind, update); },

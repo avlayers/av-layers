@@ -1,6 +1,7 @@
 import { AUTO_MODEL_ID, normalizePoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable } from '../features/forecast/forecast-model';
+import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
@@ -92,20 +93,20 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.syncChannels();
     },
     setOpacity(value) {
-      const next = Math.min(1, Math.max(0, value));
-      if (ctx.intent().opacity === next) return;
-      writer.intent({ opacity: next });
+      const next = Math.min(1, Math.max(0, value)), cur = ctx.intent();
+      if (cur.opacity === next) return;
+      writer.intent({ opacityChoices: { ...cur.opacityChoices, [opacityKey(cur.theme, cur.customLayer)]: next } });
       ops.syncChannels();
       const mode = opacity.changed();
       if (!mode) return;
-      preferences.setOpacity(next);
+      preferences.setOpacityChoices(ctx.intent().opacityChoices);
       ops.writeUrl(mode);
     },
     beginOpacityGesture() { opacity.begin(); },
     resetOpacityGesture() {
       const mode = opacity.reset();
       if (!mode) return;
-      preferences.setOpacity(ctx.intent().opacity);
+      preferences.setOpacityChoices(ctx.intent().opacityChoices);
       ops.writeUrl(mode);
     },
     setUnits: units => ops.setUnits(units),

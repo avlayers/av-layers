@@ -21,6 +21,7 @@ export const chart: ThemeRecord<'chart'> = {
     cuffRgb: [18, 28, 44], cuffMaxAlpha: 96
   },
   liftDetail: 'Usable thermal ceiling (Chart Topo palette)',
+  opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 248, g: 231, b: 180, a: 34 },
     { at: 500, r: 244, g: 199, b: 112, a: 108 },

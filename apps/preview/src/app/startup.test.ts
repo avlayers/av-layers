@@ -11,6 +11,7 @@ function memoryStorage(entries: Record<string, string>) {
 const stored = memoryStorage({
   'preview-units': 'imperial',
   'preview-lift-opacity': '0.4',
+  'preview-layer-opacity': JSON.stringify({ 'slate:lift': 0.4, 'slate:nope': 0.2, 'chart:lift': 3 }),
   'preview-theme': 'slate',
   [WIND_STORAGE_KEY]: JSON.stringify({ style: 'barbs', visible: false, height: 'surface', fixedHeight: 500 })
 });
@@ -19,9 +20,16 @@ describe('resolveDisplay', () => {
   it('prefers the URL, then the stored preference, then the default', () => {
     const { preferences } = createStartup('', stored, true);
     expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'metric', windStyle: 'hybrid' });
-    expect(resolveDisplay(previewQuery('', true), preferences)).toMatchObject({ units: 'imperial', opacity: 0.4, theme: 'slate', windStyle: 'barbs', windVisible: false });
+    expect(resolveDisplay(previewQuery('', true), preferences)).toMatchObject({ units: 'imperial', opacityChoices: { 'slate:lift': 0.4 }, theme: 'slate', windStyle: 'barbs', windVisible: false });
     const { preferences: empty } = createStartup('', memoryStorage({}), true);
-    expect(resolveDisplay(previewQuery('', true), empty)).toMatchObject({ units: 'metric', opacity: 0.72, windStyle: 'trails', windVisible: true, windHeight: 'surface' });
+    expect(resolveDisplay(previewQuery('', true), empty)).toMatchObject({ units: 'metric', opacityChoices: {}, windStyle: 'trails', windVisible: true, windHeight: 'surface' });
+  });
+
+  it('holds a linked opacity for the linked theme and field only', () => {
+    const { preferences } = createStartup('', stored, true);
+    expect(resolveDisplay(previewQuery('?theme=classic&layer=thermal-velocity&opacity=0.6', true), preferences).opacityChoices)
+      .toEqual({ 'slate:lift': 0.4, 'classic:thermal-velocity': 0.6 });
+    expect(createStartup('?opacity=0.6', stored, true).initial.intent.opacityChoices).toEqual({ 'slate:lift': 0.6 });
   });
 
   it('gives history restore the same display a fresh load of that URL gets', () => {

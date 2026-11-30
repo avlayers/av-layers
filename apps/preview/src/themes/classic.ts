@@ -22,6 +22,7 @@ export const classic: ThemeRecord<'classic'> = {
     cuffRgb: [18, 28, 44], cuffMaxAlpha: 108
   },
   liftDetail: 'Usable thermal ceiling in classic 22-step soaring palette',
+  opacity: { lift: 0.5, field: 1 },
   // Classic draws the published palette unchanged (remap: false); the record type
   // still requires a lift ramp, so it carries Stone's.
   liftStops: stone.liftStops,
