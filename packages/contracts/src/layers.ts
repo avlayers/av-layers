@@ -75,16 +75,16 @@ export function paletteValueLut(colors: readonly string[], edges: readonly numbe
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
-export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind';
+export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence';
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
   `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v1`;
 
-type NativeSpecInput = Pick<LayerProperties, 'label' | 'quantity' | 'units' | 'verticalReference'> & Partial<Pick<LayerProperties, 'timeSupport' | 'supportsLiftFlags'>>;
+type NativeSpecInput = Pick<LayerProperties, 'label' | 'quantity' | 'units' | 'verticalReference'> & Partial<Pick<LayerProperties, 'timeSupport' | 'supportsLiftFlags' | 'supportsNoLift'>>;
 function nativeLayer<const P extends PaletteId>(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { palette: P }): { surface: 'native'; methodGroup: NativeMethodGroup; spec: LayerProperties & { palette: P } };
 function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput): { surface: 'native'; methodGroup: NativeMethodGroup; spec: LayerProperties & { delivery: 'samples-only' } };
 function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { palette?: PaletteId }): { surface: 'native'; methodGroup: NativeMethodGroup; spec: LayerProperties } {
-  const { label, quantity, units, verticalReference, timeSupport = 'valid-time', supportsLiftFlags = false, palette } = spec;
-  const base = { label, quantity, units, verticalReference, kind: 'scalar' as const, timeSupport, methodId: nativeMethodId(methodGroup), supportsNoLift: false, supportsLiftFlags, noLiftSampleValue: null, zeroOnNoLiftInterpolation: false, hideNonPositiveValues: false };
+  const { label, quantity, units, verticalReference, timeSupport = 'valid-time', supportsLiftFlags = false, supportsNoLift = false, palette } = spec;
+  const base = { label, quantity, units, verticalReference, kind: 'scalar' as const, timeSupport, methodId: nativeMethodId(methodGroup), supportsNoLift, supportsLiftFlags, noLiftSampleValue: null, zeroOnNoLiftInterpolation: false, hideNonPositiveValues: false };
   return { surface: 'native', methodGroup, spec: palette ? { ...base, palette } : { ...base, delivery: 'samples-only' } };
 }
 
@@ -92,7 +92,8 @@ export const LAYER_IDS = [
   'usable-lift-msl', 'usable-lift-agl', 'precip-rate',
   'thermal-velocity', 'thermal-top-msl', 'pbl-height-agl', 'sensible-heat-flux', 'latent-heat-flux',
   'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', 'sfc-temp-c', 'sfc-dewpoint-c', 'mslp-hpa',
-  'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'bl-mean-wind-u', 'bl-mean-wind-v'
+  'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'bl-mean-wind-u', 'bl-mean-wind-v',
+  'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'
 ] as const;
 export type LayerId = (typeof LAYER_IDS)[number];
 const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);
@@ -141,6 +142,10 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'wind-gust-10m': nativeLayer('wind', { label: '10 m wind gust', quantity: 'wind-gust', units: 'm/s', verticalReference: 'model-AGL' }),
   'bl-mean-wind-u': nativeLayer('wind', { label: 'Boundary-layer mean eastward wind', quantity: 'eastward-wind', units: 'm/s', verticalReference: 'model-AGL' }),
   'bl-mean-wind-v': nativeLayer('wind', { label: 'Boundary-layer mean northward wind', quantity: 'northward-wind', units: 'm/s', verticalReference: 'model-AGL' }),
+  // Status no-lift means "not evaluated": a shallow or non-convective boundary layer, or showers nearby.
+  'bl-convergence': nativeLayer('convergence', { label: 'Convergence · BL up/down (experimental)', quantity: 'boundary-layer-mean-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
+  'bl-terrain-w': nativeLayer('convergence', { label: 'Terrain-forced BL up/down', quantity: 'terrain-forced-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
+  'bl-wind-convergence': nativeLayer('convergence', { label: 'Boundary-layer wind convergence', quantity: 'boundary-layer-wind-convergence', units: '1/s', verticalReference: 'model-AGL', supportsNoLift: true }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];

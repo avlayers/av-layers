@@ -86,7 +86,10 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'wind-10m-v': {},
   'wind-gust-10m': {},
   'bl-mean-wind-u': {},
-  'bl-mean-wind-v': {}
+  'bl-mean-wind-v': {},
+  'bl-convergence': {},
+  'bl-terrain-w': {},
+  'bl-wind-convergence': {}
 };
 
 const LIFT_BY_REFERENCE = new Map<AltitudeReference, LayerId>(
