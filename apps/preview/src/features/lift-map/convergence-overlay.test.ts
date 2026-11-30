@@ -29,11 +29,12 @@ function fixture() {
   };
   const shown: Parameters<LiftLayerHost['show']>[0][] = [];
   const host: LiftLayerHost = { show: props => { shown.push(props); return true; }, destroy: vi.fn() };
-  const overlay = new ConvergenceOverlay(map as unknown as Map, source as unknown as FieldMapSource, { view, host });
+  const lines: unknown[] = [];
+  const overlay = new ConvergenceOverlay(map as unknown as Map, source as unknown as FieldMapSource, { view, host, lines: { show: scene => lines.push(scene), destroy: () => {} } });
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] }), frame = build.manifest.frames[0]!.id!;
   build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const mosaic = (): FieldMosaic => ({ buildId: build.manifest.buildId, frame, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release() {} });
-  return { overlay, requests, resolves, shown, build, frame, mosaic };
+  return { overlay, requests, resolves, shown, lines, build, frame, mosaic };
 }
 
 it('loads nothing while hidden and follows the primary hour once shown', () => {
@@ -60,4 +61,18 @@ it('hides sink when ascent only', async () => {
   expect(f.shown.at(-1)?.picture?.hideNonPositive).toBe(false);
   f.overlay.update({ ...view, convergenceVisible: true, ascentOnly: true });
   expect(f.shown.at(-1)?.picture?.hideNonPositive).toBe(true);
+});
+
+it('traces lines through the mosaic on screen while shown', async () => {
+  const f = fixture();
+  f.overlay.update({ ...view, convergenceVisible: true });
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  const mosaic = f.mosaic();
+  f.resolves[0]!(mosaic);
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  f.shown.at(-1)?.onDrawn?.(f.shown.at(-1)!.mosaicSerial);
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  expect(f.lines.at(-1)).toMatchObject({ mosaic, layer: 'bl-convergence' });
+  f.overlay.update({ ...view, convergenceVisible: false });
+  expect(f.lines.at(-1)).toBeNull();
 });

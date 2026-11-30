@@ -75,7 +75,7 @@ function kernel(step: number) {
 const at = (field: AuxField | undefined, i: number): number => field && !field.missing[i] ? field.values[i]! : NaN;
 const CONVECTIVE = 1, SHOWER = 2, NOT_EVALUATED = 1, EVALUATED = 2;
 
-export interface ConvergenceColumn {
+interface ConvergenceColumn {
   readonly terrainM: number;
   readonly surfacePressureHpa: number | null | undefined;
   readonly levels: readonly VerticalMotionLevel[];
