@@ -128,7 +128,7 @@ the 7-day `N` / `N-1` retention policy in
 | Scalar sample shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/samples/g{group}-b{shard}.bin` | `frame-group-block-shards-v1` | `16 × 16` blocks with `+1` right/bottom seam (`17 × 17` interior cells), 5-byte cell records (`f32 value`, `u8 flags`) across `group.frameCount × surface.layers.length` channels; [sample-pack.ts](../packages/forecast/src/sample-pack.ts) |
 | Native profile shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/profiles/g{group}-b{shard}.bin` | `native-column-profile-v1` | Same `16 × 16` block/seam geometry; `8 + 14 × levelCount` bytes per cell-frame (`i16 terrainM`, `u16 count`, `u8 status`, `u8 version = 1`, `u16 sfcPressureDecaPa`, and `levelCount` ascending 14-byte levels); [profile-pack.ts](../packages/forecast/src/profile-pack.ts) |
 | Map raster archives | `builds/{model}/{buildId}/{layer}/{frame}.pmtiles` | PMTiles v3 (`256 × 256` lossless WebP) | Rendered for `renderedLayers(manifest.layers)` across the `mapFrameCount` prefix; [render.ts](../apps/batch/src/render.ts) |
-| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 4` | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}` and `lift-{stride}` chunks with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
+| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 5` (`4` on older builds) | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}`, `lift-{stride}` and `field-{layer}` chunks (byte planes in version 5) with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
 
 ## Numeric wind map data
 
@@ -141,13 +141,14 @@ builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}` returns a JSON
   `WindFrameDescriptor` (`version: 5`, or `4` on older builds; `tileSize: 16`, `fineTileSize: 64`,
   `levels`, `wind`, `fine`, optional `overview`, the `lift` pyramid (each level with
-  `stride`, optional `mask` and `shards`), and optional canonical base64
+  `stride`, optional `mask` and `shards`), version 5 `fields` (one scalar pyramid per
+  layer with `scale`, `offset`, `levels` and `shards`), and optional canonical base64
   bitsets `windMask` / `fineMask`). When a mask is present, bit `i` (`bytes[i >> 3] & (1 << (i & 7))`)
   marks whether logical row-major tile `i` intersects active coverage; all-outside
   tiles are omitted and compact slot `s` maps to the `s`-th set bit.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}` returns raw
   `application/octet-stream` bytes for `kind` in `wind`, `fine`,
-  `overview-{stride}` or `lift-{stride}`. `{tile}` is either a single compact
+  `overview-{stride}`, `lift-{stride}` or `field-{layer}`. `{tile}` is either a single compact
   slot (`0`) or a contiguous single-page inclusive span (`start-end`, up to `1 MiB`
   and `64` chunks). A `200` chunk response is gzip-compressed on send.
   Each page stores up to `512` equal-sized chunks in `{kind}-{page}.bin` paired
