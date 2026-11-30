@@ -1,0 +1,92 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { Grid } from '@av/contracts/geometry';
+import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { FIELD_CHUNK_BYTES, WIND_FINE_CELL_BYTES, fieldLevelOffsets, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
+import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
+import { FieldMapSource, fieldValue } from './client-field-map.ts';
+import { WindDataCache } from './client-wind.ts';
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+const native: Grid = { kind: 'regular-latlon', width: 128, height: 64, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+const fine: Grid = { ...native, width: 512, height: 256, dx: 0.25, dy: 0.25 };
+
+/** Rain at native cell (x, y) is x mm/h, except cell (3, 0), which is unavailable; level 2 node (X, Y) holds 500 + X. */
+function mapData() {
+  const pinned = fixtureBuild();
+  pinned.expiresAtMs = Date.now() + 60_000; pinned.manifest.expiresAt = new Date(pinned.expiresAtMs).toISOString();
+  for (const surface of pinned.manifest.surfaces) surface.grid = surface.kind === 'native' ? native : fine;
+  pinned.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 512 };
+  const frame = pinned.manifest.frames[0]!.id;
+  const shards = (count: number, bytes: number) => Array.from({ length: Math.ceil(count / 512) }, (_, page) => {
+    const n = Math.min(512, count - page * 512);
+    return { sha256: 'b'.repeat(64), indexSha256: 'c'.repeat(64), count: n, bytes: n * bytes };
+  });
+  const wind = windLayout(native.width, native.height, 16, 1), fineCount = windLayout(fine.width, fine.height, 64).count;
+  const levels = fieldStrides(native).map(stride => ({ stride }));
+  const descriptor = { version: 5, frame, levels: 1, tileSize: 16, fineTileSize: 64,
+    wind: shards(wind.count, wind.chunkBytes), fine: shards(fineCount, 64 * 64 * WIND_FINE_CELL_BYTES),
+    lift: liftOverviewStrides(fine).map(stride => ({ stride, shards: shards(liftOverviewLayout(fine, stride).total, 6144) })),
+    fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels, shards: shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES) }] };
+  const chunk = (id: number) => {
+    const cells = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(cells.buffer), stride = id < 2 ? 1 : 2, tx = id < 2 ? id : 0;
+    for (let i = 0; i < 64 * 64; i++) {
+      const x = tx * 64 + i % 64, y = Math.floor(i / 64), pos = i * 3;
+      if (stride === 2 && (x >= 64 || y >= 32)) { view.setUint8(pos + 2, STATUS_OUTSIDE); continue; }
+      if (stride === 1 && x === 3 && y === 0) { view.setUint8(pos + 2, STATUS_UNAVAILABLE); continue; }
+      view.setUint16(pos, stride === 1 ? x * 100 : (500 + x) * 100, true);
+    }
+    return toBytePlanes(cells, 3);
+  };
+  const requests: string[] = [];
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    const path = new URL(String(input)).pathname;
+    requests.push(path);
+    if (path.endsWith(`/data/${frame}`)) return new Response(JSON.stringify(descriptor), { headers: { 'content-type': 'application/json' } });
+    const [kind, tile] = path.split('/').slice(-2) as [string, string];
+    if (kind !== 'field-precip-rate') return new Response(null, { status: 404 });
+    const [start, end = start] = tile.split('-').map(Number) as [number, number?];
+    const body = new Uint8Array((end! - start + 1) * FIELD_CHUNK_BYTES);
+    for (let id = start; id <= end!; id++) body.set(chunk(id), (id - start) * FIELD_CHUNK_BYTES);
+    return new Response(body, { headers: { 'content-type': 'application/octet-stream' } });
+  });
+  return { pinned, frame, fetchImpl, requests };
+}
+
+const view = (fixture: ReturnType<typeof mapData>, layer: string, bounds: readonly [number, number, number, number], metresPerPixel: number) =>
+  ({ build: fixture.pinned, frame: fixture.frame, layer, bounds, metresPerPixel, priority: 'foreground' as const, signal: new AbortController().signal });
+
+it('reads a scalar field at native cells and at a coarser level, with its own encoding and statuses', async () => {
+  const fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  const fineView = await source.load(view(fixture, 'precip-rate', [1, 1, 100, 30], 50_000));
+  if (fineView === 'unavailable') throw new Error('unavailable');
+  expect(fineView).toMatchObject({ layer: 'precip-rate', stride: 1, originX: 0, originY: 0, width: 128, height: 64, scale: 100, offset: 0 });
+  expect(fieldValue(fineView, 70)).toBe(70);
+  expect(fieldValue(fineView, 3)).toBeNull();
+  expect(fineView.flags[3]).toBe(STATUS_UNAVAILABLE);
+  const coarse = await source.load(view(fixture, 'precip-rate', [0, 0, 128, 64], 1e6));
+  if (coarse === 'unavailable') throw new Error('unavailable');
+  expect(coarse).toMatchObject({ stride: 2, width: 64, height: 32 });
+  expect(fieldValue(coarse, 5)).toBe(505);
+  expect(coarse.flags[5]).toBe(STATUS_VALID);
+  // Level 2 is chunk 2 of the one field kind: fine tiles first.
+  expect(fixture.requests.filter(path => path.includes('/field-precip-rate/')).map(path => path.split('/').pop())).toEqual(['0', '1', '2']);
+  fineView.release(); coarse.release();
+});
+
+it('gives unavailable for a layer the build does not publish as a field', async () => {
+  const fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
+  expect(await source.load(view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000))).toBe('unavailable');
+});
+
+it('finds the nearest texel of a point on every level', async () => {
+  const { prepareGridGeometry } = await import('@av/contracts/geometry');
+  const { mosaicTexelAt } = await import('./client-field-map.ts');
+  const geometry = prepareGridGeometry(native), release = () => {};
+  const level1 = { buildId: 'b', frame: 'f', stride: 1, originX: 64, originY: 0, width: 64, height: 64, bytes: 0, release };
+  expect(mosaicTexelAt(level1, native, geometry, 2, 70)).toBe(2 * 64 + 6);
+  expect(mosaicTexelAt(level1, native, geometry, 2, 10)).toBe(-1);
+  // Level 2 node X centres on native x = 2X + 0.5.
+  const level2 = { ...level1, stride: 2, originX: 0, width: 64, height: 32 };
+  expect(mosaicTexelAt(level2, native, geometry, 4, 9)).toBe(2 * 64 + 4);
+});
