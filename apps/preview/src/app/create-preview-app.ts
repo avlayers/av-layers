@@ -23,7 +23,7 @@ import { LiftRouter } from './lift-router';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
-import { installMapReadout } from '../features/lift-map/map-readout';
+import { installMapReadout, type MapReadout } from '../features/lift-map/map-readout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
@@ -85,8 +85,11 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
     // Lift and scalar-field layers draw from numeric map-data on the GPU; other layers and builds without readable map-data use the palette raster.
     const numericSource = { baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
+    let readout: MapReadout | null = null;
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
+        // The picture under a still pointer may have changed.
+        readout?.refresh();
         if (!overlayUiChanged(view.overlay.value, next)) return;
         const displayedChanged = !sameSelection(view.overlay.value.displayed, next.displayed);
         writer.overlay(next);
@@ -110,10 +113,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       onStatus: skyStatus => writer.notices({ skyStatus })
     });
     live.seam = new CoverageSeam(map);
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, live.sky, wind.overlay];
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
-    const removeReadout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
-    ctx.lifecycle.signal.addEventListener('abort', removeReadout, { once: true });
+    readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
+    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, live.sky, wind.overlay, readout];
     ops.syncChannels();
 
     /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */

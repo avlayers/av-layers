@@ -1,5 +1,5 @@
 import {
-  compareModelsAtPoint, comparisonSpread, formatAltitude, formatRunAge, formatZoneTime,
+  compareModelsAtPoint, comparisonSpread, formatAltitude, formatClimbRate, formatRunAge, formatZoneTime,
   type ApiClient, type GeoPoint, type ModelComparisonRow, type PinnedBuild, type UnitSystem
 } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
@@ -32,9 +32,6 @@ export interface ModelComparison {
 }
 
 const NO_VALUE = '—';
-const FEET_PER_MINUTE_TO_MPS = 0.00508;
-const climbText = (mps: number | null, units: UnitSystem) => mps === null ? NO_VALUE
-  : units === 'imperial' ? `${Math.round(mps / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${mps.toFixed(1)} m/s`;
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT: Record<Exclude<ModelComparisonRow['state'], 'ready'>, string> = {
   loading: 'Loading…', outside: 'Does not cover this point', unavailable: 'Unavailable', 'no-hour': 'No forecast for this hour'
@@ -91,7 +88,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         const { values } = row, speed = values.windSpeedMps === null ? null : displayedWindSpeed(values.windSpeedMps, units);
         tr.append(
           cell('td', values.noLift ? 'No usable lift' : `${formatAltitude(values.liftTopMslM, units)}${values.liftTopMslM === null ? '' : ' MSL'}`),
-          cell('td', climbText(values.climbMps, units)),
+          cell('td', formatClimbRate(values.climbMps, units)),
           cell('td', `${formatAltitude(values.lclMslM, units)}${values.lclMslM === null ? '' : ' MSL'}`),
           cell('td', speed === null ? NO_VALUE : `${speed} ${windUnits}${values.windDirectionDeg === null ? '' : ` from ${Math.round(values.windDirectionDeg)}°`}`)
         );
@@ -105,7 +102,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const ready = rows.flatMap(row => row.state === 'ready' ? [row.values] : []);
     const liftSplit = ready.some(values => values.noLift) && ready.some(values => values.liftTopMslM !== null);
     const lift = comparisonSpread(rows, values => values.liftTopMslM), climb = comparisonSpread(rows, values => values.climbMps);
-    const spread = [liftSplit ? 'some models have usable lift here and others none' : !lift ? null : `lift top ${formatAltitude(lift, units)}`, !climb ? null : `climb ${climbText(climb, units)}`].filter(Boolean);
+    const spread = [liftSplit ? 'some models have usable lift here and others none' : !lift ? null : `lift top ${formatAltitude(lift, units)}`, !climb ? null : `climb ${formatClimbRate(climb, units)}`].filter(Boolean);
     const note = document.createElement('p');
     note.className = 'model-compare-note';
     note.textContent = `${spread.length ? `Difference between models: ${spread.join(', ')}. ` : ''}Agreement between models is not a measure of forecast accuracy.`;

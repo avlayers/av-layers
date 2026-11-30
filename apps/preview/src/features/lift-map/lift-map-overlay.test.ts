@@ -602,6 +602,13 @@ it('reads the value under a point from the mosaic on screen, without loading', a
   expect(at(0, 0)).toMatchObject({ layer: 'thermal-velocity', frame: frames[0], value: 2.5, status: 'valid', coarse: false });
   expect(at(1, 1)).toMatchObject({ value: null, status: 'no-lift' });
   expect(at(10, 10)).toMatchObject({ value: null, status: 'outside' });
+  // Between texel centres it reads the blend the map draws, not the nearest texel.
+  climb.values[2] = 1000; climb.values[3] = 1500;
+  expect(at(2.5, 0)!.value).toBeCloseTo(2.5);
+  expect(at(2.25, 0)!.value).toBeCloseTo(1.25);
+  // A world copy east of the antimeridian reads the same place.
+  const point = geometry.gridToGeographic(0, 0)!;
+  expect(f.overlay.readAt(point.lat, point.lon + 360)).toMatchObject({ value: 2.5, status: 'valid' });
   expect(f.source.load.mock.calls.length).toBe(loads);
   f.overlay.update({ liftVisible: false, peeking: false, opacity: 1, theme: 'classic' } as never);
   expect(at(0, 0)).toBeNull();

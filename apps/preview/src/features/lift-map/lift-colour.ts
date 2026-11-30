@@ -1,5 +1,5 @@
 import type { LiftLayer, LiftMosaic } from '@av/client';
-import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
+import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { LIFT_VALUE_OFFSET } from '@av/contracts/wind-data';
 import { layerRecord } from '../../layers/registry';
 import { MAX_LIFT_VAL, STOP_RAMP_SIZE, compiledPalette, rampLutFor } from '../raster/tile-remap-core';
@@ -66,15 +66,19 @@ export function colourLiftTexel(mosaic: LiftMosaic, layer: LiftLayer, x: number,
   colourTexel({ ...liftPicture(mosaic, layer), noLift }, x, y, ramp, out, offset);
 }
 
+/** What `sampleTexel` reads at one point: the blended value (stored − offset) and the weight of no-lift texels in it. */
+export interface TexelSample { value: number; noLiftWeight: number; /** The nearest texel's status where a gap leaves nothing. */ status: number }
+
 /**
- * Colours one point at texel coordinate (`x`, `y`), where texel centres sit at k + 0.5, into
- * `out` as straight-alpha RGBA (alpha 0 = discarded). This is the numeric map fragment shader
- * (lift-map-layer.ts) on the CPU at opacity 1; the GPU layer is tested against it. The shader
- * also multiplies alpha by the layer opacity. It allocates nothing, since day previews call it per pixel.
+ * The value the numeric map draws at texel coordinate (`x`, `y`), where texel centres sit at
+ * k + 0.5: the bilinear blend of the four nearest texels, or the nearest texel where one of them
+ * is a gap. No-lift texels count as zero when `zeroNoLift` is set. Returns false, with the
+ * nearest texel's status in `out.status`, where the map draws nothing for want of data.
+ * It allocates nothing, since day previews call it per pixel.
  */
-export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0): void {
-  const { values: raw, flags, width, height, zeroNoLift, noLift } = picture;
-  if (!width || !height) { out.fill(0, offset, offset + 4); return; }
+export function sampleTexel(picture: NumericPicture, x: number, y: number, out: TexelSample): boolean {
+  const { values: raw, flags, width, height, zeroNoLift } = picture;
+  if (!width || !height) { out.status = STATUS_OUTSIDE; return false; }
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
   let value = 0, noLiftWeight = 0, gap = false;
   for (let corner = 0; corner < 4; corner++) {
@@ -82,16 +86,33 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
     const status = flags[i]! & STATUS_MASK, weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
     if (status >= STATUS_UNAVAILABLE) { gap = true; continue; }
     let texelValue = raw[i]! - picture.offset;
-    if (status === STATUS_NO_LIFT && zeroNoLift) { texelValue = 0; noLiftWeight += weight; }
+    if (status === STATUS_NO_LIFT) { noLiftWeight += weight; if (zeroNoLift) texelValue = 0; }
     value += weight * texelValue;
   }
   if (gap) {
     const i = clampIndex(Math.floor(y), height) * width + clampIndex(Math.floor(x), width), status = flags[i]! & STATUS_MASK;
-    if (status >= STATUS_UNAVAILABLE) { out.fill(0, offset, offset + 4); return; }
-    const noLiftNearest = status === STATUS_NO_LIFT && zeroNoLift;
-    value = noLiftNearest ? 0 : raw[i]! - picture.offset;
+    out.status = status;
+    if (status >= STATUS_UNAVAILABLE) return false;
+    const noLiftNearest = status === STATUS_NO_LIFT;
+    value = noLiftNearest && zeroNoLift ? 0 : raw[i]! - picture.offset;
     noLiftWeight = noLiftNearest ? 1 : 0;
   }
+  out.value = value; out.noLiftWeight = noLiftWeight;
+  return true;
+}
+
+const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0 };
+
+/**
+ * Colours one point at texel coordinate (`x`, `y`) into `out` as straight-alpha RGBA (alpha 0 =
+ * discarded), from `sampleTexel`. This is the numeric map fragment shader (lift-map-layer.ts) on
+ * the CPU at opacity 1; the GPU layer is tested against it. The shader also multiplies alpha by
+ * the layer opacity. It allocates nothing, since day previews call it per pixel.
+ */
+export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0): void {
+  const { zeroNoLift, noLift } = picture;
+  if (!sampleTexel(picture, x, y, scratch)) { out.fill(0, offset, offset + 4); return; }
+  const { value, noLiftWeight } = scratch;
   if (zeroNoLift && noLiftWeight > 0.5) {
     if (noLift[3] > 0) { out[offset] = noLift[0]; out[offset + 1] = noLift[1]; out[offset + 2] = noLift[2]; out[offset + 3] = noLift[3]; }
     else out.fill(0, offset, offset + 4);

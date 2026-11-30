@@ -1,7 +1,7 @@
-import { ForecastCapacityError, mosaicTexelAt, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget } from '@av/client';
+import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget } from '@av/client';
 import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
+import { STATUS_UNAVAILABLE, type LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
@@ -13,7 +13,7 @@ import { mapDeck } from '../map/map-deck';
 import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
 import type { PreviewDraw } from '../raster/raster-overview';
 import { matches, type RasterSelection } from '../raster/raster-slots';
-import { colourMosaic } from './lift-colour';
+import { colourMosaic, sampleTexel, type TexelSample } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 import type { NumericMapKind } from './numeric-kinds';
 
@@ -59,7 +59,6 @@ export interface NumericReadout {
   readonly coarse: boolean;
 }
 
-const STATUS_NAMES = { [STATUS_VALID]: 'valid', [STATUS_NO_LIFT]: 'no-lift', [STATUS_UNAVAILABLE]: 'unavailable' } as const;
 
 interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number; key: string; coarse: boolean; group: string }
 /** The layers the loaded mosaics serve: a kind, its group, and the layer its loads request. */
@@ -216,6 +215,7 @@ export class LiftMapOverlay implements LiftSurface {
   private opacity: number;
   private visible = true;
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
+  private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0 };
   private disposed = false;
   private readonly host: LiftLayerHost;
   private readonly trace = new SelectionTrace();
@@ -444,22 +444,34 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   /**
-   * The shown picture's value at (`lat`, `lon`) from the mosaic already on screen, with no request;
-   * null while nothing is shown or lift is hidden.
+   * The value the map draws at (`lat`, `lon`), read from the mosaic on screen with no request: the
+   * same blend of neighbouring texels as the shader (`sampleTexel`), so the readout matches the
+   * colour under the pointer. Null while nothing is on screen or lift is hidden.
    */
   readAt(lat: number, lon: number): NumericReadout | null {
-    const shown = this.shown;
-    if (!shown || !this.visible || this.disposed) return null;
-    const { build, layer, frame } = shown.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
+    const drawn = this.drawn;
+    if (!drawn || !this.visible || this.disposed) return null;
+    const { build, layer, frame } = drawn.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
     if (!kind || !grid) return null;
     let geometry = this.geometries.get(grid);
     if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
-    const base = { build, layer, frame, coarse: shown.coarse };
-    const index = mosaicTexelAt(shown.mosaic, grid, geometry, lat, lon);
-    if (index < 0) return { ...base, value: null, status: 'outside' };
-    const picture = kind.picture(shown.mosaic, layer), code = picture.flags[index]! & STATUS_MASK;
-    const status = STATUS_NAMES[code as keyof typeof STATUS_NAMES] ?? 'outside';
-    return { ...base, status, value: status === 'valid' ? (picture.values[index]! - picture.offset) / picture.scale : null };
+    const base = { build, layer, frame, coarse: drawn.coarse }, outside = { ...base, value: null, status: 'outside' as const };
+    const point = geometry.geographicToGrid(lat, normalize(lon)), { mosaic } = drawn, { stride } = mosaic;
+    if (!point) return outside;
+    // Texel coordinates as `mosaicCrop` builds them: texel k spans k … k + 1.
+    const node = (value: number) => stride === 1 ? value : (value - (stride - 1) / 2) / stride;
+    let x = node(point.x) - mosaic.originX + 0.5;
+    const y = node(point.y) - mosaic.originY + 0.5;
+    if (grid.wrapLongitude && (x < 0 || x > mosaic.width)) {
+      const levelWidth = stride === 1 ? grid.width : Math.ceil(grid.width / stride);
+      x = ((x % levelWidth) + levelWidth) % levelWidth;
+    }
+    if (!(x >= 0 && y >= 0 && x <= mosaic.width && y <= mosaic.height)) return outside;
+    const picture = kind.picture(mosaic, layer), sample = this.sample;
+    if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
+    // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
+    if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0)) return { ...base, value: null, status: 'no-lift' };
+    return { ...base, status: 'valid', value: sample.value / picture.scale };
   }
 
   private kindFor(layer: LayerId): NumericMapKind | null {
@@ -581,12 +593,17 @@ export class LiftMapOverlay implements LiftSurface {
     });
   }
 
-  /** Stops drawing a scene kept from another group, once the new group has nothing to replace it. */
+  /**
+   * Stops drawing a scene kept from another group, once the new group has nothing to replace it.
+   * A picture of the current group already on screen stays.
+   */
   private dropOtherGroup(): void {
-    const kept = new Set([this.shown?.mosaic, this.drawn?.mosaic]);
-    this.shown = this.drawn = this.displayed = null;
+    const keep = this.drawn && this.drawn.group === this.family?.group ? this.drawn : null;
+    const dropped = new Set([this.shown?.mosaic, this.drawn?.mosaic]);
+    dropped.delete(keep?.mosaic);
+    this.shown = this.drawn = keep; this.displayed = keep?.selection ?? null;
     this.render();
-    for (const mosaic of kept) if (mosaic && !this.referenced(mosaic)) { this.stale = this.stale.filter(item => item !== mosaic); mosaic.release(); }
+    for (const mosaic of dropped) if (mosaic && !this.referenced(mosaic)) { this.stale = this.stale.filter(item => item !== mosaic); mosaic.release(); }
     this.releaseStale();
   }
 
