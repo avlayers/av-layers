@@ -207,3 +207,12 @@ OpenFreeMap (https://openfreemap.org/) using the OpenMapTiles schema
 Preview DEM hillshade and color-relief tiles use the Mapzen / AWS Terrain Tiles
 Terrarium dataset (https://registry.opendata.aws/terrain-tiles/), which
 aggregates 3DEP (USGS), SRTM (NASA/NGA), GMTED (USGS/NGA), and ETOPO1 (NOAA).
+
+Flying-site launches (apps/preview/src/features/sites/)
+sites-paraglidingearth.json: names and coordinates from the ParaglidingEarth
+database (https://www.paragliding.earth/), licensed under Creative Commons
+Attribution-ShareAlike 3.0 Unported (https://creativecommons.org/licenses/by-sa/3.0/).
+sites-openstreetmap.json: names and coordinates from OpenStreetMap
+(© OpenStreetMap contributors), licensed under the Open Database License 1.0
+(https://opendatacommons.org/licenses/odbl/1-0/). Both were reduced to launch
+names and coordinates by scripts/sites.ts; each file keeps one source's rows.

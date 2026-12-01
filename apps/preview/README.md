@@ -82,7 +82,7 @@ The Windgram loads in a separate chunk on the first map click.
 [Build checks](vite.config.ts) bound startup and lazy JavaScript transfer (see
 [preview performance](../../docs/preview-performance.md)) and reject server modules in the browser output.
 
-Click the map to open the Windgram. Sampled AGL and MSL lift appear while the
+Click the map to open the Windgram. From z8, flying-site launches show as small dots (names from z11) and a click near one opens the Windgram at that launch, named on the card; Alt- or Shift-click keeps the clicked point. See [sites](src/features/sites/README.md). Sampled AGL and MSL lift appear while the
 chart loads and in its selected hour readout. The km/mi control sets units.
 Forecast settings change the horizon. Chart details hold height inspection and the legend.
 A failed profile page leaves available lift visible.
@@ -114,6 +114,7 @@ scalar chart covers builds that publish no native profiles.
 - [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. The timeline, status line and horizon notice take each instant's own offset in that zone, so DST days group correctly.
 - [src/features/timeline/timeline-controller.ts](src/features/timeline/timeline-controller.ts): routes timeline input; the view, folded-night [day scale](src/features/timeline/day-scale.ts), gesture and frame window each have their own module beside it.
 - [src/features/point/point-session.ts](src/features/point/point-session.ts): progressive point series and the lazy Windgram.
+- [src/features/sites/sites-layer.ts](src/features/sites/sites-layer.ts): flying-site POIs and click snapping; [data and licences](src/features/sites/README.md).
 - [src/features/location/location-controller.ts](src/features/location/location-controller.ts): geolocation and marker lifetime.
 - [src/features/navigation/url-state.ts](src/features/navigation/url-state.ts): shared map URL parsing and serialization.
 - [index.html](index.html): application shell.
