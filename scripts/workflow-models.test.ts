@@ -10,7 +10,8 @@ import { monitoringEnvironment, selectWorkflowModels, writeWorkflowModelsOutput 
 it('selects registered models with their fixed configured caps', () => {
   const all = PRODUCTS.map(product => ({ model: product.modelId, parallelism: product.execution.parallelism }));
   const enrolled = (environment: 'staging' | 'production') => all.filter(model => PRODUCTS.find(product => product.modelId === model.model)!.monitoring.environments.includes(environment));
-  expect(selectWorkflowModels()).toEqual(all.filter(model => PRODUCTS.find(product => product.modelId === model.model)!.execution.schedule.length));
+  expect(selectWorkflowModels().map(model => model.model)).toEqual(['gfs', 'icon-eu', 'icon', 'rrfs', 'hrdps']);
+  expect(selectWorkflowModels()).toEqual(all.filter(model => PRODUCTS.find(product => product.modelId === model.model)!.upstream.protocol !== 'wrf-zarr-v3'));
   expect(selectWorkflowModels({ kind: 'health' })).toEqual(enrolled('production'));
   expect(selectWorkflowModels({ kind: 'health', environment: 'staging' })).toEqual(enrolled('staging'));
   expect(enrolled('production').map(model => model.model)).toEqual(['gfs', 'icon-eu', 'rrfs', 'av-wrf']);
@@ -23,10 +24,12 @@ it('selects registered models with their fixed configured caps', () => {
 
 it('uses literal cron triggers for distinct/shared schedules and keeps health and explicit selection complete', () => {
   const monitoring = { environments: ['staging', 'production'] as const };
+  const grib = { protocol: 'indexed-grib2' }, wrf = { protocol: 'wrf-zarr-v3' };
   const models = [
-    { modelId: 'first', execution: { parallelism: 3, schedule: ['17 5 * * *', '31 12 * * *'] }, monitoring },
-    { modelId: 'second', execution: { parallelism: 2, schedule: ['23 6 * * *', '31 12 * * *'] }, monitoring },
-    { modelId: 'manual', execution: { parallelism: 1, schedule: [] }, monitoring }
+    { modelId: 'first', upstream: grib, execution: { parallelism: 3, schedule: ['17 5 * * *', '31 12 * * *'] }, monitoring },
+    { modelId: 'second', upstream: grib, execution: { parallelism: 2, schedule: ['23 6 * * *', '31 12 * * *'] }, monitoring },
+    { modelId: 'manual', upstream: grib, execution: { parallelism: 1, schedule: [] }, monitoring },
+    { modelId: 'event', upstream: wrf, execution: { parallelism: 1, schedule: [] }, monitoring }
   ];
   const all = selectWorkflowModels({ products: models });
   vi.useFakeTimers();
@@ -36,23 +39,24 @@ it('uses literal cron triggers for distinct/shared schedules and keeps health an
     expect(selectWorkflowModels({ schedule: '23 6 * * *', products: models })).toEqual([all[1]]);
     expect(selectWorkflowModels({ schedule: '31 12 * * *', products: models })).toEqual(all.slice(0, 2));
     expect(selectWorkflowModels({ selection: 'first', products: models })).toEqual([all[0]]);
-    expect(all.map(model => model.model)).toEqual(['first', 'second']);
+    expect(all.map(model => model.model)).toEqual(['first', 'second', 'manual']);
     expect(selectWorkflowModels({ selection: 'manual', products: models })).toEqual([{ model: 'manual', parallelism: 1 }]);
-    expect(selectWorkflowModels({ products: models, kind: 'health' }).map(model => model.model)).toEqual(['first', 'second', 'manual']);
-    expect(() => selectWorkflowModels({ products: [models[2]!] })).toThrow('No scheduled forecast models');
+    expect(selectWorkflowModels({ selection: 'event', products: models })).toEqual([{ model: 'event', parallelism: 1 }]);
+    expect(selectWorkflowModels({ products: models, kind: 'health' }).map(model => model.model)).toEqual(['first', 'second', 'manual', 'event']);
+    expect(() => selectWorkflowModels({ products: [models[3]!] })).toThrow('No upstream forecast models');
     expect(() => selectWorkflowModels({ schedule: '59 23 * * *', products: models })).toThrow('Unknown forecast schedule');
   } finally { vi.useRealTimers(); }
 });
 
 it('enrolls health by environment and still runs an explicit unenrolled check', () => {
-  const model = { modelId: 'wrf-va-1km', execution: { parallelism: 12, schedule: [] as string[] }, monitoring: { environments: [] as ('staging' | 'production')[] } };
+  const model = { modelId: 'wrf-va-1km', upstream: { protocol: 'wrf-zarr-v3' }, execution: { parallelism: 12, schedule: [] as string[] }, monitoring: { environments: [] as ('staging' | 'production')[] } };
   const staged = { ...model, monitoring: { environments: ['staging'] as ('staging' | 'production')[] } };
   expect(selectWorkflowModels({ products: [model], kind: 'health' })).toEqual([]);
   expect(selectWorkflowModels({ products: [model], kind: 'health', environment: 'staging' })).toEqual([]);
   expect(selectWorkflowModels({ products: [staged], kind: 'health', environment: 'staging' })).toEqual([{ model: 'wrf-va-1km', parallelism: 12 }]);
   expect(selectWorkflowModels({ products: [staged], kind: 'health' })).toEqual([]);
   expect(selectWorkflowModels({ products: [model], kind: 'health', selection: 'wrf-va-1km' })).toEqual([{ model: 'wrf-va-1km', parallelism: 12 }]);
-  expect(() => selectWorkflowModels({ products: [model] })).toThrow('No scheduled forecast models');
+  expect(() => selectWorkflowModels({ products: [model] })).toThrow('No upstream forecast models');
   expect(() => selectWorkflowModels({ products: [model], selection: 'missing' })).toThrow('Unknown forecast model');
   expect(() => monitoringEnvironment('preview')).toThrow('TARGET_ENV');
   expect(monitoringEnvironment()).toBe('production');

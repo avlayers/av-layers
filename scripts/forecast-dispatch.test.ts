@@ -4,7 +4,7 @@ import { forecastDispatch } from './forecast-dispatch.js';
 
 it('admits only a configured event-driven model and normalizes its explicit cycle', () => {
   const gfs = getProduct('gfs')!;
-  const model = { ...gfs, modelId: 'external-test', execution: { ...gfs.execution, schedule: [] } };
+  const model = { ...gfs, modelId: 'external-test', upstream: { protocol: 'wrf-zarr-v3' } };
   const products = [gfs, model], input = { model: model.modelId, environment: 'staging', cycle: '2026-11-11T06:00:00Z' };
   const normalized = { ...input, cycle: new Date(input.cycle).toISOString() };
   expect(forecastDispatch(input, products)).toEqual(normalized);

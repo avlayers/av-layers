@@ -87,7 +87,7 @@ pnpm forecast --model av-wrf --cycle 2026-11-13T00:00:00Z \
 pnpm sample-preview --manifest output/wrf-preview/builds/av-wrf/BUILD_ID/manifest.json
 ```
 
-Scheduled and `repository_dispatch` runs of `.github/workflows/forecast.yml`
+av-clock, scheduled and `repository_dispatch` runs of `.github/workflows/forecast.yml`
 enable sparse numeric wind (`AV_NUMERIC_WIND=true`) by default (pass
 `wind-data: false` on a manual `workflow_dispatch` to skip wind). For local CLI
 builds, set `AV_NUMERIC_WIND=true` on `pnpm forecast` to emit numeric wind
@@ -96,8 +96,8 @@ chunks.
 Preview opens on the configured extent and serves native weather profiles plus
 terrain-derived lift. The [adapter](../apps/batch/src/wrf-zarr/README.md)
 verifies producer receipts and preserves model-level pressures and Earth-relative
-winds. Omit `--source-store-dir` to read private R2. WRF is event-driven;
-scheduled `all` runs continue selecting scheduled models.
+winds. Omit `--source-store-dir` to read private R2. WRF arrives by
+external cycle event, so a manual `all` run leaves it out.
 
 ### Terrain refinement
 

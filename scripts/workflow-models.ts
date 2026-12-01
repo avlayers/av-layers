@@ -4,6 +4,7 @@ import { PRODUCTS } from '@av/contracts/models';
 
 interface WorkflowModel {
   modelId: string;
+  upstream: Readonly<Record<string, unknown>>;
   execution: { parallelism: number; schedule: readonly string[] };
   monitoring?: { environments: readonly ('staging' | 'production')[] };
 }
@@ -30,8 +31,9 @@ export function selectWorkflowModels({ selection = 'all', schedule, products = P
     selected = selected.filter(product => product.execution.schedule.includes(schedule));
     if (!selected.length) throw new Error(`Unknown forecast schedule: ${schedule}`);
   } else if (kind === 'forecast' && selection === 'all') {
-    selected = selected.filter(product => product.execution.schedule.length > 0);
-    if (!selected.length) throw new Error('No scheduled forecast models');
+    // av-wrf products arrive by external cycle event; all means every model that reads its own upstream.
+    selected = selected.filter(product => product.upstream.protocol !== 'wrf-zarr-v3');
+    if (!selected.length) throw new Error('No upstream forecast models');
   } else if (kind === 'health' && selection === 'all') {
     selected = selected.filter(product => product.monitoring?.environments.includes(environment));
   }

@@ -81,7 +81,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[-180,-55,180,65]`.
 - Coverage: `soaring-land-v1`. Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded.
 - Native tile zoom: 0–9; coarse raster lift fallback: 0–7 when enabled.
-- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; UTC cron schedules `["35 4,10,16,22 * * *"]`.
+- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Source interval changes at hour 123 to 3 hours.
@@ -106,7 +106,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[-151,27,-52,65]`.
 - Coverage: `hrdps-continental-land-v1`. Land and 50 km coastal buffer within the operational ECCC HRDPS 2.5 km Continental rotated lat-lon grid south of 65°N, including adjacent US coverage; Greenland excluded.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 32 target shards; at most 32 simultaneous shard jobs; worker ceiling 3; UTC cron schedules `["5 4,10,16,22 * * *"]`.
+- Execution: 32 target shards; at most 32 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 48; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `isobaric`; maximum levels: 18.
@@ -129,7 +129,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[166,-48,179,-34]`.
 - Coverage: `icon-nz-land-v1`. Land and 50 km coastal buffer of New Zealand's main islands on a 0.125° grid (166°E–179°E, 48°S–34°S) mapped from the DWD ICON global mesh.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 56 target shards; at most 16 simultaneous shard jobs; worker ceiling 3; UTC cron schedules `["20 4,16 * * *"]`.
+- Execution: 56 target shards; at most 16 simultaneous shard jobs; worker ceiling 3; event-driven, 2 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
@@ -153,7 +153,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[-23.5,29.5,62.5,70.5]`.
 - Coverage: `icon-eu-land-v1`. Land and 50 km coastal buffer across the DWD ICON-EU regridded regular-lat-lon domain (23.5°W–62.5°E, 29.5°N–70.5°N); Russia, China, Greenland, Antarctica and Africa excluded.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; UTC cron schedules `["20 5,11,17,23 * * *"]`.
+- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
@@ -177,7 +177,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[-134.121428,21.122192,-60.891244,52.628704]`.
 - Coverage: `rrfs-conus-land-v1`. Land and 50 km coastal buffer within the operational 3 km CONUS Lambert grid, including adjacent Canadian and Mexican coverage.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 84 target shards; at most 84 simultaneous shard jobs; worker ceiling 3; UTC cron schedules `["45 3,9,15,21 * * *"]`.
+- Execution: 84 target shards; at most 84 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 84; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `isobaric`; maximum levels: 25.
