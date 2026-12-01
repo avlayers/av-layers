@@ -141,7 +141,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cloud-cover-total` definition: `dwd-icon-clct-v1`.
 - `cloud-cover-low` definition: `dwd-icon-clcl-v1`.
 - Publication timing: cycle age at most 30 hours; remaining horizon at least 42 hours.
-- Monitoring: environments none; cycle age at most 30 hours; remaining horizon at least 42 hours.
+- Monitoring: environments `production`; cycle age at most 30 hours; remaining horizon at least 42 hours.
 
 ### ICON-EU (icon-eu-soaring)
 
