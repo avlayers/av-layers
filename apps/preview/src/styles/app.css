@@ -755,9 +755,10 @@ html, body, #app { margin: 0; height: 100%; }
 }
 #site-search-panel input::-webkit-search-cancel-button { display: none; }
 #site-search-results { max-height: min(420px, calc(100dvh - 140px)); overflow-y: auto; }
-#site-search-results:not(:empty) { border-top: 1px solid var(--av-border-subtle); padding-bottom: 4px; }
+#site-search-results:has(*) { border-top: 1px solid var(--av-border-subtle); padding-bottom: 4px; }
 .site-search-title { margin: 0; padding: 8px 12px 2px; color: var(--av-text-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.site-search-none { margin: 0; padding: 10px 12px 6px; color: var(--av-text-muted); font-size: 13px; }
+.site-search-none[hidden] { display: none; }
+.site-search-none { margin: 0; border-top: 1px solid var(--av-border-subtle); padding: 10px 12px; color: var(--av-text-muted); font-size: 13px; }
 .site-result {
   display: flex;
   align-items: center;

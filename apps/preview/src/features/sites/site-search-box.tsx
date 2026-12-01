@@ -1,5 +1,5 @@
 import type { UnitSystem } from '@av/client';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { countryName, formatAway, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
@@ -15,10 +15,10 @@ const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}
 
 /**
  * The launch search: a rail button that opens a text box with its results below. Arrow keys move through the
- * results, Enter opens the chosen one, Escape or a press outside closes the box.
+ * results, Enter opens the chosen one, Escape, Tab or a press outside closes the box.
  */
 export function SiteSearch({ units, disabled, onPrepare, onFind, onOpen }: SiteSearchProps) {
-  const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState(0), [, setLoaded] = useState(0);
+  const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState(0), [loaded, setLoaded] = useState(0);
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), opener = useRef<HTMLButtonElement>(null);
   const prepare = () => { void onPrepare().then(() => setLoaded(count => count + 1)); };
   const close = (refocus: boolean) => { setOpen(false); setQuery(''); setActive(0); if (refocus) opener.current?.focus(); };
@@ -31,7 +31,8 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onOpen }: SiteS
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [open]);
 
-  const groups = open ? onFind(query) : [], hits = groups.flatMap(group => group.hits);
+  // Searched again per keystroke and when more launches have loaded; other renders reuse the results.
+  const groups = useMemo(() => open ? onFind(query) : [], [open, query, loaded]), hits = groups.flatMap(group => group.hits);
   const chosen = Math.min(active, hits.length - 1);
   const pick = (hit: SiteHit | undefined) => { if (hit) { close(false); onOpen(hit); } };
   let row = 0;
@@ -54,7 +55,9 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onOpen }: SiteS
             placeholder="Search launches or paste coordinates" value={query}
             onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); }}
             onKeyDown={event => {
+              if (event.isComposing) return;
               if (event.key === 'Escape') { event.preventDefault(); close(true); }
+              else if (event.key === 'Tab') close(false);
               else if (event.key === 'Enter') { event.preventDefault(); pick(hits[chosen]); }
               else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
@@ -80,8 +83,8 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onOpen }: SiteS
                 })}
               </div>
             ))}
-            {query.trim() && !hits.length ? <p class="site-search-none" role="status">No launch by that name</p> : null}
           </div>
+          <p class="site-search-none" role="status" hidden={!query.trim() || hits.length > 0}>No launch by that name</p>
         </div>
       ) : null}
     </div>

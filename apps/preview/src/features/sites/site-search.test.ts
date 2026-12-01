@@ -9,11 +9,12 @@ const SITES = [
   { name: 'Planfait', lat: 45.857, lon: 6.222 },
   { name: 'Décollage de Coche Cabane', lat: 45.81, lon: 6.34 }
 ];
-const names = (query: string, limit?: number, inView?: (site: { lon: number }) => boolean) => findSites(SITES, query, HERE, inView, limit).map(hit => hit.name);
+const names = (query: string, inView?: (site: { lon: number }) => boolean) => findSites(SITES, query, HERE, inView).map(hit => hit.name);
 
 describe('findSites', () => {
   it('folds case, accents and punctuation', () => {
     expect(fold('  Saint-Hilaire (Décollage) ')).toBe('saint hilaire decollage');
+    expect(fold('Sørli Łódź Straße')).toBe('sorli lodz strasse');
     expect(names('DECOLLAGE')).toEqual(['Décollage de Coche Cabane']);
     expect(names('saint hilaire')).toEqual(['Saint-Hilaire du Touvet']);
   });
@@ -21,9 +22,9 @@ describe('findSites', () => {
   it('needs every word, in any order, and puts word starts before other places, then the nearest', () => {
     expect(names('forclaz col')).toEqual(['Montmin (Col de la Forclaz)', 'Col de la Forclaz']);
     expect(names('la')).toEqual(['Montmin (Col de la Forclaz)', 'Col de la Forclaz', 'Planfait', 'Décollage de Coche Cabane', 'Saint-Hilaire du Touvet']);
-    expect(names('la', 2)).toHaveLength(2);
     expect(names('forclaz annecy')).toEqual([]);
-    expect(names('la', 3, site => site.lon < 6)).toEqual(['Saint-Hilaire du Touvet', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz']);
+    expect(names('la', site => site.lon < 6).slice(0, 3)).toEqual(['Saint-Hilaire du Touvet', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz']);
+    expect(findSites(Array.from({ length: 20 }, (_, i) => ({ name: `Launch ${i}`, lat: 45, lon: 6 })), 'launch', HERE)).toHaveLength(8);
     expect(names('  ')).toEqual([]);
   });
 

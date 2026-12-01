@@ -1,4 +1,4 @@
-import type { PinnedBuild } from '@av/client';
+import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
 import type { createForecastSession } from '../features/forecast/forecast-session';
@@ -55,6 +55,8 @@ export function createPreviewContext(given?: Services) {
     admissionEpoch: 0, rasterPending: false, windPending: false,
     lastTimelineLat: Number.NaN, lastTimelineLng: Number.NaN,
     urlReady: false, selectingOverlay: false, destroyed: false,
+    /** A flying site from a link or the search, opened once a build for its view is in. */
+    pendingSite: null as GeoPoint | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
     scrubDirection: 1 as -1 | 1
   };

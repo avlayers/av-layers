@@ -51,7 +51,8 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         writer.notices({ freshness: 'Expired immutable build', runAge: '' });
         ops.showError('This build has expired. Reload to discover the latest retained build.');
       },
-      onUrl(mode) { ops.writeUrl(mode); },
+      // Every settled load ends here, so a site waiting for its view's build opens now.
+      onUrl(mode) { ops.writeUrl(mode); ops.openPendingSite(); },
       watchExpiry(next, expire) { return watchBuildExpiry(next.expiresAtMs, expire, [document, window]); },
       startTimer() { if (expiryTimer === null) expiryTimer = window.setInterval(() => ops.updateFreshness(), 5000); },
       stopTimer() { if (expiryTimer !== null) { window.clearInterval(expiryTimer); expiryTimer = null; } }

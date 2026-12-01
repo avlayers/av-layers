@@ -58,7 +58,12 @@ export function installShortcuts(options: ShortcutOptions): void {
       return;
     }
     const key = event.key;
-    if (key === '/') { event.preventDefault(); root.querySelector<HTMLElement>('#site-search-open:not([aria-expanded="true"])')?.click(); return; }
+    if (key === '/') {
+      event.preventDefault();
+      const input = root.querySelector<HTMLElement>('#site-search-panel input');
+      if (input) input.focus(); else root.querySelector<HTMLElement>('#site-search-open')?.click();
+      return;
+    }
     if (key === 'p' || key === 'P') { event.preventDefault(); spacePeek = false; commands.setPeeking(!intent().peeking); return; }
     if ((key === 'w' || key === 'W') && options.store.view.wind.value.supported) { event.preventDefault(); commands.toggleWeatherLayer('wind'); return; }
     if (key === 'f' || key === 'F') { event.preventDefault(); if (event.repeat) return; pointOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null; commands.forecastAtCenter(); return; }

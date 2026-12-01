@@ -8,7 +8,7 @@ import type { BrowserLifecycleOptions } from '../platform/browser-lifecycle';
 import type { OverlayState, RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), lifecycle: null as BrowserLifecycleOptions | null, rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, liftState: null as ((state: OverlayState) => void) | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), lifecycle: null as BrowserLifecycleOptions | null, rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -58,6 +58,7 @@ vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
   nameAt(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? 'Test launch' : null; }
+  want(at: unknown) { mocks.siteWanted = at; }
   update() {} clear() {} destroy() {}
 } }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }) }));
@@ -91,7 +92,7 @@ let map: {
   center: { lat: number; lng: number };
 };
 
-async function harness(wind = false) {
+async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true) {
   const handlers = new Map<string, (...args: never[]) => void>();
   map = {
     center: { lat: 40, lng: -100 }, zoom: 6,
@@ -102,7 +103,7 @@ async function harness(wind = false) {
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { handlers.get(type)?.(event as never); }
   };
-  const location = { pathname: '/', search: '?model=auto&wind=0&lat=40&lon=-100&z=6' };
+  const location = { pathname: '/', search };
   const writes: { mode: string; url: string }[] = [];
   const setUrl = (mode: string, url: string) => { writes.push({ mode, url }); location.search = new URL(url, 'https://preview.test').search; };
   const win = Object.assign(new EventTarget(), {
@@ -128,6 +129,7 @@ async function harness(wind = false) {
   const app = createPreviewApp();
   app.start(root);
   map.fire('style.load');
+  if (!settle) return { app, build, frames, requests, writes, location };
   requests[0]!.resolve({ build, frame: frames[0] });
   await vi.waitFor(() => expect(app.store.view.forecast.value.selectedFrame).toBe(frames[0]!.id));
   map.fire('click', { lngLat: { lat: 40, lng: -100 } });
@@ -386,6 +388,34 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   expect(test.location.search).toContain('site=42.50010,-98.25020');
   mocks.pointOptions!.publish.close();
   expect(test.location.search).not.toContain('site=');
+  test.app.dispose();
+});
+
+it('opens a linked site on the first build, even when the map moved while Auto was resolving', async () => {
+  const test = await harness(false, '?model=auto&lat=42.5&lon=-98.25&z=11&site=42.50010,-98.25020', false);
+  expect(mocks.siteWanted).toEqual({ lat: 42.5001, lon: -98.2502 });
+  map.fire('movestart', {});
+  map.fire('moveend', {});
+  expect(test.requests[0]!.signal.aborted).toBe(true);
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await vi.waitFor(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+  test.app.dispose();
+});
+
+it('follows the flying site of a history entry: closes the one shown and opens the entry\'s', async () => {
+  const test = await harness();
+  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
+  mocks.pointOptions!.publish.close();
+  test.location.search = '?model=auto&lat=42.5&lon=-98.25&z=11&site=42.50010,-98.25020';
+  window.dispatchEvent(new Event('popstate'));
+  await vi.waitFor(() => expect(test.requests.length).toBeGreaterThan(1));
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await vi.waitFor(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+  mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
+  test.location.search = '?model=auto&lat=40&lon=-100&z=6';
+  window.dispatchEvent(new Event('popstate'));
+  await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
   test.app.dispose();
 });
 

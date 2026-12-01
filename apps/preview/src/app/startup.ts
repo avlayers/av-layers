@@ -85,7 +85,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     recentSites() {
       try {
         const stored: unknown = JSON.parse(read('preview-recent-sites') ?? '[]');
-        return Array.isArray(stored) ? stored.filter((site): site is Site => typeof site?.name === 'string' && Number.isFinite(site.lat) && Number.isFinite(site.lon)) : [];
+        return Array.isArray(stored) ? stored.filter((site): site is Site => typeof site?.name === 'string' && Math.abs(site.lat) <= 85 && Math.abs(site.lon) <= 180 && ['string', 'undefined'].includes(typeof site.country)) : [];
       } catch { return []; }
     },
     setUnits(units) { write('preview-units', units); },

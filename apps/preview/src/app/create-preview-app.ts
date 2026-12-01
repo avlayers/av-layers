@@ -251,9 +251,10 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
-    const linked = startup.query.site;
-    // A site link opens that site's forecast once the first build is in.
-    void ctx.forecastSession.load(ctx.intent().model).then(() => { if (linked && ctx.build() && !state.destroyed) return point.feature.open(linked); }).catch(() => {});
+    // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
+    state.pendingSite = startup.query.site;
+    if (state.pendingSite) sites?.want(state.pendingSite);
+    void ctx.forecastSession.load(ctx.intent().model);
   }
 
   return { store, commands, start, dispose: page.disposePermanently };

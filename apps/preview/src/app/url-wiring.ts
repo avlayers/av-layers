@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID } from '@av/client';
+import { AUTO_MODEL_ID, samePoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { committedFrame, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
 import type { PreviewContext } from './context';
@@ -7,9 +7,16 @@ import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
 
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup. */
-export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory'> {
-  const { writer } = ctx.store, { live, history } = ctx;
+export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
+  const { writer } = ctx.store, { live, history, state } = ctx;
   return {
+    openPendingSite() {
+      const site = state.pendingSite;
+      if (!site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return;
+      state.pendingSite = null;
+      void live.point.feature.open(site).catch(() => {});
+    },
+
     writeUrl(mode) {
       const map = live.map;
       if (!map || !ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel) return;
@@ -20,7 +27,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceVisible: cur.convergenceVisible, ascentOnly: cur.ascentOnly,
         ...(cur.windVisibleOverride !== null ? { windVisible: cur.windVisible } : {}),
-        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site()
+        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? state.pendingSite
       }, mode, true);
     },
 
@@ -40,6 +47,10 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         ops.syncChannels();
         if (display.units !== ctx.intent().units) ops.setUnits(display.units);
         live.wind?.restore({ visible: display.windVisible, style: display.windStyle, height: display.windHeight }, urlState.windVisible);
+        // The entry's flying site replaces the one shown; a point that is no site stays.
+        const shown = live.point?.site() ?? null;
+        if (shown && !samePoint(shown, urlState.site)) live.point?.close();
+        state.pendingSite = samePoint(shown, urlState.site) ? null : urlState.site;
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
         writer.intent({ requestedTime: urlState.validTime });
         if (urlState.model && urlState.model !== ctx.intent().model) { await ctx.forecastSession.load(urlState.model as ModelId); return; }
@@ -51,7 +62,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, committed.validTime);
           ops.updateTimeUi(); ops.updateOverlay();
         }
-      } finally { history.endRestore(change); }
+      } finally { ops.openPendingSite(); history.endRestore(change); }
     }
   };
 }

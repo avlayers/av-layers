@@ -22,7 +22,7 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   const commands = { forecastAtCenter: vi.fn(() => { open = true; doc.activeElement = body; }) } as unknown as PreviewCommands;
   const controller = new AbortController();
   const search = Object.assign(new Element(), { click: vi.fn() });
-  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#point-body' ? body : selector.startsWith('#site-search-open') ? search : null });
+  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#point-body' ? body : selector === '#site-search-open' ? search : null });
   installShortcuts({
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,

@@ -10,9 +10,9 @@ The search button on the right rail (or `/`) finds a launch by name: every
 typed word must be in the name, ignoring case and accents. Launches inside
 the map view come first, then the rest; within each, launches whose words
 start with the typed ones lead, then the nearest to the map centre. A coordinate pair such as `45.81, 6.25` opens that point. Before
-typing, it lists the last five launches opened from search and the five
-nearest the map centre. Choosing a launch moves the map to it at z11 or
-closer and opens its forecast. While the open point is a named launch the URL
+typing, it lists the launches last opened from search and those nearest the
+map centre. Choosing a launch moves the map to it, zooming in until names
+show, and opens its forecast. While the open point is a named launch the URL
 carries `site=<lat>,<lon>`, and a link with it opens that launch's forecast.
 
 ```sh

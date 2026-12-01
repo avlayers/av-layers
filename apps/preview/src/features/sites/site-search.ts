@@ -12,12 +12,17 @@ export interface SiteHit extends Site {
 export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[] }
 
 const RAD = Math.PI / 180, EARTH_RADIUS_M = 6_371_008.8;
+/** Results one search shows. */
+const RESULTS = 8;
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const folded = new WeakMap<readonly Site[], string[]>();
 
-/** Lower case without accents, every run of other characters one space: "Saint-Hilaire" matches "st hilaire" word for word. */
+/** Letters that NFD leaves whole, as typed on a keyboard without them. */
+const PLAIN: Record<string, string> = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', œ: 'oe', ı: 'i', đ: 'd', ð: 'd', þ: 'th' };
+
+/** Lower case without accents, every run of punctuation or spaces one space: "Sørli (Nord)" is "sorli nord". */
 export function fold(text: string): string {
-  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[øłßæœıđðþ]/g, letter => PLAIN[letter]!).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
 /** `site` with its distance and bearing from `near`. */
@@ -41,7 +46,7 @@ export function parsePoint(query: string): GeoPoint | null {
  * query words at the start of a name word, then the nearest to `near`.
  * A coordinate pair gives that point alone. Folded names are kept per `sites` array.
  */
-export function findSites(sites: readonly Site[], query: string, near: GeoPoint, inView: (site: Site) => boolean = () => false, limit = 8): SiteHit[] {
+export function findSites(sites: readonly Site[], query: string, near: GeoPoint, inView: (site: Site) => boolean = () => false): SiteHit[] {
   const point = parsePoint(query);
   if (point) return [siteHit({ name: '', ...point }, near)];
   const words = fold(query).split(' ').filter(Boolean);
@@ -58,7 +63,7 @@ export function findSites(sites: readonly Site[], query: string, near: GeoPoint,
     }
     if (score >= 0) found.push({ away: inView(sites[i]!) ? 0 : 1, score, hit: siteHit(sites[i]!, near) });
   }
-  return found.sort((a, b) => a.away - b.away || a.score - b.score || a.hit.distanceM - b.hit.distanceM).slice(0, limit).map(item => item.hit);
+  return found.sort((a, b) => a.away - b.away || a.score - b.score || a.hit.distanceM - b.hit.distanceM).slice(0, RESULTS).map(item => item.hit);
 }
 
 /** The `limit` launches of `sites` nearest `near` within `withinM`. */

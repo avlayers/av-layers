@@ -100,10 +100,18 @@ export class SitesChannel implements MapChannel {
     };
   }
 
+  /** Loads the tile holding `point`, wherever the view is. */
+  want(point: GeoPoint): void {
+    this.request(tilesFor({ west: point.lon, south: point.lat, east: point.lon, north: point.lat }, point));
+  }
+
   private readonly load = (): void => {
     if (this.map.getZoom() < LOAD_MIN_ZOOM) return;
     const bounds = this.map.getBounds(), center = this.map.getCenter();
-    const keys = tilesFor({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, { lat: center.lat, lon: center.lng });
+    this.request(tilesFor({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, { lat: center.lat, lon: center.lng }));
+  };
+
+  private request(keys: readonly number[]): void {
     this.catalog.want(keys, sites => {
       if (this.destroyed) return;
       const source = this.map.getSource<GeoJSONSource>(SOURCE);
@@ -111,7 +119,7 @@ export class SitesChannel implements MapChannel {
       else this.install();
       this.onSites();
     });
-  };
+  }
 
   private readonly install = (): void => {
     if (this.map.getLayer(DOT)) return;

@@ -30,7 +30,9 @@ function createOpacityGesture() {
 }
 
 /** A searched site opens at this zoom or the map's closer one: wing icons and names show. */
-const SITE_ZOOM = 11, RECENT_SITES = 5;
+const SITE_ZOOM = 11;
+/** Sites the search remembers, and nearby ones it lists before typing. */
+const RECENT_SITES = 5, NEARBY_SITES = 5;
 
 /** The commands the UI calls; each updates intent, then the channels, preferences and URL. */
 /** Focuses the open point card, or `fallback` when no card is showing. */
@@ -40,7 +42,7 @@ function focusPointOr(fallback?: HTMLElement): void {
 }
 
 export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCommands {
-  const { writer } = ctx.store, { live, history } = ctx, preferences = ctx.startup.preferences;
+  const { writer } = ctx.store, { live, history, state } = ctx, preferences = ctx.startup.preferences;
   const opacity = createOpacityGesture();
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
@@ -160,7 +162,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const hits = query.trim() ? findSites(named, query, near, inView) : [];
       const groups = query.trim()
         ? hits[0]?.name ? [{ title: 'In this view', hits: hits.filter(inView) }, { title: 'Elsewhere, nearest first', hits: hits.filter(hit => !inView(hit)) }] : [{ title: 'Coordinates', hits }]
-        : [{ title: 'Recent', hits: preferences.recentSites().map(site => siteHit(site, near)) }, { title: 'Near this view', hits: nearestSites(named, near, 5) }];
+        : [{ title: 'Recent', hits: preferences.recentSites().map(site => siteHit(site, near)) }, { title: 'Near this view', hits: nearestSites(named, near, NEARBY_SITES) }];
       return groups.filter(group => group.hits.length);
     },
     openSite(site) {
@@ -169,10 +171,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const at = { name: site.name, lat: site.lat, lon: site.lon, ...(site.country ? { country: site.country } : {}) };
       if (at.name) preferences.setRecentSites([at, ...preferences.recentSites().filter(recent => recent.lat !== at.lat || recent.lon !== at.lon)].slice(0, RECENT_SITES));
       live.point.close();
+      state.pendingSite = { lat: at.lat, lon: at.lon };
+      // Under Auto the move loads the build for the new view, and the site opens when that settles.
       map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
-      // Auto picks the build for the new view first; a build change would close a point opened before it.
-      const settled = ctx.intent().model === AUTO_MODEL_ID ? ctx.forecastSession.loadAuto() : Promise.resolve();
-      void settled.then(() => { if (!ctx.aborted()) return live.point?.feature.open({ lat: at.lat, lon: at.lon }); }).catch(() => {});
+      if (ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     closePoint() { live.point?.close(); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
