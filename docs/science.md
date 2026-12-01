@@ -204,12 +204,12 @@ arranged in $16 \times 16$ cell blocks with a 1-cell halo ([architecture](archit
 ## Boundary-layer convergence
 
 [`convergencePass`](../packages/forecast/src/convergence.ts) publishes three
-layers on GFS, ICON-EU, ICON, RRFS and both WRF runs:
+layers on GFS, ICON-EU, ICON, RRFS and the WRF runs:
 
 - `bl-convergence`: the mass-weighted mean vertical velocity over the upper
   three quarters of the deepest model PBL in each 3×3 neighbourhood, with the
-  10 m wind's terrain-following w at the ground.
-- `bl-terrain-w`: that terrain-following w, scaled to the same layer mean.
+  10 m wind's terrain-following w at the ground, less the two parts below.
+- `bl-terrain-w`: the part removed, so the two layers sum to the filtered mean.
 - `bl-wind-convergence`: $-\nabla\cdot\mathbf{V}_{10}$ with the grid's map
   factors, exact on latitude-longitude, rotated and Lambert grids.
 
@@ -219,6 +219,38 @@ blur out and lines that span several cells remain. A 3×3 that is shallow
 (under 300 m), dark, without upward heat flux, or showery (over 1 mm/h) is
 not evaluated, and so is a cell whose evaluated neighbours carry under half
 the kernel's weight on model cells; the domain edge does not count against it. Missing heat flux or rain makes a cell unavailable.
+
+After filtering, [`unexplainedW`](../packages/soaring/src/convergence.ts)
+removes the larger of two same-sign parts from the layer mean, never past
+zero, so the map value keeps the mean's sign and never exceeds it. The parts
+are not summed, because flow forced up a slope continues above the boundary
+layer and would count twice.
+
+1. Flow over terrain: the layer mean of each level's wind dotted with the
+   model terrain slope, decayed by $e^{-z_{agl}/H}$ with
+   $H = \max(\Delta y, 1.5\ \mathrm{km})$, $\Delta y$ the grid's row spacing.
+   Air above a lee slope separates from it, so a plain subtraction would turn
+   level or sinking air into lift. $H$ is empirical: on the 1.5 km Southern
+   Alps run it gives a regression slope near 1 between the layer mean and
+   this estimate.
+2. Wave, on grids with rows up to 4.5 km apart: the mean w over 1,000–2,500 m
+   above the layer top, weighted from 0 where the mean wind speed in that
+   window is 5 m/s or less to 1 at 10 m/s or more, and from 0 where terrain
+   relief (highest less lowest cell over the 20 km block and the eight
+   around it) is 200 m or less to 1 at 500 m or more. Terrain raises no wave
+   in light wind and plains raise none, so a sea-breeze front, a dry line
+   or a light-wind line keeps its ascent even when it continues into
+   cumulus above. A wave train that runs more than 20–40 km downwind of the
+   relief that raised it stays in the map. In stronger wind near relief a line with deep ascent cannot be
+   told from wave and is removed with it. Coarser grids resolve no lee wave
+   and keep their large-scale ascent. A column whose profile ends under
+   1,000 m into the window (the highest ground under a deep boundary layer)
+   removes no wave.
+
+Sink is treated as lift is: lee and wave sink leave the map and show in
+`bl-terrain-w` and in the point text, which states the whole motion.
+On flat ground with no wave both parts are zero and the layer is the
+filtered mean. A column whose layer lacks level winds is unavailable.
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF
 runs' own w, and from ICON-EU's and ICON's half-level `W`, averaged onto full levels.

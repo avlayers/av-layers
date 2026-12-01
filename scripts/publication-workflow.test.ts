@@ -117,6 +117,17 @@ it.each([
   expect(fake.capability).toHaveBeenCalledTimes(probed ? 1 : 0);
   if (probed) expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), 'artifact-max-zoom', { signal: expect.any(AbortSignal) });
 });
+it('refuses to publish convergence method version 2 to an API that does not accept it', async () => {
+  const v2 = { ...manifest, method: { ...manifest.method, id: `${manifest.method.id}+native-convergence-v2` } };
+  const validate = () => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: v2, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
+  validate(); fake.capability.mockReset().mockResolvedValue(false);
+  await expect(finalizeAndPublish()).rejects.toThrow('does not accept convergence method version 2');
+  expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), 'convergence-v2', { signal: expect.any(AbortSignal) });
+  expect(fake.publish).not.toHaveBeenCalled();
+  validate(); fake.capability.mockResolvedValue(true);
+  await finalizeAndPublish();
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', v2, expect.anything());
+});
 it('refuses to publish coarse raster archives to an API that does not serve them', async () => {
   const coarse = { ...manifest, artifacts: manifest.artifacts.map(artifact => ({ ...artifact, maxZoom: 0 })) };
   fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: coarse, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });

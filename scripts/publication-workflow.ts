@@ -3,7 +3,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct } from '@av/contracts/models';
-import { ARTIFACT_MAX_ZOOM_CAPABILITY, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { ARTIFACT_MAX_ZOOM_CAPABILITY, CONVERGENCE_V2_CAPABILITY, usesConvergenceV2, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity, PRODUCER_SOURCE_PATHS } from '../apps/batch/src/identity.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { checkPerformance, forecastPlanDeadline, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -144,6 +144,10 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       await assertPublishableRevision(signal);
       if (manifest.artifacts.some(artifact => artifact.maxZoom !== undefined) && !await apiHasCapability(apiUrl, ARTIFACT_MAX_ZOOM_CAPABILITY, { signal })) {
         throw new Error('The deployed API does not serve coarse raster archives; deploy it, then resume this build');
+      }
+      // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
+      if (usesConvergenceV2(manifest.method.id) && !await apiHasCapability(apiUrl, CONVERGENCE_V2_CAPABILITY, { signal })) {
+        throw new Error('The deployed API does not accept convergence method version 2; deploy it, then resume this build');
       }
       const started = Date.now(), validationReused = validated !== undefined;
       publicationPath = join(dirname(path), 'publication.json');

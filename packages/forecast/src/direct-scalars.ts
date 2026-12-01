@@ -41,8 +41,8 @@ export function requiredAuxiliaryFields(layers: readonly LayerId[], requirements
     surface.add('u10mMps'); surface.add('v10mMps');
     levels.add('uWindMps'); levels.add('vWindMps');
   }
-  // Convergence carries the 10 m wind's terrain-following w.
-  if (layers.some(isConvergenceLayer)) { surface.add('u10mMps'); surface.add('v10mMps'); }
+  // Convergence carries the 10 m wind's terrain-following w at ground and the level winds' above it.
+  if (layers.some(isConvergenceLayer)) { surface.add('u10mMps'); surface.add('v10mMps'); levels.add('uWindMps'); levels.add('vWindMps'); }
   if (publishesNativeProfiles(layers)) for (const id of PROFILE_LEVELS) levels.add(id);
   if (surface.has('u10mMps') || surface.has('v10mMps')) { surface.add('u10mMps'); surface.add('v10mMps'); }
   if (levels.has('uWindMps') || levels.has('vWindMps')) { levels.add('uWindMps'); levels.add('vWindMps'); }

@@ -80,7 +80,14 @@ export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
 export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence';
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
-  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v1`;
+  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION : 1}`;
+/**
+ * Version 2 publishes `bl-convergence` with terrain-forced and deep motion removed and `bl-terrain-w`
+ * as the removed part; version 1 published the whole layer mean and a 10 m terrain estimate.
+ */
+export const CONVERGENCE_METHOD_VERSION = 2;
+/** Whether a published convergence layer's `methodId` is version 1 (see `CONVERGENCE_METHOD_VERSION`). */
+export const isWholeMotionConvergence = (methodId: string): boolean => methodId.endsWith('-v1');
 
 type NativeSpecInput = Pick<LayerProperties, 'label' | 'quantity' | 'units' | 'verticalReference'> & Partial<Pick<LayerProperties, 'timeSupport' | 'supportsLiftFlags' | 'supportsNoLift'>>;
 function nativeLayer<const P extends PaletteId>(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { palette: P }): { surface: 'native'; methodGroup: NativeMethodGroup; spec: LayerProperties & { palette: P } };
@@ -91,7 +98,7 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
   return { surface: 'native', methodGroup, spec: palette ? { ...base, palette } : { ...base, delivery: 'samples-only' } };
 }
 
-/** Layers of the boundary-layer convergence pass: mean up/down, its terrain-forced part, and 10 m wind convergence. */
+/** Layers of the boundary-layer convergence pass: up/down that terrain flow and deep motion leave unexplained, the part they explain, and 10 m wind convergence. */
 export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
 /** Top edge of the convergence swatch (m/s, as drawn for 2–4 km grids) and its clear band about zero. */
 export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
@@ -163,8 +170,8 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'bl-mean-wind-u': nativeLayer('wind', { label: 'Boundary-layer mean eastward wind', quantity: 'eastward-wind', units: 'm/s', verticalReference: 'model-AGL' }),
   'bl-mean-wind-v': nativeLayer('wind', { label: 'Boundary-layer mean northward wind', quantity: 'northward-wind', units: 'm/s', verticalReference: 'model-AGL' }),
   // Status no-lift means "not evaluated": a shallow or non-convective boundary layer, or showers nearby.
-  'bl-convergence': nativeLayer('convergence', { label: 'Convergence · BL up/down (experimental)', quantity: 'boundary-layer-mean-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
-  'bl-terrain-w': nativeLayer('convergence', { label: 'Terrain-forced BL up/down', quantity: 'terrain-forced-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
+  'bl-convergence': nativeLayer('convergence', { label: 'Convergence · BL up/down (experimental)', quantity: 'boundary-layer-unexplained-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
+  'bl-terrain-w': nativeLayer('convergence', { label: 'Terrain- and wave-forced BL up/down', quantity: 'boundary-layer-explained-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   'bl-wind-convergence': nativeLayer('convergence', { label: '10 m wind convergence', quantity: '10m-wind-convergence', units: '1/s', verticalReference: 'surface', supportsNoLift: true }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
