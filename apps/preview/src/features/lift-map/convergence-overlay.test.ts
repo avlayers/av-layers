@@ -66,7 +66,7 @@ it('loads the next hours of the primary layer ahead', async () => {
   const f = fixture();
   await drawn(f);
   const before = f.requests.length;
-  f.overlay.preferFrames(f.build.manifest.frames.map(frame => frame.id!));
+  f.overlay.preferFrames(f.build.manifest.frames.map(frame => frame.id!), 2);
   await settle();
   expect(f.requests.slice(before).map(request => request.frame)).toContain(f.later);
 });

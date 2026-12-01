@@ -178,7 +178,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
           const frames = renderedFrames(current.manifest).map(frame => frame.id);
           const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork());
           overlay.preferPreviewFrames(intent.frames, intent.near);
-          convergence.preferFrames(intent.frames);
+          convergence.preferFrames(intent.frames, intent.near);
           live.wind?.session.preferFrames(intent.frames);
           live.sky?.preferFrames(intent.frames);
         }

@@ -601,7 +601,7 @@ Caveats:
 
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
-- Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells; a cell whose evaluated neighbours carry under minimumFilterWeight of the kernel is no-lift. Wind convergence is -div of the 10 m wind with the grid's map factors.
+- Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.
 
 ### native-convergence-v1
 
@@ -626,7 +626,7 @@ Caveats:
 
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
-- Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells; a cell whose evaluated neighbours carry under minimumFilterWeight of the kernel is no-lift. Wind convergence is -div of the 10 m wind with the grid's map factors.
+- Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.
 
 ### native-lift-terrain-clearance-v2
 

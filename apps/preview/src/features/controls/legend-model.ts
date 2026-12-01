@@ -101,8 +101,8 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
   const record = scalarLayer(layer), veil = record?.veil;
   const hidesSink = canHideSink(layer), bands = hidesSink && ascentOnly ? all.filter((_, i) => (all[i + 1]?.from ?? 1) > 0) : all, descriptor = build.manifest.descriptors.layers[layer], shown = displayUnit(descriptor.units, units), name = shortLayerName(layer, descriptor);
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null, scale = scalarScale(layer, grid);
-  // Whole-unit labels (ft/min) round to a step finer than the narrowest band, so no two edges share a label.
-  const gap = Math.min(...all.slice(2).map((band, i) => band.from - all[i + 1]!.from)) * scale * shown.factor, step = gap >= 10 ? 10 : gap >= 5 ? 5 : 1;
+  // Whole-unit labels (ft/min) round to at most half the narrowest band, so each edge keeps its own label and stays near its value.
+  const gap = Math.min(...all.slice(2).map((band, i) => band.from - all[i + 1]!.from)) * scale * shown.factor, step = gap >= 20 ? 10 : gap >= 10 ? 5 : 1;
   const text = (value: number) => {
     const converted = value * scale * shown.factor;
     return shown.digits > 0 ? converted.toFixed(2) : String(Math.round(converted / step) * step);
@@ -115,9 +115,9 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     unitLabel: `${name} ${shown.unit}`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
     reference: help,
-    noLift: `Grey: not evaluated where the boundary layer is shallow, stable or showery. White: near zero.${lines}`,
+    noLift: `Grey: not evaluated where the boundary layer is shallow, stable or showery. Clear: near zero.${lines}`,
     cutoff: `${km ? `Scale for this model's ${km} km grid; ` : ''}colours are not comparable between models. ${timeNote(descriptor)}`,
     ...hidesSink ? { ascentOnly } : {},
-    ...veil ? { notEvaluated: `rgb(${veil[0]} ${veil[1]} ${veil[2]} / 0.6)` } : {}
+    ...veil ? { notEvaluated: `rgb(${veil[0]} ${veil[1]} ${veil[2]} / ${(veil[3] / 255).toFixed(2)})` } : {}
   };
 }

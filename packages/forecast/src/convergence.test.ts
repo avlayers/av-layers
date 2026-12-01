@@ -77,10 +77,12 @@ describe('boundary-layer convergence', () => {
     expect(derive(stable)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
     const showers = fixture(); showers.frame.precipitationMmPerHour![centre + 1] = 2;
     expect(derive(showers)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
-    // A corner keeps a quarter of its kernel over evaluated cells, an edge about half.
+    // The domain edge leaves the kernel's reach whole; a thin heated strip keeps too little of it.
     const plain = derive(fixture())['bl-convergence']!;
-    expect(plain.flags[0]).toBe(STATUS_NO_LIFT);
+    expect(plain.flags[0]).toBe(STATUS_VALID);
     expect(plain.flags[7]).toBe(STATUS_VALID);
+    const strip = fixture(); strip.frame.sensibleHeatFluxWm2.forEach((_, i) => { if (Math.abs(i - centre) > 1) strip.frame.sensibleHeatFluxWm2[i] = -5; });
+    expect(derive(strip)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
     // Not-evaluated cells carry a finite value, as sample packs require.
     const night = derive(stable);
     const cell = new DataView(new ArrayBuffer(5));

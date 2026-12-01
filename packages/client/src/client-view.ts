@@ -107,7 +107,7 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
   if (Math.abs(w) < top * CONVERGENCE_SWATCH_NEUTRAL / CONVERGENCE_SWATCH_TOP) return 'BL air steady';
   const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? ' (terrain contribution likely)'
     : winds !== null && Math.abs(winds) >= WIND_CONVERGING_PER_S && Math.sign(winds) === Math.sign(w) ? (w > 0 ? ' (10 m winds converging)' : ' (10 m winds spreading)') : '';
-  return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, top < 1 ? 2 : 1)}${cause}`;
+  return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}${cause}`;
 }
 
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {

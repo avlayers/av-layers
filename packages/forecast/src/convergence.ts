@@ -27,11 +27,13 @@ interface Neighbourhood {
   readonly sx: number; readonly sy: number;
   /** Row-pass weighted sums and weights, per grid cell. */
   readonly rowSum: Float32Array; readonly rowWeight: Float32Array;
+  /** Row-pass weight of the acquired cells in reach, whatever their value, per grid cell. */
+  readonly rowReach: Float32Array;
 }
 
 const neighbourhoods = new WeakMap<Grid, Neighbourhood>();
 /** Bytes `convergencePass` and its slot cache in `prepareNativeFields` keep for a grid of `cells` with `active` acquired cells. */
-export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 12 + active * (10 * 4 + 4 + 2 + 4);
+export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 16 + active * (11 * 4 + 4 + 2 + 4);
 
 function sameIndices(a: Uint32Array, b: Uint32Array): boolean {
   if (a === b) return true;
@@ -58,14 +60,14 @@ function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbourhood {
   }
   const [dx, dy] = grid.kind === 'lambert-conformal' ? [grid.dxM, grid.dyM] : [grid.dx, grid.dy];
   const result = { activeIndices: activeIndices.slice(), ordinal, cos, sin, mx, my, kx, ky, sx: Math.sign(dx), sy: Math.sign(dy),
-    rowSum: new Float32Array(width * height), rowWeight: new Float32Array(width * height) };
+    rowSum: new Float32Array(width * height), rowWeight: new Float32Array(width * height), rowReach: new Float32Array(width * height) };
   neighbourhoods.set(grid, result);
   return result;
 }
 
 /** Kernel half-width cap in cells: 2 sigma on 1 km grids, and high-latitude rows of latitude-longitude grids. */
 const MAX_RADIUS = 12;
-interface Kernel { readonly taps: Float32Array; readonly radius: number; readonly sum: number }
+interface Kernel { readonly taps: Float32Array; readonly radius: number }
 const KERNELS: Kernel[] = [], kernelIds = new Map<number, number>();
 /** Id of the Gaussian with taps `step` sigmas apart (quantized to 1/256), truncated at `filterTruncationSigmas` and `MAX_RADIUS`. */
 function kernelId(step: number): number {
@@ -73,7 +75,7 @@ function kernelId(step: number): number {
   if (cached !== undefined) return cached;
   const radius = Math.min(MAX_RADIUS, Math.ceil(P.filterTruncationSigmas * 256 / key)), taps = new Float32Array(2 * radius + 1);
   for (let k = -radius; k <= radius; k++) taps[k + radius] = Math.exp(-((k * key / 256) ** 2) / 2);
-  KERNELS.push({ taps, radius, sum: taps.reduce((a, b) => a + b, 0) });
+  KERNELS.push({ taps, radius });
   kernelIds.set(key, KERNELS.length - 1);
   return KERNELS.length - 1;
 }
@@ -162,41 +164,44 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
 
   /**
    * Masked separable Gaussian of `source` over evaluated cells into `out`: NaN where `source` is,
-   * `THIN` under `minimumFilterWeight` of the kernel.
+   * `THIN` where evaluated values carry under `minimumFilterWeight` of the kernel weight on acquired
+   * cells, so the domain edge and cells outside the acquired mask do not thin it.
    */
   function filter(source: Float32Array, gate: Uint8Array, out: Float32Array): void {
-    const { rowSum, rowWeight, kx, ky } = hood;
+    const { rowSum, rowWeight, rowReach, kx, ky } = hood;
     // `out` first holds the masked source the row pass reads; the column pass then overwrites it cell by cell.
     for (let i = 0; i < n; i++) out[i] = gate[i] === EVALUATED ? source[i]! : NaN;
     for (let i = 0; i < n; i++) {
       const index = activeIndices[i]!, x = index % width, y = (index - x) / width, { taps, radius } = KERNELS[kx[i]!]!;
-      let sum = 0, weight = 0;
+      let sum = 0, weight = 0, reach = 0;
       if (!wrapLongitude && x >= radius && x + radius < width) {
         for (let k = -radius, row = index - radius; k <= radius; k++, row++) {
           const j = ordinal[row]!, value = j >= 0 ? out[j]! : NaN;
+          if (j >= 0) reach += taps[k + radius]!;
           if (value === value) { sum += taps[k + radius]! * value; weight += taps[k + radius]!; }
         }
       } else {
         for (let k = -radius; k <= radius; k++) {
           const j = cell(x + k, y), value = j >= 0 ? out[j]! : NaN;
+          if (j >= 0) reach += taps[k + radius]!;
           if (value === value) { sum += taps[k + radius]! * value; weight += taps[k + radius]!; }
         }
       }
-      rowSum[index] = sum; rowWeight[index] = weight;
+      rowSum[index] = sum; rowWeight[index] = weight; rowReach[index] = reach;
     }
     for (let i = 0; i < n; i++) {
       const own = out[i]!;
       out[i] = NaN;
       if (own !== own) continue;
       const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
-      const along = KERNELS[kx[i]!]!, { taps, radius, sum: total } = KERNELS[ky[i]!]!;
-      let sum = 0, weight = 0;
+      const { taps, radius } = KERNELS[ky[i]!]!;
+      let sum = 0, weight = 0, reach = 0;
       for (let k = Math.max(-radius, -y), last = Math.min(radius, height - 1 - y); k <= last; k++) {
         const row = index + k * width;
         if (ordinal[row]! < 0) continue;
-        sum += taps[k + radius]! * rowSum[row]!; weight += taps[k + radius]! * rowWeight[row]!;
+        sum += taps[k + radius]! * rowSum[row]!; weight += taps[k + radius]! * rowWeight[row]!; reach += taps[k + radius]! * rowReach[row]!;
       }
-      out[i] = weight >= P.minimumFilterWeight * total * along.sum ? sum / weight : THIN;
+      out[i] = weight >= P.minimumFilterWeight * reach ? sum / weight : THIN;
     }
   }
 

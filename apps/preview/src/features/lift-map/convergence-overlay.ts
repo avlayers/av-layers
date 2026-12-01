@@ -17,8 +17,8 @@ type PrimaryScene = () => ReturnType<LiftMapOverlay['scene']>;
 
 /** Detailed mosaics the overlay keeps: the hour on screen and the next few its horizon loads. */
 const RETAINED = 4;
-/** Hours ahead the overlay loads while the primary layer shows one. */
-const AHEAD = 3;
+/** Neighbouring hours the overlay loads around the one on screen, at most; fewer when the primary layer loads fewer. */
+const NEAR = 3;
 
 /**
  * Convergence drawn over whatever primary layer shows, on its own deck slot, at the hour the
@@ -34,13 +34,14 @@ export class ConvergenceOverlay implements MapChannel {
   private visible = false;
   private primaryVisible = false;
   private target: RasterSelection | null = null;
+  private intent: { frames: readonly string[]; near: number } = { frames: [], near: 0 };
 
   constructor(map: Map, source: FieldMapSource, options: { budget?: PreparationBudget; view: ChannelView; primary?: PrimaryScene; host?: LiftLayerHost; lines?: Pick<ConvergenceLineLayer, 'show' | 'destroy'> }) {
     this.lines = options.lines ?? new ConvergenceLineLayer(map);
     this.primary = options.primary ?? (() => null);
     this.map = new LiftMapOverlay(map, [fieldKind(source)], () => this.drawLines(), {
       onDrawn: () => this.drawLines(), budget: options.budget, host: options.host, theme: options.view.theme, opacity: options.view.opacity,
-      owner: 'convergence', visibility: 'convergenceVisible', sliderOpacity: true, exactFrame: true, retained: RETAINED
+      owner: 'convergence', visibility: 'convergenceVisible', sliderOpacity: true, exactFrame: true, retained: RETAINED, previews: false
     });
     this.update(options.view);
   }
@@ -53,8 +54,11 @@ export class ConvergenceOverlay implements MapChannel {
     this.sync();
   }
 
-  /** Loads the next hours of the primary layer's frame intent ahead. */
-  preferFrames(frames: readonly string[]): void { this.map.preferPreviewFrames(frames.slice(0, AHEAD)); }
+  /** Loads the hours nearest the one on screen, in the primary layer's frame intent order. */
+  preferFrames(frames: readonly string[], near = frames.length): void {
+    this.intent = { frames, near: Math.min(near, NEAR + 1) };
+    this.map.preferPreviewFrames(frames, this.intent.near);
+  }
 
   update(view: ChannelView): void {
     this.map.update(view);
@@ -81,6 +85,11 @@ export class ConvergenceOverlay implements MapChannel {
     const target = this.target;
     if (target?.layer === LAYER) { this.map.clear(); this.drawLines(); return; }
     if (!this.visible || !target || !hasConvergence(target.build) || this.map.unavailable(target.build, LAYER)) this.clear();
-    else { this.map.select(target.build, LAYER, target.frame); this.drawLines(); }
+    else {
+      // Clearing drops the frame intent; a shown overlay takes the last one back.
+      this.map.select(target.build, LAYER, target.frame);
+      this.map.preferPreviewFrames(this.intent.frames, this.intent.near);
+      this.drawLines();
+    }
   }
 }
