@@ -286,8 +286,10 @@ it('keeps a main-revision check between the completed build and publication', as
   expect(fake.finalize).toHaveBeenCalledWith('output/plan.json', expect.objectContaining({ out: 'output', signal: expect.any(AbortSignal), onValidated: expect.any(Function) }));
   expect(fake.discover).not.toHaveBeenCalled();
   expect(fake.gh).toHaveBeenCalledWith('gh', ['api', 'repos/owner/repo/git/ref/heads/main', '--jq', '.object.sha'], { timeout: 15_000, signal: expect.any(AbortSignal) });
-  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.gh.mock.invocationCallOrder[0]);
-  expect(fake.gh.mock.invocationCallOrder[0]).toBeLessThan(fake.publish.mock.invocationCallOrder[0]);
+  expect(fake.gh).toHaveBeenCalledTimes(2);
+  expect(fake.gh.mock.invocationCallOrder[0]).toBeLessThan(fake.stageControl.mock.invocationCallOrder[0]);
+  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.gh.mock.invocationCallOrder[1]);
+  expect(fake.gh.mock.invocationCallOrder[1]).toBeLessThan(fake.publish.mock.invocationCallOrder[0]);
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.objectContaining({ authority: expect.objectContaining({ group: 'forecast-staging-gfs' }), signal: expect.any(AbortSignal) }));
   expect(fake.cleanup.mock.invocationCallOrder[0]).toBeGreaterThan(fake.publish.mock.invocationCallOrder[0]);
   expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/publication.json', expect.stringContaining('"validationReused": true'));
@@ -317,20 +319,26 @@ it('assembles a frozen forecast after main advances and refuses publication with
     await onValidated({ root: 'output', manifest, hash: 'a'.repeat(64) }, path);
     return path;
   });
-  fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: 'apps/batch/src/render.ts\n' });
+  // Main is current at finalizer entry and advances while the build assembles.
+  fake.gh.mockResolvedValueOnce({ stdout: revision }).mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: 'apps/batch/src/render.ts\n' });
   await expect(runOperation('forecast')).rejects.toThrow('superseded on main; rerun the latest revision (changed: apps/batch/src/render.ts)');
   expect(fake.stageControl).toHaveBeenCalledOnce();
   expect(fake.finalize).toHaveBeenCalledOnce();
-  expect(fake.gh).toHaveBeenCalledTimes(3);
-  expect(fake.gh).toHaveBeenNthCalledWith(2, 'git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', 'b'.repeat(40)], expect.objectContaining({ timeout: 60_000 }));
+  expect(fake.gh).toHaveBeenCalledTimes(4);
+  expect(fake.gh).toHaveBeenNthCalledWith(3, 'git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', 'b'.repeat(40)], expect.objectContaining({ timeout: 60_000 }));
   expect(fake.gh).toHaveBeenLastCalledWith('git', ['diff', '--name-only', revision, 'b'.repeat(40), '--', ...PUBLICATION_PATHS], expect.objectContaining({ timeout: 30_000 }));
-  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.gh.mock.invocationCallOrder[0]);
+  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.gh.mock.invocationCallOrder[1]);
   const sealed = fake.write.mock.calls.findIndex(([file]) => file === path);
   expect(JSON.parse(fake.write.mock.calls[sealed][1])).toEqual(original);
-  expect(fake.write.mock.invocationCallOrder[sealed]).toBeLessThan(fake.gh.mock.invocationCallOrder[0]);
+  expect(fake.write.mock.invocationCallOrder[sealed]).toBeLessThan(fake.gh.mock.invocationCallOrder[1]);
   expect(JSON.parse(fake.write.mock.calls.find(([file]) => file === 'output/workflow.json')![1])).toMatchObject({ runId: '123', attempt: 1, revision });
   expect(manifest).toEqual(original);
   for (const call of [fake.publish, fake.pointer, fake.cleanup, fake.verifyServing]) expect(call).not.toHaveBeenCalled();
+});
+it('stops a finalizer that is already superseded before downloading receipts or assembling', async () => {
+  fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: 'apps/batch/src/render.ts\n' });
+  await expect(finalizeAndPublish()).rejects.toThrow('superseded on main');
+  for (const call of [fake.stageControl, fake.finalize, fake.publish, fake.pointer, fake.cleanup]) expect(call).not.toHaveBeenCalled();
 });
 it('publishes a frozen build across main commits that leave the producer unchanged', async () => {
   fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: '' });
@@ -342,12 +350,14 @@ it('publishes a frozen build across main commits that leave the producer unchang
 it('reports a failed main fetch as itself before publication', async () => {
   fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockRejectedValueOnce(new Error('fetch timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow('fetch timed out');
+  expect(fake.finalize).not.toHaveBeenCalled();
   expect(fake.publish).not.toHaveBeenCalled();
 });
 it('refuses a build that exceeds resource budgets before publication', async () => {
   manifest.metrics.peakRssBytes = 10 * 1024 ** 3;
   await expect(finalizeAndPublish()).rejects.toThrow('Performance budget failed');
-  expect(fake.gh).not.toHaveBeenCalled();
+  // Only the entry check ran; the budget fails before the publication-time check.
+  expect(fake.gh).toHaveBeenCalledOnce();
   expect(fake.publish).not.toHaveBeenCalled();
 });
 

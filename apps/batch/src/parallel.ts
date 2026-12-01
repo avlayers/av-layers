@@ -27,10 +27,13 @@ import { adoptStoredFrameProvenance, readFrameProvenance } from './frame-provena
 import { sampleShardKey } from './sample-pack-v5.js';
 import { writeServingGroups } from './serving-groups.js';
 import { putImmutableReceipt, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
 import { createWindDataWriter, localWindData } from './wind-data.js';
 import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
 
+// Frame descriptors are small JSON reads; validateBuild owns the receipt HEADs.
+const WIND_DESCRIPTOR_READS = 8;
 const windSparsity = (whole: WholeDomainPrepared) => ({ activeIndices: whole.acquisitionActive, fineCoverage: whole.fine.mask.coverage });
 
 export { MAX_FORECAST_SHARDS } from '@av/contracts';
@@ -381,15 +384,24 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
   if (!plan.numericWind) return;
   const prefix = `builds/${plan.model}/${plan.buildId}`, frames = receipts.flatMap(receipt => receipt.numeric?.frames ?? []);
   const rootBytes = encodeBoundedJson(windDataSchema.parse({ version: 1, model: plan.model, buildId: plan.buildId, frames }), WIND_ROOT_LIMIT);
+  const descriptors = new Map<string, Uint8Array>();
+  const reads = receipts.flatMap(receipt => (receipt.numeric?.frames ?? []).map(frame => {
+    const key = `${prefix}/map-data/${frame.id}.json`, recorded = receipt.numeric!.objects.find(object => object.key === key);
+    if (!recorded) throw new Error('Numeric wind frame receipt missing');
+    return { key, frame, recorded };
+  }));
+  await runConcurrent(reads, WIND_DESCRIPTOR_READS, async ({ key, frame, recorded }) => {
+    const bytes = store ? (await store.get(key, undefined, frame.bytes, signal, undefined, recorded.etag ? { ...recorded, etag: recorded.etag } : undefined))?.bytes : await readLocalFile(localPath(root, key), WIND_FRAME_LIMIT, frame.bytes);
+    if (!bytes || bytes.length !== frame.bytes || sha256(bytes) !== frame.sha256) throw new Error('Numeric wind frame receipt digest mismatch');
+    descriptors.set(key, bytes);
+  });
   for (const receipt of receipts) {
     const numeric = receipt.numeric ?? { frames: [], objects: [] }, objects = new Map(numeric.objects.map(object => [object.key, object]));
     if (objects.size !== numeric.objects.length) throw new Error('Duplicate numeric wind receipt');
     const expected = new Map<string, { bytes: number; sha256: string }>();
     for (const frame of numeric.frames) {
-      const key = `${prefix}/map-data/${frame.id}.json`, recorded = objects.get(key);
-      if (!recorded) throw new Error('Numeric wind frame receipt missing');
-      const bytes = store ? (await store.get(key, undefined, frame.bytes, signal, undefined, recorded.etag ? { ...recorded, etag: recorded.etag } : undefined))?.bytes : await readLocalFile(localPath(root, key), WIND_FRAME_LIMIT, frame.bytes);
-      if (!bytes || bytes.length !== frame.bytes || sha256(bytes) !== frame.sha256) throw new Error('Numeric wind frame receipt digest mismatch');
+      const key = `${prefix}/map-data/${frame.id}.json`, bytes = descriptors.get(key);
+      if (!bytes) throw new Error('Numeric wind frame receipt missing');
       const descriptor = parseWindFrame(bytes);
       if (descriptor.frame !== frame.id) throw new Error('Numeric wind frame identity mismatch');
       assertWindFrameLayout(descriptor, whole.plan);
@@ -403,7 +415,6 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
       }
     }
     if (objects.size !== expected.size || [...expected].some(([key, value]) => { const object = objects.get(key); return !object || object.bytes !== value.bytes || object.sha256 !== value.sha256 || (store && !object.etag); })) throw new Error('Numeric wind object receipt set mismatch');
-    if (store) await verifyObjectReceipts(store, numeric.objects.map(object => ({ ...object, etag: object.etag! })), signal);
   }
   const key = `${prefix}/map-data.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
   let rootReceipt: ObjectReceipt | undefined;

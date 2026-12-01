@@ -372,6 +372,8 @@ export async function finalizeAndPublish(store?: ObjectStorage): Promise<void> {
     const { finalizeForecastBuild, readBuildPlan } = await import('../apps/batch/src/parallel.js');
     const plan = await readBuildPlan(join(root, 'plan.json'));
     identifyBuild(plan.buildId);
+    // Stop a superseded finalizer before an hour of assembly; commit checks again before publishing.
+    await assertPublishableRevision(forecastPlanSignal(plan, signal));
     await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal));
     await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: new Date(forecastPlanDeadline(plan)).toISOString(), receiptsOnly: true, publishNumericWind: plan.numericWind }) });
   }, store);

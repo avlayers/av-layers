@@ -70,6 +70,11 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         get.mockClear();
         await publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true, publishNumericWind: true });
         expect(get.mock.calls.filter(([name, range]) => name.includes('/map-data/') && name.endsWith('.bin') && range)).toHaveLength(0);
+        // The sealed receipts replace a second verifyBuildReceipts pass: each frame descriptor is read once, by verifyRemoteWind.
+        const descriptorReads = get.mock.calls.filter(([name]) => /\/map-data\/[^/]+\.json$/.test(name)).map(([name]) => name);
+        expect(descriptorReads).toHaveLength(result.manifest.frames.length);
+        expect(new Set(descriptorReads).size).toBe(descriptorReads.length);
+        expect(get.mock.calls.some(([name]) => name.includes('/terrain/'))).toBe(false);
         object.bytes[0] ^= 1;
         await expect(publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true })).rejects.toThrow('object corrupt');
         object.bytes[0] ^= 1;
@@ -116,7 +121,13 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
           finally { heads--; }
         });
         try {
-          // Clear the published wind objects so the local path uploads them again.
+          // A retained build proves its existing wind objects; the receipt HEADs before CAS run as one bounded batch.
+          await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
+          expect(peak).toBe(0);
+          expect(peakHeads).toBeGreaterThan(1);
+          expect(peakHeads).toBeLessThanOrEqual(16);
+          peakHeads = 0;
+          // Without the objects, the local path uploads them again one at a time.
           for (const name of [...store.objects.keys()]) if (wind(name)) store.objects.delete(name);
           await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
           expect(peak).toBe(1);
