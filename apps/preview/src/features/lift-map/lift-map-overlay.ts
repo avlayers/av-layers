@@ -56,6 +56,8 @@ export interface LiftMapOverlayOptions {
   exactFrame?: boolean;
   /** Detailed mosaics kept for the view; `LIFT_RETAINED_MOSAICS` by default. */
   retained?: number;
+  /** Load coarse previews of distant hours after the near ones; on by default. */
+  previews?: boolean;
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -731,7 +733,7 @@ export class LiftMapOverlay implements LiftSurface {
         }
       }
       // Distant frames get the coarse level only, and not on a constrained network.
-      if (live() && this.intent.length && !this.horizonLimited && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
+      if (live() && this.intent.length && this.options.previews !== false && !this.horizonLimited && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
     })().catch((error: unknown) => {
       if (error instanceof WindCapacityError) { this.horizonLimited = true; this.emit(); }
     }).finally(() => { if (this.horizonLoad === controller) this.horizonLoad = null; });

@@ -211,7 +211,7 @@ $\sigma = \max(\Delta x, 6\ \mathrm{km})$, so convective cells on 1–3 km grids
 blur out and lines that span several cells remain. A 3×3 that is shallow
 (under 300 m), dark, without upward heat flux, or showery (over 1 mm/h) is
 not evaluated, and so is a cell whose evaluated neighbours carry under half
-the kernel's weight. Missing heat flux or rain makes a cell unavailable.
+the kernel's weight on model cells; the domain edge does not count against it. Missing heat flux or rain makes a cell unavailable.
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF
 runs' own w, and from ICON-EU's half-level `W`, averaged onto full levels.
