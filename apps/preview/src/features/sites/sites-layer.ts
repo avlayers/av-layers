@@ -37,8 +37,8 @@ export class SitesChannel implements MapChannel {
   private destroyed = false;
   private nextId = 0;
 
-  /** `snapPx` is the click radius in CSS pixels: wider for touch. */
-  constructor(private readonly map: Map, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24) {
+  /** `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. */
+  constructor(private readonly map: Map, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {}) {
     this.theme = view.theme;
     this.peeking = view.peeking;
     map.on('moveend', this.load);
@@ -109,6 +109,7 @@ export class SitesChannel implements MapChannel {
       const source = this.map.getSource<GeoJSONSource>(SOURCE);
       if (source) source.updateData({ add: sites.map(site => this.feature(site)) });
       else this.install();
+      this.onSites();
     });
   };
 

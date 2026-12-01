@@ -21,7 +21,8 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   let open = false;
   const commands = { forecastAtCenter: vi.fn(() => { open = true; doc.activeElement = body; }) } as unknown as PreviewCommands;
   const controller = new AbortController();
-  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#point-body' ? body : null });
+  const search = Object.assign(new Element(), { click: vi.fn() });
+  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#point-body' ? body : selector.startsWith('#site-search-open') ? search : null });
   installShortcuts({
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,
@@ -34,6 +35,8 @@ it('opens the point forecast at the map center with F or the button, and Escape 
     doc.dispatchEvent(event);
     return event;
   };
+  expect(key('/').defaultPrevented).toBe(true);
+  expect(search.click).toHaveBeenCalledOnce();
   expect(key('f').defaultPrevented).toBe(true);
   key('f', body, true);
   expect(commands.forecastAtCenter).toHaveBeenCalledOnce();

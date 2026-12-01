@@ -84,6 +84,7 @@ let map: {
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
   getLayer(id: string): undefined;
+  jumpTo(camera: { center: [number, number]; zoom: number }): void;
   zoom: number;
   remove(): void;
   fire(type: string, event?: unknown): void;
@@ -98,6 +99,7 @@ async function harness(wind = false) {
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
     getContainer: () => ({}), getLayer: () => undefined, remove: vi.fn(),
+    jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { handlers.get(type)?.(event as never); }
   };
   const location = { pathname: '/', search: '?model=auto&wind=0&lat=40&lon=-100&z=6' };
@@ -365,6 +367,25 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
   map.zoom = 7;
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5, lon: -98.25 });
+  test.app.dispose();
+});
+
+it('opens a searched site once Auto has settled on the new view, links it in the URL and drops the link when the point closes', async () => {
+  const test = await harness();
+  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
+  mocks.pointOptions!.publish.close();
+  test.app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502, distanceM: 0, bearing: 0 } as never);
+  expect(map.center).toEqual({ lat: 42.5001, lng: -98.2502 });
+  expect(map.zoom).toBe(11);
+  expect(mocks.point?.current).toBeNull();
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await vi.waitFor(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+  mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
+  expect(test.app.store.view.point.value.location).toBe('Test launch');
+  expect(test.location.search).toContain('site=42.50010,-98.25020');
+  mocks.pointOptions!.publish.close();
+  expect(test.location.search).not.toContain('site=');
   test.app.dispose();
 });
 

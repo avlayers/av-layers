@@ -5,6 +5,7 @@ import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
+import { findSites, nearestSites, siteHit } from '../features/sites/site-search';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -27,6 +28,9 @@ function createOpacityGesture() {
     }
   };
 }
+
+/** A searched site opens at this zoom or the map's closer one: wing icons and names show. */
+const SITE_ZOOM = 11, RECENT_SITES = 5;
 
 /** The commands the UI calls; each updates intent, then the channels, preferences and URL. */
 /** Focuses the open point card, or `fallback` when no card is showing. */
@@ -146,6 +150,27 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       void feature.open(normalizePoint(center.lat, center.lng)).then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
     },
     locate() { live.locationController?.locate(); },
+    prepareSiteSearch: () => live.sites?.loadWorld() ?? Promise.resolve(),
+    findSites(query) {
+      const map = live.map, catalog = live.sites;
+      if (!map || !catalog) return [];
+      const center = map.getCenter(), near = { lat: center.lat, lon: center.lng }, named = catalog.named();
+      const groups = query.trim()
+        ? (hits => [{ title: hits[0]?.name ? 'Launches' : 'Coordinates', hits }])(findSites(named, query, near))
+        : [{ title: 'Recent', hits: preferences.recentSites().map(site => siteHit(site, near)) }, { title: 'Near this view', hits: nearestSites(named, near, 5) }];
+      return groups.filter(group => group.hits.length);
+    },
+    openSite(site) {
+      const map = live.map;
+      if (!map || ctx.mapFailed() || !live.point) return;
+      const at = { name: site.name, lat: site.lat, lon: site.lon, ...(site.country ? { country: site.country } : {}) };
+      if (at.name) preferences.setRecentSites([at, ...preferences.recentSites().filter(recent => recent.lat !== at.lat || recent.lon !== at.lon)].slice(0, RECENT_SITES));
+      live.point.close();
+      map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
+      // Auto picks the build for the new view first; a build change would close a point opened before it.
+      const settled = ctx.intent().model === AUTO_MODEL_ID ? ctx.forecastSession.loadAuto() : Promise.resolve();
+      void settled.then(() => { if (!ctx.aborted()) return live.point?.feature.open({ lat: at.lat, lon: at.lon }); }).catch(() => {});
+    },
     closePoint() { live.point?.close(); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

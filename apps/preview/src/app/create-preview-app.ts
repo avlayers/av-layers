@@ -132,11 +132,13 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
-    const sites = offlineFixture ? null : new SitesChannel(map, ctx.intent(), new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
+    const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
       return response.json();
-    })), window.matchMedia?.('(pointer: coarse)').matches ? 36 : 24);
+    }));
+    // A point opened before its site's tile arrived takes the site's name once it does.
+    const sites = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.('(pointer: coarse)').matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units));
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
@@ -210,7 +212,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => commands.selectModel(model),
-      siteName: at => sites?.nameAt(at) ?? null,
+      siteName: at => sites?.nameAt(at) ?? null, siteChanged: () => ops.writeUrl('replace'),
       destroyed: () => state.destroyed
     });
 
@@ -249,7 +251,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
-    void ctx.forecastSession.load(ctx.intent().model);
+    const linked = startup.query.site;
+    // A site link opens that site's forecast once the first build is in.
+    void ctx.forecastSession.load(ctx.intent().model).then(() => { if (linked && ctx.build() && !state.destroyed) return point.feature.open(linked); }).catch(() => {});
   }
 
   return { store, commands, start, dispose: page.disposePermanently };

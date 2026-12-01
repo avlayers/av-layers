@@ -20,7 +20,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceVisible: cur.convergenceVisible, ascentOnly: cur.ascentOnly,
         ...(cur.windVisibleOverride !== null ? { windVisible: cur.windVisible } : {}),
-        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units
+        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site()
       }, mode, true);
     },
 
