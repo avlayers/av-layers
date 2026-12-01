@@ -11,7 +11,7 @@ import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
-import { loadSiteCatalog } from '../features/sites/site-catalog';
+import { SiteCatalog } from '../features/sites/site-catalog';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
 import { installBrowserLifecycle } from '../platform/browser-lifecycle';
@@ -132,7 +132,11 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
-    const sites = offlineFixture ? null : new SitesChannel(map, ctx.intent(), signal => loadSiteCatalog(signal), window.matchMedia?.('(pointer: coarse)').matches ? 36 : 24);
+    const sites = offlineFixture ? null : new SitesChannel(map, ctx.intent(), new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
+      // Pages answers a missing path with the app shell.
+      if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
+      return response.json();
+    })), window.matchMedia?.('(pointer: coarse)').matches ? 36 : 24);
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
