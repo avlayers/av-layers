@@ -310,7 +310,7 @@ export async function verifyApiDeployment(options: {
     const entry = catalog.find(entry => entry.model === product.modelId)!;
     if (entry.available) return true;
     const reason = entry.error ?? 'unknown error';
-    if (product.execution.schedule.length === 0 && (reason === 'publication-unavailable' || reason === 'not-retained')) {
+    if (product.upstream.protocol === 'wrf-zarr-v3' && (reason === 'publication-unavailable' || reason === 'not-retained')) {
       console.log(`Deployment: ${product.modelId} has no active publication (${reason}); awaiting an external forecast cycle`);
     } else {
       console.warn(`Deployment warning: catalog reports no publication for ${product.modelId} (${reason}); skipping its serving probe`);

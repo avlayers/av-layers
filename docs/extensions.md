@@ -114,7 +114,9 @@ halo cells. Finish with `pnpm docs:generate` and `pnpm verify`.
 ## Publish an external cycle
 
 Configure an event-driven indexed GRIB2 product with the producer's grid and
-field identities. Commit the inputs as described in the
+field identities, and extend the admission check in
+[forecast-dispatch.ts](../scripts/forecast-dispatch.ts), which admits only
+`wrf-zarr-v3` models so a coarse model av-clock dispatches cannot be started by event. Commit the inputs as described in the
 [private producer guide](../apps/batch/src/indexed-grib/README.md#private-producer-storage).
 
 For av-wrf, use the [WRF Zarr adapter](../apps/batch/src/wrf-zarr/README.md)

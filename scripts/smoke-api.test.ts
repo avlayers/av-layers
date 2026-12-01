@@ -198,8 +198,8 @@ it('uses one pinned build for the shared sample/tile probe and propagates servin
 });
 
 describe('deployment publication readiness', () => {
-  const eventModel = PRODUCTS.find(product => product.execution.schedule.length === 0)!.modelId;
-  const scheduledModel = PRODUCTS.find(product => product.execution.schedule.length > 0)!.modelId;
+  const eventModel = PRODUCTS.find(product => product.upstream.protocol === 'wrf-zarr-v3')!.modelId;
+  const scheduledModel = PRODUCTS.find(product => product.upstream.protocol !== 'wrf-zarr-v3')!.modelId;
   const catalog = () => PRODUCTS.map(({ modelId }) => ({ model: modelId, available: modelId !== eventModel,
     ...(modelId === eventModel ? { error: 'publication-unavailable' } : {}) }));
   function fixture(models: unknown = catalog()) {

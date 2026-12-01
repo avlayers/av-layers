@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
 import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
 
-const configured = configuration.models[0];
+// Every configured model is event-driven (av-clock dispatches it); this fixture keeps a cron so the
+// scheduled path stays covered.
+const { expectedRunsPerDay: _runs, ...scheduledForecast } = configuration.models[0].forecast;
+const configured = { ...configuration.models[0], forecast: scheduledForecast,
+  execution: { ...configuration.models[0].execution, schedule: ['35 4,10,16,22 * * *'] } };
 const base = getProduct(configured.modelId)!;
 const raw = { ...configured, forecast: base.forecast, freshness: base.freshness,
   execution: { ...configured.execution, shards: base.execution.shards } };
@@ -45,7 +49,7 @@ describe('model configuration', () => {
     expect(product.execution.shards).toBe(shards);
     expect(product.freshness.minHorizonHours).toBe(window.minHorizonHours);
     expect(product.execution.parallelism).toBe(base.execution.parallelism);
-    expect(product.execution.schedule).toEqual(base.execution.schedule);
+    expect(product.execution.schedule).toEqual(configured.execution.schedule);
     expect([27, 123].map(hour => sourceIntervalHours(product, hour))).toEqual([1, 3]);
   });
 
@@ -107,6 +111,13 @@ describe('model configuration', () => {
       centralMeridianDeg: -78.5, latitudeOfOriginDeg: 38.7, standardParallel1Deg: 37.5, standardParallel2Deg: 39.5
     });
     expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-va-1km' });
+  });
+
+  it('leaves every configured model to av-clock or external cycle events, with no GitHub cron', () => {
+    for (const settings of configuration.models) {
+      expect(settings.execution.schedule).toEqual([]);
+      expect(getProduct(settings.modelId)!.expectedRunsPerDay).toBe(settings.forecast.cycleHoursUtc.length);
+    }
   });
 
   it('derives scheduled run counts solely from the configured cron starts', () => {

@@ -132,7 +132,7 @@ the 7-day `N` / `N-1` retention policy in
 
 ## Numeric wind map data
 
-Scheduled and `repository_dispatch` forecast builds (and local builds with
+av-clock, scheduled and `repository_dispatch` forecast builds (and local builds with
 `AV_NUMERIC_WIND=true`) publish verified binary wind fields
 alongside map rasters (`mapData` on the manifest and retained pointer). Non-numeric
 builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.

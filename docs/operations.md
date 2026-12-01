@@ -48,19 +48,24 @@ Enter a configured model ID or **all** in the Forecast workflow:
 gh workflow run forecast.yml --ref main -f environment=staging -f model=all
 ```
 
-`all` selects models with a configured schedule. An explicit model ID selects
-one model. [models.json](../packages/contracts/config/models.json) owns schedules,
+`all` selects every model that reads its own upstream (not the av-wrf
+products). An explicit model ID selects one model.
+[models.json](../packages/contracts/config/models.json) owns schedules,
 forecast windows, rendered zoom and parallelism. Tune that entry, then run
 `pnpm docs:generate`, `pnpm verify` and `pnpm capacity --model MODEL`.
-Generated workflow triggers select models by the cron expression that fired,
-including delayed starts. Manual runs finish each model before starting the next;
-scheduled runs start selected models concurrently. Without `cycle`, each model
+Production builds have no GitHub cron: GitHub started scheduled runs hours late,
+so [av-clock](https://github.com/avlayers/av-clock) dispatches each model with
+`model` and `cycle` once every object that cycle's build reads is published.
+Every model's `execution.schedule` is empty and `forecast.expectedRunsPerDay`
+sets its capacity plan. A model given a schedule again gets a generated cron
+trigger that selects models by the cron expression that fired.
+Manual runs finish each model before starting the next. Without `cycle`, each model
 discovers its latest complete upstream run. A GFS or RRFS `cycle` waits up to
 25 minutes for every forecast hour's inventory; an ICON-EU, ICON or HRDPS `cycle` waits
 up to 40 minutes for its first- and last-hour sentinel objects (DWD posts ICON-EU
 `MH` well after the model fields). Already-published
 cycles are skipped unless `-f allow-same-cycle=true` is passed. External cycle
-events require a registered event-driven model, an environment, and an explicit
+events require a registered av-wrf (`wrf-zarr-v3`) model, an environment, and an explicit
 UTC cycle. Pass
 `-f retain-full-artifacts=true` to retain full build artifacts after a
 successful run.
