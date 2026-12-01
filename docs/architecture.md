@@ -13,8 +13,9 @@ flowchart LR
   api --> clients["Preview and<br/>API clients"]
 ```
 
-Models share the build and serving pipeline. The scheduled workflow runs each
-model on its configured schedule; manual runs can target one model. Whole-domain lift
+Models share the build and serving pipeline. [av-clock](https://github.com/avlayers/av-clock)
+starts each model's build once its upstream cycle is published; manual runs can
+target one model. Whole-domain lift
 surfaces share each model's cycle, timeline, publication and URLs. See
 [deployments](status.md) for live apps and workflow runs.
 
@@ -47,7 +48,8 @@ execution. [product.ts](../packages/contracts/src/product.ts) derives selected
 hours, map end, minimum horizon and shard counts. The registry validates unique
 identities and the job budget in [products.ts](../packages/contracts/src/products.ts);
 the Python mask generator reads the same file. `pnpm docs:generate` projects
-the configured cron union into the forecast workflow. The
+any configured cron union into the forecast workflow; every model is currently
+event-driven, so the workflow has no schedule. The
 [indexed GRIB](../apps/batch/src/indexed-grib/README.md) and
 [split GRIB](../apps/batch/src/split-grib/README.md) adapters bind each model's
 source profile to its format-specific acquisition and decoding.

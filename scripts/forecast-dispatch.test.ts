@@ -3,7 +3,8 @@ import { getProduct } from '@av/contracts/models';
 import { forecastDispatch } from './forecast-dispatch.js';
 
 it('admits only a configured event-driven model and normalizes its explicit cycle', () => {
-  const gfs = getProduct('gfs')!;
+  // A model with a GitHub cron is refused; configured models currently have none.
+  const gfs = { ...getProduct('gfs')!, execution: { ...getProduct('gfs')!.execution, schedule: ['35 4,10,16,22 * * *'] } };
   const model = { ...gfs, modelId: 'external-test', execution: { ...gfs.execution, schedule: [] } };
   const products = [gfs, model], input = { model: model.modelId, environment: 'staging', cycle: '2026-11-11T06:00:00Z' };
   const normalized = { ...input, cycle: new Date(input.cycle).toISOString() };
