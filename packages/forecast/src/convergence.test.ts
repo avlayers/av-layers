@@ -114,9 +114,13 @@ describe('boundary-layer convergence', () => {
     expect(onSlope(0.03, () => -0.2, () => [10, 0])['bl-convergence']!.values[centre]).toBeCloseTo(-0.2, 2);
   });
 
-  // Calm at 10 m with `speed` m/s at every level, over flat ground.
+  // Calm at 10 m with `speed` m/s at every level, over flat ground with one corner cell `reliefM` higher, far outside the centre's filter weight.
   const aloftWind = (speed: number) => (_x: number, _y: number, z?: number): [number, number] => z === undefined ? [0, 0] : [speed, 0];
-  const deep = (w: (z: number, x: number, y: number) => number, speed = 20, grid: Grid = LATLON) => derive(fixture((x, y, z) => w(z, x, y), aloftWind(speed), 12, DEEP, grid));
+  const deep = (w: (z: number, x: number, y: number) => number, speed = 20, grid: Grid = LATLON, reliefM = 600) => {
+    const fixed = fixture((x, y, z) => w(z, x, y), aloftWind(speed), 12, DEEP, grid);
+    fixed.frame.terrainM[0] = fixed.frame.terrainM[centre]! + reliefM;
+    return derive(fixed);
+  };
 
   it('removes motion that continues above the boundary layer in wind and keeps motion confined to it', () => {
     // The boundary layer tops out at 1500 m AGL; the window above it spans 2500–4000 m.
@@ -143,6 +147,16 @@ describe('boundary-layer convergence', () => {
     const half = deep(() => 0.5, 7.5)['bl-convergence']!.values[centre]!;
     expect(half).toBeGreaterThan(0.2);
     expect(half).toBeLessThan(0.3);
+  });
+
+  it('keeps a line whose ascent continues aloft over plains, whatever the wind', () => {
+    // A dry line or front under 20 m/s aloft with under 200 m of relief around: no terrain to raise a wave.
+    const line = deep(() => 0.5, 20, LATLON, 150);
+    expect(line['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
+    expect(line['bl-terrain-w']!.values[centre]).toBeLessThan(0.01);
+    const foothills = deep(() => 0.5, 20, LATLON, 350)['bl-convergence']!.values[centre]!;
+    expect(foothills).toBeGreaterThan(0.2);
+    expect(foothills).toBeLessThan(0.3);
   });
 
   it('decides the removal of motion aloft once per grid, from its row spacing', () => {

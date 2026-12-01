@@ -3,10 +3,10 @@
  * and the neighbourhood work around it. The 3×3 maximum PBL depth sets the layer, a shallow,
  * dark-and-stable or showery 3×3 is not evaluated, the ground carries the 10 m wind's
  * terrain-following w, and every field is Gaussian-filtered over evaluated cells.
- * `bl-convergence` is the filtered layer mean with two explained parts removed (`unexplainedW`):
- * the level winds' flow over the terrain slope (`terrainForcedW`), then motion that continues
- * with the same sign above the layer (`aloftW`: wave or a deep mechanical circulation) on grids
- * fine enough to resolve a lee wave (`maximumAloftRemovalSpacingM`).
+ * `bl-convergence` is the filtered layer mean less the larger of two explained parts (`unexplainedW`):
+ * the level winds' flow over the terrain slope (`terrainForcedW`), and motion that continues
+ * with the same sign above the layer (`aloftW`: wave) on grids fine enough to resolve a lee wave
+ * (`maximumAloftRemovalSpacingM`), where the wind aloft and the terrain relief around can raise one.
  * `bl-terrain-w` is what that removed, so the two sum to the filtered layer mean.
  * `bl-wind-convergence` is the 10 m wind's convergence, −div V with the grid's map factors.
  * Used by `prepareNativeFields`.
@@ -119,6 +119,27 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
       | (Number.isNaN(shf) || rainMissing?.[i] ? UNKNOWN : 0);
   }
 
+  // Terrain's lowest and highest cell per block of about `aloftReliefBlockM`, read by `relief`.
+  const block = Math.max(1, Math.round(P.aloftReliefBlockM / spacingM)), blocksX = Math.ceil(width / block), blocksY = Math.ceil(height / block);
+  const blockLow = new Float32Array(removesAloft ? blocksX * blocksY : 0).fill(Infinity), blockHigh = new Float32Array(blockLow.length).fill(-Infinity);
+  if (removesAloft) for (let i = 0; i < n; i++) {
+    const index = activeIndices[i]!, x = index % width, b = Math.floor((index - x) / width / block) * blocksX + Math.floor(x / block), z = terrain[i]!;
+    if (z < blockLow[b]!) blockLow[b] = z;
+    if (z > blockHigh[b]!) blockHigh[b] = z;
+  }
+  /** Terrain relief in m around grid cell (x, y): highest less lowest cell over its block and the eight around it; 0 without terrain. */
+  const relief = (x: number, y: number): number => {
+    const bx = Math.floor(x / block), by = Math.floor(y / block);
+    let low = Infinity, high = -Infinity;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      let cx = bx + dx; const cy = by + dy;
+      if (wrapLongitude) cx = ((cx % blocksX) + blocksX) % blocksX;
+      if (cx < 0 || cx >= blocksX || cy < 0 || cy >= blocksY) continue;
+      low = Math.min(low, blockLow[cy * blocksX + cx]!); high = Math.max(high, blockHigh[cy * blocksX + cx]!);
+    }
+    return high > low ? high - low : 0;
+  };
+
   /** Active ordinal of grid cell (x, y), or -1. */
   const cell = (x: number, y: number): number => {
     if (wrapLongitude) x = ((x % width) + width) % width;
@@ -160,7 +181,9 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
     // Coarser grids resolve no lee wave: same-sign motion above their boundary layer is large-scale ascent, which stays.
     // A column without the window removes nothing and dilutes its neighbours' removal in the filter.
     if (!removesAloft) return;
-    const deep = aloftW(input.levels, count, input.terrainM, input.surfacePressureHpa, h);
+    // Wave needs terrain to raise it: over plains, motion that continues aloft is a front's or a dry line's own and stays.
+    const raised = Math.min(1, Math.max(0, (relief(x, y) - P.aloftFlatReliefM) / (P.aloftWaveReliefM - P.aloftFlatReliefM)));
+    const deep = raised > 0 ? raised * aloftW(input.levels, count, input.terrainM, input.surfacePressureHpa, h) : 0;
     aloft[i] = Math.abs(deep) <= MAX_W_MPS ? deep : 0;
   }
 
@@ -240,11 +263,12 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
     for (let i = 0; i < n; i++) convergence[i] = gate[i] === EVALUATED ? windConvergence(i, scaledU, scaledV) : NaN;
     if (layers.includes('bl-convergence') || layers.includes('bl-terrain-w')) {
       const meanW = depth, forcedW = terrain, deepW = windV;
-      filter(rawW, gate, meanW); filter(terrainW, gate, forcedW); filter(aloft, gate, deepW);
+      filter(rawW, gate, meanW); filter(terrainW, gate, forcedW);
+      if (removesAloft) filter(aloft, gate, deepW);
       for (let i = 0; i < n; i++) {
         const w = meanW[i]!, forced = forcedW[i]!;
         // A thin or missing terrain part withholds both layers; missing motion aloft removes nothing.
-        const kept = w === THIN || forced === THIN ? THIN : Number.isNaN(forced) ? NaN : unexplainedW(w, forced, Number.isFinite(deepW[i]!) ? deepW[i]! : 0);
+        const kept = w === THIN || forced === THIN ? THIN : Number.isNaN(forced) ? NaN : unexplainedW(w, forced, removesAloft && Number.isFinite(deepW[i]!) ? deepW[i]! : 0);
         if (layers.includes('bl-convergence')) emit('bl-convergence', i, kept);
         if (layers.includes('bl-terrain-w')) emit('bl-terrain-w', i, kept === THIN ? THIN : w - kept);
       }
