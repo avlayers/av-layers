@@ -7,6 +7,7 @@ import { getProduct } from '@av/contracts/models';
 import { createNormalizedFrameTarget } from '../provider.js';
 import { createSplitGribAcquisitionSession } from './acquire.js';
 import { splitGribRunSentinelUrls } from './discover.js';
+import { omegaFromGeometricWPaS } from '@av/thermodynamics';
 import { splitGribFieldUrl } from './fields.js';
 import { splitSource, type SplitSource } from './source.js';
 
@@ -19,7 +20,7 @@ const source = splitSource({ ...product,
   capabilities: { ...product.capabilities, maxVerticalLevels: 1 },
   upstream: { ...configured.upstream, modelLevels: [74], nativeGrid: { ...configured.upstream.nativeGrid!, pointCount: 4 },
     auxSurface: { u10mMps: configured.upstream.auxSurface!.u10mMps!, v10mMps: configured.upstream.auxSurface!.v10mMps! },
-    auxLevels: { uWindMps: configured.upstream.auxLevels!.uWindMps!, vWindMps: configured.upstream.auxLevels!.vWindMps! } }
+    auxLevels: { uWindMps: configured.upstream.auxLevels!.uWindMps!, vWindMps: configured.upstream.auxLevels!.vWindMps!, omegaPaS: configured.upstream.auxLevels!.omegaPaS! } }
 });
 const activeIndices = Uint32Array.of(0, 1, 2, 3);
 const directories: string[] = [];
@@ -44,7 +45,7 @@ function values({ field, hour, level }: Request): readonly number[] {
   if (field === 'CLAT') return [49.9375, 50, 49.9375, 50];
   if (field === 'CLON') return [10.0625, 10, 10, 10.0625];
   const offset = { HSURF: 100, HHL: level === 75 ? 100 : 120, T_2M: 280, QV_2M: 1 / 256,
-    PS: 100000, T: 270, P: 99000, U: -2, V: 4, U_10M: -2, V_10M: 4 }[field];
+    PS: 100000, T: 270, P: 99000, U: -2, V: 4, U_10M: -2, V_10M: 4, W: level === 75 ? 3 : 1 }[field];
   return Array.from({ length: 4 }, (_, cell) => {
     if (field === 'ASHFL_S') return -10 * (hour - 1) - cell;
     if (field === 'ALHFL_S') return -10 * (hour + 1) - cell;
@@ -117,6 +118,11 @@ it('maps whole columns and statistical companions into shared targets and replay
     expect([...frame.auxSurface!.u10mMps!.values]).toEqual([-1, 1, 0, -2]); expect([...frame.auxLevels!.vWindMps![0]!.values]).toEqual([3, 1, 2, 4]);
     expect([...frame.sensibleHeatFluxWm2]).toEqual([41, 43, 42, 40]); expect([...frame.latentHeatFluxWm2]).toEqual([61, 63, 62, 60]);
     expect([...frame.precipitationMmPerHour!]).toEqual([2, 4, 3, 1]);
+    // Half levels 74 and 75 carry w = 1 + cell and 3 + cell m/s: level 74's omega is their mean, 2 + cell, at its own pressure and temperature.
+    const omega = [...frame.auxLevels!.omegaPaS![0]!.values], pressure = [...frame.pressurePa![0]!], temperature = [...frame.tempK[0]!];
+    const native = [3, 5, 4, 2]; // Native cells 1, 3, 2, 0, as the 10 m wind above shows.
+    omega.forEach((value, i) => expect(value).toBeCloseTo(omegaFromGeometricWPaS(native[i]!, pressure[i]! / 100, temperature[i]! - 273.15, 0), 5));
+    expect(omega.every(value => value < 0)).toBe(true);
     expect(frame.intervals.usedCompanion).toBe(true);
     expect(frame.receipt.nativeGrid).toMatchObject({ number: 62, pointCount: 4, uuid: configured.upstream.nativeGrid!.uuid });
     expect(frame.receipt.remapping).toBeDefined();

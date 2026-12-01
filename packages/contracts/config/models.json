@@ -31,7 +31,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 21, "daylightFrames": "all-hours"},
       "grid": {
@@ -180,7 +180,8 @@
         "wind-10m-v",
         "wind-gust-10m",
         "bl-mean-wind-u",
-        "bl-mean-wind-v"
+        "bl-mean-wind-v",
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "all-hours"},
       "grid": {
@@ -278,7 +279,8 @@
         "auxLevels": {
           "spfhKgKg": {"field": "QV", "kind": "model-level", "parameter": [1, 0], "surface": [150, null, 150], "unit": "kg/kg"},
           "uWindMps": {"field": "U", "kind": "model-level", "parameter": [2, 2], "surface": [150, null, 150], "unit": "m/s"},
-          "vWindMps": {"field": "V", "kind": "model-level", "parameter": [2, 3], "surface": [150, null, 150], "unit": "m/s"}
+          "vWindMps": {"field": "V", "kind": "model-level", "parameter": [2, 3], "surface": [150, null, 150], "unit": "m/s"},
+          "omegaPaS": {"field": "W", "kind": "half-level", "parameter": [2, 9], "surface": [150, null, 101], "unit": "Pa/s", "conversion": "geometric-w-to-omega"}
         }
       },
       "terrainSubdivisionFactor": 5,
@@ -313,7 +315,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 25, "daylightFrames": "all-hours"},
       "grid": {
@@ -459,7 +461,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 40, "daylightFrames": "all-hours"},
       "grid": {
@@ -539,7 +541,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 40, "daylightFrames": "all-hours"},
       "grid": {

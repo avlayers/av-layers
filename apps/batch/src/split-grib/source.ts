@@ -1,5 +1,5 @@
 import z from 'zod';
-import { MAX_GRID_CELLS, regularLatLonGridSchema, rotatedLatLonGridSchema, type ModelDefinition } from '@av/contracts';
+import { isConvergenceLayer, MAX_GRID_CELLS, regularLatLonGridSchema, rotatedLatLonGridSchema, type ModelDefinition } from '@av/contracts';
 import { AUX_SURFACE_UNITS, AUX_LEVEL_UNITS } from '@av/forecast/inputs';
 import { assertSplitWeatherBindings, requiredAuxiliaryFields, selectConfiguredFields, type AuxiliaryRequirements } from '@av/forecast/direct-scalars';
 
@@ -10,11 +10,13 @@ const field = z.object({ field: z.string().min(1), kind: z.enum(['time-invariant
   statistic: z.number().int().optional(),
   sentinel: z.union([z.number().finite(), z.array(z.number().finite()).min(1).max(8)]).optional() }).strict();
 const flux = field.extend({ scale: z.union([z.literal(1), z.literal(-1)]) });
-const auxiliary = field.omit({ statistic: true }).extend({ unit: z.string().min(1), scale: z.number().finite().positive().default(1) });
+const auxiliary = field.omit({ statistic: true }).extend({ unit: z.string().min(1), scale: z.number().finite().positive().default(1),
+  /** Geometric w (m/s) read as omega on full levels, from the two half levels around each. */
+  conversion: z.literal('geometric-w-to-omega').optional() });
 const auxSurfaceSchema = z.partialRecord(z.enum(Object.keys(AUX_SURFACE_UNITS) as [keyof typeof AUX_SURFACE_UNITS, ...Array<keyof typeof AUX_SURFACE_UNITS>]),
   auxiliary.extend({ kind: z.literal('single-level'), statistic: z.literal(2).optional() }));
 const auxLevelsSchema = z.partialRecord(z.enum(Object.keys(AUX_LEVEL_UNITS) as [keyof typeof AUX_LEVEL_UNITS, ...Array<keyof typeof AUX_LEVEL_UNITS>]),
-  auxiliary.extend({ kind: z.enum(['model-level', 'isobaric-level']) }));
+  auxiliary.extend({ kind: z.enum(['model-level', 'isobaric-level', 'half-level']) }));
 const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: z.string().min(1), centre: z.number().int().nonnegative(),
   urlTemplate: z.string().url(),
   /** Hosts that serve the same objects at the same path, tried before `urlTemplate` for object reads. Discovery uses `urlTemplate` only. */
@@ -82,9 +84,13 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
       if ('statistic' in spec && spec.statistic !== undefined && name !== 'gust10mMps') throw new Error('Split GRIB interval maximum is supported for wind gusts');
     }
   }
-  for (const spec of Object.values(upstream.auxLevels ?? {})) {
-    if (spec.kind !== expectedAuxLevelKind) throw new Error(`Invalid auxiliary Split GRIB level kind ${spec.kind}`);
+  for (const [name, spec] of Object.entries(upstream.auxLevels ?? {})) {
+    // Half-level vertical velocity is the one field read between model levels: geometric w, averaged onto each full level as omega.
+    const halfLevelW = spec.kind === 'half-level' && verticalCoordinate === 'model-levels' && name === 'omegaPaS' && spec.conversion !== undefined;
+    if (spec.kind !== expectedAuxLevelKind && !halfLevelW) throw new Error(`Invalid auxiliary Split GRIB level kind ${spec.kind}`);
+    if (spec.conversion !== undefined && !halfLevelW) throw new Error('Split GRIB w conversion is for half-level omega on model levels');
   }
+  if (model.layers.some(isConvergenceLayer) && !upstream.auxLevels?.omegaPaS) throw new Error('Split GRIB convergence requires vertical motion (auxLevels.omegaPaS)');
   for (const [fields, u, v] of [[upstream.auxSurface, 'u10mMps', 'v10mMps'], [upstream.auxLevels, 'uWindMps', 'vWindMps']] as const) {
     if (Object.hasOwn(fields ?? {}, u) !== Object.hasOwn(fields ?? {}, v)) throw new Error('Auxiliary Split GRIB wind components must be configured together');
   }

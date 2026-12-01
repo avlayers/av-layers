@@ -30,7 +30,7 @@ export function splitGribFieldUrl(source: SplitSource,
   }
   const level = options.level;
   const isHalfLevel = source.upstream.fields.halfLevelHeight !== undefined && field === source.upstream.fields.halfLevelHeight.field;
-  const levelRequired = spec.kind === 'model-level' || spec.kind === 'isobaric-level' || isHalfLevel;
+  const levelRequired = spec.kind === 'model-level' || spec.kind === 'isobaric-level' || spec.kind === 'half-level' || isHalfLevel;
   if (spec.kind === 'isobaric-level') {
     if (!Number.isInteger(level) || !source.pressureLevelsHpa.includes(level!)) throw new Error('Invalid source vertical level');
   } else if (levelRequired && (!Number.isInteger(level) || level! < 1 || level! > (spec.kind === 'model-level' ? source.modelLevels[0]! : source.halfLevels.at(-1)!))) {
