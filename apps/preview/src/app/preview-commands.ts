@@ -1,6 +1,6 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { PointHorizon, UnitSystem } from '@av/client';
+import type { GeoPoint, PointHorizon, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import type { SiteResultGroup } from '../features/sites/site-search';
@@ -36,10 +36,14 @@ export interface PreviewCommands {
   locate(): void;
   /** Starts loading the world's launches for search; resolves when `findSites` may find more than before. */
   prepareSiteSearch(): Promise<void>;
-  /** Launches matching `query`, or recent and nearby ones for an empty query, measured from the map centre. */
-  findSites(query: string): readonly SiteResultGroup[];
-  /** Moves the map to `site`, opens its forecast and remembers a named one as recent. */
+  /** Results for `query` measured from the map centre; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
+  findSites(query: string, from?: GeoPoint): readonly SiteResultGroup[];
+  /** The user's position for search, or null where the browser gives none. */
+  locateForSearch(): Promise<GeoPoint | null>;
+  /** Moves the map to `site` and opens its forecast. */
   openSite(site: Site): void;
+  /** Saves the open launch as a favourite, or drops it. */
+  toggleFavoriteSite(): void;
   closePoint(): void;
   refreshPointDiagnostics(): void;
 }

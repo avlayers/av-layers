@@ -28,14 +28,17 @@ interface Preferences {
   theme(): MapTheme | null;
   pointViewMode(): PointViewMode | null;
   wind(): StoredWindPreferences | null;
-  /** Launches opened from search, latest first. */
+  /** Named launches opened, latest first; each a name and coordinates. */
   recentSites(): Site[];
+  /** Launches the user saved, latest first. */
+  favoriteSites(): Site[];
   setUnits(units: UnitSystem): void;
   setOpacityChoices(choices: OpacityChoices): void;
   setTheme(theme: MapTheme): void;
   setPointViewMode(mode: PointViewMode): void;
   setWind(state: WindControlState, fixedHeight: number): void;
   setRecentSites(sites: readonly Site[]): void;
+  setFavoriteSites(sites: readonly Site[]): void;
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
@@ -76,23 +79,27 @@ interface StartupSnapshot {
 export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture): StartupSnapshot {
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
+  const storedSites = (key: string): Site[] => {
+    try {
+      const stored: unknown = JSON.parse(read(key) ?? '[]');
+      return !Array.isArray(stored) ? [] : stored.filter(site => typeof site?.name === 'string' && site.name && Number.isFinite(site.lat) && Number.isFinite(site.lon) && Math.abs(site.lat) <= 85 && Math.abs(site.lon) <= 180)
+        .map(site => ({ name: site.name as string, lat: site.lat as number, lon: site.lon as number }));
+    } catch { return []; }
+  };
   const preferences: Preferences = {
     units() { const value = read('preview-units'); return value === 'imperial' ? 'imperial' : value === 'metric' ? 'metric' : null; },
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
-    recentSites() {
-      try {
-        const stored: unknown = JSON.parse(read('preview-recent-sites') ?? '[]');
-        return Array.isArray(stored) ? stored.filter((site): site is Site => typeof site?.name === 'string' && Math.abs(site.lat) <= 85 && Math.abs(site.lon) <= 180 && ['string', 'undefined'].includes(typeof site.country)) : [];
-      } catch { return []; }
-    },
+    recentSites: () => storedSites('preview-recent-sites'),
+    favoriteSites: () => storedSites('preview-favorite-sites'),
     setUnits(units) { write('preview-units', units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
+    setFavoriteSites(sites) { write('preview-favorite-sites', JSON.stringify(sites)); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); }
   };
   const query = previewQuery(search, offline), storedWind = preferences.wind(), display = resolveDisplay(query, preferences);

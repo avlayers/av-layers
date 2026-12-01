@@ -52,11 +52,6 @@ export class SitesChannel implements MapChannel {
     return radius > 0 ? this.catalog.nearest(point, radius) : null;
   }
 
-  /** The name of the loaded launch at exactly `point`, or null. */
-  nameAt(point: GeoPoint): string | null {
-    return this.catalog.at(point)?.name || null;
-  }
-
   update(view: ChannelView): void {
     if (view.theme === this.theme && view.peeking === this.peeking) return;
     const repaint = view.theme !== this.theme;

@@ -1,28 +1,55 @@
 import type { GeoPoint } from '@av/client';
 import { SITE_TILES } from './site-tiles';
 
-/** One source's launches in a tile file (written by `pnpm sites:build`, see README). */
+/** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
 interface SiteSection {
   readonly name: readonly string[];
   /** 1e-5° integers, each the difference from the previous row. */
   readonly lat: readonly number[];
   readonly lon: readonly number[];
-  /** Country codes, in the search index only. */
-  readonly cc?: readonly string[];
+  /** Tiles: wind directions, see `Site.wind`. */
+  readonly wind?: readonly number[];
+  /** Tiles: the launch's ParaglidingEarth site number, or 0. */
+  readonly ref?: readonly number[];
+  /** Index: row of the file's `regions`, or -1. */
+  readonly rg?: readonly number[];
+  /** Index: metres above sea level, or 0 where unknown. */
+  readonly alt?: readonly number[];
+  /** Index: the English name where it differs, else ''. */
+  readonly en?: readonly string[];
 }
 
-/** A file's launches from every source, as columns. */
+/** The search index: a section per source, the regions their `rg` columns point into, and towns with a launch nearby. */
+interface SiteIndex {
+  readonly regions?: readonly (readonly [name: string, country: string, english?: string])[];
+  readonly places?: SiteSection;
+  readonly pge?: SiteSection;
+  readonly osm?: SiteSection;
+}
+
+/** A tile's launches from every source, as columns. */
 interface SiteTile {
   readonly name: readonly string[];
   readonly lat: Float64Array;
   readonly lon: Float64Array;
-  readonly country: readonly string[];
+  readonly wind: Uint16Array;
+  readonly ref: Uint32Array;
 }
 
 export interface Site extends GeoPoint {
   readonly name: string;
-  /** ISO 3166-1 alpha-2 code, where the search index gives one. */
+  /** From a loaded tile: two bits per compass sector from N clockwise, 2 good and 1 possible; 0 or absent where unknown. */
+  readonly wind?: number;
+  /** From a loaded tile: the launch's ParaglidingEarth site number, where it has one. */
+  readonly ref?: number;
+  /** From the search index: the first-level division (state, canton, département), its English name where that differs, and the ISO 3166-1 alpha-2 country code. */
+  readonly region?: string;
+  readonly regionEnglish?: string;
   readonly country?: string;
+  /** From the search index: metres above sea level. */
+  readonly altitude?: number;
+  /** From the search index: the English name where it differs. */
+  readonly english?: string;
 }
 
 /** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
@@ -64,34 +91,60 @@ export function tilesFor(bounds: { west: number; south: number; east: number; no
   return [...keys].sort((a, b) => a[1] - b[1]).slice(0, MAX_TILES).map(([key]) => key);
 }
 
-function decode(body: Partial<Record<string, SiteSection>>): SiteTile {
-  const sections = Object.values(body).filter((section): section is SiteSection =>
-    !!section && section.name.length === section.lat.length && section.name.length === section.lon.length);
-  const size = sections.reduce((sum, section) => sum + section.name.length, 0);
-  const name: string[] = [], country: string[] = [], lat = new Float64Array(size), lon = new Float64Array(size);
-  let row = 0;
-  for (const section of sections) {
-    let y = 0, x = 0;
-    for (let i = 0; i < section.name.length; i++, row++) {
-      y += section.lat[i]!; x += section.lon[i]!;
-      name.push(section.name[i]!); country.push(section.cc?.[i] ?? ''); lat[row] = y / 1e5; lon[row] = x / 1e5;
-    }
-  }
-  return { name, lat, lon, country };
+const sound = (section: SiteSection | undefined): section is SiteSection =>
+  !!section && Array.isArray(section.name) && section.name.length === section.lat?.length && section.name.length === section.lon?.length
+  && section.name.every(name => typeof name === 'string');
+
+/** Calls `row` with each launch of `section` and its coordinates in degrees. */
+function eachRow(section: SiteSection, row: (i: number, lat: number, lon: number) => void): void {
+  let y = 0, x = 0;
+  for (let i = 0; i < section.name.length; i++) { y += section.lat[i]!; x += section.lon[i]!; row(i, y / 1e5, x / 1e5); }
 }
 
+function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
+  const sections = [body.pge, body.osm].filter(sound), size = sections.reduce((sum, section) => sum + section.name.length, 0);
+  const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), ref: new Uint32Array(size) };
+  for (const section of sections) {
+    eachRow(section, (i, lat, lon) => {
+      const row = tile.name.push(section.name[i]!) - 1;
+      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = section.wind?.[i] ?? 0; tile.ref[row] = section.ref?.[i] ?? 0;
+    });
+  }
+  return tile;
+}
+
+function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
+  const sites: Site[] = [], places: Site[] = [], regions = Array.isArray(body.regions) ? body.regions : [];
+  const area = (section: SiteSection, i: number) => {
+    const [region, country, regionEnglish] = regions[section.rg?.[i] ?? -1] ?? [];
+    return { ...(region ? { region } : {}), ...(regionEnglish ? { regionEnglish } : {}), ...(country ? { country } : {}) };
+  };
+  for (const section of [body.pge, body.osm].filter(sound)) {
+    eachRow(section, (i, lat, lon) => {
+      const altitude = section.alt?.[i], english = section.en?.[i];
+      sites.push({ name: section.name[i]!, lat, lon, ...area(section, i), ...(altitude ? { altitude } : {}), ...(english ? { english } : {}) });
+    });
+  }
+  const towns = body.places;
+  if (sound(towns)) eachRow(towns, (i, lat, lon) => places.push({ name: towns.name[i]!, lat, lon, ...area(towns, i) }));
+  return { sites, places };
+}
+
+const siteAt = (tile: SiteTile, i: number): Site =>
+  ({ name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, ...(tile.wind[i] ? { wind: tile.wind[i] } : {}), ...(tile.ref[i] ? { ref: tile.ref[i] } : {}) });
+
 function* sitesIn(tile: SiteTile): Generator<Site> {
-  for (let i = 0; i < tile.name.length; i++) yield { name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, country: tile.country[i]! };
+  for (let i = 0; i < tile.name.length; i++) yield siteAt(tile, i);
 }
 
 /**
  * Launches by z6 tile, fetched on demand from `/sites/<version>/<key>.json` (immutable) and kept for the page's life.
- * `nearest` reads only tiles already loaded. `loadWorld` adds every named launch for search.
+ * `nearest` reads only tiles already loaded. `loadWorld` adds every named launch and the towns near them for search.
  */
 export class SiteCatalog {
   /** A number is when a failed tile may be asked for again. */
   private readonly tiles = new Map<number, SiteTile | 'loading' | number>();
-  private world: readonly Site[] | null = null;
+  private world: { readonly sites: readonly Site[]; readonly places: readonly Site[] } | null = null;
   private worldLoad: Promise<void> | null = null;
 
   constructor(private readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
@@ -102,22 +155,31 @@ export class SiteCatalog {
       const known = this.tiles.get(key);
       if (known !== undefined && !(typeof known === 'number' && known <= this.now())) continue;
       this.tiles.set(key, 'loading');
-      this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(
-        body => { const tile = decode(body as Partial<Record<string, SiteSection>>); this.tiles.set(key, tile); onTile([...sitesIn(tile)]); },
+      // A body that will not decode counts as a failed fetch.
+      this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(body => decodeTile(body as Pick<SiteIndex, 'pge' | 'osm'>)).then(
+        tile => { this.tiles.set(key, tile); onTile([...sitesIn(tile)]); },
         () => { this.tiles.set(key, this.now() + RETRY_MS); });
     }
   }
 
-  /** Loads the world's named launches from `index.json` once; a failed load is retried by the next call. */
+  /** Loads the search index (`index.json`) once; a failed load is retried by the next call. */
   loadWorld(): Promise<void> {
-    return this.worldLoad ??= this.fetcher(`/sites/${SITE_TILES.version}/index.json`).then(
-      body => { this.world = [...sitesIn(decode(body as Partial<Record<string, SiteSection>>))]; },
+    return this.worldLoad ??= this.fetcher(`/sites/${SITE_TILES.version}/index.json`).then(body => decodeIndex(body as SiteIndex)).then(
+      world => { this.world = world; },
       () => { this.worldLoad = null; });
   }
 
   /** The named launches to search: the world's once loaded (the same array each call), until then the loaded tiles'. */
   named(): readonly Site[] {
-    return this.world ?? [...this.sites()].filter(site => site.name);
+    return this.world?.sites ?? [...this.sites()].filter(site => site.name);
+  }
+
+  /** Whether the search index has arrived. */
+  get worldLoaded(): boolean { return this.world !== null; }
+
+  /** Towns with a launch nearby, once the search index has loaded. */
+  places(): readonly Site[] {
+    return this.world?.places ?? [];
   }
 
   /** Every launch of the loaded tiles. */
@@ -139,16 +201,19 @@ export class SiteCatalog {
         let dLon = tile.lon[i]! - point.lon;
         if (dLon > 180) dLon -= 360; else if (dLon < -180) dLon += 360;
         const d2 = (dLat * RAD) ** 2 + (dLon * RAD * cosLat) ** 2;
-        if (d2 <= bestD2) { bestD2 = d2; best = { name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]! }; }
+        if (d2 <= bestD2) { bestD2 = d2; best = siteAt(tile, i); }
       }
     }
     return best;
   }
 
-  /** The loaded launch whose coordinates are `point`'s, or null. Snapped and searched points carry the catalog's own values. */
+  /**
+   * The launch whose coordinates are `point`'s, with what its tile and the search index each know of it, or null.
+   * Snapped and searched points carry the catalog's own values.
+   */
   at(point: GeoPoint): Site | null {
     const same = (site: Site) => Math.abs(site.lat - point.lat) < 1e-7 && Math.abs(site.lon - point.lon) < 1e-7;
-    const site = this.nearest(point, 0.05);
-    return site && same(site) ? site : this.world?.find(same) ?? null;
+    const near = this.nearest(point, 0.05), tiled = near && same(near) ? near : null, indexed = this.world?.sites.find(same);
+    return tiled || indexed ? { ...indexed, ...tiled } as Site : null;
   }
 }

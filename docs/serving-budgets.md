@@ -177,12 +177,13 @@ concurrently. See [point-products.ts](../packages/contracts/src/point-products.t
 
 The preview loads [site tiles](../apps/preview/src/features/sites/README.md)
 for the view and half a view around it, at most 24 per move, nearest the
-centre first. A tile is at most 24 KB gzip
+centre first. A tile is at most 28 KB gzip (the largest is 26.3 KB)
 ([site-catalog.test.ts](../apps/preview/src/features/sites/site-catalog.test.ts))
 and immutable in the browser cache. The page keeps the names and 16 bytes of
-coordinates per launch of the tiles it has loaded. Launch search loads the
-world's named launches once, when the pointer or focus reaches its button: at
-most 210 KB gzip, immutable like the tiles.
+coordinates per launch of the tiles it has loaded. Launch search loads its
+index once, when the pointer or focus reaches its button: at most 280 KB gzip
+(272 KB measured: 14,627 named launches with region, altitude and English
+name, 1,614 regions, 2,100 towns), immutable like the tiles.
 
 ## Memory envelope
 

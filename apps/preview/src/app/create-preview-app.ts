@@ -17,7 +17,7 @@ import { createCompactTimeline } from '../features/timeline/timeline-controller'
 import { installBrowserLifecycle } from '../platform/browser-lifecycle';
 import { constrainedNetwork } from '../platform/network';
 import type { PreviewStore } from '../stores/app-store';
-import { createCommands } from './command-handlers';
+import { createCommands, RECENT_SITES, withSite } from './command-handlers';
 import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
@@ -215,7 +215,15 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => commands.selectModel(model),
-      siteName: at => sites?.nameAt(at) ?? null, siteChanged: () => ops.writeUrl('replace'),
+      siteAt: at => {
+        const site = catalog?.at(at);
+        return site?.name ? { ...site, favorite: startup.preferences.favoriteSites().some(saved => saved.lat === site.lat && saved.lon === site.lon) } : null;
+      },
+      siteChanged: () => {
+        ops.writeUrl('replace');
+        const at = live.point?.site(), site = at && catalog?.at(at);
+        if (site) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
+      },
       destroyed: () => state.destroyed
     });
 

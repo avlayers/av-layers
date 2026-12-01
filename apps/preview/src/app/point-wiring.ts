@@ -6,6 +6,7 @@ import { easePointIntoClearView } from '../features/point/point-camera';
 import { createPointFeature, type PointFeature, type PointWind } from '../features/point/point-feature';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
+import type { Site } from '../features/sites/site-catalog';
 import type { PreviewStore } from '../stores/app-store';
 
 type Coords = { lat: number; lon: number };
@@ -38,8 +39,8 @@ interface PointWiringOptions {
   /** Reads other models for the Models view; without it the point card has no Models view. */
   readonly api?: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
   readonly selectModel: (model: ModelId) => void;
-  /** Name of the flying site at exactly this point, which then labels the card. */
-  readonly siteName: (point: Coords) => string | null;
+  /** The named flying site at exactly this point, which then labels the card, with whether the user saved it. */
+  readonly siteAt: (point: Coords) => (Site & { readonly favorite: boolean }) | null;
   /** The open point became, or stopped being, a named flying site. */
   readonly siteChanged: () => void;
 }
@@ -68,14 +69,17 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let ease: { point: Coords; settled: boolean } | null = null;
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null;
+  let spot: ReturnType<PointWiringOptions['siteAt']> = null;
   /** Reads the site at the open point and reports a change of the linked site. */
   const syncSite = (): void => {
-    site = coords && options.siteName(coords);
+    spot = coords && options.siteAt(coords);
+    site = spot?.name ?? null;
     const next = site ? coords : null;
     if (next === linked) return;
     linked = next;
     options.siteChanged();
   };
+  const siteView = () => spot && { wind: spot.wind, ref: spot.ref, favorite: spot.favorite };
   let elevation: Elevation = { metres: null, reference: null };
 
   const syncBarReserve = (): void => {
@@ -88,7 +92,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();
     syncSite();
-    if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units) });
+    if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units), site: siteView() });
   };
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => {
     const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
@@ -167,10 +171,10 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         // Switching models closes the point first, so a reopen for the switch restores the view.
         if (keepComparing) comparing = true; else stopComparing();
         keepComparing = false; reopenAt = null;
-        writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units) });
+        writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), site: siteView() });
         easeAfterLayout(ease);
       },
-      close: () => { forget(); writer.point({ open: false, status: '', wind: '' }); },
+      close: () => { forget(); writer.point({ open: false, status: '', wind: '', site: null }); },
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
