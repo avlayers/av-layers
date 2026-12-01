@@ -34,8 +34,8 @@ describe('boundaryLayerW', () => {
     expect(forced).toBeLessThan(1);
   });
 
-  it('is unavailable without an interior level, past the profile top or with missing motion inside', () => {
-    expect(mean(column(() => 1, [600, 3000]), 1500)).toBeNull();
+  it('interpolates across a layer between two levels, and is unavailable past the profile top or with missing motion inside', () => {
+    expect(mean(column(() => 1, [600, 3000]), 1500)).toBeCloseTo(1, 6);
     expect(mean(column(() => 1, [600, 800, 1000]), 1500)).toBeNull();
     const gap = column(() => 1); gap[3] = { ...gap[3]!, omegaPaS: null };
     expect(mean(gap, 1500)).toBeNull();

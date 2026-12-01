@@ -38,8 +38,8 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   minimumDepthM: 300,
   showerRateMmPerHour: 1,
   filterWidthCells: 1,
-  minimumFilterSigmaM: 2000,
+  minimumFilterSigmaM: 6000,
   filterTruncationSigmas: 3,
-  minimumFilterWeight: 0.7,
+  minimumFilterWeight: 0.5,
   terrainDecayMeanFactor: 0.375
 } as const);
