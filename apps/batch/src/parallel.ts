@@ -550,6 +550,7 @@ export async function finalizeForecastBuild(planPath: string, options: Pick<Buil
   return finalizeBuild({ ...options, ...await inputsFor(plan.model, plan.numericWind === true), plan });
 }
 
+/** Match a build to its shard receipts. Callers pass the returned receipts to `validateBuild`, which HEADs them. */
 export async function verifyBuildReceipts(root: string, manifest: ManifestV5, store: ObjectStorage, signal?: AbortSignal, trustedInputs?: ForecastInputs, onNumericReceipts?: (receipts: ObjectReceipt[]) => void): Promise<ObjectReceipt[]> {
   const plan = await readBuildPlan(localPath(root, 'plan.json'));
   const inputs = trustedInputs ?? await inputsFor(plan.model, plan.numericWind === true), admitted = await admitPlan(plan, { ...inputs, out: root, signal }, true);

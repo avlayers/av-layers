@@ -347,6 +347,21 @@ it('publishes a frozen build across main commits that leave the producer unchang
   expect(fake.publish).toHaveBeenCalledOnce();
   expect(log).toHaveBeenCalledWith(expect.stringContaining('without producer changes'));
 });
+it('publishes when main advances without producer changes during assembly', async () => {
+  fake.gh.mockResolvedValueOnce({ stdout: revision }).mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: '' });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  await finalizeAndPublish();
+  expect(fake.gh).toHaveBeenCalledTimes(4);
+  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.gh.mock.invocationCallOrder[1]);
+  expect(fake.publish).toHaveBeenCalledOnce();
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('without producer changes'));
+});
+it('reports a main fetch failure at publication time without publishing', async () => {
+  fake.gh.mockResolvedValueOnce({ stdout: revision }).mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockRejectedValueOnce(new Error('fetch timed out'));
+  await expect(finalizeAndPublish()).rejects.toThrow('fetch timed out');
+  expect(fake.finalize).toHaveBeenCalledOnce();
+  expect(fake.publish).not.toHaveBeenCalled();
+});
 it('reports a failed main fetch as itself before publication', async () => {
   fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockRejectedValueOnce(new Error('fetch timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow('fetch timed out');
