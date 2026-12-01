@@ -756,7 +756,7 @@
         "expectedRunsPerDay": 1,
         "window": {"hourlyThrough": 48, "endHour": 48, "tailStepHours": 1, "minHorizonHours": 30, "framesPerShard": 2}
       },
-      "freshness": {"maxCycleAgeHours": 14},
+      "freshness": {"maxCycleAgeHours": 18},
       "monitoring": {"environments": [], "maxCycleAgeHours": 42, "minHorizonHours": 6},
       "coverage": {
         "id": "wrf-nz-alps-1p5km-land",

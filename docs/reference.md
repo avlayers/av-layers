@@ -212,7 +212,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cape-jkg` definition: `av-wrf-afwa-mucape-max-theta-e-pressure-gt-500hpa-v1`.
 - `cloud-cover-total` definition: `av-wrf-cloud-total-pct-v1`.
 - `cloud-cover-low` definition: `av-wrf-ecmwf-sigma-ge-0p8-max-random-overlap-v1`.
-- Publication timing: cycle age at most 14 hours; remaining horizon at least 30 hours.
+- Publication timing: cycle age at most 18 hours; remaining horizon at least 30 hours.
 - Monitoring: environments none; cycle age at most 42 hours; remaining horizon at least 6 hours.
 
 ### WRF-NOVA (wrf-va-1km-soaring)
