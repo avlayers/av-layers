@@ -67,7 +67,7 @@ interface PlannedGroup {
   readonly shards: readonly PlannedShard[];
 }
 
-/** Equal staging and upload lane counts, largest first; each lane reserves four shard copies. */
+/** Lane caps, largest first; staging and uploads each take up to the cap their work needs, and each remote lane reserves four shard copies. */
 const TRANSFER_LANES = [4, 2, 1] as const;
 
 interface ServingTransfers { readonly stage: number; readonly upload: number; readonly workingBytes: number }
@@ -81,7 +81,7 @@ function servingTransfers(input: ServingPlan, groups: readonly PlannedGroup[], l
     return { stage: 1, upload: 0, workingBytes: lane + mergeBytes };
   }
   const staged = new Set<number>();
-  let stageWork = 1, uploadWork = 1;
+  let stageWork = 0, uploadWork = 1;
   for (const group of groups) {
     const fresh = group.sources.filter(source => !staged.has(source.partIndex));
     for (const source of fresh) staged.add(source.partIndex);
@@ -89,8 +89,9 @@ function servingTransfers(input: ServingPlan, groups: readonly PlannedGroup[], l
     uploadWork = Math.max(uploadWork, group.shards.length);
   }
   for (const lanes of TRANSFER_LANES) {
-    const stage = Math.min(lanes, stageWork), upload = Math.min(lanes, uploadWork), workingBytes = lane * (stage + upload) + mergeBytes;
-    if (workingBytes <= availableBytes) return { stage, upload, workingBytes };
+    // Hard links stage local inputs without buffers, so they need a lane but no reservation.
+    const downloads = Math.min(lanes, stageWork), upload = Math.min(lanes, uploadWork), workingBytes = lane * (downloads + upload) + mergeBytes;
+    if (workingBytes <= availableBytes) return { stage: Math.max(1, downloads), upload, workingBytes };
   }
   throw new Error('Serving compaction exceeds memory budget');
 }

@@ -79,8 +79,8 @@ per job. The [planner](../apps/batch/src/parallel.ts) balances those frames acro
 the target groups. Publish stages verified scalar inputs on disk and streams
 24-frame sample groups through the [merger](../apps/batch/src/sample-pack-v5.ts).
 [Compaction admission](../apps/batch/src/serving-groups.ts) checks temporary disk
-against free space and picks 4, 2 or 1 download and upload lanes that fit the
-working set before any transfer. It counts new serving outputs and live
+against free space and caps download and upload lanes at 4, 2 or 1, whichever
+fits the working set, before any transfer. It counts new serving outputs and live
 downloaded inputs; existing local inputs use hardlinks. Completed groups release
 their staged inputs. Profiles retain their compute groups. Validation HEADs every
 remote object receipt once, and publication reuses those sealed receipts in the

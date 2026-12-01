@@ -312,3 +312,10 @@ it('caps staging at four lanes when a group has more source shards', async () =>
   for (const part of input.parts) for (const shard of part.shards) expect(input.store.gets.filter(key => key === shard.key)).toHaveLength(1);
   for (const shard of result.shards) expect(input.store.objects.get(shard.key)).toEqual(new Uint8Array(packed(shard.firstFrame, shard.frameCount).bytes[shard.blockShard]!));
 });
+it('reserves no download lane when every input is local', async () => {
+  const input = await fixture(), keys = await localInputs(input), resources = servingGroupResources(input, keys);
+  expect([resources.stageLanes, resources.uploadLanes]).toEqual([1, 1]);
+  expect(resources.workingBytes - servingGroupResources(input, keys, false).workingBytes).toBe(0);
+  await expect(writeServingGroups(input)).resolves.toHaveProperty('shards');
+  expect(input.store.gets.filter(key => keys.has(key))).toEqual([]);
+});
