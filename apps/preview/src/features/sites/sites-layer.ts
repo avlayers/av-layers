@@ -96,8 +96,8 @@ export class SitesChannel implements MapChannel {
     if (this.map.getZoom() < LOAD_MIN_ZOOM) return;
     const bounds = this.map.getBounds(), center = this.map.getCenter();
     const keys = tilesFor({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, { lat: center.lat, lon: center.lng });
-    void this.catalog.want(keys).then(sites => {
-      if (this.destroyed || !sites.length) return;
+    this.catalog.want(keys, sites => {
+      if (this.destroyed) return;
       const source = this.map.getSource<GeoJSONSource>(SOURCE);
       if (source) source.updateData({ add: sites.map(site => this.feature(site)) });
       else this.install();

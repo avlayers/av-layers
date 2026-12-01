@@ -10,6 +10,7 @@ const section = (rows: [string, number, number][]) => ({
   lat: rows.map((row, i) => Math.round(row[1] * 1e5) - (i ? Math.round(rows[i - 1]![1] * 1e5) : 0)),
   lon: rows.map((row, i) => Math.round(row[2] * 1e5) - (i ? Math.round(rows[i - 1]![2] * 1e5) : 0))
 });
+const settle = () => new Promise(resolve => setTimeout(resolve));
 const ALPS = tileKey(46, 7), FIJI = tileKey(-16, 179.995);
 
 describe('committed site tiles', () => {
@@ -20,9 +21,10 @@ describe('committed site tiles', () => {
 
   it('decode into the tile that names them', async () => {
     const catalog = new SiteCatalog(url => Promise.resolve(JSON.parse(readFileSync(new URL(url.split('/').pop()!, dir), 'utf8'))));
-    const sites = await catalog.want([ALPS]);
-    expect(sites.length).toBeGreaterThan(500);
-    for (const site of sites) expect(tileKey(site.lat, site.lon)).toBe(ALPS);
+    let count = 0;
+    for (const key of SITE_TILES.keys) catalog.want([key], sites => { count += sites.length; for (const site of sites) expect(tileKey(site.lat, site.lon)).toBe(key); });
+    await settle();
+    expect(count).toBeGreaterThan(10_000);
   });
 });
 
@@ -30,7 +32,8 @@ describe('tilesFor', () => {
   it('lists published tiles around the view, nearest the centre first', () => {
     const keys = tilesFor({ west: 6, south: 45, east: 8, north: 47 }, { lat: 46, lon: 7 });
     expect(keys[0]).toBe(ALPS);
-    expect(keys.length).toBeGreaterThan(1);
+    expect(keys.length).toBeLessThanOrEqual(4);
+    expect(tilesFor({ west: 0, south: 44, east: 12, north: 48 }, { lat: 46, lon: 6 }).length).toBeGreaterThan(4);
     expect(keys.length).toBeLessThanOrEqual(24);
     for (const key of keys) expect(SITE_TILES.keys).toContain(key);
   });
@@ -54,18 +57,22 @@ describe('SiteCatalog', () => {
   const catalog = new SiteCatalog(fetcher, () => now);
 
   it('fetches each tile once from the versioned path and returns its launches', async () => {
-    expect((await catalog.want([ALPS, FIJI])).map(site => site.name)).toEqual(['Near', 'Far', '', 'East of the dateline']);
+    const arrived: string[][] = [], onTile = (sites: { name: string }[]) => arrived.push(sites.map(site => site.name));
+    catalog.want([ALPS, FIJI], onTile);
+    catalog.want([ALPS], onTile);
+    await settle();
+    expect(arrived).toEqual([['Near', 'Far', ''], ['East of the dateline']]);
     expect(fetcher).toHaveBeenCalledWith(`/sites/${SITE_TILES.version}/${ALPS}.json`);
-    expect(await catalog.want([ALPS])).toEqual([]);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect([...catalog.sites()]).toHaveLength(4);
   });
 
   it('retries a failed tile after a minute', async () => {
     const other = tileKey(10, 10);
-    await catalog.want([other]); await catalog.want([other]);
+    catalog.want([other], () => {}); await settle();
+    catalog.want([other], () => {}); await settle();
     now = 60_000;
-    await catalog.want([other]);
+    catalog.want([other], () => {}); await settle();
     expect(fetcher.mock.calls.filter(([url]) => url.endsWith(`/${other}.json`))).toHaveLength(2);
   });
 

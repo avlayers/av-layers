@@ -30,10 +30,12 @@ const RETRY_MS = 60_000;
 
 const wrapLon = (lon: number) => ((lon + 180) % 360 + 360) % 360 - 180;
 const tileX = (lon: number) => Math.min(N - 1, Math.floor((wrapLon(lon) + 180) / 360 * N));
-function tileY(lat: number): number {
+/** Fractional tile row of `lat`. */
+function rowOf(lat: number): number {
   const sin = Math.sin(Math.max(-85, Math.min(85, lat)) * RAD);
-  return Math.min(N - 1, Math.max(0, Math.floor((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * N)));
+  return (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * N;
 }
+const tileY = (lat: number) => Math.min(N - 1, Math.max(0, Math.floor(rowOf(lat))));
 
 /** The z6 Web Mercator tile holding `lat`, `lon`, as `x * 64 + y`. */
 export function tileKey(lat: number, lon: number): number {
@@ -43,7 +45,7 @@ export function tileKey(lat: number, lon: number): number {
 /** Published tiles covering `bounds` padded by half its size on every side, nearest `center` first. */
 export function tilesFor(bounds: { west: number; south: number; east: number; north: number }, center: GeoPoint, published: ReadonlySet<number> = PUBLISHED): number[] {
   const x0 = (bounds.west + 180) / 360 * N, x1 = (bounds.east + 180) / 360 * N;
-  const y0 = tileY(bounds.north), y1 = tileY(bounds.south), padX = (x1 - x0) / 2, padY = (y1 - y0 + 1) / 2;
+  const y0 = rowOf(bounds.north), y1 = rowOf(bounds.south), padX = (x1 - x0) / 2, padY = (y1 - y0) / 2;
   const cx = tileX(center.lon), cy = tileY(center.lat), keys = new Map<number, number>();
   for (let x = Math.floor(x0 - padX); x <= Math.floor(x1 + padX) && x - Math.floor(x0 - padX) < N; x++) {
     for (let y = Math.max(0, Math.floor(y0 - padY)); y <= Math.min(N - 1, Math.floor(y1 + padY)); y++) {
@@ -85,14 +87,16 @@ export class SiteCatalog {
 
   constructor(private readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
 
-  /** Loads the tiles in `keys` not yet requested and resolves with their launches; a failed tile waits a minute before a retry. */
-  async want(keys: readonly number[]): Promise<Site[]> {
-    const missing = keys.filter(key => { const tile = this.tiles.get(key); return tile === undefined || (typeof tile === 'number' && tile <= this.now()); });
-    for (const key of missing) this.tiles.set(key, 'loading');
-    const loaded = await Promise.all(missing.map(key => this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(
-      body => { const tile = decode(body as Partial<Record<string, SiteSection>>); this.tiles.set(key, tile); return [...sitesIn(tile)]; },
-      () => { this.tiles.set(key, this.now() + RETRY_MS); return []; })));
-    return loaded.flat();
+  /** Loads the tiles in `keys` not yet requested, passing each one's launches to `onTile` as it arrives; a failed tile waits a minute before a retry. */
+  want(keys: readonly number[], onTile: (sites: Site[]) => void): void {
+    for (const key of keys) {
+      const known = this.tiles.get(key);
+      if (known !== undefined && !(typeof known === 'number' && known <= this.now())) continue;
+      this.tiles.set(key, 'loading');
+      this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(
+        body => { const tile = decode(body as Partial<Record<string, SiteSection>>); this.tiles.set(key, tile); onTile([...sitesIn(tile)]); },
+        () => { this.tiles.set(key, this.now() + RETRY_MS); });
+    }
   }
 
   /** Every loaded launch. */

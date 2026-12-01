@@ -1,6 +1,6 @@
 // Builds the preview's flying-site tiles from a `flying-site-collection` (schema v2) export.
 // Usage: pnpm sites:build <collection.json>
-// Writes apps/preview/public/sites/<content hash>/<x>-<y>.json per non-empty z6 Web Mercator tile and the
+// Writes apps/preview/public/sites/<content hash>/<x * 64 + y>.json per non-empty z6 Web Mercator tile and the
 // tile index apps/preview/src/features/sites/site-tiles.ts (format: site-catalog.ts).
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -45,11 +45,13 @@ export function siteTiles(collection: Collection): Map<number, SiteTile> {
     const { lat, lng } = site.location;
     if (!(site.source in SITE_SOURCES) || !isLaunch(site) || !Number.isFinite(lat) || !Number.isFinite(lng)
       || Math.abs(lat) > 85 || Math.abs(lng) > 180 || (coarse(lat) && coarse(lng))) continue;
-    const bySource = rows.get(tileKey(lat, lng)) ?? new Map();
-    rows.set(tileKey(lat, lng), bySource);
+    // Key by the stored coordinates, so a lookup at them reads this tile.
+    const row = { lat: Math.round(lat * SCALE), lon: Math.round(lng * SCALE) }, key = tileKey(row.lat / SCALE, row.lon / SCALE);
+    const bySource = rows.get(key) ?? new Map();
+    rows.set(key, bySource);
     const list = bySource.get(site.source as SourceId) ?? [];
     bySource.set(site.source as SourceId, list);
-    list.push({ name: (site.name ?? '').replace(/\s+/g, ' ').trim(), lat: Math.round(lat * SCALE), lon: Math.round(lng * SCALE) });
+    list.push({ name: (site.name ?? '').replace(/\s+/g, ' ').trim(), ...row });
   }
   const delta = (values: number[]) => values.map((value, i) => value - (i ? values[i - 1]! : 0));
   const tiles = new Map<number, SiteTile>();
