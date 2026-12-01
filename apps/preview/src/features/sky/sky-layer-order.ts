@@ -5,6 +5,7 @@ export const RAIN_CUFF_LAYER_ID = 'av-rain-cuff';
 const FIRST_VECTOR_LINE_ID = 'waterway';
 const FIRST_VECTOR_SYMBOL_ID = 'aero-strip';
 const FALLBACK_SYMBOL_ID = 'place-village';
+const FIRST_PEAK_LABEL_ID = 'peak-minor';
 
 interface ImageSourceInternal {
   readonly image?: unknown;
@@ -25,6 +26,12 @@ export function rainCuffBeforeId(map: MapLibreMap): string | undefined {
   if (typeof map.getLayer === 'function' && map.getLayer(FIRST_VECTOR_LINE_ID)) {
     return FIRST_VECTOR_LINE_ID;
   }
+  return weatherContourBeforeId(map);
+}
+
+/** Inserts flying-site dots and names above weather contours and airfield labels, and below peak and place labels. */
+export function sitesBeforeId(map: MapLibreMap): string | undefined {
+  if (typeof map.getLayer === 'function' && map.getLayer(FIRST_PEAK_LABEL_ID)) return FIRST_PEAK_LABEL_ID;
   return weatherContourBeforeId(map);
 }
 

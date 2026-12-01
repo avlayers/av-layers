@@ -11,6 +11,8 @@ import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
+import { loadSiteCatalog } from '../features/sites/site-catalog';
+import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
 import { installBrowserLifecycle } from '../platform/browser-lifecycle';
 import { constrainedNetwork } from '../platform/network';
@@ -130,7 +132,8 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout];
+    const sites = offlineFixture ? null : new SitesChannel(map, ctx.intent(), signal => loadSiteCatalog(signal), window.matchMedia?.('(pointer: coarse)').matches ? 36 : 24);
+    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
     /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */
@@ -203,6 +206,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => commands.selectModel(model),
+      siteName: at => sites?.nameAt(at) ?? null,
       destroyed: () => state.destroyed
     });
 
@@ -236,7 +240,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       timeInput.addEventListener('change', () => { ops.writeUrl('replace'); if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto(); }, { signal });
     }
 
-    installMapWiring(ctx, ops, map, point, wind, page.showMapFailure);
+    installMapWiring(ctx, ops, map, point, wind, page.showMapFailure, (at, zoom) => sites?.snap(at, zoom) ?? null);
     installBrowserLifecycle({ document, window, signal, onVisibility: () => ops.updateFreshness(), onPageHide: page.pageHide, onPageShow: page.pageShow });
     window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
 

@@ -173,6 +173,14 @@ estimate, partitions multi-group profile series into canonical pages of one
 scalar group and at most six profile groups, and fetches those pages
 concurrently. See [point-products.ts](../packages/contracts/src/point-products.ts).
 
+## Flying sites
+
+The preview's two [site assets](../apps/preview/src/features/sites/README.md)
+transfer at most 220 KB gzip together
+([site-catalog.test.ts](../apps/preview/src/features/sites/site-catalog.test.ts)),
+once per browser cache, on the first rest at z7 or closer. The page then holds
+their name list and 16 bytes of coordinates per launch.
+
 ## Memory envelope
 
 For 20 concurrent requests, the conservative modeled Worker footprint is
