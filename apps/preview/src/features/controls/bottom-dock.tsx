@@ -155,7 +155,14 @@ function LayerKeyBody(props: ResolvedDockProps) {
                 {stop.label}
               </span>
             ))}
+            {props.overlayModel.notEvaluated ? (
+              <span class="mini-chip">
+                <i style={{ background: props.overlayModel.notEvaluated }} />
+                not evaluated
+              </span>
+            ) : null}
           </div>
+          <p>{props.overlayModel.noLift}</p>
           <p>{props.overlayModel.cutoff}</p>
         </div>
       ) : null}

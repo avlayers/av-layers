@@ -57,3 +57,20 @@ it('splits a line where its points fall off the grid geometry', () => {
   expect(lines.features.length).toBeGreaterThan(0);
   for (const line of lines.features) for (const point of line.geometry.coordinates) expect(point.every(Number.isFinite)).toBe(true);
 });
+
+it('draws no lines on grids too coarse to resolve them', () => {
+  const coarse: Grid = { ...grid, dx: 0.25, dy: -0.25 };
+  expect(convergenceLines(mosaic(x => 1.8 - 0.6 * Math.abs(x - 3)), 'bl-convergence', coarse).features).toHaveLength(0);
+});
+
+it('traces a large mosaic at half resolution in the same place', () => {
+  // 600 × 600 texels of a north-south ridge on column 300; the scale class is the same as the small fixture's.
+  const size = 600, wide: Grid = { ...grid, width: size, height: size };
+  const field: FieldMosaic = { ...mosaic(() => 0), width: size, height: size,
+    values: Uint16Array.from({ length: size * size }, (_, i) => Math.round(Math.max(-0.6, 1.8 - 0.06 * Math.abs((i % size) - 300)) * 1000 + 32768)),
+    flags: new Uint8Array(size * size) };
+  const lines = convergenceLines(field, 'bl-convergence', wide).features, strong = lines.filter(line => line.properties.strong);
+  expect(strong.length).toBeGreaterThan(0);
+  const offset = (1.8 - 0.87 * scale) / 0.06 * 0.01;
+  for (const line of strong) for (const [lon] of line.geometry.coordinates) expect(Math.min(Math.abs(lon - 13 + offset), Math.abs(lon - 13 - offset))).toBeLessThan(0.012);
+});

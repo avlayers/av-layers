@@ -1,6 +1,6 @@
 import type { FieldMosaic } from '@av/client';
-import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_VALID, type LayerId } from '@av/contracts/layers';
+import { gridSpacingM, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { CONVERGENCE_LINE_MAX_SPACING_M, STATUS_MASK, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import type { Map } from 'maplibre-gl';
 import { scalarLayer, scalarScale } from '../../layers/registry';
 import { contourLines } from '../sky/contours';
@@ -24,17 +24,38 @@ function unwrap(line: [number, number][]): [number, number][][] {
   return parts.filter(part => part.length > 1);
 }
 
-/** The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic` on `grid`, then mapped to lon/lat. */
+/** Texels traced at full resolution; a larger mosaic is traced at half resolution, which keeps tracing off the frame budget. */
+const TRACE_TEXELS = 250_000;
+
+/** `values` and their validity averaged over 2×2 blocks; a block with fewer than two valid texels is invalid. */
+function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, height: number) {
+  const w = width >> 1, h = height >> 1, sums = new Float32Array(w * h), ok = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, count = 0;
+    for (const i of [2 * y * width + 2 * x, 2 * y * width + 2 * x + 1, (2 * y + 1) * width + 2 * x, (2 * y + 1) * width + 2 * x + 1]) if (valid[i]) { sum += values[i]!; count++; }
+    if (count >= 2) { sums[y * w + x] = sum / count; ok[y * w + x] = 1; }
+  }
+  return { values: sums, valid: ok, width: w, height: h };
+}
+
+/**
+ * The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic`
+ * on `grid`, then mapped to lon/lat; none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
+ */
 export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid, geometry: GridGeometry = prepareGridGeometry(grid)): LineCollection {
-  const levels = scalarLayer(layer)?.lines ?? [], { width, height, stride, originX, originY } = mosaic;
-  const valid = mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), units = mosaic.scale * scalarScale(layer, grid);
-  // Texel nodes sit at the centres of their stride blocks.
+  const levels = scalarLayer(layer)?.lines ?? [], { stride, originX, originY } = mosaic;
+  if (!levels.length || gridSpacingM(grid) > CONVERGENCE_LINE_MAX_SPACING_M) return EMPTY;
+  const full = { values: mosaic.values, valid: mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), width: mosaic.width, height: mosaic.height };
+  const coarse = full.width * full.height > TRACE_TEXELS, field = coarse ? halve(full.values, full.valid, full.width, full.height) : full;
+  const units = mosaic.scale * scalarScale(layer, grid), step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;
+  // Texel nodes sit at the centres of their stride blocks; a halved node at the centre of its 2×2 texels.
   const toGeo = (x: number, y: number): [number, number] => {
-    const point = geometry.gridToGeographic((originX + x) * stride + (stride - 1) / 2, (originY + y) * stride + (stride - 1) / 2);
+    const tx = x * step + shift, ty = y * step + shift;
+    const point = geometry.gridToGeographic((originX + tx) * stride + (stride - 1) / 2, (originY + ty) * stride + (stride - 1) / 2);
     return point ? [point.lon, point.lat] : [Number.NaN, Number.NaN];
   };
   return { type: 'FeatureCollection', features: levels.flatMap((level, index) =>
-    contourLines(mosaic.values, width, height, level * units + mosaic.offset, (x, y) => [x, y], { valid })
+    contourLines(field.values, field.width, field.height, level * units + mosaic.offset, (x, y) => [x, y], { valid: field.valid })
       .flatMap(line => unwrap(line.map(([x, y]) => toGeo(x, y))))
       .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }))) };
 }

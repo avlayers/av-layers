@@ -1,5 +1,5 @@
-import type { Grid } from '@av/contracts/geometry';
-import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
+import { gridSpacingM, type Grid } from '@av/contracts/geometry';
+import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import type { MapTheme } from '../themes/registry';
 import type { RgbaStop } from '../themes/theme';
@@ -90,8 +90,7 @@ function bandStops(bands: readonly Band[], [low, high]: readonly [number, number
   });
 }
 const CONVERGENCE_RANGE = [-0.6, 1.6] as const, CONVERGENCE = bandStops(CONVERGENCE_BANDS, CONVERGENCE_RANGE);
-/** The swatch's top edge (1.46 m/s) per grid class: what a line of that grid's resolution can reach. */
-const convergenceScale = (spacingM: number) => (spacingM <= 1500 ? 2.5 : spacingM <= 4500 ? 1.46 : spacingM <= 12_000 ? 0.5 : 0.2) / 1.46;
+const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CONVERGENCE_SWATCH_TOP;
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
@@ -127,7 +126,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'bl-convergence': { shortName: 'Convergence', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
-    help: 'Model air rising or sinking, averaged through the upper three quarters of the deepest boundary layer in the surrounding 3×3 cells. Look for lines that persist and drift over several hours. This is air motion on the model grid, not your climb rate; grey is not evaluated (shallow, stable or showery).'
+    help: 'How fast the model\'s air rises or sinks through the upper boundary layer. Lines that hold for several hours are the most reliable.'
   } },
   'bl-terrain-w': {},
   'bl-wind-convergence': {}
@@ -149,11 +148,6 @@ export const scalarLayer = (layer: LayerId): ScalarLayerRecord | null => {
 
 /** Up/down layers, whose sink the ascent-only switch hides. */
 export const canHideSink = (layer: LayerId): boolean => !!scalarLayer(layer)?.positiveWhenCoarse;
-
-/** Metres between a grid's rows. */
-export function gridSpacingM(grid: Grid): number {
-  return grid.kind === 'lambert-conformal' ? Math.abs(grid.dyM) : Math.abs(grid.dy) * Math.PI / 180 * grid.earthRadiusM;
-}
 
 /** Descriptor units per ramp unit of a scalar layer drawn on `grid`. */
 export const scalarScale = (layer: LayerId, grid: Grid | null): number => {

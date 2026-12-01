@@ -54,6 +54,8 @@ export interface LiftMapOverlayOptions {
   visibility?: 'liftVisible' | 'convergenceVisible';
   /** Draw, trace and read only the selected build, layer and hour (coarse or detailed); until it arrives, show nothing. */
   exactFrame?: boolean;
+  /** Detailed mosaics kept for the view; `LIFT_RETAINED_MOSAICS` by default. */
+  retained?: number;
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -687,9 +689,9 @@ export class LiftMapOverlay implements LiftSurface {
     this.retained.set(frame, mosaic);
     if (previous && previous !== mosaic && !this.referenced(previous)) previous.release();
     // Evict frames outside the front of the intent first, then the oldest.
-    const wanted = new Set(this.intent.slice(0, LIFT_RETAINED_MOSAICS - 1));
+    const cap = this.options.retained ?? LIFT_RETAINED_MOSAICS, wanted = new Set(this.intent.slice(0, cap - 1));
     const evictable = (old: string, item: MosaicBox) => old !== frame && old !== this.requested?.frame && !this.inUse(item);
-    while (this.retained.size > LIFT_RETAINED_MOSAICS) {
+    while (this.retained.size > cap) {
       const entries = [...this.retained].filter(([old, item]) => evictable(old, item));
       const victim = entries.find(([old]) => !wanted.has(old)) ?? entries[0];
       if (!victim) break;
