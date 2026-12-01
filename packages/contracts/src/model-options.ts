@@ -68,6 +68,17 @@ export const MODEL_OPTIONS = [
     ]
   },
   {
+    "modelId": "wrf-nz-alps-1p5km",
+    "label": "WRF-NZ Alps",
+    "nominalDxMeters": 1501,
+    "bounds": [
+      166.600325,
+      -45.726658,
+      171.759675,
+      -42.946277
+    ]
+  },
+  {
     "modelId": "hrdps",
     "label": "HRDPS",
     "nominalDxMeters": 2502,

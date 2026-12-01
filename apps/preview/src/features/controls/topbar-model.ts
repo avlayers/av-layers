@@ -31,6 +31,7 @@ const MODEL_REGION_SUBTITLES: Readonly<Record<ConfiguredModelId, string>> = {
   rrfs: 'North America',
   'av-wrf': 'Caucasus',
   'wrf-va-1km': 'Northern Virginia',
+  'wrf-nz-alps-1p5km': 'Southern Alps',
   hrdps: 'Canada and northern US'
 };
 
