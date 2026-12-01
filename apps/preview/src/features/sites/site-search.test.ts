@@ -9,7 +9,7 @@ const SITES = [
   { name: 'Planfait', lat: 45.857, lon: 6.222 },
   { name: 'Décollage de Coche Cabane', lat: 45.81, lon: 6.34 }
 ];
-const names = (query: string, limit?: number) => findSites(SITES, query, HERE, limit).map(hit => hit.name);
+const names = (query: string, limit?: number, inView?: (site: { lon: number }) => boolean) => findSites(SITES, query, HERE, inView, limit).map(hit => hit.name);
 
 describe('findSites', () => {
   it('folds case, accents and punctuation', () => {
@@ -23,6 +23,7 @@ describe('findSites', () => {
     expect(names('la')).toEqual(['Montmin (Col de la Forclaz)', 'Col de la Forclaz', 'Planfait', 'Décollage de Coche Cabane', 'Saint-Hilaire du Touvet']);
     expect(names('la', 2)).toHaveLength(2);
     expect(names('forclaz annecy')).toEqual([]);
+    expect(names('la', 3, site => site.lon < 6)).toEqual(['Saint-Hilaire du Touvet', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz']);
     expect(names('  ')).toEqual([]);
   });
 

@@ -37,18 +37,18 @@ export function parsePoint(query: string): GeoPoint | null {
 }
 
 /**
- * The launches of `sites` whose name holds every word of `query`: those with the most query words at the start of
- * a name word first, then the nearest to `near`.
+ * The launches of `sites` whose name holds every word of `query`: those `inView` first, then those with the most
+ * query words at the start of a name word, then the nearest to `near`.
  * A coordinate pair gives that point alone. Folded names are kept per `sites` array.
  */
-export function findSites(sites: readonly Site[], query: string, near: GeoPoint, limit = 8): SiteHit[] {
+export function findSites(sites: readonly Site[], query: string, near: GeoPoint, inView: (site: Site) => boolean = () => false, limit = 8): SiteHit[] {
   const point = parsePoint(query);
   if (point) return [siteHit({ name: '', ...point }, near)];
   const words = fold(query).split(' ').filter(Boolean);
   if (!words.length) return [];
   let keys = folded.get(sites);
   if (!keys) folded.set(sites, keys = sites.map(site => fold(site.name)));
-  const found: { score: number; hit: SiteHit }[] = [];
+  const found: { away: number; score: number; hit: SiteHit }[] = [];
   for (let i = 0; i < sites.length; i++) {
     const key = keys[i]!;
     let score = 0;
@@ -56,9 +56,9 @@ export function findSites(sites: readonly Site[], query: string, near: GeoPoint,
       if (!key.includes(word)) { score = -1; break; }
       if (!key.startsWith(word) && !key.includes(` ${word}`)) score++;
     }
-    if (score >= 0) found.push({ score, hit: siteHit(sites[i]!, near) });
+    if (score >= 0) found.push({ away: inView(sites[i]!) ? 0 : 1, score, hit: siteHit(sites[i]!, near) });
   }
-  return found.sort((a, b) => a.score - b.score || a.hit.distanceM - b.hit.distanceM).slice(0, limit).map(item => item.hit);
+  return found.sort((a, b) => a.away - b.away || a.score - b.score || a.hit.distanceM - b.hit.distanceM).slice(0, limit).map(item => item.hit);
 }
 
 /** The `limit` launches of `sites` nearest `near` within `withinM`. */

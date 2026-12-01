@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, normalizePoint, type PointHorizon } from '@av/client';
+import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable } from '../features/forecast/forecast-model';
 import { opacityKey } from '../stores/layer-opacity';
@@ -155,8 +155,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const map = live.map, catalog = live.sites;
       if (!map || !catalog) return [];
       const center = map.getCenter(), near = { lat: center.lat, lon: center.lng }, named = catalog.named();
+      const bounds = map.getBounds(), west = bounds.getWest(), span = bounds.getEast() - west;
+      const inView = (site: GeoPoint) => site.lat >= bounds.getSouth() && site.lat <= bounds.getNorth() && (((site.lon - west) % 360) + 360) % 360 <= span;
+      const hits = query.trim() ? findSites(named, query, near, inView) : [];
       const groups = query.trim()
-        ? (hits => [{ title: hits[0]?.name ? 'Launches' : 'Coordinates', hits }])(findSites(named, query, near))
+        ? hits[0]?.name ? [{ title: 'In this view', hits: hits.filter(inView) }, { title: 'Elsewhere, nearest first', hits: hits.filter(hit => !inView(hit)) }] : [{ title: 'Coordinates', hits }]
         : [{ title: 'Recent', hits: preferences.recentSites().map(site => siteHit(site, near)) }, { title: 'Near this view', hits: nearestSites(named, near, 5) }];
       return groups.filter(group => group.hits.length);
     },

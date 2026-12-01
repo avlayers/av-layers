@@ -7,9 +7,9 @@ click at z8 and above opens the point at the nearest launch within 24 px
 keeps the clicked point.
 
 The search button on the right rail (or `/`) finds a launch by name: every
-typed word must be in the name, ignoring case and accents, and launches whose
-words start with the typed ones come first, then the nearest to the map
-centre. A coordinate pair such as `45.81, 6.25` opens that point. Before
+typed word must be in the name, ignoring case and accents. Launches inside
+the map view come first, then the rest; within each, launches whose words
+start with the typed ones lead, then the nearest to the map centre. A coordinate pair such as `45.81, 6.25` opens that point. Before
 typing, it lists the last five launches opened from search and the five
 nearest the map centre. Choosing a launch moves the map to it at z11 or
 closer and opens its forecast. While the open point is a named launch the URL
