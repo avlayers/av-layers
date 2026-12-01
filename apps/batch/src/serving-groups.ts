@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { link, mkdir, mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CELL_BYTES, SAMPLE_BLOCK_SIZE, type Grid } from '@av/contracts';
 import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
@@ -195,7 +195,11 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
   // Outputs left by an earlier attempt are replaced below, so their space counts as available.
   let replacedBytes = 0;
   for (const group of groups) for (const shard of group.shards) {
-    try { replacedBytes += (await stat(localPath(input.root, shard.key))).size; }
+    try {
+      // Only a plain single-link file frees its blocks when removed.
+      const file = await lstat(localPath(input.root, shard.key));
+      if (file.isFile() && file.nlink === 1) replacedBytes += file.size;
+    }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
   const resources = estimateGroupResources(input, groups, localInputs);

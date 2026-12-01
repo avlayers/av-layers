@@ -56,17 +56,17 @@ function packed(firstFrame: number, frameCount: number) {
   }
   return { layout, bytes };
 }
-async function fixture() {
+async function fixture(partFrames = 10) {
   const root = await mkdtemp(join(tmpdir(), 'av-serving-')); roots.push(root);
   const store = new Store(), parts: HourSamplePart[] = [];
-  for (let firstFrame = 0; firstFrame < 40; firstFrame += 10) {
-    const { layout, bytes } = packed(firstFrame, 10), group = firstFrame / 10;
+  for (let firstFrame = 0; firstFrame < 40; firstFrame += partFrames) {
+    const { layout, bytes } = packed(firstFrame, partFrames), group = firstFrame / partFrames;
     const shards = layout.shards.map((shard, index) => {
       const key = sampleShardKey('gfs', 'build', 'fine', index, group, 'samples', 'hour'), data = bytes[index]!;
       store.objects.set(key, data);
-      return { key, bytes: data.length, sha256: digest(data), firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (10 * layers * 5) };
+      return { key, bytes: data.length, sha256: digest(data), firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (partFrames * layers * 5) };
     });
-    parts.push({ firstFrame, frameCount: 10, shards });
+    parts.push({ firstFrame, frameCount: partFrames, shards });
   }
   return { root, store, parts, model: 'gfs', buildId: 'build', surfaceId: 'fine', grid, blockIds: blocks, layers };
 }
@@ -281,4 +281,34 @@ it('counts outputs of a previous attempt as reclaimable disk', async () => {
   await mkdir(dirname(output), { recursive: true }); await writeFile(output, Buffer.alloc(1000));
   disk.available = needed - 1000;
   await expect(writeServingGroups(input)).resolves.toHaveProperty('shards');
+});
+it('does not credit a hard-linked previous output as reclaimable disk', async () => {
+  const input = await fixture(), needed = servingGroupResources(input).diskBytes;
+  const output = join(input.root, sampleShardKey('gfs', 'build', 'fine', 0, 0));
+  await mkdir(dirname(output), { recursive: true }); await writeFile(output, Buffer.alloc(1000));
+  await link(output, join(input.root, 'other-link'));
+  disk.available = needed - 1000;
+  await expect(writeServingGroups(input)).rejects.toThrow('Insufficient serving compaction disk');
+  expect(input.store.gets).toEqual([]);
+  expect((await readFile(output)).length).toBe(1000);
+});
+it('caps staging at four lanes when a group has more source shards', async () => {
+  // Five-frame source parts put five of them in the first 24-frame group.
+  const input = await fixture(5), get = input.store.get.bind(input.store), put = input.store.put.bind(input.store);
+  const resources = servingGroupResources(input);
+  expect(resources.stageLanes).toBe(4);
+  let gets = 0, peakGets = 0, puts = 0, peakPuts = 0;
+  vi.spyOn(input.store, 'get').mockImplementation(async (...args) => {
+    gets++; peakGets = Math.max(peakGets, gets);
+    try { await new Promise(resolve => setTimeout(resolve, 2)); return await get(...args); } finally { gets--; }
+  });
+  vi.spyOn(input.store, 'put').mockImplementation(async (...args) => {
+    puts++; peakPuts = Math.max(peakPuts, puts);
+    try { await new Promise(resolve => setTimeout(resolve, 2)); return await put(...args); } finally { puts--; }
+  });
+  const result = await writeServingGroups(input);
+  expect(peakGets).toBe(4);
+  expect(peakPuts).toBe(resources.uploadLanes);
+  for (const part of input.parts) for (const shard of part.shards) expect(input.store.gets.filter(key => key === shard.key)).toHaveLength(1);
+  for (const shard of result.shards) expect(input.store.objects.get(shard.key)).toEqual(new Uint8Array(packed(shard.firstFrame, shard.frameCount).bytes[shard.blockShard]!));
 });
