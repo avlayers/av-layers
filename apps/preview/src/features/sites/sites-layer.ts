@@ -105,11 +105,12 @@ export class SitesChannel implements MapChannel {
   };
 
   private readonly install = (): void => {
-    if (!this.map.isStyleLoaded() || this.map.getLayer(DOT)) return;
+    if (this.map.getLayer(DOT)) return;
     const features = [...this.catalog.sites()].map(site => this.feature(site));
     if (!features.length) return;
     const before = sitesBeforeId(this.map), colours = paint(this.theme), visibility = this.peeking ? 'none' : 'visible';
-    this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION });
+    // Before the style has loaded this throws; `style.load` installs then.
+    try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, layout: { visibility },
       paint: { ...colours.dot, 'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2, 12, 4], 'circle-stroke-width': 1, 'circle-opacity': 0.85 }
