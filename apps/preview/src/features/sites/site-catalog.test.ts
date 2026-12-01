@@ -14,9 +14,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve));
 const ALPS = tileKey(46, 7), FIJI = tileKey(-16, 179.995);
 
 describe('committed site tiles', () => {
-  it('match the index and keep every tile within 24 KB gzip', () => {
+  it('match the index and keep every tile within 28 KB gzip', () => {
     expect(readdirSync(dir).filter(file => file !== 'index.json').map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b)).toEqual([...SITE_TILES.keys]);
-    for (const key of SITE_TILES.keys) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(24_000);
+    for (const key of SITE_TILES.keys) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(28_000);
   });
 
   it('decode into the tile that names them', async () => {
@@ -27,15 +27,16 @@ describe('committed site tiles', () => {
     expect(count).toBeGreaterThan(10_000);
   });
 
-  it('come with a search index of every named launch within 210 KB gzip', async () => {
+  it('come with a search index of every named launch and nearby towns within 280 KB gzip', async () => {
     const catalog = new SiteCatalog(url => Promise.resolve(JSON.parse(readFileSync(new URL(url.split('/').pop()!, dir), 'utf8'))));
     catalog.want(SITE_TILES.keys, () => {});
     await settle();
     const named = catalog.named().length;
     await catalog.loadWorld();
     expect(catalog.named()).toHaveLength(named);
-    expect(catalog.named().some(site => site.country === 'FR')).toBe(true);
-    expect(gzipSync(readFileSync(new URL('index.json', dir))).byteLength).toBeLessThanOrEqual(210_000);
+    expect(catalog.named().find(site => site.name === 'Coronet Peak')).toMatchObject({ region: 'Otago', country: 'NZ' });
+    expect(catalog.places().map(place => place.name)).toContain('Queenstown');
+    expect(gzipSync(readFileSync(new URL('index.json', dir))).byteLength).toBeLessThanOrEqual(280_000);
   });
 });
 
@@ -57,10 +58,13 @@ describe('tilesFor', () => {
 
 describe('SiteCatalog', () => {
   const bodies: Record<number, object> = {
-    [ALPS]: { pge: section([['Near', 46.0, 7.0], ['Far', 46.1, 7.0]]), osm: section([['', 46.2, 7.2]]), bad: { ...section([['Broken', 46, 7]]), lon: [] } },
+    [ALPS]: { pge: { ...section([['Near', 46.0, 7.0], ['Far', 46.1, 7.0]]), wind: [6, 0], ref: [0, 77] }, osm: section([['', 46.2, 7.2]]), bad: { ...section([['Broken', 46, 7]]), lon: [] } },
     [FIJI]: { pge: section([['East of the dateline', -16.0, 179.995]]) }
   };
-  const world = { pge: { ...section([['Near', 46.0, 7.0], ['Elsewhere', -33.9, 151.2]]), cc: ['CH', 'AU'] } };
+  const world = {
+    regions: [['Wallis', 'CH', 'Valais'], ['New South Wales', 'AU']], places: section([['Sion', 46.23, 7.36]]),
+    pge: { ...section([['Near', 46.0, 7.0], ['Elsewhere', -33.9, 151.2]]), rg: [0, 1], alt: [1230, 0], en: ['', 'Somewhere'] }
+  };
   const fetcher = vi.fn((url: string) => {
     if (url.endsWith('/index.json')) return Promise.resolve(world);
     const body = bodies[Number(/(\d+)\.json$/.exec(url)![1])];
@@ -102,6 +106,9 @@ describe('SiteCatalog', () => {
   it('matches a site by its own coordinates', () => {
     expect(catalog.at({ lat: 46.1, lon: 7.0 })?.name).toBe('Far');
     expect(catalog.at({ lat: 46.1001, lon: 7.0 })).toBeNull();
+    expect(catalog.at({ lat: 46.0, lon: 7.0 })).toEqual({ name: 'Near', lat: 46, lon: 7, wind: 6 });
+    expect(catalog.at({ lat: 46.1, lon: 7.0 })?.ref).toBe(77);
+    expect(catalog.places()).toEqual([]);
   });
 
   it('searches the loaded tiles until the world index arrives, then every named launch', async () => {
@@ -110,7 +117,12 @@ describe('SiteCatalog', () => {
     await Promise.all([catalog.loadWorld(), catalog.loadWorld()]);
     expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/index.json'))).toHaveLength(1);
     expect(catalog.named()).toBe(catalog.named());
-    expect(catalog.named()).toMatchObject([{ name: 'Near', country: 'CH' }, { name: 'Elsewhere', country: 'AU' }]);
+    expect(catalog.named()).toEqual([
+      { name: 'Near', lat: 46, lon: 7, region: 'Wallis', regionEnglish: 'Valais', country: 'CH', altitude: 1230 },
+      { name: 'Elsewhere', lat: -33.9, lon: 151.2, region: 'New South Wales', country: 'AU', english: 'Somewhere' }
+    ]);
+    expect(catalog.places()).toEqual([{ name: 'Sion', lat: 46.23, lon: 7.36 }]);
+    expect(catalog.at({ lat: 46.0, lon: 7.0 })).toMatchObject({ region: 'Wallis', altitude: 1230, wind: 6 });
     expect(catalog.at({ lat: -33.9, lon: 151.2 })?.name).toBe('Elsewhere');
   });
 

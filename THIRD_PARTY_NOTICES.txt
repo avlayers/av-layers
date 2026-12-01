@@ -215,4 +215,7 @@ licensed under Creative Commons Attribution-ShareAlike 3.0 Unported
 (https://creativecommons.org/licenses/by-sa/3.0/). `osm`: OpenStreetMap
 (© OpenStreetMap contributors), licensed under the Open Database License 1.0
 (https://opendatacommons.org/licenses/odbl/1-0/). scripts/sites.ts reduces
-each to launch names and coordinates.
+each to launch names, coordinates, altitudes, wind directions and source ids.
+The search index beside the tiles also holds region names and nearby towns
+from Natural Earth 1:10m admin-1 and populated-places data (public domain,
+https://www.naturalearthdata.com/), in tables of their own.

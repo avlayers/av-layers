@@ -106,13 +106,11 @@ describe('SitesChannel', () => {
     expect(added[0]!.map(feature => [feature.id, feature.properties.n])).toEqual([[2, 'Neighbour']]);
   });
 
-  it('snaps a nearby click at z8 and above to the launch, and names it', async () => {
+  it('snaps a nearby click at z8 and above to the launch', async () => {
     const { channel } = await rested();
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toEqual({ name: 'Launch', lat: 46, lon: 7 });
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 7)).toBeNull();
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 16)).toBeNull();
-    expect(channel.nameAt({ lat: 46, lon: 7 })).toBe('Launch');
-    expect(channel.nameAt({ lat: 46.005, lon: 7 })).toBeNull();
   });
 
   it('hides and stops snapping while peeking, and repaints on a theme change', async () => {

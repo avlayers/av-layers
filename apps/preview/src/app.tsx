@@ -9,6 +9,7 @@ import { BottomDock } from './features/controls/bottom-dock';
 import { FieldPicker } from './features/controls/field-picker';
 import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
 import { SiteSearch } from './features/sites/site-search-box';
+import { windSectors } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
 interface AppProps {
@@ -176,7 +177,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         ) : null}
       </header>
       <aside id="right-rail" aria-label="Map instruments">
-        {offline ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onOpen={commands.openSite} />}
+        {offline ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
         <button
           id="locate" type="button" aria-label="Go to current location"
           aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}
@@ -261,6 +262,13 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           <div class="point-settings-body">
             <p id="point-location">{point.detailLocation ?? point.location}</p>
             <p id="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
+            {point.site ? (
+              <p id="point-site">
+                {point.site.wind ? <span>Good wind {[windSectors(point.site.wind, 2), windSectors(point.site.wind, 1) && `possible ${windSectors(point.site.wind, 1)}`].filter(Boolean).join(' · ')}</span> : null}
+                {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
+                <button id="point-favorite" type="button" aria-pressed={point.site.favorite} onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
+              </p>
+            ) : null}
             <details id="point-build-details" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) commands.refreshPointDiagnostics(); }}>
               <summary>Build details</summary>
               <dl id="meta" />

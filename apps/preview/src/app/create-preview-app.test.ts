@@ -57,9 +57,12 @@ vi.mock('../features/map/coverage-seam', () => ({ CoverageSeam: class { sync() {
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
-  nameAt(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? 'Test launch' : null; }
   want(at: unknown) { mocks.siteWanted = at; }
   update() {} clear() {} destroy() {}
+} }));
+vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
+  at(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? { name: 'Test launch', ...at, wind: 6, ref: 77 } : null; }
+  named() { return []; } places() { return []; } loadWorld() { return Promise.resolve(); }
 } }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }) }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
@@ -103,11 +106,11 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { handlers.get(type)?.(event as never); }
   };
-  const location = { pathname: '/', search };
+  const location = { pathname: '/', search }, stored = new Map<string, string>();
   const writes: { mode: string; url: string }[] = [];
   const setUrl = (mode: string, url: string) => { writes.push({ mode, url }); location.search = new URL(url, 'https://preview.test').search; };
   const win = Object.assign(new EventTarget(), {
-    location, localStorage: null,
+    location, localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } },
     history: { pushState: (_: unknown, __: string, url: string) => setUrl('push', url), replaceState: (_: unknown, __: string, url: string) => setUrl('replace', url) },
     setInterval: () => 1, clearInterval() {}
   });
@@ -384,9 +387,18 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
   await vi.waitFor(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
   mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
-  expect(test.app.store.view.point.value.location).toBe('Test launch');
+  expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', site: { wind: 6, ref: 77, favorite: false } });
   expect(test.location.search).toContain('site=42.50010,-98.25020');
+  const launch = { name: 'Test launch', lat: 42.5001, lon: -98.2502 };
+  expect(test.app.commands.findSites('')).toMatchObject([{ title: 'Recent', hits: [launch] }]);
+  test.app.commands.toggleFavoriteSite();
+  expect(test.app.store.view.point.value.site?.favorite).toBe(true);
+  expect(test.app.commands.findSites('').map(group => group.title)).toEqual(['Favourites']);
+  test.app.commands.toggleFavoriteSite();
+  expect(test.app.store.view.point.value.site?.favorite).toBe(false);
+  expect(test.app.commands.findSites('', { lat: 0, lon: 0 })).toEqual([]);
   mocks.pointOptions!.publish.close();
+  expect(test.app.store.view.point.value.site).toBeNull();
   expect(test.location.search).not.toContain('site=');
   test.app.dispose();
 });

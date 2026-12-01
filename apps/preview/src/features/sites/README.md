@@ -6,29 +6,44 @@ click at z8 and above opens the point at the nearest launch within 24 px
 (36 px on touch screens), at most 2 km away, and the card names it. Alt-click
 keeps the clicked point.
 
-The search button on the right rail (or `/`) finds a launch by name: every
-typed word must be in the name, ignoring case and accents. Launches inside
-the map view come first, then the rest; within each, launches whose words
-start with the typed ones lead, then the nearest to the map centre. A coordinate pair such as `45.81, 6.25` opens that point. Before
-typing, it lists the launches last opened from search and those nearest the
-map centre. Choosing a launch moves the map to it, zooming in until names
-show, and opens its forecast. While the open point is a named launch the URL
-carries `site=<lat>,<lon>`, and a link with it opens that launch's forecast.
+The search button on the right rail (or `/`) finds launches, ignoring case
+and accents. Every typed word must be in the launch's name, its English
+name, or its region or country; `st` and `mt` also stand for their long
+forms. Results come in this order, each run nearest first:
+
+1. names with every word at the start of a name word, those in the map view first;
+2. for a town's name, the launches within 40 km of that town, measured from it;
+3. launches matched through their region or country;
+4. names holding a word mid-word.
+
+When nothing matches, names one letter off a typed word of six letters or
+more are offered as similar. A coordinate pair such as `45.81, 6.25` opens
+that point. Each row shows the launch's region, country and altitude. Before
+typing, the box lists the saved launches, the named launches last opened and
+those nearest the map centre, and a last row lists those nearest the user.
+Choosing a launch moves the map to it, zooming in until names show, and opens
+its forecast. The details of the Windgram card of a named launch show the
+wind directions it takes, a link to its ParaglidingEarth page and a button
+that saves it. While the open point is a named launch the URL carries
+`site=<lat>,<lon>`, and a link with it opens that launch's forecast.
 
 ```sh
-pnpm sites:build path/to/sites.json   # flying-site-collection, schema 2
+# flying-site-collection (schema 2), Natural Earth 1:10m admin-1 and populated places
+pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_populated_places_simple.geojson
 ```
 
 [scripts/sites.ts](../../../../../scripts/sites.ts) writes one file per z6 Web
-Mercator tile that has launches to `public/sites/<content hash>/`, the named
-launches of every tile with their country codes as `index.json` beside them,
-and the tile index [site-tiles.ts](site-tiles.ts). [sites-layer.ts](sites-layer.ts)
+Mercator tile that has launches to `public/sites/<content hash>/`, with each
+launch's wind directions and source id; the search index `index.json` beside
+them; and the tile index [site-tiles.ts](site-tiles.ts). The search index
+holds every named launch with its region, altitude and English name, the
+region table, and the towns near a launch. [sites-layer.ts](sites-layer.ts)
 asks for the tiles around the view at start and after each move at z5 or
 closer, and adds each tile's launches to the map as it arrives;
-[site-catalog.ts](site-catalog.ts) fetches, decodes and searches them. It
+[site-catalog.ts](site-catalog.ts) fetches and decodes them. It
 loads `index.json` when the pointer or focus reaches the search button;
-until it arrives, search covers the loaded tiles.
-[site-search.ts](site-search.ts) ranks names and
+until it arrives, search covers the loaded tiles by name.
+[site-search.ts](site-search.ts) ranks results and
 [site-search-box.tsx](site-search-box.tsx) is the box. Their transfer budget is in [serving budgets](../../../../../docs/serving-budgets.md).
 
 Each tile and the index hold one section per source, under that source's licence:
@@ -38,4 +53,4 @@ Each tile and the index hold one section per source, under that source's licence
 | `pge` | [ParaglidingEarth](https://www.paragliding.earth/) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 | `osm` | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
 
-The map credits both sources.
+The map credits both sources. Regions and towns come from [Natural Earth](https://www.naturalearthdata.com/) (public domain), in the index's own `regions` and `places` tables.

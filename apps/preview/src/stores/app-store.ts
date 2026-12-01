@@ -73,6 +73,8 @@ interface PointView {
   readonly busy: boolean;
   readonly status: string;
   readonly wind: string;
+  /** The open point as a named launch: its wind directions (see `Site.wind`), ParaglidingEarth site number and whether the user saved it. */
+  readonly site?: { readonly wind?: number; readonly ref?: number; readonly favorite: boolean } | null;
 }
 
 interface LocationView {

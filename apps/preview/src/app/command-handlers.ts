@@ -5,7 +5,8 @@ import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
-import { findSites, nearestSites, siteHit } from '../features/sites/site-search';
+import type { Site } from '../features/sites/site-catalog';
+import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -31,8 +32,15 @@ function createOpacityGesture() {
 
 /** A searched site opens at this zoom or the map's closer one: wing icons and names show. */
 const SITE_ZOOM = 11;
-/** Sites the search remembers, and nearby ones it lists before typing. */
-const RECENT_SITES = 5, NEARBY_SITES = 5;
+/** Sites the search remembers, nearby ones it lists before typing, and those it lists near the user within `NEAR_ME_M`. */
+export const RECENT_SITES = 8;
+const NEARBY_SITES = 5, NEAR_ME_SITES = 8, NEAR_ME_M = 200_000;
+
+const sameSpot = (a: GeoPoint, b: GeoPoint) => a.lat === b.lat && a.lon === b.lon;
+/** `list` with `site` first, as stored: name and coordinates. */
+export const withSite = (list: readonly Site[], site: Site): Site[] => [{ name: site.name, lat: site.lat, lon: site.lon }, ...list.filter(other => !sameSpot(other, site))];
+/** `list` without the launch at `site`. */
+const withoutSite = (list: readonly Site[], site: GeoPoint): Site[] => list.filter(other => !sameSpot(other, site));
 
 /** The commands the UI calls; each updates intent, then the channels, preferences and URL. */
 /** Focuses the open point card, or `fallback` when no card is showing. */
@@ -152,26 +160,46 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       void feature.open(normalizePoint(center.lat, center.lng)).then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
     },
     locate() { live.locationController?.locate(); },
-    prepareSiteSearch: () => live.sites?.loadWorld() ?? Promise.resolve(),
-    findSites(query) {
+    prepareSiteSearch: async () => {
+      await live.sites?.loadWorld();
+      if (live.sites?.worldLoaded) { prepareSearch(live.sites.named()); prepareSearch(live.sites.places()); }
+    },
+    findSites(query, from) {
       const map = live.map, catalog = live.sites;
       if (!map || !catalog) return [];
       const center = map.getCenter(), near = { lat: center.lat, lon: center.lng }, named = catalog.named();
       const bounds = map.getBounds(), west = bounds.getWest(), span = bounds.getEast() - west;
       const inView = (site: GeoPoint) => site.lat >= bounds.getSouth() && site.lat <= bounds.getNorth() && (((site.lon - west) % 360) + 360) % 360 <= span;
-      const hits = query.trim() ? findSites(named, query, near, inView) : [];
-      const groups = query.trim()
-        ? hits[0]?.name ? [{ title: 'In this view', hits: hits.filter(inView) }, { title: 'Elsewhere, nearest first', hits: hits.filter(hit => !inView(hit)) }] : [{ title: 'Coordinates', hits }]
-        : [{ title: 'Recent', hits: preferences.recentSites().map(site => siteHit(site, near)) }, { title: 'Near this view', hits: nearestSites(named, near, NEARBY_SITES) }];
-      return groups.filter(group => group.hits.length);
+      if (query.trim()) return searchSites(named, catalog.places(), query, near, inView);
+      if (from) return [{ title: 'Near me', hits: nearestSites(named, from, NEAR_ME_SITES, NEAR_ME_M) }].filter(group => group.hits.length);
+      // A stored launch shows its region and altitude once the index knows it.
+      const stored = (list: readonly Site[]) => list.map(site => siteHit(catalog.at(site) ?? site, near));
+      const saved = preferences.favoriteSites(), recent = preferences.recentSites().filter(site => !saved.some(other => sameSpot(other, site)));
+      return [
+        { title: 'Favourites', hits: stored(saved) }, { title: 'Recent', hits: stored(recent) },
+        { title: 'Near this view', hits: nearestSites(named, near, NEARBY_SITES) }
+      ].filter(group => group.hits.length);
+    },
+    locateForSearch: () => new Promise(resolve => {
+      if (!navigator.geolocation) { resolve(null); return; }
+      navigator.geolocation.getCurrentPosition(
+        position => resolve({ lat: position.coords.latitude, lon: position.coords.longitude }), () => resolve(null),
+        { maximumAge: 600_000, timeout: 10_000 }
+      );
+    }),
+    toggleFavoriteSite() {
+      const at = live.point?.site(), site = at && live.sites?.at(at);
+      if (!site) return;
+      const saved = preferences.favoriteSites();
+      preferences.setFavoriteSites(saved.some(other => sameSpot(other, site)) ? withoutSite(saved, site) : withSite(saved, site));
+      live.point?.relabel(ctx.intent().units);
     },
     openSite(site) {
       const map = live.map;
       if (!map || ctx.mapFailed() || !live.point) return;
-      const at = { name: site.name, lat: site.lat, lon: site.lon, ...(site.country ? { country: site.country } : {}) };
-      if (at.name) preferences.setRecentSites([at, ...preferences.recentSites().filter(recent => recent.lat !== at.lat || recent.lon !== at.lon)].slice(0, RECENT_SITES));
+      const at = { lat: site.lat, lon: site.lon };
       live.point.close();
-      state.pendingSite = { lat: at.lat, lon: at.lon };
+      state.pendingSite = at;
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
       if (ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
