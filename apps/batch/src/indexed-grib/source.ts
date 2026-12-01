@@ -70,7 +70,7 @@ export function indexedSource(model: ModelDefinition, requirements?: AuxiliaryRe
   const pressureLevels = [...levelProducts.keys()].sort((a, b) => b - a);
   if (pressureLevels.length !== model.capabilities.maxVerticalLevels) throw new Error('Selected pressure levels differ from the declared source budget');
   for (const [variable] of Object.values(upstream.fields)) if (!upstream.parameters[variable]) throw new Error(`Missing GRIB parameter ${variable}`);
-  if (model.layers.some(isConvergenceLayer) && !upstream.auxLevels?.omegaPaS) throw new Error('Indexed GRIB convergence requires vertical motion (auxLevels.omegaPaS)');
+  if (model.layers.some(isConvergenceLayer) && !(upstream.auxLevels?.omegaPaS && upstream.auxLevels.uWindMps && upstream.auxLevels.vWindMps)) throw new Error('Indexed GRIB convergence requires vertical motion and level winds (auxLevels.omegaPaS, uWindMps, vWindMps)');
   for (const [configured, units] of [[upstream.auxSurface, AUX_SURFACE_UNITS], [upstream.auxLevels, AUX_LEVEL_UNITS]] as const) {
     for (const [name, spec] of Object.entries(configured ?? {})) {
       if (!upstream.parameters[spec.variable] || spec.unit !== units[name as keyof typeof units]) throw new Error(`Invalid auxiliary GRIB units or parameter ${name}`);

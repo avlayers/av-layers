@@ -97,7 +97,7 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
     if (spec.kind !== expectedAuxLevelKind && !halfLevelW) throw new Error(`Invalid auxiliary Split GRIB level kind ${spec.kind}`);
     if (spec.conversion !== undefined && !halfLevelW) throw new Error('Split GRIB w conversion is for half-level omega on model levels');
   }
-  if (model.layers.some(isConvergenceLayer) && !upstream.auxLevels?.omegaPaS) throw new Error('Split GRIB convergence requires vertical motion (auxLevels.omegaPaS)');
+  if (model.layers.some(isConvergenceLayer) && !(upstream.auxLevels?.omegaPaS && upstream.auxLevels.uWindMps && upstream.auxLevels.vWindMps)) throw new Error('Split GRIB convergence requires vertical motion and level winds (auxLevels.omegaPaS, uWindMps, vWindMps)');
   for (const [fields, u, v] of [[upstream.auxSurface, 'u10mMps', 'v10mMps'], [upstream.auxLevels, 'uWindMps', 'vWindMps']] as const) {
     if (Object.hasOwn(fields ?? {}, u) !== Object.hasOwn(fields ?? {}, v)) throw new Error('Auxiliary Split GRIB wind components must be configured together');
   }

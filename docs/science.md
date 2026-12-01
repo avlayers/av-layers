@@ -208,8 +208,8 @@ layers on GFS, ICON-EU, ICON, RRFS and both WRF runs:
 
 - `bl-convergence`: the mass-weighted mean vertical velocity over the upper
   three quarters of the deepest model PBL in each 3×3 neighbourhood, with the
-  10 m wind's terrain-following w at the ground.
-- `bl-terrain-w`: that terrain-following w, scaled to the same layer mean.
+  10 m wind's terrain-following w at the ground, less the two parts below.
+- `bl-terrain-w`: the part removed, so the two layers sum to the filtered mean.
 - `bl-wind-convergence`: $-\nabla\cdot\mathbf{V}_{10}$ with the grid's map
   factors, exact on latitude-longitude, rotated and Lambert grids.
 
@@ -219,6 +219,24 @@ blur out and lines that span several cells remain. A 3×3 that is shallow
 (under 300 m), dark, without upward heat flux, or showery (over 1 mm/h) is
 not evaluated, and so is a cell whose evaluated neighbours carry under half
 the kernel's weight on model cells; the domain edge does not count against it. Missing heat flux or rain makes a cell unavailable.
+
+After filtering, [`unexplainedW`](../packages/soaring/src/convergence.ts)
+removes two parts from the layer mean, each only towards zero, so the map
+value keeps the mean's sign and never exceeds it:
+
+1. Flow over terrain: the layer mean of each level's wind dotted with the
+   model terrain slope, decayed by $e^{-z_{agl}/H}$ with
+   $H = \max(\Delta x, 1.5\ \mathrm{km})$. Air above a lee slope separates
+   from it, so a plain subtraction would turn level or sinking air into lift.
+   $H$ is empirical: on the 1.5 km Southern Alps run it gives a regression
+   slope near 1 between the layer mean and this estimate.
+2. Deep motion, on cells up to 4.5 km wide: the mean w over 1,000–2,500 m above
+   the layer top when it has the same sign, the signature of a lee wave or a
+   deep mechanical circulation. Coarser grids resolve no lee wave and keep
+   their large-scale ascent.
+
+On flat ground with no motion aloft both parts are zero and the layer is the
+filtered mean. A column whose layer lacks level winds is unavailable.
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF
 runs' own w, and from ICON-EU's and ICON's half-level `W`, averaged onto full levels.

@@ -41,5 +41,10 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   minimumFilterSigmaM: 6000,
   filterTruncationSigmas: 3,
   minimumFilterWeight: 0.5,
-  terrainDecayMeanFactor: 0.375
+  terrainDecayCells: 1,
+  minimumTerrainDecayM: 1500,
+  aloftBaseAboveLayerM: 1000,
+  aloftDepthM: 1500,
+  minimumAloftSpanM: 1000,
+  maximumAloftRemovalSpacingM: 4500
 } as const);

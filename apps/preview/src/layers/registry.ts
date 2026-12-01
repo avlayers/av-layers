@@ -128,7 +128,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'bl-convergence': { shortName: 'Convergence', hidden: true, scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
-    help: 'How fast the model\'s air rises or sinks through the upper boundary layer. Lines that hold for several hours are the most reliable.'
+    help: 'Rising or sinking air in the upper boundary layer that flow over terrain and wave do not explain. Lines that line up with a wind shift are the most reliable.'
   } },
   'bl-terrain-w': {},
   'bl-wind-convergence': {}

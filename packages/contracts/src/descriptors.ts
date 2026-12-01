@@ -39,18 +39,30 @@ export interface DescriptorOptions {
    */
   readonly legacyRainTiles?: boolean;
   /**
-   * Builds published before the convergence upfit described the convergence method with a 2 km, 0.7-weight
-   * filter and withheld wind convergence. Delete with the API's legacy acceptance once those builds have expired.
+   * Convergence method version 1 as retained builds describe it: `v1` published the whole layer mean with a
+   * 10 m terrain estimate, and `pre-upfit` also used a 2 km, 0.7-weight filter and withheld wind convergence.
+   * Delete each with the API's legacy acceptance once those builds have expired.
    */
-  readonly legacyConvergence?: boolean;
+  readonly legacyConvergence?: 'pre-upfit' | 'v1';
 }
+const V1_CONVERGENCE_QUANTITIES: Partial<Record<LayerId, string>> = { 'bl-convergence': 'boundary-layer-mean-upward-air-velocity', 'bl-terrain-w': 'terrain-forced-upward-air-velocity' };
+const V2_CONVERGENCE_INPUTS = ['uWindMps', 'vWindMps'], V2_CONVERGENCE_PARAMETERS = ['terrainDecayCells', 'minimumTerrainDecayM', 'aloftBaseAboveLayerM', 'aloftDepthM', 'minimumAloftSpanM', 'maximumAloftRemovalSpacingM'];
+const v1ConvergenceMethodId = (id: string): string => id.replace(/-v2$/, '-v1');
 const LEGACY_CONVERGENCE_CAVEAT = 'Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld.';
-function legacyConvergenceMethod(raw: unknown): unknown {
-  const method = methodDescriptorSchema.parse(raw);
-  return { ...method, parameters: { ...method.parameters, minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7 },
-    caveats: [...method.caveats.slice(0, -1), LEGACY_CONVERGENCE_CAVEAT] };
+/** Today's convergence method descriptor rewritten as version 1 published it. */
+function legacyConvergenceMethod(raw: unknown, generation: 'pre-upfit' | 'v1'): unknown {
+  const method = methodDescriptorSchema.parse(raw), preUpfit = generation === 'pre-upfit';
+  const parameters = Object.fromEntries(Object.entries(method.parameters).filter(([key]) => !V2_CONVERGENCE_PARAMETERS.includes(key)));
+  return { ...method, id: v1ConvergenceMethodId(method.id),
+    requiredInputs: method.requiredInputs.filter(input => !V2_CONVERGENCE_INPUTS.includes(input)),
+    inputs: Object.fromEntries(Object.entries(method.inputs).filter(([key]) => !V2_CONVERGENCE_INPUTS.includes(key))),
+    parameters: { ...parameters, terrainDecayMeanFactor: 0.375, ...(preUpfit ? { minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7 } : {}) },
+    // The last caveat describes the version 2 removal; the one before it is version 1's method text.
+    caveats: [...method.caveats.slice(0, preUpfit ? -2 : -1), ...(preUpfit ? [LEGACY_CONVERGENCE_CAVEAT] : [])] };
 }
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
+  const quantity = options.legacyConvergence && V1_CONVERGENCE_QUANTITIES[id];
+  if (quantity) return { ...LAYERS[id], quantity };
   if (id !== 'precip-rate' || !options.legacyRainTiles) return LAYERS[id];
   const { delivery: _delivery, ...spec } = LAYERS[id];
   return { ...spec, palette: 'rain' };
@@ -69,7 +81,12 @@ export function createProductDescriptors(product: ProductDefinition, options: De
     methods[gust.methodId] = { ...method, inputs: { ...method.inputs, gust10mMps: { ...method.inputs.gust10mMps!, timeSupport: 'interval-maximum' } } };
   }
   if (options.legacyConvergence) {
-    for (const layer of layers) if (isConvergenceLayer(layer.id)) methods[layer.methodId] = legacyConvergenceMethod(methods[layer.methodId]);
+    for (const layer of layers) {
+      if (!isConvergenceLayer(layer.id)) continue;
+      const current = layer.methodId, method = methods[current];
+      layer.methodId = v1ConvergenceMethodId(current);
+      if (method) { delete methods[current]; methods[layer.methodId] = legacyConvergenceMethod(method, options.legacyConvergence); }
+    }
   }
   if (instantaneousFluxes(product)) {
     // A snapshot flux paired with the valid-time profile is itself a valid-time product.

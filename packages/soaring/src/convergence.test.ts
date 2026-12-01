@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
-import { boundaryLayerW, type VerticalMotionLevel } from './convergence.js';
+import { aloftW, boundaryLayerW, terrainForcedW, unexplainedW, type VerticalMotionLevel } from './convergence.js';
 
 // A 10 °C isothermal column, dry, with pressure from the hypsometric equation.
 const scaleHeightM = 287.05 * 283.15 / 9.80665, terrainM = 500, surfaceHpa = 950;
@@ -42,5 +42,57 @@ describe('boundaryLayerW', () => {
     // A missing level above the layer top is never read.
     const high = column(() => 1); high[7] = { ...high[7]!, omegaPaS: null };
     expect(mean(high, 1500)).toBeCloseTo(1, 6);
+  });
+});
+
+describe('terrainForcedW', () => {
+  const windy = (u: number): VerticalMotionLevel[] => column(() => 0).map(level => ({ ...level, uMps: u, vMps: 0 }));
+  const forced = (levels: VerticalMotionLevel[], decayM: number, groundW = 0.3) => terrainForcedW(levels, levels.length, terrainM, surfaceHpa, 1500, groundW, 0.03, 0, decayM);
+
+  it('dots each level wind with the slope and decays it with height above ground', () => {
+    // 10 m/s up a 3% slope is 0.3 m/s at ground; a decay far deeper than the layer keeps it whole.
+    expect(forced(windy(10), 1e9)).toBeCloseTo(0.3, 5);
+    const decayed = forced(windy(10), 1500);
+    expect(decayed).toBeLessThan(0.3 * Math.exp(-375 / 1500));
+    expect(decayed).toBeGreaterThan(0.3 * Math.exp(-1));
+    expect(forced(windy(-10), 1e9, -0.3)).toBeCloseTo(-0.3, 5);
+  });
+
+  it('is unavailable when a level in the layer lacks wind', () => {
+    const gap = windy(10); gap[2] = { ...gap[2]!, uMps: null };
+    expect(forced(gap, 1500)).toBeNaN();
+    expect(forced(column(() => 0), 1500)).toBeNaN();
+  });
+});
+
+describe('aloftW', () => {
+  const above = (levels: VerticalMotionLevel[], depthM: number) => aloftW(levels, levels.length, terrainM, surfaceHpa, depthM);
+
+  it('averages w over 1000 to 2500 m above the layer top', () => {
+    // Depth 500 m puts the window at 2000–3500 m MSL.
+    const heights = [600, 1000, 1500, 2000, 2500, 3000, 3500, 4000];
+    expect(above(column(z => z >= 2000 ? 0.6 : -1, heights), 500)).toBeCloseTo(0.6, 5);
+  });
+
+  it('reads a profile that ends inside the window from at least 1000 m of it', () => {
+    expect(above(column(() => 0.6), 500)).toBeCloseTo(0.6, 5);
+    expect(above(column(() => 0.6), 1100)).toBeNaN();
+  });
+});
+
+describe('unexplainedW', () => {
+  it('removes a same-sign explained part towards zero and never past it', () => {
+    expect(unexplainedW(1, 0.4)).toBeCloseTo(0.6, 6);
+    expect(unexplainedW(-1, -0.4)).toBeCloseTo(-0.6, 6);
+    expect(unexplainedW(1, 1.5)).toBe(0);
+    expect(unexplainedW(-1, -1.5)).toBe(0);
+  });
+
+  it('keeps motion an opposing or missing part cannot explain', () => {
+    expect(unexplainedW(1, -0.5)).toBe(1);
+    expect(unexplainedW(-1, 0.5)).toBe(-1);
+    expect(unexplainedW(1, 0)).toBe(1);
+    expect(unexplainedW(1, NaN)).toBe(1);
+    expect(unexplainedW(NaN, 1)).toBeNaN();
   });
 });
