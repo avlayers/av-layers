@@ -20,6 +20,8 @@ import {
   saturationMixingRatioGPerKg,
   saturationVaporPressureHpa,
   saturationVaporPressureIceHpa,
+  bulkRichardsonBoundaryLayerHeightM,
+  specificHumidityFromDewPointKgKg,
   surfaceKinematicHeatFluxKmPerS,
   virtualPotentialTemperatureK
 } from './index.js';
@@ -90,8 +92,46 @@ describe('@av/thermodynamics', () => {
     expect(effectiveCloudHumidityPercent(-27.19, tdPos)).toBeGreaterThanOrEqual(99.5);
   });
 
+  it('round-trips specific humidity through dewpoint', () => {
+    for (const [dewPointC, pressureHpa] of [[12, 1013], [-5, 850], [20, 950]] as const) {
+      const q = specificHumidityFromDewPointKgKg(dewPointC, pressureHpa);
+      expect(dewPointFromSpecificHumidityC(q, pressureHpa)).toBeCloseTo(dewPointC, 1);
+    }
+    expect(specificHumidityFromDewPointKgKg(12, 1013)).toBeCloseTo(0.00869, 4);
+    expect(specificHumidityFromDewPointKgKg(NaN, 1013)).toBeNaN();
+    expect(specificHumidityFromDewPointKgKg(12, 0)).toBeNaN();
+  });
+
   it('computes surface kinematic sensible heat flux in K*m/s', () => {
     expect(surfaceKinematicHeatFluxKmPerS(240, 1.15, 1004)).toBeCloseTo(240 / (1.15 * 1004), 6);
     expect(surfaceKinematicHeatFluxKmPerS(-50)).toBe(0);
+  });
+});
+
+describe('bulkRichardsonBoundaryLayerHeightM', () => {
+  const surface = { terrainM: 500, temperature2mK: 300, pressureHpa: 950, specificHumidity2mKgKg: 0.008 };
+  // Well-mixed potential temperature to 2000 m MSL, then 4 K/km; 5 m/s wind; heights MSL.
+  const thetaS = potentialTemperatureK(300, 950);
+  const level = (heightM: number) => {
+    const pressureHpa = 950 * Math.exp(-(heightM - 500) / 8400);
+    const theta = thetaS - 0.2 + Math.max(0, heightM - 2000) * 0.004;
+    const temperatureK = theta * (pressureHpa / 1000) ** (DRY_AIR_GAS_CONSTANT / DRY_AIR_CP);
+    return { heightM, temperatureK, pressureHpa, specificHumidityKgKg: 0.008, uMps: 5, vMps: 0 };
+  };
+  const levels = [520, 700, 1000, 1400, 1800, 2200, 2600, 3200, 4000].map(level);
+
+  it('finds the inversion above a mixed layer, in metres above terrain', () => {
+    const depth = bulkRichardsonBoundaryLayerHeightM(surface, levels);
+    // The 1500 m AGL inversion falls between the 1800 and 2200 m MSL levels.
+    expect(depth).toBeGreaterThan(1300);
+    expect(depth).toBeLessThan(1700);
+  });
+
+  it('stays shallow in a stable column and fails closed on bad input', () => {
+    const stable = [520, 700, 1000, 1400].map(heightM => ({ ...level(heightM), temperatureK: 300 + 0.01 * (heightM - 502), uMps: 2 }));
+    expect(bulkRichardsonBoundaryLayerHeightM(surface, stable)).toBeLessThan(150);
+    expect(bulkRichardsonBoundaryLayerHeightM(surface, levels.slice(0, 3))).toBeNaN();
+    expect(bulkRichardsonBoundaryLayerHeightM({ ...surface, temperature2mK: NaN }, levels)).toBeNaN();
+    expect(bulkRichardsonBoundaryLayerHeightM(surface, [levels[1]!, levels[0]!])).toBeNaN();
   });
 });
