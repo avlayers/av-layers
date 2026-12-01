@@ -67,7 +67,9 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     fields[layer] = field;
     return { layer, field, binding: directSurfaceBinding(layer), supportsLiftFlags: isNativeThermalLayer(layer) };
   }).filter(channel => !isConvergenceLayer(channel.layer));
-  const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame) : undefined;
+  const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame, layers) : undefined;
+  // Each column's output slot, kept for the convergence layers written after every column is read.
+  const slots = convergence ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
   const wantsColumn = layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
   const readColumn = columnReader(frame, wantsColumn || !!convergence);
   const values: Partial<Record<LayerId, number | null>> = {};
@@ -78,6 +80,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   function write(i: number, daylight: boolean) {
     const slot = slotOf(i);
     if (slot === undefined) return;
+    if (slots) slots[i] = slot;
     const count = readColumn.read(i), input = readColumn.input;
     input.daylight = daylight;
     const diagnostic = wantsColumn ? deriveNativeColumnDiagnostics(input, count) : undefined;
@@ -102,8 +105,8 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   /** Writes the neighbourhood layers once every column has been read. */
   function finish(): void {
     convergence?.finish((i, layer, value, status) => {
-      const field = fields[layer], slot = slotOf(i);
-      if (!field || slot === undefined) return;
+      const field = fields[layer], slot = slots![i]!;
+      if (!field || slot < 0) return;
       field.values[slot] = value; field.flags[slot] = status;
     });
   }
