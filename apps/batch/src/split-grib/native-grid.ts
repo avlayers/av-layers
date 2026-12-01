@@ -4,19 +4,20 @@ const RAD = Math.PI / 180;
 const BINS_PER_DEGREE = 4;
 const COLUMNS = 360 * BINS_PER_DEGREE;
 const ROWS = 180 * BINS_PER_DEGREE;
-export const MAX_NATIVE_MAPPING_DISTANCE_M = 10_000;
+/** Sized for ICON-EU's 6.5 km mesh; coarser meshes configure `nativeGrid.maxMappingDistanceM`. */
+export const DEFAULT_NATIVE_MAPPING_DISTANCE_M = 10_000;
 const longitudeBin = (longitude: number) => ((Math.floor((longitude + 180) * BINS_PER_DEGREE) % COLUMNS) + COLUMNS) % COLUMNS;
 const latitudeBin = (latitude: number) => Math.max(0, Math.min(ROWS - 1, Math.floor((latitude + 90) * BINS_PER_DEGREE)));
 
-/** Map active output cells to their nearest native centre within 10 km; the caller owns the returned indices. */
+/** Map active output cells to their nearest native centre within `maxDistanceM`; the caller owns the returned indices. */
 export function prepareNativeMapping(grid: RegularLatLonGrid, activeIndices: Uint32Array,
-  latitudes: Float32Array | Float64Array, longitudes: Float32Array | Float64Array
+  latitudes: Float32Array | Float64Array, longitudes: Float32Array | Float64Array, maxDistanceM = DEFAULT_NATIVE_MAPPING_DISTANCE_M
 ): Uint32Array {
   const cells = grid.width * grid.height;
   if (grid.kind !== 'regular-latlon' || !isValidGridGeometry(grid) || cells > MAX_GRID_CELLS ||
       !(activeIndices instanceof Uint32Array) || !activeIndices.length || activeIndices.length > cells ||
       ![latitudes, longitudes].every(values => values instanceof Float32Array || values instanceof Float64Array) ||
-      !latitudes.length || latitudes.length !== longitudes.length || latitudes.length > MAX_GRID_CELLS) {
+      !latitudes.length || latitudes.length !== longitudes.length || latitudes.length > MAX_GRID_CELLS || !(maxDistanceM > 0)) {
     throw new RangeError('Invalid native mapping dimensions');
   }
   for (let i = 0; i < latitudes.length; i++) {
@@ -39,7 +40,7 @@ export function prepareNativeMapping(grid: RegularLatLonGrid, activeIndices: Uin
   }
 
   const mapping = new Uint32Array(activeIndices.length);
-  const angularRadius = Math.min(Math.PI, MAX_NATIVE_MAPPING_DISTANCE_M / grid.earthRadiusM), latitudeRadius = angularRadius / RAD;
+  const angularRadius = Math.min(Math.PI, maxDistanceM / grid.earthRadiusM), latitudeRadius = angularRadius / RAD;
   const maxChordSquared = (2 * Math.sin(angularRadius / 2)) ** 2;
   for (let slot = 0; slot < activeIndices.length; slot++) {
     const index = activeIndices[slot]!, row = Math.floor(index / grid.width);
@@ -60,7 +61,7 @@ export function prepareNativeMapping(grid: RegularLatLonGrid, activeIndices: Uin
         }
       }
     }
-    if (nearest === -1) throw new Error(`No native cell within ${MAX_NATIVE_MAPPING_DISTANCE_M} m of output cell ${index}`);
+    if (nearest === -1) throw new Error(`No native cell within ${maxDistanceM} m of output cell ${index}`);
     mapping[slot] = nearest;
   }
   return mapping;

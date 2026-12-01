@@ -27,6 +27,8 @@ const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: 
   pressureLevelsHpa: z.array(z.number().int().positive()).min(1).max(256).optional(),
   nativeGrid: z.object({ number: z.number().int().nonnegative().max(65535), uuid: z.string().regex(/^[a-f0-9]{32}$/),
     pointCount: z.number().int().positive().max(MAX_GRID_CELLS),
+    /** Nearest-centre search radius; a mesh vertex sits about 0.58 triangle edges from the nearest centre. */
+    maxMappingDistanceM: z.number().int().min(1000).max(50_000).optional(),
     latitude: field.extend({ kind: z.literal('time-invariant') }), longitude: field.extend({ kind: z.literal('time-invariant') }) }).strict().optional(),
   discoveryLagHours: z.number().nonnegative(), discoveryCandidates: z.number().int().min(1).max(24),
   auxSurface: auxSurfaceSchema.optional(), auxLevels: auxLevelsSchema.optional(),

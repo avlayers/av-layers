@@ -372,6 +372,7 @@
           "number": 26,
           "uuid": "a27b8de618c411e4820ab5b098c6a5c0",
           "pointCount": 2949120,
+          "maxMappingDistanceM": 15000,
           "latitude": {"field": "CLAT", "kind": "time-invariant", "parameter": [191, 1], "surface": [1, 0]},
           "longitude": {"field": "CLON", "kind": "time-invariant", "parameter": [191, 2], "surface": [1, 0]}
         },

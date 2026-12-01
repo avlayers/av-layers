@@ -21,7 +21,7 @@ import {
 import { decodeSplitGribFieldAsync, MAX_REGION_DECODE_POINTS, type DecodedSplitGribField } from './grib.js';
 import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.js';
 import type { AuxSurfaceId, AuxLevelId, AuxField, AuxLevels } from '@av/forecast/inputs';
-import { MAX_NATIVE_MAPPING_DISTANCE_M, prepareNativeMapping } from './native-grid.js';
+import { DEFAULT_NATIVE_MAPPING_DISTANCE_M, prepareNativeMapping } from './native-grid.js';
 
 const DEFAULT_CONCURRENCY = 8;
 const MAX_CONCURRENCY = 32;
@@ -516,7 +516,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const longitude = await loadDecodedField(native.longitude.field, 0, null, undefined, indices);
     signal.throwIfAborted();
     if (source.grid.kind !== 'regular-latlon') throw new Error('Native mapping requires a regular-latlon output grid');
-    const mapping = prepareNativeMapping(source.grid, activeIndices, latitude.decoded.values, longitude.decoded.values);
+    const mapping = prepareNativeMapping(source.grid, activeIndices, latitude.decoded.values, longitude.decoded.values, native.maxMappingDistanceM);
     return { indices: mapping, receipts: [latitude.receipt, longitude.receipt], sha256: sha256Hex(new Uint8Array(mapping.buffer)) };
   })().catch(error => { nativeMappingPromise = null; throw error; });
 
@@ -797,7 +797,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const gridReceipt = source.upstream.nativeGrid ? {
       gridKind: 'regridded-regular-lat-lon',
       nativeGrid: { number: source.upstream.nativeGrid.number, uuid: source.upstream.nativeGrid.uuid, pointCount: source.upstream.nativeGrid.pointCount },
-      remapping: { method: 'nearest-cell', maxDistanceM: MAX_NATIVE_MAPPING_DISTANCE_M, sha256: (await getNativeMapping()).sha256 }
+      remapping: { method: 'nearest-cell', maxDistanceM: source.upstream.nativeGrid.maxMappingDistanceM ?? DEFAULT_NATIVE_MAPPING_DISTANCE_M, sha256: (await getNativeMapping()).sha256 }
     } : {
       gridKind: source.grid.kind
     };
