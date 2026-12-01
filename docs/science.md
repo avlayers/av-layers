@@ -194,6 +194,33 @@ Point samples are stored in 5-byte records (`Float32` value + 1-byte
 status/support bitmask defined in [layers.ts](../packages/contracts/src/layers.ts))
 arranged in $16 \times 16$ cell blocks with a 1-cell halo ([architecture](architecture.md#build-and-storage)).
 
+## Boundary-layer convergence
+
+[`convergencePass`](../packages/forecast/src/convergence.ts) publishes three
+layers on GFS, ICON-EU, RRFS and both WRF runs:
+
+- `bl-convergence`: the mass-weighted mean vertical velocity over the upper
+  three quarters of the deepest model PBL in each 3×3 neighbourhood, with the
+  10 m wind's terrain-following w at the ground.
+- `bl-terrain-w`: that terrain-following w, scaled to the same layer mean.
+- `bl-wind-convergence`: $-\nabla\cdot\mathbf{V}_{10}$ with the grid's map
+  factors, exact on latitude-longitude, rotated and Lambert grids.
+
+Each layer is Gaussian-filtered over evaluated cells with
+$\sigma = \max(\Delta x, 6\ \mathrm{km})$, so convective cells on 1–3 km grids
+blur out and lines that span several cells remain. A 3×3 that is shallow
+(under 300 m), dark, without upward heat flux, or showery (over 1 mm/h) is
+not evaluated, and so is a cell whose evaluated neighbours carry under half
+the kernel's weight. Missing heat flux or rain makes a cell unavailable.
+
+Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF
+runs' own w, and from ICON-EU's half-level `W`, averaged onto full levels.
+HRDPS publishes vertical motion on five pressure levels only, too few to
+resolve the boundary layer, so it has no convergence layers. The map's colour
+scale and the point text's "steady" band follow the grid spacing
+([`convergenceTopMps`](../packages/contracts/src/layers.ts)); grids coarser
+than 12 km show large-scale ascent and draw no lines.
+
 ## Algorithm sources
 
 The solar, thermodynamic, and dry-lift equations are adapted from Windgrams

@@ -76,7 +76,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     title: 'Convergence (experimental)',
     visibility: 'convergenceVisible',
     needs: 'convergenceSupported',
-    detail: () => 'Boundary-layer up and down motion over the lift layer · lines and depth together',
+    detail: () => 'Rising and sinking boundary-layer air, drawn over the map',
     glyph: CONVERGENCE_GLYPH
   },
   {

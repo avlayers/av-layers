@@ -15,12 +15,14 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
     return status === 'no-lift' && layerRecord(readout.layer).scalar?.veil ? 'not evaluated' : STATUS_TEXT[status];
   }
-  return `${readout.coarse ? '≈' : ''}${formatValue(readout.value, LAYERS[readout.layer].units, units)}`;
+  // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
+  const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1;
+  return `${readout.coarse ? '≈' : ''}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
 }
 
 /** A lift height (descriptor unit `m …`) or climb rate (`m/s`), converted for imperial display. */
-function formatValue(value: number, unit: string, units: UnitSystem): string {
-  return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units);
+function formatValue(value: number, unit: string, units: UnitSystem, digits: number): string {
+  return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);
 }
 
 interface MapReadoutOptions {
