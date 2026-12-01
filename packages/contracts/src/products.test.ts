@@ -5,9 +5,11 @@ import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, defineProduct, getPr
 
 // Every configured model is event-driven (av-clock dispatches it); this fixture keeps a cron so the
 // scheduled path stays covered.
-const { expectedRunsPerDay: _runs, ...scheduledForecast } = configuration.models[0].forecast;
-const configured = { ...configuration.models[0], forecast: scheduledForecast,
-  execution: { ...configuration.models[0].execution, schedule: ['35 4,10,16,22 * * *'] } };
+// It keeps the configured type: spreading the union of every model literal into a new object
+// type exhausts tsc's inference cache once the list reaches eight models.
+const configured = structuredClone(configuration.models[0]);
+delete (configured.forecast as { expectedRunsPerDay?: number }).expectedRunsPerDay;
+(configured.execution as { schedule: string[] }).schedule = ['35 4,10,16,22 * * *'];
 const base = getProduct(configured.modelId)!;
 const raw = { ...configured, forecast: base.forecast, freshness: base.freshness,
   execution: { ...configured.execution, shards: base.execution.shards } };
