@@ -39,7 +39,7 @@ interface PointWiringOptions {
   readonly api?: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
   readonly selectModel: (model: ModelId) => void;
   /** Name of the flying site at exactly this point, which then labels the card. */
-  readonly siteName?: (point: Coords) => string | null;
+  readonly siteName: (point: Coords) => string | null;
 }
 
 /** The point card, its map marker and the camera ease that keeps the point clear of the card. */
@@ -147,7 +147,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       open: point => {
         ease = { point, settled: false };
         coords = point;
-        site = options.siteName?.(point) ?? null;
+        site = options.siteName(point);
         elevation = { metres: null, reference: null };
         marker.show(point);
         // Switching models closes the point first, so a reopen for the switch restores the view.

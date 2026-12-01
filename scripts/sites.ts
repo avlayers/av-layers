@@ -15,7 +15,7 @@ interface SourceSite {
 
 interface Collection { schema_version: string; generated_utc: string; sites: readonly SourceSite[] }
 
-/** One committed asset per upstream source; their licences differ, so rows never merge across them. */
+/** One committed asset per upstream source, each under its source's licence. */
 export const SITE_SOURCES = {
   paraglidingearth: { name: 'ParaglidingEarth', url: 'https://www.paragliding.earth/', license: 'CC BY-SA 3.0' },
   openstreetmap: { name: 'OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', license: 'ODbL 1.0' }

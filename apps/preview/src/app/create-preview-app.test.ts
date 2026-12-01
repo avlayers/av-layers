@@ -54,6 +54,12 @@ vi.mock('../features/raster/raster-overlay', () => ({ RasterOverlay: class { upd
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, _source: unknown, onState: (state: OverlayState) => void) { mocks.liftState = onState; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
 vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class { select(...args: unknown[]) { mocks.skySelect(...args); } prepare(...args: unknown[]) { mocks.skyPrepare(...args); } update() {} preferFrames() {} clear() {} destroy() {} } }));
 vi.mock('../features/map/coverage-seam', () => ({ CoverageSeam: class { sync() {} markReady() {} destroy() {} } }));
+vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
+  // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
+  snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
+  nameAt(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? 'Test launch' : null; }
+  update() {} clear() {} destroy() {}
+} }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }) }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
 vi.mock('../features/wind/wind-session', () => ({ createWindSession: () => ({ ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update() {}, reconcile: mocks.reconcileWind, preferFrames() {}, playbackChanged() {}, heightChanged() {}, beforeRasterReveal() {} }) }));
@@ -335,6 +341,30 @@ it('closes an open windgram on map click instead of selecting a new point, then 
   // Once closed, the next map click opens the windgram at the newly clicked coordinate.
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
   await vi.waitFor(() => expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } }));
+  test.app.dispose();
+});
+
+it('opens a click near a launch at the launch and names it, and keeps the clicked point on Alt-click or below z8', async () => {
+  const test = await harness();
+  const reopen = async (event: object) => {
+    map.fire('click', event);
+    await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
+    mocks.pointOptions!.publish.close();
+    map.fire('click', event);
+    await vi.waitFor(() => expect(mocks.point?.current).toBeTruthy());
+    const { point } = mocks.point!.current as { point: { lat: number; lon: number } };
+    // The real session publishes the open once it starts loading.
+    mocks.pointOptions!.publish.open(point);
+    return point;
+  };
+  map.zoom = 10;
+  expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5001, lon: -98.2502 });
+  expect(test.app.store.view.point.value.location).toBe('Test launch');
+  expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250°');
+  expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 }, originalEvent: { altKey: true } })).toEqual({ lat: 42.5, lon: -98.25 });
+  expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
+  map.zoom = 7;
+  expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5, lon: -98.25 });
   test.app.dispose();
 });
 

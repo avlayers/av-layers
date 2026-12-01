@@ -10,11 +10,11 @@ function fakeMap() {
   type Spec = Record<string, unknown> & { data: { features: { properties: { n?: string } }[] } };
   const layers: Record<string, Partial<Spec>> = {}, sources: Record<string, Spec> = {}, handlers: Record<string, (() => void)[]> = {};
   const map = {
-    layers, sources, canvas: { style: { cursor: '' } },
+    layers, sources, canvas: { style: { cursor: '' } }, zoom: 9,
     on: vi.fn((event: string, ...rest: unknown[]) => { (handlers[event] ??= []).push(rest.at(-1) as () => void); }),
-    once: vi.fn((event: string, handler: () => void) => { (handlers[event] ??= []).push(handler); }),
-    off: vi.fn(),
-    fire: (event: string) => handlers[event]?.forEach(handler => handler()),
+    off: vi.fn((event: string, ...rest: unknown[]) => { handlers[event] = (handlers[event] ?? []).filter(handler => handler !== rest.at(-1)); }),
+    fire: (event: string) => [...handlers[event] ?? []].forEach(handler => handler()),
+    getZoom: () => map.zoom,
     getLayer: (id: string) => layers[id], getSource: (id: string) => sources[id],
     addSource: vi.fn((id: string, spec: Spec) => { sources[id] = spec; }),
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
@@ -36,21 +36,26 @@ async function loaded() {
 }
 
 describe('snapRadius', () => {
-  it('caps the 24 px radius at 2 km and turns off below z8', () => {
-    expect(snapRadius(46, 7.9)).toBe(0);
-    expect(snapRadius(46, 8)).toBe(2_000);
-    expect(snapRadius(46, 13)).toBeCloseTo(24 * 40_075_016.686 * Math.cos(46 * Math.PI / 180) / (512 * 2 ** 13), 6);
+  it('caps the pixel radius at 2 km and turns off below z8', () => {
+    expect(snapRadius(46, 7.9, 24)).toBe(0);
+    expect(snapRadius(46, 8, 24)).toBe(2_000);
+    expect(snapRadius(46, 13, 24)).toBeCloseTo(24 * 40_075_016.686 * Math.cos(46 * Math.PI / 180) / (512 * 2 ** 13), 6);
+    expect(snapRadius(46, 13, 36)).toBeCloseTo(snapRadius(46, 13, 24) * 1.5, 6);
   });
 });
 
 describe('SitesChannel', () => {
-  it('waits for the first idle, then draws dots and truncated names below peak labels', async () => {
+  it('loads once the map rests at z7 or closer, then draws dots and truncated names below peak labels', async () => {
     const map = fakeMap();
     map.layers['peak-minor'] = {};
+    map.zoom = 5;
     const load = vi.fn(() => Promise.resolve(catalog));
     new SitesChannel(map as unknown as Map, view(), load);
-    expect(load).not.toHaveBeenCalled();
     map.fire('idle');
+    expect(load).not.toHaveBeenCalled();
+    map.zoom = 7;
+    map.fire('idle'); map.fire('idle');
+    expect(load).toHaveBeenCalledTimes(1);
     await Promise.resolve(); await Promise.resolve();
     expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8, before: 'peak-minor' });
     expect(map.layers['av-sites-label']).toMatchObject({ minzoom: 11, before: 'peak-minor' });

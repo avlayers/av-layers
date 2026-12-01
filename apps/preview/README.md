@@ -82,7 +82,7 @@ The Windgram loads in a separate chunk on the first map click.
 [Build checks](vite.config.ts) bound startup and lazy JavaScript transfer (see
 [preview performance](../../docs/preview-performance.md)) and reject server modules in the browser output.
 
-Click the map to open the Windgram. From z8, flying-site launches show as small dots (names from z11) and a click near one opens the Windgram at that launch, named on the card; Alt- or Shift-click keeps the clicked point. See [sites](src/features/sites/README.md). Sampled AGL and MSL lift appear while the
+Click the map to open the Windgram. A click near a flying-site launch opens it there ([sites](src/features/sites/README.md)). Sampled AGL and MSL lift appear while the
 chart loads and in its selected hour readout. The km/mi control sets units.
 Forecast settings change the horizon. Chart details hold height inspection and the legend.
 A failed profile page leaves available lift visible.

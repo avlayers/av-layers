@@ -132,7 +132,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
-    const sites = offlineFixture ? null : new SitesChannel(map, ctx.intent(), signal => loadSiteCatalog(signal));
+    const sites = offlineFixture ? null : new SitesChannel(map, ctx.intent(), signal => loadSiteCatalog(signal), window.matchMedia?.('(pointer: coarse)').matches ? 36 : 24);
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 

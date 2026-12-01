@@ -5,12 +5,9 @@ import type { PreviewOps } from './display-ops';
 import type { PointWiring } from './point-wiring';
 import type { WindWiring } from './wind-wiring';
 
-/**
- * Follows the map camera into the clock, timeline, URL and point card. A click opens the point at the
- * launch `snap` returns for it, or where it landed; Alt- or Shift-click keeps the clicked point.
- */
+/** Follows the map camera into the clock, timeline, URL and point card; a click opens the point at `snap`'s launch. */
 export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring, wind: WindWiring,
-  showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null = () => null): void {
+  showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
 
   function syncMapClock(settled: boolean): void {
@@ -37,8 +34,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.mapFailed()) return;
     if (point.isOpen()) { point.close(); return; }
     const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);
-    const keep = event.originalEvent?.altKey || event.originalEvent?.shiftKey;
-    void point.feature.open((keep ? null : snap(clicked, map.getZoom())) ?? clicked);
+    // Shift-click belongs to box zoom, so Alt keeps the clicked point.
+    void point.feature.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
   map.on('move', () => { syncMapClock(false); point.marker.sync(); wind.session.reconcile(); });
