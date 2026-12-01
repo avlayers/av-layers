@@ -300,49 +300,29 @@ export const surfaceKinematicHeatFluxKmPerS = (
   return Math.max(0, sensibleHeatFluxWm2) / (airDensityKgM3 * cpJPerKgK);
 };
 
-/** One profile level for {@link bulkRichardsonBoundaryLayerHeightM}. */
-export interface BulkRichardsonLevel {
-  heightM: number;
-  temperatureK: number;
-  pressureHpa: number;
-  specificHumidityKgKg: number;
-  uMps: number;
-  vMps: number;
-}
-
-/** Critical bulk Richardson number for the boundary-layer top (Seidel et al. 2012, doi:10.1029/2012JD018143). */
-export const BULK_RICHARDSON_CRITICAL = 0.25;
+const BULK_RICHARDSON_CRITICAL = 0.25;
 const MIN_BULK_SHEAR_M2S2 = 0.01;
 
 /**
  * Boundary-layer depth in metres above terrain: the height where the bulk Richardson number,
- * referenced to 2 m virtual potential temperature with zero surface wind, first reaches
- * {@link BULK_RICHARDSON_CRITICAL}. Levels ascend in MSL height. NaN when an input is invalid
- * or no level reaches the critical value.
+ * referenced to the lowest level's virtual potential temperature, first reaches 0.25
+ * (Seidel et al. 2012, doi:10.1029/2012JD018143). Levels ascend in MSL height from the lowest
+ * model level. A column that stays below 0.25 returns its top level; invalid input returns NaN.
  */
-export function bulkRichardsonBoundaryLayerHeightM(
-  surface: { terrainM: number; temperature2mK: number; pressureHpa: number; specificHumidity2mKgKg: number },
-  levels: readonly BulkRichardsonLevel[]
-): number {
-  const mixing = (q: number) => q >= 0 && q < 1 ? q / (1 - q) : NaN;
-  const referenceM = surface.terrainM + 2;
-  const thetaS = virtualPotentialTemperatureK(surface.temperature2mK, surface.pressureHpa, mixing(surface.specificHumidity2mKgKg));
-  if (!Number.isFinite(referenceM) || !Number.isFinite(thetaS) || !Number.isFinite(mixing(surface.specificHumidity2mKgKg))) return NaN;
-  let previousM = referenceM, previousRi = 0;
+export function bulkRichardsonBoundaryLayerHeightM(terrainM: number, levels: readonly {
+  heightM: number; temperatureK: number; pressureHpa: number; specificHumidityKgKg: number; uMps: number; vMps: number;
+}[]): number {
+  let referenceM = NaN, referenceTheta = NaN, previousM = NaN, previousRi = 0;
   for (const level of levels) {
-    if (!(level.heightM > previousM)) {
-      if (Number.isFinite(level.heightM) && level.heightM <= referenceM) continue;
-      return NaN;
-    }
-    const theta = virtualPotentialTemperatureK(level.temperatureK, level.pressureHpa, mixing(level.specificHumidityKgKg));
-    const shear = level.uMps ** 2 + level.vMps ** 2;
-    if (!Number.isFinite(theta) || !Number.isFinite(mixing(level.specificHumidityKgKg)) || !Number.isFinite(shear)) return NaN;
-    const ri = GRAVITY_MPS2 * (theta - thetaS) * (level.heightM - referenceM) / (thetaS * Math.max(shear, MIN_BULK_SHEAR_M2S2));
+    const q = level.specificHumidityKgKg, mixingRatio = q >= 0 && q < 1 ? q / (1 - q) : NaN;
+    const theta = virtualPotentialTemperatureK(level.temperatureK, level.pressureHpa, mixingRatio), shear = level.uMps ** 2 + level.vMps ** 2;
+    if (!Number.isFinite(mixingRatio) || !Number.isFinite(theta) || !Number.isFinite(shear) || !(level.heightM > (Number.isNaN(previousM) ? terrainM : previousM))) return NaN;
+    if (Number.isNaN(referenceM)) { referenceM = previousM = level.heightM; referenceTheta = theta; continue; }
+    const ri = GRAVITY_MPS2 * (theta - referenceTheta) * (level.heightM - referenceM) / (referenceTheta * Math.max(shear, MIN_BULK_SHEAR_M2S2));
     if (ri >= BULK_RICHARDSON_CRITICAL) {
-      const topM = previousM + (BULK_RICHARDSON_CRITICAL - previousRi) / (ri - previousRi) * (level.heightM - previousM);
-      return topM - surface.terrainM;
+      return previousM + (BULK_RICHARDSON_CRITICAL - previousRi) / (ri - previousRi) * (level.heightM - previousM) - terrainM;
     }
     previousM = level.heightM; previousRi = ri;
   }
-  return NaN;
+  return previousM - terrainM;
 }

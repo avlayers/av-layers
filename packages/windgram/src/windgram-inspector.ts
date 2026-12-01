@@ -104,7 +104,7 @@ function hasWarmLayerAboveSubfreezing(
   return false;
 }
 
-const NON_OMEGA_MODELS = new Set(['gfs', 'icon-eu', 'icon']);
+const NON_OMEGA_MODELS = new Set(['gfs', 'icon-eu']);
 
 interface HourInspectorCache {
   readonly cloudsByHour: readonly (readonly WindgramCloud[])[];

@@ -130,7 +130,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Coverage: `icon-nz-land-v1`. Land and 50 km coastal buffer of New Zealand's main islands on a 0.125° grid (166°E–179°E, 48°S–34°S) mapped from the DWD ICON global mesh.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
 - Execution: 56 target shards; at most 16 simultaneous shard jobs; worker ceiling 3; UTC cron schedules `["20 4,16 * * *"]`.
-- Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `regional-daylight`.
+- Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
 - Calculation methods: `supported-terrain-column-1p2-model-levels-v2`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v1`, `native-cloud-model-levels-v1`, `native-surface-model-levels-v1`, `native-wind-model-levels-v1`, `native-convergence-model-levels-v1`.
@@ -140,8 +140,8 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cape-jkg` definition: `dwd-icon-cape-ml-v1`.
 - `cloud-cover-total` definition: `dwd-icon-clct-v1`.
 - `cloud-cover-low` definition: `dwd-icon-clcl-v1`.
-- Publication timing: cycle age at most 24 hours; remaining horizon at least 48 hours.
-- Monitoring: environments `production`; cycle age at most 24 hours; remaining horizon at least 48 hours.
+- Publication timing: cycle age at most 30 hours; remaining horizon at least 42 hours.
+- Monitoring: environments none; cycle age at most 30 hours; remaining horizon at least 42 hours.
 
 ### ICON-EU (icon-eu-soaring)
 

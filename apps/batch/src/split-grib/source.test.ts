@@ -426,6 +426,16 @@ it('recovers ICON precipitation intervals, retains raw companions and masks decr
 });
 
 describe('DWD ICON-EU native adapter', () => {
+  it('derives ICON boundary-layer height only when a layer needs it, from model-level humidity and wind', () => {
+    const icon = getProduct('icon')!, upstream = icon.upstream as { auxSurface: object; auxLevels: Record<string, object> };
+    expect(splitSource(icon).upstream.derivedSurface).toEqual({ pblHeightM: 'bulk-richardson' });
+    expect(splitSource({ ...icon, layers: ['usable-lift-msl', 'usable-lift-agl'] }).upstream.derivedSurface).toBeUndefined();
+    const mh = (getProduct('icon-eu')!.upstream as { auxSurface: { pblHeightM: object } }).auxSurface.pblHeightM;
+    expect(() => splitSource({ ...icon, upstream: { ...upstream, auxSurface: { ...upstream.auxSurface, pblHeightM: mh } } })).toThrow(/both a source field and derived/);
+    const { spfhKgKg: _, ...withoutHumidity } = upstream.auxLevels;
+    expect(() => splitSource({ ...icon, upstream: { ...upstream, auxLevels: withoutHumidity } })).toThrow(/requires model-level spfhKgKg/);
+  });
+
   it('reads half-level w for convergence and requires it', () => {
     const icon = getProduct('icon-eu')!, cycle = '2026-10-08T00:00:00Z', configured = splitSource(icon);
     expect(configured.upstream.auxLevels!.omegaPaS).toMatchObject({ field: 'W', kind: 'half-level', conversion: 'geometric-w-to-omega' });

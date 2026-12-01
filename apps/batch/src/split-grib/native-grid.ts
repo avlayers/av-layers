@@ -4,7 +4,6 @@ const RAD = Math.PI / 180;
 const BINS_PER_DEGREE = 4;
 const COLUMNS = 360 * BINS_PER_DEGREE;
 const ROWS = 180 * BINS_PER_DEGREE;
-/** Sized for ICON-EU's 6.5 km mesh; coarser meshes configure `nativeGrid.maxMappingDistanceM`. */
 export const DEFAULT_NATIVE_MAPPING_DISTANCE_M = 10_000;
 const longitudeBin = (longitude: number) => ((Math.floor((longitude + 180) * BINS_PER_DEGREE) % COLUMNS) + COLUMNS) % COLUMNS;
 const latitudeBin = (latitude: number) => Math.max(0, Math.min(ROWS - 1, Math.floor((latitude + 90) * BINS_PER_DEGREE)));

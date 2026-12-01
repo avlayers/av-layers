@@ -1,6 +1,7 @@
 import z from 'zod';
 import { isConvergenceLayer, MAX_GRID_CELLS, regularLatLonGridSchema, rotatedLatLonGridSchema, type ModelDefinition } from '@av/contracts';
 import { AUX_SURFACE_UNITS, AUX_LEVEL_UNITS } from '@av/forecast/inputs';
+import { DEFAULT_NATIVE_MAPPING_DISTANCE_M } from './native-grid.js';
 import { assertSplitWeatherBindings, requiredAuxiliaryFields, selectConfiguredFields, type AuxiliaryRequirements } from '@av/forecast/direct-scalars';
 
 const field = z.object({ field: z.string().min(1), kind: z.enum(['time-invariant', 'single-level', 'model-level', 'isobaric-level']),
@@ -27,8 +28,8 @@ const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: 
   pressureLevelsHpa: z.array(z.number().int().positive()).min(1).max(256).optional(),
   nativeGrid: z.object({ number: z.number().int().nonnegative().max(65535), uuid: z.string().regex(/^[a-f0-9]{32}$/),
     pointCount: z.number().int().positive().max(MAX_GRID_CELLS),
-    /** Nearest-centre search radius; a mesh vertex sits about 0.58 triangle edges from the nearest centre. */
-    maxMappingDistanceM: z.number().int().min(1000).max(50_000).optional(),
+    /** Nearest-centre search radius; a mesh vertex lies about 0.58 triangle edges from the nearest centre (11.5 km on ICON's 20 km edges). */
+    maxMappingDistanceM: z.number().int().min(1000).max(50_000).default(DEFAULT_NATIVE_MAPPING_DISTANCE_M),
     latitude: field.extend({ kind: z.literal('time-invariant') }), longitude: field.extend({ kind: z.literal('time-invariant') }) }).strict().optional(),
   discoveryLagHours: z.number().nonnegative(), discoveryCandidates: z.number().int().min(1).max(24),
   auxSurface: auxSurfaceSchema.optional(), auxLevels: auxLevelsSchema.optional(),
@@ -36,7 +37,7 @@ const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: 
   derivedSurface: z.object({ pblHeightM: z.literal('bulk-richardson') }).strict().optional(),
   fields: z.object({ staticTerrain: field, halfLevelHeight: field.optional(), height: field.extend({ kind: z.literal('isobaric-level') }).optional(),
     surfacePressure: field, temperature2m: field,
-    /** ICON global publishes 2 m dewpoint (K) only; it converts to specific humidity with surface pressure. */
+    /** 2 m dewpoint (K) read as specific humidity, with surface pressure. */
     specificHumidity2m: field.extend({ conversion: z.literal('dewpoint-to-specific-humidity').optional() }), sensibleHeatFlux: flux, latentHeatFlux: flux,
     temperature: field, pressure: field.optional(),
     precipitation: field.extend({ kind: z.literal('single-level'), statistic: z.literal(1) }).optional() }).strict()
@@ -102,13 +103,13 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
   }
   assertSplitWeatherBindings(model.modelId, upstream);
   const required = requiredAuxiliaryFields(model.layers, requirements);
-  const derivedPbl = upstream.derivedSurface?.pblHeightM === 'bulk-richardson' && required.surface.includes('pblHeightM');
   if (upstream.derivedSurface) {
-    if (verticalCoordinate !== 'model-levels' || upstream.auxSurface?.pblHeightM) throw new Error('Split GRIB derived boundary-layer height replaces a source field on model levels');
-    for (const id of ['spfhKgKg', 'uWindMps', 'vWindMps'] as const) {
-      if (upstream.auxLevels?.[id]?.kind !== 'model-level') throw new Error(`Split GRIB derived boundary-layer height requires model-level ${id}`);
-      if (derivedPbl && !required.levels.includes(id)) required.levels.push(id);
-    }
+    if (verticalCoordinate !== 'model-levels') throw new Error('Split GRIB derived boundary-layer height requires model levels');
+    if (upstream.auxSurface?.pblHeightM) throw new Error('Split GRIB boundary-layer height is configured as both a source field and derived');
+    const inputs = ['spfhKgKg', 'uWindMps', 'vWindMps'] as const;
+    for (const id of inputs) if (upstream.auxLevels?.[id]?.kind !== 'model-level') throw new Error(`Split GRIB derived boundary-layer height requires model-level ${id}`);
+    if (required.surface.includes('pblHeightM')) required.levels = [...new Set([...required.levels, ...inputs])];
+    else upstream.derivedSurface = undefined;
   }
   upstream.auxSurface = selectConfiguredFields(upstream.auxSurface, required.surface);
   upstream.auxLevels = selectConfiguredFields(upstream.auxLevels, required.levels);
@@ -136,7 +137,7 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
     pressure?: string;
     precipitation?: string;
   };
-  return { model, upstream, grid, modelLevels, halfLevels, pressureLevelsHpa, levels, specs, fields, derivedPbl };
+  return { model, upstream, grid, modelLevels, halfLevels, pressureLevelsHpa, levels, specs, fields };
 }
 export type SplitSource = ReturnType<typeof splitSource>;
 export const MAX_SPLIT_OBJECT_BYTES = 8 * 1024 * 1024;

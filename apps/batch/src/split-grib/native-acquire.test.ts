@@ -226,19 +226,19 @@ it('converts 2 m dewpoint to specific humidity and derives boundary-layer height
     auxSurface: { u10mMps: auxSurface!.u10mMps!, v10mMps: auxSurface!.v10mMps! },
     auxLevels: { ...upstream.auxLevels, spfhKgKg: configured.upstream.auxLevels!.spfhKgKg! },
     derivedSurface: { pblHeightM: 'bulk-richardson' } } });
-  expect(derived.derivedPbl).toBe(true);
-  // 2 m air 30 K colder than the first model level, 10 m above ground, is strongly stable.
-  const cacheDir = await cacheDirectory(), fetchImpl = transport((selected, bytes) => selected.field === 'T_2M'
-    ? fieldBytes(derived.specs.T_2M!, selected, values(selected).map(value => value - 40)) : bytes, derived);
+  // Native cell 0 has no surface pressure and no level humidity.
+  const cacheDir = await cacheDirectory(), fetchImpl = transport((selected, bytes) =>
+    selected.field === 'TD_2M' ? fieldBytes(derived.specs.TD_2M!, selected, values(selected).map(value => value - 5))
+      : selected.field === 'PS' || selected.field === 'QV' ? fieldBytes(derived.specs[selected.field]!, selected, [null, ...values(selected).slice(1)]) : bytes, derived);
   const session = await createSplitGribAcquisitionSession(derived, { cycle, activeIndices, cacheDir, fetchImpl });
   try {
     const frame = await session.acquire(3, createNormalizedFrameTarget(4, 1, true, true));
-    const dewPoint = [276, 278, 277, 275], pressure = [100001, 100003, 100002, 100000];
-    [...frame.specificHumidity2mKgKg].forEach((value, i) => expect(value).toBeCloseTo(specificHumidityFromDewPointKgKg(dewPoint[i]! - 273.15, pressure[i]! / 100), 7));
-    // The layer top sits between the 2 m reference and the first level.
-    const pbl = frame.auxSurface!.pblHeightM!;
-    expect([...pbl.missing]).toEqual([0, 0, 0, 0]);
-    expect([...pbl.values].every(depth => depth > 2 && depth < 10)).toBe(true);
-    expect(fetchImpl.mock.calls.some(([url]) => request(String(url)).field === 'MH')).toBe(false);
+    const dewPoint = [271, 273, 272], pressure = [100001, 100003, 100002], pbl = frame.auxSurface!.pblHeightM!;
+    dewPoint.forEach((kelvin, i) => expect(frame.specificHumidity2mKgKg[i]).toBeCloseTo(specificHumidityFromDewPointKgKg(kelvin - 273.15, pressure[i]! / 100), 9));
+    expect([...frame.missing.humidity2m]).toEqual([0, 0, 0, 1]);
+    // One level, 10 m above terrain: the column never reaches the critical Richardson number and reports its top.
+    expect([...pbl.values]).toEqual([10, 10, 10, NaN]);
+    expect([...pbl.missing]).toEqual([0, 0, 0, 1]);
+    expect(frame.receipt.derivedSurface).toEqual({ pblHeightM: 'bulk-richardson' });
   } finally { await session.close(); }
 });

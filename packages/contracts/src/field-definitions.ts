@@ -90,7 +90,6 @@ const rrfs = {
   })
 } as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
 
-/** DWD ICON fields; ICON-EU and global ICON publish the same definitions. */
 const iconDefinitions = (model: 'icon-eu' | 'icon') => ({
   'precip-rate': define({
     version: 1, id: `dwd-${model}-tot-prec-interval-mean-v1`, kind: 'precipitation-rate', waterEquivalent: 'liquid',

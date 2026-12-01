@@ -44,9 +44,7 @@ primary URL, and run discovery probes only the primary.
 `downloadMs`, `decodeMs`, bytes, retries and mirror counts beside `phasesMs`.
 
 [native-grid.ts](native-grid.ts) maps active output cells to the nearest native
-cell on the sphere, within 10 km or the mesh's `nativeGrid.maxMappingDistanceM`
-(15 km for ICON's 13 km mesh, whose vertices lie about 11.5 km from the nearest
-centre). A session reads `CLAT` and `CLON` once, validates the configured
+cell on the sphere within `nativeGrid.maxMappingDistanceM` (default 10 km). A session reads `CLAT` and `CLON` once, validates the configured
 mesh identity, then reuses one donor per output column across terrain, half-level
 heights, weather and statistical companions. Unmapped cells fail acquisition.
 Frame receipts retain coordinate object hashes, mesh identity and the donor-map
@@ -58,10 +56,9 @@ DWD's former field-specific regular-grid interpolation
 ([DWD interpolation guide](https://www.dwd.de/DE/leistungen/opendata/help/modelle/Opendata_cdo_EN.pdf?__blob=publicationFile&v=3)).
 Native U/V are Earth-relative east/north components.
 
-ICON global publishes `TD_2M` and no `MH`. A `specificHumidity2m` field with
-`conversion: dewpoint-to-specific-humidity` converts dewpoint with surface
-pressure, and `derivedSurface.pblHeightM: bulk-richardson` computes boundary-layer
-depth from the model-level columns ([science](../../../../docs/science.md#input-fields)).
+ICON sets `fields.specificHumidity2m.conversion: dewpoint-to-specific-humidity` to
+convert `TD_2M` with surface pressure, and `derivedSurface.pblHeightM: bulk-richardson`
+to compute boundary-layer depth from the model-level columns.
 
 See [science](../../../../docs/science.md#input-fields) for midpoint heights and
 flux recovery, and [third-party notices](../../../../THIRD_PARTY_NOTICES.txt).

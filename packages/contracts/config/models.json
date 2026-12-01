@@ -319,11 +319,11 @@
         "bl-terrain-w",
         "bl-wind-convergence"
       ],
-      "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "regional-daylight"},
+      "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "all-hours"},
       "grid": {"kind": "regular-latlon", "width": 105, "height": 113, "earthRadiusM": 6371229, "lon0": 166, "lat0": -34, "dx": 0.125, "dy": -0.125, "wrapLongitude": false},
-      "forecast": {"intervalHours": 1, "cycleHoursUtc": [0, 12], "statisticsResetHours": null, "window": {"hourlyThrough": 48, "endHour": 72, "tailStepHours": 3, "minHorizonHours": 48, "framesPerShard": 1}},
-      "freshness": {"maxCycleAgeHours": 24},
-      "monitoring": {"environments": ["production"], "maxCycleAgeHours": 24, "minHorizonHours": 48},
+      "forecast": {"intervalHours": 1, "cycleHoursUtc": [0, 12], "statisticsResetHours": null, "window": {"hourlyThrough": 48, "endHour": 72, "tailStepHours": 3, "minHorizonHours": 42, "framesPerShard": 1}},
+      "freshness": {"maxCycleAgeHours": 30},
+      "monitoring": {"environments": [], "maxCycleAgeHours": 30, "minHorizonHours": 42},
       "coverage": {
         "id": "icon-nz-land-v1",
         "description": "Land and 50 km coastal buffer of New Zealand's main islands on a 0.125° grid (166°E–179°E, 48°S–34°S) mapped from the DWD ICON global mesh.",

@@ -19,12 +19,12 @@ terrain. All sources provide terrain, surface pressure, 2 m temperature and
 specific humidity, and sensible and latent heat flux. Indexed and split sources
 also supply precipitation accumulations.
 
-ICON global publishes neither 2 m specific humidity nor a boundary-layer height.
-Its adapter converts `TD_2M` with surface pressure, and takes the boundary-layer
-depth where the bulk Richardson number, from 2 m virtual potential temperature
-with zero surface wind, first reaches 0.25
-([Seidel et al. 2012](https://doi.org/10.1029/2012JD018143)), interpolated
-between model levels.
+ICON's 2 m specific humidity comes from `TD_2M` and surface pressure. Its
+boundary-layer depth is the height, interpolated between model levels, where the
+bulk Richardson number referenced to the lowest level's virtual potential
+temperature first reaches 0.25
+([Seidel et al. 2012](https://doi.org/10.1029/2012JD018143)). A column that stays
+below 0.25 reports its top retained level.
 
 Specific humidity converts to mixing ratio via $r = q / (1 - q)$. Below-ground
 profile levels are screened before column derivation; levels with missing

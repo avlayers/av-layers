@@ -20,8 +20,8 @@ import {
 } from './fields.js';
 import { decodeSplitGribFieldAsync, MAX_REGION_DECODE_POINTS, type DecodedSplitGribField } from './grib.js';
 import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.js';
-import type { AuxSurfaceId, AuxLevelId, AuxField, AuxLevels } from '@av/forecast/inputs';
-import { DEFAULT_NATIVE_MAPPING_DISTANCE_M, prepareNativeMapping } from './native-grid.js';
+import type { AuxSurfaceId, AuxLevelId, AuxField } from '@av/forecast/inputs';
+import { prepareNativeMapping } from './native-grid.js';
 
 const DEFAULT_CONCURRENCY = 8;
 const MAX_CONCURRENCY = 32;
@@ -281,25 +281,23 @@ function frameValues({ values }: DecodedSplitGribField): Float32Array {
   return values;
 }
 
-type Column = Pick<DecodedSplitGribField, 'values' | 'missing'>;
+type FieldValues = Pick<DecodedSplitGribField, 'values' | 'missing'>;
 
-/** Bulk Richardson boundary-layer depth for sources without one; levels ascend from the ground. */
+/** Bulk Richardson boundary-layer depth above terrain; levels ascend from the ground. */
 function deriveBoundaryLayerHeight(output: AuxField, geometry: Pick<SplitGribStaticGeometryCache, 'terrainM' | 'missingTerrain' | 'hgtM' | 'missingHgt'>,
-  pressure: Column, temperature2m: Column, humidity2m: Column, temperature: readonly Column[], levelPressure: readonly Column[], auxLevels: AuxLevels
+  levels: Record<'temperature' | 'pressure' | 'humidity' | 'u' | 'v', readonly FieldValues[]>
 ): void {
-  const humidity = auxLevels.spfhKgKg!, u = auxLevels.uWindMps!, v = auxLevels.vWindMps!;
-  const columns = Array.from({ length: temperature.length }, () => ({ heightM: NaN, temperatureK: NaN, pressureHpa: NaN, specificHumidityKgKg: NaN, uMps: NaN, vMps: NaN }));
+  const column = Array.from({ length: levels.temperature.length }, () => ({ heightM: NaN, temperatureK: NaN, pressureHpa: NaN, specificHumidityKgKg: NaN, uMps: NaN, vMps: NaN }));
   for (let i = 0; i < output.values.length; i++) {
-    let valid = !geometry.missingTerrain[i] && !pressure.missing[i] && !temperature2m.missing[i] && !humidity2m.missing[i];
-    for (let k = 0; valid && k < columns.length; k++) {
-      valid = !geometry.missingHgt[k]![i] && !temperature[k]!.missing[i] && !levelPressure[k]!.missing[i]
-        && !humidity[k]!.missing[i] && !u[k]!.missing[i] && !v[k]!.missing[i];
-      const column = columns[k]!;
-      column.heightM = geometry.hgtM[k]![i]!; column.temperatureK = temperature[k]!.values[i]!; column.pressureHpa = levelPressure[k]!.values[i]! / 100;
-      column.specificHumidityKgKg = humidity[k]!.values[i]!; column.uMps = u[k]!.values[i]!; column.vMps = v[k]!.values[i]!;
+    let valid = !geometry.missingTerrain[i];
+    for (let k = 0; valid && k < column.length; k++) {
+      valid = !geometry.missingHgt[k]![i] && !levels.temperature[k]!.missing[i] && !levels.pressure[k]!.missing[i]
+        && !levels.humidity[k]!.missing[i] && !levels.u[k]!.missing[i] && !levels.v[k]!.missing[i];
+      const level = column[k]!;
+      level.heightM = geometry.hgtM[k]![i]!; level.temperatureK = levels.temperature[k]!.values[i]!; level.pressureHpa = levels.pressure[k]!.values[i]! / 100;
+      level.specificHumidityKgKg = levels.humidity[k]!.values[i]!; level.uMps = levels.u[k]!.values[i]!; level.vMps = levels.v[k]!.values[i]!;
     }
-    const depth = valid ? bulkRichardsonBoundaryLayerHeightM({ terrainM: geometry.terrainM[i]!, temperature2mK: temperature2m.values[i]!,
-      pressureHpa: pressure.values[i]! / 100, specificHumidity2mKgKg: humidity2m.values[i]! }, columns) : NaN;
+    const depth = valid ? bulkRichardsonBoundaryLayerHeightM(geometry.terrainM[i]!, column) : NaN;
     output.values[i] = depth;
     output.missing[i] = Number.isFinite(depth) ? 0 : 1;
   }
@@ -307,8 +305,8 @@ function deriveBoundaryLayerHeight(output: AuxField, geometry: Pick<SplitGribSta
 
 /** Build midpoint heights from configured interfaces and verify ground agreement. */
 function computeSplitGribModelLevelHeights(source: SplitSource,
-  hsurf: Pick<DecodedSplitGribField, 'values' | 'missing'>,
-  halfLevelsByLevel: ReadonlyMap<number, Pick<DecodedSplitGribField, 'values' | 'missing'>>,
+  hsurf: FieldValues,
+  halfLevelsByLevel: ReadonlyMap<number, FieldValues>,
   modelLevels: readonly number[] = source.modelLevels
 ): { readonly hgtM: Float32Array[]; readonly missingHgt: Uint8Array[] } {
   const count = hsurf.values.length;
@@ -609,7 +607,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const resetHours = source.model.forecast.statisticsResetHours;
     const retainCompanion = resetHours === null || hour % resetHours !== 0;
     const { auxSurface, auxLevels } = createAuxiliaryTargets(activeIndices.length, levels.length,
-      [...Object.keys(source.upstream.auxSurface ?? {}) as AuxSurfaceId[], ...(source.derivedPbl ? ['pblHeightM' as const] : [])],
+      [...Object.keys(source.upstream.auxSurface ?? {}), ...Object.keys(source.upstream.derivedSurface ?? {})] as AuxSurfaceId[],
       Object.keys(source.upstream.auxLevels ?? {}) as AuxLevelId[], target);
     const auxiliaryTargets = new Map<string, AuxField>();
     const auxiliaryRequests = [
@@ -734,10 +732,9 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       normalizeWind(auxLevels.uWindMps?.[i], auxLevels.vWindMps?.[i], shouldRotatePair(source.upstream.auxLevels?.uWindMps?.field, source.upstream.auxLevels?.vWindMps?.field, levels[i]!));
     }
 
-    if (source.derivedPbl) {
-      deriveBoundaryLayerHeight(auxSurface.pblHeightM!, staticGeom, psRes.decoded, t2mRes.decoded, qv2mRes.decoded,
-        firstProfileResults.map(result => result.decoded), secondProfileResults.map(result => result.decoded), auxLevels);
-    }
+    if (source.upstream.derivedSurface) deriveBoundaryLayerHeight(auxSurface.pblHeightM!, staticGeom,
+      { temperature: firstProfileResults.map(result => result.decoded), pressure: secondProfileResults.map(result => result.decoded),
+        humidity: auxLevels.spfhKgKg as readonly AuxField[], u: auxLevels.uWindMps as readonly AuxField[], v: auxLevels.vWindMps as readonly AuxField[] });
 
     const sensible = instantaneousFluxes
       ? scaleInstantaneousFlux('sensibleHeatFlux', ashflCurr.decoded)
@@ -797,7 +794,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const gridReceipt = source.upstream.nativeGrid ? {
       gridKind: 'regridded-regular-lat-lon',
       nativeGrid: { number: source.upstream.nativeGrid.number, uuid: source.upstream.nativeGrid.uuid, pointCount: source.upstream.nativeGrid.pointCount },
-      remapping: { method: 'nearest-cell', maxDistanceM: source.upstream.nativeGrid.maxMappingDistanceM ?? DEFAULT_NATIVE_MAPPING_DISTANCE_M, sha256: (await getNativeMapping()).sha256 }
+      remapping: { method: 'nearest-cell', maxDistanceM: source.upstream.nativeGrid.maxMappingDistanceM, sha256: (await getNativeMapping()).sha256 },
+      ...(source.upstream.derivedSurface ? { derivedSurface: source.upstream.derivedSurface } : {})
     } : {
       gridKind: source.grid.kind
     };
