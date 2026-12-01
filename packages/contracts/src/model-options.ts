@@ -24,6 +24,17 @@ export const MODEL_OPTIONS = [
     ]
   },
   {
+    "modelId": "icon",
+    "label": "ICON",
+    "nominalDxMeters": 13900,
+    "bounds": [
+      166,
+      -48,
+      179,
+      -34
+    ]
+  },
+  {
     "modelId": "rrfs",
     "label": "RRFS",
     "nominalDxMeters": 2999,

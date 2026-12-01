@@ -74,7 +74,7 @@ its grid and ground reference. Output masks select coverage; halo cells supply
 boundary contributors. No-lift and unavailable values retain their selected
 surface's status. Missing advertised assets fail the request.
 
-ICON-EU's native surface uses the configured regular output grid. Its
+ICON-EU's and ICON's native surfaces use their configured regular output grids. Its
 [source adapter](../apps/batch/src/split-grib/README.md) selects one triangular-mesh
 column for each output cell before terrain refinement and point interpolation.
 
