@@ -1,5 +1,5 @@
 import type { GeoPoint } from '@av/client';
-import type { GeoJSONSource, Map } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { sitesBeforeId } from '../sky/sky-layer-order';
@@ -9,6 +9,8 @@ import { wingIcon } from './site-icon';
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', ICON = 'av-sites-icon', LABEL = 'av-sites-label', WING = 'av-site-wing';
 /** Dots draw, and clicks snap to them, from z8; wing icons replace the dots at z10. Tiles load from z5 so they are ready on the way in. */
 const SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
+/** Dots fade out over this much zoom past z10, covering the icons' fade-in. */
+const DOT_FADE = 0.3;
 const LAYERS = [DOT, ICON, LABEL];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
@@ -78,7 +80,7 @@ export class SitesChannel implements MapChannel {
     this.destroyed = true;
     this.map.off('moveend', this.load);
     this.map.off('style.load', this.install);
-    for (const id of [DOT, ICON]) { this.map.off('mouseenter', id, this.pointer); this.map.off('mouseleave', id, this.plain); }
+    this.map.off('mouseenter', [DOT, ICON], this.pointer); this.map.off('mouseleave', [DOT, ICON], this.plain);
     try {
       for (const id of [...LAYERS].reverse()) if (this.map.getLayer(id)) this.map.removeLayer(id);
       if (this.map.getSource(SOURCE)) this.map.removeSource(SOURCE);
@@ -118,9 +120,13 @@ export class SitesChannel implements MapChannel {
     // Before the style has loaded this throws; `style.load` installs then.
     try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
     this.map.addImage(WING, wingIcon(marker, halo), { pixelRatio: 4 });
+    const fade = ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1, ICON_MIN_ZOOM + DOT_FADE, 0] as ExpressionSpecification;
     this.map.addLayer({
-      id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, layout: { visibility },
-      paint: { 'circle-color': marker, 'circle-stroke-color': halo, 'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2.5, ICON_MIN_ZOOM, 3.5], 'circle-stroke-width': 1.25 }
+      id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },
+      paint: {
+        'circle-color': marker, 'circle-stroke-color': halo, 'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2.5, ICON_MIN_ZOOM, 3.5],
+        'circle-stroke-width': 1.25, 'circle-opacity': fade, 'circle-stroke-opacity': fade
+      }
     }, before);
     this.map.addLayer({
       id: ICON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM,
@@ -134,6 +140,6 @@ export class SitesChannel implements MapChannel {
       },
       paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.5 }
     }, before);
-    for (const id of [DOT, ICON]) { this.map.on('mouseenter', id, this.pointer); this.map.on('mouseleave', id, this.plain); }
+    this.map.on('mouseenter', [DOT, ICON], this.pointer); this.map.on('mouseleave', [DOT, ICON], this.plain);
   };
 }

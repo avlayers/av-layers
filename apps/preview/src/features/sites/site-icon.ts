@@ -1,4 +1,4 @@
-/** The launch icon: a paraglider wing in `ink` over a `halo` outline, 64 px drawn for a 16 px sprite at `pixelRatio` 4. */
+/** The launch icon: a paraglider wing in `ink` over a `halo` outline, 64 px square. */
 export function wingIcon(ink: string, halo: string, doc: Document = document): ImageData {
   const canvas = doc.createElement('canvas');
   canvas.width = canvas.height = 64;

@@ -84,7 +84,7 @@ describe('SitesChannel', () => {
 
   it('draws the tiles around a rested view as dots and truncated names', async () => {
     const { map } = await rested();
-    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8, maxzoom: 10 });
+    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8, maxzoom: 11 });
     expect(map.layers['av-sites-icon']).toMatchObject({ minzoom: 10 });
     expect(map.images['av-site-wing']).toEqual({ ink: '#c2410c', halo: 'rgba(250, 248, 244, 0.90)' });
     expect(map.layers['av-sites-label']).toMatchObject({ minzoom: 11 });
