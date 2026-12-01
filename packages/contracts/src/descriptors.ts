@@ -1,7 +1,7 @@
 import z from 'zod';
 import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
 import { weatherFieldDefinition } from './field-definitions.js';
-import { LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
+import { isConvergenceLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
 import type { ProductDefinition } from './product.js';
 import { descriptorSchema, recipeIdentitySchema } from './publication.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -38,6 +38,17 @@ export interface DescriptorOptions {
    * Delete with the API's legacy acceptance once those builds have expired.
    */
   readonly legacyRainTiles?: boolean;
+  /**
+   * Builds published before the convergence upfit described the convergence method with a 2 km, 0.7-weight
+   * filter and withheld wind convergence. Delete with the API's legacy acceptance once those builds have expired.
+   */
+  readonly legacyConvergence?: boolean;
+}
+const LEGACY_CONVERGENCE_CAVEAT = 'Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld.';
+function legacyConvergenceMethod(raw: unknown): unknown {
+  const method = methodDescriptorSchema.parse(raw);
+  return { ...method, parameters: { ...method.parameters, minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7 },
+    caveats: [...method.caveats.slice(0, -1), LEGACY_CONVERGENCE_CAVEAT] };
 }
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
   if (id !== 'precip-rate' || !options.legacyRainTiles) return LAYERS[id];
@@ -56,6 +67,9 @@ export function createProductDescriptors(product: ProductDefinition, options: De
     gust.timeSupport = 'interval-maximum';
     const method = methodDescriptorSchema.parse(methods[gust.methodId]);
     methods[gust.methodId] = { ...method, inputs: { ...method.inputs, gust10mMps: { ...method.inputs.gust10mMps!, timeSupport: 'interval-maximum' } } };
+  }
+  if (options.legacyConvergence) {
+    for (const layer of layers) if (isConvergenceLayer(layer.id)) methods[layer.methodId] = legacyConvergenceMethod(methods[layer.methodId]);
   }
   if (instantaneousFluxes(product)) {
     // A snapshot flux paired with the valid-time profile is itself a valid-time product.
