@@ -426,6 +426,15 @@ it('recovers ICON precipitation intervals, retains raw companions and masks decr
 });
 
 describe('DWD ICON-EU native adapter', () => {
+  it('reads half-level w for convergence and requires it', () => {
+    const icon = getProduct('icon-eu')!, cycle = '2026-10-08T00:00:00Z', configured = splitSource(icon);
+    expect(configured.upstream.auxLevels!.omegaPaS).toMatchObject({ field: 'W', kind: 'half-level', conversion: 'geometric-w-to-omega' });
+    expect(splitGribFieldUrl(configured, 'W', cycle, { hour: 6, level: 75 })).toBe('https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/W/lvt1/150/lv1/75/r/2026-10-08T00%3A00/s/PT006H00M.grib2');
+    const { omegaPaS: _, ...withoutW } = configured.upstream.auxLevels!;
+    expect(() => splitSource({ ...icon, upstream: { ...icon.upstream, auxLevels: withoutW } as Record<string, unknown> })).toThrow(/convergence requires vertical motion/);
+    expect(() => splitSource({ ...icon, upstream: { ...icon.upstream, auxLevels: { ...withoutW, spfhKgKg: { ...withoutW.spfhKgKg!, kind: 'half-level' } } } as Record<string, unknown> })).toThrow(/level kind/);
+  });
+
   it('constructs canonical DWD Open Data URLs and sentinel probes', () => {
     const cycle = '2026-10-08T00:00:00Z', prefix = 'https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/';
     expect(splitGribFieldUrl(profile, 'HSURF', cycle)).toBe(`${prefix}HSURF/r/2026-10-08T00%3A00/s/PT000H00M.grib2`);

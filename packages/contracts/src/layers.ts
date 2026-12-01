@@ -88,8 +88,14 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
   return { surface: 'native', methodGroup, spec: palette ? { ...base, palette } : { ...base, delivery: 'samples-only' } };
 }
 
-/** Layers of the boundary-layer convergence pass: mean up/down, its terrain-forced part, and wind convergence (withheld, always unavailable). */
+/** Layers of the boundary-layer convergence pass: mean up/down, its terrain-forced part, and 10 m wind convergence. */
 export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
+/** Top edge of the convergence swatch (m/s, as drawn for 2–4 km grids) and its clear band about zero. */
+export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
+/** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
+export const convergenceTopMps = (spacingM: number): number => spacingM <= 1500 ? 2.5 : spacingM <= 4500 ? 1.46 : spacingM <= 12_000 ? 0.5 : 0.2;
+/** Grids coarser than this resolve only large-scale ascent, so they draw no lines. */
+export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
 export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
 
 export const LAYER_IDS = [
@@ -149,7 +155,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   // Status no-lift means "not evaluated": a shallow or non-convective boundary layer, or showers nearby.
   'bl-convergence': nativeLayer('convergence', { label: 'Convergence · BL up/down (experimental)', quantity: 'boundary-layer-mean-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   'bl-terrain-w': nativeLayer('convergence', { label: 'Terrain-forced BL up/down', quantity: 'terrain-forced-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
-  'bl-wind-convergence': nativeLayer('convergence', { label: 'Boundary-layer wind convergence (withheld)', quantity: 'boundary-layer-wind-convergence', units: '1/s', verticalReference: 'model-AGL', supportsNoLift: true }),
+  'bl-wind-convergence': nativeLayer('convergence', { label: '10 m wind convergence', quantity: '10m-wind-convergence', units: '1/s', verticalReference: 'surface', supportsNoLift: true }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];

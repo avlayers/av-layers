@@ -335,3 +335,8 @@ export function gridOutline(grid: Grid): GeographicPoint[][] {
   if (current.length >= 2) lines.push(current);
   return lines;
 }
+
+/** Metres between a grid's rows. */
+export function gridSpacingM(grid: Grid): number {
+  return grid.kind === 'lambert-conformal' ? Math.abs(grid.dyM) : Math.abs(grid.dy) * Math.PI / 180 * grid.earthRadiusM;
+}

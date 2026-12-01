@@ -8,6 +8,7 @@ import pRetry from 'p-retry';
 import { retriable } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { DEFAULT_REQUEST_TIMEOUT_MS, gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
+import { kelvinToCelsius, omegaFromGeometricWPaS } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
 import { readLocalFile } from '../local-file.js';
 import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
@@ -591,11 +592,14 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
         auxiliaryTargets.set(`${spec.field}:null`, auxSurface[id as AuxSurfaceId]!);
         return { field: spec.field, hour, level: null };
       }),
-      ...Object.entries(source.upstream.auxLevels ?? {}).flatMap(([id, spec]) => levels.map((level, index) => {
+      ...Object.entries(source.upstream.auxLevels ?? {}).flatMap(([id, spec]) => spec.kind === 'half-level' ? [] : levels.map((level, index) => {
         auxiliaryTargets.set(`${spec.field}:${level}`, auxLevels[id as AuxLevelId]![index]!);
         return { field: spec.field, hour, level };
       }))
     ];
+    // Half-level w decodes into its own buffers, then averages onto the full levels below.
+    const halfLevelW = source.upstream.auxLevels?.omegaPaS?.kind === 'half-level' ? source.upstream.auxLevels.omegaPaS : undefined;
+    const halfLevelRequests = halfLevelW ? source.halfLevels.map(level => ({ field: halfLevelW.field, hour, level })) : [];
 
     const surfaceFields = [source.fields.surfacePressure, source.fields.temperature2m, source.fields.specificHumidity2m, source.fields.sensibleHeatFlux, source.fields.latentHeatFlux];
     const precipitationField = source.model.layers.includes('precip-rate') ? source.fields.precipitation : undefined;
@@ -612,7 +616,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       ...(fluxNeedsCompanion ? [source.fields.sensibleHeatFlux, source.fields.latentHeatFlux].map(field => ({ field, hour: previousHour, level: null })) : []),
       ...profileFields.flatMap(field => levels.map(level => ({ field, hour, level }))),
       ...precipitationRequests,
-      ...auxiliaryRequests
+      ...auxiliaryRequests,
+      ...halfLevelRequests
     ];
     const fields = await mapConcurrent(requests, concurrency, request => {
       const isStatisticalWindow = ((request.field === source.fields.sensibleHeatFlux || request.field === source.fields.latentHeatFlux) && !instantaneousFluxes) || request.field === precipitationField;
@@ -625,7 +630,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
         if (request.field === source.fields.specificHumidity2m) return { values: target.specificHumidity2mKgKg, missing: target.missing.humidity2m };
         if (request.field === source.fields.sensibleHeatFlux) return instantaneousFluxes ? { values: target.sensibleHeatFluxWm2, missing: target.missing.sensibleHeatFlux } : undefined;
         if (request.field === source.fields.latentHeatFlux) return instantaneousFluxes ? { values: target.latentHeatFluxWm2, missing: target.missing.latentHeatFlux } : undefined;
-        if (request.field === precipitationField) return undefined;
+        if (request.field === precipitationField || request.field === halfLevelW?.field) return undefined;
         const index = levels.indexOf(request.level!);
         if (request.field === source.fields.height) return { values: target.hgtM[index]!, missing: target.missing.hgt[index]! };
         return request.field === source.fields.temperature ? { values: target.tempK[index]!, missing: target.missing.temp[index]! }
@@ -641,6 +646,23 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const precipitationIndex = profileOffset + 2 * levels.length;
     const precipitation = precipitationField ? recoverWindow(source, fields[precipitationIndex]!.decoded,
       precipitationNeedsCompanion ? fields[precipitationIndex + 1]!.decoded : null, hour, 'accumulation') : undefined;
+    if (halfLevelW) {
+      const halfOffset = requests.length - halfLevelRequests.length;
+      const w = (level: number) => fields[halfOffset + source.halfLevels.indexOf(level)]!.decoded;
+      for (let index = 0; index < levels.length; index++) {
+        const upper = w(levels[index]!), lower = w(levels[index]! + 1), output = auxLevels.omegaPaS![index]!;
+        const temperature = firstProfileResults[index]!.decoded, pressure = secondProfileResults[index]!.decoded, humidity = auxLevels.spfhKgKg?.[index];
+        for (let i = 0; i < output.values.length; i++) {
+          let value = NaN;
+          if (!upper.missing[i] && !lower.missing[i] && !temperature.missing[i] && !pressure.missing[i]) {
+            const q = humidity && !humidity.missing[i] ? humidity.values[i]! : 0;
+            value = omegaFromGeometricWPaS((upper.values[i]! + lower.values[i]!) / 2, pressure.values[i]! / 100, kelvinToCelsius(temperature.values[i]!), q >= 0 && q < 1 ? q : 0);
+          }
+          output.values[i] = value;
+          output.missing[i] = Number.isFinite(value) ? 0 : 1;
+        }
+      }
+    }
     for (const [configured, output] of [[source.upstream.auxSurface, auxSurface], [source.upstream.auxLevels, auxLevels]] as const) {
       for (const [name, spec] of Object.entries(configured ?? {})) {
         const selected = output[name as keyof typeof output] as AuxField | readonly AuxField[];

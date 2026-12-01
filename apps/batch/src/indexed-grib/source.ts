@@ -1,5 +1,5 @@
 import z from 'zod';
-import { lambertConformalGridSchema, normalizeLon, prepareGridGeometry, regularLatLonGridSchema, validGridCellCount, validLambertProjection, type ModelDefinition } from '@av/contracts';
+import { isConvergenceLayer, lambertConformalGridSchema, normalizeLon, prepareGridGeometry, regularLatLonGridSchema, validGridCellCount, validLambertProjection, type ModelDefinition } from '@av/contracts';
 import { AUX_SURFACE_UNITS, AUX_LEVEL_UNITS } from '@av/forecast/inputs';
 import { assertIndexedWeatherBindings, requiredAuxiliaryFields, selectConfiguredFields, type AuxiliaryRequirements } from '@av/forecast/direct-scalars';
 import { isPrivateUpstreamKey, privateUpstreamPrefix, sourceUrl } from '../source.js';
@@ -70,6 +70,7 @@ export function indexedSource(model: ModelDefinition, requirements?: AuxiliaryRe
   const pressureLevels = [...levelProducts.keys()].sort((a, b) => b - a);
   if (pressureLevels.length !== model.capabilities.maxVerticalLevels) throw new Error('Selected pressure levels differ from the declared source budget');
   for (const [variable] of Object.values(upstream.fields)) if (!upstream.parameters[variable]) throw new Error(`Missing GRIB parameter ${variable}`);
+  if (model.layers.some(isConvergenceLayer) && !upstream.auxLevels?.omegaPaS) throw new Error('Indexed GRIB convergence requires vertical motion (auxLevels.omegaPaS)');
   for (const [configured, units] of [[upstream.auxSurface, AUX_SURFACE_UNITS], [upstream.auxLevels, AUX_LEVEL_UNITS]] as const) {
     for (const [name, spec] of Object.entries(configured ?? {})) {
       if (!upstream.parameters[spec.variable] || spec.unit !== units[name as keyof typeof units]) throw new Error(`Invalid auxiliary GRIB units or parameter ${name}`);

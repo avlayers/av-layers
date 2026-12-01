@@ -11,7 +11,8 @@ export function createSplitGribProvider(model: ModelDefinition, requirements?: A
     retainedGeometryFields: source.modelLevels.length + 1,
     sourceMappingBytesPerCell: source.upstream.nativeGrid ? Uint32Array.BYTES_PER_ELEMENT : rotatesWinds ? 2 * Float32Array.BYTES_PER_ELEMENT : 0,
     auxiliarySurfaceFields: Object.keys(source.upstream.auxSurface ?? {}).length,
-    auxiliaryLevelFields: Object.keys(source.upstream.auxLevels ?? {}).length,
+    // Half-level w also decodes one more level than its output into scratch buffers before averaging: count it twice.
+    auxiliaryLevelFields: Object.values(source.upstream.auxLevels ?? {}).reduce((count, spec) => count + (spec.kind === 'half-level' ? 2 : 1), 0),
     async resolveCycle(options) {
       options.signal?.throwIfAborted();
       const { validateSplitGribCycle } = await import('./fields.js');
