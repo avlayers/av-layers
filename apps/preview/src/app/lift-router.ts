@@ -9,14 +9,18 @@ import type { RasterSelection } from '../features/raster/raster-slots';
 import type { MapTheme } from '../themes/registry';
 
 type Target = 'lift' | 'raster';
+export type FallbackScope = 'build' | 'frame' | 'device';
 
 /** The app's callbacks for the surface on screen; the router passes each surface its own gated copy. */
 export interface SurfaceCallbacks {
   onState(state: OverlayState): void;
   beforeReveal(selection: RasterSelection): void;
   onSelectedPending(pending: boolean, selection: RasterSelection | null): void;
-  /** Called once per build, or per frame, that the numeric map hands to the raster fallback. */
-  onRasterFallback?(build: PinnedBuild, layer: LayerId, scope: 'build' | 'frame'): void;
+  /**
+   * Called once per build, or per frame, that the numeric map hands to the raster fallback, and once per
+   * page with `device` when the GPU cannot run the numeric map, after which every build draws from the raster.
+   */
+  onRasterFallback?(build: PinnedBuild, layer: LayerId, scope: FallbackScope): void;
 }
 
 /**
@@ -39,6 +43,7 @@ export class LiftRouter implements LiftSurface {
   private retiring: Target | null = null;
   /** Build ids, and `buildId|frame` keys, that draw from the raster. */
   private readonly fallback = new Set<string>();
+  private deviceReported = false;
   private readonly latest: Record<Target, OverlayState | null> = { lift: null, raster: null };
   private readonly pending: Record<Target, [boolean, RasterSelection | null]> = { lift: [false, null], raster: [false, null] };
 
@@ -163,10 +168,11 @@ export class LiftRouter implements LiftSurface {
       // No readable map-data: this build draws from the palette raster from now on. A frame it
       // cannot draw falls back for that frame; memory pressure or a network failure keeps the lift map.
       const id = `${last.build.manifest.buildId}|${this.lift.groupFor(last.layer)}`, key = whole ? id : `${id}|${last.frame}`;
-      if (!this.fallback.has(key)) {
-        this.fallback.add(key);
-        try { this.app.onRasterFallback?.(last.build, last.layer, whole ? 'build' : 'frame'); } catch { /* reporting never blocks the fallback */ }
-      }
+      const scope: FallbackScope = this.lift.deviceUnavailable ? 'device' : whole ? 'build' : 'frame';
+      const reported = scope === 'device' ? this.deviceReported : this.fallback.has(key);
+      this.fallback.add(key);
+      if (scope === 'device') this.deviceReported = true;
+      if (!reported) try { this.app.onRasterFallback?.(last.build, last.layer, scope); } catch { /* reporting never blocks the fallback */ }
       this.switchTo('raster');
       this.raster.select(last.build, last.layer, last.frame);
       this.raster.preferPreviewFrames(this.intent, this.near);

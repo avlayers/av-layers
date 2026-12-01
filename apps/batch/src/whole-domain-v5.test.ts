@@ -380,7 +380,10 @@ describe('whole-domain v5 production', () => {
     const mask = { ...nativeMask, maxZoom: 2, tiles }, fine = { ...setup.fine.mask, maxZoom: 2, tiles };
     setup.fine = { mask: fine, ...describeSparseCoverage(fine, configured) };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const manifest = await readV5(await buildForecast({ out, cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true }));
+    const full = await readV5(await buildForecast({ out: await root('wd-numeric-full-raster'), cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true }));
+    expect(full.mapData).toBeDefined();
+    expect(full.artifacts.every(artifact => artifact.maxZoom === undefined)).toBe(true);
+    const manifest = await readV5(await buildForecast({ out, cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true, coarseRaster: true }));
     expect(manifest.mapData).toBeDefined();
     expect(manifest.surfaces.find(surface => surface.kind === 'fine')!.coverage.maxZoom).toBe(2);
     expect(manifest.artifacts.length).toBeGreaterThan(0);

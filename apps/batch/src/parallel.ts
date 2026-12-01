@@ -57,10 +57,13 @@ const buildPlanBase = z.strictObject({
   recipe: manifestV5Schema.shape.recipe.strict().extend({ source: manifestV5Schema.shape.recipe.shape.source.strict() }),
   execution: z.strictObject({ zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: z.number().int().min(0).max(MAX_MODEL_WORKERS) }).optional(),
   numericWind: z.literal(true).optional(),
+  /** Shards render only the coarse raster fallback pyramid; set with `numericWind` when the API serves artifact `maxZoom`. */
+  coarseRaster: z.literal(true).optional(),
   groups: z.array(z.array(z.number().int().positive()).min(1).max(MAX_SAMPLE_VALUES)).min(1).max(MAX_FORECAST_SHARDS)
 });
 const planSchema = buildPlanBase.superRefine((plan, ctx) => {
   if (!isForecastPlanDeadline(plan.createdAt, forecastPlanDeadline(plan))) ctx.addIssue({ code: 'custom', message: 'Invalid forecast plan deadline' });
+  if (plan.coarseRaster && !plan.numericWind) ctx.addIssue({ code: 'custom', message: 'Coarse raster requires numeric map-data' });
 });
 export type BuildPlan = z.infer<typeof planSchema>;
 
@@ -70,6 +73,7 @@ interface PlanOptions {
   sourcePin?: ForecastSourcePin;
   wholeDomain?: WholeDomainOptions;
   numericWind?: boolean;
+  coarseRaster?: boolean;
 }
 const nonnegativeNumber = z.number().nonnegative();
 const metricsSchema = z.strictObject({
@@ -224,9 +228,9 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const groups = partitionForecastHours(resolveProductFrameHours(product, mask, options.cycle), options.shards ?? product.execution.shards);
   const execution = { zoom: product.maxNativeZoom, workers: product.execution.workers };
   const prepared = await prepareWholeDomain({ product, mask, out: root, maxLevels: provider.maxLevels, wholeDomain: options.wholeDomain, signal: options.signal });
-  const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind)));
+  const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind), Boolean(options.numericWind && options.coarseRaster)));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
-  const numericWind = Boolean(options.numericWind && capacity.mapFrames);
+  const numericWind = Boolean(options.numericWind && capacity.mapFrames), coarseRaster = numericWind && options.coarseRaster === true;
   if (numericWind) createWindDataWriter(root, product.modelId, stamp.buildId, provider.maxLevels, prepared.plan, capacity, options.signal, windSparsity(prepared));
   const source = !options.sourcePin && provider.resolveRun ? await provider.resolveRun({ cycle: options.cycle,
     cacheDir: localPath(root, '.cache/source'), store: options.store, signal: options.signal }) : undefined;
@@ -255,7 +259,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   }
   const plan = planSchema.parse({ version: 2, model: product.modelId, ...stamp, deadlineAt, cycle: new Date(options.cycle).toISOString(),
     coverageHash: prepared.native.hash, providerId: provider.id, recipe: identity.recipe, execution, groups, wholeDomain: frozen, preparation,
-    ...(sourcePin ? { sourcePin } : {}), ...(dependencies.length ? { dependencies } : {}), ...(numericWind ? { numericWind: true } : {}) });
+    ...(sourcePin ? { sourcePin } : {}), ...(dependencies.length ? { dependencies } : {}), ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}) });
   options.signal?.throwIfAborted();
   await writeFile(localPath(root, 'plan.json'), encodeBoundedJson(plan, MAX_MANIFEST_BYTES), { flag: 'wx' });
   return plan;
@@ -291,7 +295,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   // Receipt-only resume can cross unrelated commits; producer content and dirty state stay pinned.
   const recipe = resume ? { ...identity.recipe, sourceRevision: plan.recipe.sourceRevision } : identity.recipe;
   if (!same(plan.recipe, recipe)) throw new Error('Forecast plan recipe or source revision changed; start a fresh forecast');
-  if (plan.numericWind) createWindDataWriter(resolve(inputs.out), plan.model, plan.buildId, provider.maxLevels, prepared.plan, admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, plan.groups, true)), inputs.signal, windSparsity(prepared));
+  if (plan.numericWind) createWindDataWriter(resolve(inputs.out), plan.model, plan.buildId, provider.maxLevels, prepared.plan, admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, plan.groups, true, plan.coarseRaster === true)), inputs.signal, windSparsity(prepared));
   return { plan, prepared, identity, product };
 }
 
@@ -322,10 +326,10 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
   try {
     const whole = prepared;
     if (options.store) await stagePlanTerrain(root, plan, whole, options.store, options.signal);
-    const capacity = admitWholeDomain(wholeDomainCapacityInput(options.product, options.provider, whole, [plan.groups[shard]], Boolean(plan.numericWind)));
+    const capacity = admitWholeDomain(wholeDomainCapacityInput(options.product, options.provider, whole, [plan.groups[shard]], Boolean(plan.numericWind), plan.coarseRaster === true));
     const numericWriter = plan.numericWind && capacity.mapFrames ? createWindDataWriter(root, plan.model, plan.buildId, options.provider.maxLevels, whole.plan, capacity, options.signal, windSparsity(whole)) : undefined;
     const result = await buildWholeDomainFrames({ ...options, prepared: whole, buildId: plan.buildId, createdAt: plan.createdAt, cycle: plan.cycle,
-      sourceStore: options.store, sourcePin: plan.sourcePin, hours: plan.groups[shard], deadlineAt: deadline, journalPrefix: prefix, sampleGroup: shard,
+      sourceStore: options.store, sourcePin: plan.sourcePin, hours: plan.groups[shard], deadlineAt: deadline, journalPrefix: prefix, sampleGroup: shard, coarseRaster: plan.coarseRaster === true,
       ...(numericWriter ? { onNumericFrame: numericWriter.writeFrame } : {}) });
     const numericResult = numericWriter?.finishShard() ?? { frames: [], objects: [] };
     // Reject an over-budget shard before uploading objects that no receipt would reference.
@@ -468,7 +472,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   }
   const assembledWind = await assembleWindData(root, plan, prepared, receipts, options.store, options.signal);
   const mapData = assembledWind?.reference;
-  const { capacity, layouts, profileLayout } = planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, whole, plan.groups, false, Boolean(plan.numericWind)));
+  const { capacity, layouts, profileLayout } = planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, whole, plan.groups, false, plan.coarseRaster === true));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
   if (receipts.some(receipt => receipt.artifacts.some(artifact => (artifact.maxZoom ?? options.product.maxNativeZoom) !== capacity.rasterMaxZoom))) throw new Error('Forecast shard raster zoom mismatch');
   const terrainData = await loadWholeDomainTerrain({ ref: whole.terrain, out: root, grid: whole.plan.fine,

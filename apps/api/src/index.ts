@@ -20,6 +20,7 @@ import {
   multiPointSampleResponseSchema,
   profileResponseSchema,
   renderedLayers,
+  ARTIFACT_MAX_ZOOM_CAPABILITY,
   type CatalogModelEntry,
   type LayerId,
   type ModelId,
@@ -155,15 +156,15 @@ function registerJsonRoute(
   });
 }
 
-registerJsonRoute('/healthz', {}, {}, z.object({ ok: z.boolean(), deploymentId: z.string().optional() }), c =>
-  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID }));
+registerJsonRoute('/healthz', {}, {}, z.object({ ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional() }), c =>
+  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY] }));
 
 // Counts browser fallbacks from the numeric lift map to raster tiles; one log line per report, no storage.
 app.openAPIRegistry.registerPath(
   createRoute({
     method: 'get',
     path: '/v1/events/lift-fallback',
-    request: { query: z.object({ model: param, layer: param, scope: z.enum(['frame', 'build']), raster: z.enum(['coarse', 'full']) }) },
+    request: { query: z.object({ model: param, layer: param, scope: z.enum(['frame', 'build', 'device']), raster: z.enum(['coarse', 'full']) }) },
     responses: { 204: { description: 'Fallback report logged' }, ...problemResponses }
   })
 );
@@ -173,7 +174,7 @@ app.get('/v1/events/lift-fallback', c => {
   query(url, ['model', 'layer', 'scope', 'raster']);
   const { model, layer, scope, raster } = Object.fromEntries(url.searchParams);
   if (!model || !Object.hasOwn(products, model) || !layer || !(LAYER_IDS as readonly string[]).includes(layer)
-    || (scope !== 'frame' && scope !== 'build') || (raster !== 'coarse' && raster !== 'full')) fail(400, 'invalid-query', 'Invalid fallback report');
+    || (scope !== 'frame' && scope !== 'build' && scope !== 'device') || (raster !== 'coarse' && raster !== 'full')) fail(400, 'invalid-query', 'Invalid fallback report');
   console.log(JSON.stringify({ event: 'lift-raster-fallback', deploymentId: c.env.AV_DEPLOYMENT_ID, model, layer, scope, raster }));
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
 });

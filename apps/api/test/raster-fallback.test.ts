@@ -16,6 +16,11 @@ function coarseFixture() {
 }
 
 describe('coarse raster fallback', () => {
+  it('advertises that tiles follow artifact maxZoom on /healthz', async () => {
+    const response = await createV5Fixture().request('/healthz');
+    expect(await response.json()).toMatchObject({ ok: true, capabilities: ['artifact-max-zoom'] });
+  });
+
   it('advertises and serves fine raster tiles only to the published raster zoom', async () => {
     const fixture = coarseFixture();
     const tilejson = await fixture.request(`/v1/models/gfs/runs/${fixture.buildId}/layers/usable-lift-agl/h001/tilejson.json`);
@@ -41,6 +46,7 @@ describe('coarse raster fallback', () => {
     expect(ok.headers.get('access-control-allow-origin')).toBe('*');
     expect(log.mock.calls.map(([line]) => JSON.parse(String(line))).filter(line => line.event === 'lift-raster-fallback'))
       .toEqual([{ event: 'lift-raster-fallback', model: 'gfs', layer: 'usable-lift-agl', scope: 'frame', raster: 'coarse' }]);
+    expect((await fixture.request('/v1/events/lift-fallback?model=gfs&layer=usable-lift-msl&scope=device&raster=coarse')).status).toBe(204);
     for (const query of ['model=nope&layer=usable-lift-agl&scope=frame&raster=coarse', 'model=gfs&layer=nope&scope=frame&raster=coarse',
       'model=gfs&layer=usable-lift-agl&scope=all&raster=coarse', 'model=gfs&layer=usable-lift-agl&scope=frame&raster=fine',
       'model=gfs&layer=usable-lift-agl&scope=frame&raster=coarse&extra=1', 'model=gfs&model=gfs&layer=usable-lift-agl&scope=frame&raster=coarse']) {

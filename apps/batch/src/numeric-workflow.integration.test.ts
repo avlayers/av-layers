@@ -213,7 +213,8 @@ it('renders the sharded raster fallback below the numeric detail zoom', async ()
     overrides.product = configured; overrides.provider = provider; overrides.mask = zoomed;
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
     const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
-    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask: zoomed, provider, shards: 2, store, numericWind: true, wholeDomain });
+    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask: zoomed, provider, shards: 2, store, numericWind: true, coarseRaster: true, wholeDomain });
+    expect(plan.coarseRaster).toBe(true);
     for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask: zoomed, provider, store });
     const manifest = JSON.parse(await readFile(await finalizeBuild({ out: root, plan, product: configured, mask: zoomed, provider, store }), 'utf8'));
     const fine = manifest.surfaces.find((surface: { kind: string }) => surface.kind === 'fine');

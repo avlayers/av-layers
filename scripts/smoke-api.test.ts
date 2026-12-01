@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5 } from '../tests/forecast-fixture.js';
-import { verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHasCapability, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -504,4 +504,22 @@ it('accepts zero and missing weather samples from one pinned build', async () =>
   const broken = structuredClone(manifest);
   broken.descriptors.layers['cape-jkg'].definition = { version: 1, id: '', kind: 'cape', parcel: 'surface-based', sourceParameter: 'CAPE', instantaneous: true };
   await expect(probeWeatherScalars(client, { ...build, manifest: broken })).rejects.toThrow('incomplete');
+});
+
+describe('API capability probe', () => {
+  const base = new URL('https://api.example/');
+  it('reads /healthz capabilities and treats any failure as absent', async () => {
+    const respond = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+    const served = respond({ ok: true, capabilities: ['artifact-max-zoom'] });
+    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: served as unknown as typeof fetch })).resolves.toBe(true);
+    expect(served).toHaveBeenCalledWith(new URL('https://api.example/healthz'), expect.objectContaining({ cache: 'no-store' }));
+    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({ ok: true }) as unknown as typeof fetch })).resolves.toBe(false);
+    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({ ok: true, capabilities: ['x'] }) as unknown as typeof fetch })).resolves.toBe(false);
+    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({}, 503) as unknown as typeof fetch })).resolves.toBe(false);
+    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toBe(false);
+  });
+  it('propagates the caller abort', async () => {
+    const controller = new AbortController(); controller.abort(new Error('stop'));
+    await expect(apiHasCapability(base, 'artifact-max-zoom', { signal: controller.signal, fetchImpl: vi.fn(async () => { throw controller.signal.reason; }) as unknown as typeof fetch })).rejects.toThrow('stop');
+  });
 });

@@ -53,6 +53,8 @@ export interface WholeDomainFrameOptions extends FrameBuildOptions, ForecastInpu
   deadlineAt?: number;
   journalPrefix: string;
   sampleGroup?: number;
+  /** Render the raster lift pyramid only to the coarse fallback zoom; only with `onNumericFrame`, whose map-data draws the detail. */
+  coarseRaster?: boolean;
   /** `native` holds the frame's native scalar fields, for the ones map-data publishes. */
   onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal, native?: Partial<Record<LayerId, GridField>>) => Promise<void>;
 }
@@ -89,7 +91,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
   };
   try {
     const nativeLayers = prepared.nativeSurfaceLayers.length, fineLayers = prepared.fineSurfaceLayers.length;
-    const capacityInput = wholeDomainCapacityInput(product, provider, prepared, [options.hours ?? product.frameHours], Boolean(options.onNumericFrame));
+    const capacityInput = wholeDomainCapacityInput(product, provider, prepared, [options.hours ?? product.frameHours], Boolean(options.onNumericFrame), Boolean(options.onNumericFrame && options.coarseRaster));
     const admission = planWholeDomainCapacity(capacityInput);
     if (admission.capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${admission.capacity.violations.join('; ')}`);
     phase = 'load-terrain';
@@ -104,7 +106,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const hours = options.hours ?? resolveProductFrameHours(product, mask, cycle, { ...deriveOptions, outputIndices });
     const mapFrames = mapFrameCount({ ...product, frameHours: hours });
     const { capacity, layouts, profileLayout, assemblyBufferBytes } = hours.length === capacityInput.frames && mapFrames === capacityInput.mapFrames
-      ? admission : planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame)));
+      ? admission : planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame), Boolean(options.onNumericFrame && options.coarseRaster)));
     if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
     const writer = (surface: 'native' | 'fine', layout: ShardedSamplePackLayout, coverage: typeof prepared.fine.mask.coverage) => {
       const surfaceFrames = surface === 'fine' ? mapFrames : hours.length;

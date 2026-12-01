@@ -252,6 +252,9 @@ export class LiftMapOverlay implements LiftSurface {
   /** The mosaic group `layer` loads in, or null when this map does not draw it. Layers of one group fail and fall back together. */
   groupFor(layer: LayerId): string | null { return this.kindFor(layer)?.group(layer) ?? null; }
 
+  /** True once the GPU has failed the numeric map shader: every build then draws from the raster. */
+  get deviceUnavailable(): boolean { return this.hostFailed; }
+
   /** True when this map can never draw `layer` of `build`: no kind, map-data or grids, an unreadable format, or no deck layer. */
   unavailable(build: PinnedBuild, layer: LayerId): boolean {
     const { manifest } = build, kind = this.kindFor(layer);

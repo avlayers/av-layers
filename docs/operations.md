@@ -162,6 +162,28 @@ expired objects within 24 hours; see [object lifecycles](https://developers.clou
 Terrain catalogs, source COGs, prepared arrays, coverage and model pointers have
 no age-based expiry; later forecasts reuse them.
 
+### Coarse raster lift pyramid
+
+Numeric builds can render the raster lift archives only two zooms below the
+detail zoom, since the map draws lift detail from map-data and uses the raster
+only as a fallback. It is off by default. Set the repository variable
+`AV_COARSE_RASTER` to `true` to turn it on. A plan opts in only when that
+variable is set, the build publishes map-data, and the deployed API's `/healthz`
+lists the `artifact-max-zoom` capability; publication checks the capability
+again before the pointer moves. Plans freeze the choice, so changing the
+variable affects the next plan.
+
+Devices whose GPU cannot run the numeric map draw every build from the raster,
+so they see the coarse pyramid at every zoom. Workers logs count those pages as
+`lift-raster-fallback` events with `scope` `device` (and single builds or frames
+as `build` or `frame`); production logs are sampled at 10%. Check them before
+turning the variable on.
+
+To go back, set the variable to `false`. Coarse builds stay readable while they
+are retained. Reverting the API change while coarse builds are retained makes
+fallback tiles above their zoom fail until those builds expire, so publish a
+full-pyramid build first.
+
 ## Resume a build
 
 Resume a retained build in its original environment without rebuilding tiles:

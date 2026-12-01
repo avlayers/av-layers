@@ -57,7 +57,7 @@ export function wholeDomainSurfaceLayers(product: ProductDefinition): { native: 
 }
 
 export function wholeDomainCapacityInput(product: ProductDefinition, provider: Pick<ForecastProvider, 'maxLevels' | 'retainedGeometryFields' | 'sourceMappingBytesPerCell' | 'auxiliarySurfaceFields' | 'auxiliaryLevelFields'>,
-  geometry: CapacityGeometry, groups: readonly (readonly number[])[], numericWind = false, numericMapData = numericWind): WholeDomainCapacityInput & { mapFrames: number } {
+  geometry: CapacityGeometry, groups: readonly (readonly number[])[], numericWind = false, coarseRaster = false): WholeDomainCapacityInput & { mapFrames: number } {
   const hours = groups.flat(), fine = geometry.fine.mask;
   const nativeBlocks = geometry.native.mask.coverage.blockIds, dense = geometry.nativeMask;
   const layers = wholeDomainSurfaceLayers(product), mapFrames = mapFrameCount({ ...product, frameHours: hours });
@@ -72,7 +72,7 @@ export function wholeDomainCapacityInput(product: ProductDefinition, provider: P
     frames: hours.length, mapFrames,
     groupFrames: Math.max(...groups.map(group => group.length)), nativeLayers: layers.native.length, fineLayers: layers.fine.length,
     ...(numericWind && mapFrames ? { windWorkingSetBytes: WIND_WORKING_SET_RESERVE_BYTES } : {}),
-    rasterMaxZoom: rasterZoomFor(product.maxNativeZoom, numericMapData && mapFrames > 0)
+    rasterMaxZoom: rasterZoomFor(product.maxNativeZoom, coarseRaster && mapFrames > 0)
   };
 }
 

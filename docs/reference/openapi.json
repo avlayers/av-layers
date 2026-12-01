@@ -1745,6 +1745,12 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "capabilities": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "deploymentId": {
                       "type": "string"
                     },
@@ -2557,7 +2563,8 @@
             "schema": {
               "enum": [
                 "frame",
-                "build"
+                "build",
+                "device"
               ],
               "type": "string"
             }
