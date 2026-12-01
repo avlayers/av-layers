@@ -59,6 +59,14 @@ export function splitGribFieldUrl(source: SplitSource,
 }
 
 /**
+ * DWD codes half-level heights with second surface 101 (HHL) and other half-level fields with it missing;
+ * a half-level field accepts either.
+ */
+function secondSurfaceMatches(spec: { readonly kind: string; readonly secondFixedSurfaceType: number }, actual: number): boolean {
+  return actual === spec.secondFixedSurfaceType || (spec.kind === 'half-level' && (actual === 101 || actual === 255));
+}
+
+/**
  * Verify that a decoded Split GRIB GRIB2 field matches the expected run cycle, centre,
  * parameter identity, vertical level, and forecast time window. Mesh identity is checked at decode.
  */
@@ -90,7 +98,7 @@ export function verifySplitGribFieldMetadata(source: SplitSource,
     p.parameterNumber !== spec.parameterNumber ||
     p.templateNumber !== spec.templateNumber ||
     p.firstFixedSurfaceType !== spec.firstFixedSurfaceType ||
-    p.secondFixedSurfaceType !== spec.secondFixedSurfaceType
+    !secondSurfaceMatches(spec, p.secondFixedSurfaceType)
   ) {
     throw new Error(
       `Split GRIB ${field} GRIB2 parameter/template mismatch: got d=${decoded.discipline} c=${p.parameterCategory} n=${p.parameterNumber} t=4.${p.templateNumber} s1=${p.firstFixedSurfaceType} s2=${p.secondFixedSurfaceType}`
