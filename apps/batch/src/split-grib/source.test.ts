@@ -426,6 +426,15 @@ it('recovers ICON precipitation intervals, retains raw companions and masks decr
 });
 
 describe('DWD ICON-EU native adapter', () => {
+  it('reads half-level w for convergence and requires it', () => {
+    const icon = getProduct('icon-eu')!, cycle = '2026-10-08T00:00:00Z', configured = splitSource(icon);
+    expect(configured.upstream.auxLevels!.omegaPaS).toMatchObject({ field: 'W', kind: 'half-level', conversion: 'geometric-w-to-omega' });
+    expect(splitGribFieldUrl(configured, 'W', cycle, { hour: 6, level: 75 })).toBe('https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/W/lvt1/150/lv1/75/r/2026-10-08T00%3A00/s/PT006H00M.grib2');
+    const { omegaPaS: _, ...withoutW } = configured.upstream.auxLevels!;
+    expect(() => splitSource({ ...icon, upstream: { ...icon.upstream, auxLevels: withoutW } as Record<string, unknown> })).toThrow(/convergence requires vertical motion/);
+    expect(() => splitSource({ ...icon, upstream: { ...icon.upstream, auxLevels: { ...withoutW, spfhKgKg: { ...withoutW.spfhKgKg!, kind: 'half-level' } } } as Record<string, unknown> })).toThrow(/level kind/);
+  });
+
   it('constructs canonical DWD Open Data URLs and sentinel probes', () => {
     const cycle = '2026-10-08T00:00:00Z', prefix = 'https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/';
     expect(splitGribFieldUrl(profile, 'HSURF', cycle)).toBe(`${prefix}HSURF/r/2026-10-08T00%3A00/s/PT000H00M.grib2`);
@@ -466,6 +475,17 @@ describe('DWD ICON-EU native adapter', () => {
     verifySplitGribFieldMetadata(profile, decoded, 'T', cycle, { hour: 6, level: 74 });
     expect(decoded.product.coordinateValueCount).toBe(6);
     expect(decoded.values[0]).toBe(290);
+  });
+
+  it.each([[255, true], [101, true], [150, false]] as const)('matches half-level w with second surface %i: %s', (second, ok) => {
+    const cycle = '2026-10-08T00:00:00Z', icon = getProduct('icon-eu')!;
+    const withW = splitSource({ ...icon, upstream: { ...icon.upstream, nativeGrid: profile.upstream.nativeGrid } as Record<string, unknown> });
+    const bytes = buildSyntheticSplitGrib2({ referenceTimeIso: cycle, templateNumber: 0, parameterCategory: 2, parameterNumber: 9,
+      firstFixedSurfaceType: 150, firstFixedSurfaceValue: 60, secondFixedSurfaceType: second, secondFixedSurfaceValue: null,
+      hour: 6, constantValue: 0.5 });
+    const decoded = decodeSplitGribField(withW, bytes, Uint32Array.of(0));
+    const verify = () => verifySplitGribFieldMetadata(withW, decoded, 'W', cycle, { hour: 6, level: 60 });
+    if (ok) verify(); else expect(verify).toThrow(/parameter\/template mismatch/);
   });
 
   it('recovers configured flux signs and reset windows with matching frame provenance', async () => {

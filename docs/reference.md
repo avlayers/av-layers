@@ -63,7 +63,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Vertical coordinate: `model-levels`; maximum levels: 40.
 - Calculation methods: `supported-terrain-column-1p2-model-levels-v2`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v1`, `native-cloud-model-levels-v1`, `native-surface-model-levels-v1`, `native-wind-model-levels-v1`, `native-convergence-model-levels-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
-- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`.
 - `precip-rate` definition: `av-wrf-precip-mm-hr-window-rate-v1`.
 - `cape-jkg` definition: `av-wrf-afwa-mucape-max-theta-e-pressure-gt-500hpa-v1`.
 - `cloud-cover-total` definition: `av-wrf-cloud-total-pct-v1`.
@@ -88,7 +88,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Vertical coordinate: `isobaric`; maximum levels: 21.
 - Calculation methods: `supported-terrain-column-1p2-v2`, `trailing-precipitation-rate-v2`, `native-soaring-v1`, `native-cloud-v1`, `native-surface-v1`, `native-wind-v1`, `native-convergence-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
-- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`.
 - `precip-rate` definition: `noaa-gfs-apcp-interval-mean-v1`.
 - `cape-jkg` definition: `noaa-gfs-surface-cape-v1`.
 - `cloud-cover-total` definition: `noaa-gfs-tcdc-total-v1`.
@@ -133,9 +133,9 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
-- Calculation methods: `supported-terrain-column-1p2-model-levels-v2`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v1`, `native-cloud-model-levels-v1`, `native-surface-model-levels-v1`, `native-wind-model-levels-v1`.
-- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`.
-- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v2`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v1`, `native-cloud-model-levels-v1`, `native-surface-model-levels-v1`, `native-wind-model-levels-v1`, `native-convergence-model-levels-v1`.
+- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`.
 - `precip-rate` definition: `dwd-icon-eu-tot-prec-interval-mean-v1`.
 - `cape-jkg` definition: `dwd-icon-eu-cape-ml-v1`.
 - `cloud-cover-total` definition: `dwd-icon-eu-clct-v1`.
@@ -159,7 +159,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Vertical coordinate: `isobaric`; maximum levels: 25.
 - Calculation methods: `supported-terrain-column-1p2-v2`, `trailing-precipitation-rate-v2`, `native-soaring-v1`, `native-cloud-v1`, `native-surface-v1`, `native-wind-v1`, `native-convergence-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressureLevelsHpa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
-- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`.
 - `precip-rate` definition: `noaa-rrfs-apcp-preceding-hour-v1`.
 - `cape-jkg` definition: `noaa-rrfs-surface-cape-v1`.
 - `cloud-cover-total` definition: `noaa-rrfs-tcdc-total-v1`.
@@ -183,7 +183,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Vertical coordinate: `model-levels`; maximum levels: 40.
 - Calculation methods: `supported-terrain-column-1p2-model-levels-v2`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v1`, `native-cloud-model-levels-v1`, `native-surface-model-levels-v1`, `native-wind-model-levels-v1`, `native-convergence-model-levels-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
-- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`.
 - `precip-rate` definition: `av-wrf-precip-mm-hr-window-rate-v1`.
 - `cape-jkg` definition: `av-wrf-afwa-mucape-max-theta-e-pressure-gt-500hpa-v1`.
 - `cloud-cover-total` definition: `av-wrf-cloud-total-pct-v1`.
@@ -227,10 +227,10 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 - Supports no-lift status: true; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 
-### Boundary-layer wind convergence (withheld) (bl-wind-convergence)
+### 10 m wind convergence (bl-wind-convergence)
 
-- Kind: `scalar`; quantity: `boundary-layer-wind-convergence`; units: `1/s`.
-- Vertical reference: `model-AGL`; time support: `valid-time`.
+- Kind: `scalar`; quantity: `10m-wind-convergence`; units: `1/s`.
+- Vertical reference: `surface`; time support: `valid-time`.
 - Method: `native-convergence-v1`; delivery: `samples-only`.
 - Supports no-lift status: true; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
@@ -590,8 +590,8 @@ Parameters:
 - `filterWidthCells`: `1`.
 - `lowerDepthFraction`: `0.25`.
 - `minimumDepthM`: `300`.
-- `minimumFilterSigmaM`: `2000`.
-- `minimumFilterWeight`: `0.7`.
+- `minimumFilterSigmaM`: `6000`.
+- `minimumFilterWeight`: `0.5`.
 - `minimumLevelAglM`: `20`.
 - `minimumSolarElevationDeg`: `-0.833`.
 - `showerRateMmPerHour`: `1`.
@@ -601,7 +601,7 @@ Caveats:
 
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
-- Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld.
+- Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.
 
 ### native-convergence-v1
 
@@ -615,8 +615,8 @@ Parameters:
 - `filterWidthCells`: `1`.
 - `lowerDepthFraction`: `0.25`.
 - `minimumDepthM`: `300`.
-- `minimumFilterSigmaM`: `2000`.
-- `minimumFilterWeight`: `0.7`.
+- `minimumFilterSigmaM`: `6000`.
+- `minimumFilterWeight`: `0.5`.
 - `minimumLevelAglM`: `20`.
 - `minimumSolarElevationDeg`: `-0.833`.
 - `showerRateMmPerHour`: `1`.
@@ -626,7 +626,7 @@ Caveats:
 
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
-- Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld.
+- Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.
 
 ### native-lift-terrain-clearance-v2
 

@@ -282,6 +282,25 @@ describe('read-only worker', () => {
     expect(sparse.maxInFlight).toBeLessThanOrEqual(32 * 1024 * 1024);
   }, 120_000);
 
+  it('reads builds published with the pre-upfit convergence method and refuses other method drift', async () => {
+    const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
+    const legacy = createWholeDomainDescriptors(gfs, { legacyConvergence: true }), methodId = legacy.layers['bl-convergence']!.methodId;
+    expect(legacy.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7 });
+    const drifted = { ...legacy, methods: { ...legacy.methods, [methodId]: { ...legacy.methods[methodId]!, parameters: { ...legacy.methods[methodId]!.parameters, minimumFilterWeight: 0.6 } } } };
+    const cases = [[legacy, 200], [drifted, 503]] as const;
+    const publications = await Promise.all(cases.map(async ([descriptors], i) => {
+      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000000${i}`);
+      const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
+      publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, descriptors })));
+      return publication;
+    }));
+    for (const [i, { manifest, samplePoint, objects, shards }] of publications.entries()) {
+      const response = await callSparse(new SparseMemoryBucket(objects, shards), `/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
+      expect(response.status, await response.clone().text()).toBe(cases[i]![1]);
+      await response.arrayBuffer();
+    }
+  }, 60_000);
+
   it('bounds outgoing copies for coalesced large provenance waiters before constructing their responses', async () => {
     const pub = publication(primary);
     const json = JSON.stringify({

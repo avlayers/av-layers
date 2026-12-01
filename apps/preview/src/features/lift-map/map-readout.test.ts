@@ -13,6 +13,9 @@ it('gives only the value in display units', () => {
   expect(formatReadout(read('thermal-velocity', 1.84), 'imperial')).toBe('362 ft/min');
   expect(formatReadout(read('thermal-velocity', -0.04), 'metric')).toBe('0.0 m/s');
   expect(formatReadout(read('usable-lift-msl', 2100, 'valid', true), 'metric')).toBe('≈2,100 m');
+  // Convergence on a coarse grid sits well under 0.1 m/s.
+  expect(formatReadout(read('bl-convergence', 0.034), 'metric')).toBe('0.03 m/s');
+  expect(formatReadout(read('bl-convergence', null, 'no-lift'), 'metric')).toBe('not evaluated');
 });
 
 it('says why there is no value', () => {

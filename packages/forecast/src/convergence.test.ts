@@ -43,9 +43,14 @@ describe('boundary-layer convergence', () => {
     expect(fields['bl-terrain-w']!.values[centre]).toBe(0);
   });
 
-  it('withholds BL wind convergence', () => {
-    const fields = derive(fixture(undefined, x => [-1e-4 * (x - 7) * metresPerCell, 0]));
-    expect(fields['bl-wind-convergence']!.flags.every(flag => flag === STATUS_UNAVAILABLE)).toBe(true);
+  it('measures 10 m wind convergence with the grid\'s map factors', () => {
+    // u = -1e-4 s⁻¹ × east distance: convergence 1e-4 s⁻¹.
+    expect(derive(fixture(undefined, x => [-1e-4 * (x - 7) * metresPerCell, 0]))['bl-wind-convergence']!.values[centre]).toBeCloseTo(1e-4, 6);
+    // A uniform northerly on a latitude-longitude grid diverges as the meridians spread towards the equator.
+    const lat = 45, northerly = fixture(undefined, () => [0, -10]);
+    northerly.frame.grid = { ...grid, lat0: lat + 0.14 } as Grid;
+    const expected = -10 * Math.tan(lat * Math.PI / 180) / 6371229;
+    expect(derive(northerly)['bl-wind-convergence']!.values[centre]).toBeCloseTo(expected, 7);
   });
 
   it('puts terrain-following ground w into the layer and its own channel', () => {
@@ -72,8 +77,12 @@ describe('boundary-layer convergence', () => {
     expect(derive(stable)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
     const showers = fixture(); showers.frame.precipitationMmPerHour![centre + 1] = 2;
     expect(derive(showers)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
-    // An edge cell keeps under 70% of its kernel inside the grid.
-    expect(derive(fixture())['bl-convergence']!.flags[7]).toBe(STATUS_UNAVAILABLE);
+    // The domain edge leaves the kernel's reach whole; a thin heated strip keeps too little of it.
+    const plain = derive(fixture())['bl-convergence']!;
+    expect(plain.flags[0]).toBe(STATUS_VALID);
+    expect(plain.flags[7]).toBe(STATUS_VALID);
+    const strip = fixture(); strip.frame.sensibleHeatFluxWm2.forEach((_, i) => { if (Math.abs(i - centre) > 1) strip.frame.sensibleHeatFluxWm2[i] = -5; });
+    expect(derive(strip)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
     // Not-evaluated cells carry a finite value, as sample packs require.
     const night = derive(stable);
     const cell = new DataView(new ArrayBuffer(5));

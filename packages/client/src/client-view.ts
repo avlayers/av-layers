@@ -1,8 +1,8 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { KNOTS_PER_MPS, KPH_PER_MPS, MPH_PER_MPS, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
-import { normalizeLon, type Grid } from '@av/contracts/geometry';
+import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
-  SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, type LayerId } from '@av/contracts/layers';
+  SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint } from './client-types.ts';
@@ -28,9 +28,9 @@ export function formatAltitude(meters: number | null, unitSystem: UnitSystem): s
 }
 
 /** A climb rate in m/s, or ft/min in imperial; '—' without one. */
-export function formatClimbRate(mps: number | null, unitSystem: UnitSystem): string {
+export function formatClimbRate(mps: number | null, unitSystem: UnitSystem, digits = 1): string {
   if (mps === null || !Number.isFinite(mps)) return '—';
-  return unitSystem === 'imperial' ? `${formatNumber(mps / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${formatNumber(mps, 1)} m/s`;
+  return unitSystem === 'imperial' ? `${formatNumber(mps / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${formatNumber(mps, digits)} m/s`;
 }
 
 /** Recover fine terrain only from two valid values with the same sampled surface. */
@@ -84,19 +84,30 @@ export function formatPointMapLift(lift: ReturnType<typeof pointMapLift>, units:
 /** A layer's value when valid, else null. */
 const validValue = (frame: FrameSample, layer: LayerId): number | null => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
 
-/** Below this the encoded mean (1 mm/s steps) is called steady. */
-const STEADY_MPS = 0.05;
+/** Row spacing of the build's native grid, which sets the convergence scale; 3 km without one. */
+const nativeSpacingM = (build: PinnedBuild): number => {
+  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
+  return grid ? gridSpacingM(grid) : 3000;
+};
 
-/** Convergence at a point in words: rising, sinking or steady BL air and a likely terrain part, or null when not published. */
-function convergenceText(frame: FrameSample, units: UnitSystem): string | null {
+/** 10 m convergence (s⁻¹) worth naming beside rising air: about 0.2 per hour. */
+const WIND_CONVERGING_PER_S = 5e-5;
+
+/**
+ * Convergence at a point in words on a grid of `spacingM` metres: rising, sinking or steady BL
+ * air (steady inside the map swatch's clear band), and a likely terrain or 10 m wind part; null
+ * when not published.
+ */
+function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number): string | null {
   const cell = frame.layers['bl-convergence'];
   if (!cell || cell.status === 'outside-domain') return null;
   if (cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
   if (cell.status !== 'valid' || cell.value === null) return 'BL convergence unavailable';
-  const w = cell.value, terrain = validValue(frame, 'bl-terrain-w');
-  if (Math.abs(w) < STEADY_MPS) return 'BL air steady';
-  const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? ' (terrain contribution likely)' : '';
-  return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units)}${cause}`;
+  const w = cell.value, top = convergenceTopMps(spacingM), terrain = validValue(frame, 'bl-terrain-w'), winds = validValue(frame, 'bl-wind-convergence');
+  if (Math.abs(w) < top * CONVERGENCE_SWATCH_NEUTRAL / CONVERGENCE_SWATCH_TOP) return 'BL air steady';
+  const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? ' (terrain contribution likely)'
+    : winds !== null && Math.abs(winds) >= WIND_CONVERGING_PER_S && Math.sign(winds) === Math.sign(w) ? (w > 0 ? ' (10 m winds converging)' : ' (10 m winds spreading)') : '';
+  return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}${cause}`;
 }
 
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
@@ -115,7 +126,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,
     `10 m ${windText(w10.speedMps, w10.directionDeg)}`, `BL ${windText(bl.speedMps, bl.directionDeg)}`,
     regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(nativeSupport & SUPPORT_CLOUD_CAPPED ? ['Native cloud capped'] : []),
-    ...[convergenceText(frame, units)].filter(text => text !== null)
+    ...[convergenceText(frame, units, nativeSpacingM(build))].filter(text => text !== null)
   ].join(' · ');
   return { id: frame.id, validTime: frame.validTime, terrainM: lift.terrainM, mslM: lift.mslM, aglM: lift.aglM, lclM, thermalTopM, summary };
 }

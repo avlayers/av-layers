@@ -30,7 +30,7 @@ export function splitGribFieldUrl(source: SplitSource,
   }
   const level = options.level;
   const isHalfLevel = source.upstream.fields.halfLevelHeight !== undefined && field === source.upstream.fields.halfLevelHeight.field;
-  const levelRequired = spec.kind === 'model-level' || spec.kind === 'isobaric-level' || isHalfLevel;
+  const levelRequired = spec.kind === 'model-level' || spec.kind === 'isobaric-level' || spec.kind === 'half-level' || isHalfLevel;
   if (spec.kind === 'isobaric-level') {
     if (!Number.isInteger(level) || !source.pressureLevelsHpa.includes(level!)) throw new Error('Invalid source vertical level');
   } else if (levelRequired && (!Number.isInteger(level) || level! < 1 || level! > (spec.kind === 'model-level' ? source.modelLevels[0]! : source.halfLevels.at(-1)!))) {
@@ -56,6 +56,14 @@ export function splitGribFieldUrl(source: SplitSource,
     referenceTime: normalizedCycle.slice(0, 16).replace(':', '%3A'),
     forecastHour: String(spec.kind === 'time-invariant' ? 0 : hour).padStart(3, '0')
   });
+}
+
+/**
+ * DWD codes half-level heights with second surface 101 (HHL) and other half-level fields with it missing;
+ * a half-level field accepts either.
+ */
+function secondSurfaceMatches(spec: { readonly kind: string; readonly secondFixedSurfaceType: number }, actual: number): boolean {
+  return actual === spec.secondFixedSurfaceType || (spec.kind === 'half-level' && (actual === 101 || actual === 255));
 }
 
 /**
@@ -90,7 +98,7 @@ export function verifySplitGribFieldMetadata(source: SplitSource,
     p.parameterNumber !== spec.parameterNumber ||
     p.templateNumber !== spec.templateNumber ||
     p.firstFixedSurfaceType !== spec.firstFixedSurfaceType ||
-    p.secondFixedSurfaceType !== spec.secondFixedSurfaceType
+    !secondSurfaceMatches(spec, p.secondFixedSurfaceType)
   ) {
     throw new Error(
       `Split GRIB ${field} GRIB2 parameter/template mismatch: got d=${decoded.discipline} c=${p.parameterCategory} n=${p.parameterNumber} t=4.${p.templateNumber} s1=${p.firstFixedSurfaceType} s2=${p.secondFixedSurfaceType}`

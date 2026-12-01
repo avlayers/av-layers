@@ -101,7 +101,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
       });
     } };
-    const convergence = new ConvergenceOverlay(map, new FieldMapSource(fieldSource), { budget: preparationBudget, view: ctx.intent() });
+    const convergence = new ConvergenceOverlay(map, new FieldMapSource(fieldSource), { budget: preparationBudget, view: ctx.intent(), primary: () => overlay.scene() });
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         convergence.follow(next.displayed);
@@ -180,6 +180,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
           const frames = renderedFrames(current.manifest).map(frame => frame.id);
           const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork());
           overlay.preferPreviewFrames(intent.frames, intent.near);
+          convergence.preferFrames(intent.frames, intent.near);
           live.wind?.session.preferFrames(intent.frames);
           live.sky?.preferFrames(intent.frames);
         }

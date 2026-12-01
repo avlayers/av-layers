@@ -36,3 +36,13 @@ it('drops the sink bands when ascent only', () => {
   expect(model.stops[0]!.color).toBe('#FFFFFF');
   expect(legendModel(build, 'usable-lift-agl', 'metric', 'stone', true)!.ascentOnly).toBeUndefined();
 });
+
+it('labels every convergence band apart in ft/min on a coarse grid, and keys its lines only where it draws them', () => {
+  // The fixture is GFS (0.25°): bands sit about 5 ft/min apart, and the grid is too coarse for lines.
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+  const model = legendModel(build, 'bl-convergence', 'imperial', 'stone')!;
+  const labels = model.stops.map(stop => stop.label);
+  expect(new Set(labels).size).toBe(labels.length);
+  expect(model.noLift).not.toMatch(/lines/);
+  expect(model.notEvaluated).toMatch(/^rgb\(/);
+});
