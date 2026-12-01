@@ -429,7 +429,7 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 
 ## Status and support encodings
 
-Public sample statuses: `valid`, `no-usable-lift`, `unavailable`, `outside-domain`.
+Public sample statuses: `valid`, `no-usable-lift`, `unavailable`, `outside-domain`, `not-evaluated`.
 
 Packed status and support bitmasks from [layer definitions](../packages/contracts/src/layers.ts):
 

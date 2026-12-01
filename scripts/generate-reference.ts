@@ -98,7 +98,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Zero on no-lift interpolation: ${layer.zeroOnNoLiftInterpolation}; hide nonpositive rendered values: ${layer.hideNonPositiveValues}.`, '');
   }
   lines.push('## Status and support encodings', '',
-    `Public sample statuses: ${contracts.SAMPLE_STATUSES.map(code).join(', ')}.`, '',
+    `Public sample statuses: ${contracts.PUBLIC_SAMPLE_STATUSES.map(code).join(', ')}.`, '',
     'Packed status and support bitmasks from [layer definitions](../packages/contracts/src/layers.ts):', '');
   for (const [name, value] of entries(contracts).filter(([name]) => /^(STATUS_|SUPPORT_)/.test(name))) lines.push(`- ${code(name)}: ${code(value)}.`);
   lines.push('', '## Methods and normalized inputs', '',

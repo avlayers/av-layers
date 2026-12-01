@@ -87,6 +87,6 @@ export class ConvergenceLineLayer {
     const before = weatherContourBeforeId(this.map), layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
     this.map.addSource(SOURCE, { type: 'geojson', data: this.data });
     this.map.addLayer({ id: HALO, type: 'line', source: SOURCE, layout, paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-width': ['case', ['get', 'strong'], 4, 2.6] } }, before);
-    this.map.addLayer({ id: LINE, type: 'line', source: SOURCE, layout, paint: { 'line-color': '#5b3f8c', 'line-width': ['case', ['get', 'strong'], 2, 1.1] } }, before);
+    this.map.addLayer({ id: LINE, type: 'line', source: SOURCE, layout, paint: { 'line-color': '#3a0716', 'line-width': ['case', ['get', 'strong'], 2, 1.1] } }, before);
   };
 }

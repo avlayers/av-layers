@@ -4,7 +4,7 @@ import type { Map } from 'maplibre-gl';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { ChannelView } from '../../channels/channel';
 import { ConvergenceOverlay } from './convergence-overlay';
-import type { LiftLayerHost, LiftMapOverlay } from './lift-map-overlay';
+import type { LiftLayerHost } from './lift-map-overlay';
 
 vi.mock('../map/map-deck', () => ({ mapDeck: () => { throw new Error('tests use a stub host'); } }));
 
@@ -16,7 +16,7 @@ const view: ChannelView = {
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z')); });
 afterEach(() => { vi.useRealTimers(); });
 
-function fixture(primary: () => ReturnType<LiftMapOverlay['scene']> = () => null) {
+function fixture() {
   const map = {
     on: () => {}, off: () => {}, getZoom: () => 8, isMoving: () => false,
     getBounds: () => ({ getWest: () => -118, getEast: () => -117, getSouth: () => 32, getNorth: () => 33 }),
@@ -30,7 +30,7 @@ function fixture(primary: () => ReturnType<LiftMapOverlay['scene']> = () => null
   const shown: Parameters<LiftLayerHost['show']>[0][] = [];
   const host: LiftLayerHost = { show: props => { shown.push(props); return true; }, destroy: vi.fn() };
   const lines: unknown[] = [];
-  const overlay = new ConvergenceOverlay(map as unknown as Map, source as unknown as FieldMapSource, { view, host, primary: () => primary(), lines: { show: scene => lines.push(scene), destroy: () => {} } });
+  const overlay = new ConvergenceOverlay(map as unknown as Map, source as unknown as FieldMapSource, { view, host, lines: { show: scene => lines.push(scene), destroy: () => {} } });
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] }), frame = build.manifest.frames[0]!.id!, later = build.manifest.frames[1]!.id!;
   build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const mosaic = (at = frame): FieldMosaic => ({ buildId: build.manifest.buildId, frame: at, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release() {} });
@@ -45,21 +45,11 @@ it('loads nothing while hidden and follows the primary hour once shown', () => {
   expect(f.requests.map(request => [request.layer, request.frame])).toContainEqual(['bl-convergence', f.frame]);
 });
 
-it('loads nothing while convergence is the primary layer and traces lines through its scene', () => {
-  let scene: ReturnType<LiftMapOverlay['scene']> = null;
-  const f = fixture(() => scene);
-  f.overlay.update({ ...view, convergenceVisible: true });
-  f.overlay.follow({ build: f.build, layer: 'bl-convergence', frame: f.frame });
-  expect(f.requests).toHaveLength(0);
-  expect(f.lines.at(-1)).toBeNull();
-  // The primary map draws its mosaic: the next state traces it, even with the overlay toggle off.
-  f.overlay.update({ ...view, convergenceVisible: false });
-  scene = { mosaic: f.mosaic(), layer: 'bl-convergence', grid: f.build.manifest.surfaces[0]!.grid, geometry: {} as never };
-  f.overlay.follow({ build: f.build, layer: 'bl-convergence', frame: f.frame });
-  expect(f.lines.at(-1)).toMatchObject({ layer: 'bl-convergence', mosaic: scene.mosaic });
-  // Lift hidden: no lines.
-  f.overlay.update({ ...view, liftVisible: false });
-  expect(f.lines.at(-1)).toBeNull();
+it('draws on its own while the Field is hidden', () => {
+  const f = fixture();
+  f.overlay.update({ ...view, liftVisible: false, convergenceVisible: true });
+  f.overlay.follow({ build: f.build, layer: 'usable-lift-agl', frame: f.frame });
+  expect(f.requests.map(request => [request.layer, request.frame])).toContainEqual(['bl-convergence', f.frame]);
 });
 
 it('loads the next hours of the primary layer ahead', async () => {

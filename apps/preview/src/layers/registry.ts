@@ -49,7 +49,7 @@ interface LayerRecord {
   readonly scalar?: ScalarLayerRecord;
   /** Layer picker and legend name; defaults to the descriptor label. */
   readonly shortName?: string;
-  /** Drawn by its own map channel and never offered as a custom layer. */
+  /** Drawn by its own map channel (rain, convergence) and never offered as a Field. */
   readonly hidden?: true;
 }
 
@@ -70,16 +70,17 @@ const CLIMB: readonly RgbaStop[] = [
 ];
 
 /**
- * Convergence in the product's stepped swatch, as drawn for 2–4 km grids (m/s): blue sink, a clear neutral band,
- * then mint through green, yellow, orange and rose to purple. Sink draws lighter than ascent.
+ * Convergence in a diverging blue-to-crimson swatch, as drawn for 2–4 km grids (m/s): blue sink, a clear
+ * neutral band, then pale rose through red to deep crimson. It shares no hue run with Climb's green-to-magenta
+ * ramp, so an up/down map never reads as thermal strength. Sink draws lighter than ascent.
  */
 const CONVERGENCE_BANDS: readonly Band[] = [
-  { from: -Infinity, color: '#6060AF', alpha: 150 }, { from: -0.29, color: '#667CEE', alpha: 120 },
-  { from: -0.1, color: '#FFFFFF', alpha: 0 }, { from: 0.1, color: '#85DEB7', alpha: 190 },
-  { from: 0.29, color: '#8ACC74', alpha: 210 }, { from: 0.49, color: '#D5EA76', alpha: 220 },
-  { from: 0.68, color: '#F2E275', alpha: 225 }, { from: 0.87, color: '#EDBE6F', alpha: 230 },
-  { from: 1.07, color: '#E68468', alpha: 235 }, { from: 1.26, color: '#C7677B', alpha: 240 },
-  { from: 1.46, color: '#8F62A9', alpha: 245 }
+  { from: -Infinity, color: '#2F5DA8', alpha: 150 }, { from: -0.29, color: '#7FA6DB', alpha: 120 },
+  { from: -0.1, color: '#FFFFFF', alpha: 0 }, { from: 0.1, color: '#F6C9CF', alpha: 190 },
+  { from: 0.29, color: '#F2A3AE', alpha: 210 }, { from: 0.49, color: '#EA7A8B', alpha: 220 },
+  { from: 0.68, color: '#DE5168', alpha: 225 }, { from: 0.87, color: '#C9304D', alpha: 230 },
+  { from: 1.07, color: '#A81D3B', alpha: 235 }, { from: 1.26, color: '#83122F', alpha: 240 },
+  { from: 1.46, color: '#5A0A22', alpha: 245 }
 ];
 /** Hard steps: each band holds its colour up to the next band's edge. */
 function bandStops(bands: readonly Band[], [low, high]: readonly [number, number]): RgbaStop[] {
@@ -123,7 +124,8 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'wind-gust-10m': {},
   'bl-mean-wind-u': {},
   'bl-mean-wind-v': {},
-  'bl-convergence': { shortName: 'Convergence', scalar: {
+  // Drawn only by the Convergence overlay (Layers → Conv), never as the primary Field.
+  'bl-convergence': { shortName: 'Convergence', hidden: true, scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
     help: 'How fast the model\'s air rises or sinks through the upper boundary layer. Lines that hold for several hours are the most reliable.'

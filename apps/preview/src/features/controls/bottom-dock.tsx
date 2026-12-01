@@ -130,12 +130,6 @@ function LayerKeyBody(props: ResolvedDockProps) {
             <ScaleStops model={props.model} />
           </div>
         ) : null}
-        {props.model?.ascentOnly !== undefined || props.overlayModel ? (
-          <label id="ascent-only" class="capsule-opacity-row">
-            <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
-            <span>Ascent only: hide sink</span>
-          </label>
-        ) : null}
       </div>
       <p id="legend-theme"><strong>{activeTheme.label}:</strong> {activeTheme.summary}.</p>
       {props.model ? (
@@ -162,6 +156,11 @@ function LayerKeyBody(props: ResolvedDockProps) {
               </span>
             ) : null}
           </div>
+          {/* Ascent only applies to convergence alone, so it sits in convergence's block, not the Field's. */}
+          <label id="ascent-only" class="capsule-opacity-row">
+            <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
+            <span>Ascent only: hide sink</span>
+          </label>
           <p>{props.overlayModel.noLift}</p>
           <p>{props.overlayModel.cutoff}</p>
         </div>
@@ -279,8 +278,8 @@ function cachedLegendModel(
 
 export function BottomDock(props: BottomDockProps) {
   const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly);
-  // The build on screen, which lags a model switch, must itself publish convergence.
-  const overlayModel = props.convergenceOverlay && props.build && props.layer !== 'bl-convergence' && drawable(props.build, 'bl-convergence') ? legendModel(props.build, 'bl-convergence', props.units, props.theme, props.ascentOnly) : null;
+  // The build on screen, which lags a model switch, must itself publish convergence. Convergence is never the Field.
+  const overlayModel = props.convergenceOverlay && props.build && drawable(props.build, 'bl-convergence') ? legendModel(props.build, 'bl-convergence', props.units, props.theme, props.ascentOnly) : null;
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
   const resolved: ResolvedDockProps = { ...props, model, overlayModel, unitLabel };

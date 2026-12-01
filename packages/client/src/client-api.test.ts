@@ -119,7 +119,8 @@ describe('ApiClient.sample', () => {
     ['support integer overflow', p => { p.frames[0].layers['usable-lift-agl'].support = 2 ** 32; }],
     ['valid null', p => { Object.assign(p.frames[0].layers['precip-rate'], { value: null }); }],
     ['outside with value', p => { p.frames[0].layers['precip-rate'].status = 'outside-domain'; }],
-    ['no lift rain', p => { p.frames[0].layers['precip-rate'].status = 'no-usable-lift'; }]
+    ['no lift rain', p => { p.frames[0].layers['precip-rate'].status = 'no-usable-lift'; }],
+    ['not evaluated lift', p => { Object.assign(p.frames[0].layers['usable-lift-agl'], { value: 0, status: 'not-evaluated' }); }]
   ];
   it.each(malformed)('rejects %s in the complete sample contract', async (_name, edit) => {
     const payload = samplePayload(); edit(payload);

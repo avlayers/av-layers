@@ -1,9 +1,9 @@
 import z from 'zod';
-import { LAYER_IDS, PALETTE_IDS, PALETTE_INTERPOLATIONS, SAMPLE_STATUSES } from './layers.js';
+import { LAYER_IDS, PALETTE_IDS, PALETTE_INTERPOLATIONS, PUBLIC_SAMPLE_STATUSES } from './layers.js';
 import { methodIdSchema } from './method-schemas.js';
 
 export const layerIdSchema = z.enum(LAYER_IDS);
-export const sampleStatusSchema = z.enum(SAMPLE_STATUSES);
+export const sampleStatusSchema = z.enum(PUBLIC_SAMPLE_STATUSES);
 export const paletteIdSchema = z.enum(PALETTE_IDS);
 
 

@@ -1,6 +1,6 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
-import { renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
+import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
 import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema,
@@ -480,7 +480,8 @@ export class ApiClient {
         if (cell.surfaceId !== surfaceId) throw new InvalidApiResponseError(`sample frame ${frame.id} has an invalid ${layer} surface`);
         if (cell.support < 0 || cell.support > SUPPORT_MASK || (cell.support & ~SUPPORT_MASK) !== 0 || (!spec.supportsLiftFlags && cell.support !== 0) ||
             (cell.status === 'valid' && cell.value === null) ||
-            (cell.status === 'no-usable-lift' && (!spec.supportsNoLift || cell.value !== spec.noLiftSampleValue)) ||
+            ((cell.status === 'no-usable-lift' || cell.status === 'not-evaluated') && (!spec.supportsNoLift || cell.value !== spec.noLiftSampleValue)) ||
+            (cell.status === 'not-evaluated' && !isConvergenceLayer(layer)) ||
             ((cell.status === 'unavailable' || cell.status === 'outside-domain') && cell.value !== null) ||
             (cell.status === 'outside-domain' && cell.support !== 0)) {
           throw new InvalidApiResponseError(`sample frame ${frame.id} has inconsistent ${layer} value/status/support`);

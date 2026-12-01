@@ -7,6 +7,7 @@ import type { PreviewCommands } from './app/preview-commands';
 import type { PreviewStore } from './stores/app-store';
 import { BottomDock } from './features/controls/bottom-dock';
 import { FieldPicker } from './features/controls/field-picker';
+import { drawable } from './features/forecast/forecast-model';
 import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
 import { SiteSearch } from './features/sites/site-search-box';
 import { formatWind } from './features/sites/site-search';
@@ -31,7 +32,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
   const frames = forecast.build ? renderedFrames(forecast.build.manifest).flatMap(frame => frame.id ? [{ id: frame.id, validTime: frame.validTime }] : []) : [];
   const build = forecast.build;
   const activeBuild = build && !forecast.expired ? build : null;
-  const convergenceSupported = forecast.layers.some(item => item.id === 'bl-convergence');
+  const convergenceSupported = !!build && drawable(build, 'bl-convergence');
 
   const isAutoModel = !offline && intent.model === AUTO_MODEL_ID;
   const effectiveModelId = isAutoModel ? (activeBuild?.manifest.model ?? null) : intent.model;
@@ -136,6 +137,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             units={intent.units}
             windSupported={wind.supported}
             convergenceSupported={convergenceSupported}
+            field={intent.customLayer ?? 'lift'}
             windVisible={intent.windVisible}
             windStyle={intent.windStyle}
             windPaused={intent.windPaused}

@@ -4,13 +4,16 @@ import type { CoverageMask } from './coverage.js';
 import type { LayerProperties, LayerSpec } from './layer-schemas.js';
 export type { LayerSpec } from './layer-schemas.js';
 
+/** Wire status codes (`STATUS_*`), by code, as the samples encode them. */
 export const SAMPLE_STATUSES = ['valid', 'no-usable-lift', 'unavailable', 'outside-domain'] as const;
+/** Public statuses: the wire's, plus `not-evaluated`, which convergence layers report for their no-lift code. */
+export const PUBLIC_SAMPLE_STATUSES = [...SAMPLE_STATUSES, 'not-evaluated'] as const;
 export const STATUS_VALID = 0, STATUS_NO_LIFT = 1, STATUS_UNAVAILABLE = 2, STATUS_OUTSIDE = 3, STATUS_MASK = 3;
 export const SUPPORT_PARCEL_CROSSING = 4, SUPPORT_PROFILE_TOP = 8, SUPPORT_PBL_CLOSURE = 16;
 export const SUPPORT_CUMULUS = 32, SUPPORT_OVERDEVELOPED = 64, SUPPORT_CLOUD_CAPPED = 128;
 export const CLOUD_SUPPORT_MASK = SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED;
 export const SUPPORT_MASK = SUPPORT_PARCEL_CROSSING | SUPPORT_PROFILE_TOP | SUPPORT_PBL_CLOSURE | CLOUD_SUPPORT_MASK;
-export type SampleStatus = (typeof SAMPLE_STATUSES)[number];
+export type SampleStatus = (typeof PUBLIC_SAMPLE_STATUSES)[number];
 
 export const LIFT_EDGES = [0,300,600,900,1200,1500,1850,2150,2450,2750,3050,3350,3650,3950,4250,4550,4900,5200,5500,5800,6100,6400,6700] as const;
 export const LIFT_COLORS = ['#55184d','#b93b88','#8f7fac','#62cbff','#0168ff','#00345d','#036d00','#35cd34','#9dff64','#fefa02','#cbc939','#d59b99','#d3595a','#f92d2d','#9b0900','#d87400','#ffa50b','#f1cd5d','#a6a7a9','#516565','#1c4f4f','#003333'] as const;
@@ -97,6 +100,13 @@ export const convergenceTopMps = (spacingM: number): number => spacingM <= 1500 
 /** Grids coarser than this resolve only large-scale ascent, so they draw no lines. */
 export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
 export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
+/**
+ * A sample's public status: a convergence layer's no-lift code means the cell was not evaluated
+ * (shallow, stable or showery boundary layer), never "no usable lift".
+ */
+export function sampleStatusName(code: number, layer: string): SampleStatus {
+  return code === STATUS_NO_LIFT && isConvergenceLayer(layer) ? 'not-evaluated' : SAMPLE_STATUSES[code & STATUS_MASK]!;
+}
 
 export const LAYER_IDS = [
   'usable-lift-msl', 'usable-lift-agl', 'precip-rate',

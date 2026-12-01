@@ -4336,7 +4336,8 @@
                                     "valid",
                                     "no-usable-lift",
                                     "unavailable",
-                                    "outside-domain"
+                                    "outside-domain",
+                                    "not-evaluated"
                                   ],
                                   "type": "string"
                                 },
@@ -5144,7 +5145,8 @@
                                     "valid",
                                     "no-usable-lift",
                                     "unavailable",
-                                    "outside-domain"
+                                    "outside-domain",
+                                    "not-evaluated"
                                   ],
                                   "type": "string"
                                 },
@@ -5622,7 +5624,8 @@
                                               "valid",
                                               "no-usable-lift",
                                               "unavailable",
-                                              "outside-domain"
+                                              "outside-domain",
+                                              "not-evaluated"
                                             ],
                                             "type": "string"
                                           },

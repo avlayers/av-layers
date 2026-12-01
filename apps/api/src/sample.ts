@@ -1,4 +1,4 @@
-import { MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_POINTS, SAMPLE_STATUSES, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
+import { MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_POINTS, sampleStatusName, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
 import { packedCellsFromRange, planShardedPackedSample, planSample, publishedReduction, sampleCells, samplingCovered, type Cell, type PackedSamplePlan, type Sample } from '@av/forecast';
 import { resolveSparseCoverage } from './coverage';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, waitFor, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
@@ -195,7 +195,7 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
       frames: frames.map(frame => ({ ...frame, layers: Object.fromEntries(layers.map(layer => {
         const value = values[point]!.get(`${frame.id}/${layer}`);
         if (!value) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
-        return [layer, { ...value, status: SAMPLE_STATUSES[value.status] }];
+        return [layer, { ...value, status: sampleStatusName(value.status, layer) }];
       })) }))
     }));
   } finally { for (const release of releases) release(); }

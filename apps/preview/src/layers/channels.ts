@@ -11,6 +11,8 @@ export type DockChannelKey = WeatherChannelKey | 'peek';
 type GlyphShape = ThemeRecord['glyph'][number];
 
 interface ChannelDetailContext {
+  /** The selected Field, which the Field channel shows or hides. */
+  readonly field?: 'lift' | LayerId;
   readonly windStyle?: WindStyle;
   readonly windHeight?: WindHeight;
   readonly units?: UnitSystem;
@@ -58,16 +60,18 @@ const CONVERGENCE_GLYPH = [path('M3.5 19.5 10 14M20.5 19.5 14 14'), path('M12 15
 /** Weather overlays in dock order. */
 export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
   {
+    // Shows or hides whichever Field is selected (Lift, Climb); the Field buttons choose which.
     key: 'lift',
     id: 'toggle-lift',
-    shortLabel: 'Lift',
-    title: 'Thermal Lift',
+    shortLabel: 'Field',
+    title: 'Forecast field',
     visibility: 'liftVisible',
-    detail: theme => themeOption(theme).liftDetail,
-    glyph: [
-      path('M12 19.5V4.8m0 0L8.2 8.6M12 4.8l3.8 3.8'),
-      path('M5.8 18c1.5-2.1 1.5-4.2 0-6.3M18.2 18c-1.5-2.1-1.5-4.2 0-6.3', '1.6')
-    ]
+    detail: (theme, ctx) => {
+      const field = ctx?.field ?? 'lift';
+      return `Shows or hides the selected field, ${fieldName(field)}: ${field === 'lift' ? themeOption(theme).liftDetail : fieldButton(field).detail(theme)}`;
+    },
+    // Stacked map sheets: the forecast field drawn over the base map.
+    glyph: [path('M12 4.2 3.5 8.6 12 13l8.5-4.4L12 4.2Z'), path('m3.5 12.6 8.5 4.4 8.5-4.4M3.5 16.4l8.5 4.4 8.5-4.4')]
   },
   {
     key: 'convergence',
@@ -76,7 +80,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     title: 'Convergence (experimental)',
     visibility: 'convergenceVisible',
     needs: 'convergenceSupported',
-    detail: () => 'Rising and sinking boundary-layer air, drawn over the map',
+    detail: () => 'Rising and sinking boundary-layer air, drawn over the selected field. Turn the field off to see it alone.',
     glyph: CONVERGENCE_GLYPH
   },
   {
@@ -162,11 +166,16 @@ interface FieldButtonRecord {
 const FIELD_GLYPHS: Partial<Record<LayerId, readonly GlyphShape[]>> = {
   // A glider circling up in a thermal.
   'thermal-velocity': [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')],
-  'bl-convergence': CONVERGENCE_GLYPH
 };
 
-/** The Field button for Lift (its dock channel's copy) or a scalar field layer (its registry name and help). */
+// A glider's thermal: the Lift Field button's glyph.
+const LIFT_GLYPH = [path('M12 19.5V4.8m0 0L8.2 8.6M12 4.8l3.8 3.8'), path('M5.8 18c1.5-2.1 1.5-4.2 0-6.3M18.2 18c-1.5-2.1-1.5-4.2 0-6.3', '1.6')];
+
+/** A Field's name as its picker button shows it. */
+export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ? 'Lift' : layerRecord(field).shortName ?? LAYERS[field].label;
+
+/** The Field button for Lift (usable thermal ceiling) or a scalar field layer (its registry name and help). */
 export function fieldButton(field: 'lift' | LayerId): FieldButtonRecord {
-  if (field === 'lift') { const lift = weatherChannel('lift'); return { title: lift.title, detail: lift.detail, glyph: lift.glyph }; }
-  return { title: layerRecord(field).shortName ?? LAYERS[field].label, detail: () => scalarLayer(field)?.help ?? LAYERS[field].label, glyph: FIELD_GLYPHS[field] ?? [] };
+  if (field === 'lift') return { title: 'Thermal Lift', detail: theme => themeOption(theme).liftDetail, glyph: LIFT_GLYPH };
+  return { title: fieldName(field), detail: () => scalarLayer(field)?.help ?? LAYERS[field].label, glyph: FIELD_GLYPHS[field] ?? [] };
 }
