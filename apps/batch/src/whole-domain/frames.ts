@@ -53,6 +53,8 @@ export interface WholeDomainFrameOptions extends FrameBuildOptions, ForecastInpu
   deadlineAt?: number;
   journalPrefix: string;
   sampleGroup?: number;
+  /** Render the raster lift pyramid only to the coarse fallback zoom; only with `onNumericFrame`, whose map-data draws the detail. */
+  coarseRaster?: boolean;
   /** `native` holds the frame's native scalar fields, for the ones map-data publishes. */
   onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal, native?: Partial<Record<LayerId, GridField>>) => Promise<void>;
 }
@@ -89,7 +91,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
   };
   try {
     const nativeLayers = prepared.nativeSurfaceLayers.length, fineLayers = prepared.fineSurfaceLayers.length;
-    const capacityInput = wholeDomainCapacityInput(product, provider, prepared, [options.hours ?? product.frameHours], Boolean(options.onNumericFrame));
+    const capacityInput = wholeDomainCapacityInput(product, provider, prepared, [options.hours ?? product.frameHours], Boolean(options.onNumericFrame), Boolean(options.onNumericFrame && options.coarseRaster));
     const admission = planWholeDomainCapacity(capacityInput);
     if (admission.capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${admission.capacity.violations.join('; ')}`);
     phase = 'load-terrain';
@@ -104,7 +106,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const hours = options.hours ?? resolveProductFrameHours(product, mask, cycle, { ...deriveOptions, outputIndices });
     const mapFrames = mapFrameCount({ ...product, frameHours: hours });
     const { capacity, layouts, profileLayout, assemblyBufferBytes } = hours.length === capacityInput.frames && mapFrames === capacityInput.mapFrames
-      ? admission : planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame)));
+      ? admission : planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame), Boolean(options.onNumericFrame && options.coarseRaster)));
     if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
     const writer = (surface: 'native' | 'fine', layout: ShardedSamplePackLayout, coverage: typeof prepared.fine.mask.coverage) => {
       const surfaceFrames = surface === 'fine' ? mapFrames : hours.length;
@@ -128,7 +130,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const diagnosticCells = mask.grid.width * mask.grid.height;
     const diagnostics = mapFrames ? { ceilingMslM: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), buoyancyM2S3: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), branch: new Uint8Array(new SharedArrayBuffer(diagnosticCells)) } : undefined;
     const rendererOptions = { signal, rasterWorkers: capacity.rasterWorkers, rasterSharedInputBytes: capacity.rasterSharedInputBytes };
-    const fineRenderer = createRenderer(coverageAtZoom(prepared.fine.mask, product.maxNativeZoom), rendererOptions);
+    const fineRenderer = createRenderer(coverageAtZoom(prepared.fine.mask, capacity.rasterMaxZoom), rendererOptions);
     const frames: ManifestV5['frames'] = [], artifacts: ManifestV5['artifacts'] = [], receipts: WholeDomainFrameResult['receipts'] = [], summaries: Record<string, Record<string, unknown>> = {};
     const fineCells = prepared.fine.mask.coverage.offsets[prepared.fine.mask.coverage.blockIds.length]!;
     const fineOutput = mapFrames ? Object.fromEntries((['usable-lift-msl', 'usable-lift-agl'] as const).map(layer => [layer, {
@@ -229,7 +231,8 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       phase = 'hash-artifacts';
       for (const target of fineTargets) {
         const layer = target.layer;
-        artifacts.push({ layer, frame: id, tilesKey: `${prefix}/${layer}/${id}.pmtiles`, tilesSha256: await fileSha256(target.path) });
+        artifacts.push({ layer, frame: id, tilesKey: `${prefix}/${layer}/${id}.pmtiles`, tilesSha256: await fileSha256(target.path),
+          ...(capacity.rasterMaxZoom < product.maxNativeZoom ? { maxZoom: capacity.rasterMaxZoom } : {}) });
       }
       completedFrames++;
       phase = 'write-progress';

@@ -1,5 +1,5 @@
 import type { Map } from 'maplibre-gl';
-import { layerMaxZoom, previewRasterLayer, previewRasterSource, seamInsertBefore, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileSourceProtocol, type RasterTileSourceTransport } from '@av/client';
+import { layerRasterMaxZoom, previewRasterLayer, previewRasterSource, seamInsertBefore, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileSourceProtocol, type RasterTileSourceTransport } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { MapTheme } from '../../themes/registry';
 import { MAP_TEXTURE_POOL_RESERVE_BYTES, rasterSourceBytes, rasterSourceLimit } from './raster-budget';
@@ -59,7 +59,7 @@ export class SlotPool {
 
   add(protocol: RasterTileSourceProtocol, sel: RasterSelection, interactive: boolean, theme: MapTheme): void {
     protocol.setBuildExpiry(sel.build.manifest.buildId, sel.build.expiresAtMs);
-    const bytes = rasterSourceBytes(this.map, layerMaxZoom(sel.build.manifest, sel.layer));
+    const bytes = rasterSourceBytes(this.map, layerRasterMaxZoom(sel.build.manifest, sel.layer));
     const budget = this.budget, priority = interactive ? 'foreground' : 'background';
     if (budget && !this.rendererPool) {
       this.rendererPool = budget.reserve('raster-renderer', MAP_TEXTURE_POOL_RESERVE_BYTES, priority);
@@ -79,7 +79,7 @@ export class SlotPool {
     const id = `av-overlay-${++this.generation}`;
     this.slots.push({ ...sel, id, transport, lease, successful: false, pending: new Set(), failed: new Set(), sourceFailed: false });
     if (!interactive) this.watch(sel);
-    const source = previewRasterSource(sel.build.templates[sel.layer], sel.frame, layerMaxZoom(sel.build.manifest, sel.layer), sel.build.manifest.descriptors.attribution);
+    const source = previewRasterSource(sel.build.templates[sel.layer], sel.frame, layerRasterMaxZoom(sel.build.manifest, sel.layer), sel.build.manifest.descriptors.attribution);
     const suffix = canRemapTiles() ? `#${theme}` : '';
     source.tiles = source.tiles.map(url => `${transport.url(url)}${suffix}`);
     this.map.addSource(id, source);
@@ -133,7 +133,7 @@ export class SlotPool {
 
   /** Cached source count the current viewport admits for `sel`. */
   limit(sel: RasterSelection, overview: boolean, windActive: boolean, windResident: boolean): number {
-    const zoom = layerMaxZoom(sel.build.manifest, sel.layer), key = zoom * 8 + Number(overview) * 4 + Number(windActive) * 2 + Number(windResident);
+    const zoom = layerRasterMaxZoom(sel.build.manifest, sel.layer), key = zoom * 8 + Number(overview) * 4 + Number(windActive) * 2 + Number(windResident);
     let limit = this.limits.get(key);
     if (limit === undefined) { limit = rasterSourceLimit(this.map, zoom, overview, windActive, windResident); this.limits.set(key, limit); }
     return limit;
@@ -154,7 +154,7 @@ export class SlotPool {
   /** Resizes standby leases to the viewport; `onLimited` runs before each slot that no longer fits is dropped. */
   fitStandby(onLimited: () => void): void {
     for (const slot of [...this.slots].filter(s => s !== this.active)) {
-      const bytes = rasterSourceBytes(this.map, layerMaxZoom(slot.build.manifest, slot.layer));
+      const bytes = rasterSourceBytes(this.map, layerRasterMaxZoom(slot.build.manifest, slot.layer));
       if (slot.lease && !slot.lease.resize(bytes)) {
         onLimited();
         this.drop(slot);
@@ -165,7 +165,7 @@ export class SlotPool {
   /** Resizes `active`'s lease, shedding standby slots and `relieve`d bytes first; false when it cannot fit. */
   fitActive(active: Slot, relieve: (bytes: number) => void): boolean {
     const budget = this.budget!, activeLease = active.lease!;
-    const bytes = rasterSourceBytes(this.map, layerMaxZoom(active.build.manifest, active.layer));
+    const bytes = rasterSourceBytes(this.map, layerRasterMaxZoom(active.build.manifest, active.layer));
     let resized = activeLease.resize(bytes);
     if (!resized) {
       for (const slot of [...this.slots]) if (slot !== active) this.drop(slot);

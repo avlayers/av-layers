@@ -1,5 +1,5 @@
 import type { Map } from 'maplibre-gl';
-import { createSourceRasterTileProtocol, layerMaxZoom, type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type RasterTileSourceProtocol } from '@av/client';
+import { createSourceRasterTileProtocol, layerRasterMaxZoom, type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type RasterTileSourceProtocol } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { removeProtocol } from 'maplibre-gl';
@@ -440,7 +440,7 @@ export class RasterOverlay implements LiftSurface {
 
   private prepareOverview(sel: Selection): void {
     if (!this.overview?.supported) return;
-    if (this.options.budget || canRetainRasterOverview(this.map, layerMaxZoom(sel.build.manifest, sel.layer), this.windActive, this.windResident)) {
+    if (this.options.budget || canRetainRasterOverview(this.map, layerRasterMaxZoom(sel.build.manifest, sel.layer), this.windActive, this.windResident)) {
       this.limitSlots(sel, true); this.overview.select(sel.build, sel.layer, sel.frame);
     } else this.paint.clearOverview();
   }
@@ -518,7 +518,7 @@ export class RasterOverlay implements LiftSurface {
     const sel = this.requested;
     this.detail.reset();
     if (!sel || this.moving || this.map.isMoving?.()) return;
-    const maxzoom = layerMaxZoom(sel.build.manifest, sel.layer);
+    const maxzoom = layerRasterMaxZoom(sel.build.manifest, sel.layer);
     this.detail.require(coveredTileKeys(this.map.coveringTiles?.({ tileSize: 256, minzoom: 0, maxzoom, roundZoom: true }) ?? [], sel.build.manifest.descriptors.bounds));
     this.refreshDetailState();
   }
@@ -563,7 +563,7 @@ export class RasterOverlay implements LiftSurface {
         }
       }
     }
-    if (!this.options.budget && this.overview?.state.total && !canRetainRasterOverview(this.map, layerMaxZoom(sel.build.manifest, sel.layer), this.windActive, this.windResident)) this.paint.clearOverview();
+    if (!this.options.budget && this.overview?.state.total && !canRetainRasterOverview(this.map, layerRasterMaxZoom(sel.build.manifest, sel.layer), this.windActive, this.windResident)) this.paint.clearOverview();
     if (!this.limitSlots(sel)) { this.cancelRefinement(); this.prefetch.cancel(); this.replacementFailed = true; this.incomplete = false; }
     else if (this.active && matches(this.active, this.requested) && !this.pool.problem(this.active)) this.replacementFailed = false;
     this.armExpiry(); this.emit();

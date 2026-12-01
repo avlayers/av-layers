@@ -59,6 +59,8 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     const descriptors = createWholeDomainDescriptors(product);
     const mapFrames = result.frames.filter(frame => product.mapEndHour === undefined || Date.parse(frame.validTime) - Date.parse(result.cycle) <= product.mapEndHour * 3_600_000).length;
     const refinementMethod = terrainColumnMethodForProduct(product);
+    // A coarse raster pyramid is only publishable beside the numeric map-data that draws the detail.
+    if (!options.mapData && result.artifacts.some(artifact => artifact.maxZoom !== undefined)) throw new Error('Coarse raster tiles require numeric map-data');
     const surfaces = await Promise.all(result.surfaces.map(async surface => {
       const surfaceFrames = surface.kind === 'fine' ? mapFrames : result.frames.length;
       const layout = surface.layout, channelCount = surfaceFrames * surface.layers.length;

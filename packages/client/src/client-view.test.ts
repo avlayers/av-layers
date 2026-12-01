@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5, legacyRainTileDescriptors } from '../../../tests/forecast-fixture';
-import { activePalettes, buildDiagnosticRows, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
+import { activePalettes, buildDiagnosticRows, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
@@ -55,6 +55,18 @@ it('uses the zoom limit of the layer’s owning surface', () => {
   expect(layerMaxZoom(manifest, 'precip-rate')).toBe(7);
   expect(layerMaxZoom(manifest, 'usable-lift-msl')).toBe(9);
   expect(layerMaxZoom(manifest, 'usable-lift-agl')).toBe(9);
+});
+
+it('clamps raster prefetch to a build’s coarse raster zoom while keeping the coverage zoom', () => {
+  const build = fixtureBuild();
+  build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  for (const artifact of build.manifest.artifacts) artifact.maxZoom = 2;
+  expect(layerMaxZoom(build.manifest, 'usable-lift-agl')).toBe(9);
+  expect(layerRasterMaxZoom(build.manifest, 'usable-lift-agl')).toBe(2);
+  expect(layerRasterMaxZoom(build.manifest, 'precip-rate')).toBe(7);
+  const urls = planViewportPrefetch({ build, activeLayer: 'usable-lift-agl', activeFrame: 'f006', viewportTiles: [{ z: 6, x: 40, y: 20 }] });
+  expect(urls.length).toBeGreaterThan(0);
+  expect(urls.every(url => /\/[0-2]\/\d+\/\d+\.webp/.test(url))).toBe(true);
 });
 
 it('reports each surface and its grid once', () => {

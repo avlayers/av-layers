@@ -1,4 +1,4 @@
-import { CELL_BYTES, coverageAtZoom, isConvergenceLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
+import { CELL_BYTES, coverageAtZoom, rasterZoomFor, isConvergenceLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
 import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
 import type { PreparedPackedTerrainColumns } from '@av/forecast/refinement';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from '../capacity.js';
@@ -32,6 +32,8 @@ interface WholeDomainCapacityInput {
   columns: Pick<PreparedPackedTerrainColumns, 'byteLength' | 'workspaceBufferBytes' | 'workspaceObjectBudgetBytes' | 'outputBufferBytes'>;
   terrainBytes: number;
   windWorkingSetBytes?: number;
+  /** Highest zoom of the fine raster pyramid; the coverage zoom when absent. */
+  rasterMaxZoom?: number;
 }
 
 type CapacityGeometry = {
@@ -55,7 +57,7 @@ export function wholeDomainSurfaceLayers(product: ProductDefinition): { native: 
 }
 
 export function wholeDomainCapacityInput(product: ProductDefinition, provider: Pick<ForecastProvider, 'maxLevels' | 'retainedGeometryFields' | 'sourceMappingBytesPerCell' | 'auxiliarySurfaceFields' | 'auxiliaryLevelFields'>,
-  geometry: CapacityGeometry, groups: readonly (readonly number[])[], numericWind = false): WholeDomainCapacityInput & { mapFrames: number } {
+  geometry: CapacityGeometry, groups: readonly (readonly number[])[], numericWind = false, coarseRaster = false): WholeDomainCapacityInput & { mapFrames: number } {
   const hours = groups.flat(), fine = geometry.fine.mask;
   const nativeBlocks = geometry.native.mask.coverage.blockIds, dense = geometry.nativeMask;
   const layers = wholeDomainSurfaceLayers(product), mapFrames = mapFrameCount({ ...product, frameHours: hours });
@@ -69,7 +71,8 @@ export function wholeDomainCapacityInput(product: ProductDefinition, provider: P
     auxiliarySurfaceFields: provider.auxiliarySurfaceFields ?? 0, auxiliaryLevelFields: provider.auxiliaryLevelFields ?? 0,
     frames: hours.length, mapFrames,
     groupFrames: Math.max(...groups.map(group => group.length)), nativeLayers: layers.native.length, fineLayers: layers.fine.length,
-    ...(numericWind && mapFrames ? { windWorkingSetBytes: WIND_WORKING_SET_RESERVE_BYTES } : {})
+    ...(numericWind && mapFrames ? { windWorkingSetBytes: WIND_WORKING_SET_RESERVE_BYTES } : {}),
+    rasterMaxZoom: rasterZoomFor(product.maxNativeZoom, coarseRaster && mapFrames > 0)
   };
 }
 
@@ -83,7 +86,7 @@ export function wholeDomainSampleGroupLayouts(input: Omit<WholeDomainCapacityInp
 
 export interface WholeDomainCapacity {
   /** `shardMapFrames` bounds the map frames one shard's receipt lists. */
-  frames: number; mapFrames: number; shardMapFrames: number; nativeLayers: number; fineLayers: number; tiles: number;
+  frames: number; mapFrames: number; shardMapFrames: number; nativeLayers: number; fineLayers: number; tiles: number; rasterMaxZoom: number;
   nativeStoredCells: number; fineStoredCells: number; nativeSampleBytes: number; fineSampleBytes: number; profileBytes: number; numericBytes: number;
   rasterWorkers: number; deriveWorkers: number; prefetchFrameCount: 0 | 1; deriveFrameCopyBytes: number; rasterSharedInputBytes: number; workingSet: Record<string, number>; estimatedPeakBytes: number; violations: string[];
 }
@@ -115,7 +118,9 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   const denseLayers = input.product.layers.filter(layer => DENSE_FRAME_LAYERS.includes(layer));
   const denseNativeLayers = denseLayers.filter(layer => layerSurface(layer) === 'native').length;
   // Only fine-surface lift is published as image tiles.
-  const tiles = mapFrames * fineLayers * coveredTiles(coverageAtZoom(fine, input.product.maxNativeZoom));
+  const rasterMaxZoom = input.rasterMaxZoom ?? input.product.maxNativeZoom;
+  if (!Number.isSafeInteger(rasterMaxZoom) || rasterMaxZoom < 0 || rasterMaxZoom > input.product.maxNativeZoom) throw new Error('Invalid raster zoom');
+  const tiles = mapFrames * fineLayers * coveredTiles(coverageAtZoom(fine, rasterMaxZoom));
   if (fineActive < 1 || fine.coverage.blockIds.length < 1) throw new Error('Fine coverage has no sample blocks');
   const nativeCells = input.plan.native.width * input.plan.native.height;
   const nativeFields = nativeCells * (mapFrames ? denseLayers.length : denseNativeLayers) * CELL_BYTES;
@@ -195,7 +200,7 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   if (!Number.isSafeInteger(numericBytes) || numericBytes > BUILD_BUDGETS.numericBytes) violations.push('aggregate scalar and profile bytes exceed the build budget');
   if (estimatedPeakBytes > BUILD_BUDGETS.workingSetBytes) violations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
   if (fineFields > 512 * 1024 * 1024) violations.push('live fine packed fields exceed the inline budget');
-  const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
+  const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles, rasterMaxZoom, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
     nativeSampleBytes, fineSampleBytes, profileBytes, numericBytes, rasterWorkers, deriveWorkers, prefetchFrameCount,
     deriveFrameCopyBytes: deriveWorkers ? deriveJobCopyBytes + Math.max(0, BUILD_BUDGETS.workingSetBytes - estimatedPeakBytes) : 0,
     rasterSharedInputBytes: sharedInputBytes, workingSet, estimatedPeakBytes, violations };

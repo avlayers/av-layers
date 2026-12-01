@@ -190,7 +190,8 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
     }
   }
   for (const artifact of remote ? [] : manifest.artifacts) {
-    const view = masks.get(layerSurface(artifact.layer));
+    const surfaceView = masks.get(layerSurface(artifact.layer));
+    const view = surfaceView && artifact.maxZoom !== undefined ? coverageAtZoom(surfaceView, artifact.maxZoom) : surfaceView;
     if (!view || await fileSha256(localPath(root, artifact.tilesKey), BUILD_BUDGETS.samplePackBytes) !== artifact.tilesSha256) throw new Error(`Invalid archive hash ${artifact.tilesKey}`);
     await validateArchive(localPath(root, artifact.tilesKey), view);
   }

@@ -56,6 +56,20 @@ export function validateHealthContract(health: unknown, expectedDeploymentId?: s
   }
 }
 
+/** True when the API at `baseUrl` advertises `capability` on `/healthz`; any failure reads as false. */
+export async function apiHasCapability(baseUrl: URL, capability: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<boolean> {
+  try {
+    const response = await (options.fetchImpl ?? fetch)(new URL('/healthz', baseUrl), { headers: { accept: 'application/json' }, cache: 'no-store', signal: probeSignal(options.signal) });
+    if (!response.ok) { await response.body?.cancel(); return false; }
+    const health: unknown = await response.json();
+    const capabilities = health && typeof health === 'object' && 'capabilities' in health ? health.capabilities : undefined;
+    return Array.isArray(capabilities) && capabilities.includes(capability);
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    return false;
+  }
+}
+
 export interface WorkerReadinessOptions extends RetryOptions {
   url: string; expectedDeploymentId?: string; fetchImpl?: typeof fetch; timeoutMs?: number;
 }
