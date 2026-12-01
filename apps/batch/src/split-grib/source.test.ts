@@ -477,6 +477,17 @@ describe('DWD ICON-EU native adapter', () => {
     expect(decoded.values[0]).toBe(290);
   });
 
+  it.each([[255, true], [101, true], [150, false]] as const)('matches half-level w with second surface %i: %s', (second, ok) => {
+    const cycle = '2026-10-08T00:00:00Z', icon = getProduct('icon-eu')!;
+    const withW = splitSource({ ...icon, upstream: { ...icon.upstream, nativeGrid: profile.upstream.nativeGrid } as Record<string, unknown> });
+    const bytes = buildSyntheticSplitGrib2({ referenceTimeIso: cycle, templateNumber: 0, parameterCategory: 2, parameterNumber: 9,
+      firstFixedSurfaceType: 150, firstFixedSurfaceValue: 60, secondFixedSurfaceType: second, secondFixedSurfaceValue: null,
+      hour: 6, constantValue: 0.5 });
+    const decoded = decodeSplitGribField(withW, bytes, Uint32Array.of(0));
+    const verify = () => verifySplitGribFieldMetadata(withW, decoded, 'W', cycle, { hour: 6, level: 60 });
+    if (ok) verify(); else expect(verify).toThrow(/parameter\/template mismatch/);
+  });
+
   it('recovers configured flux signs and reset windows with matching frame provenance', async () => {
     const f1 = {
       values: new Float32Array([-80, 25, NaN]),
