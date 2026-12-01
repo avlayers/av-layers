@@ -89,7 +89,11 @@ uploads and receipt partition before publication. See the
 [batch guide](../apps/batch/README.md#parallel-builds) for the worker flow and
 [capacity checks](../apps/batch/src/capacity.ts) for build budgets.
 
-Each lift layer and frame writes one composited PMTiles archive. Version-5 manifests
+Each lift layer and frame writes one composited PMTiles archive. Builds that also
+publish numeric map-data render that archive only to `RASTER_FALLBACK_ZOOM_DROP`
+(2) zooms below the coverage zoom and record it as each archive's `maxZoom`:
+the map draws lift from map-data, and the coarse raster is the fallback for a
+build or frame it cannot load. Clients that predate the field strip it. Version-5 manifests
 assign each layer to a native or fine surface with sparse coverage and bounded
 sample shards. Point queries read bounded ranges per selected surface and frame
 group. Tiles and point queries share packed fields and interpolation logic.

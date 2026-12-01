@@ -15,6 +15,8 @@ export interface SurfaceCallbacks {
   onState(state: OverlayState): void;
   beforeReveal(selection: RasterSelection): void;
   onSelectedPending(pending: boolean, selection: RasterSelection | null): void;
+  /** Called once per build, or per frame, that the numeric map hands to the raster fallback. */
+  onRasterFallback?(build: PinnedBuild, layer: LayerId, scope: 'build' | 'frame'): void;
 }
 
 /**
@@ -160,8 +162,11 @@ export class LiftRouter implements LiftSurface {
     if (from === 'lift' && !replay && state.replacementFailed && last && this.lift.draws(last.layer) && last.build.templates[last.layer] && (whole || this.lift.lastFailure === 'frame')) {
       // No readable map-data: this build draws from the palette raster from now on. A frame it
       // cannot draw falls back for that frame; memory pressure or a network failure keeps the lift map.
-      const id = `${last.build.manifest.buildId}|${this.lift.groupFor(last.layer)}`;
-      this.fallback.add(whole ? id : `${id}|${last.frame}`);
+      const id = `${last.build.manifest.buildId}|${this.lift.groupFor(last.layer)}`, key = whole ? id : `${id}|${last.frame}`;
+      if (!this.fallback.has(key)) {
+        this.fallback.add(key);
+        try { this.app.onRasterFallback?.(last.build, last.layer, whole ? 'build' : 'frame'); } catch { /* reporting never blocks the fallback */ }
+      }
       this.switchTo('raster');
       this.raster.select(last.build, last.layer, last.frame);
       this.raster.preferPreviewFrames(this.intent, this.near);

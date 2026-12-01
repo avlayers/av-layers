@@ -1102,6 +1102,7 @@ The checked-in [OpenAPI document](reference/openapi.json) is generated from the 
 - `GET /openapi.json`.
 - `GET /tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp`.
 - `GET /v1/catalog`.
+- `GET /v1/events/lift-fallback`.
 - `GET /v1/models/{model}/latest`.
 - `GET /v1/models/{model}/runs`.
 - `GET /v1/models/{model}/runs/{buildId}`.

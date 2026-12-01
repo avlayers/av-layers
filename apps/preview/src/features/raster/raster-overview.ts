@@ -1,5 +1,5 @@
 import type { Map } from 'maplibre-gl';
-import { frameTileUrl, layerMaxZoom, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileHandle, type RasterTileSourceProtocol, type RasterTileSourceTransport } from '@av/client';
+import { frameTileUrl, layerRasterMaxZoom, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileHandle, type RasterTileSourceProtocol, type RasterTileSourceTransport } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { remapMaskFor } from '../../layers/registry';
@@ -135,7 +135,7 @@ export class RasterOverview {
     this.failedImage = null;
     const frames = renderedFrames(build.manifest).map(value => value.id);
     if (build.expiresAtMs <= Date.now() || !build.templates[layer] || !frames.includes(frame)) { this.clear(); return; }
-    const view = bounds(this.map), maxzoom = layerMaxZoom(build.manifest, layer);
+    const view = bounds(this.map), maxzoom = layerRasterMaxZoom(build.manifest, layer);
     const required = canonicalZoom(this.map, maxzoom);
     const previewZoom = required ?? Math.max(0, Math.min(maxzoom, Math.round(this.map.getZoom())));
     const preview = previewCrop(view, previewZoom);

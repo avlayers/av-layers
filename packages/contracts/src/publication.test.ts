@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD } from './index.js';
-import { assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, type ManifestV5 } from './index.js';
+import { assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, RASTER_FALLBACK_ZOOM_DROP, rasterZoomFor, layerRasterMaxZoom, type ManifestV5 } from './index.js';
+import { z } from 'zod';
 
 it('requires advertised precipitation support when API and rollback verify a frame receipt', () => {
   const manifest = fixtureManifestV5(), frame = manifest.frames[0]!;
@@ -116,6 +117,29 @@ describe('v5 forecast publications', () => {
     for (const surface of manifest.surfaces) expect(() => assertSampleLayoutBindingV5(surface, {
       grid: surface.grid, gridHash: surface.gridHash, coverageHash: surface.coverage.hash, blockIds: [0, 2, 3]
     })).not.toThrow();
+  });
+
+  it('admits a uniform coarse raster zoom on fine archives only beside numeric map-data, and old readers strip it', () => {
+    const base = v5(), fine = base.surfaces.find(surface => surface.kind === 'fine')!, zoom = fine.coverage.maxZoom;
+    const layer = base.artifacts[0]!.layer;
+    const withZoom = (manifest: ManifestV5, maxZoom: (index: number) => number | undefined) =>
+      ({ ...manifest, artifacts: manifest.artifacts.map((artifact, index) => ({ ...artifact, maxZoom: maxZoom(index) })) });
+    const numeric = { ...base, mapData: { sha256: 'a'.repeat(64), bytes: 100 } };
+    expect(zoom).toBeGreaterThan(0);
+    expect(base.artifacts.every(artifact => fine.layers.includes(artifact.layer))).toBe(true);
+    const coarse = manifestV5Schema.parse(withZoom(numeric, () => zoom - 1));
+    expect(layerRasterMaxZoom(coarse, layer)).toBe(zoom - 1);
+    expect(layerRasterMaxZoom(base, layer)).toBe(zoom);
+    expect(manifestV5Schema.safeParse(withZoom(base, () => zoom - 1)).success).toBe(false);
+    expect(manifestV5Schema.safeParse(withZoom(numeric, () => zoom)).success).toBe(false);
+    expect(manifestV5Schema.safeParse(withZoom(numeric, index => index ? zoom - 1 : undefined)).success).toBe(false);
+    expect(manifestV5Schema.safeParse(withZoom(numeric, index => zoom - 1 - (index % 2))).success).toBe(false);
+    // A reader built before the field existed: the same artifact schema without maxZoom drops it and admits the build.
+    const legacyArtifact = z.object({ layer: z.string(), frame: z.string(), tilesKey: z.string(), tilesSha256: z.string() });
+    expect(legacyArtifact.parse(coarse.artifacts[0])).not.toHaveProperty('maxZoom');
+    expect(rasterZoomFor(10, true)).toBe(10 - RASTER_FALLBACK_ZOOM_DROP);
+    expect(rasterZoomFor(1, true)).toBe(0);
+    expect(rasterZoomFor(10, false)).toBe(10);
   });
 
   it('admits a fine-only lift product', () => {

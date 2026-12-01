@@ -32,6 +32,7 @@ import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
 import { apiBaseUrl, offlineFixture, type Services } from './services';
+import { reportLiftFallback } from './lift-fallback-report';
 import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
@@ -116,7 +117,8 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         if (!state.selectingOverlay) live.point?.feature.syncSelection();
       },
       beforeReveal: selection => { wind.session.beforeRasterReveal(selection); ops.syncSky(selection); },
-      onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); }
+      onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
+      onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); }
     }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(numericSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,

@@ -340,7 +340,7 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
     }
     for (const artifact of result.artifacts) {
       const coverage = layerSurface(artifact.layer) === 'native' ? whole.native : whole.fine;
-      await validateArchive(localPath(root, artifact.tilesKey), coverageAtZoom(coverage.mask, options.product.maxNativeZoom));
+      await validateArchive(localPath(root, artifact.tilesKey), coverageAtZoom(coverage.mask, artifact.maxZoom ?? options.product.maxNativeZoom));
     }
     const store = options.store;
     const provenance = store ? await Promise.all(result.receipts.map(reference => adoptStoredFrameProvenance(root, store, reference, options.signal))) : result.receipts;
@@ -468,8 +468,9 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   }
   const assembledWind = await assembleWindData(root, plan, prepared, receipts, options.store, options.signal);
   const mapData = assembledWind?.reference;
-  const { capacity, layouts, profileLayout } = planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, whole, plan.groups));
+  const { capacity, layouts, profileLayout } = planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, whole, plan.groups, false, Boolean(plan.numericWind)));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
+  if (receipts.some(receipt => receipt.artifacts.some(artifact => (artifact.maxZoom ?? options.product.maxNativeZoom) !== capacity.rasterMaxZoom))) throw new Error('Forecast shard raster zoom mismatch');
   const terrainData = await loadWholeDomainTerrain({ ref: whole.terrain, out: root, grid: whole.plan.fine,
     coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal: options.signal, collect: false });
   const surfaces: WholeDomainSurfaceResult[] = [];

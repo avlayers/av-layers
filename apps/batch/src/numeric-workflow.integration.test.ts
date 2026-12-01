@@ -195,3 +195,32 @@ it('finalizes opted-in numeric wind when a trailing shard lies past mapEndHour',
     expect(mapData.frames).toHaveLength(1);
   } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
 }, 120_000);
+
+it('renders the sharded raster fallback below the numeric detail zoom', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'av-numeric-coarse-')), store = new PublicationStore();
+  try {
+    const configured = { ...product, modelId: 'gfs', frameHours: [12, 24], maxNativeZoom: 2 }, source = fixtureProvider().provider;
+    const provider: ForecastProvider = { ...source, async open(options) {
+      const session = await source.open(options);
+      return { ...session, async acquire(hour, target) {
+        const frame = await session.acquire(hour, target), field = (value: number) => ({ values: new Float32Array(frame.activeIndices.length).fill(value), missing: new Uint8Array(frame.activeIndices.length) });
+        frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
+        frame.auxLevels = { uWindMps: [field(6), field(8), field(10)], vWindMps: [field(3), field(4), field(5)] };
+        return frame;
+      } };
+    } };
+    const zoomed = { ...mask, maxZoom: 2, tiles: Uint8Array.of(255, 255, 31) };
+    overrides.product = configured; overrides.provider = provider; overrides.mask = zoomed;
+    const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
+    const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
+    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask: zoomed, provider, shards: 2, store, numericWind: true, wholeDomain });
+    for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask: zoomed, provider, store });
+    const manifest = JSON.parse(await readFile(await finalizeBuild({ out: root, plan, product: configured, mask: zoomed, provider, store }), 'utf8'));
+    const fine = manifest.surfaces.find((surface: { kind: string }) => surface.kind === 'fine');
+    expect(manifest.mapData).toBeDefined();
+    expect(fine.coverage.maxZoom).toBe(2);
+    expect(manifest.artifacts.length).toBeGreaterThan(0);
+    expect(manifest.artifacts.every((artifact: { maxZoom?: number }) => artifact.maxZoom === 0)).toBe(true);
+    expect(manifest.metrics.capacity.rasterMaxZoom).toBe(0);
+  } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
+}, 120_000);
