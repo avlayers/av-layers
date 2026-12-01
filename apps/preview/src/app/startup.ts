@@ -82,7 +82,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const storedSites = (key: string): Site[] => {
     try {
       const stored: unknown = JSON.parse(read(key) ?? '[]');
-      return !Array.isArray(stored) ? [] : stored.filter(site => typeof site?.name === 'string' && site.name && Math.abs(site.lat) <= 85 && Math.abs(site.lon) <= 180)
+      return !Array.isArray(stored) ? [] : stored.filter(site => typeof site?.name === 'string' && site.name && Number.isFinite(site.lat) && Number.isFinite(site.lon) && Math.abs(site.lat) <= 85 && Math.abs(site.lon) <= 180)
         .map(site => ({ name: site.name as string, lat: site.lat as number, lon: site.lon as number }));
     } catch { return []; }
   };

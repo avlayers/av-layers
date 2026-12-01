@@ -1,5 +1,5 @@
 import type { GeoPoint, UnitSystem } from '@av/client';
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { formatAway, formatPlace, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
@@ -25,15 +25,19 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState(0), [loaded, setLoaded] = useState(0);
   const [loading, setLoading] = useState(0), [mine, setMine] = useState<GeoPoint | 'asked' | 'none' | null>(null);
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), opener = useRef<HTMLButtonElement>(null);
+  /** Counts position requests and what ends them, so an answer applies only while its request is the latest. */
+  const asked = useRef(0);
   const prepare = () => {
     setLoading(count => count + 1);
     const done = () => { setLoading(count => count - 1); setLoaded(count => count + 1); };
     void onPrepare().then(done, done);
   };
-  const close = (refocus: boolean) => { setOpen(false); setActive(0); setMine(null); if (refocus) opener.current?.focus(); };
+  const close = (refocus: boolean) => { setOpen(false); setActive(0); setMine(null); asked.current++; if (refocus) opener.current?.focus(); };
   const locate = () => {
+    if (mine === 'asked') return;
+    const request = ++asked.current;
     setMine('asked');
-    const got = (point: GeoPoint | null) => { setMine(now => now === 'asked' ? point ?? 'none' : now); setActive(0); };
+    const got = (point: GeoPoint | null) => { if (request === asked.current) { setMine(point ?? 'none'); setActive(0); } };
     void onLocate().then(got, () => got(null));
   };
 
@@ -55,7 +59,8 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
     if (hit) { close(false); onOpen(hit); } else if (nearMe && index === hits.length) locate();
   };
   const status = typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch by that name')
-    : from && !hits.length ? 'No launch near you' : mine === 'none' && nearMe ? 'Location unavailable' : '';
+    : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : mine === 'none' && nearMe ? 'Location unavailable' : '';
+  useEffect(() => { if (open) box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [open, chosen]);
   let row = 0;
 
   return (
@@ -74,7 +79,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
             ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
             placeholder="Launch, town, region or coordinates" value={query}
-            onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); setMine(null); }}
+            onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); setMine(null); asked.current++; }}
             onKeyDown={event => {
               if (event.isComposing) return;
               if (event.key === 'Escape') { event.preventDefault(); close(true); }
@@ -107,7 +112,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
             {nearMe ? (
               <button
                 id={`site-result-${hits.length}`} type="button" role="option" tabIndex={-1} aria-selected={chosen === hits.length}
-                class="site-result" onPointerMove={() => setActive(hits.length)} onClick={() => pick(hits.length)}
+                class="site-result" onPointerDown={event => event.preventDefault()} onPointerMove={() => setActive(hits.length)} onClick={() => pick(hits.length)}
               >
                 <span class="site-result-name">{mine === 'asked' ? 'Locating…' : 'Launches near me'}</span>
               </button>

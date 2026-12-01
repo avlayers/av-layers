@@ -62,7 +62,7 @@ vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
 } }));
 vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
   at(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? { name: 'Test launch', ...at, wind: 6, ref: 77 } : null; }
-  named() { return []; } places() { return []; } loadWorld() { return Promise.resolve(); }
+  worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { return Promise.resolve(); }
 } }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }) }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));

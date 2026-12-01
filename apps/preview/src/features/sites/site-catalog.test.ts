@@ -62,7 +62,7 @@ describe('SiteCatalog', () => {
     [FIJI]: { pge: section([['East of the dateline', -16.0, 179.995]]) }
   };
   const world = {
-    regions: [['Wallis', 'CH', 'Valais'], ['New South Wales', 'AU']], places: section([['Sion', 46.23, 7.36]]),
+    regions: [['Wallis', 'CH', 'Valais'], ['New South Wales', 'AU']], places: { ...section([['Sion', 46.23, 7.36]]), rg: [0] },
     pge: { ...section([['Near', 46.0, 7.0], ['Elsewhere', -33.9, 151.2]]), rg: [0, 1], alt: [1230, 0], en: ['', 'Somewhere'] }
   };
   const fetcher = vi.fn((url: string) => {
@@ -121,15 +121,27 @@ describe('SiteCatalog', () => {
       { name: 'Near', lat: 46, lon: 7, region: 'Wallis', regionEnglish: 'Valais', country: 'CH', altitude: 1230 },
       { name: 'Elsewhere', lat: -33.9, lon: 151.2, region: 'New South Wales', country: 'AU', english: 'Somewhere' }
     ]);
-    expect(catalog.places()).toEqual([{ name: 'Sion', lat: 46.23, lon: 7.36 }]);
+    expect(catalog.places()).toEqual([{ name: 'Sion', lat: 46.23, lon: 7.36, region: 'Wallis', regionEnglish: 'Valais', country: 'CH' }]);
     expect(catalog.at({ lat: 46.0, lon: 7.0 })).toMatchObject({ region: 'Wallis', altitude: 1230, wind: 6 });
     expect(catalog.at({ lat: -33.9, lon: 151.2 })?.name).toBe('Elsewhere');
   });
 
-  it('asks again for a world index that failed', async () => {
+  it('asks again for a world index that failed or will not decode', async () => {
     const failing = vi.fn(() => Promise.reject(new Error('503'))), other = new SiteCatalog(failing);
     await other.loadWorld(); await other.loadWorld();
     expect(failing).toHaveBeenCalledTimes(2);
     expect(other.named()).toEqual([]);
+    const broken = vi.fn(() => Promise.resolve(null)), third = new SiteCatalog(broken, () => 0);
+    await third.loadWorld(); await third.loadWorld();
+    expect(broken).toHaveBeenCalledTimes(2);
+    third.want([ALPS], () => { throw new Error('no tile'); }); await settle();
+    third.want([ALPS], () => {});
+    expect(broken).toHaveBeenCalledTimes(3);
+  });
+
+  it('skips a section whose names are not all text, and tolerates a broken region table', async () => {
+    const odd = new SiteCatalog(() => Promise.resolve({ regions: 'none', pge: { ...section([['Kept', 46, 7]]), rg: [0] }, osm: { ...section([['x', 46, 7]]), name: [7] } }));
+    await odd.loadWorld();
+    expect(odd.named()).toEqual([{ name: 'Kept', lat: 46, lon: 7 }]);
   });
 });

@@ -1374,8 +1374,7 @@ button.model-compare-name { cursor: pointer; text-decoration: underline; text-un
 #point-wind[hidden], #point-wind:empty { display: none; }
 #point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: #526170; font-size: 11px; line-height: 1.35; }
 #point-site a { color: inherit; }
-#point-favorite { margin-left: auto; padding: 2px 8px; border: 1px solid var(--av-border-subtle); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-#point-favorite[aria-pressed="true"] { color: var(--av-text); }
+#point-favorite { margin-left: auto; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 
 .point-units { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 11.5px; color: #526170; }
 .point-units[hidden] { display: none; }

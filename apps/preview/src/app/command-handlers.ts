@@ -172,8 +172,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const inView = (site: GeoPoint) => site.lat >= bounds.getSouth() && site.lat <= bounds.getNorth() && (((site.lon - west) % 360) + 360) % 360 <= span;
       if (query.trim()) return searchSites(named, catalog.places(), query, near, inView);
       if (from) return [{ title: 'Near me', hits: nearestSites(named, from, NEAR_ME_SITES, NEAR_ME_M) }].filter(group => group.hits.length);
-      // A stored launch shows its region and altitude once the index knows it.
-      const stored = (list: readonly Site[]) => list.map(site => siteHit(catalog.at(site) ?? site, near));
+      // Once the index has loaded, a stored launch shows its region and altitude, and one the data no longer has is left out.
+      const stored = (list: readonly Site[]) => list.flatMap(site => { const known = catalog.at(site) ?? (catalog.worldLoaded ? null : site); return known ? [siteHit(known, near)] : []; });
       const saved = preferences.favoriteSites(), recent = preferences.recentSites().filter(site => !saved.some(other => sameSpot(other, site)));
       return [
         { title: 'Favourites', hits: stored(saved) }, { title: 'Recent', hits: stored(recent) },

@@ -35,7 +35,7 @@ it('gives tiles wind directions and source ids as columns only where a row has o
   const tiles = siteTiles({ schema_version: '2', generated_utc: '', sites: [
     site('takeoff', 46.12345, 7.5, { source_id: '123', wind: { N: 'good', NE: 'possible', E: 'unsuitable', S: null } }),
     site('takeoff', 46.23456, 7.6, { wind: { N: 'unsuitable' } }),
-    site('takeoff', 46.34567, 7.7, { source: 'openstreetmap' })
+    site('takeoff', 46.34567, 7.7, { source: 'openstreetmap', source_id: '99' })
   ] }).get(tileKey(46, 7))!;
   expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2, 0], ref: [123, 0] });
   expect(tiles.osm).toEqual({ name: ['takeoff 46.34567'], lat: [4634567], lon: [770000] });
@@ -51,7 +51,7 @@ it('indexes the named launches with region, altitude and English name, and the t
     site('takeoff', 46.0006, 6.0001, { source: 'openstreetmap', tags: { ele: '905', 'name:en': 'Takeoff' } })
   ] }, (_, lon) => lon > 0 ? swiss : null, [{ name: 'Sion', lat: 46.23, lon: 7.36 }, { name: 'Far Town', lat: 40, lon: 7.36 }])).toEqual({
     regions: [swiss],
-    places: { name: ['Sion'], lat: [4623000], lon: [736000] },
+    places: { name: ['Sion'], lat: [4623000], lon: [736000], rg: [0] },
     pge: { name: ['towing 46.12301', 'takeoff 46.12345'], lat: [4612301, 44], lon: [-12050000, 12800000], rg: [-1, 0], alt: [0, 1230] },
     osm: { name: ['takeoff 46.0006'], lat: [4600060], lon: [600010], rg: [0], alt: [910], en: ['Takeoff'] }
   });

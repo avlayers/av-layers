@@ -58,7 +58,7 @@ export type RegionFinder = (lat: number, lon: number) => Region | null;
 export interface SiteIndex extends SiteTile {
   regions: Region[];
   /** Towns with a launch nearby, as a section without a source. */
-  places: Pick<SiteSection, 'name' | 'lat' | 'lon'>;
+  places: Pick<SiteSection, 'name' | 'lat' | 'lon' | 'rg'>;
 }
 
 interface Row { name: string; lat: number; lon: number; site: SourceSite }
@@ -102,9 +102,9 @@ function windCode(wind: SourceSite['wind']): number {
   return COMPASS.reduce((code, sector, i) => code | (wind?.[sector] === 'good' ? 2 : wind?.[sector] === 'possible' ? 1 : 0) << (2 * i), 0);
 }
 
-/** The launch's numeric id at its source, or 0: ParaglidingEarth's site number. */
+/** A ParaglidingEarth launch's site number, or 0. */
 function sourceRef(site: SourceSite): number {
-  return /^\d+$/.test(site.source_id) ? Number(site.source_id) : 0;
+  return site.source === 'paraglidingearth' && /^\d+$/.test(site.source_id) ? Number(site.source_id) : 0;
 }
 
 /** Each tile's launches, a section per source, with wind directions and source ids. */
@@ -134,17 +134,18 @@ function altitude(site: SourceSite): number {
 export function siteIndex(collection: Collection, regionOf: RegionFinder, places: readonly { name: string; lat: number; lon: number }[], nearKm = 40): SiteIndex {
   const rows = [...launchRows(collection).values()], regions: Region[] = [], regionRows = new Map<Region, number>();
   const index: SiteIndex = { regions, places: { name: [], lat: [], lon: [] } };
+  const regionRow = (row: { lat: number; lon: number }) => {
+    const region = regionOf(row.lat / SCALE, row.lon / SCALE);
+    if (!region) return -1;
+    if (!regionRows.has(region)) { regionRows.set(region, regions.length); regions.push(region); }
+    return regionRows.get(region)!;
+  };
   const launches: Row[] = [];
   for (const source of Object.keys(SITE_SOURCES) as SourceId[]) {
     const list = rows.flatMap(bySource => bySource.get(source) ?? []).filter(row => row.name).sort(byLon);
     if (!list.length) continue;
     launches.push(...list);
-    const rg = list.map(row => {
-      const region = regionOf(row.lat / SCALE, row.lon / SCALE);
-      if (!region) return -1;
-      if (!regionRows.has(region)) { regionRows.set(region, regions.length); regions.push(region); }
-      return regionRows.get(region)!;
-    });
+    const rg = list.map(regionRow);
     const en = optional(list.map(row => { const english = tidy(row.site.tags?.['name:en']); return english === row.name ? '' : english; }), '');
     index[SITE_SOURCES[source]] = { ...columns(list), rg, alt: list.map(row => altitude(row.site)), ...(en ? { en } : {}) };
   }
@@ -155,7 +156,7 @@ export function siteIndex(collection: Collection, regionOf: RegionFinder, places
     cells.get(`${Math.floor(place.lat) + dy},${Math.floor(place.lon) + dx}`)?.some(row =>
       Math.hypot(row.lat / SCALE - place.lat, (row.lon / SCALE - place.lon) * Math.cos(place.lat * Math.PI / 180)) * 111.2 <= nearKm)));
   const towns = places.filter(near).map(place => ({ name: tidy(place.name), lat: Math.round(place.lat * SCALE), lon: Math.round(place.lon * SCALE) })).sort(byLon);
-  index.places = columns(towns);
+  index.places = { ...columns(towns), rg: towns.map(regionRow) };
   return index;
 }
 

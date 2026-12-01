@@ -182,8 +182,8 @@ centre first. A tile is at most 28 KB gzip (the largest is 26.3 KB)
 and immutable in the browser cache. The page keeps the names and 16 bytes of
 coordinates per launch of the tiles it has loaded. Launch search loads its
 index once, when the pointer or focus reaches its button: at most 280 KB gzip
-(267 KB measured: 14,627 named launches with region, altitude and English
-name, 1,434 regions, 2,100 towns), immutable like the tiles.
+(272 KB measured: 14,627 named launches with region, altitude and English
+name, 1,614 regions, 2,100 towns), immutable like the tiles.
 
 ## Memory envelope
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fold, formatAway, formatPlace, nearestSites, parsePoint, searchSites, siteHit, windSectors } from './site-search';
+import { fold, formatAway, formatPlace, formatWind, nearestSites, parsePoint, searchSites, siteHit } from './site-search';
 
 const HERE = { lat: 45.84, lon: 6.25 };
 const SITES = [
@@ -13,7 +13,11 @@ const SITES = [
   { name: 'Stanwell Park', lat: -34.2, lon: 150.98, region: 'New South Wales', country: 'AU' },
   { name: 'Ολυμπος', english: 'Olympus', lat: 40.1, lon: 22.4, country: 'GR' }
 ];
-const TOWNS = [{ name: 'Annecy', lat: 45.9, lon: 6.117 }, { name: 'Nelson', lat: 49.48, lon: -117.28 }, { name: 'Nelson', lat: -41.29, lon: 173.25 }];
+const TOWNS = [
+  { name: 'Annecy', lat: 45.9, lon: 6.117, region: 'Haute-Savoie', country: 'FR' }, { name: 'Nelson', lat: 49.48, lon: -117.28, country: 'CA' },
+  { name: 'Geneva', lat: 46.2, lon: 6.15, region: 'Genève', country: 'CH' },
+  { name: 'Stanwell Town', lat: -34.2, lon: 150.98, country: 'AU' }
+];
 const groups = (query: string, inView?: (site: { lon: number }) => boolean, near = HERE) =>
   searchSites(SITES, TOWNS, query, near, inView).map(group => [group.title, ...group.hits.map(hit => hit.name)]);
 const names = (query: string, inView?: (site: { lon: number }) => boolean) => groups(query, inView).flatMap(group => group.slice(1));
@@ -62,11 +66,34 @@ describe('searchSites', () => {
     expect(found[0]!.hits[0]!.distanceM).toBeLessThan(10_000);
     expect(groups('an').map(group => group[0])).toEqual(['Within a name']);
     expect(groups('nelson')).toEqual([]);
+    expect(groups('ann')).toEqual([]);
+    expect(groups('gene').map(group => group[0])).toEqual(['Near Geneva, Switzerland']);
+  });
+
+  it('lists each launch once, tells same-named towns apart and holds the row count', () => {
+    const sydneys = [{ name: 'Sydney', lat: -33.9, lon: 151.2, region: 'New South Wales', country: 'AU' }, { name: 'Sydney', lat: 46.1, lon: -60.2, region: 'Nova Scotia', country: 'CA' }, { name: 'Sydney', lat: -37.8, lon: 144.9, region: 'Victoria', country: 'AU' }];
+    const launches = [...SITES, { name: 'Flinders', lat: -37.85, lon: 144.95 }];
+    expect(searchSites(launches, sydneys, 'sydney', { lat: -35, lon: 149 }).map(group => [group.title, ...group.hits.map(hit => hit.name)]))
+      .toEqual([['Near Sydney, New South Wales, Australia', 'Stanwell Park'], ['Near Sydney, Victoria, Australia', 'Flinders']]);
+    expect(searchSites(launches, sydneys.slice(0, 2), 'sydney', HERE).map(group => group.title)).toEqual(['Near Sydney, Australia']);
+    expect(groups('stanwell')).toEqual([['Elsewhere, nearest first', 'Stanwell Park']]);
+    const many = [...Array.from({ length: 12 }, (_, i) => ({ name: `Annecy ${i}`, lat: 45.9 + i / 1000, lon: 6.117, country: 'FR' })), ...Array.from({ length: 12 }, (_, i) => ({ name: `Other ${i}`, lat: 45.95 + i / 1000, lon: 6.117, region: 'Annecy land', country: 'FR' }))];
+    const found = searchSites(many, TOWNS, 'annecy', HERE);
+    expect(found.map(group => [group.title, group.hits.length])).toEqual([['Elsewhere, nearest first', 5], ['Near Annecy, France', 5]]);
+    expect(new Set(found.flatMap(group => group.hits.map(hit => hit.name))).size).toBe(10);
+    expect(searchSites(many, [], 'annecy', HERE).map(group => [group.title, group.hits.length])).toEqual([['Elsewhere, nearest first', 8]]);
+  });
+
+  it('puts a whole-word match before a longer word that starts the same', () => {
+    const sites = [{ name: 'Birtedalen', lat: 45.85, lon: 6.25 }, { name: 'Billing - Bir', lat: 32, lon: 76.7 }];
+    expect(searchSites(sites, [], 'bir', HERE)[0]!.hits.map(hit => hit.name)).toEqual(['Billing - Bir', 'Birtedalen']);
   });
 
   it('offers names one letter off a long word only when nothing matches as typed', () => {
     expect(groups('forclas')).toEqual([['Similar names', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz']]);
-    expect(groups('planfiat')).toEqual([]);
+    expect(groups('planfiat')).toEqual([['Similar names', 'Planfait']]);
+    expect(groups('plxnfxit')).toEqual([]);
+    expect(groups('st hilaere')).toEqual([['Similar names', 'Saint-Hilaire du Touvet']]);
     expect(groups('plamfait')).toEqual([['Similar names', 'Planfait']]);
     expect(groups('stanwel prk')).toEqual([]);
     expect(groups('forcl')).toEqual([['Elsewhere, nearest first', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz']]);
@@ -100,6 +127,7 @@ it('measures distance and compass direction from the map centre', () => {
 it('describes where a launch is and which winds it takes', () => {
   expect(formatPlace(SITES[0]!, 'metric')).toBe('Haute-Savoie, France · 1,240 m');
   expect(formatPlace(SITES[4]!, 'metric')).toBe('');
-  expect(windSectors(2 | 1 << 2 | 2 << 14, 2)).toBe('N, NW');
-  expect(windSectors(2 | 1 << 2 | 2 << 14, 1)).toBe('NE');
+  expect(formatWind(2 | 1 << 2 | 2 << 14)).toBe('Good wind N, NW · possible NE');
+  expect(formatWind(2)).toBe('Good wind N');
+  expect(formatWind(1 << 8)).toBe('Possible wind S');
 });

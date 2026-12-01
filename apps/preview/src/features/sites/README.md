@@ -11,8 +11,8 @@ and accents. Every typed word must be in the launch's name, its English
 name, or its region or country; `st` and `mt` also stand for their long
 forms. Results come in this order, each run nearest first:
 
-1. names with every word at the start of a name word, those in the map view first;
-2. for a town's name, the launches within 40 km of that town, measured from it;
+1. names with every word at the start of a name word, those in the map view first, whole words before longer ones;
+2. for a town's whole name or four letters of it, the launches within 40 km of that town, measured from it;
 3. launches matched through their region or country;
 4. names holding a word mid-word.
 

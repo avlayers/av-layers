@@ -9,7 +9,7 @@ import { BottomDock } from './features/controls/bottom-dock';
 import { FieldPicker } from './features/controls/field-picker';
 import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
 import { SiteSearch } from './features/sites/site-search-box';
-import { windSectors } from './features/sites/site-search';
+import { formatWind } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
 interface AppProps {
@@ -264,9 +264,9 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             <p id="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
             {point.site ? (
               <p id="point-site">
-                {point.site.wind ? <span>Good wind {[windSectors(point.site.wind, 2), windSectors(point.site.wind, 1) && `possible ${windSectors(point.site.wind, 1)}`].filter(Boolean).join(' · ')}</span> : null}
+                {point.site.wind ? <span>{formatWind(point.site.wind)}</span> : null}
                 {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
-                <button id="point-favorite" type="button" aria-pressed={point.site.favorite} onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
+                <button id="point-favorite" type="button" onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
               </p>
             ) : null}
             <details id="point-build-details" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) commands.refreshPointDiagnostics(); }}>

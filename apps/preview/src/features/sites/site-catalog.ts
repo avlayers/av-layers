@@ -92,7 +92,8 @@ export function tilesFor(bounds: { west: number; south: number; east: number; no
 }
 
 const sound = (section: SiteSection | undefined): section is SiteSection =>
-  !!section && Array.isArray(section.name) && section.name.length === section.lat?.length && section.name.length === section.lon?.length;
+  !!section && Array.isArray(section.name) && section.name.length === section.lat?.length && section.name.length === section.lon?.length
+  && section.name.every(name => typeof name === 'string');
 
 /** Calls `row` with each launch of `section` and its coordinates in degrees. */
 function eachRow(section: SiteSection, row: (i: number, lat: number, lon: number) => void): void {
@@ -100,8 +101,8 @@ function eachRow(section: SiteSection, row: (i: number, lat: number, lon: number
   for (let i = 0; i < section.name.length; i++) { y += section.lat[i]!; x += section.lon[i]!; row(i, y / 1e5, x / 1e5); }
 }
 
-function decodeTile(body: Partial<Record<string, SiteSection>>): SiteTile {
-  const sections = Object.values(body).filter(sound), size = sections.reduce((sum, section) => sum + section.name.length, 0);
+function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
+  const sections = [body.pge, body.osm].filter(sound), size = sections.reduce((sum, section) => sum + section.name.length, 0);
   const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), ref: new Uint32Array(size) };
   for (const section of sections) {
     eachRow(section, (i, lat, lon) => {
@@ -113,14 +114,19 @@ function decodeTile(body: Partial<Record<string, SiteSection>>): SiteTile {
 }
 
 function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
-  const sites: Site[] = [], places: Site[] = [];
+  const sites: Site[] = [], places: Site[] = [], regions = Array.isArray(body.regions) ? body.regions : [];
+  const area = (section: SiteSection, i: number) => {
+    const [region, country, regionEnglish] = regions[section.rg?.[i] ?? -1] ?? [];
+    return { ...(region ? { region } : {}), ...(regionEnglish ? { regionEnglish } : {}), ...(country ? { country } : {}) };
+  };
   for (const section of [body.pge, body.osm].filter(sound)) {
     eachRow(section, (i, lat, lon) => {
-      const [region, country, regionEnglish] = body.regions?.[section.rg?.[i] ?? -1] ?? [], altitude = section.alt?.[i], english = section.en?.[i];
-      sites.push({ name: section.name[i]!, lat, lon, ...(region ? { region } : {}), ...(regionEnglish ? { regionEnglish } : {}), ...(country ? { country } : {}), ...(altitude ? { altitude } : {}), ...(english ? { english } : {}) });
+      const altitude = section.alt?.[i], english = section.en?.[i];
+      sites.push({ name: section.name[i]!, lat, lon, ...area(section, i), ...(altitude ? { altitude } : {}), ...(english ? { english } : {}) });
     });
   }
-  if (sound(body.places)) eachRow(body.places, (i, lat, lon) => places.push({ name: body.places!.name[i]!, lat, lon }));
+  const towns = body.places;
+  if (sound(towns)) eachRow(towns, (i, lat, lon) => places.push({ name: towns.name[i]!, lat, lon, ...area(towns, i) }));
   return { sites, places };
 }
 
@@ -149,16 +155,17 @@ export class SiteCatalog {
       const known = this.tiles.get(key);
       if (known !== undefined && !(typeof known === 'number' && known <= this.now())) continue;
       this.tiles.set(key, 'loading');
-      this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(
-        body => { const tile = decodeTile(body as Partial<Record<string, SiteSection>>); this.tiles.set(key, tile); onTile([...sitesIn(tile)]); },
+      // A body that will not decode counts as a failed fetch.
+      this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(body => decodeTile(body as Pick<SiteIndex, 'pge' | 'osm'>)).then(
+        tile => { this.tiles.set(key, tile); onTile([...sitesIn(tile)]); },
         () => { this.tiles.set(key, this.now() + RETRY_MS); });
     }
   }
 
   /** Loads the search index (`index.json`) once; a failed load is retried by the next call. */
   loadWorld(): Promise<void> {
-    return this.worldLoad ??= this.fetcher(`/sites/${SITE_TILES.version}/index.json`).then(
-      body => { this.world = decodeIndex(body as SiteIndex); },
+    return this.worldLoad ??= this.fetcher(`/sites/${SITE_TILES.version}/index.json`).then(body => decodeIndex(body as SiteIndex)).then(
+      world => { this.world = world; },
       () => { this.worldLoad = null; });
   }
 
