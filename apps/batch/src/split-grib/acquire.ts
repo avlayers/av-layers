@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { retriable } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
-import { DEFAULT_REQUEST_TIMEOUT_MS, gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
-import { kelvinToCelsius, omegaFromGeometricWPaS } from '@av/thermodynamics';
+import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
+import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
 import { readLocalFile } from '../local-file.js';
 import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
@@ -21,7 +21,7 @@ import {
 import { decodeSplitGribFieldAsync, MAX_REGION_DECODE_POINTS, type DecodedSplitGribField } from './grib.js';
 import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.js';
 import type { AuxSurfaceId, AuxLevelId, AuxField } from '@av/forecast/inputs';
-import { MAX_NATIVE_MAPPING_DISTANCE_M, prepareNativeMapping } from './native-grid.js';
+import { prepareNativeMapping } from './native-grid.js';
 
 const DEFAULT_CONCURRENCY = 8;
 const MAX_CONCURRENCY = 32;
@@ -31,6 +31,8 @@ const RETRYABLE_HTTP_STATUS = [408, 429, 500, 502, 503, 504];
 const MIRROR_FAILURE_LIMIT = 3;
 /** A mirror read gets less time than the primary so a stalled mirror costs little before the fallback. */
 const MIRROR_TIMEOUT_MS = 10_000;
+/** Headers plus the whole body of one object; global ICON objects reach 4.8 MB and DWD serves some below 100 kB/s. */
+const OBJECT_TIMEOUT_MS = 60_000;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -233,7 +235,7 @@ async function loadSplitGribField(
   try {
     buffer = await pRetry(async attempt => {
       if (attempt > 1) stats.retries += 1;
-      try { return await transfer(url, DEFAULT_REQUEST_TIMEOUT_MS); } catch (error) { throw retriable(error); }
+      try { return await transfer(url, OBJECT_TIMEOUT_MS); } catch (error) { throw retriable(error); }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: 125, randomize: true, signal: options.signal,
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
   } finally { stats.downloadMs += performance.now() - transferStarted; }
@@ -281,10 +283,32 @@ function frameValues({ values }: DecodedSplitGribField): Float32Array {
   return values;
 }
 
+type FieldValues = Pick<DecodedSplitGribField, 'values' | 'missing'>;
+
+/** Bulk Richardson boundary-layer depth above terrain; levels ascend from the ground. */
+function deriveBoundaryLayerHeight(output: AuxField, geometry: Pick<SplitGribStaticGeometryCache, 'terrainM' | 'missingTerrain' | 'hgtM' | 'missingHgt'>,
+  levels: Record<'temperature' | 'pressure' | 'humidity' | 'u' | 'v', readonly FieldValues[]>
+): void {
+  const column = Array.from({ length: levels.temperature.length }, () => ({ heightM: NaN, temperatureK: NaN, pressureHpa: NaN, specificHumidityKgKg: NaN, uMps: NaN, vMps: NaN }));
+  for (let i = 0; i < output.values.length; i++) {
+    let valid = !geometry.missingTerrain[i];
+    for (let k = 0; valid && k < column.length; k++) {
+      valid = !geometry.missingHgt[k]![i] && !levels.temperature[k]!.missing[i] && !levels.pressure[k]!.missing[i]
+        && !levels.humidity[k]!.missing[i] && !levels.u[k]!.missing[i] && !levels.v[k]!.missing[i];
+      const level = column[k]!;
+      level.heightM = geometry.hgtM[k]![i]!; level.temperatureK = levels.temperature[k]!.values[i]!; level.pressureHpa = levels.pressure[k]!.values[i]! / 100;
+      level.specificHumidityKgKg = levels.humidity[k]!.values[i]!; level.uMps = levels.u[k]!.values[i]!; level.vMps = levels.v[k]!.values[i]!;
+    }
+    const depth = valid ? bulkRichardsonBoundaryLayerHeightM(geometry.terrainM[i]!, column) : NaN;
+    output.values[i] = depth;
+    output.missing[i] = Number.isFinite(depth) ? 0 : 1;
+  }
+}
+
 /** Build midpoint heights from configured interfaces and verify ground agreement. */
 function computeSplitGribModelLevelHeights(source: SplitSource,
-  hsurf: Pick<DecodedSplitGribField, 'values' | 'missing'>,
-  halfLevelsByLevel: ReadonlyMap<number, Pick<DecodedSplitGribField, 'values' | 'missing'>>,
+  hsurf: FieldValues,
+  halfLevelsByLevel: ReadonlyMap<number, FieldValues>,
   modelLevels: readonly number[] = source.modelLevels
 ): { readonly hgtM: Float32Array[]; readonly missingHgt: Uint8Array[] } {
   const count = hsurf.values.length;
@@ -492,7 +516,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const longitude = await loadDecodedField(native.longitude.field, 0, null, undefined, indices);
     signal.throwIfAborted();
     if (source.grid.kind !== 'regular-latlon') throw new Error('Native mapping requires a regular-latlon output grid');
-    const mapping = prepareNativeMapping(source.grid, activeIndices, latitude.decoded.values, longitude.decoded.values);
+    const mapping = prepareNativeMapping(source.grid, activeIndices, latitude.decoded.values, longitude.decoded.values, native.maxMappingDistanceM);
     return { indices: mapping, receipts: [latitude.receipt, longitude.receipt], sha256: sha256Hex(new Uint8Array(mapping.buffer)) };
   })().catch(error => { nativeMappingPromise = null; throw error; });
 
@@ -585,7 +609,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const resetHours = source.model.forecast.statisticsResetHours;
     const retainCompanion = resetHours === null || hour % resetHours !== 0;
     const { auxSurface, auxLevels } = createAuxiliaryTargets(activeIndices.length, levels.length,
-      Object.keys(source.upstream.auxSurface ?? {}) as AuxSurfaceId[], Object.keys(source.upstream.auxLevels ?? {}) as AuxLevelId[], target);
+      [...Object.keys(source.upstream.auxSurface ?? {}), ...Object.keys(source.upstream.derivedSurface ?? {})] as AuxSurfaceId[],
+      Object.keys(source.upstream.auxLevels ?? {}) as AuxLevelId[], target);
     const auxiliaryTargets = new Map<string, AuxField>();
     const auxiliaryRequests = [
       ...Object.entries(source.upstream.auxSurface ?? {}).map(([id, spec]) => {
@@ -638,6 +663,15 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       })() : undefined));
     });
     const [psRes, t2mRes, qv2mRes, ashflCurr, alhflCurr] = fields;
+    if (source.upstream.fields.specificHumidity2m.conversion === 'dewpoint-to-specific-humidity') {
+      const humidity = qv2mRes.decoded, pressure = psRes.decoded;
+      for (let i = 0; i < humidity.values.length; i++) {
+        const q = humidity.missing[i] || pressure.missing[i] ? NaN
+          : specificHumidityFromDewPointKgKg(kelvinToCelsius(humidity.values[i]!), pressure.values[i]! / 100);
+        humidity.values[i] = q;
+        humidity.missing[i] = Number.isFinite(q) ? 0 : 1;
+      }
+    }
     const ashflPrev = fluxNeedsCompanion ? fields[surfaceFields.length] : null;
     const alhflPrev = fluxNeedsCompanion ? fields[surfaceFields.length + 1] : null;
     const profileOffset = surfaceFields.length + (fluxNeedsCompanion ? 2 : 0);
@@ -700,6 +734,10 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       normalizeWind(auxLevels.uWindMps?.[i], auxLevels.vWindMps?.[i], shouldRotatePair(source.upstream.auxLevels?.uWindMps?.field, source.upstream.auxLevels?.vWindMps?.field, levels[i]!));
     }
 
+    if (source.upstream.derivedSurface) deriveBoundaryLayerHeight(auxSurface.pblHeightM!, staticGeom,
+      { temperature: firstProfileResults.map(result => result.decoded), pressure: secondProfileResults.map(result => result.decoded),
+        humidity: auxLevels.spfhKgKg as readonly AuxField[], u: auxLevels.uWindMps as readonly AuxField[], v: auxLevels.vWindMps as readonly AuxField[] });
+
     const sensible = instantaneousFluxes
       ? scaleInstantaneousFlux('sensibleHeatFlux', ashflCurr.decoded)
       : recoverSplitGribFlux(source, 'sensibleHeatFlux', ashflCurr.decoded, ashflPrev?.decoded ?? null, hour);
@@ -758,7 +796,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const gridReceipt = source.upstream.nativeGrid ? {
       gridKind: 'regridded-regular-lat-lon',
       nativeGrid: { number: source.upstream.nativeGrid.number, uuid: source.upstream.nativeGrid.uuid, pointCount: source.upstream.nativeGrid.pointCount },
-      remapping: { method: 'nearest-cell', maxDistanceM: MAX_NATIVE_MAPPING_DISTANCE_M, sha256: (await getNativeMapping()).sha256 }
+      remapping: { method: 'nearest-cell', maxDistanceM: source.upstream.nativeGrid.maxMappingDistanceM, sha256: (await getNativeMapping()).sha256 },
+      ...(source.upstream.derivedSurface ? { derivedSurface: source.upstream.derivedSurface } : {})
     } : {
       gridKind: source.grid.kind
     };

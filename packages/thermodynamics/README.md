@@ -1,7 +1,8 @@
 # `@av/thermodynamics`
 
 Dry-air thermodynamic conversions, saturation vapor pressure and mixing ratio,
-lifted condensation level (LCL), and surface virtual heat flux.
+lifted condensation level (LCL), surface virtual heat flux, and bulk Richardson
+boundary-layer depth.
 
 ## Usage
 

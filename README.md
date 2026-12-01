@@ -1,8 +1,8 @@
 # Aviation Forecast Layers
 
 Maps, native weather samples and full atmospheric profiles for GFS, ICON-EU,
-RRFS, HRDPS and av-wrf. A batch job builds immutable forecast files; an API serves
-them to map clients and Windgrams.
+ICON (New Zealand), RRFS, HRDPS and av-wrf. A batch job builds immutable
+forecast files; an API serves them to map clients and Windgrams.
 
 The forecast workflow runs the [configured models](packages/contracts/config/models.json)
 in parallel; their source profiles select NOAA, DWD, ECCC or av-wrf inputs. Whole-domain

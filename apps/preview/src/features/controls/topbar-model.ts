@@ -27,6 +27,7 @@ type ConfiguredModelId = (typeof MODEL_OPTIONS)[number]['modelId'];
 const MODEL_REGION_SUBTITLES: Readonly<Record<ConfiguredModelId, string>> = {
   gfs: 'Global',
   'icon-eu': 'Europe',
+  icon: 'New Zealand',
   rrfs: 'North America',
   'av-wrf': 'Caucasus',
   'wrf-va-1km': 'Northern Virginia',

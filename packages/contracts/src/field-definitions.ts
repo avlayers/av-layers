@@ -90,25 +90,25 @@ const rrfs = {
   })
 } as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
 
-const icon = {
+const iconDefinitions = (model: 'icon-eu' | 'icon') => ({
   'precip-rate': define({
-    version: 1, id: 'dwd-icon-eu-tot-prec-interval-mean-v1', kind: 'precipitation-rate', waterEquivalent: 'liquid',
+    version: 1, id: `dwd-${model}-tot-prec-interval-mean-v1`, kind: 'precipitation-rate', waterEquivalent: 'liquid',
     statistic: 'interval-mean', sourceQuantity: 'accumulated-amount', normalization: 'trailing-window-recovery',
     sourceParameter: 'TOT_PREC', sourceLevel: 'surface'
   }),
   'cloud-cover-total': define({
-    version: 1, id: 'dwd-icon-eu-clct-v1', kind: 'cloud-cover', layer: 'total-column',
+    version: 1, id: `dwd-${model}-clct-v1`, kind: 'cloud-cover', layer: 'total-column',
     sourceParameter: 'CLCT', sourceLevel: 'surface', instantaneous: true
   }),
   'cloud-cover-low': define({
-    version: 1, id: 'dwd-icon-eu-clcl-v1', kind: 'cloud-cover', layer: 'low',
+    version: 1, id: `dwd-${model}-clcl-v1`, kind: 'cloud-cover', layer: 'low',
     sourceParameter: 'CLCL', sourceLevel: '800hPa-surface', instantaneous: true, verticalExtent: '800 hPa to surface'
   }),
   'cape-jkg': define({
-    version: 1, id: 'dwd-icon-eu-cape-ml-v1', kind: 'cape', parcel: 'mixed-layer',
+    version: 1, id: `dwd-${model}-cape-ml-v1`, kind: 'cape', parcel: 'mixed-layer',
     sourceParameter: 'CAPE_ML', sourceLevel: 'mixed-layer', instantaneous: true
   })
-} as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
+}) as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
 
 const wrf = {
   'precip-rate': define({
@@ -148,7 +148,7 @@ const hrdps = {
 } as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
 const definitions: Record<string, Partial<Record<WeatherLayerId, WeatherFieldDefinition>>> = {
-  gfs, rrfs, 'icon-eu': icon, 'av-wrf': wrf, 'wrf-va-1km': wrf, hrdps
+  gfs, rrfs, 'icon-eu': iconDefinitions('icon-eu'), icon: iconDefinitions('icon'), 'av-wrf': wrf, 'wrf-va-1km': wrf, hrdps
 };
 
 export function weatherFieldDefinition(modelId: string, layerId: string): WeatherFieldDefinition | undefined {

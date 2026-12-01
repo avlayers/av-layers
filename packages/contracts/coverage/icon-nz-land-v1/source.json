@@ -1,0 +1,429 @@
+{
+  "schemaVersion": 1,
+  "id": "icon-nz-land-v1",
+  "kind": "coverage-mask",
+  "maxZoom": 10,
+  "crs": "EPSG:4326",
+  "source": {
+    "dataset": "Natural Earth 1:50m Admin 0 Countries",
+    "release": "5.1.1",
+    "url": "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_countries.zip",
+    "sha256": "5fed433373581fa648920435f937d95f2d3c0200e067409c6478dcdf1b853139",
+    "archiveBytes": 799734,
+    "license": "public-domain",
+    "attributes": {
+      "excludeField": "ADM0_A3",
+      "excludeValues": [],
+      "excludeContinents": [],
+      "isoFallback": "ISO_A3_EH",
+      "isoExceptionRows": [
+        {
+          "admin": "Ashmore and Cartier Islands",
+          "adm0_a3": "ATC",
+          "iso_a3": "-99",
+          "iso_a3_eh": "AUS",
+          "iso_a2": "-99",
+          "iso_a2_eh": "AU"
+        },
+        {
+          "admin": "Northern Cyprus",
+          "adm0_a3": "CYN",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "-99"
+        },
+        {
+          "admin": "France",
+          "adm0_a3": "FRA",
+          "iso_a3": "-99",
+          "iso_a3_eh": "FRA",
+          "iso_a2": "-99",
+          "iso_a2_eh": "FR"
+        },
+        {
+          "admin": "Indian Ocean Territories",
+          "adm0_a3": "IOA",
+          "iso_a3": "-99",
+          "iso_a3_eh": "AUS",
+          "iso_a2": "-99",
+          "iso_a2_eh": "AU"
+        },
+        {
+          "admin": "Siachen Glacier",
+          "adm0_a3": "KAS",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "-99"
+        },
+        {
+          "admin": "Kosovo",
+          "adm0_a3": "KOS",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "XK"
+        },
+        {
+          "admin": "Norway",
+          "adm0_a3": "NOR",
+          "iso_a3": "-99",
+          "iso_a3_eh": "NOR",
+          "iso_a2": "-99",
+          "iso_a2_eh": "NO"
+        },
+        {
+          "admin": "Somaliland",
+          "adm0_a3": "SOL",
+          "iso_a3": "-99",
+          "iso_a3_eh": "-99",
+          "iso_a2": "-99",
+          "iso_a2_eh": "-99"
+        }
+      ],
+      "continentExclusionRows": []
+    }
+  },
+  "policy": {
+    "id": "icon-nz-land-v1",
+    "latMin": -48,
+    "latMax": -34,
+    "seaBufferMeters": 50000,
+    "bufferMethod": "10-degree tiles; source clipped to tile plus 4deg lon/2deg lat; per-tile WGS84 azimuthal-equidistant local metric projection; 50 km planar buffer with 16 quad segments; inverse-projected and clipped to the 10-degree core.",
+    "excludedPrecedence": "An output cell is cleared if its nearest-cell footprint intersects the filled raw ADM0 footprint of RUS, CHN, ATA, GRL or any country whose CONTINENT attribute is Africa, even when that removes a buffer strip outside the excluded polygon.",
+    "inlandLakes": "Interior rings of admitted country polygons are filled before buffering, so inland lakes and enclosed water remain included.",
+    "cellFootprint": "Regular-grid nearest-cell rectangle: longitude center +/-0.0625deg, latitude center +/-0.0625deg, clipped to bounds [166, -48, 179, -34].",
+    "tileRule": "A z0-10 XYZ bit is set iff the tile's exact EPSG:4326 Web-Mercator lon/lat bounding box intersects at least one active cell footprint; tile centers are not tested.",
+    "outputDomain": "union of admitted nearest-cell footprints clipped to the coverage bounds"
+  },
+  "grid": {
+    "name": "dwd-icon-global-r03b07",
+    "lon0": 166,
+    "lat0": -34,
+    "width": 105,
+    "height": 113,
+    "dx": 0.125,
+    "dy": -0.125,
+    "lonPeriodic": false,
+    "rowMajor": "north-to-south",
+    "columns": "west-to-east",
+    "bitOrder": "lsb0: index = row*width + col; byte = index >> 3; bit = index & 7; bit value = 1 << bit.",
+    "cellCount": 11865,
+    "bitsetBytes": 1484
+  },
+  "files": {
+    "output": "output.bin",
+    "halo": "halo.bin",
+    "tiles": "tiles.bin"
+  },
+  "output": {
+    "file": "output.bin",
+    "encoding": "bitpacked-lsb0",
+    "bytes": 1484,
+    "counts": {
+      "totalCells": 11865,
+      "activeCellsBeforeExclusion": 3885,
+      "clearedByExcludedFootprint": 0,
+      "activeCells": 3885,
+      "inactiveCells": 7980
+    },
+    "sha256": "23828e21b5bcb72709714b335e59bc55a320c03ebe6718f37a0c640038f2d942"
+  },
+  "halo": {
+    "file": "halo.bin",
+    "encoding": "bitpacked-lsb0",
+    "bytes": 1484,
+    "definition": "Input-only one-cell Chebyshev ring (8-neighbour) around output-active cells, excluding output-active cells.",
+    "counts": {
+      "haloOnlyCells": 467,
+      "activePlusHaloCells": 4352,
+      "haloOverheadRatio": 0.120206
+    },
+    "sha256": "e1ee314d1d57659bd0cab47cb07289655f3bf610bdd6e8005dd3bda3bcc6b878"
+  },
+  "tiles": {
+    "file": "tiles.bin",
+    "encoding": "bitpacked-lsb0",
+    "zooms": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "offsets": {
+      "0": 0,
+      "1": 1,
+      "2": 5,
+      "3": 21,
+      "4": 85,
+      "5": 341,
+      "6": 1365,
+      "7": 5461,
+      "8": 21845,
+      "9": 87381,
+      "10": 349525
+    },
+    "tileCounts": {
+      "0": 1,
+      "1": 4,
+      "2": 16,
+      "3": 64,
+      "4": 256,
+      "5": 1024,
+      "6": 4096,
+      "7": 16384,
+      "8": 65536,
+      "9": 262144,
+      "10": 1048576
+    },
+    "totalBits": 1398101,
+    "bytes": 174763,
+    "countsByZoom": {
+      "0": 1,
+      "1": 1,
+      "2": 1,
+      "3": 2,
+      "4": 2,
+      "5": 3,
+      "6": 9,
+      "7": 21,
+      "8": 65,
+      "9": 214,
+      "10": 759
+    },
+    "activeZ5Tiles": [
+      "5/30/20",
+      "5/31/19",
+      "5/31/20"
+    ],
+    "sha256": "cde2bacb626229a7c0715dbffcbeb5d76b3c701f89dd38906d175a4477803c1e"
+  },
+  "approximation": {
+    "cellDiagonalDegrees": 0.176777,
+    "cellDiagonalMetersAtEquator": 19613.0,
+    "statement": "Natural Earth 1:50m geometry is generalized; the 50 km buffer is source-geometry seaward buffering, not an exact pixel coastline."
+  },
+  "tinyIslandInspection": {
+    "requiredTestIslandsCovered": [],
+    "knownNaturalEarth50mOmission": "Lord Howe Island is absent from this Natural Earth 1:50m admin-0 release and is not a required v1 test case.",
+    "versionedGeometryCorrection": null
+  },
+  "tests": {
+    "cases": [
+      {
+        "name": "new_zealand_wellington",
+        "lat": -41.2865,
+        "lon": 174.7762,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 58,
+          "col": 70,
+          "centerLat": -41.25,
+          "centerLon": 174.75
+        }
+      },
+      {
+        "name": "karioitahi_offshore_4km",
+        "lat": -37.29,
+        "lon": 174.64,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 26,
+          "col": 69,
+          "centerLat": -37.25,
+          "centerLon": 174.625
+        }
+      },
+      {
+        "name": "te_mata_peak",
+        "lat": -39.698,
+        "lon": 176.905,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 46,
+          "col": 87,
+          "centerLat": -39.75,
+          "centerLon": 176.875
+        }
+      },
+      {
+        "name": "queenstown_coronet_peak",
+        "lat": -44.926,
+        "lon": 168.736,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 87,
+          "col": 22,
+          "centerLat": -44.875,
+          "centerLon": 168.75
+        }
+      },
+      {
+        "name": "wanaka_treble_cone",
+        "lat": -44.633,
+        "lon": 168.897,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 85,
+          "col": 23,
+          "centerLat": -44.625,
+          "centerLon": 168.875
+        }
+      },
+      {
+        "name": "omarama",
+        "lat": -44.488,
+        "lon": 169.968,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 84,
+          "col": 32,
+          "centerLat": -44.5,
+          "centerLon": 170.0
+        }
+      },
+      {
+        "name": "stewart_island",
+        "lat": -46.9,
+        "lon": 168.1,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 103,
+          "col": 17,
+          "centerLat": -46.875,
+          "centerLon": 168.125
+        }
+      },
+      {
+        "name": "tasman_sea",
+        "lat": -40.0,
+        "lon": 168.0,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 48,
+          "col": 16,
+          "centerLat": -40.0,
+          "centerLon": 168.0
+        }
+      },
+      {
+        "name": "pacific_offshore_gisborne",
+        "lat": -38.5,
+        "lon": 178.95,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": true,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 36,
+          "col": 104,
+          "centerLat": -38.5,
+          "centerLon": 179.0
+        }
+      },
+      {
+        "name": "outside_south",
+        "lat": -48.5,
+        "lon": 170.0,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": false,
+        "nearestCell": {
+          "row": 112,
+          "col": 32,
+          "centerLat": -48.0,
+          "centerLon": 170.0
+        }
+      }
+    ],
+    "datelineShiftSelfChecks": [
+      {
+        "name": "east_179_9_into_west_tile",
+        "sourceLonRange": [
+          179.9,
+          179.95000000000002
+        ],
+        "tileCoreLon": [
+          -180.0,
+          -170.0
+        ],
+        "probeLon": -179.8,
+        "expected": true,
+        "observed": true
+      },
+      {
+        "name": "west_neg179_9_into_east_tile",
+        "sourceLonRange": [
+          -179.95,
+          -179.89999999999998
+        ],
+        "tileCoreLon": [
+          170.0,
+          180.0
+        ],
+        "probeLon": 179.8,
+        "expected": true,
+        "observed": true
+      }
+    ],
+    "xyzTileProbe": {
+      "tile": "2/3/2",
+      "expected": true,
+      "observed": true
+    }
+  },
+  "regional": {},
+  "regeneration": {
+    "tooling": "scripts/masks/build_masks.py",
+    "toolingSha256": "640a762ef6afae89b572cf36969ee16b9a9f905a830306f65487dcc9c60ea282",
+    "python": "3.12.3",
+    "pythonVersion": "3.12.3",
+    "pythonImplementation": "CPython",
+    "platform": "Linux-6.18.44-fc-v1045-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "nativeLibraries": {
+      "GEOS": "3.13.1",
+      "PROJ": "9.5.1"
+    },
+    "pythonPackages": {
+      "shapely": "2.1.2",
+      "pyproj": "3.7.2",
+      "pyshp": "2.3.1"
+    },
+    "command": "uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/build_masks.py --config packages/contracts/config/models.json --model icon --output packages/contracts/coverage/icon-nz-land-v1",
+    "scheduledBuildGIS": false
+  }
+}

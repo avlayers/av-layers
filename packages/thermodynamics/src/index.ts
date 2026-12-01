@@ -2,6 +2,7 @@
 import {
   DRY_AIR_CP,
   DRY_LAPSE_RATE_K_PER_M,
+  GRAVITY_MPS2,
   POISSON_EXPONENT_DRY_AIR,
   STANDARD_PRESSURE_HPA,
   THERMODYNAMIC_CONSTANTS,
@@ -216,6 +217,12 @@ export function mixingRatioFromDewPointKgKg(dewPointC: number, pressureHpa: numb
     ? WATER_DRY_AIR_MOLAR_MASS_RATIO * e / (pressureHpa - e) : NaN;
 }
 
+/** Specific humidity in kg/kg from dewpoint and ambient pressure. */
+export function specificHumidityFromDewPointKgKg(dewPointC: number, pressureHpa: number): number {
+  const mixingRatio = mixingRatioFromDewPointKgKg(dewPointC, pressureHpa);
+  return Number.isFinite(mixingRatio) ? mixingRatio / (1 + mixingRatio) : NaN;
+}
+
 export function dewPointFromMixingRatioC(mixingRatioKgKg: number, pressureHpa: number): number {
   if (!Number.isFinite(mixingRatioKgKg) || mixingRatioKgKg <= 0 || !Number.isFinite(pressureHpa) || pressureHpa <= 0) return NaN;
   return boltonDewpointFromVaporPressureC(mixingRatioKgKg * pressureHpa / (WATER_DRY_AIR_MOLAR_MASS_RATIO + mixingRatioKgKg));
@@ -292,3 +299,30 @@ export const surfaceKinematicHeatFluxKmPerS = (
   }
   return Math.max(0, sensibleHeatFluxWm2) / (airDensityKgM3 * cpJPerKgK);
 };
+
+const BULK_RICHARDSON_CRITICAL = 0.25;
+const MIN_BULK_SHEAR_M2S2 = 0.01;
+
+/**
+ * Boundary-layer depth in metres above terrain: the height where the bulk Richardson number,
+ * referenced to the lowest level's virtual potential temperature, first reaches 0.25
+ * (Seidel et al. 2012, doi:10.1029/2012JD018143). Levels ascend in MSL height from the lowest
+ * model level. A column that stays below 0.25 returns its top level; invalid input returns NaN.
+ */
+export function bulkRichardsonBoundaryLayerHeightM(terrainM: number, levels: readonly {
+  heightM: number; temperatureK: number; pressureHpa: number; specificHumidityKgKg: number; uMps: number; vMps: number;
+}[]): number {
+  let referenceM = NaN, referenceTheta = NaN, previousM = NaN, previousRi = 0;
+  for (const level of levels) {
+    const q = level.specificHumidityKgKg, mixingRatio = q >= 0 && q < 1 ? q / (1 - q) : NaN;
+    const theta = virtualPotentialTemperatureK(level.temperatureK, level.pressureHpa, mixingRatio), shear = level.uMps ** 2 + level.vMps ** 2;
+    if (!Number.isFinite(mixingRatio) || !Number.isFinite(theta) || !Number.isFinite(shear) || !(level.heightM > (Number.isNaN(previousM) ? terrainM : previousM))) return NaN;
+    if (Number.isNaN(referenceM)) { referenceM = previousM = level.heightM; referenceTheta = theta; continue; }
+    const ri = GRAVITY_MPS2 * (theta - referenceTheta) * (level.heightM - referenceM) / (referenceTheta * Math.max(shear, MIN_BULK_SHEAR_M2S2));
+    if (ri >= BULK_RICHARDSON_CRITICAL) {
+      return previousM + (BULK_RICHARDSON_CRITICAL - previousRi) / (ri - previousRi) * (level.heightM - previousM) - terrainM;
+    }
+    previousM = level.heightM; previousRi = ri;
+  }
+  return previousM - terrainM;
+}

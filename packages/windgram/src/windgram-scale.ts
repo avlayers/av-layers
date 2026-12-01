@@ -91,7 +91,7 @@ export function buildWindgramVerticalScale(
     else grouped.set(p, [z]);
   };
 
-  if (profile.model === 'icon-eu') {
+  if (profile.model === 'icon-eu' || profile.model === 'icon') {
     // Native hybrid pressures change with each forecast hour. Fixed isobar ticks
     // keep the display scale independent of that changing pressure inventory.
     for (const hour of hours) {

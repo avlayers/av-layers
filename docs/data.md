@@ -13,7 +13,7 @@ and point queries evaluate the same grids and interpolation rules.
   that includes vegetation and buildings.
 - `precip-rate`: liquid-water-equivalent interval mean in mm/h. GFS, RRFS and
   HRDPS recover accumulated `APCP` (`APCP-Accum1h_Sfc` on HRDPS); ICON-EU
-  recovers accumulated `TOT_PREC`; av-wrf publishes the producer window rate
+  and ICON recover accumulated `TOT_PREC`; av-wrf publishes the producer window rate
   `precip_mm_hr`.
 - `cloud-cover-total` and `cloud-cover-low`: cloud cover in percent. Finite
   values from 0 through 100 are valid, including a boundary tolerance of
@@ -37,7 +37,7 @@ that change list `precip-rate` with the `rain` palette, and the API serves their
 tiles until those builds expire.
 
 GFS, RRFS and HRDPS use surface CAPE and valid-time 10 m gusts (`GUST` or
-`GUST_AGL-10m`); HRDPS masks `CAPE_Sfc` sentinels (`-1`, `-999`) as unavailable. ICON-EU uses
+`GUST_AGL-10m`); HRDPS masks `CAPE_Sfc` sentinels (`-1`, `-999`) as unavailable. ICON-EU and ICON use
 mixed-layer `CAPE_ML` and the 10 m interval maximum `VMAX_10M`. RRFS mean
 sea-level pressure uses the Eta reduction (`MSLET`). See the
 [model registry](../packages/contracts/config/models.json) for the source fields
@@ -74,7 +74,7 @@ its grid and ground reference. Output masks select coverage; halo cells supply
 boundary contributors. No-lift and unavailable values retain their selected
 surface's status. Missing advertised assets fail the request.
 
-ICON-EU's native surface uses the configured regular output grid. Its
+ICON-EU's and ICON's native surfaces use their configured regular output grids. The
 [source adapter](../apps/batch/src/split-grib/README.md) selects one triangular-mesh
 column for each output cell before terrain refinement and point interpolation.
 

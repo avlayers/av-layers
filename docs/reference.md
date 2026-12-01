@@ -119,6 +119,30 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Publication timing: cycle age at most 12 hours; remaining horizon at least 36 hours.
 - Monitoring: environments none; cycle age at most 12 hours; remaining horizon at least 36 hours.
 
+### ICON (icon-soaring)
+
+- Public model ID: `icon`; model family: `icon`; source configuration: `dwd-icon-global-r03b07`; domain: `new-zealand`.
+- Attribution: DWD ICON (CC BY 4.0) · Aviation Forecast Layers.
+- Resolution tier: `medium`.
+- Grid: `regular-latlon`; 105 columns × 113 rows; spherical Earth radius 6371229 m; periodic longitude: false.
+- Terrain subdivision factor: `10`; fine grid: 1041 columns × 1121 rows.
+- Bounds [west, south, east, north]: `[166,-48,179,-34]`.
+- Coverage: `icon-nz-land-v1`. Land and 50 km coastal buffer of New Zealand's main islands on a 0.125° grid (166°E–179°E, 48°S–34°S) mapped from the DWD ICON global mesh.
+- Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
+- Execution: 56 target shards; at most 16 simultaneous shard jobs; worker ceiling 3; UTC cron schedules `["20 4,16 * * *"]`.
+- Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
+- Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
+- Vertical coordinate: `model-levels`; maximum levels: 30.
+- Calculation methods: `supported-terrain-column-1p2-model-levels-v2`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v1`, `native-cloud-model-levels-v1`, `native-surface-model-levels-v1`, `native-wind-model-levels-v1`, `native-convergence-model-levels-v1`.
+- Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
+- Layers: `usable-lift-msl`, `usable-lift-agl`, `precip-rate`, `thermal-velocity`, `thermal-top-msl`, `pbl-height-agl`, `sensible-heat-flux`, `latent-heat-flux`, `surface-lcl-msl`, `cape-jkg`, `cloud-cover-total`, `cloud-cover-low`, `sfc-temp-c`, `sfc-dewpoint-c`, `mslp-hpa`, `wind-10m-u`, `wind-10m-v`, `wind-gust-10m`, `bl-mean-wind-u`, `bl-mean-wind-v`, `bl-convergence`, `bl-terrain-w`, `bl-wind-convergence`.
+- `precip-rate` definition: `dwd-icon-tot-prec-interval-mean-v1`.
+- `cape-jkg` definition: `dwd-icon-cape-ml-v1`.
+- `cloud-cover-total` definition: `dwd-icon-clct-v1`.
+- `cloud-cover-low` definition: `dwd-icon-clcl-v1`.
+- Publication timing: cycle age at most 30 hours; remaining horizon at least 42 hours.
+- Monitoring: environments none; cycle age at most 30 hours; remaining horizon at least 42 hours.
+
 ### ICON-EU (icon-eu-soaring)
 
 - Public model ID: `icon-eu`; model family: `icon`; source configuration: `dwd-icon-eu-regular-0p0625`; domain: `europe`.

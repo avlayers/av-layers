@@ -47,4 +47,10 @@ describe('native nearest-cell mapping', () => {
   it('rejects targets beyond the maximum distance instead of extending a native edge', () => {
     expect(() => prepareNativeMapping(grid, Uint32Array.of(0), Float64Array.of(46.1), Float64Array.of(7))).toThrow(/No native cell within 10000 m/);
   });
+
+  it('maps a centre 12 km away only within a configured wider radius', () => {
+    const active = Uint32Array.of(0), latitude = Float64Array.of(46.108), longitude = Float64Array.of(7);
+    expect(() => prepareNativeMapping(grid, active, latitude, longitude)).toThrow(/No native cell within 10000 m/);
+    expect([...prepareNativeMapping(grid, active, latitude, longitude, 15_000)]).toEqual([0]);
+  });
 });

@@ -21,8 +21,8 @@ surfaces. Configured precipitation accumulations use same-run companions to
 recover trailing rates with the shared interval kernel and GRIB packing
 tolerances.
 
-ICON-EU reads DWD's native triangular mesh through the v1 URLs in the source
-configuration ([announcement](https://www.dwd.de/DE/leistungen/opendata/neuigkeiten/opendata_september2026_1.html)).
+ICON-EU and ICON (global R03B07, bounded to New Zealand by its output grid) read
+DWD's native triangular mesh through the v1 URLs in the source configuration ([announcement](https://www.dwd.de/DE/leistungen/opendata/neuigkeiten/opendata_september2026_1.html)).
 [grib.ts](grib.ts) accepts uncompressed grid template 3.101 objects that match
 the configured `nativeGrid` number, UUID and point count, and decodes simple or
 CCSDS packing; [codec/ccsds.ts](codec/ccsds.ts) is a bounded pure-TypeScript
@@ -36,7 +36,7 @@ decode of a shard's millions of cells is about 200x slower.
 Object reads try the configured `mirrorUrlTemplates` first (ECCC's HPFX
 server, same path as Datamart). Each object gets one mirror try, decode
 included, with a 10 s timeout; any failure reads it from `urlTemplate`, which
-keeps its own retries. A session stops using a mirror once it has failed three
+keeps its own retries with a 60 s timeout per object. A session stops using a mirror once it has failed three
 objects and more than a fifth of its tries. Receipts and the cache key keep the
 primary URL, and run discovery probes only the primary.
 `fetchConcurrency` sets object reads in flight per frame (12 for HRDPS); JPEG
@@ -44,7 +44,7 @@ primary URL, and run discovery probes only the primary.
 `downloadMs`, `decodeMs`, bytes, retries and mirror counts beside `phasesMs`.
 
 [native-grid.ts](native-grid.ts) maps active output cells to the nearest native
-cell on the sphere. A session reads `CLAT` and `CLON` once, validates the configured
+cell on the sphere within `nativeGrid.maxMappingDistanceM` (default 10 km). A session reads `CLAT` and `CLON` once, validates the configured
 mesh identity, then reuses one donor per output column across terrain, half-level
 heights, weather and statistical companions. Unmapped cells fail acquisition.
 Frame receipts retain coordinate object hashes, mesh identity and the donor-map
@@ -55,6 +55,10 @@ The regular output grid, coverage and terrain subdivision remain configured in
 DWD's former field-specific regular-grid interpolation
 ([DWD interpolation guide](https://www.dwd.de/DE/leistungen/opendata/help/modelle/Opendata_cdo_EN.pdf?__blob=publicationFile&v=3)).
 Native U/V are Earth-relative east/north components.
+
+ICON sets `fields.specificHumidity2m.conversion: dewpoint-to-specific-humidity` to
+convert `TD_2M` with surface pressure, and `derivedSurface.pblHeightM: bulk-richardson`
+to compute boundary-layer depth from the model-level columns.
 
 See [science](../../../../docs/science.md#input-fields) for midpoint heights and
 flux recovery, and [third-party notices](../../../../THIRD_PARTY_NOTICES.txt).

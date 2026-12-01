@@ -20,6 +20,8 @@ import {
   saturationMixingRatioGPerKg,
   saturationVaporPressureHpa,
   saturationVaporPressureIceHpa,
+  bulkRichardsonBoundaryLayerHeightM,
+  specificHumidityFromDewPointKgKg,
   surfaceKinematicHeatFluxKmPerS,
   virtualPotentialTemperatureK
 } from './index.js';
@@ -90,8 +92,51 @@ describe('@av/thermodynamics', () => {
     expect(effectiveCloudHumidityPercent(-27.19, tdPos)).toBeGreaterThanOrEqual(99.5);
   });
 
+  it('round-trips specific humidity through dewpoint', () => {
+    for (const [dewPointC, pressureHpa] of [[12, 1013], [-5, 850], [20, 950]] as const) {
+      const q = specificHumidityFromDewPointKgKg(dewPointC, pressureHpa);
+      expect(dewPointFromSpecificHumidityC(q, pressureHpa)).toBeCloseTo(dewPointC, 9);
+    }
+    expect(specificHumidityFromDewPointKgKg(12, 1013)).toBeCloseTo(0.00869, 4);
+    expect(specificHumidityFromDewPointKgKg(NaN, 1013)).toBeNaN();
+    expect(specificHumidityFromDewPointKgKg(12, 0)).toBeNaN();
+  });
+
   it('computes surface kinematic sensible heat flux in K*m/s', () => {
     expect(surfaceKinematicHeatFluxKmPerS(240, 1.15, 1004)).toBeCloseTo(240 / (1.15 * 1004), 6);
     expect(surfaceKinematicHeatFluxKmPerS(-50)).toBe(0);
+  });
+});
+
+describe('bulkRichardsonBoundaryLayerHeightM', () => {
+  // Well-mixed potential temperature to 2000 m MSL over 500 m terrain, then 4 K/km; 5 m/s wind; heights MSL.
+  const thetaMixed = potentialTemperatureK(300, 950);
+  const level = (heightM: number) => {
+    const pressureHpa = 950 * Math.exp(-(heightM - 500) / 8400);
+    const theta = thetaMixed + Math.max(0, heightM - 2000) * 0.004;
+    const temperatureK = theta * (pressureHpa / 1000) ** (DRY_AIR_GAS_CONSTANT / DRY_AIR_CP);
+    return { heightM, temperatureK, pressureHpa, specificHumidityKgKg: 0.008, uMps: 5, vMps: 0 };
+  };
+  const levels = [510, 700, 1000, 1400, 1800, 2200, 2600, 3200, 4000].map(level);
+
+  it('finds the inversion above a mixed layer, in metres above terrain', () => {
+    // The 1500 m AGL top lies between the 1800 and 2200 m MSL levels; Ri is 0 and 1.75 there.
+    expect(bulkRichardsonBoundaryLayerHeightM(500, levels)).toBeCloseTo(1300 + 0.25 / 1.75 * 400, -1);
+  });
+
+  it('is shallow in a stable column and returns the top level when the column stays mixed', () => {
+    const stable = [510, 700, 1000].map(heightM => ({ ...level(heightM), temperatureK: 290 + 0.01 * (heightM - 510), uMps: 2 }));
+    const shallow = bulkRichardsonBoundaryLayerHeightM(500, stable);
+    expect(shallow).toBeGreaterThan(10);
+    expect(shallow).toBeLessThan(200);
+    expect(bulkRichardsonBoundaryLayerHeightM(500, levels.slice(0, 5))).toBe(1300);
+  });
+
+  it('returns NaN for invalid or unordered input', () => {
+    expect(bulkRichardsonBoundaryLayerHeightM(500, [])).toBeNaN();
+    expect(bulkRichardsonBoundaryLayerHeightM(NaN, levels)).toBeNaN();
+    expect(bulkRichardsonBoundaryLayerHeightM(500, [levels[1]!, levels[0]!])).toBeNaN();
+    expect(bulkRichardsonBoundaryLayerHeightM(500, [levels[0]!, { ...levels[1]!, specificHumidityKgKg: NaN }])).toBeNaN();
+    expect(bulkRichardsonBoundaryLayerHeightM(600, levels)).toBeNaN();
   });
 });

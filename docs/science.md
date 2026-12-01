@@ -12,12 +12,19 @@ point queries. See [data](data.md) for output units and status meanings.
 [models.json](../packages/contracts/config/models.json) selects source grids,
 fields, levels and intervals. The [indexed adapter](../apps/batch/src/indexed-grib/README.md)
 supplies GFS and RRFS isobaric heights and temperatures; the
-[split adapter](../apps/batch/src/split-grib/README.md) supplies ICON-EU per-column
+[split adapter](../apps/batch/src/split-grib/README.md) supplies ICON-EU and ICON per-column
 pressure and temperature and HRDPS isobaric heights and temperatures. Full-level
 heights average adjacent half levels; the bottom half level must match model
 terrain. All sources provide terrain, surface pressure, 2 m temperature and
 specific humidity, and sensible and latent heat flux. Indexed and split sources
 also supply precipitation accumulations.
+
+ICON's 2 m specific humidity comes from `TD_2M` and surface pressure. Its
+boundary-layer depth is the height, interpolated between model levels, where the
+bulk Richardson number referenced to the lowest level's virtual potential
+temperature first reaches 0.25
+([Seidel et al. 2012](https://doi.org/10.1029/2012JD018143)). A column that stays
+below 0.25 reports its top retained level.
 
 Specific humidity converts to mixing ratio via $r = q / (1 - q)$. Below-ground
 profile levels are screened before column derivation; levels with missing
@@ -48,7 +55,7 @@ windows in GRIB2 metadata and pass them to
   accumulated `APCP` directly. [NOAA's surface inventory](https://www.nco.ncep.noaa.gov/pmb/products/rrfs/rrfs.t06z.2dfld.3km.f004.conus.grib2.shtml)
   also lists instantaneous fluxes and run-total precipitation; decoded windows
   must match the requested trailing interval.
-- ICON-EU `ASHFL_S` and `ALHFL_S` are run-averaged (`0..h`) downward fluxes;
+- ICON-EU and ICON `ASHFL_S` and `ALHFL_S` are run-averaged (`0..h`) downward fluxes;
   differencing consecutive hours and negating yields the preceding-hour upward
   flux (`f001` negates its `0..1h` mean directly).
 - HRDPS `SHTFL_Sfc` and `LHTFL_Sfc` are instantaneous upward surface fluxes, and
@@ -197,7 +204,7 @@ arranged in $16 \times 16$ cell blocks with a 1-cell halo ([architecture](archit
 ## Boundary-layer convergence
 
 [`convergencePass`](../packages/forecast/src/convergence.ts) publishes three
-layers on GFS, ICON-EU, RRFS and both WRF runs:
+layers on GFS, ICON-EU, ICON, RRFS and both WRF runs:
 
 - `bl-convergence`: the mass-weighted mean vertical velocity over the upper
   three quarters of the deepest model PBL in each 3×3 neighbourhood, with the
@@ -214,7 +221,7 @@ not evaluated, and so is a cell whose evaluated neighbours carry under half
 the kernel's weight on model cells; the domain edge does not count against it. Missing heat flux or rain makes a cell unavailable.
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF
-runs' own w, and from ICON-EU's half-level `W`, averaged onto full levels.
+runs' own w, and from ICON-EU's and ICON's half-level `W`, averaged onto full levels.
 HRDPS publishes vertical motion on five pressure levels only, too few to
 resolve the boundary layer, so it has no convergence layers. The map's colour
 scale and the point text's "steady" band follow the grid spacing

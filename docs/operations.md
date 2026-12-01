@@ -56,7 +56,7 @@ Generated workflow triggers select models by the cron expression that fired,
 including delayed starts. Manual runs finish each model before starting the next;
 scheduled runs start selected models concurrently. Without `cycle`, each model
 discovers its latest complete upstream run. A GFS or RRFS `cycle` waits up to
-25 minutes for every forecast hour's inventory; an ICON-EU or HRDPS `cycle` waits
+25 minutes for every forecast hour's inventory; an ICON-EU, ICON or HRDPS `cycle` waits
 up to 40 minutes for its first- and last-hour sentinel objects (DWD posts ICON-EU
 `MH` well after the model fields). Already-published
 cycles are skipped unless `-f allow-same-cycle=true` is passed. External cycle
