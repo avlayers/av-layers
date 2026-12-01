@@ -238,9 +238,10 @@ layer and would count twice.
    window is 5 m/s or less to 1 at 10 m/s or more, and from 0 where terrain
    relief (highest less lowest cell over the 20 km block and the eight
    around it) is 200 m or less to 1 at 500 m or more. Terrain raises no wave
-   in light wind or over plains, so a sea-breeze front, a dry line or a
-   light-wind line keeps its ascent even when it continues into cumulus
-   above. In stronger wind near relief a line with deep ascent cannot be
+   in light wind and plains raise none, so a sea-breeze front, a dry line
+   or a light-wind line keeps its ascent even when it continues into
+   cumulus above. A wave train that runs more than 20–40 km downwind of the
+   relief that raised it stays in the map. In stronger wind near relief a line with deep ascent cannot be
    told from wave and is removed with it. Coarser grids resolve no lee wave
    and keep their large-scale ascent. A column whose profile ends under
    1,000 m into the window (the highest ground under a deep boundary layer)
