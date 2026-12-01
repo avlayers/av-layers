@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { retriable } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
-import { DEFAULT_REQUEST_TIMEOUT_MS, gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
+import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
 import { readLocalFile } from '../local-file.js';
@@ -31,6 +31,8 @@ const RETRYABLE_HTTP_STATUS = [408, 429, 500, 502, 503, 504];
 const MIRROR_FAILURE_LIMIT = 3;
 /** A mirror read gets less time than the primary so a stalled mirror costs little before the fallback. */
 const MIRROR_TIMEOUT_MS = 10_000;
+/** Headers plus the whole body of one object; global ICON objects reach 4.8 MB and DWD serves some below 100 kB/s. */
+const OBJECT_TIMEOUT_MS = 60_000;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -233,7 +235,7 @@ async function loadSplitGribField(
   try {
     buffer = await pRetry(async attempt => {
       if (attempt > 1) stats.retries += 1;
-      try { return await transfer(url, DEFAULT_REQUEST_TIMEOUT_MS); } catch (error) { throw retriable(error); }
+      try { return await transfer(url, OBJECT_TIMEOUT_MS); } catch (error) { throw retriable(error); }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: 125, randomize: true, signal: options.signal,
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
   } finally { stats.downloadMs += performance.now() - transferStarted; }
