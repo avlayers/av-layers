@@ -115,7 +115,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     unitLabel: `${name} ${shown.unit}`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
     reference: help,
-    noLift: `Grey: not evaluated where the boundary layer is shallow, stable or showery. Clear: near zero.${lines}`,
+    noLift: `Grey: not evaluated where the boundary layer is shallow, stable or showery. Clear: near zero.${lines}${hidesSink ? ' Zoomed out past the model grid, sink is hidden.' : ''}`,
     cutoff: `${km ? `Scale for this model's ${km} km grid; ` : ''}colours are not comparable between models. ${timeNote(descriptor)}`,
     ...hidesSink ? { ascentOnly } : {},
     ...veil ? { notEvaluated: `rgb(${veil[0]} ${veil[1]} ${veil[2]} / ${(veil[3] / 255).toFixed(2)})` } : {}

@@ -61,11 +61,11 @@ it('steps convergence through the swatch, scaled to the grid, with a veil and as
   const lcc = (spacing: number) => ({ kind: 'lambert-conformal', dxM: spacing, dyM: spacing } as Grid);
   const ramp = fields.ramp('bl-convergence', 'stone'), out = new Uint8Array(4);
   const colour = (value: number, grid: Grid, stride = 1) => { colourTexel(fields.picture(climb([value], 'bl-convergence', stride), 'bl-convergence', grid), 0.5, 0.5, ramp, out); return [...out]; };
-  // ±0.1 m/s is clear on a 3 km grid; 0.2 m/s is the swatch's mint, 0.6 its yellow-green.
+  // ±0.1 m/s is clear on a 3 km grid; 0.2 m/s is the swatch's pale rose, 0.6 its mid rose, -0.4 its deep blue sink.
   expect(colour(0.05, lcc(3000))[3]).toBe(0);
-  expect(colour(0.2, lcc(3000))).toEqual([0x85, 0xde, 0xb7, 190]);
-  expect(colour(0.6, lcc(3000))).toEqual([0xd5, 0xea, 0x76, 220]);
-  expect(colour(-0.4, lcc(3000))).toEqual([0x60, 0x60, 0xaf, 150]);
+  expect(colour(0.2, lcc(3000))).toEqual([0xf6, 0xc9, 0xcf, 190]);
+  expect(colour(0.6, lcc(3000))).toEqual([0xea, 0x7a, 0x8b, 220]);
+  expect(colour(-0.4, lcc(3000))).toEqual([0x2f, 0x5d, 0xa8, 150]);
   // A 1 km grid's clear band is ±0.1 × 2.5 / 1.46 ≈ ±0.17 m/s.
   expect(colour(0.15, lcc(1000))[3]).toBe(0);
   // Zoomed out, sink draws nothing.

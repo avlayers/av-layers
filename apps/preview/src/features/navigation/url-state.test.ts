@@ -33,6 +33,21 @@ describe('previewQuery', () => {
     expect(previewQuery('?cstyle=cu-overcast&rstyle=wet-lens', false)).toEqual(previewQuery('', false));
   });
 
+  it('opens an old convergence Field link as the convergence overlay over Lift', () => {
+    expect(previewQuery('?layer=bl-convergence', false)).toMatchObject({ layer: null, convergenceVisible: true });
+    // An explicit conv flag still wins.
+    expect(previewQuery('?layer=bl-convergence&conv=0', false).convergenceVisible).toBe(false);
+  });
+
+  it('reads Field visibility from field, and from lift in older links', () => {
+    expect(previewQuery('?field=0', false).liftVisible).toBe(false);
+    expect(previewQuery('?lift=0', false).liftVisible).toBe(false);
+    expect(previewQuery('?field=1&lift=0', false).liftVisible).toBe(true);
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', liftVisible: false, lat: 1, lon: 2, zoom: 4 });
+    expect(url).toContain('field=0');
+    expect(url).not.toContain('lift=');
+  });
+
   it('ignores the retired dock param from old links', () => {
     expect(previewQuery('?dock=capsule', false)).toEqual(previewQuery('', false));
     expect(previewQuery(`${deepLink}&dock=classic`, false)).toEqual(previewQuery(deepLink, false));

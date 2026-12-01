@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, type CoverageMask } from './index.js';
+import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask } from './index.js';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 
 describe('contracts', () => {
+  it('names a convergence layer\'s no-lift code not-evaluated, and only that', () => {
+    expect(sampleStatusName(STATUS_NO_LIFT, 'bl-convergence')).toBe('not-evaluated');
+    expect(sampleStatusName(STATUS_NO_LIFT, 'bl-wind-convergence')).toBe('not-evaluated');
+    expect(sampleStatusName(STATUS_NO_LIFT, 'usable-lift-agl')).toBe('no-usable-lift');
+    expect(sampleStatusName(STATUS_VALID, 'bl-convergence')).toBe('valid');
+    expect(sampleStatusName(STATUS_UNAVAILABLE, 'bl-convergence')).toBe('unavailable');
+    expect(sampleStatusName(STATUS_OUTSIDE, 'bl-convergence')).toBe('outside-domain');
+    expect(sampleStatusSchema.parse('not-evaluated')).toBe('not-evaluated');
+  });
+
+
   it('uses LSB-first bitsets and output, not halo, for coverage with sampler-matched half-cell tie-breaking', () => {
     const bits = new Uint8Array(2); setBit(bits, 0); setBit(bits, 9);
     expect([...bits]).toEqual([1, 2]); expect(getBit(bits, 9)).toBe(true); setBit(bits, 9, false); expect(getBit(bits, 9)).toBe(false); expect(() => setBit(bits, 16)).toThrow();

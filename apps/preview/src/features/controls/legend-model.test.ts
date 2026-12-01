@@ -24,7 +24,7 @@ it('keys convergence by the swatch bands in the native grid scale', () => {
   const model = legendModel(build, 'bl-convergence', 'metric', 'stone')!;
   expect(model.title).toBe('Convergence (m/s)');
   expect(model.stops).toHaveLength(11);
-  expect(model.stops[3]!.color).toBe('#85DEB7');
+  expect(model.stops[3]!.color).toBe('#F6C9CF');
   expect(model.cutoff).toMatch(/not comparable between models/);
 });
 

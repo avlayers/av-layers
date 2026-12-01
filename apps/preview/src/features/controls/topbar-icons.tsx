@@ -1,9 +1,10 @@
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { UnitSystem } from '@av/client';
+import type { LayerId } from '@av/contracts/layers';
 import { stepTheme, THEME_OPTIONS, themeOption, type MapTheme } from '../../themes/registry';
 import type { WindHeight, WindStatus, WindStyle } from '../wind/wind-model';
-import { DOCK_CHANNELS, formatWindLevelLabel, PEEK_CHANNEL, WEATHER_CHANNELS, weatherChannel, type DockChannelKey, type WeatherChannelKey } from '../../layers/channels';
+import { DOCK_CHANNELS, formatWindLevelLabel, fieldName, PEEK_CHANNEL, WEATHER_CHANNELS, weatherChannel, type DockChannelKey, type WeatherChannelKey } from '../../layers/channels';
 import { readThemeInfoOpen, WIND_ENCODING_OPTIONS, writeThemeInfoOpen } from './topbar-model';
 
 export function ModelEmblem({ isAuto }: { isAuto: boolean }) {
@@ -230,6 +231,8 @@ export function WeatherChannelDock(props: {
   units: UnitSystem;
   windSupported: boolean;
   convergenceSupported: boolean;
+  /** The selected Field, which the Field channel shows or hides. */
+  field: 'lift' | LayerId;
   windVisible: boolean;
   windStyle: WindStyle;
   windPaused: boolean;
@@ -349,6 +352,8 @@ export function WeatherChannelDock(props: {
     return channelUnderlyingOn(key);
   };
 
+  /** A channel's name; the Field channel names the field it shows. */
+  const channelTitle = (channel: { key: DockChannelKey; title: string }): string => channel.key === 'lift' ? `${channel.title}: ${fieldName(props.field)}` : channel.title;
   const visibleLayerChannels = WEATHER_CHANNELS.filter(channel => !channel.needs || props[channel.needs]);
 
   const activeInfoKey = touchInspectKey ?? hoveredKey;
@@ -391,7 +396,7 @@ export function WeatherChannelDock(props: {
               id={channel.id}
               type="button"
               class={`icon-channel-btn${isActive ? ' is-active' : ''}${mutedByPeek ? ' is-peek-muted' : ''}${isInspected ? ' is-inspected' : ''}${stateLabel ? ` is-${state}` : ''}`}
-              aria-label={`${channel.title} (${isActive ? (key === 'wind' && windPausedActive ? 'paused' : 'on') + stateLabel : mutedByPeek ? 'temporarily hidden while peeking' : 'off'})`}
+              aria-label={`${channelTitle(channel)} (${isActive ? (key === 'wind' && windPausedActive ? 'paused' : 'on') + stateLabel : mutedByPeek ? 'temporarily hidden while peeking' : 'off'})`}
               aria-pressed={isActive}
               aria-busy={state === 'loading' || undefined}
               disabled={props.disabled}
@@ -497,7 +502,7 @@ export function WeatherChannelDock(props: {
           onPointerLeave={scheduleHoverLeave}
         >
           <div class="hover-card-head">
-            <span class="hover-card-title">{activeDesc.title}</span>
+            <span class="hover-card-title">{channelTitle(activeDesc)}</span>
             <span class={activeIsOn ? 'hover-state-pill is-on' : 'hover-state-pill'}>
               {activeDesc.key === 'peek'
                 ? (activeIsOn ? 'PEEKING' : 'READY')
@@ -510,6 +515,7 @@ export function WeatherChannelDock(props: {
           </div>
           <p class="hover-card-detail">
             {activeDesc.detail(props.theme, {
+              field: props.field,
               windStyle: props.windStyle,
               windHeight: props.windHeight,
               units: props.units
@@ -563,7 +569,7 @@ export function WeatherChannelDock(props: {
             >
               {activeDesc.key === 'peek'
                 ? (activeIsOn ? 'Restore overlays' : 'Latch bare terrain peek')
-                : (activeIsOn ? `Hide ${activeDesc.title}` : `Show ${activeDesc.title}`)}
+                : (activeIsOn ? `Hide ${channelTitle(activeDesc)}` : `Show ${channelTitle(activeDesc)}`)}
             </button>
           ) : null}
         </div>

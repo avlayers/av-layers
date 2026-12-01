@@ -102,7 +102,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
       });
     } };
-    const convergence = new ConvergenceOverlay(map, new FieldMapSource(fieldSource), { budget: preparationBudget, view: ctx.intent(), primary: () => overlay.scene() });
+    const convergence = new ConvergenceOverlay(map, new FieldMapSource(fieldSource), { budget: preparationBudget, view: ctx.intent() });
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         convergence.follow(next.displayed);

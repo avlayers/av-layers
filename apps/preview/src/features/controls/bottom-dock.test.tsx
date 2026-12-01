@@ -99,9 +99,11 @@ describe('BottomDock capsule view', () => {
     withConvergence.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
     // The build on screen lags a model switch: one without convergence keys no overlay.
     expect(serializeVNode(<BottomDock {...baseProps} convergenceOverlay />)).not.toContain('legend-convergence');
+    // Ascent only belongs to convergence: the Field legend alone never offers it.
+    expect(serializeVNode(<BottomDock {...baseProps} build={withConvergence} />)).not.toContain('id="ascent-only"');
     const html = serializeVNode(<BottomDock {...baseProps} build={withConvergence} convergenceOverlay ascentOnly />);
     expect(html).toContain('id="legend-convergence"');
-    expect(html).toContain('id="ascent-only"');
-    expect(html).not.toContain('#6060AF');
+    expect(html.indexOf('id="ascent-only"')).toBeGreaterThan(html.indexOf('id="legend-convergence"'));
+    expect(html).not.toContain('#2F5DA8');
   });
 });

@@ -39,18 +39,21 @@ export function previewQuery(search: string, offline: boolean) {
   const wstyle = params.get('wstyle');
   const units = params.get('units');
   const theme = params.get('theme');
+  // Convergence was once a Field (`layer=bl-convergence`); such links now open its overlay over Lift.
+  const convergenceLink = layer === 'bl-convergence';
   return {
     model: queryModel(params, offline),
     reference,
-    layer: layer && !isLiftLayer(layer) ? layer : null,
+    layer: layer && !isLiftLayer(layer) && !convergenceLink ? layer : null,
     opacity: opacity === null ? null : Math.min(1, Math.max(0, opacity)),
     validTime: params.get('t'),
     theme: parseMapTheme(theme),
-    liftVisible: parseFlag(params.get('lift')),
+    // `field` shows or hides the selected Field; `lift` is its name in older links.
+    liftVisible: parseFlag(params.get('field') ?? params.get('lift')),
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
-    convergenceVisible: parseFlag(params.get('conv')),
+    convergenceVisible: parseFlag(params.get('conv')) ?? (convergenceLink ? true : null),
     ascentOnly: parseFlag(params.get('ascent')),
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
@@ -94,7 +97,7 @@ export function previewUrl(pathname: string, state: {
   if (state.layer && !isLiftLayer(state.layer)) params.set('layer', state.layer);
   if (state.validTime) params.set('t', state.validTime);
   if (state.theme && state.theme !== DEFAULT_THEME) params.set('theme', state.theme);
-  if (state.liftVisible === false) params.set('lift', '0');
+  if (state.liftVisible === false) params.set('field', '0');
   if (state.cloudsVisible === false) params.set('clouds', '0');
   if (state.rainVisible === false) params.set('rain', '0');
   if (state.isobarsVisible === true) params.set('isobars', '1');

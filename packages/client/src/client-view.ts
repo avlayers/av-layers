@@ -104,7 +104,8 @@ const WIND_CONVERGING_PER_S = 5e-5;
 function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number): string | null {
   const cell = frame.layers['bl-convergence'];
   if (!cell || cell.status === 'outside-domain') return null;
-  if (cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
+  // An API from before `not-evaluated` sends its no-lift code as `no-usable-lift`.
+  if (cell.status === 'not-evaluated' || cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
   if (cell.status !== 'valid' || cell.value === null) return 'BL convergence unavailable';
   const w = cell.value, top = convergenceTopMps(spacingM), terrain = validValue(frame, 'bl-terrain-w'), winds = validValue(frame, 'bl-wind-convergence');
   if (Math.abs(w) < top * CONVERGENCE_SWATCH_NEUTRAL / CONVERGENCE_SWATCH_TOP) return 'BL air steady';
@@ -215,6 +216,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
 export function formatSampleStatus(sample: FrameSampleLayer): string {
   if (sample.status === 'valid') return sample.value === null ? '—' : String(sample.value);
   if (sample.status === 'no-usable-lift') return 'no lift';
+  if (sample.status === 'not-evaluated') return 'not evaluated';
   if (sample.status === 'unavailable') return 'unavailable';
   return 'outside coverage';
 }

@@ -1,6 +1,6 @@
 /** Serve bounded profiles and scalar diagnostics from one covered native cell. */
 import {
-  CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, SAMPLE_STATUSES, MAX_POINT_RESPONSE_BYTES, estimateProfileResponseBytes,
+  CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleStatusName, MAX_POINT_RESPONSE_BYTES, estimateProfileResponseBytes,
   prepareGridGeometry, sparseCoverageLookup, type LayerId, type ManifestV5
 } from '@av/contracts';
 import {
@@ -87,7 +87,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
           jobs.push({ shard, ...packed.byteRange, apply(bytes) {
             for (const { frameId, layer, channel } of samples) {
               const sample = sampleCells(plan, packedCellsFromRange(packed, bytes, channel), publishedReduction(layer, m.descriptors.layers[layer]));
-              const formatted = { ...sample, status: SAMPLE_STATUSES[sample.status], surfaceId: surface.id };
+              const formatted = { ...sample, status: sampleStatusName(sample.status, layer), surfaceId: surface.id };
               allValues.get(frameId)![layer] = formatted;
               if (layers.includes(layer)) values.get(frameId)![layer] = formatted;
             }

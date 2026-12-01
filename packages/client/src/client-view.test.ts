@@ -192,7 +192,7 @@ it('formats point altitude, wind vectors and regime without inventing missing te
 
 it('words convergence at the native grid\'s scale, with a likely terrain or 10 m wind part', () => {
   // The fixture is GFS (0.25°): its swatch tops out at 0.2 m/s, so its clear band ends near 0.014 m/s.
-  const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'no-usable-lift' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'no-usable-lift' | 'not-evaluated' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
   const summary = (layers: Record<string, ReturnType<typeof cell>>) => pointFrameView({ ...build.manifest.frames[0], layers }, build, 'metric').summary;
   expect(summary({ 'bl-convergence': cell(0.06), 'bl-terrain-w': cell(0.01) })).toMatch(/BL air rising 0\.06 m\/s$/);
   expect(summary({ 'bl-convergence': cell(0.04), 'bl-terrain-w': cell(0.03) })).toContain('BL air rising 0.04 m/s (terrain contribution likely)');
@@ -200,6 +200,8 @@ it('words convergence at the native grid\'s scale, with a likely terrain or 10 m
   expect(summary({ 'bl-convergence': cell(-0.03), 'bl-wind-convergence': cell(-1e-4) })).toContain('BL air sinking 0.03 m/s (10 m winds spreading)');
   expect(summary({ 'bl-convergence': cell(0.05), 'bl-wind-convergence': cell(1e-5) })).toMatch(/BL air rising 0\.05 m\/s$/);
   expect(summary({ 'bl-convergence': cell(0.01) })).toMatch(/BL air steady$/);
+  expect(summary({ 'bl-convergence': cell(null, 'not-evaluated') })).toContain('BL convergence not evaluated');
+  // An API from before not-evaluated still reads as not evaluated.
   expect(summary({ 'bl-convergence': cell(null, 'no-usable-lift') })).toContain('BL convergence not evaluated');
   expect(summary({})).not.toContain('convergence');
 });
