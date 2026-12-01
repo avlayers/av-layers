@@ -30,8 +30,12 @@ const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: 
     latitude: field.extend({ kind: z.literal('time-invariant') }), longitude: field.extend({ kind: z.literal('time-invariant') }) }).strict().optional(),
   discoveryLagHours: z.number().nonnegative(), discoveryCandidates: z.number().int().min(1).max(24),
   auxSurface: auxSurfaceSchema.optional(), auxLevels: auxLevelsSchema.optional(),
+  /** Surface fields computed from the decoded columns when the source publishes none. */
+  derivedSurface: z.object({ pblHeightM: z.literal('bulk-richardson') }).strict().optional(),
   fields: z.object({ staticTerrain: field, halfLevelHeight: field.optional(), height: field.extend({ kind: z.literal('isobaric-level') }).optional(),
-    surfacePressure: field, temperature2m: field, specificHumidity2m: field, sensibleHeatFlux: flux, latentHeatFlux: flux,
+    surfacePressure: field, temperature2m: field,
+    /** ICON global publishes 2 m dewpoint (K) only; it converts to specific humidity with surface pressure. */
+    specificHumidity2m: field.extend({ conversion: z.literal('dewpoint-to-specific-humidity').optional() }), sensibleHeatFlux: flux, latentHeatFlux: flux,
     temperature: field, pressure: field.optional(),
     precipitation: field.extend({ kind: z.literal('single-level'), statistic: z.literal(1) }).optional() }).strict()
 }).strict();
@@ -96,6 +100,14 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
   }
   assertSplitWeatherBindings(model.modelId, upstream);
   const required = requiredAuxiliaryFields(model.layers, requirements);
+  const derivedPbl = upstream.derivedSurface?.pblHeightM === 'bulk-richardson' && required.surface.includes('pblHeightM');
+  if (upstream.derivedSurface) {
+    if (verticalCoordinate !== 'model-levels' || upstream.auxSurface?.pblHeightM) throw new Error('Split GRIB derived boundary-layer height replaces a source field on model levels');
+    for (const id of ['spfhKgKg', 'uWindMps', 'vWindMps'] as const) {
+      if (upstream.auxLevels?.[id]?.kind !== 'model-level') throw new Error(`Split GRIB derived boundary-layer height requires model-level ${id}`);
+      if (derivedPbl && !required.levels.includes(id)) required.levels.push(id);
+    }
+  }
   upstream.auxSurface = selectConfiguredFields(upstream.auxSurface, required.surface);
   upstream.auxLevels = selectConfiguredFields(upstream.auxLevels, required.levels);
   const coreFields = Object.values(upstream.fields).filter(value => value !== undefined);
@@ -122,7 +134,7 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
     pressure?: string;
     precipitation?: string;
   };
-  return { model, upstream, grid, modelLevels, halfLevels, pressureLevelsHpa, levels, specs, fields };
+  return { model, upstream, grid, modelLevels, halfLevels, pressureLevelsHpa, levels, specs, fields, derivedPbl };
 }
 export type SplitSource = ReturnType<typeof splitSource>;
 export const MAX_SPLIT_OBJECT_BYTES = 8 * 1024 * 1024;

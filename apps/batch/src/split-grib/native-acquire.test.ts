@@ -7,7 +7,7 @@ import { getProduct } from '@av/contracts/models';
 import { createNormalizedFrameTarget } from '../provider.js';
 import { createSplitGribAcquisitionSession } from './acquire.js';
 import { splitGribRunSentinelUrls } from './discover.js';
-import { omegaFromGeometricWPaS } from '@av/thermodynamics';
+import { omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import { splitGribFieldUrl } from './fields.js';
 import { splitSource, type SplitSource } from './source.js';
 
@@ -44,14 +44,14 @@ function request(url: string): Request {
 function values({ field, hour, level }: Request): readonly number[] {
   if (field === 'CLAT') return [49.9375, 50, 49.9375, 50];
   if (field === 'CLON') return [10.0625, 10, 10, 10.0625];
-  const offset = { HSURF: 100, HHL: level === 75 ? 100 : 120, T_2M: 280, QV_2M: 1 / 256,
+  const offset = { HSURF: 100, HHL: level === 75 ? 100 : 120, T_2M: 280, QV_2M: 1 / 256, TD_2M: 275, QV: 1 / 256,
     PS: 100000, T: 270, P: 99000, U: -2, V: 4, U_10M: -2, V_10M: 4, W: level === 75 ? 3 : 1 }[field];
   return Array.from({ length: 4 }, (_, cell) => {
     if (field === 'ASHFL_S') return -10 * (hour - 1) - cell;
     if (field === 'ALHFL_S') return -10 * (hour + 1) - cell;
     if (field === 'TOT_PREC') return hour * (cell + 1);
     if (offset === undefined) throw new Error(`Unexpected fixture field ${field}`);
-    return offset + (field === 'QV_2M' ? 0 : field === 'V' || field === 'V_10M' ? -cell : field === 'HSURF' || field === 'HHL' ? 10 * cell : cell);
+    return offset + (field === 'QV_2M' || field === 'QV' ? 0 : field === 'V' || field === 'V_10M' ? -cell : field === 'HSURF' || field === 'HHL' ? 10 * cell : cell);
   });
 }
 
@@ -84,10 +84,10 @@ function fieldBytes(spec: SplitSource['specs'][string], selected: Request, data:
   return bytes;
 }
 
-function transport(change?: (selected: Request, bytes: Buffer) => Buffer) {
+function transport(change?: (selected: Request, bytes: Buffer) => Buffer, from: SplitSource = source) {
   return vi.fn<typeof fetch>(async input => {
     const selected = request(String(input));
-    const bytes = fieldBytes(source.specs[selected.field]!, selected, values(selected));
+    const bytes = fieldBytes(from.specs[selected.field]!, selected, values(selected));
     return new Response(new Uint8Array(change ? change(selected, bytes) : bytes));
   });
 }
@@ -217,4 +217,28 @@ it('aborts coordinate acquisition on close and starts no weather requests', asyn
   await pendingRequest; await session.close(); await rejected;
   expect(fetchImpl.mock.calls.every(([url]) => ['CLAT', 'CLON'].includes(request(String(url)).field))).toBe(true);
   await expect(session.acquire(3)).rejects.toThrow(/closed/);
+});
+
+it('converts 2 m dewpoint to specific humidity and derives boundary-layer height for sources without them', async () => {
+  const { auxSurface, ...upstream } = source.upstream;
+  const derived = splitSource({ ...source.model, upstream: { ...upstream,
+    fields: { ...configured.upstream.fields, specificHumidity2m: { field: 'TD_2M', kind: 'single-level', parameter: [0, 6], surface: [103, 2], conversion: 'dewpoint-to-specific-humidity' } },
+    auxSurface: { u10mMps: auxSurface!.u10mMps!, v10mMps: auxSurface!.v10mMps! },
+    auxLevels: { ...upstream.auxLevels, spfhKgKg: configured.upstream.auxLevels!.spfhKgKg! },
+    derivedSurface: { pblHeightM: 'bulk-richardson' } } });
+  expect(derived.derivedPbl).toBe(true);
+  // 2 m air 30 K colder than the first model level, 10 m above ground, is strongly stable.
+  const cacheDir = await cacheDirectory(), fetchImpl = transport((selected, bytes) => selected.field === 'T_2M'
+    ? fieldBytes(derived.specs.T_2M!, selected, values(selected).map(value => value - 40)) : bytes, derived);
+  const session = await createSplitGribAcquisitionSession(derived, { cycle, activeIndices, cacheDir, fetchImpl });
+  try {
+    const frame = await session.acquire(3, createNormalizedFrameTarget(4, 1, true, true));
+    const dewPoint = [276, 278, 277, 275], pressure = [100001, 100003, 100002, 100000];
+    [...frame.specificHumidity2mKgKg].forEach((value, i) => expect(value).toBeCloseTo(specificHumidityFromDewPointKgKg(dewPoint[i]! - 273.15, pressure[i]! / 100), 7));
+    // The layer top sits between the 2 m reference and the first level.
+    const pbl = frame.auxSurface!.pblHeightM!;
+    expect([...pbl.missing]).toEqual([0, 0, 0, 0]);
+    expect([...pbl.values].every(depth => depth > 2 && depth < 10)).toBe(true);
+    expect(fetchImpl.mock.calls.some(([url]) => request(String(url)).field === 'MH')).toBe(false);
+  } finally { await session.close(); }
 });

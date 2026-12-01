@@ -8,7 +8,7 @@ import pRetry from 'p-retry';
 import { retriable } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { DEFAULT_REQUEST_TIMEOUT_MS, gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
-import { kelvinToCelsius, omegaFromGeometricWPaS } from '@av/thermodynamics';
+import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
 import { readLocalFile } from '../local-file.js';
 import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
@@ -20,7 +20,7 @@ import {
 } from './fields.js';
 import { decodeSplitGribFieldAsync, MAX_REGION_DECODE_POINTS, type DecodedSplitGribField } from './grib.js';
 import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.js';
-import type { AuxSurfaceId, AuxLevelId, AuxField } from '@av/forecast/inputs';
+import type { AuxSurfaceId, AuxLevelId, AuxField, AuxLevels } from '@av/forecast/inputs';
 import { MAX_NATIVE_MAPPING_DISTANCE_M, prepareNativeMapping } from './native-grid.js';
 
 const DEFAULT_CONCURRENCY = 8;
@@ -279,6 +279,30 @@ function recoverWindow(source: SplitSource, current: WindowField, previous: Wind
 function frameValues({ values }: DecodedSplitGribField): Float32Array {
   if (!(values instanceof Float32Array)) throw new Error('Split GRIB frame values require Float32 data');
   return values;
+}
+
+type Column = Pick<DecodedSplitGribField, 'values' | 'missing'>;
+
+/** Bulk Richardson boundary-layer depth for sources without one; levels ascend from the ground. */
+function deriveBoundaryLayerHeight(output: AuxField, geometry: Pick<SplitGribStaticGeometryCache, 'terrainM' | 'missingTerrain' | 'hgtM' | 'missingHgt'>,
+  pressure: Column, temperature2m: Column, humidity2m: Column, temperature: readonly Column[], levelPressure: readonly Column[], auxLevels: AuxLevels
+): void {
+  const humidity = auxLevels.spfhKgKg!, u = auxLevels.uWindMps!, v = auxLevels.vWindMps!;
+  const columns = Array.from({ length: temperature.length }, () => ({ heightM: NaN, temperatureK: NaN, pressureHpa: NaN, specificHumidityKgKg: NaN, uMps: NaN, vMps: NaN }));
+  for (let i = 0; i < output.values.length; i++) {
+    let valid = !geometry.missingTerrain[i] && !pressure.missing[i] && !temperature2m.missing[i] && !humidity2m.missing[i];
+    for (let k = 0; valid && k < columns.length; k++) {
+      valid = !geometry.missingHgt[k]![i] && !temperature[k]!.missing[i] && !levelPressure[k]!.missing[i]
+        && !humidity[k]!.missing[i] && !u[k]!.missing[i] && !v[k]!.missing[i];
+      const column = columns[k]!;
+      column.heightM = geometry.hgtM[k]![i]!; column.temperatureK = temperature[k]!.values[i]!; column.pressureHpa = levelPressure[k]!.values[i]! / 100;
+      column.specificHumidityKgKg = humidity[k]!.values[i]!; column.uMps = u[k]!.values[i]!; column.vMps = v[k]!.values[i]!;
+    }
+    const depth = valid ? bulkRichardsonBoundaryLayerHeightM({ terrainM: geometry.terrainM[i]!, temperature2mK: temperature2m.values[i]!,
+      pressureHpa: pressure.values[i]! / 100, specificHumidity2mKgKg: humidity2m.values[i]! }, columns) : NaN;
+    output.values[i] = depth;
+    output.missing[i] = Number.isFinite(depth) ? 0 : 1;
+  }
 }
 
 /** Build midpoint heights from configured interfaces and verify ground agreement. */
@@ -585,7 +609,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const resetHours = source.model.forecast.statisticsResetHours;
     const retainCompanion = resetHours === null || hour % resetHours !== 0;
     const { auxSurface, auxLevels } = createAuxiliaryTargets(activeIndices.length, levels.length,
-      Object.keys(source.upstream.auxSurface ?? {}) as AuxSurfaceId[], Object.keys(source.upstream.auxLevels ?? {}) as AuxLevelId[], target);
+      [...Object.keys(source.upstream.auxSurface ?? {}) as AuxSurfaceId[], ...(source.derivedPbl ? ['pblHeightM' as const] : [])],
+      Object.keys(source.upstream.auxLevels ?? {}) as AuxLevelId[], target);
     const auxiliaryTargets = new Map<string, AuxField>();
     const auxiliaryRequests = [
       ...Object.entries(source.upstream.auxSurface ?? {}).map(([id, spec]) => {
@@ -638,6 +663,15 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       })() : undefined));
     });
     const [psRes, t2mRes, qv2mRes, ashflCurr, alhflCurr] = fields;
+    if (source.upstream.fields.specificHumidity2m.conversion === 'dewpoint-to-specific-humidity') {
+      const humidity = qv2mRes.decoded, pressure = psRes.decoded;
+      for (let i = 0; i < humidity.values.length; i++) {
+        const q = humidity.missing[i] || pressure.missing[i] ? NaN
+          : specificHumidityFromDewPointKgKg(kelvinToCelsius(humidity.values[i]!), pressure.values[i]! / 100);
+        humidity.values[i] = q;
+        humidity.missing[i] = Number.isFinite(q) ? 0 : 1;
+      }
+    }
     const ashflPrev = fluxNeedsCompanion ? fields[surfaceFields.length] : null;
     const alhflPrev = fluxNeedsCompanion ? fields[surfaceFields.length + 1] : null;
     const profileOffset = surfaceFields.length + (fluxNeedsCompanion ? 2 : 0);
@@ -698,6 +732,11 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     normalizeWind(auxSurface.u10mMps, auxSurface.v10mMps, shouldRotatePair(source.upstream.auxSurface?.u10mMps?.field, source.upstream.auxSurface?.v10mMps?.field, null));
     for (let i = 0; i < levels.length; i++) {
       normalizeWind(auxLevels.uWindMps?.[i], auxLevels.vWindMps?.[i], shouldRotatePair(source.upstream.auxLevels?.uWindMps?.field, source.upstream.auxLevels?.vWindMps?.field, levels[i]!));
+    }
+
+    if (source.derivedPbl) {
+      deriveBoundaryLayerHeight(auxSurface.pblHeightM!, staticGeom, psRes.decoded, t2mRes.decoded, qv2mRes.decoded,
+        firstProfileResults.map(result => result.decoded), secondProfileResults.map(result => result.decoded), auxLevels);
     }
 
     const sensible = instantaneousFluxes

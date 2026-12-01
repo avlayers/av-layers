@@ -21,8 +21,8 @@ surfaces. Configured precipitation accumulations use same-run companions to
 recover trailing rates with the shared interval kernel and GRIB packing
 tolerances.
 
-ICON-EU reads DWD's native triangular mesh through the v1 URLs in the source
-configuration ([announcement](https://www.dwd.de/DE/leistungen/opendata/neuigkeiten/opendata_september2026_1.html)).
+ICON-EU and ICON (global R03B07, bounded to New Zealand by its output grid) read
+DWD's native triangular mesh through the v1 URLs in the source configuration ([announcement](https://www.dwd.de/DE/leistungen/opendata/neuigkeiten/opendata_september2026_1.html)).
 [grib.ts](grib.ts) accepts uncompressed grid template 3.101 objects that match
 the configured `nativeGrid` number, UUID and point count, and decodes simple or
 CCSDS packing; [codec/ccsds.ts](codec/ccsds.ts) is a bounded pure-TypeScript
@@ -55,6 +55,13 @@ The regular output grid, coverage and terrain subdivision remain configured in
 DWD's former field-specific regular-grid interpolation
 ([DWD interpolation guide](https://www.dwd.de/DE/leistungen/opendata/help/modelle/Opendata_cdo_EN.pdf?__blob=publicationFile&v=3)).
 Native U/V are Earth-relative east/north components.
+
+ICON global publishes `TD_2M` and no `MH`. A `specificHumidity2m` field with
+`conversion: dewpoint-to-specific-humidity` converts dewpoint with surface
+pressure, and `derivedSurface.pblHeightM: bulk-richardson` computes boundary-layer
+depth from the model-level columns ([science](../../../../docs/science.md#input-fields)).
+The donor map is the reusable regridding step: the same `CLAT`/`CLON` mapping can
+serve another regular grid, such as a future NZ WRF forcing domain.
 
 See [science](../../../../docs/science.md#input-fields) for midpoint heights and
 flux recovery, and [third-party notices](../../../../THIRD_PARTY_NOTICES.txt).
