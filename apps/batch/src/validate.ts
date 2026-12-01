@@ -29,19 +29,27 @@ export const sha256 = (data: Uint8Array): string => createHash('sha256').update(
 const validationSeal = Symbol('ValidatedBuild');
 export interface ValidatedBuild { readonly [validationSeal]: true; readonly root: string; readonly manifest: ManifestV5; readonly hash: string }
 const seals = new WeakSet<object>();
-const remoteSeals = new WeakMap<object, ObjectStorage>();
+/** The store a remote validation checked, and the exact receipt set it verified there. */
+interface RemoteSeal { readonly store: ObjectStorage; readonly objects: readonly ObjectReceipt[] }
+const remoteSeals = new WeakMap<object, RemoteSeal>();
 const manifestHash = (manifest: ManifestV5): string => sha256(Buffer.from(JSON.stringify(manifest)));
-function validatedResult(root: string, manifest: ManifestV5, remoteStore?: ObjectStorage): ValidatedBuild {
+function validatedResult(root: string, manifest: ManifestV5, remote?: RemoteSeal): ValidatedBuild {
   const result = { [validationSeal]: true as const, root: resolve(root), manifest, hash: manifestHash(manifest) };
   Object.defineProperty(result, validationSeal, { enumerable: false });
   seals.add(result);
-  if (remoteStore) remoteSeals.set(result, remoteStore);
+  if (remote) remoteSeals.set(result, remote);
   return Object.freeze(result);
 }
 
 export function assertValidatedBuild(root: string, manifest: ManifestV5, result: ValidatedBuild, remoteStore?: ObjectStorage): void {
   if (!seals.has(result) || result[validationSeal] !== true || result.root !== resolve(root) || result.hash !== manifestHash(result.manifest) || result.hash !== manifestHash(manifest)) throw new Error('Build validation result is missing or changed');
-  if (remoteStore && remoteSeals.get(result) !== remoteStore) throw new Error('Build validation result does not cover this remote store');
+  if (remoteStore && remoteSeals.get(result)?.store !== remoteStore) throw new Error('Build validation result does not cover this remote store');
+}
+
+/** Receipts that `validateBuild` verified against this manifest and store, for reuse in the same process. */
+export function validatedRemoteObjects(root: string, manifest: ManifestV5, result: ValidatedBuild, store: ObjectStorage): readonly ObjectReceipt[] {
+  assertValidatedBuild(root, manifest, result, store);
+  return remoteSeals.get(result)!.objects;
 }
 
 export function assertTerrainManifestBinding(manifest: ManifestV5, terrain: NonNullable<ManifestV5['surfaces'][number]['terrain']>, descriptor: Awaited<ReturnType<typeof validateSparsePreparedTerrain>>['descriptor'], arrayBytes: number, product: ProductDefinition): void {
@@ -190,16 +198,20 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
     const wind = await localWindData(root, manifest);
     if (!wind || wind.reference.sha256 !== manifest.mapData.sha256 || wind.reference.bytes !== manifest.mapData.bytes) throw new Error('Invalid numeric wind root digest');
   }
+  let sealed: RemoteSeal | undefined;
   if (remote) {
+    // Check and seal one private copy so a caller cannot change the receipts after verification.
+    const objects = Object.freeze(remote.objects.map(({ key, bytes, sha256, etag }) => Object.freeze({ key, bytes, sha256, etag })));
     const expected = [...provenanceObjects(provenance.value), ...(await buildObjects(root, manifest, remote))];
-    const byKey = new Map(remote.objects.map(object => [object.key, object]));
-    if (byKey.size !== remote.objects.length || byKey.size !== expected.length || expected.some(item => {
+    const byKey = new Map(objects.map(object => [object.key, object]));
+    if (byKey.size !== objects.length || byKey.size !== expected.length || expected.some(item => {
       const object = byKey.get(item.key);
       return !object || object.sha256 !== item.sha256 || (item.bytes !== undefined && object.bytes !== item.bytes);
     })) throw new Error('Remote receipt artifact set mismatch');
-    await verifyObjectReceipts(remote.store, remote.objects, remote.signal);
+    await verifyObjectReceipts(remote.store, objects, remote.signal);
+    sealed = { store: remote.store, objects };
   }
-  return validatedResult(root, manifest, remote?.store);
+  return validatedResult(root, manifest, sealed);
 }
 
 interface PackedGroup {

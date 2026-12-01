@@ -8,7 +8,7 @@ import type { RegularLatLonGrid } from '@av/contracts';
 import { TerrainTestStorage } from './terrain/test-fixtures.js';
 import { sampleShardKey } from './sample-pack-v5.js';
 import { servingGroupResources, writeServingGroups, type HourSamplePart } from './serving-groups.js';
-import { MAX_V5_SHARD_BYTES } from './capacity.js';
+import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';
 
 const disk = vi.hoisted(() => ({ available: undefined as number | undefined, beforeCheck: undefined as (() => Promise<void>) | undefined, shardBytes: undefined as number | undefined }));
 vi.mock('./capacity.js', async importOriginal => {
@@ -56,17 +56,17 @@ function packed(firstFrame: number, frameCount: number) {
   }
   return { layout, bytes };
 }
-async function fixture() {
+async function fixture(partFrames = 10) {
   const root = await mkdtemp(join(tmpdir(), 'av-serving-')); roots.push(root);
   const store = new Store(), parts: HourSamplePart[] = [];
-  for (let firstFrame = 0; firstFrame < 40; firstFrame += 10) {
-    const { layout, bytes } = packed(firstFrame, 10), group = firstFrame / 10;
+  for (let firstFrame = 0; firstFrame < 40; firstFrame += partFrames) {
+    const { layout, bytes } = packed(firstFrame, partFrames), group = firstFrame / partFrames;
     const shards = layout.shards.map((shard, index) => {
       const key = sampleShardKey('gfs', 'build', 'fine', index, group, 'samples', 'hour'), data = bytes[index]!;
       store.objects.set(key, data);
-      return { key, bytes: data.length, sha256: digest(data), firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (10 * layers * 5) };
+      return { key, bytes: data.length, sha256: digest(data), firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (partFrames * layers * 5) };
     });
-    parts.push({ firstFrame, frameCount: 10, shards });
+    parts.push({ firstFrame, frameCount: partFrames, shards });
   }
   return { root, store, parts, model: 'gfs', buildId: 'build', surfaceId: 'fine', grid, blockIds: blocks, layers };
 }
@@ -141,7 +141,15 @@ it('lets the merger reject corrupted linked inputs before publishing serving obj
   expect((await readdir(input.root)).filter(name => name.startsWith('.serving-'))).toEqual([]);
 });
 it('streams40 frames across a source-part boundary with exact values/flags and one GET per input', async () => {
-  const input = await fixture(), result = await writeServingGroups(input);
+  const input = await fixture(), get = input.store.get.bind(input.store);
+  let active = 0, peak = 0;
+  vi.spyOn(input.store, 'get').mockImplementation(async (...args) => {
+    active++; peak = Math.max(peak, active);
+    try { await new Promise(resolve => setTimeout(resolve, 2)); return await get(...args); } finally { active--; }
+  });
+  const result = await writeServingGroups(input);
+  // The first group stages its three source parts together.
+  expect(peak).toBe(3);
   expect(result.shards.map(shard => [shard.firstFrame, shard.frameCount])).toEqual([[0, 24], [24, 16]]);
   for (const shard of result.shards) {
     const expected = packed(shard.firstFrame, shard.frameCount).bytes[shard.blockShard]!;
@@ -154,7 +162,8 @@ it('streams40 frames across a source-part boundary with exact values/flags and o
   expect((await readdir(input.root)).filter(name => name.startsWith('.serving-'))).toEqual([]);
   const resources = servingGroupResources(input);
   expect(resources.sourceBytes).toBe(resources.outputBytes);
-  expect(resources.workingBytes).toBeLessThan(300 * 1024 ** 2);
+  expect([resources.stageLanes, resources.uploadLanes]).toEqual([3, 1]);
+  expect(resources.workingBytes - 4 * MAX_V5_SHARD_BYTES * 4).toBeLessThan(20 * 1024 ** 2);
 });
 it('cleans staged files after a later failure and retries immutable completed outputs', async () => {
   const input = await fixture(), key = input.parts[3]!.shards[0]!.key, original = input.store.objects.get(key)!;
@@ -167,7 +176,7 @@ it('cleans staged files after a later failure and retries immutable completed ou
   await expect(writeServingGroups(input)).resolves.toMatchObject({ shards: expect.arrayContaining([expect.objectContaining({ firstFrame: 24, frameCount: 16 })]) });
   expect(input.store.buffers.length - before).toBe(1);
 });
-it('uploads with two distinct reusable buffers, preserves order and exact bytes, and reserves both lanes', async () => {
+it('uploads with one reusable buffer per lane, preserves order and exact bytes, and reserves every lane', async () => {
   disk.shardBytes = 75 * 1024;
   const input = await fixture(), put = input.store.put.bind(input.store);
   let active = 0, peak = 0;
@@ -181,10 +190,12 @@ it('uploads with two distinct reusable buffers, preserves order and exact bytes,
     } finally { active--; }
   });
   const remote = servingGroupResources(input), local = servingGroupResources(input, new Set(), false);
-  expect(remote.workingBytes - local.workingBytes).toBe(4 * MAX_V5_SHARD_BYTES);
+  // The largest group has three output shards, so three lanes are admitted.
+  expect(remote.uploadLanes).toBe(3);
+  expect(remote.workingBytes - local.workingBytes).toBe(4 * MAX_V5_SHARD_BYTES * (remote.stageLanes + remote.uploadLanes - 1));
   const result = await writeServingGroups(input);
-  expect(peak).toBe(2); expect(active).toBe(0);
-  expect(new Set(input.store.buffers).size).toBe(2);
+  expect(peak).toBe(3); expect(active).toBe(0);
+  expect(new Set(input.store.buffers).size).toBe(3);
   expect(result.objects.map(object => object.key)).toEqual(result.shards.map(shard => shard.key));
   for (const shard of result.shards) {
     const expected = packed(shard.firstFrame, shard.frameCount).bytes[shard.blockShard]!;
@@ -194,19 +205,20 @@ it('uploads with two distinct reusable buffers, preserves order and exact bytes,
   expect(result.phasesMs).toEqual({ stageMs: expect.any(Number), mergeMs: expect.any(Number), uploadMs: expect.any(Number) });
   expect(result.phasesMs.uploadMs).toBeGreaterThan(0);
 });
-it.each(['failure', 'abort'] as const)('drains both admitted uploads before cleanup on %s and retries immutable outputs', async mode => {
+it.each(['failure', 'abort'] as const)('drains every admitted upload before cleanup on %s and retries immutable outputs', async mode => {
   disk.shardBytes = 75 * 1024;
   const input = await fixture(), controller = new AbortController(), put = input.store.put.bind(input.store);
-  const keys: string[] = [];
+  const keys: string[] = [], lanes = servingGroupResources(input).uploadLanes;
   let release!: () => void, started!: () => void, active = 0, settled = false;
   const blocked = new Promise<void>(resolve => { release = resolve; });
   const admitted = new Promise<void>(resolve => { started = resolve; });
   const spy = vi.spyOn(input.store, 'put').mockImplementation(async (...args) => {
     keys.push(args[0]); active++;
     try {
-      if (keys.length === 2) {
-        started(); await blocked;
-      } else if (keys.length === 1) {
+      if (keys.length > 1) {
+        if (keys.length === lanes) started();
+        await blocked;
+      } else {
         await admitted;
         if (mode === 'failure') throw new Error('upload failed');
         controller.abort(new Error('upload aborted'));
@@ -218,7 +230,8 @@ it.each(['failure', 'abort'] as const)('drains both admitted uploads before clea
   const rejected = expect(work).rejects.toThrow(mode === 'failure' ? 'upload failed' : 'upload aborted');
   await admitted;
   await new Promise(resolve => setTimeout(resolve, 10));
-  expect(settled).toBe(false); expect(active).toBe(1); expect(keys).toHaveLength(2);
+  expect(lanes).toBe(3);
+  expect(settled).toBe(false); expect(active).toBe(lanes - 1); expect(keys).toHaveLength(lanes);
   expect((await readdir(input.root)).some(name => name.startsWith('.serving-'))).toBe(true);
   release(); await rejected;
   expect(active).toBe(0);
@@ -234,4 +247,75 @@ it('settles cancellation and removes staged files without publishing an incomple
   await expect(writeServingGroups({ ...input, signal: controller.signal })).rejects.toThrow('stop compaction');
   expect(input.store.buffers).toEqual([]);
   expect((await readdir(input.root)).filter(name => name.startsWith('.serving-'))).toEqual([]);
+});
+
+it('falls back to fewer lanes when the live working set is short', async () => {
+  const input = await fixture(), get = input.store.get.bind(input.store), lane = 4 * MAX_V5_SHARD_BYTES;
+  vi.spyOn(process, 'memoryUsage').mockReturnValue({ ...process.memoryUsage(), rss: BUILD_BUDGETS.workingSetBytes - 3.5 * lane });
+  let active = 0, peak = 0;
+  vi.spyOn(input.store, 'get').mockImplementation(async (...args) => {
+    active++; peak = Math.max(peak, active);
+    try { await new Promise(resolve => setTimeout(resolve, 2)); return await get(...args); } finally { active--; }
+  });
+  try {
+    // Three stage lanes plus one upload lane need four reservations; two plus one fit.
+    await writeServingGroups(input);
+    expect(peak).toBe(2);
+  } finally { vi.mocked(process.memoryUsage).mockRestore(); }
+});
+it('rejects memory admission before deleting outputs or starting any transfer', async () => {
+  const input = await fixture(), output = join(input.root, sampleShardKey('gfs', 'build', 'fine', 0, 0));
+  await mkdir(dirname(output), { recursive: true }); await writeFile(output, 'previous attempt');
+  vi.spyOn(process, 'memoryUsage').mockReturnValue({ ...process.memoryUsage(), rss: BUILD_BUDGETS.workingSetBytes - 4 * MAX_V5_SHARD_BYTES });
+  try {
+    await expect(writeServingGroups(input)).rejects.toThrow('Serving compaction exceeds memory budget');
+  } finally { vi.mocked(process.memoryUsage).mockRestore(); }
+  expect(input.store.gets).toEqual([]);
+  expect(input.store.buffers).toEqual([]);
+  expect(await readFile(output, 'utf8')).toBe('previous attempt');
+  expect((await readdir(input.root)).filter(name => name.startsWith('.serving-'))).toEqual([]);
+});
+it('counts outputs of a previous attempt as reclaimable disk', async () => {
+  const input = await fixture(), needed = servingGroupResources(input).diskBytes;
+  const output = join(input.root, sampleShardKey('gfs', 'build', 'fine', 0, 0));
+  await mkdir(dirname(output), { recursive: true }); await writeFile(output, Buffer.alloc(1000));
+  disk.available = needed - 1000;
+  await expect(writeServingGroups(input)).resolves.toHaveProperty('shards');
+});
+it('does not credit a hard-linked previous output as reclaimable disk', async () => {
+  const input = await fixture(), needed = servingGroupResources(input).diskBytes;
+  const output = join(input.root, sampleShardKey('gfs', 'build', 'fine', 0, 0));
+  await mkdir(dirname(output), { recursive: true }); await writeFile(output, Buffer.alloc(1000));
+  await link(output, join(input.root, 'other-link'));
+  disk.available = needed - 1000;
+  await expect(writeServingGroups(input)).rejects.toThrow('Insufficient serving compaction disk');
+  expect(input.store.gets).toEqual([]);
+  expect((await readFile(output)).length).toBe(1000);
+});
+it('caps staging at four lanes when a group has more source shards', async () => {
+  // Five-frame source parts put five of them in the first 24-frame group.
+  const input = await fixture(5), get = input.store.get.bind(input.store), put = input.store.put.bind(input.store);
+  const resources = servingGroupResources(input);
+  expect(resources.stageLanes).toBe(4);
+  let gets = 0, peakGets = 0, puts = 0, peakPuts = 0;
+  vi.spyOn(input.store, 'get').mockImplementation(async (...args) => {
+    gets++; peakGets = Math.max(peakGets, gets);
+    try { await new Promise(resolve => setTimeout(resolve, 2)); return await get(...args); } finally { gets--; }
+  });
+  vi.spyOn(input.store, 'put').mockImplementation(async (...args) => {
+    puts++; peakPuts = Math.max(peakPuts, puts);
+    try { await new Promise(resolve => setTimeout(resolve, 2)); return await put(...args); } finally { puts--; }
+  });
+  const result = await writeServingGroups(input);
+  expect(peakGets).toBe(4);
+  expect(peakPuts).toBe(resources.uploadLanes);
+  for (const part of input.parts) for (const shard of part.shards) expect(input.store.gets.filter(key => key === shard.key)).toHaveLength(1);
+  for (const shard of result.shards) expect(input.store.objects.get(shard.key)).toEqual(new Uint8Array(packed(shard.firstFrame, shard.frameCount).bytes[shard.blockShard]!));
+});
+it('reserves no download lane when every input is local', async () => {
+  const input = await fixture(), keys = await localInputs(input), resources = servingGroupResources(input, keys);
+  expect([resources.stageLanes, resources.uploadLanes]).toEqual([1, 1]);
+  expect(resources.workingBytes - servingGroupResources(input, keys, false).workingBytes).toBe(0);
+  await expect(writeServingGroups(input)).resolves.toHaveProperty('shards');
+  expect(input.store.gets.filter(key => keys.has(key))).toEqual([]);
 });

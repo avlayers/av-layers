@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { link, mkdir, mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CELL_BYTES, SAMPLE_BLOCK_SIZE, type Grid } from '@av/contracts';
 import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
@@ -67,8 +67,33 @@ interface PlannedGroup {
   readonly shards: readonly PlannedShard[];
 }
 
-function uploadLanes(groups: readonly PlannedGroup[]): number {
-  return Math.min(2, Math.max(1, ...groups.map(group => group.shards.length)));
+/** Lane caps, largest first; staging and uploads each take up to the cap their work needs, and each remote lane reserves four shard copies. */
+const TRANSFER_LANES = [4, 2, 1] as const;
+
+interface ServingTransfers { readonly stage: number; readonly upload: number; readonly workingBytes: number }
+
+/** Pick lanes for the whole invocation from its largest group so reader buffers stay covered across groups. */
+function servingTransfers(input: ServingPlan, groups: readonly PlannedGroup[], localInputs: ReadonlySet<string>, remote: boolean, mergeBytes: number, availableBytes: number): ServingTransfers {
+  // Borrowed local/upload buffer plus bounded SDK body, concatenation and transport storage.
+  const lane = 4 * MAX_V5_SHARD_BYTES;
+  if (!remote) {
+    if (lane + mergeBytes > availableBytes) throw new Error('Serving compaction exceeds memory budget');
+    return { stage: 1, upload: 0, workingBytes: lane + mergeBytes };
+  }
+  const staged = new Set<number>();
+  let stageWork = 0, uploadWork = 1;
+  for (const group of groups) {
+    const fresh = group.sources.filter(source => !staged.has(source.partIndex));
+    for (const source of fresh) staged.add(source.partIndex);
+    stageWork = Math.max(stageWork, fresh.reduce((n, source) => n + input.parts[source.partIndex]!.shards.filter(shard => !localInputs.has(shard.key)).length, 0));
+    uploadWork = Math.max(uploadWork, group.shards.length);
+  }
+  for (const lanes of TRANSFER_LANES) {
+    // Hard links stage local inputs without buffers, so they need a lane but no reservation.
+    const downloads = Math.min(lanes, stageWork), upload = Math.min(lanes, uploadWork), workingBytes = lane * (downloads + upload) + mergeBytes;
+    if (workingBytes <= availableBytes) return { stage: Math.max(1, downloads), upload, workingBytes };
+  }
+  throw new Error('Serving compaction exceeds memory budget');
 }
 
 function assertHourLayout(layout: ShardedSamplePackLayout, shards: readonly HourSampleShard[]): void {
@@ -131,11 +156,13 @@ function digest(bytes: Uint8Array): string {
 }
 
 /** Additional disk holds outputs and live remote inputs; local inputs use hardlinks. */
-export function servingGroupResources(input: ServingPlan, localInputs: ReadonlySet<string> = new Set(), remoteUploads = true): { diskBytes: number; workingBytes: number; sourceBytes: number; outputBytes: number } {
-  return estimateGroupResources(input, planGroups(input), localInputs, remoteUploads);
+export function servingGroupResources(input: ServingPlan, localInputs: ReadonlySet<string> = new Set(), remoteUploads = true): { diskBytes: number; workingBytes: number; sourceBytes: number; outputBytes: number; stageLanes: number; uploadLanes: number } {
+  const groups = planGroups(input), estimate = estimateGroupResources(input, groups, localInputs);
+  const transfers = servingTransfers(input, groups, localInputs, remoteUploads, estimate.mergeBytes, BUILD_BUDGETS.workingSetBytes);
+  return { diskBytes: estimate.diskBytes, workingBytes: transfers.workingBytes, sourceBytes: estimate.sourceBytes, outputBytes: estimate.outputBytes, stageLanes: transfers.stage, uploadLanes: transfers.upload };
 }
 
-function estimateGroupResources(input: ServingPlan, groups: readonly PlannedGroup[], localInputs: ReadonlySet<string>, remoteUploads: boolean) {
+function estimateGroupResources(input: ServingPlan, groups: readonly PlannedGroup[], localInputs: ReadonlySet<string>) {
   const partBytes = input.parts.map(part => part.shards.reduce((n, shard) => n + shard.bytes, 0));
   const stagedBytes = input.parts.map(part => part.shards.reduce((n, shard) => n + (localInputs.has(shard.key) ? 0 : shard.bytes), 0));
   const lastUse = input.parts.map((_, index) => Math.max(...groups.filter(group => group.sources.some(source => source.partIndex === index)).map(group => group.group)));
@@ -150,8 +177,7 @@ function estimateGroupResources(input: ServingPlan, groups: readonly PlannedGrou
     for (const index of staged) if (lastUse[index] === group.group) staged.delete(index);
   }
   if (![diskBytes, sourceBytes, outputBytes, mergeBytes].every(Number.isSafeInteger) || outputBytes > BUILD_BUDGETS.numericBytes || sourceBytes > BUILD_BUDGETS.numericBytes) throw new Error('Serving sample bytes exceed build budget');
-  // Borrowed local/upload buffer plus bounded SDK body, concatenation and transport storage.
-  return { diskBytes, workingBytes: 4 * MAX_V5_SHARD_BYTES * (remoteUploads ? uploadLanes(groups) : 1) + mergeBytes, sourceBytes, outputBytes };
+  return { diskBytes, sourceBytes, outputBytes, mergeBytes };
 }
 
 /** Stage each verified input once; merger cursors retain only individual blocks. */
@@ -159,8 +185,6 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
   const groups = planGroups(input), localInputs = new Set<string>();
   input.signal?.throwIfAborted();
   await mkdir(input.root, { recursive: true });
-  // These canonical outputs belong to this compaction attempt; immutable remote keys remain protected.
-  for (const group of groups) for (const shard of group.shards) await rm(localPath(input.root, shard.key), { force: true });
   for (const part of input.parts) for (const shard of part.shards) {
     input.signal?.throwIfAborted();
     try {
@@ -169,12 +193,24 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
       localInputs.add(shard.key);
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
-  const resources = estimateGroupResources(input, groups, localInputs, !!input.store);
+  // Outputs left by an earlier attempt are replaced below, so their space counts as available.
+  let replacedBytes = 0;
+  for (const group of groups) for (const shard of group.shards) {
+    try {
+      // Only a plain single-link file frees its blocks when removed.
+      const file = await lstat(localPath(input.root, shard.key));
+      if (file.isFile() && file.nlink === 1) replacedBytes += file.size;
+    }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  }
+  const resources = estimateGroupResources(input, groups, localInputs);
   const disk = await statfs(input.root);
-  if (disk.bavail * disk.bsize < resources.diskBytes) throw new Error(`Insufficient serving compaction disk: requires ${resources.diskBytes} bytes`);
-  if (process.memoryUsage().rss + resources.workingBytes > BUILD_BUDGETS.workingSetBytes) throw new Error('Serving compaction exceeds memory budget');
+  if (disk.bavail * disk.bsize + replacedBytes < resources.diskBytes) throw new Error(`Insufficient serving compaction disk: requires ${resources.diskBytes} bytes`);
+  const transfers = servingTransfers(input, groups, localInputs, !!input.store, resources.mergeBytes, BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss);
+  // These canonical outputs belong to this compaction attempt; immutable remote keys remain protected.
+  for (const group of groups) for (const shard of group.shards) await rm(localPath(input.root, shard.key), { force: true });
   const staging = await mkdtemp(join(input.root, '.serving-'));
-  const readers = Array.from({ length: input.store ? uploadLanes(groups) : 0 }, () => createLocalFileReader(MAX_V5_SHARD_BYTES));
+  const readers = Array.from({ length: transfers.upload }, () => createLocalFileReader(MAX_V5_SHARD_BYTES));
   const staged = new Set<number>(), lastUse = input.parts.map((_, index) => Math.max(...groups.filter(group => group.sources.some(source => source.partIndex === index)).map(group => group.group)));
   const shards: ServingSampleShard[] = [], objects: ObjectReceipt[] = [];
   const phasesMs = { stageMs: 0, mergeMs: 0, uploadMs: 0 };
@@ -196,10 +232,9 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
     for (const group of groups) {
       input.signal?.throwIfAborted();
       let started = Date.now();
-      for (const source of group.sources) if (!staged.has(source.partIndex)) {
-        for (const hour of input.parts[source.partIndex]!.shards) await stage(hour);
-        staged.add(source.partIndex);
-      }
+      const fresh = group.sources.filter(source => !staged.has(source.partIndex)).map(source => source.partIndex);
+      await runConcurrent(fresh.flatMap(index => input.parts[index]!.shards), transfers.stage, stage);
+      for (const index of fresh) staged.add(index);
       phasesMs.stageMs += Date.now() - started;
       const sources: ShardedSamplePackInput[] = group.sources.map(source => ({ root: staging,
         channelCount: input.parts[source.partIndex]!.frameCount * input.layers,

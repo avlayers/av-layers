@@ -5,7 +5,7 @@ import { assertSparseCoverageHalo, CELL_BYTES, canonicalGridJson, sparseCoverage
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { ObjectStorage } from './storage.js';
-import { assertTerrainManifestBinding, assertValidatedBuild, localPath, sha256, validateBuild, type ValidatedBuild } from './validate.js';
+import { assertTerrainManifestBinding, assertValidatedBuild, localPath, sha256, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
 import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './capacity.js';
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
@@ -76,19 +76,27 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
     throw new Error('Manifest numeric wind declaration mismatch');
   }
   let numeric = options.publishNumericWind && !options.receiptsOnly ? await localWindData(root, manifest, options.signal) : null;
-  let numericReceipts: ObjectReceipt[] = [];
+  let numericReceipts: ObjectReceipt[] = [], receiptObjects: ObjectReceipt[] | undefined;
   if (options.publishNumericWind && options.receiptsOnly) {
     const parallel = await import('./parallel.js'), plan = await parallel.readBuildPlan(localPath(root, 'plan.json'));
     if (!plan.numericWind) throw new Error('Forecast plan does not admit numeric wind');
-    await parallel.verifyBuildReceipts(root, manifest, store, options.signal, undefined, receipts => { numericReceipts = receipts; });
-    const rootKey = `builds/${manifest.model}/${manifest.buildId}/map-data.json`;
-    const localRoot = await readLocalFile(localPath(root, rootKey), WIND_ROOT_LIMIT).catch((error: NodeJS.ErrnoException) => {
-      if (error?.code === 'ENOENT') return null;
-      throw error;
-    });
-    const bytes = localRoot ?? (await store.get(rootKey, undefined, WIND_ROOT_LIMIT, options.signal))?.bytes;
-    if (!bytes) throw new Error('Numeric wind root missing');
-    numeric = { reference: { bytes: bytes.length, sha256: sha256(bytes) }, objects: [] };
+    const rootKey = `builds/${manifest.model}/${manifest.buildId}/map-data.json`, windPrefix = rootKey.replace(/\.json$/, '/');
+    if (options.validated) {
+      // validateBuild verified these wind receipts against manifest.mapData in this store; verifyRemoteWind rechecks them before CAS.
+      if (!manifest.mapData) throw new Error('Numeric wind publication requires verified artifacts');
+      numericReceipts = validatedRemoteObjects(root, manifest, options.validated, store).filter(object => object.key === rootKey || object.key.startsWith(windPrefix)).map(object => ({ ...object }));
+      numeric = { reference: { bytes: manifest.mapData.bytes, sha256: manifest.mapData.sha256 }, objects: [] };
+    } else {
+      // Keep the full receipt set for the validateBuild call below.
+      receiptObjects = await parallel.verifyBuildReceipts(root, manifest, store, options.signal, undefined, receipts => { numericReceipts = receipts; });
+      const localRoot = await readLocalFile(localPath(root, rootKey), WIND_ROOT_LIMIT).catch((error: NodeJS.ErrnoException) => {
+        if (error?.code === 'ENOENT') return null;
+        throw error;
+      });
+      const bytes = localRoot ?? (await store.get(rootKey, undefined, WIND_ROOT_LIMIT, options.signal))?.bytes;
+      if (!bytes) throw new Error('Numeric wind root missing');
+      numeric = { reference: { bytes: bytes.length, sha256: sha256(bytes) }, objects: [] };
+    }
   }
   if (options.publishNumericWind && !numeric) throw new Error('Numeric wind publication requires verified artifacts');
   if (manifest.mapData && numeric && (manifest.mapData.sha256 !== numeric.reference.sha256 || manifest.mapData.bytes !== numeric.reference.bytes)) throw new Error('Manifest numeric wind identity mismatch');
@@ -109,7 +117,7 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   if (!options.validated) {
     const product = getProduct(manifest.model);
     if (!product) throw new Error('No trusted publication recipe');
-    const objects = options.receiptsOnly ? await (await import('./parallel.js')).verifyBuildReceipts(root, manifest, store, options.signal) : undefined;
+    const objects = options.receiptsOnly ? receiptObjects ?? await (await import('./parallel.js')).verifyBuildReceipts(root, manifest, store, options.signal) : undefined;
     await validateBuild(root, manifest, await loadCoverage(product), product, objects && { store, objects, signal: options.signal });
   }
   const uploadStarted = Date.now();
@@ -320,7 +328,7 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
       }
     }
   }
-  for (const receipt of matchedReceipts) await verifyObjectReceipts(store, [receipt], signal);
+  await verifyObjectReceipts(store, matchedReceipts, signal);
   if (unreceipted.length) await runConcurrent(unreceipted, REMOTE_WIND_CONCURRENCY, item =>
     verifyRemoteHash(store, item.key, item.expectedHash, item.limit, item.bytes, signal, item.metadata)
   );

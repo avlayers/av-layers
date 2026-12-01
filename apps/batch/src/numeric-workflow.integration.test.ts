@@ -70,6 +70,11 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         get.mockClear();
         await publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true, publishNumericWind: true });
         expect(get.mock.calls.filter(([name, range]) => name.includes('/map-data/') && name.endsWith('.bin') && range)).toHaveLength(0);
+        // The sealed receipts replace a second verifyBuildReceipts pass: each frame descriptor is read once, by verifyRemoteWind.
+        const descriptorReads = get.mock.calls.filter(([name]) => /\/map-data\/[^/]+\.json$/.test(name)).map(([name]) => name);
+        expect(descriptorReads).toHaveLength(result.manifest.frames.length);
+        expect(new Set(descriptorReads).size).toBe(descriptorReads.length);
+        expect(get.mock.calls.some(([name]) => name.includes('/terrain/'))).toBe(false);
         object.bytes[0] ^= 1;
         await expect(publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true })).rejects.toThrow('object corrupt');
         object.bytes[0] ^= 1;
@@ -99,22 +104,39 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
           expect(peakRange).toBeGreaterThan(1);
           expect(peakRange).toBeLessThanOrEqual(4);
         } finally { rangeSpy.mockRestore(); }
-        const head = store.head.bind(store);
-        let active = 0, peak = 0, activeBytes = 0, peakBytes = 0;
+        const head = store.head.bind(store), put = store.put.bind(store);
+        let active = 0, peak = 0, activeBytes = 0, peakBytes = 0, heads = 0, peakHeads = 0;
         const maxShard = Math.max(...[...store.objects].filter(([name]) => name.includes('/map-data/') && name.endsWith('.bin')).map(([, item]) => item.bytes.length));
+        const wind = (name: string) => name.includes('/map-data/') || name.endsWith('/map-data.json');
+        const putSpy = vi.spyOn(store, 'put').mockImplementation(async (name, bytes, ...rest) => {
+          if (!wind(name)) return put(name, bytes, ...rest);
+          active++; activeBytes += bytes.byteLength; peak = Math.max(peak, active); peakBytes = Math.max(peakBytes, activeBytes);
+          try { await new Promise(resolve => setTimeout(resolve, 5)); return await put(name, bytes, ...rest); }
+          finally { active--; activeBytes -= bytes.byteLength; }
+        });
         const headSpy = vi.spyOn(store, 'head').mockImplementation(async name => {
-          if (!name.includes('/map-data/') && !name.endsWith('/map-data.json')) return head(name);
-          const size = store.objects.get(name)?.bytes.length ?? 0;
-          active++; activeBytes += size; peak = Math.max(peak, active); peakBytes = Math.max(peakBytes, activeBytes);
-          try { await new Promise(resolve => setTimeout(resolve, 25)); return await head(name); }
-          finally { active--; activeBytes -= size; }
+          if (!wind(name)) return head(name);
+          heads++; peakHeads = Math.max(peakHeads, heads);
+          try { await new Promise(resolve => setTimeout(resolve, 5)); return await head(name); }
+          finally { heads--; }
         });
         try {
+          // A retained build proves its existing wind objects; the receipt HEADs before CAS run as one bounded batch.
+          await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
+          expect(peak).toBe(0);
+          expect(peakHeads).toBeGreaterThan(1);
+          expect(peakHeads).toBeLessThanOrEqual(16);
+          peakHeads = 0;
+          // Without the objects, the local path uploads them again one at a time.
+          for (const name of [...store.objects.keys()]) if (wind(name)) store.objects.delete(name);
           await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
           expect(peak).toBe(1);
-          expect(peakBytes).toBeLessThanOrEqual(2 * maxShard);
+          expect(peakBytes).toBeLessThanOrEqual(maxShard);
           expect(activeBytes).toBe(0);
-        } finally { headSpy.mockRestore(); }
+          // Receipt HEADs before the pointer commit run as one bounded batch.
+          expect(peakHeads).toBeGreaterThan(1);
+          expect(peakHeads).toBeLessThanOrEqual(16);
+        } finally { putSpy.mockRestore(); headSpy.mockRestore(); }
       } });
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     const pointer = storedModelPointerSchema.parse(JSON.parse(Buffer.from(store.objects.get('catalog/gfs/latest.json')!.bytes).toString()));
