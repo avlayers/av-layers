@@ -27,7 +27,7 @@ function surface(name: string, log: string[]) {
 function fixture() {
   const log: string[] = [], states: OverlayState[] = [];
   const lift = surface('lift', log), raster = surface('raster', log);
-  const app = { onState: (state: OverlayState) => { states.push(state); }, beforeReveal: vi.fn(), onSelectedPending: vi.fn() };
+  const app = { onState: (state: OverlayState) => { states.push(state); }, beforeReveal: vi.fn(), onSelectedPending: vi.fn(), onRasterFallback: vi.fn() };
   const router = new LiftRouter(app, callbacks => lift.bind(callbacks) as unknown as LiftMapOverlay, callbacks => raster.bind(callbacks) as unknown as LiftSurface);
   const v4 = fixtureBuild(); v4.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const old = fixtureBuild();
@@ -86,6 +86,37 @@ it('draws a frame the lift map fails to load from the raster, and keeps the lift
   expect(f.log.at(-1)).toBe(`lift.select usable-lift-msl ${other}`);
   f.router.select(f.v4, 'usable-lift-agl', f.frame);
   expect(f.log.at(-1)).toBe(`raster.select usable-lift-agl ${f.frame}`);
+});
+
+it('reports each frame and build fallback once, and a throwing reporter never blocks the fallback', () => {
+  const f = fixture();
+  f.app.onRasterFallback.mockImplementation(() => { throw new Error('offline'); });
+  f.router.select(f.v4, 'usable-lift-msl', f.frame);
+  f.lift.stub.lastFailure = 'frame';
+  f.lift.emit({ replacementFailed: true });
+  expect(f.log.at(-1)).toBe(`raster.select usable-lift-msl ${f.frame}`);
+  f.router.select(f.v4, 'usable-lift-msl', f.v4.manifest.frames[1]!.id);
+  f.router.select(f.v4, 'usable-lift-msl', f.frame);
+  expect(f.app.onRasterFallback.mock.calls).toEqual([[f.v4, 'usable-lift-msl', 'frame']]);
+  f.router.select(f.v4, 'usable-lift-agl', f.v4.manifest.frames[1]!.id);
+  f.lift.unavailable.add(f.v4.manifest.buildId);
+  f.lift.emit({ replacementFailed: true, requested: { build: f.v4, layer: 'usable-lift-agl', frame: f.v4.manifest.frames[1]!.id } });
+  expect(f.app.onRasterFallback.mock.calls.at(-1)).toEqual([f.v4, 'usable-lift-agl', 'build']);
+  expect(f.app.onRasterFallback).toHaveBeenCalledTimes(2);
+});
+
+it('reports a GPU that cannot run the numeric map once per page, as a device fallback', () => {
+  const f = fixture(), stub = f.lift.stub as typeof f.lift.stub & { deviceUnavailable?: boolean };
+  f.router.select(f.v4, 'usable-lift-msl', f.frame);
+  stub.deviceUnavailable = true;
+  f.lift.unavailable.add(f.v4.manifest.buildId);
+  f.lift.emit({ replacementFailed: true, requested: { build: f.v4, layer: 'usable-lift-msl', frame: f.frame } });
+  expect(f.log.at(-1)).toBe(`raster.select usable-lift-msl ${f.frame}`);
+  const next = fixtureBuild(); next.manifest.mapData = { sha256: 'b'.repeat(64), bytes: 1 };
+  f.router.select(next, 'usable-lift-msl', f.frame);
+  f.lift.unavailable.add(next.manifest.buildId);
+  f.lift.emit({ replacementFailed: true, requested: { build: next, layer: 'usable-lift-msl', frame: f.frame } });
+  expect(f.app.onRasterFallback.mock.calls).toEqual([[f.v4, 'usable-lift-msl', 'device']]);
 });
 
 it('falls back per mosaic group, so a climb frame that fails leaves lift on the lift map', () => {

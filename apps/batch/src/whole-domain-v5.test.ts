@@ -33,6 +33,7 @@ import { assertUsefulHorizon, cleanup, publish, rollback, type CleanupSummary } 
 import { forecastObjects } from './publication-objects.js';
 import { createLocalFileReader, readLocalFile } from './local-file.js';
 import type { ArchiveTarget } from './render.js';
+import { openArchive } from './archive-reader.js';
 
 const publicationPolicy = vi.hoisted(() => ({ minHorizonHours: 6 }));
 vi.mock('@av/contracts/models', async importOriginal => {
@@ -370,6 +371,28 @@ describe('whole-domain v5 production', () => {
     expect(store.objects.has(orphan)).toBe(false);
     expect(store.objects.has(shardKey)).toBe(true);
     expect(store.objects.has(rootKey)).toBe(true);
+  }, 60_000);
+
+  it('keeps only a coarse raster pyramid when numeric map-data draws the detail', async () => {
+    const setup = await fixture(), out = await root('wd-numeric-coarse-raster');
+    const configured = { ...product, modelId: 'gfs', frameHours: [12, 24], maxNativeZoom: 2 };
+    const tiles = Uint8Array.of(255, 255, 31);
+    const mask = { ...nativeMask, maxZoom: 2, tiles }, fine = { ...setup.fine.mask, maxZoom: 2, tiles };
+    setup.fine = { mask: fine, ...describeSparseCoverage(fine, configured) };
+    const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
+    const full = await readV5(await buildForecast({ out: await root('wd-numeric-full-raster'), cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true }));
+    expect(full.mapData).toBeDefined();
+    expect(full.artifacts.every(artifact => artifact.maxZoom === undefined)).toBe(true);
+    const manifest = await readV5(await buildForecast({ out, cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true, coarseRaster: true }));
+    expect(manifest.mapData).toBeDefined();
+    expect(manifest.surfaces.find(surface => surface.kind === 'fine')!.coverage.maxZoom).toBe(2);
+    expect(manifest.artifacts.length).toBeGreaterThan(0);
+    expect(manifest.artifacts.every(artifact => artifact.maxZoom === 0)).toBe(true);
+    expect((manifest.metrics.capacity as { rasterMaxZoom: number }).rasterMaxZoom).toBe(0);
+    for (const artifact of manifest.artifacts) {
+      const archive = await openArchive(join(out, artifact.tilesKey));
+      try { expect((await archive.reader.getHeader()).maxZoom).toBe(0); } finally { await archive.close(); }
+    }
   }, 60_000);
 
   it('publishes a sealed build and refuses rollback to corrupted dependencies', async () => {

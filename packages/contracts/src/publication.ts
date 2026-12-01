@@ -33,7 +33,12 @@ const timestamp = z.iso.datetime();
 const key = z.string().min(1);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 export const frameSchema = z.object({ id: key, validTime: timestamp, intervalStart: timestamp, intervalEnd: timestamp });
-export const artifactSchema = z.object({ layer: layerIdSchema, frame: key, tilesKey: key, tilesSha256: sha256 });
+/**
+ * `maxZoom` is the archive's highest zoom when it stops below its surface's coverage zoom: builds with
+ * numeric map-data keep only a coarse raster fallback. Older clients strip the field and keep working.
+ */
+export const artifactSchema = z.object({ layer: layerIdSchema, frame: key, tilesKey: key, tilesSha256: sha256,
+  maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM).optional() });
 export const methodIdentitySchema = z.object({ id: key, hash: sha256 });
 export const coverageReferenceSchema = z.object({ id: key, hash: sha256, maskKey: key, maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM) });
 export const publicationShape = {
@@ -112,6 +117,20 @@ const surfaceV5Schema = z.strictObject({
   }).optional()
 });
 export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
+/** Zoom levels a build with numeric map-data drops from its raster lift fallback; each level dropped removes about three quarters of the tiles. */
+export const RASTER_FALLBACK_ZOOM_DROP = 2;
+/** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; publishers wait for it before writing coarse builds. */
+export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
+/** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
+export function rasterZoomFor(maxZoom: number, numericMapData: boolean): number {
+  return numericMapData ? Math.max(0, maxZoom - RASTER_FALLBACK_ZOOM_DROP) : maxZoom;
+}
+/** The highest zoom of a layer's raster archives: the coverage zoom, or the coarse zoom every archive of the layer records. */
+export function layerRasterMaxZoom(manifest: Pick<ManifestV5, 'surfaces' | 'artifacts'>, layer: LayerId): number {
+  const surface = manifest.surfaces.find(item => item.layers.includes(layer));
+  if (!surface) throw new Error(`No surface owns ${layer}`);
+  return manifest.artifacts.find(artifact => artifact.layer === layer)?.maxZoom ?? surface.coverage.maxZoom;
+}
 const { source, tool, palettes, metrics, ...publicationIdentity } = publicationShape;
 const manifestV5BaseSchema = z.strictObject({
   version: z.literal(5), ...publicationIdentity, surfaces: z.array(surfaceV5Schema).min(1).max(2),
@@ -235,8 +254,10 @@ function validateV5Records(manifest: ManifestV5): void {
   if (owned.size !== layers.size || manifest.layers.some(layer => !owned.has(layer))) throw new Error('Incomplete layer ownership');
   if (manifest.mapData && (!kinds.has('native') || !kinds.has('fine'))) throw new Error('Missing wind surface');
   if (manifest.artifacts.length !== mapFrames.size * renderedLayers(manifest.layers, manifest.descriptors.layers).length) throw new Error('Invalid artifact count');
-  const combinations = new Set<string>();
+  const combinations = new Set<string>(), rasterZoom = manifest.artifacts[0]?.maxZoom;
   for (const artifact of manifest.artifacts) {
+    const surface = manifest.surfaces.find(item => item.layers.includes(artifact.layer));
+    if (artifact.maxZoom !== rasterZoom || (rasterZoom !== undefined && (!manifest.mapData || surface?.kind !== 'fine' || rasterZoom >= surface.coverage.maxZoom))) throw new Error('Invalid raster zoom');
     const combination = `${artifact.layer}/${artifact.frame}`;
     if (!layers.has(artifact.layer) || manifest.descriptors.layers[artifact.layer]?.delivery === 'samples-only' || !mapFrames.has(artifact.frame) || combinations.has(combination)
       || artifact.tilesKey !== `${prefix}/${artifact.layer}/${artifact.frame}.pmtiles` || keys.has(artifact.tilesKey)) throw new Error('Invalid artifact record');

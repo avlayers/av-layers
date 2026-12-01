@@ -4,10 +4,13 @@ import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint } from './client-types.ts';
 import { FEET_PER_MINUTE_TO_MPS, windFromComponents } from '@av/soaring';
 import { AUTO_MODEL_ID } from './client-auto.js';
+
+/** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
+export { layerRasterMaxZoom };
 
 export type UnitSystem = 'metric' | 'imperial';
 export { pointSeriesSelection } from './client-point.ts';
@@ -164,6 +167,11 @@ export function layerMaxZoom(manifest: ManifestV5, layer: LayerId): number {
   return layerSurface(manifest, layer).coverage.maxZoom;
 }
 
+function rasterZoomNote(manifest: ManifestV5, surface: ManifestV5['surfaces'][number]): string {
+  const coarse = manifest.artifacts.find(artifact => surface.layers.includes(artifact.layer))?.maxZoom;
+  return coarse === undefined ? '' : ` (raster z0–${coarse})`;
+}
+
 function gridSpacing(grid: Grid): string {
   return grid.kind === 'lambert-conformal' ? `${formatNumber(Math.abs(grid.dxM))} × ${formatNumber(Math.abs(grid.dyM))} m` : `${grid.dx}° × ${Math.abs(grid.dy)}°`;
 }
@@ -185,7 +193,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   ];
   for (const surface of manifest.surfaces) {
     const elevation = surface.terrain ? ` · ${surface.terrain.surface} · ${surface.terrain.verticalDatum}` : '';
-    rows.push([`Surface ${surface.id}`, `${formatNumber(surface.grid.width)} × ${formatNumber(surface.grid.height)} · ${gridSpacing(surface.grid)} · ${surface.layers.join(', ')} · z0–${surface.coverage.maxZoom}${elevation}`]);
+    rows.push([`Surface ${surface.id}`, `${formatNumber(surface.grid.width)} × ${formatNumber(surface.grid.height)} · ${gridSpacing(surface.grid)} · ${surface.layers.join(', ')} · z0–${surface.coverage.maxZoom}${rasterZoomNote(manifest, surface)}${elevation}`]);
   }
   rows.push(
     ['Coverage', manifest.descriptors.coverageDescription],
@@ -335,8 +343,8 @@ export function planViewportPrefetch(options: {
   const [west, south, east, north] = manifest.descriptors.bounds;
   function normalize(tile: ViewportTile, layer: LayerId): ViewportTile | undefined {
     if (![tile.z, tile.x, tile.y].every(Number.isSafeInteger) || tile.z < 0 || tile.z > 30) return;
-    const { grid, coverage } = layerSurface(manifest, layer);
-    const z = Math.min(tile.z, coverage.maxZoom), scale = 2 ** (tile.z - z), width = 2 ** z;
+    const grid = layerSurface(manifest, layer).grid;
+    const z = Math.min(tile.z, layerRasterMaxZoom(manifest, layer)), scale = 2 ** (tile.z - z), width = 2 ** z;
     let x = Math.floor(tile.x / scale);
     const y = Math.floor(tile.y / scale);
     if (grid.wrapLongitude) x = ((x % width) + width) % width;

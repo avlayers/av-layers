@@ -1,5 +1,5 @@
 import type { Map } from 'maplibre-gl';
-import { frameTileUrl, layerMaxZoom, planViewportPrefetch, type RasterTileSourceProtocol, viewportTiles } from '@av/client';
+import { frameTileUrl, layerRasterMaxZoom, planViewportPrefetch, type RasterTileSourceProtocol, viewportTiles } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { pairedLiftLayer } from '../../layers/registry';
@@ -101,7 +101,7 @@ export class BytePrefetcher {
     const host = this.host, map = host.map, slot = host.target();
     if (!slot || !host.protocol() || this.done) return;
     this.done = true;
-    const bounds = map.getBounds(), z = Math.min(layerMaxZoom(slot.build.manifest, slot.layer), Math.max(0, Math.round(map.getZoom()) + 1));
+    const bounds = map.getBounds(), z = Math.min(layerRasterMaxZoom(slot.build.manifest, slot.layer), Math.max(0, Math.round(map.getZoom()) + 1));
     const tiles = viewportTiles({ west: bounds.getWest(), east: bounds.getEast(), south: bounds.getSouth(), north: bounds.getNorth() }, z);
     const prepared = host.prepared();
     const warming = this.warmth.update(boundsAreaKm2(cameraBounds(map))), timeline = timelineFrames(slot, host.direction());
