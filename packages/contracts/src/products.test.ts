@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
+import { geographicToGrid, gridToGeographic } from './geometry.js';
 import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
 
 // Every configured model is event-driven (av-clock dispatches it); this fixture keeps a cron so the
 // scheduled path stays covered.
-const { expectedRunsPerDay: _runs, ...scheduledForecast } = configuration.models[0].forecast;
-const configured = { ...configuration.models[0], forecast: scheduledForecast,
-  execution: { ...configuration.models[0].execution, schedule: ['35 4,10,16,22 * * *'] } };
+// It keeps the configured type: spreading the union of every model literal into a new object
+// type exhausts tsc's inference cache once the list reaches eight models.
+const configured = structuredClone(configuration.models[0]);
+delete (configured.forecast as { expectedRunsPerDay?: number }).expectedRunsPerDay;
+(configured.execution as { schedule: string[] }).schedule = ['35 4,10,16,22 * * *'];
 const base = getProduct(configured.modelId)!;
 const raw = { ...configured, forecast: base.forecast, freshness: base.freshness,
   execution: { ...configured.execution, shards: base.execution.shards } };
@@ -111,6 +114,22 @@ describe('model configuration', () => {
       centralMeridianDeg: -78.5, latitudeOfOriginDeg: 38.7, standardParallel1Deg: 37.5, standardParallel2Deg: 39.5
     });
     expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-va-1km' });
+  });
+
+  it('publishes the Southern Alps 1.5 km WRF product on its 12Z cycle for leads 1 through 48', () => {
+    const product = getProduct('wrf-nz-alps-1p5km')!;
+    expect(product.forecast.cycleHoursUtc).toEqual([12]);
+    expect(product.frameHours).toEqual(Array.from({ length: 48 }, (_, hour) => hour + 1));
+    expect(product.execution.shards).toBe(24);
+    expect(product.freshness).toEqual({ maxCycleAgeHours: 18, minHorizonHours: 30 });
+    expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-nz-alps-1p5km' });
+    // PROJ 9.5.1 +proj=lcc +R=6370000 +lon_0=169.18 +lat_0=-44.35 +lat_1=-46 +lat_2=-42.5.
+    const omarama = geographicToGrid(product.grid, -44.488, 169.968)!;
+    expect(omarama.x).toBeCloseTo(174.6463904402, 6);
+    expect(omarama.y).toBeCloseTo(91.0765313105, 6);
+    const northEast = gridToGeographic(product.grid, 266, 203)!;
+    expect(northEast.lat).toBeCloseTo(-42.9532233295, 8);
+    expect(northEast.lon).toBeCloseTo(171.6325822525, 8);
   });
 
   it('leaves every configured model to av-clock or external cycle events, with no GitHub cron', () => {

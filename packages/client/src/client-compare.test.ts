@@ -50,7 +50,7 @@ describe('compareModelDays', () => {
     const client = api({ builds: { gfs: build('gfs', all), 'icon-eu': build('icon-eu', [...all, 'cape-jkg']) } });
     const seen: string[][] = [];
     const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, onRows: next => seen.push(next.map(row => row.state)) });
-    expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', icon: 'outside', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', hrdps: 'outside' });
+    expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', icon: 'outside', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', 'wrf-nz-alps-1p5km': 'outside', hrdps: 'outside' });
     expect(seen[0]).toContain('loading');
     // 09:00–18:00 local on two days is 20 hours, sampled once per model without cape.
     expect(client.sample).toHaveBeenCalledTimes(2);

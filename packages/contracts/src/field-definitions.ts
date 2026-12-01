@@ -148,7 +148,7 @@ const hrdps = {
 } as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
 const definitions: Record<string, Partial<Record<WeatherLayerId, WeatherFieldDefinition>>> = {
-  gfs, rrfs, 'icon-eu': iconDefinitions('icon-eu'), icon: iconDefinitions('icon'), 'av-wrf': wrf, 'wrf-va-1km': wrf, hrdps
+  gfs, rrfs, 'icon-eu': iconDefinitions('icon-eu'), icon: iconDefinitions('icon'), 'av-wrf': wrf, 'wrf-va-1km': wrf, 'wrf-nz-alps-1p5km': wrf, hrdps
 };
 
 export function weatherFieldDefinition(modelId: string, layerId: string): WeatherFieldDefinition | undefined {
