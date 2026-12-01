@@ -69,6 +69,8 @@ export interface BasemapTokens {
   readonly waterHalo: string;
   readonly placeText: string;
   readonly poiText: string;
+  /** Flying-site dots and wing icons; reads over the lift palette. */
+  readonly siteMarker: string;
   readonly textHalo: string;
 }
 

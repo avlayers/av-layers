@@ -1,9 +1,10 @@
 # Flying sites
 
-Paragliding and hang-gliding launches drawn as map POIs: dots from z8, names
-from z11. A click at z8 and above opens the point at the nearest launch within
-24 px (36 px on touch screens), at most 2 km away, and the card names it.
-Alt-click keeps the clicked point.
+Paragliding and hang-gliding launches drawn as map POIs in each theme's
+`siteMarker` colour: dots from z8, wing icons from z10, names from z11. A
+click at z8 and above opens the point at the nearest launch within 24 px
+(36 px on touch screens), at most 2 km away, and the card names it. Alt-click
+keeps the clicked point.
 
 ```sh
 pnpm sites:build path/to/sites.json   # flying-site-collection, schema 2

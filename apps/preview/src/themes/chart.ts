@@ -55,7 +55,7 @@ export const chart: ThemeRecord<'chart'> = {
     railway: 'rgba(124, 114, 100, 0.50)', waterway: '#699bc2',
     borderMajor: 'rgba(92, 76, 108, 0.76)', borderMinor: 'rgba(116, 102, 128, 0.52)',
     aeroText: '#134074', peakText: '#1b4332', waterText: '#1d6396', waterHalo: 'rgba(250, 248, 242, 0.90)',
-    placeText: '#1c1917', poiText: '#57534e', textHalo: 'rgba(253, 251, 246, 0.92)'
+    placeText: '#1c1917', poiText: '#57534e', siteMarker: '#c2410c', textHalo: 'rgba(253, 251, 246, 0.92)'
   },
   glyph: [
     { tag: 'ellipse', attrs: { cx: '12', cy: '13', rx: '9.2', ry: '6.4' } },

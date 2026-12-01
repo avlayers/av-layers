@@ -4,6 +4,8 @@ import type { ChannelView } from '../../channels/channel';
 import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
 
+vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }) }));
+
 type Feature = { id: number; properties: { n?: string } };
 type Spec = Record<string, unknown> & { data: { features: Feature[] } };
 
@@ -28,6 +30,8 @@ function fakeMap() {
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
     removeLayer: vi.fn((id: string) => { delete layers[id]; }), removeSource: vi.fn((id: string) => { delete sources[id]; }),
     setPaintProperty: vi.fn(), setLayoutProperty: vi.fn(),
+    images: {} as Record<string, unknown>, addImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }), updateImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }),
+    hasImage: (id: string) => id in map.images, removeImage: (id: string) => { delete map.images[id]; },
     getCanvas: () => map.canvas
   };
   return map;
@@ -80,7 +84,9 @@ describe('SitesChannel', () => {
 
   it('draws the tiles around a rested view as dots and truncated names', async () => {
     const { map } = await rested();
-    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8 });
+    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8, maxzoom: 11 });
+    expect(map.layers['av-sites-icon']).toMatchObject({ minzoom: 10 });
+    expect(map.images['av-site-wing']).toEqual({ ink: '#c2410c', halo: 'rgba(250, 248, 244, 0.90)' });
     expect(map.layers['av-sites-label']).toMatchObject({ minzoom: 11 });
     expect(map.sources['av-sites']!.data.features.map(feature => feature.properties.n)).toEqual(['Launch', 'A very long launch name tha…']);
     expect(map.sources['av-sites']!.attribution).toMatch(/ParaglidingEarth.*OpenStreetMap/);
@@ -115,9 +121,10 @@ describe('SitesChannel', () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith('av-sites-dot', 'visibility', 'none');
     expect(channel.snap({ lat: 46.0, lon: 7.0 }, 10)).toBeNull();
     channel.update(view({ peeking: true }));
-    expect(map.setLayoutProperty).toHaveBeenCalledTimes(2);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(3);
     channel.update(view({ theme: 'slate', peeking: false }));
-    expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', '#94a3b8');
+    expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', '#fbbf24');
+    expect(map.images['av-site-wing']).toMatchObject({ ink: '#fbbf24' });
   });
 
   it('stays through clear and leaves the map on destroy', async () => {
@@ -127,5 +134,6 @@ describe('SitesChannel', () => {
     channel.destroy();
     expect(map.layers).toEqual({});
     expect(map.sources).toEqual({});
+    expect(map.images).toEqual({});
   });
 });
