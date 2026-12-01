@@ -34,10 +34,12 @@ export interface PreviewOps {
   setUnits(units: UnitSystem): void;
   writeUrl(mode: 'push' | 'replace'): void;
   applyHistory(): Promise<void>;
+  /** Opens the pending site's forecast, if one waits and a build is shown. */
+  openPendingSite(): void;
 }
 
 /** Keeps the store's notices, the timeline and every map channel in step with the selected build and frame. */
-export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'applyHistory'> {
+export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer, view } = ctx.store, { live, state } = ctx;
   // The raster selection on screen: the latest reveal (which can precede the overlay state commit) or the committed display.
   let onScreen: { build: PinnedBuild; frame: string } | null = null;

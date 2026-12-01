@@ -37,8 +37,8 @@ export class SitesChannel implements MapChannel {
   private destroyed = false;
   private nextId = 0;
 
-  /** `snapPx` is the click radius in CSS pixels: wider for touch. */
-  constructor(private readonly map: Map, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24) {
+  /** `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. */
+  constructor(private readonly map: Map, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {}) {
     this.theme = view.theme;
     this.peeking = view.peeking;
     map.on('moveend', this.load);
@@ -100,17 +100,26 @@ export class SitesChannel implements MapChannel {
     };
   }
 
+  /** Loads the tile holding `point`, wherever the view is. */
+  want(point: GeoPoint): void {
+    this.request(tilesFor({ west: point.lon, south: point.lat, east: point.lon, north: point.lat }, point));
+  }
+
   private readonly load = (): void => {
     if (this.map.getZoom() < LOAD_MIN_ZOOM) return;
     const bounds = this.map.getBounds(), center = this.map.getCenter();
-    const keys = tilesFor({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, { lat: center.lat, lon: center.lng });
+    this.request(tilesFor({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, { lat: center.lat, lon: center.lng }));
+  };
+
+  private request(keys: readonly number[]): void {
     this.catalog.want(keys, sites => {
       if (this.destroyed) return;
       const source = this.map.getSource<GeoJSONSource>(SOURCE);
       if (source) source.updateData({ add: sites.map(site => this.feature(site)) });
       else this.install();
+      this.onSites();
     });
-  };
+  }
 
   private readonly install = (): void => {
     if (this.map.getLayer(DOT)) return;

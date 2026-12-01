@@ -39,6 +39,16 @@ describe('previewQuery', () => {
   });
 });
 
+describe('site link', () => {
+  it('round-trips the open flying site and drops a malformed one', () => {
+    const url = previewUrl('/', { model: 'auto', reference: 'agl', lat: 45.8, lon: 6.2, zoom: 11, site: { lat: 45.8142, lon: 6.247 } });
+    expect(url).toMatch(/&site=45\.81420,6\.24700$/);
+    expect(previewQuery(url.slice(url.indexOf('?')), false).site).toEqual({ lat: 45.8142, lon: 6.247 });
+    for (const value of ['', '45.8', '45.8,6.2,1', 'a,b', '91,6']) expect(previewQuery(`?site=${value}`, false).site).toBeNull();
+    expect(previewUrl('/', { model: 'auto', reference: 'agl', lat: 45.8, lon: 6.2, zoom: 11, site: null })).not.toContain('site');
+  });
+});
+
 describe('previewUrl', () => {
   it('round-trips the deep link meaning under the serializer', () => {
     const parsed = previewQuery(deepLink, false);

@@ -23,6 +23,12 @@ function parseWindHeight(value: string | null): 'surface' | number | 'lift' | nu
   return n !== null && n > 0 ? WIND_HEIGHTS.reduce((best, stop) => Math.abs(stop - n) < Math.abs(best - n) ? stop : best) : null;
 }
 
+/** "45.81400,6.24700" as a point. */
+function parseSite(value: string | null): { lat: number; lon: number } | null {
+  const [lat, lon, ...rest] = (value ?? '').split(',').map(finiteParam);
+  return lat != null && lon != null && !rest.length && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+}
+
 export function previewQuery(search: string, offline: boolean) {
   const params = new URLSearchParams(search);
   const lat = finiteParam(params.get('lat')), lon = finiteParam(params.get('lon')), zoom = finiteParam(params.get('z'));
@@ -50,6 +56,8 @@ export function previewQuery(search: string, offline: boolean) {
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
     windHeight: parseWindHeight(params.get('wheight')),
     units: units === 'metric' || units === 'imperial' ? units as UnitSystem : null,
+    /** The flying site whose forecast the link opens. */
+    site: parseSite(params.get('site')),
     camera: lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null
       ? { center: [lon, lat] as [number, number], zoom } : null
   };
@@ -76,6 +84,8 @@ export function previewUrl(pathname: string, state: {
   windStyle?: WindStyleParam;
   windHeight?: 'surface' | number | 'lift';
   units?: UnitSystem;
+  /** The flying site whose forecast is open. */
+  site?: { lat: number; lon: number } | null;
 }): string {
   const params = new URLSearchParams({
     model: state.model, ref: state.reference, ...(state.opacity === undefined ? {} : { opacity: String(Math.round(state.opacity * 100) / 100) }),
@@ -94,5 +104,6 @@ export function previewUrl(pathname: string, state: {
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   if (state.windHeight && state.windHeight !== 'surface') params.set('wheight', String(state.windHeight));
   if (state.units && state.units !== 'metric') params.set('units', state.units);
-  return `${pathname}?${params}`;
+  const site = state.site ? `&site=${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}` : '';
+  return `${pathname}?${params}${site}`;
 }

@@ -1,4 +1,4 @@
-import type { PinnedBuild } from '@av/client';
+import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
 import type { createForecastSession } from '../features/forecast/forecast-session';
@@ -7,6 +7,7 @@ import type { CoverageSeam } from '../features/map/coverage-seam';
 import type { MapCamera, maplibregl } from '../features/map/map-controller';
 import { createHistoryController } from '../features/navigation/history-controller';
 import type { LiftSurface } from '../channels/lift-surface';
+import type { SiteCatalog } from '../features/sites/site-catalog';
 import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
@@ -22,6 +23,7 @@ interface LiveParts {
   overlay: LiftSurface | null;
   sky: SkyComposite | null;
   seam: CoverageSeam | null;
+  sites: SiteCatalog | null;
   wind: WindWiring | null;
   point: PointWiring | null;
   timeline: CompactTimeline | null;
@@ -46,13 +48,15 @@ export function createPreviewContext(given?: Services) {
   const services = given ?? createServices();
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
-    map: null, camera: null, overlay: null, sky: null, seam: null,
+    map: null, camera: null, overlay: null, sky: null, seam: null, sites: null,
     wind: null, point: null, timeline: null, locationController: null, channels: []
   };
   const state = {
     admissionEpoch: 0, rasterPending: false, windPending: false,
     lastTimelineLat: Number.NaN, lastTimelineLng: Number.NaN,
     urlReady: false, selectingOverlay: false, destroyed: false,
+    /** A flying site from a link or the search, opened once a build for its view is in. */
+    pendingSite: null as GeoPoint | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
     scrubDirection: 1 as -1 | 1
   };

@@ -17,7 +17,7 @@ interface ShortcutOptions {
 /**
  * Keyboard shortcuts and outside-click dismissal: Escape closes popovers then the point card,
  * Space holds and P latches terrain peek, W and I toggle wind and isobars, 1 and 3 switch the
- * point view, [ and ] cycle themes, the arrow keys step frames, and F opens the point forecast at the
+ * point view, / opens the launch search, [ and ] cycle themes, the arrow keys step frames, and F opens the point forecast at the
  * map center. Closing a point opened from the keyboard returns focus to where F was pressed.
  */
 export function installShortcuts(options: ShortcutOptions): void {
@@ -58,6 +58,12 @@ export function installShortcuts(options: ShortcutOptions): void {
       return;
     }
     const key = event.key;
+    if (key === '/') {
+      event.preventDefault();
+      const input = root.querySelector<HTMLElement>('#site-search-panel input');
+      if (input) input.focus(); else root.querySelector<HTMLElement>('#site-search-open')?.click();
+      return;
+    }
     if (key === 'p' || key === 'P') { event.preventDefault(); spacePeek = false; commands.setPeeking(!intent().peeking); return; }
     if ((key === 'w' || key === 'W') && options.store.view.wind.value.supported) { event.preventDefault(); commands.toggleWeatherLayer('wind'); return; }
     if (key === 'f' || key === 'F') { event.preventDefault(); if (event.repeat) return; pointOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null; commands.forecastAtCenter(); return; }
