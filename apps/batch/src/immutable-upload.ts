@@ -3,7 +3,9 @@ import type { ObjectStorage } from './storage.js';
 import { runConcurrent } from './concurrent.js';
 
 export interface ObjectReceipt { key: string; bytes: number; sha256: string; etag: string }
-const MAX_STORAGE_OPERATIONS = 4;
+// HEADs move no bodies; uploads each hold a file and an SDK copy.
+const MAX_RECEIPT_HEAD_OPERATIONS = 16;
+const MAX_UPLOAD_OPERATIONS = 4;
 
 export async function verifyObjectReceipts(store: Pick<ObjectStorage, 'head'>, receipts: readonly ObjectReceipt[], signal?: AbortSignal): Promise<void> {
   const keys = new Set<string>();
@@ -11,7 +13,7 @@ export async function verifyObjectReceipts(store: Pick<ObjectStorage, 'head'>, r
     if (keys.has(receipt.key) || !Number.isSafeInteger(receipt.bytes) || receipt.bytes < 1 || !/^[a-f0-9]{64}$/.test(receipt.sha256) || !receipt.etag) throw new Error('Invalid object receipt');
     keys.add(receipt.key);
   }
-  await runConcurrent(receipts, MAX_STORAGE_OPERATIONS, async receipt => {
+  await runConcurrent(receipts, MAX_RECEIPT_HEAD_OPERATIONS, async receipt => {
     signal?.throwIfAborted();
     const head = await store.head(receipt.key, signal);
     signal?.throwIfAborted();
@@ -70,9 +72,9 @@ export async function putImmutableReceipt(store: Pick<ObjectStorage, 'get' | 'he
 }
 
 /** Reservations include the file and an SDK/transport copy; stop admission and drain on failure. */
-export async function uploadBounded<T extends { size: number }>(items: readonly T[], limitBytes: number, run: (item: T) => Promise<void>, concurrency = MAX_STORAGE_OPERATIONS): Promise<void> {
+export async function uploadBounded<T extends { size: number }>(items: readonly T[], limitBytes: number, run: (item: T) => Promise<void>, concurrency = MAX_UPLOAD_OPERATIONS): Promise<void> {
   if (!Number.isSafeInteger(limitBytes) || limitBytes < 1) throw new Error('Invalid upload byte budget');
-  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > MAX_STORAGE_OPERATIONS) throw new Error('Invalid upload concurrency');
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > MAX_UPLOAD_OPERATIONS) throw new Error('Invalid upload concurrency');
   if (items.some(item => !Number.isSafeInteger(item.size * 2) || item.size <= 0 || item.size * 2 > limitBytes)) throw new Error('Upload reservation exceeds byte budget');
   const jobs = new Set<Promise<void>>();
   let reserved = 0, failed = false, failure: unknown;

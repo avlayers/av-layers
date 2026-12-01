@@ -35,14 +35,14 @@ it('still proves every existing remote byte when the expected local digest match
   expect(store.get).toHaveBeenCalledOnce(); expect(store.put).not.toHaveBeenCalled();
 });
 
-const receipts: ObjectReceipt[] = Array.from({ length: 12 }, (_, index) => ({ key: String(index), bytes: 10, sha256: 'a'.repeat(64), etag: 'etag' }));
+const receipts: ObjectReceipt[] = Array.from({ length: 40 }, (_, index) => ({ key: String(index), bytes: 10, sha256: 'a'.repeat(64), etag: 'etag' }));
 it('validates the entire receipt set before any storage call', async () => {
   const head = vi.fn(async () => null);
   await expect(verifyObjectReceipts({ head }, [...receipts, receipts[0]!])).rejects.toThrow('Invalid object receipt');
   expect(head).not.toHaveBeenCalled();
 });
 
-it('bounds metadata checks to four and drains admitted checks after failure', async () => {
+it('bounds metadata checks to sixteen and drains admitted checks after failure', async () => {
   let release!: () => void, active = 0, peak = 0, settled = false;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const head = vi.fn(async (key: string) => {
@@ -54,11 +54,26 @@ it('bounds metadata checks to four and drains admitted checks after failure', as
     } finally { active--; }
   });
   const result = verifyObjectReceipts({ head }, receipts).catch(error => error).finally(() => { settled = true; });
-  await vi.waitFor(() => expect(head).toHaveBeenCalledTimes(4));
+  await vi.waitFor(() => expect(head).toHaveBeenCalledTimes(16));
   expect(settled).toBe(false);
-  expect(peak).toBeLessThanOrEqual(4);
+  expect(peak).toBeLessThanOrEqual(16);
   release();
   expect(await result).toMatchObject({ message: 'HEAD failed' });
-  expect(head).toHaveBeenCalledTimes(4);
+  expect(head).toHaveBeenCalledTimes(16);
   expect(active).toBe(0);
+});
+
+it('checks every receipt with sixteen HEADs in flight', async () => {
+  let release!: () => void, active = 0, peak = 0;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const head = vi.fn(async () => {
+    active++; peak = Math.max(peak, active);
+    try { await gate; return { size: 10, etag: 'etag', metadata: { sha256: 'a'.repeat(64) } }; } finally { active--; }
+  });
+  const result = verifyObjectReceipts({ head }, receipts);
+  await vi.waitFor(() => expect(head).toHaveBeenCalledTimes(16));
+  release();
+  await result;
+  expect(head).toHaveBeenCalledTimes(receipts.length);
+  expect(peak).toBe(16);
 });

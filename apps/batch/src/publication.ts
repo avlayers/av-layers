@@ -320,7 +320,7 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
       }
     }
   }
-  for (const receipt of matchedReceipts) await verifyObjectReceipts(store, [receipt], signal);
+  await verifyObjectReceipts(store, matchedReceipts, signal);
   if (unreceipted.length) await runConcurrent(unreceipted, REMOTE_WIND_CONCURRENCY, item =>
     verifyRemoteHash(store, item.key, item.expectedHash, item.limit, item.bytes, signal, item.metadata)
   );
