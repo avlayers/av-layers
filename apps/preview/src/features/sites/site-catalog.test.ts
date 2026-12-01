@@ -15,7 +15,7 @@ const ALPS = tileKey(46, 7), FIJI = tileKey(-16, 179.995);
 
 describe('committed site tiles', () => {
   it('match the index and keep every tile within 24 KB gzip', () => {
-    expect(readdirSync(dir).map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b)).toEqual([...SITE_TILES.keys]);
+    expect(readdirSync(dir).filter(file => file !== 'index.json').map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b)).toEqual([...SITE_TILES.keys]);
     for (const key of SITE_TILES.keys) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(24_000);
   });
 
@@ -25,6 +25,17 @@ describe('committed site tiles', () => {
     for (const key of SITE_TILES.keys) catalog.want([key], sites => { count += sites.length; for (const site of sites) expect(tileKey(site.lat, site.lon)).toBe(key); });
     await settle();
     expect(count).toBeGreaterThan(10_000);
+  });
+
+  it('come with a search index of every named launch within 210 KB gzip', async () => {
+    const catalog = new SiteCatalog(url => Promise.resolve(JSON.parse(readFileSync(new URL(url.split('/').pop()!, dir), 'utf8'))));
+    catalog.want(SITE_TILES.keys, () => {});
+    await settle();
+    const named = catalog.named().length;
+    await catalog.loadWorld();
+    expect(catalog.named()).toHaveLength(named);
+    expect(catalog.named().some(site => site.country === 'FR')).toBe(true);
+    expect(gzipSync(readFileSync(new URL('index.json', dir))).byteLength).toBeLessThanOrEqual(210_000);
   });
 });
 
@@ -49,7 +60,9 @@ describe('SiteCatalog', () => {
     [ALPS]: { pge: section([['Near', 46.0, 7.0], ['Far', 46.1, 7.0]]), osm: section([['', 46.2, 7.2]]), bad: { ...section([['Broken', 46, 7]]), lon: [] } },
     [FIJI]: { pge: section([['East of the dateline', -16.0, 179.995]]) }
   };
+  const world = { pge: { ...section([['Near', 46.0, 7.0], ['Elsewhere', -33.9, 151.2]]), cc: ['CH', 'AU'] } };
   const fetcher = vi.fn((url: string) => {
+    if (url.endsWith('/index.json')) return Promise.resolve(world);
     const body = bodies[Number(/(\d+)\.json$/.exec(url)![1])];
     return body ? Promise.resolve(body) : Promise.reject(new Error('404'));
   });
@@ -89,5 +102,22 @@ describe('SiteCatalog', () => {
   it('matches a site by its own coordinates', () => {
     expect(catalog.at({ lat: 46.1, lon: 7.0 })?.name).toBe('Far');
     expect(catalog.at({ lat: 46.1001, lon: 7.0 })).toBeNull();
+  });
+
+  it('searches the loaded tiles until the world index arrives, then every named launch', async () => {
+    expect(catalog.named().map(site => site.name)).toEqual(['Near', 'Far', 'East of the dateline']);
+    expect(catalog.at({ lat: -33.9, lon: 151.2 })).toBeNull();
+    await Promise.all([catalog.loadWorld(), catalog.loadWorld()]);
+    expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/index.json'))).toHaveLength(1);
+    expect(catalog.named()).toBe(catalog.named());
+    expect(catalog.named()).toMatchObject([{ name: 'Near', country: 'CH' }, { name: 'Elsewhere', country: 'AU' }]);
+    expect(catalog.at({ lat: -33.9, lon: 151.2 })?.name).toBe('Elsewhere');
+  });
+
+  it('asks again for a world index that failed', async () => {
+    const failing = vi.fn(() => Promise.reject(new Error('503'))), other = new SiteCatalog(failing);
+    await other.loadWorld(); await other.loadWorld();
+    expect(failing).toHaveBeenCalledTimes(2);
+    expect(other.named()).toEqual([]);
   });
 });

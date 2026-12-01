@@ -1,6 +1,7 @@
 import { browserTimeZone, type UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
+import type { Site } from '../features/sites/site-catalog';
 import { previewQuery } from '../features/navigation/url-state';
 import {
   parseWindPreferences,
@@ -27,11 +28,14 @@ interface Preferences {
   theme(): MapTheme | null;
   pointViewMode(): PointViewMode | null;
   wind(): StoredWindPreferences | null;
+  /** Launches opened from search, latest first. */
+  recentSites(): Site[];
   setUnits(units: UnitSystem): void;
   setOpacityChoices(choices: OpacityChoices): void;
   setTheme(theme: MapTheme): void;
   setPointViewMode(mode: PointViewMode): void;
   setWind(state: WindControlState, fixedHeight: number): void;
+  setRecentSites(sites: readonly Site[]): void;
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
@@ -78,10 +82,17 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
+    recentSites() {
+      try {
+        const stored: unknown = JSON.parse(read('preview-recent-sites') ?? '[]');
+        return Array.isArray(stored) ? stored.filter((site): site is Site => typeof site?.name === 'string' && Math.abs(site.lat) <= 85 && Math.abs(site.lon) <= 180 && ['string', 'undefined'].includes(typeof site.country)) : [];
+      } catch { return []; }
+    },
     setUnits(units) { write('preview-units', units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
+    setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); }
   };
   const query = previewQuery(search, offline), storedWind = preferences.wind(), display = resolveDisplay(query, preferences);

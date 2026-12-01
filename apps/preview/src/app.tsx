@@ -8,6 +8,7 @@ import type { PreviewStore } from './stores/app-store';
 import { BottomDock } from './features/controls/bottom-dock';
 import { FieldPicker } from './features/controls/field-picker';
 import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
+import { SiteSearch } from './features/sites/site-search-box';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
 interface AppProps {
@@ -175,6 +176,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         ) : null}
       </header>
       <aside id="right-rail" aria-label="Map instruments">
+        {offline ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onOpen={commands.openSite} />}
         <button
           id="locate" type="button" aria-label="Go to current location"
           aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}

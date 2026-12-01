@@ -40,6 +40,8 @@ interface PointWiringOptions {
   readonly selectModel: (model: ModelId) => void;
   /** Name of the flying site at exactly this point, which then labels the card. */
   readonly siteName: (point: Coords) => string | null;
+  /** The open point became, or stopped being, a named flying site. */
+  readonly siteChanged: () => void;
 }
 
 /** The point card, its map marker and the camera ease that keeps the point clear of the card. */
@@ -48,7 +50,9 @@ export interface PointWiring {
   readonly marker: PointMarker;
   readonly isOpen: () => boolean;
   close(): void;
-  /** Re-renders the location labels in `units`. */
+  /** The open point when it is a named flying site, or null. */
+  site(): Coords | null;
+  /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
   relabel(units: UnitSystem): void;
   syncBarReserve(): void;
   /** Stops a pending ease when the user moves the map. */
@@ -63,7 +67,15 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const { root, map, store: { writer, view } } = options;
   let ease: { point: Coords; settled: boolean } | null = null;
   let coords: Coords | null = null;
-  let site: string | null = null;
+  let site: string | null = null, linked: Coords | null = null;
+  /** Reads the site at the open point and reports a change of the linked site. */
+  const syncSite = (): void => {
+    site = coords && options.siteName(coords);
+    const next = site ? coords : null;
+    if (next === linked) return;
+    linked = next;
+    options.siteChanged();
+  };
   let elevation: Elevation = { metres: null, reference: null };
 
   const syncBarReserve = (): void => {
@@ -75,6 +87,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   };
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();
+    syncSite();
     if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units) });
   };
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => {
@@ -119,7 +132,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   };
   const forget = (): void => {
     stopComparing();
-    ease = null; coords = null; site = null; elevation = { metres: null, reference: null };
+    ease = null; coords = null; elevation = { metres: null, reference: null };
+    syncSite();
     options.timeline()?.setHighlightedDays?.(null);
     marker.clear();
   };
@@ -147,7 +161,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       open: point => {
         ease = { point, settled: false };
         coords = point;
-        site = options.siteName(point);
+        syncSite();
         elevation = { metres: null, reference: null };
         marker.show(point);
         // Switching models closes the point first, so a reopen for the switch restores the view.
@@ -173,7 +187,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   });
 
   return {
-    feature, marker, relabel, syncBarReserve,
+    feature, marker, relabel, syncBarReserve, site: () => linked,
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
     close() {
       ease = null;

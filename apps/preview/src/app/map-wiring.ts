@@ -32,6 +32,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
 
   map.on('click', event => {
     if (ctx.mapFailed()) return;
+    state.pendingSite = null;
     if (point.isOpen()) { point.close(); return; }
     const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);
     // Shift-click belongs to box zoom, so Alt keeps the clicked point.

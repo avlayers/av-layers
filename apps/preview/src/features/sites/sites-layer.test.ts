@@ -127,6 +127,17 @@ describe('SitesChannel', () => {
     expect(map.images['av-site-wing']).toMatchObject({ ink: '#fbbf24' });
   });
 
+  it('loads the tile of a wanted point away from the view and reports each arrival', async () => {
+    const map = fakeMap(), fetcher = vi.fn(() => Promise.resolve({})), onSites = vi.fn();
+    const channel = new SitesChannel(map as unknown as Map, view(), new SiteCatalog(fetcher), 24, onSites);
+    await settle();
+    const before = fetcher.mock.calls.length, arrived = onSites.mock.calls.length;
+    channel.want({ lat: 40.4735, lon: -111.893 });
+    await settle();
+    expect(fetcher.mock.calls.slice(before)).toEqual([[expect.stringContaining(`/${tileKey(40.4735, -111.893)}.json`)]]);
+    expect(onSites).toHaveBeenCalledTimes(arrived + 1);
+  });
+
   it('stays through clear and leaves the map on destroy', async () => {
     const { map, channel } = await rested();
     channel.clear();

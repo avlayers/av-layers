@@ -1,10 +1,11 @@
-import { AUTO_MODEL_ID, normalizePoint, type PointHorizon } from '@av/client';
+import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable } from '../features/forecast/forecast-model';
 import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
+import { findSites, nearestSites, siteHit } from '../features/sites/site-search';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -28,6 +29,11 @@ function createOpacityGesture() {
   };
 }
 
+/** A searched site opens at this zoom or the map's closer one: wing icons and names show. */
+const SITE_ZOOM = 11;
+/** Sites the search remembers, and nearby ones it lists before typing. */
+const RECENT_SITES = 5, NEARBY_SITES = 5;
+
 /** The commands the UI calls; each updates intent, then the channels, preferences and URL. */
 /** Focuses the open point card, or `fallback` when no card is showing. */
 function focusPointOr(fallback?: HTMLElement): void {
@@ -36,7 +42,7 @@ function focusPointOr(fallback?: HTMLElement): void {
 }
 
 export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCommands {
-  const { writer } = ctx.store, { live, history } = ctx, preferences = ctx.startup.preferences;
+  const { writer } = ctx.store, { live, history, state } = ctx, preferences = ctx.startup.preferences;
   const opacity = createOpacityGesture();
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
@@ -146,6 +152,30 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       void feature.open(normalizePoint(center.lat, center.lng)).then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
     },
     locate() { live.locationController?.locate(); },
+    prepareSiteSearch: () => live.sites?.loadWorld() ?? Promise.resolve(),
+    findSites(query) {
+      const map = live.map, catalog = live.sites;
+      if (!map || !catalog) return [];
+      const center = map.getCenter(), near = { lat: center.lat, lon: center.lng }, named = catalog.named();
+      const bounds = map.getBounds(), west = bounds.getWest(), span = bounds.getEast() - west;
+      const inView = (site: GeoPoint) => site.lat >= bounds.getSouth() && site.lat <= bounds.getNorth() && (((site.lon - west) % 360) + 360) % 360 <= span;
+      const hits = query.trim() ? findSites(named, query, near, inView) : [];
+      const groups = query.trim()
+        ? hits[0]?.name ? [{ title: 'In this view', hits: hits.filter(inView) }, { title: 'Elsewhere, nearest first', hits: hits.filter(hit => !inView(hit)) }] : [{ title: 'Coordinates', hits }]
+        : [{ title: 'Recent', hits: preferences.recentSites().map(site => siteHit(site, near)) }, { title: 'Near this view', hits: nearestSites(named, near, NEARBY_SITES) }];
+      return groups.filter(group => group.hits.length);
+    },
+    openSite(site) {
+      const map = live.map;
+      if (!map || ctx.mapFailed() || !live.point) return;
+      const at = { name: site.name, lat: site.lat, lon: site.lon, ...(site.country ? { country: site.country } : {}) };
+      if (at.name) preferences.setRecentSites([at, ...preferences.recentSites().filter(recent => recent.lat !== at.lat || recent.lon !== at.lon)].slice(0, RECENT_SITES));
+      live.point.close();
+      state.pendingSite = { lat: at.lat, lon: at.lon };
+      // Under Auto the move loads the build for the new view, and the site opens when that settles.
+      map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
+      if (ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+    },
     closePoint() { live.point?.close(); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

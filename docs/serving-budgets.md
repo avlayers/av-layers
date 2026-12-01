@@ -180,7 +180,9 @@ for the view and half a view around it, at most 24 per move, nearest the
 centre first. A tile is at most 24 KB gzip
 ([site-catalog.test.ts](../apps/preview/src/features/sites/site-catalog.test.ts))
 and immutable in the browser cache. The page keeps the names and 16 bytes of
-coordinates per launch of the tiles it has loaded.
+coordinates per launch of the tiles it has loaded. Launch search loads the
+world's named launches once, when the pointer or focus reaches its button: at
+most 210 KB gzip, immutable like the tiles.
 
 ## Memory envelope
 
