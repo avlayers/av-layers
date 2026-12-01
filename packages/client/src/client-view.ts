@@ -101,8 +101,9 @@ const WIND_CONVERGING_PER_S = 5e-5;
  * motion (steady inside the map swatch's clear band) and how much of it terrain flow and deep motion
  * leave unexplained, which is what the map draws; null when not published. A `wholeMotion` build
  * (`isWholeMotionConvergence`) publishes the whole motion itself, with a likely terrain or 10 m wind part.
+ * `wave` says the build's grid is fine enough that motion continuing aloft was removed too.
  */
-function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number, wholeMotion: boolean): string | null {
+function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number, wholeMotion: boolean, wave: boolean): string | null {
   const cell = frame.layers['bl-convergence'];
   if (!cell || cell.status === 'outside-domain') return null;
   // An API from before `not-evaluated` sends its no-lift code as `no-usable-lift`.
@@ -112,12 +113,15 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
   const terrain = validValue(frame, 'bl-terrain-w'), winds = validValue(frame, 'bl-wind-convergence');
   const windCause = (w: number) => winds !== null && Math.abs(winds) >= WIND_CONVERGING_PER_S && Math.sign(winds) === Math.sign(w) ? (w > 0 ? ' (10 m winds converging)' : ' (10 m winds spreading)') : '';
   if (!wholeMotion) {
+    const kept = cell.value, parts = wave ? 'terrain flow and wave' : 'terrain flow';
+    const direction = (w: number) => `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}`;
+    // Without the removed part the whole motion is unknown, so only the kept part is worded.
+    if (terrain === null) return Math.abs(kept) < neutral ? `BL air steady beyond ${parts}` : `${direction(kept)} beyond ${parts}`;
     // The removed part shares the kept part's sign, so their sum is the whole motion.
-    const kept = cell.value, removed = terrain ?? 0, whole = kept + removed;
+    const whole = kept + terrain;
     if (Math.abs(whole) < neutral) return 'BL air steady';
-    const motion = `BL air ${whole > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(whole), units, 2)}`;
-    if (Math.abs(kept) < neutral) return `${motion} (terrain flow or wave)`;
-    return Math.abs(removed) < neutral ? `${motion}${windCause(kept)}` : `${motion}, ${formatClimbRate(Math.abs(kept), units, 2)} beyond terrain flow and wave`;
+    if (Math.abs(terrain) < neutral) return `${direction(whole)}${Math.abs(kept) < neutral ? '' : windCause(kept)}`;
+    return Math.abs(kept) < neutral ? `${direction(whole)} (${parts.replace(' and ', ' or ')})` : `${direction(whole)}, ${formatClimbRate(Math.abs(kept), units, 2)} beyond ${parts}`;
   }
   const w = cell.value;
   if (Math.abs(w) < neutral) return 'BL air steady';
@@ -133,6 +137,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const windFactor = windUnits === 'knots' ? KNOTS_PER_MPS : windUnits === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
   const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(windUnits)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
   const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
+  const convergenceMethodId = build.manifest.descriptors.layers['bl-convergence']?.methodId ?? '';
   const nativeSupport = liftSupport(frame.layers['thermal-velocity']) | liftSupport(frame.layers['thermal-top-msl']);
   const regime = cloudRegime(nativeSupport);
   const thermalText = formatClimbRate(thermal, units);
@@ -142,7 +147,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,
     `10 m ${windText(w10.speedMps, w10.directionDeg)}`, `BL ${windText(bl.speedMps, bl.directionDeg)}`,
     regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(nativeSupport & SUPPORT_CLOUD_CAPPED ? ['Native cloud capped'] : []),
-    ...[convergenceText(frame, units, nativeSpacingM(build), isWholeMotionConvergence(build.manifest.descriptors.layers['bl-convergence']?.methodId ?? ''))].filter(text => text !== null)
+    ...[convergenceText(frame, units, nativeSpacingM(build), isWholeMotionConvergence(convergenceMethodId), nativeSpacingM(build) <= (build.manifest.descriptors.methods[convergenceMethodId]?.parameters.maximumAloftRemovalSpacingM ?? 0))].filter(text => text !== null)
   ].join(' · ');
   return { id: frame.id, validTime: frame.validTime, terrainM: lift.terrainM, mslM: lift.mslM, aglM: lift.aglM, lclM, thermalTopM, summary };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LAYERS, setBit, validateSampleCell, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid } from '@av/contracts';
+import { gridVectorToEarth, LAYERS, prepareGridGeometry, setBit, validateSampleCell, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid } from '@av/contracts';
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
@@ -10,12 +10,12 @@ const size = 15, centre = 7 * size + 7;
 // The shallow profile ends below the window above the boundary layer; the deep one spans it.
 const SHALLOW = { hpa: [950, 900, 850, 800, 750], z: [600, 1050, 1500, 2000, 2500], t: [18, 14, 10, 7, 4] };
 const DEEP = { hpa: [...SHALLOW.hpa, 700, 650, 600], z: [...SHALLOW.z, 3000, 3600, 4200], t: [...SHALLOW.t, 1, -3, -7] };
-const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: size, height: size, lon0: 0, lat0: 0.14, dx: 0.02, dy: -0.02, wrapLongitude: false };
+const LATLON: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: size, height: size, lon0: 0, lat0: 0.14, dx: 0.02, dy: -0.02, wrapLongitude: false };
 const metresPerCell = 0.02 * Math.PI / 180 * 6371229;
 const layers = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
 
 /** `w` and `wind` may vary by level height `z` (m MSL); the 10 m wind is `wind` without one. */
-function fixture(w: (x: number, y: number, z: number) => number = () => 0.5, wind: (x: number, y: number, z?: number) => [number, number] = () => [0, 0], hour = 12, profile = SHALLOW) {
+function fixture(w: (x: number, y: number, z: number) => number = () => 0.5, wind: (x: number, y: number, z?: number) => [number, number] = () => [0, 0], hour = 12, profile = SHALLOW, grid: Grid = LATLON) {
   const levels = profile.hpa;
   const active = Uint32Array.from({ length: size * size }, (_, i) => i), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, 1);
   const each = (f: (x: number, y: number) => number) => Float32Array.from(active, i => f(i % size, Math.floor(i / size)));
@@ -53,7 +53,7 @@ describe('boundary-layer convergence', () => {
     expect(derive(fixture(undefined, x => [-1e-4 * (x - 7) * metresPerCell, 0]))['bl-wind-convergence']!.values[centre]).toBeCloseTo(1e-4, 6);
     // A uniform northerly on a latitude-longitude grid diverges as the meridians spread towards the equator.
     const lat = 45, northerly = fixture(undefined, () => [0, -10]);
-    northerly.frame.grid = { ...grid, lat0: lat + 0.14 } as Grid;
+    northerly.frame.grid = { ...LATLON, lat0: lat + 0.14 } as Grid;
     const expected = -10 * Math.tan(lat * Math.PI / 180) / 6371229;
     expect(derive(northerly)['bl-wind-convergence']!.values[centre]).toBeCloseTo(expected, 7);
   });
@@ -77,6 +77,31 @@ describe('boundary-layer convergence', () => {
     expect(line['bl-convergence']!.values[centre]).toBeCloseTo(0.4, 1);
   });
 
+  it('turns the slope to the earth basis the level winds use', () => {
+    // A Lambert grid well east of its central meridian, rows running north or south: grid +x is not east.
+    for (const dyM of [2200, -2200]) {
+      const rotated: Grid = { kind: 'lambert-conformal', earthRadiusM: 6371229, width: size, height: size, wrapLongitude: false, centralMeridianDeg: -40, latitudeOfOriginDeg: 45,
+        standardParallel1Deg: 40, standardParallel2Deg: 50, x0M: 2500000, y0M: dyM > 0 ? 0 : 15 * 2200, dxM: 2200, dyM };
+      const geometry = prepareGridGeometry(rotated), at = geometry.gridToGeographic(7, 7)!, turn = geometry.rotationAndMetrics(at.lat, at.lon)!;
+      expect(Math.abs(turn.sin)).toBeGreaterThan(0.3);
+      const run = (alongX: boolean, wind: { east: number; north: number }) => {
+        // Grid vectors point along the projection's axes, so the y slope rises towards its north whichever way rows run.
+        const terrain = (x: number, y: number) => 100 + 0.03 * (alongX ? x * turn.metersPerColumn : (dyM > 0 ? y : 14 - y) * turn.metersPerRow);
+        const fixed = fixture((x, y, z) => 0.15 * Math.exp(-(z - terrain(x, y)) / 2200), () => [wind.east, wind.north], 12, SHALLOW, rotated);
+        fixed.frame.terrainM = Float32Array.from(fixed.frame.activeIndices, i => terrain(i % size, Math.floor(i / size)));
+        return derive(fixed);
+      };
+      // 5 m/s up the slope along each grid axis is all terrain; the same wind along the contours is none.
+      for (const alongX of [true, false]) {
+        const up = run(alongX, gridVectorToEarth(alongX ? 5 : 0, alongX ? 0 : 5, turn)), across = run(alongX, gridVectorToEarth(alongX ? 0 : 5, alongX ? 5 : 0, turn));
+        expect(Math.abs(up['bl-convergence']!.values[centre]!)).toBeLessThan(0.01);
+        expect(up['bl-terrain-w']!.values[centre]).toBeGreaterThan(0.05);
+        expect(Math.abs(across['bl-terrain-w']!.values[centre]!)).toBeLessThan(1e-4);
+        expect(across['bl-convergence']!.values[centre]).toBeGreaterThan(0.05);
+      }
+    }
+  });
+
   it('never turns flow that leaves a lee slope into lift', () => {
     // Wind aloft crosses a falling slope over calm ground while the model's air stays level.
     const fields = onSlope(-0.03, () => 0, (_x, _y, z) => z === undefined ? [0, 0] : [10, 0]);
@@ -89,8 +114,11 @@ describe('boundary-layer convergence', () => {
     expect(onSlope(0.03, () => -0.2, () => [10, 0])['bl-convergence']!.values[centre]).toBeCloseTo(-0.2, 2);
   });
 
-  it('removes motion that continues above the boundary layer and keeps motion confined to it', () => {
-    const deep = (w: (z: number) => number) => derive(fixture((_x, _y, z) => w(z), undefined, 12, DEEP));
+  // Calm at 10 m with `speed` m/s at every level, over flat ground.
+  const aloftWind = (speed: number) => (_x: number, _y: number, z?: number): [number, number] => z === undefined ? [0, 0] : [speed, 0];
+  const deep = (w: (z: number, x: number, y: number) => number, speed = 20, grid: Grid = LATLON) => derive(fixture((x, y, z) => w(z, x, y), aloftWind(speed), 12, DEEP, grid));
+
+  it('removes motion that continues above the boundary layer in wind and keeps motion confined to it', () => {
     // The boundary layer tops out at 1500 m AGL; the window above it spans 2500–4000 m.
     const wave = deep(() => 0.5);
     expect(wave['bl-convergence']!.values[centre]).toBe(0);
@@ -101,10 +129,61 @@ describe('boundary-layer convergence', () => {
     expect(partial).toBeGreaterThan(0.25);
     expect(partial).toBeLessThan(0.35);
     // A profile that ends inside the window removes nothing, and neither does a grid too coarse to resolve a wave.
-    expect(derive(fixture())['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
-    const coarse = fixture(() => 0.5, undefined, 12, DEEP), wide = { ...grid, lat0: 0.7, dx: 0.1, dy: -0.1 } as Grid;
-    coarse.frame.grid = wide; coarse.mask.grid = wide;
+    expect(derive(fixture(undefined, aloftWind(20)))['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
+    const wide = { ...LATLON, lat0: 0.7, dx: 0.1, dy: -0.1 } as Grid, coarse = fixture(() => 0.5, aloftWind(20), 12, DEEP, wide);
+    coarse.mask.grid = wide;
     expect(derive(coarse)['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
+  });
+
+  it('keeps a line whose ascent continues aloft when the wind there is too light for wave', () => {
+    // A sea-breeze front or light-wind line under building cumulus: the same deep ascent, 3 m/s aloft.
+    const line = deep(() => 0.5, 3);
+    expect(line['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
+    expect(line['bl-terrain-w']!.values[centre]).toBe(0);
+    const half = deep(() => 0.5, 7.5)['bl-convergence']!.values[centre]!;
+    expect(half).toBeGreaterThan(0.2);
+    expect(half).toBeLessThan(0.3);
+  });
+
+  it('decides the removal of motion aloft once per grid, from its row spacing', () => {
+    // 0.05° rows are 5.6 km apart; at 60°N the columns are 2.8 km, and no cell removes motion aloft.
+    const high = { ...LATLON, lat0: 60.35, dx: 0.05, dy: -0.05 } as Grid, fields = deep(() => 0.5, 20, high);
+    expect(fields['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
+  });
+
+  it('removes the larger of the terrain and aloft parts, not both', () => {
+    // Slope flow under a weaker same-sign motion aloft: the aloft part adds nothing to the removal.
+    const terrain = slope(0.03), w = (x: number, _y: number, z: number) => z >= 3000 ? 0.02 : 0.15 * Math.exp(-(z - terrain(x)) / metresPerCell) + 0.4;
+    const run = (profile: typeof SHALLOW) => {
+      const fixed = fixture(w, (_x, _y, z) => z !== undefined && z >= 3000 ? [20, 0] : [5, 0], 12, profile);
+      fixed.frame.terrainM = Float32Array.from(fixed.frame.activeIndices, i => terrain(i % size));
+      return derive(fixed)['bl-convergence']!.values[centre]!;
+    };
+    // Summed, the two would differ by the 0.02 m/s aloft.
+    expect(run(DEEP)).toBeCloseTo(run(SHALLOW), 3);
+    expect(run(DEEP)).toBeGreaterThan(0.38);
+  });
+
+  it('publishes two parts that sum to the filtered mean, the kept one never larger than it or opposed to it', () => {
+    // Deterministic noise in w and wind over rough ground; calm level winds remove nothing, so that run is the mean itself.
+    const noise = (a: number, b: number, c: number) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 0.0137) * 43758.5453; return 2 * (v - Math.floor(v)) - 1; };
+    const ground = (x: number, y: number) => 100 + 150 * (noise(x, y, 1) + 1);
+    const run = (windy: boolean) => {
+      const fixed = fixture((x, y, z) => 0.8 * noise(x, y, z), (x, y, z) => z === undefined || !windy ? [0, 0] : [15 * noise(x, y, z + 5), 15 * noise(y, x, z + 9)], 12, DEEP);
+      fixed.frame.terrainM = Float32Array.from(fixed.frame.activeIndices, i => ground(i % size, Math.floor(i / size)));
+      return derive(fixed);
+    };
+    const mean = run(false)['bl-convergence']!, fields = run(true), kept = fields['bl-convergence']!, removed = fields['bl-terrain-w']!;
+    let reduced = 0;
+    for (let i = 0; i < size * size; i++) {
+      expect(kept.flags[i]).toBe(STATUS_VALID);
+      const whole = mean.values[i]!, k = kept.values[i]!, r = removed.values[i]!;
+      expect(k + r).toBeCloseTo(whole, 5);
+      expect(k * whole).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(k)).toBeLessThanOrEqual(Math.abs(whole) + 1e-6);
+      if (Math.abs(k) < Math.abs(whole) - 1e-3) reduced++;
+    }
+    expect(reduced).toBeGreaterThan(size);
   });
 
   it('is unavailable without level winds', () => {

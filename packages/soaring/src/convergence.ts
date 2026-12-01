@@ -18,11 +18,11 @@ const finite = (value: number | null | undefined): value is number => typeof val
  * Pressure-weighted (mass-weighted) mean upward velocity in m/s over [lowM, highM] MSL. Ground is a
  * level at `surfacePressureHpa` carrying `groundWMps`, interpolated linearly between bracketing
  * levels. A finite `slopeEast` reads each level's terrain-forced w, its wind dotted with the
- * terrain slope and decayed by exp(−AGL / `decayM`), in place of its model w. NaN when a level the
- * layer needs lacks its value, or the profile covers under `minimumSpanM` of the layer.
+ * terrain slope and decayed by exp(−AGL / `decayM`), in place of its model w, and `speed` reads its wind
+ * speed. NaN when a level the layer needs lacks its value, or the profile covers under `minimumSpanM` of the layer.
  */
 function layerMeanW(levels: readonly VerticalMotionLevel[], count: number, terrainM: number, surfacePressureHpa: number | null | undefined,
-  lowM: number, highM: number, groundWMps: number, minimumSpanM: number, slopeEast = NaN, slopeNorth = NaN, decayM = NaN): number {
+  lowM: number, highM: number, groundWMps: number, minimumSpanM: number, slopeEast = NaN, slopeNorth = NaN, decayM = NaN, speed = false): number {
   if (!finite(terrainM) || !finite(surfacePressureHpa) || !(highM > lowM)) return NaN;
   const forced = Number.isFinite(slopeEast);
   let z = terrainM, lnP = Math.log(surfacePressureHpa), w = groundWMps, sum = 0, mass = 0, covered = lowM;
@@ -31,7 +31,9 @@ function layerMeanW(levels: readonly VerticalMotionLevel[], count: number, terra
     if (z2 <= terrainM + NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM) continue;
     if (!finite(z2) || z2 <= z || !finite(p2)) return NaN;
     let w2 = NaN;
-    if (forced) {
+    if (speed) {
+      if (finite(level.uMps) && finite(level.vMps)) w2 = Math.hypot(level.uMps, level.vMps);
+    } else if (forced) {
       if (finite(level.uMps) && finite(level.vMps)) w2 = (level.uMps * slopeEast + level.vMps * slopeNorth) * Math.exp(-(z2 - terrainM) / decayM);
     } else if (finite(level.omegaPaS)) {
       const r = finite(level.dewPointC) ? mixingRatioFromDewPointKgKg(level.dewPointC, p2) : 0;
@@ -69,20 +71,28 @@ export function terrainForcedW(levels: readonly VerticalMotionLevel[], count: nu
 
 /**
  * Mean model w over the `aloftDepthM` above terrain + depth + `aloftBaseAboveLayerM`: motion well above
- * the boundary layer. A profile that ends inside the window answers from at least `minimumAloftSpanM` of it.
+ * the boundary layer, weighted by how far the window's mean wind speed lies from `aloftCalmWindMps` (0)
+ * to `aloftWaveWindMps` (1), because terrain raises no wave in light wind and deep ascent there is a
+ * convergence line's own. A profile that ends inside the window answers from at least `minimumAloftSpanM`
+ * of it; NaN when the window's w or wind is missing.
  */
 export function aloftW(levels: readonly VerticalMotionLevel[], count: number, terrainM: number,
   surfacePressureHpa: number | null | undefined, depthM: number): number {
-  const low = terrainM + depthM + P.aloftBaseAboveLayerM;
-  return finite(depthM) && depthM > 0 ? layerMeanW(levels, count, terrainM, surfacePressureHpa, low, low + P.aloftDepthM, NaN, P.minimumAloftSpanM) : NaN;
+  if (!(finite(depthM) && depthM > 0)) return NaN;
+  const low = terrainM + depthM + P.aloftBaseAboveLayerM, high = low + P.aloftDepthM;
+  const wind = layerMeanW(levels, count, terrainM, surfacePressureHpa, low, high, NaN, P.minimumAloftSpanM, NaN, NaN, NaN, true);
+  const weight = Math.min(1, Math.max(0, (wind - P.aloftCalmWindMps) / (P.aloftWaveWindMps - P.aloftCalmWindMps)));
+  // A calm window removes nothing whatever its w, so its w is not read.
+  return weight > 0 ? weight * layerMeanW(levels, count, terrainM, surfacePressureHpa, low, high, NaN, P.minimumAloftSpanM) : weight;
 }
 
 /**
- * `w` with the part `explained` accounts for removed: `w − explained` when that keeps `w`'s sign,
- * `w` when `explained` opposes it or is missing, else 0. The result never exceeds `w` in magnitude or changes its sign.
+ * `w` with the larger of the parts `terrain` and `aloft` account for removed: `w − part` when that keeps
+ * `w`'s sign, else 0. A part that opposes `w` or is missing removes nothing. The parts are not summed,
+ * because flow forced up a slope continues above the boundary layer and would count twice. The result
+ * never exceeds `w` in magnitude or changes its sign.
  */
-export function unexplainedW(w: number, explained: number): number {
-  if (!(w * explained > 0)) return w;
-  const rest = w - explained;
-  return rest * w > 0 ? rest : 0;
+export function unexplainedW(w: number, terrain: number, aloft: number): number {
+  const part = Math.max(w * terrain > 0 ? Math.abs(terrain) : 0, w * aloft > 0 ? Math.abs(aloft) : 0), rest = Math.abs(w) - part;
+  return part === 0 ? w : rest > 0 ? Math.sign(w) * rest : 0;
 }

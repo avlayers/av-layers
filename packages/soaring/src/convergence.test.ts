@@ -66,11 +66,11 @@ describe('terrainForcedW', () => {
 });
 
 describe('aloftW', () => {
-  const above = (levels: VerticalMotionLevel[], depthM: number) => aloftW(levels, levels.length, terrainM, surfaceHpa, depthM);
+  const above = (levels: VerticalMotionLevel[], depthM: number, u = 20) => aloftW(levels.map(level => ({ ...level, uMps: u, vMps: 0 })), levels.length, terrainM, surfaceHpa, depthM);
+  // Depth 500 m puts the window at 2000–3500 m MSL.
+  const heights = [600, 1000, 1500, 2000, 2500, 3000, 3500, 4000];
 
   it('averages w over 1000 to 2500 m above the layer top', () => {
-    // Depth 500 m puts the window at 2000–3500 m MSL.
-    const heights = [600, 1000, 1500, 2000, 2500, 3000, 3500, 4000];
     expect(above(column(z => z >= 2000 ? 0.6 : -1, heights), 500)).toBeCloseTo(0.6, 5);
   });
 
@@ -78,21 +78,38 @@ describe('aloftW', () => {
     expect(above(column(() => 0.6), 500)).toBeCloseTo(0.6, 5);
     expect(above(column(() => 0.6), 1100)).toBeNaN();
   });
+
+  it('weights the mean by the window\'s wind speed, from nothing at 5 m/s to all of it at 10 m/s', () => {
+    const levels = column(() => 0.6, heights);
+    expect(above(levels, 500, 3)).toBe(0);
+    expect(above(levels, 500, -5)).toBe(0);
+    expect(above(levels, 500, 7.5)).toBeCloseTo(0.3, 5);
+    expect(above(levels, 500, -10)).toBeCloseTo(0.6, 5);
+    // A calm window never reads its w; a window without wind is unknown.
+    expect(above(column(z => z >= 2000 ? NaN : 0, heights), 500, 3)).toBe(0);
+    expect(aloftW(levels, levels.length, terrainM, surfaceHpa, 500)).toBeNaN();
+  });
 });
 
 describe('unexplainedW', () => {
-  it('removes a same-sign explained part towards zero and never past it', () => {
-    expect(unexplainedW(1, 0.4)).toBeCloseTo(0.6, 6);
-    expect(unexplainedW(-1, -0.4)).toBeCloseTo(-0.6, 6);
-    expect(unexplainedW(1, 1.5)).toBe(0);
-    expect(unexplainedW(-1, -1.5)).toBe(0);
+  it('removes a same-sign part towards zero and never past it', () => {
+    expect(unexplainedW(1, 0.4, 0)).toBeCloseTo(0.6, 6);
+    expect(unexplainedW(-1, 0, -0.4)).toBeCloseTo(-0.6, 6);
+    expect(unexplainedW(1, 1.5, 0)).toBe(0);
+    expect(unexplainedW(-1, -0.2, -1.5)).toBe(0);
   });
 
-  it('keeps motion an opposing or missing part cannot explain', () => {
-    expect(unexplainedW(1, -0.5)).toBe(1);
-    expect(unexplainedW(-1, 0.5)).toBe(-1);
-    expect(unexplainedW(1, 0)).toBe(1);
-    expect(unexplainedW(1, NaN)).toBe(1);
-    expect(unexplainedW(NaN, 1)).toBeNaN();
+  it('removes the larger part, not the sum of both', () => {
+    expect(unexplainedW(1, 0.4, 0.3)).toBeCloseTo(0.6, 6);
+    expect(unexplainedW(-1, -0.3, -0.4)).toBeCloseTo(-0.6, 6);
+    expect(unexplainedW(1, -0.9, 0.3)).toBeCloseTo(0.7, 6);
+  });
+
+  it('keeps motion that opposing or missing parts cannot explain', () => {
+    expect(unexplainedW(1, -0.5, -2)).toBe(1);
+    expect(unexplainedW(-1, 0.5, 0)).toBe(-1);
+    expect(unexplainedW(1, 0, 0)).toBe(1);
+    expect(unexplainedW(1, NaN, NaN)).toBe(1);
+    expect(unexplainedW(NaN, 1, 1)).toBeNaN();
   });
 });

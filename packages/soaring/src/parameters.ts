@@ -46,5 +46,7 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   aloftBaseAboveLayerM: 1000,
   aloftDepthM: 1500,
   minimumAloftSpanM: 1000,
+  aloftCalmWindMps: 5,
+  aloftWaveWindMps: 10,
   maximumAloftRemovalSpacingM: 4500
 } as const);

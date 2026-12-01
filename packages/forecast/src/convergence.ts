@@ -12,7 +12,7 @@
  * Used by `prepareNativeFields`.
  */
 import {
-  CONVERGENCE_LAYER_IDS, earthVectorToGrid, gridVectorToEarth, prepareGridGeometry, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid, type LayerId
+  CONVERGENCE_LAYER_IDS, earthVectorToGrid, gridSpacingM, gridVectorToEarth, prepareGridGeometry, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid, type LayerId
 } from '@av/contracts';
 import { aloftW, boundaryLayerW, CONVERGENCE_PARAMETERS as P, terrainForcedW, unexplainedW, type VerticalMotionLevel } from '@av/soaring';
 import type { AuxField, NormalizedFrame } from './inputs.js';
@@ -106,6 +106,8 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
   const hood = neighbourhood(grid, activeIndices), { ordinal, cos, sin, mx, my, sx, sy } = hood;
   const [rawW, terrainW, aloft, depth, windU, windV, terrain] = Array.from({ length: 7 }, () => new Float32Array(n).fill(NaN));
   const state = new Uint8Array(n);
+  // One answer per grid from its row spacing: a per-cell test would switch the method along a parallel of a latitude-longitude grid.
+  const spacingM = gridSpacingM(grid), removesAloft = spacingM <= P.maximumAloftRemovalSpacingM;
   const pbl = frame.auxSurface?.pblHeightM, u10 = frame.auxSurface?.u10mMps, v10 = frame.auxSurface?.v10mMps;
   const rain = frame.precipitationMmPerHour, rainMissing = frame.missing.precipitation;
   // The gate's frame inputs, known before any column: a 3×3 with showers or no heated ground is never evaluated.
@@ -152,10 +154,14 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
     rawW[i] = Math.abs(w) <= MAX_W_MPS ? w : NaN;
     // Level winds are earth-relative, so the slope turns to the earth basis once.
     const slope = gridVectorToEarth(slopeX, slopeY, { cos: cos[i]!, sin: sin[i]! });
-    terrainW[i] = terrainForcedW(input.levels, count, input.terrainM, input.surfacePressureHpa, h, groundW, slope.east, slope.north,
-      Math.max(P.terrainDecayCells * Math.sqrt(mx[i]! * my[i]!), P.minimumTerrainDecayM));
+    const forced = terrainForcedW(input.levels, count, input.terrainM, input.surfacePressureHpa, h, groundW, slope.east, slope.north,
+      Math.max(P.terrainDecayCells * spacingM, P.minimumTerrainDecayM));
+    terrainW[i] = Math.abs(forced) <= MAX_W_MPS ? forced : NaN;
     // Coarser grids resolve no lee wave: same-sign motion above their boundary layer is large-scale ascent, which stays.
-    if (mx[i]! * my[i]! <= P.maximumAloftRemovalSpacingM ** 2) aloft[i] = aloftW(input.levels, count, input.terrainM, input.surfacePressureHpa, h);
+    // A column without the window removes nothing and dilutes its neighbours' removal in the filter.
+    if (!removesAloft) return;
+    const deep = aloftW(input.levels, count, input.terrainM, input.surfacePressureHpa, h);
+    aloft[i] = Math.abs(deep) <= MAX_W_MPS ? deep : 0;
   }
 
   /** 0 without a depth or with an unknown gate; evaluated when deep enough, convective somewhere in the 3×3 and showery nowhere in it. */
@@ -238,8 +244,7 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
       for (let i = 0; i < n; i++) {
         const w = meanW[i]!, forced = forcedW[i]!;
         // A thin or missing terrain part withholds both layers; missing motion aloft removes nothing.
-        const kept = w === THIN || forced === THIN ? THIN : Number.isNaN(forced) ? NaN
-          : unexplainedW(unexplainedW(w, forced), Number.isFinite(deepW[i]!) ? deepW[i]! : 0);
+        const kept = w === THIN || forced === THIN ? THIN : Number.isNaN(forced) ? NaN : unexplainedW(w, forced, Number.isFinite(deepW[i]!) ? deepW[i]! : 0);
         if (layers.includes('bl-convergence')) emit('bl-convergence', i, kept);
         if (layers.includes('bl-terrain-w')) emit('bl-terrain-w', i, kept === THIN ? THIN : w - kept);
       }

@@ -1,6 +1,6 @@
 import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
-import { CONVERGENCE_LINE_MAX_SPACING_M, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, type LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_LINE_MAX_SPACING_M, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { shortLayerName } from '../forecast/forecast-model';
 import { canHideSink, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
@@ -96,6 +96,7 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   };
 }
 
+const WHOLE_MOTION_CONVERGENCE_HELP = 'How fast the model\'s air rises or sinks through the upper boundary layer. Lines that hold for several hours are the most reliable.';
 /** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands. */
 function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, help: string, units: UnitSystem, ascentOnly: boolean): LegendModel {
   const record = scalarLayer(layer), veil = record?.veil;
@@ -114,7 +115,8 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     title: `${name} (${shown.unit})`,
     unitLabel: `${name} ${shown.unit}`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
-    reference: help,
+    // Retained version 1 builds draw the whole motion. Delete with `legacyConvergence: 'v1'`.
+    reference: layer === 'bl-convergence' && isWholeMotionConvergence(descriptor.methodId) ? WHOLE_MOTION_CONVERGENCE_HELP : help,
     noLift: `Grey: not evaluated where the boundary layer is shallow, stable or showery. Clear: near zero.${lines}${hidesSink ? ' Zoomed out past the model grid, sink is hidden.' : ''}`,
     cutoff: `${km ? `Scale for this model's ${km} km grid; ` : ''}colours are not comparable between models. ${timeNote(descriptor)}`,
     ...hidesSink ? { ascentOnly } : {},

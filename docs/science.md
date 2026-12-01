@@ -204,7 +204,7 @@ arranged in $16 \times 16$ cell blocks with a 1-cell halo ([architecture](archit
 ## Boundary-layer convergence
 
 [`convergencePass`](../packages/forecast/src/convergence.ts) publishes three
-layers on GFS, ICON-EU, ICON, RRFS and both WRF runs:
+layers on GFS, ICON-EU, ICON, RRFS and the WRF runs:
 
 - `bl-convergence`: the mass-weighted mean vertical velocity over the upper
   three quarters of the deepest model PBL in each 3×3 neighbourhood, with the
@@ -221,21 +221,29 @@ not evaluated, and so is a cell whose evaluated neighbours carry under half
 the kernel's weight on model cells; the domain edge does not count against it. Missing heat flux or rain makes a cell unavailable.
 
 After filtering, [`unexplainedW`](../packages/soaring/src/convergence.ts)
-removes two parts from the layer mean, each only towards zero, so the map
-value keeps the mean's sign and never exceeds it:
+removes the larger of two same-sign parts from the layer mean, never past
+zero, so the map value keeps the mean's sign and never exceeds it. The parts
+are not summed, because flow forced up a slope continues above the boundary
+layer and would count twice.
 
 1. Flow over terrain: the layer mean of each level's wind dotted with the
    model terrain slope, decayed by $e^{-z_{agl}/H}$ with
-   $H = \max(\Delta x, 1.5\ \mathrm{km})$. Air above a lee slope separates
-   from it, so a plain subtraction would turn level or sinking air into lift.
-   $H$ is empirical: on the 1.5 km Southern Alps run it gives a regression
-   slope near 1 between the layer mean and this estimate.
-2. Deep motion, on cells up to 4.5 km wide: the mean w over 1,000–2,500 m above
-   the layer top when it has the same sign, the signature of a lee wave or a
-   deep mechanical circulation. Coarser grids resolve no lee wave and keep
-   their large-scale ascent.
+   $H = \max(\Delta y, 1.5\ \mathrm{km})$, $\Delta y$ the grid's row spacing.
+   Air above a lee slope separates from it, so a plain subtraction would turn
+   level or sinking air into lift. $H$ is empirical: on the 1.5 km Southern
+   Alps run it gives a regression slope near 1 between the layer mean and
+   this estimate.
+2. Wave, on grids with rows up to 4.5 km apart: the mean w over 1,000–2,500 m
+   above the layer top, weighted from 0 where the mean wind speed in that
+   window is 5 m/s or less to 1 at 10 m/s or more. Terrain raises no wave in
+   light wind, so a sea-breeze front or light-wind line keeps its ascent
+   even when it continues into cumulus above. In stronger wind a line with
+   deep ascent cannot be told from wave and is removed with it. Coarser
+   grids resolve no lee wave and keep their large-scale ascent.
 
-On flat ground with no motion aloft both parts are zero and the layer is the
+Sink is treated as lift is: lee and wave sink leave the map and show in
+`bl-terrain-w` and in the point text, which states the whole motion.
+On flat ground with no wave both parts are zero and the layer is the
 filtered mean. A column whose layer lacks level winds is unavailable.
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF

@@ -635,7 +635,9 @@ Caveats:
 Parameters:
 
 - `aloftBaseAboveLayerM`: `1000`.
+- `aloftCalmWindMps`: `5`.
 - `aloftDepthM`: `1500`.
+- `aloftWaveWindMps`: `10`.
 - `filterTruncationSigmas`: `3`.
 - `filterWidthCells`: `1`.
 - `lowerDepthFraction`: `0.25`.
@@ -655,7 +657,7 @@ Caveats:
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
 - Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.
-- bl-convergence is the filtered mean with two explained parts removed, each only towards zero: the layer mean of level wind dot terrain slope, decayed by exp(-AGL / max(terrainDecayCells cells, minimumTerrainDecayM)), then, on cells up to maximumAloftRemovalSpacingM wide, same-sign mean w over aloftDepthM above h + aloftBaseAboveLayerM (wave or deep mechanical motion), read from at least minimumAloftSpanM. bl-terrain-w is the removed part. The decay scale is empirical.
+- bl-convergence is the filtered mean less the larger of two same-sign parts, never past zero: the layer mean of level wind dot terrain slope, decayed by exp(-AGL / max(terrainDecayCells rows, minimumTerrainDecayM)), and, on grids with rows up to maximumAloftRemovalSpacingM apart, mean w over aloftDepthM above h + aloftBaseAboveLayerM (wave), weighted 0 to 1 as wind speed there goes from aloftCalmWindMps to aloftWaveWindMps. bl-terrain-w is the removed part. Scales are empirical.
 
 ### native-convergence-v2
 
@@ -666,7 +668,9 @@ Caveats:
 Parameters:
 
 - `aloftBaseAboveLayerM`: `1000`.
+- `aloftCalmWindMps`: `5`.
 - `aloftDepthM`: `1500`.
+- `aloftWaveWindMps`: `10`.
 - `filterTruncationSigmas`: `3`.
 - `filterWidthCells`: `1`.
 - `lowerDepthFraction`: `0.25`.
@@ -686,7 +690,7 @@ Caveats:
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
 - Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.
-- bl-convergence is the filtered mean with two explained parts removed, each only towards zero: the layer mean of level wind dot terrain slope, decayed by exp(-AGL / max(terrainDecayCells cells, minimumTerrainDecayM)), then, on cells up to maximumAloftRemovalSpacingM wide, same-sign mean w over aloftDepthM above h + aloftBaseAboveLayerM (wave or deep mechanical motion), read from at least minimumAloftSpanM. bl-terrain-w is the removed part. The decay scale is empirical.
+- bl-convergence is the filtered mean less the larger of two same-sign parts, never past zero: the layer mean of level wind dot terrain slope, decayed by exp(-AGL / max(terrainDecayCells rows, minimumTerrainDecayM)), and, on grids with rows up to maximumAloftRemovalSpacingM apart, mean w over aloftDepthM above h + aloftBaseAboveLayerM (wave), weighted 0 to 1 as wind speed there goes from aloftCalmWindMps to aloftWaveWindMps. bl-terrain-w is the removed part. Scales are empirical.
 
 ### native-lift-terrain-clearance-v2
 
