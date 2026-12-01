@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
-import { siteAsset } from './sites';
+import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
+import { siteTiles } from './sites';
 
 const site = (kind: string, lat: number, lng: number, extra: Partial<{ source: string; name: string | null; roles: string[] }> = {}) =>
   ({ source: 'paraglidingearth', name: `${kind} ${lat}`, roles: [], ...extra, kind, location: { lat, lng } });
 
-it('keeps launches from one source, drops coarse rows and delta-codes sorted coordinates', () => {
-  const asset = siteAsset({ schema_version: '2', generated_utc: '2026-11-17T00:00:00Z', sites: [
+it('groups launches by tile and source, drops coarse rows and delta-codes sorted coordinates', () => {
+  const tiles = siteTiles({ schema_version: '2', generated_utc: '2026-11-17T00:00:00Z', sites: [
     site('takeoff', 46.12345, 7.5),
     site('takeoff', 45.5, 7.25, { name: '  Two   words ' }),
     site('takeoff', 46.123, 7.12),
@@ -16,15 +17,19 @@ it('keeps launches from one source, drops coarse rows and delta-codes sorted coo
     site('landing', 46.0003, 6.0001),
     site('site', 46.0004, 6.0001),
     site('other', 46.0005, 6.0001),
-    site('takeoff', 46.0006, 6.0001, { source: 'openstreetmap' })
-  ] }, 'paraglidingearth');
+    site('takeoff', 46.0006, 6.0001, { source: 'openstreetmap' }),
+    site('takeoff', 46.0007, 6.0001, { source: 'elsewhere' })
+  ] });
   const sum = (values: number[]) => values.map((_, i) => values.slice(0, i + 1).reduce((a, b) => a + b, 0) / 1e5);
-  expect(asset).toMatchObject({ v: 1, source: 'ParaglidingEarth', license: 'CC BY-SA 3.0', generated: '2026-11-17T00:00:00Z' });
-  expect(asset.name).toEqual(['towing 46.12301', 'toplanding 46.0001', '', 'takeoff 46.123', 'takeoff 46.12345']);
-  expect(sum(asset.lat)).toEqual([46.12301, 46.0001, 46.5555, 46.123, 46.12345]);
-  expect(sum(asset.lon)).toEqual([-120.5, 6.0001, 6.0001, 7.12, 7.5]);
+  expect([...tiles.keys()]).toEqual([tileKey(46, -120.5), tileKey(46, 7)]);
+  expect(tiles.get(tileKey(46, -120.5))).toEqual({ pge: { name: ['towing 46.12301'], lat: [4612301], lon: [-12050000] } });
+  const alps = tiles.get(tileKey(46, 7))!;
+  expect(alps.pge!.name).toEqual(['toplanding 46.0001', '', 'takeoff 46.123', 'takeoff 46.12345']);
+  expect(sum(alps.pge!.lat)).toEqual([46.0001, 46.5555, 46.123, 46.12345]);
+  expect(sum(alps.pge!.lon)).toEqual([6.0001, 6.0001, 7.12, 7.5]);
+  expect(alps.osm).toEqual({ name: ['takeoff 46.0006'], lat: [4600060], lon: [600010] });
 });
 
 it('rejects other collection schemas', () => {
-  expect(() => siteAsset({ schema_version: '1', generated_utc: '', sites: [] }, 'openstreetmap')).toThrow(/schema 2/);
+  expect(() => siteTiles({ schema_version: '1', generated_utc: '', sites: [] })).toThrow(/schema 2/);
 });

@@ -175,11 +175,12 @@ concurrently. See [point-products.ts](../packages/contracts/src/point-products.t
 
 ## Flying sites
 
-The preview's two [site assets](../apps/preview/src/features/sites/README.md)
-transfer at most 220 KB gzip together
-([site-catalog.test.ts](../apps/preview/src/features/sites/site-catalog.test.ts)),
-once per browser cache, on the first rest at z7 or closer. The page then holds
-their name list and 16 bytes of coordinates per launch.
+The preview loads [site tiles](../apps/preview/src/features/sites/README.md)
+for the view and half a view around it, at most 24 per move, nearest the
+centre first. A tile is at most 24 KB gzip
+([site-catalog.test.ts](../apps/preview/src/features/sites/site-catalog.test.ts))
+and immutable in the browser cache. The page keeps the names and 16 bytes of
+coordinates per launch of the tiles it has loaded.
 
 ## Memory envelope
 

@@ -1,73 +1,128 @@
 import type { GeoPoint } from '@av/client';
-import paraglidingEarthUrl from './sites-paraglidingearth.json?url';
-import openStreetMapUrl from './sites-openstreetmap.json?url';
+import { SITE_TILES } from './site-tiles';
 
-/** One committed launch list per source (written by `pnpm sites:build`, see README). */
-interface SiteAsset {
-  readonly v: 1;
-  readonly source: string;
+/** One source's launches in a tile file (written by `pnpm sites:build`, see README). */
+interface SiteSection {
   readonly name: readonly string[];
   /** 1e-5° integers, each the difference from the previous row. */
   readonly lat: readonly number[];
   readonly lon: readonly number[];
 }
 
-/** Launches from every source, as columns; row order has no meaning. */
-export interface SiteCatalog {
-  readonly size: number;
+/** A z6 tile's launches from every source, as columns. */
+interface SiteTile {
   readonly name: readonly string[];
   readonly lat: Float64Array;
   readonly lon: Float64Array;
 }
 
-const SITE_URLS = [paraglidingEarthUrl, openStreetMapUrl];
+export interface Site extends GeoPoint { readonly name: string }
+
+/** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
+export const TILE_ZOOM = 6;
+const N = 2 ** TILE_ZOOM;
+const PUBLISHED = new Set<number>(SITE_TILES.keys);
 const EARTH_RADIUS_M = 6_371_008.8;
 const RAD = Math.PI / 180;
+/** Tiles one view asks for, nearest the centre first. */
+const MAX_TILES = 24;
+const RETRY_MS = 60_000;
 
-/** Joins decoded assets; a source that fails to load or decode is left out. */
-export function catalogFrom(assets: readonly SiteAsset[]): SiteCatalog {
-  const valid = assets.filter(asset => asset.v === 1 && asset.name.length === asset.lat.length && asset.name.length === asset.lon.length);
-  const size = valid.reduce((sum, asset) => sum + asset.name.length, 0);
-  const name: string[] = [], lat = new Float64Array(size), lon = new Float64Array(size);
-  let row = 0;
-  for (const asset of valid) {
-    let y = 0, x = 0;
-    for (let i = 0; i < asset.name.length; i++, row++) {
-      y += asset.lat[i]!; x += asset.lon[i]!;
-      name.push(asset.name[i]!); lat[row] = y / 1e5; lon[row] = x / 1e5;
+const wrapLon = (lon: number) => ((lon + 180) % 360 + 360) % 360 - 180;
+const tileX = (lon: number) => Math.min(N - 1, Math.floor((wrapLon(lon) + 180) / 360 * N));
+function tileY(lat: number): number {
+  const sin = Math.sin(Math.max(-85, Math.min(85, lat)) * RAD);
+  return Math.min(N - 1, Math.max(0, Math.floor((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * N)));
+}
+
+/** The z6 Web Mercator tile holding `lat`, `lon`, as `x * 64 + y`. */
+export function tileKey(lat: number, lon: number): number {
+  return tileX(lon) * N + tileY(lat);
+}
+
+/** Published tiles covering `bounds` padded by half its size on every side, nearest `center` first. */
+export function tilesFor(bounds: { west: number; south: number; east: number; north: number }, center: GeoPoint, published: ReadonlySet<number> = PUBLISHED): number[] {
+  const x0 = (bounds.west + 180) / 360 * N, x1 = (bounds.east + 180) / 360 * N;
+  const y0 = tileY(bounds.north), y1 = tileY(bounds.south), padX = (x1 - x0) / 2, padY = (y1 - y0 + 1) / 2;
+  const cx = tileX(center.lon), cy = tileY(center.lat), keys = new Map<number, number>();
+  for (let x = Math.floor(x0 - padX); x <= Math.floor(x1 + padX) && x - Math.floor(x0 - padX) < N; x++) {
+    for (let y = Math.max(0, Math.floor(y0 - padY)); y <= Math.min(N - 1, Math.floor(y1 + padY)); y++) {
+      const wrapped = ((x % N) + N) % N, key = wrapped * N + y;
+      const dx = Math.min(Math.abs(wrapped - cx), N - Math.abs(wrapped - cx));
+      if (published.has(key)) keys.set(key, Math.min(keys.get(key) ?? Infinity, dx * dx + (y - cy) ** 2));
     }
   }
-  return { size, name, lat, lon };
+  return [...keys].sort((a, b) => a[1] - b[1]).slice(0, MAX_TILES).map(([key]) => key);
 }
 
-/** Fetches every source in parallel; resolves with what loaded. */
-export async function loadSiteCatalog(signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<SiteCatalog> {
-  const assets = await Promise.all(SITE_URLS.map(url => fetcher(url, { signal })
-    .then(response => response.ok ? response.json() as Promise<SiteAsset> : null)
-    .catch(() => null)));
-  return catalogFrom(assets.filter((asset): asset is SiteAsset => asset !== null));
-}
-
-/** Row of the launch nearest `point` within `radiusM` metres (equirectangular, longitude wrapped), or -1. */
-export function nearestSite(catalog: SiteCatalog, point: GeoPoint, radiusM: number): number {
-  const latSpan = radiusM / EARTH_RADIUS_M / RAD;
-  const cosLat = Math.cos(point.lat * RAD);
-  let best = -1, bestD2 = (radiusM / EARTH_RADIUS_M) ** 2;
-  for (let i = 0; i < catalog.size; i++) {
-    const dLat = catalog.lat[i]! - point.lat;
-    if (dLat > latSpan || dLat < -latSpan) continue;
-    let dLon = catalog.lon[i]! - point.lon;
-    if (dLon > 180) dLon -= 360; else if (dLon < -180) dLon += 360;
-    const d2 = (dLat * RAD) ** 2 + (dLon * RAD * cosLat) ** 2;
-    if (d2 <= bestD2) { bestD2 = d2; best = i; }
+function decode(body: Partial<Record<string, SiteSection>>): SiteTile {
+  const sections = Object.values(body).filter((section): section is SiteSection =>
+    !!section && section.name.length === section.lat.length && section.name.length === section.lon.length);
+  const size = sections.reduce((sum, section) => sum + section.name.length, 0);
+  const name: string[] = [], lat = new Float64Array(size), lon = new Float64Array(size);
+  let row = 0;
+  for (const section of sections) {
+    let y = 0, x = 0;
+    for (let i = 0; i < section.name.length; i++, row++) {
+      y += section.lat[i]!; x += section.lon[i]!;
+      name.push(section.name[i]!); lat[row] = y / 1e5; lon[row] = x / 1e5;
+    }
   }
-  return best;
+  return { name, lat, lon };
 }
 
-/** Row whose coordinates are `point`'s, or -1. Snapped points carry the catalog's own values. */
-export function siteAt(catalog: SiteCatalog, point: GeoPoint): number {
-  for (let i = 0; i < catalog.size; i++) {
-    if (Math.abs(catalog.lat[i]! - point.lat) < 1e-7 && Math.abs(catalog.lon[i]! - point.lon) < 1e-7) return i;
+function* sitesIn(tile: SiteTile): Generator<Site> {
+  for (let i = 0; i < tile.name.length; i++) yield { name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]! };
+}
+
+/**
+ * Launches by z6 tile, fetched on demand from `/sites/<version>/<key>.json` (immutable) and kept for the page's life.
+ * Lookups read only tiles already loaded.
+ */
+export class SiteCatalog {
+  /** A number is when a failed tile may be asked for again. */
+  private readonly tiles = new Map<number, SiteTile | 'loading' | number>();
+
+  constructor(private readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
+
+  /** Loads the tiles in `keys` not yet requested and resolves with their launches; a failed tile waits a minute before a retry. */
+  async want(keys: readonly number[]): Promise<Site[]> {
+    const missing = keys.filter(key => { const tile = this.tiles.get(key); return tile === undefined || (typeof tile === 'number' && tile <= this.now()); });
+    for (const key of missing) this.tiles.set(key, 'loading');
+    const loaded = await Promise.all(missing.map(key => this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(
+      body => { const tile = decode(body as Partial<Record<string, SiteSection>>); this.tiles.set(key, tile); return [...sitesIn(tile)]; },
+      () => { this.tiles.set(key, this.now() + RETRY_MS); return []; })));
+    return loaded.flat();
   }
-  return -1;
+
+  /** Every loaded launch. */
+  *sites(): Generator<Site> {
+    for (const tile of this.tiles.values()) if (typeof tile === 'object') yield* sitesIn(tile);
+  }
+
+  /** The loaded launch nearest `point` within `radiusM` metres (equirectangular, longitude wrapped), or null. */
+  nearest(point: GeoPoint, radiusM: number): Site | null {
+    const latSpan = radiusM / EARTH_RADIUS_M / RAD, cosLat = Math.cos(point.lat * RAD);
+    const lonSpan = latSpan / Math.max(cosLat, 0.01);
+    let best: Site | null = null, bestD2 = (radiusM / EARTH_RADIUS_M) ** 2;
+    for (const key of new Set([-1, 1].flatMap(sy => [-1, 1].map(sx => tileKey(point.lat + sy * latSpan, point.lon + sx * lonSpan))))) {
+      const tile = this.tiles.get(key);
+      if (typeof tile !== 'object') continue;
+      for (let i = 0; i < tile.name.length; i++) {
+        const dLat = tile.lat[i]! - point.lat;
+        if (dLat > latSpan || dLat < -latSpan) continue;
+        let dLon = tile.lon[i]! - point.lon;
+        if (dLon > 180) dLon -= 360; else if (dLon < -180) dLon += 360;
+        const d2 = (dLat * RAD) ** 2 + (dLon * RAD * cosLat) ** 2;
+        if (d2 <= bestD2) { bestD2 = d2; best = { name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]! }; }
+      }
+    }
+    return best;
+  }
+
+  /** The loaded launch whose coordinates are `point`'s, or null. Snapped points carry the catalog's own values. */
+  at(point: GeoPoint): Site | null {
+    const site = this.nearest(point, 0.05);
+    return site && Math.abs(site.lat - point.lat) < 1e-7 && Math.abs(site.lon - point.lon) < 1e-7 ? site : null;
+  }
 }

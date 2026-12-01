@@ -1,9 +1,12 @@
-// Builds the preview's flying-site assets from a `flying-site-collection` (schema v2) export.
+// Builds the preview's flying-site tiles from a `flying-site-collection` (schema v2) export.
 // Usage: pnpm sites:build <collection.json>
-// Writes one launch list per source to apps/preview/src/features/sites/ (format: site-catalog.ts).
-import { readFile, writeFile } from 'node:fs/promises';
+// Writes apps/preview/public/sites/<content hash>/<x>-<y>.json per non-empty z6 Web Mercator tile and the
+// tile index apps/preview/src/features/sites/site-tiles.ts (format: site-catalog.ts).
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
+import { TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
 
 interface SourceSite {
   source: string;
@@ -15,24 +18,18 @@ interface SourceSite {
 
 interface Collection { schema_version: string; generated_utc: string; sites: readonly SourceSite[] }
 
-/** One committed asset per upstream source, each under its source's licence. */
-export const SITE_SOURCES = {
-  paraglidingearth: { name: 'ParaglidingEarth', url: 'https://www.paragliding.earth/', license: 'CC BY-SA 3.0' },
-  openstreetmap: { name: 'OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', license: 'ODbL 1.0' }
-} as const;
+/** Each tile keeps one section per upstream source (`pge`, `osm`), under that source's licence (see the sites README). */
+const SITE_SOURCES = { paraglidingearth: 'pge', openstreetmap: 'osm' } as const;
 type SourceId = keyof typeof SITE_SOURCES;
 
-export interface SiteAsset {
-  v: 1;
-  source: string;
-  url: string;
-  license: string;
-  generated: string;
+export interface SiteSection {
   name: string[];
   /** 1e-5° integers, each the difference from the previous row. */
   lat: number[];
   lon: number[];
 }
+
+export type SiteTile = Partial<Record<'pge' | 'osm', SiteSection>>;
 
 const SCALE = 1e5;
 const isLaunch = (site: SourceSite) => ['takeoff', 'towing', 'training'].includes(site.kind)
@@ -40,32 +37,49 @@ const isLaunch = (site: SourceSite) => ['takeoff', 'towing', 'training'].include
 // Two decimals or fewer on both axes is about a kilometre of doubt: too coarse to snap a forecast to.
 const coarse = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 
-/** Launches from `source`, sorted by 1° latitude band then longitude so the deltas stay small. */
-export function siteAsset(collection: Collection, source: SourceId): SiteAsset {
+/** Launches grouped by tile key, each tile holding a section per source with rows sorted by longitude. */
+export function siteTiles(collection: Collection): Map<number, SiteTile> {
   if (collection.schema_version !== '2') throw new Error(`Expected collection schema 2, got ${collection.schema_version}`);
-  const rows = collection.sites.flatMap(site => {
+  const rows = new Map<number, Map<SourceId, { name: string; lat: number; lon: number }[]>>();
+  for (const site of collection.sites) {
     const { lat, lng } = site.location;
-    if (site.source !== source || !isLaunch(site) || !Number.isFinite(lat) || !Number.isFinite(lng)
-      || Math.abs(lat) > 85 || Math.abs(lng) > 180 || (coarse(lat) && coarse(lng))) return [];
-    return [{ name: (site.name ?? '').replace(/\s+/g, ' ').trim(), lat: Math.round(lat * SCALE), lon: Math.round(lng * SCALE) }];
-  }).sort((a, b) => Math.floor(a.lat / SCALE) - Math.floor(b.lat / SCALE) || a.lon - b.lon || a.lat - b.lat || a.name.localeCompare(b.name));
+    if (!(site.source in SITE_SOURCES) || !isLaunch(site) || !Number.isFinite(lat) || !Number.isFinite(lng)
+      || Math.abs(lat) > 85 || Math.abs(lng) > 180 || (coarse(lat) && coarse(lng))) continue;
+    const bySource = rows.get(tileKey(lat, lng)) ?? new Map();
+    rows.set(tileKey(lat, lng), bySource);
+    const list = bySource.get(site.source as SourceId) ?? [];
+    bySource.set(site.source as SourceId, list);
+    list.push({ name: (site.name ?? '').replace(/\s+/g, ' ').trim(), lat: Math.round(lat * SCALE), lon: Math.round(lng * SCALE) });
+  }
   const delta = (values: number[]) => values.map((value, i) => value - (i ? values[i - 1]! : 0));
-  const { name, url, license } = SITE_SOURCES[source];
-  return {
-    v: 1, source: name, url, license, generated: collection.generated_utc,
-    name: rows.map(row => row.name), lat: delta(rows.map(row => row.lat)), lon: delta(rows.map(row => row.lon))
-  };
+  const tiles = new Map<number, SiteTile>();
+  for (const key of [...rows.keys()].sort((a, b) => a - b)) {
+    const tile: SiteTile = {};
+    for (const source of Object.keys(SITE_SOURCES) as SourceId[]) {
+      const list = rows.get(key)!.get(source)?.sort((a, b) => a.lon - b.lon || a.lat - b.lat || a.name.localeCompare(b.name));
+      if (list) tile[SITE_SOURCES[source]] = { name: list.map(row => row.name), lat: delta(list.map(row => row.lat)), lon: delta(list.map(row => row.lon)) };
+    }
+    tiles.set(key, tile);
+  }
+  return tiles;
 }
 
 async function main(path: string | undefined): Promise<void> {
   if (!path) throw new Error('Usage: pnpm sites:build <collection.json>');
-  const collection = JSON.parse(await readFile(path, 'utf8')) as Collection;
-  for (const source of Object.keys(SITE_SOURCES) as SourceId[]) {
-    const body = `${JSON.stringify(siteAsset(collection, source))}\n`;
-    const out = new URL(`../apps/preview/src/features/sites/sites-${source}.json`, import.meta.url);
-    await writeFile(out, body);
-    console.log(`${source}: ${JSON.parse(body).name.length} launches, ${body.length} B, ${gzipSync(body).byteLength} B gzip`);
-  }
+  const tiles = siteTiles(JSON.parse(await readFile(path, 'utf8')) as Collection);
+  const bodies = [...tiles].map(([key, tile]) => [key, `${JSON.stringify(tile)}\n`] as const);
+  const hash = createHash('sha256');
+  for (const [key, body] of bodies) hash.update(`${key}\n${body}`);
+  const version = hash.digest('hex').slice(0, 12);
+  const root = new URL('../apps/preview/public/sites/', import.meta.url), dir = new URL(`${version}/`, root);
+  await rm(root, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const [key, body] of bodies) await writeFile(new URL(`${key}.json`, dir), body);
+  await writeFile(new URL('../apps/preview/src/features/sites/site-tiles.ts', import.meta.url),
+    `// Generated by \`pnpm sites:build\`. Non-empty z${TILE_ZOOM} tiles as x * ${2 ** TILE_ZOOM} + y.\n`
+    + `export const SITE_TILES = { version: '${version}', keys: [${bodies.map(([key]) => key).join(',')}] } as const;\n`);
+  const sizes = bodies.map(([, body]) => gzipSync(body).byteLength).sort((a, b) => a - b);
+  console.log(`${tiles.size} tiles, ${sizes.reduce((a, b) => a + b, 0)} B gzip, median ${sizes[sizes.length >> 1]} B, max ${sizes.at(-1)} B`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main(process.argv[2]);

@@ -1,13 +1,13 @@
 import type { GeoPoint } from '@av/client';
-import type { Map } from 'maplibre-gl';
+import type { GeoJSONSource, Map } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { sitesBeforeId } from '../sky/sky-layer-order';
-import { nearestSite, siteAt, type SiteCatalog } from './site-catalog';
+import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', LABEL = 'av-sites-label';
-/** Dots draw, and clicks snap to them, from this zoom; the catalog loads one zoom earlier. */
-const SITES_MIN_ZOOM = 8;
+/** Dots draw, and clicks snap to them, from z8; tiles load from z5 so they are ready on the way in. */
+const SITES_MIN_ZOOM = 8, LOAD_MIN_ZOOM = 5;
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
   + '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>';
@@ -18,63 +18,39 @@ export function snapRadius(lat: number, zoom: number, px: number): number {
   return Math.min(px * 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (512 * 2 ** zoom), SNAP_MAX_M);
 }
 
-function features(catalog: SiteCatalog) {
-  const out = [];
-  for (let i = 0; i < catalog.size; i++) {
-    const name = catalog.name[i]!;
-    out.push({
-      type: 'Feature' as const,
-      properties: name ? { n: name.length > LABEL_CHARS ? `${name.slice(0, LABEL_CHARS - 1).trimEnd()}…` : name } : {},
-      geometry: { type: 'Point' as const, coordinates: [catalog.lon[i]!, catalog.lat[i]!] }
-    });
-  }
-  return { type: 'FeatureCollection' as const, features: out };
-}
-
 function paint(theme: MapTheme) {
   const { poiText, textHalo } = themeOption(theme).basemap;
   return { dot: { 'circle-color': poiText, 'circle-stroke-color': textHalo }, label: { 'text-color': poiText, 'text-halo-color': textHalo } };
 }
 
 /**
- * Flying-site launches as map POIs (see README). Loads the catalog the first time the map
- * rests at z7 or closer; `snap` finds the launch a click lands on.
+ * Flying-site launches as map POIs (see README). At start and after each move at z5 or closer it loads the
+ * site tiles around the view and adds their launches to the map; `snap` finds the launch a click lands on.
  */
 export class SitesChannel implements MapChannel {
-  private catalog: SiteCatalog | null = null;
   private theme: MapTheme;
   private peeking: boolean;
-  private readonly abort = new AbortController();
+  private destroyed = false;
+  private nextId = 0;
 
   /** `snapPx` is the click radius in CSS pixels: wider for touch. */
-  constructor(private readonly map: Map, view: ChannelView, load: (signal: AbortSignal) => Promise<SiteCatalog>, private readonly snapPx = 24) {
+  constructor(private readonly map: Map, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24) {
     this.theme = view.theme;
     this.peeking = view.peeking;
-    const start = (): void => {
-      if (map.getZoom() < SITES_MIN_ZOOM - 1) return;
-      map.off('idle', start);
-      load(this.abort.signal).then(catalog => {
-        if (this.abort.signal.aborted || !catalog.size) return;
-        this.catalog = catalog;
-        this.install();
-      }, () => { /* Without sites, clicks open the point as clicked. */ });
-    };
-    map.on('idle', start);
-    this.stopLoading = () => map.off('idle', start);
+    map.on('moveend', this.load);
     map.on('style.load', this.install);
+    this.load();
   }
 
-  /** The launch a click at `point` and `zoom` lands on, at the catalog's coordinates, or null. */
-  snap(point: GeoPoint, zoom: number): GeoPoint | null {
-    const radius = this.catalog && !this.peeking ? snapRadius(point.lat, zoom, this.snapPx) : 0;
-    const row = radius > 0 ? nearestSite(this.catalog!, point, radius) : -1;
-    return row < 0 ? null : { lat: this.catalog!.lat[row]!, lon: this.catalog!.lon[row]! };
+  /** The loaded launch a click at `point` and `zoom` lands on, or null. */
+  snap(point: GeoPoint, zoom: number): Site | null {
+    const radius = this.peeking ? 0 : snapRadius(point.lat, zoom, this.snapPx);
+    return radius > 0 ? this.catalog.nearest(point, radius) : null;
   }
 
-  /** The name of the launch at exactly `point`, or null. */
+  /** The name of the loaded launch at exactly `point`, or null. */
   nameAt(point: GeoPoint): string | null {
-    const row = this.catalog ? siteAt(this.catalog, point) : -1;
-    return row < 0 ? null : this.catalog!.name[row] || null;
+    return this.catalog.at(point)?.name || null;
   }
 
   update(view: ChannelView): void {
@@ -96,22 +72,44 @@ export class SitesChannel implements MapChannel {
   clear(): void {}
 
   destroy(): void {
-    this.abort.abort();
-    this.stopLoading();
+    this.destroyed = true;
+    this.map.off('moveend', this.load);
     this.map.off('style.load', this.install);
     this.map.off('mouseenter', DOT, this.pointer);
     this.map.off('mouseleave', DOT, this.plain);
     try { for (const id of [LABEL, DOT]) if (this.map.getLayer(id)) this.map.removeLayer(id); if (this.map.getSource(SOURCE)) this.map.removeSource(SOURCE); } catch { /* map already removed */ }
   }
 
-  private readonly stopLoading: () => void;
   private readonly pointer = (): void => { this.map.getCanvas().style.cursor = 'pointer'; };
   private readonly plain = (): void => { this.map.getCanvas().style.cursor = ''; };
 
+  private feature(site: Site) {
+    const { name } = site;
+    return {
+      type: 'Feature' as const, id: this.nextId++,
+      properties: name ? { n: name.length > LABEL_CHARS ? `${name.slice(0, LABEL_CHARS - 1).trimEnd()}…` : name } : {},
+      geometry: { type: 'Point' as const, coordinates: [site.lon, site.lat] }
+    };
+  }
+
+  private readonly load = (): void => {
+    if (this.map.getZoom() < LOAD_MIN_ZOOM) return;
+    const bounds = this.map.getBounds(), center = this.map.getCenter();
+    const keys = tilesFor({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, { lat: center.lat, lon: center.lng });
+    void this.catalog.want(keys).then(sites => {
+      if (this.destroyed || !sites.length) return;
+      const source = this.map.getSource<GeoJSONSource>(SOURCE);
+      if (source) source.updateData({ add: sites.map(site => this.feature(site)) });
+      else this.install();
+    });
+  };
+
   private readonly install = (): void => {
-    if (!this.catalog || this.map.getLayer(DOT)) return;
+    if (!this.map.isStyleLoaded() || this.map.getLayer(DOT)) return;
+    const features = [...this.catalog.sites()].map(site => this.feature(site));
+    if (!features.length) return;
     const before = sitesBeforeId(this.map), colours = paint(this.theme), visibility = this.peeking ? 'none' : 'visible';
-    this.map.addSource(SOURCE, { type: 'geojson', data: features(this.catalog), maxzoom: 12, buffer: 32, attribution: ATTRIBUTION });
+    this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION });
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, layout: { visibility },
       paint: { ...colours.dot, 'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2, 12, 4], 'circle-stroke-width': 1, 'circle-opacity': 0.85 }

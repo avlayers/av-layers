@@ -1,66 +1,86 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { catalogFrom, loadSiteCatalog, nearestSite, siteAt } from './site-catalog';
+import { SiteCatalog, tileKey, tilesFor } from './site-catalog';
+import { SITE_TILES } from './site-tiles';
 
-const committed = ['paraglidingearth', 'openstreetmap'].map(source => readFileSync(new URL(`./sites-${source}.json`, import.meta.url), 'utf8'));
-const asset = (rows: [string, number, number][]) => ({
-  v: 1 as const, source: 'test',
+const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);
+const section = (rows: [string, number, number][]) => ({
   name: rows.map(row => row[0]),
   lat: rows.map((row, i) => Math.round(row[1] * 1e5) - (i ? Math.round(rows[i - 1]![1] * 1e5) : 0)),
   lon: rows.map((row, i) => Math.round(row[2] * 1e5) - (i ? Math.round(rows[i - 1]![2] * 1e5) : 0))
 });
+const ALPS = tileKey(46, 7), FIJI = tileKey(-16, 179.995);
 
-describe('committed site assets', () => {
-  it('stay within 220 KB gzip together', () => {
-    expect(committed.reduce((sum, body) => sum + gzipSync(body).byteLength, 0)).toBeLessThanOrEqual(220_000);
+describe('committed site tiles', () => {
+  it('match the index and keep every tile within 24 KB gzip', () => {
+    expect(readdirSync(dir).map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b)).toEqual([...SITE_TILES.keys]);
+    for (const key of SITE_TILES.keys) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(24_000);
   });
 
-  it('decode to finite, in-range coordinates with licence metadata', () => {
-    const assets = committed.map(body => JSON.parse(body));
-    for (const item of assets) expect(item).toMatchObject({ v: 1, source: expect.any(String), license: expect.any(String), url: expect.stringMatching(/^https:/) });
-    const catalog = catalogFrom(assets);
-    expect(catalog.size).toBeGreaterThan(10_000);
-    for (let i = 0; i < catalog.size; i++) {
-      expect(Math.abs(catalog.lat[i]!)).toBeLessThanOrEqual(85);
-      expect(Math.abs(catalog.lon[i]!)).toBeLessThanOrEqual(180);
-    }
+  it('decode into the tile that names them', async () => {
+    const catalog = new SiteCatalog(url => Promise.resolve(JSON.parse(readFileSync(new URL(url.split('/').pop()!, dir), 'utf8'))));
+    const sites = await catalog.want([ALPS]);
+    expect(sites.length).toBeGreaterThan(500);
+    for (const site of sites) expect(tileKey(site.lat, site.lon)).toBe(ALPS);
   });
 });
 
-describe('catalog', () => {
-  const catalog = catalogFrom([
-    asset([['Near', 46.0, 7.0], ['Far', 46.1, 7.0]]),
-    asset([['East of the dateline', -16.0, 179.995], ['', 10, 10]]),
-    { ...asset([['Broken', 1, 1]]), lon: [] }
-  ]);
+describe('tilesFor', () => {
+  it('lists published tiles around the view, nearest the centre first', () => {
+    const keys = tilesFor({ west: 6, south: 45, east: 8, north: 47 }, { lat: 46, lon: 7 });
+    expect(keys[0]).toBe(ALPS);
+    expect(keys.length).toBeGreaterThan(1);
+    expect(keys.length).toBeLessThanOrEqual(24);
+    for (const key of keys) expect(SITE_TILES.keys).toContain(key);
+  });
 
-  it('joins valid sources and skips malformed ones', () => {
-    expect(catalog.size).toBe(4);
-    expect(catalog.name).toEqual(['Near', 'Far', 'East of the dateline', '']);
+  it('wraps a view across the dateline and caps a world view', () => {
+    expect(tilesFor({ west: 178, south: -18, east: 182, north: -15 }, { lat: -16, lon: -179 }, new Set([FIJI, tileKey(-16, -179), ALPS]))).toEqual([tileKey(-16, -179), FIJI]);
+    expect(tilesFor({ west: -720, south: -80, east: 720, north: 80 }, { lat: 46, lon: 7 })).toHaveLength(24);
+  });
+});
+
+describe('SiteCatalog', () => {
+  const bodies: Record<number, object> = {
+    [ALPS]: { pge: section([['Near', 46.0, 7.0], ['Far', 46.1, 7.0]]), osm: section([['', 46.2, 7.2]]), bad: { ...section([['Broken', 46, 7]]), lon: [] } },
+    [FIJI]: { pge: section([['East of the dateline', -16.0, 179.995]]) }
+  };
+  const fetcher = vi.fn((url: string) => {
+    const body = bodies[Number(/(\d+)\.json$/.exec(url)![1])];
+    return body ? Promise.resolve(body) : Promise.reject(new Error('404'));
+  });
+  let now = 0;
+  const catalog = new SiteCatalog(fetcher, () => now);
+
+  it('fetches each tile once from the versioned path and returns its launches', async () => {
+    expect((await catalog.want([ALPS, FIJI])).map(site => site.name)).toEqual(['Near', 'Far', '', 'East of the dateline']);
+    expect(fetcher).toHaveBeenCalledWith(`/sites/${SITE_TILES.version}/${ALPS}.json`);
+    expect(await catalog.want([ALPS])).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect([...catalog.sites()]).toHaveLength(4);
+  });
+
+  it('retries a failed tile after a minute', async () => {
+    const other = tileKey(10, 10);
+    await catalog.want([other]); await catalog.want([other]);
+    now = 60_000;
+    await catalog.want([other]);
+    expect(fetcher.mock.calls.filter(([url]) => url.endsWith(`/${other}.json`))).toHaveLength(2);
   });
 
   it('finds the nearest launch within the radius', () => {
-    expect(nearestSite(catalog, { lat: 46.005, lon: 7.0 }, 1_000)).toBe(0);
-    expect(nearestSite(catalog, { lat: 46.09, lon: 7.0 }, 2_000)).toBe(1);
-    expect(nearestSite(catalog, { lat: 46.05, lon: 7.0 }, 2_000)).toBe(-1);
+    expect(catalog.nearest({ lat: 46.005, lon: 7.0 }, 1_000)?.name).toBe('Near');
+    expect(catalog.nearest({ lat: 46.09, lon: 7.0 }, 2_000)?.name).toBe('Far');
+    expect(catalog.nearest({ lat: 46.05, lon: 7.0 }, 2_000)).toBeNull();
   });
 
-  it('wraps longitude at the dateline', () => {
-    expect(nearestSite(catalog, { lat: -16.0, lon: -179.995 }, 2_000)).toBe(2);
+  it('reaches across the dateline into the neighbouring tile', () => {
+    expect(catalog.nearest({ lat: -16.0, lon: -179.995 }, 2_000)?.name).toBe('East of the dateline');
   });
 
   it('matches a site by its own coordinates', () => {
-    expect(siteAt(catalog, { lat: catalog.lat[1]!, lon: catalog.lon[1]! })).toBe(1);
-    expect(siteAt(catalog, { lat: 46.1001, lon: 7.0 })).toBe(-1);
-  });
-
-  it('loads what it can and leaves failed sources out', async () => {
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(asset([['A', 1, 2]])) })
-      .mockRejectedValueOnce(new Error('offline'));
-    const loaded = await loadSiteCatalog(new AbortController().signal, fetcher as unknown as typeof fetch);
-    expect(loaded.name).toEqual(['A']);
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(catalog.at({ lat: 46.1, lon: 7.0 })?.name).toBe('Far');
+    expect(catalog.at({ lat: 46.1001, lon: 7.0 })).toBeNull();
   });
 });

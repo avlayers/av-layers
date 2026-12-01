@@ -1,22 +1,30 @@
 import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChannelView } from '../../channels/channel';
-import { catalogFrom } from './site-catalog';
+import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
 
-const catalog = catalogFrom([{ v: 1, source: 'test', name: ['Launch', 'A very long launch name that keeps going'], lat: [4_600_000, 5_000], lon: [700_000, 0] }]);
+type Feature = { id: number; properties: { n?: string } };
+type Spec = Record<string, unknown> & { data: { features: Feature[] } };
+
+const tile = (names: string[], lat: number, lon: number) => ({ pge: { name: names, lat: names.map((_, i) => i ? 5_000 : Math.round(lat * 1e5)), lon: names.map((_, i) => i ? 0 : Math.round(lon * 1e5)) } });
+const bodies: Record<number, object> = {
+  [tileKey(46, 7)]: tile(['Launch', 'A very long launch name that keeps going'], 46, 7),
+  [tileKey(46, 13)]: tile(['Neighbour'], 46, 13)
+};
 
 function fakeMap() {
-  type Spec = Record<string, unknown> & { data: { features: { properties: { n?: string } }[] } };
-  const layers: Record<string, Partial<Spec>> = {}, sources: Record<string, Spec> = {}, handlers: Record<string, (() => void)[]> = {};
+  const layers: Record<string, Partial<Spec>> = {}, sources: Record<string, Spec & { updateData: ReturnType<typeof vi.fn> }> = {}, handlers: Record<string, (() => void)[]> = {};
   const map = {
-    layers, sources, canvas: { style: { cursor: '' } }, zoom: 9,
+    layers, sources, canvas: { style: { cursor: '' } }, zoom: 9, lon: 7,
     on: vi.fn((event: string, ...rest: unknown[]) => { (handlers[event] ??= []).push(rest.at(-1) as () => void); }),
     off: vi.fn((event: string, ...rest: unknown[]) => { handlers[event] = (handlers[event] ?? []).filter(handler => handler !== rest.at(-1)); }),
     fire: (event: string) => [...handlers[event] ?? []].forEach(handler => handler()),
-    getZoom: () => map.zoom,
+    getZoom: () => map.zoom, isStyleLoaded: () => map.styled, styled: true,
+    getCenter: () => ({ lat: 46, lng: map.lon }),
+    getBounds: () => ({ getWest: () => map.lon - 0.5, getEast: () => map.lon + 0.5, getSouth: () => 45.8, getNorth: () => 46.2 }),
     getLayer: (id: string) => layers[id], getSource: (id: string) => sources[id],
-    addSource: vi.fn((id: string, spec: Spec) => { sources[id] = spec; }),
+    addSource: vi.fn((id: string, spec: Spec) => { sources[id] = { ...spec, updateData: vi.fn() }; }),
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
     removeLayer: vi.fn((id: string) => { delete layers[id]; }), removeSource: vi.fn((id: string) => { delete sources[id]; }),
     setPaintProperty: vi.fn(), setLayoutProperty: vi.fn(),
@@ -26,13 +34,17 @@ function fakeMap() {
 }
 
 const view = (overrides: Partial<ChannelView> = {}) => ({ theme: 'stone', peeking: false, ...overrides }) as ChannelView;
+const settle = () => new Promise(resolve => setTimeout(resolve));
 
-async function loaded() {
+async function rested() {
   const map = fakeMap();
-  const channel = new SitesChannel(map as unknown as Map, view(), () => Promise.resolve(catalog));
-  map.fire('idle');
-  await Promise.resolve(); await Promise.resolve();
-  return { map, channel };
+  const fetcher = vi.fn((url: string) => {
+    const body = bodies[Number(/(\d+)\.json$/.exec(url)![1])];
+    return body ? Promise.resolve(body) : Promise.reject(new Error('missing'));
+  });
+  const channel = new SitesChannel(map as unknown as Map, view(), new SiteCatalog(fetcher));
+  await settle();
+  return { map, channel, fetcher };
 }
 
 describe('snapRadius', () => {
@@ -45,28 +57,52 @@ describe('snapRadius', () => {
 });
 
 describe('SitesChannel', () => {
-  it('loads once the map rests at z7 or closer, then draws dots and truncated names below peak labels', async () => {
+  it('loads nothing below z5', async () => {
     const map = fakeMap();
-    map.layers['peak-minor'] = {};
-    map.zoom = 5;
-    const load = vi.fn(() => Promise.resolve(catalog));
-    new SitesChannel(map as unknown as Map, view(), load);
-    map.fire('idle');
-    expect(load).not.toHaveBeenCalled();
-    map.zoom = 7;
-    map.fire('idle'); map.fire('idle');
-    expect(load).toHaveBeenCalledTimes(1);
-    await Promise.resolve(); await Promise.resolve();
-    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8, before: 'peak-minor' });
-    expect(map.layers['av-sites-label']).toMatchObject({ minzoom: 11, before: 'peak-minor' });
-    const names = map.sources['av-sites']!.data.features.map(feature => feature.properties.n);
-    expect(names).toEqual(['Launch', 'A very long launch name tha…']);
+    map.zoom = 4;
+    const fetcher = vi.fn(() => Promise.resolve({}));
+    new SitesChannel(map as unknown as Map, view(), new SiteCatalog(fetcher));
+    map.fire('moveend');
+    await settle();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('draws tiles that arrived before the style once it loads', async () => {
+    const map = fakeMap();
+    map.styled = false;
+    new SitesChannel(map as unknown as Map, view(), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})));
+    await settle();
+    expect(map.layers['av-sites-dot']).toBeUndefined();
+    map.styled = true;
+    map.fire('style.load');
+    expect(map.sources['av-sites']!.data.features).toHaveLength(2);
+  });
+
+  it('draws the tiles around a rested view as dots and truncated names', async () => {
+    const { map } = await rested();
+    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8 });
+    expect(map.layers['av-sites-label']).toMatchObject({ minzoom: 11 });
+    expect(map.sources['av-sites']!.data.features.map(feature => feature.properties.n)).toEqual(['Launch', 'A very long launch name tha…']);
     expect(map.sources['av-sites']!.attribution).toMatch(/ParaglidingEarth.*OpenStreetMap/);
   });
 
+  it('adds only the new tile after a pan, and asks for nothing when the view is unchanged', async () => {
+    const { map, fetcher } = await rested();
+    const requested = fetcher.mock.calls.length;
+    map.fire('moveend');
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(requested);
+    map.lon = 13;
+    map.fire('moveend');
+    await settle();
+    const added = map.sources['av-sites']!.updateData.mock.calls.map(([diff]) => (diff as { add: Feature[] }).add);
+    expect(added).toHaveLength(1);
+    expect(added[0]!.map(feature => [feature.id, feature.properties.n])).toEqual([[2, 'Neighbour']]);
+  });
+
   it('snaps a nearby click at z8 and above to the launch, and names it', async () => {
-    const { channel } = await loaded();
-    expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toEqual({ lat: 46, lon: 7 });
+    const { channel } = await rested();
+    expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toEqual({ name: 'Launch', lat: 46, lon: 7 });
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 7)).toBeNull();
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 16)).toBeNull();
     expect(channel.nameAt({ lat: 46, lon: 7 })).toBe('Launch');
@@ -74,7 +110,7 @@ describe('SitesChannel', () => {
   });
 
   it('hides and stops snapping while peeking, and repaints on a theme change', async () => {
-    const { map, channel } = await loaded();
+    const { map, channel } = await rested();
     channel.update(view({ peeking: true }));
     expect(map.setLayoutProperty).toHaveBeenCalledWith('av-sites-dot', 'visibility', 'none');
     expect(channel.snap({ lat: 46.0, lon: 7.0 }, 10)).toBeNull();
@@ -85,7 +121,7 @@ describe('SitesChannel', () => {
   });
 
   it('stays through clear and leaves the map on destroy', async () => {
-    const { map, channel } = await loaded();
+    const { map, channel } = await rested();
     channel.clear();
     expect(map.layers['av-sites-dot']).toBeDefined();
     channel.destroy();
