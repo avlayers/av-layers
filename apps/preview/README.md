@@ -33,10 +33,22 @@ the run covers them
 (`?field=lapse&units=imperial`) picks the display variant to compare.
 
 Keyboard: **F** (or the first Tab stop, *Forecast at map center*) opens the
-point forecast at the map center and Escape closes it, returning focus. The
-arrow keys step hours, **W** and **I** toggle wind and isobars, **P** or held
-Space peeks at the terrain, **1**/**3** switch the point view and **[**/**]**
-cycle themes.
+Windgram at the map center. Escape closes the top popover, then goes back one
+level (Windgram to card, card to closed) and returns focus. The arrow keys step
+hours, **L**, **T**, **C** and **K** pick the Field and **V** the previous one,
+**W**, **O**, **R** and **I** toggle wind, clouds, rain and isobars, **+** and
+**−** zoom, **P** or held Space peeks at the terrain, **Enter**, **1** or **3**
+open the Windgram from the card and **[**/**]** cycle themes. **?** lists every key.
+
+One row holds the Field (Lift, Climb, Conv, and a star for the star rating;
+one draws at a time), the wind, cloud and rain toggles, and ⋯ for isobars,
+convergence lines, ascent only, wind style, map theme and km / mi. On a phone
+the row sits above the dock. A Field the model lacks stays in place, dimmed,
+and says why. Each Field remembers its own overlays (`av.fields.v1`), and the
+app opens on the Field shown last unless a link names one. Links carry every
+overlay flag; a view link without them shows the defaults. Clouds and rain draw
+lighter over a drawn Field. The wind chip in the right column shows the wind
+height and drops its slider down over the map.
 
 Auto selects the finest available forecast covering the map center and time, falling back to models covering at least 15% of the camera viewport when the center is over water or outside a regional domain, and clamping out-of-range timestamps to the nearest available frame.
 A globe view, or a map without a location, selects GFS immediately without a center sample when that build is available.
@@ -69,21 +81,31 @@ Each day button shows a small preview of its target frame: the active lift
 layer's overview for the current view, with coastlines and borders from the
 basemap once the map settles. Sliding across the days shows the preview under
 the pointer enlarged above the timeline on screens larger than a phone (over
-720px wide and 560px tall). A day without a frame near the compared
-hour labels its card with the hour it shows. Moving to another day closes an
-open Windgram. Map credits sit behind the ⓘ button. Previews need the lift layer to be visible
+760px wide and 560px tall). A day without a frame near the compared
+hour labels its card with the hour it shows. Moving to another day takes an
+open Windgram back to its card. Map credits sit behind the ⓘ button. Previews need the lift layer to be visible
 and show plain dates otherwise. There is no playback.
 After the camera rests, every map frame of the active layer and the wind field
 stay decoded for that view. A short pan and a time change reuse them. Fine tiles
 replace a complete overview.
 
 The startup bundle includes MapLibre and triggers Vite’s large-chunk warning.
-The Windgram loads in a separate chunk on the first map click.
+The Windgram loads in a separate chunk while the first point card is up.
 [Build checks](vite.config.ts) bound startup and lazy JavaScript transfer (see
 [preview performance](../../docs/preview-performance.md)) and reject server modules in the browser output.
 
-Click the map to open the Windgram. A click near a flying-site launch opens it there, and the search button or `/` finds a launch by name, town, region or country ([sites](src/features/sites/README.md)). Sampled AGL and MSL lift appear while the
-chart loads and in its selected hour readout. The km/mi control sets units.
+Click the map to open a point card beside the point (on a phone, above the
+row): a ground-wind rose, the star rating, lift and climb for the selected hour,
+and Windgram and Models. The rose's wedge sits on the rim the wind comes from;
+the reticle's arrow and the trails fly with it. Around a launch, solid green arcs
+are good wind sectors and hatched ones possible. What caps the stars is marked
+in amber. The Windgram renders at idle behind the card, so it opens at once. A
+click near a flying-site launch opens it there, and the search button or `/`
+finds a launch by name, town, region or country ([sites](src/features/sites/README.md));
+a site opens at 13:00 local unless you chose an hour. A mouse hover shows the
+value under the pointer. On touch, a reticle at the centre of the map shows the
+Field and the wind at the chosen height while the map moves; its chip opens the
+card there. The km / mi switch sets units.
 Forecast settings change the horizon. Chart details hold height inspection and the legend.
 A failed profile page leaves available lift visible.
 
@@ -113,7 +135,9 @@ scalar chart covers builds that publish no native profiles.
 - [src/features/wind/wind-barbs-atlas.ts](src/features/wind/wind-barbs-atlas.ts): 0–280 kt hemisphere atlas plus dynamic icons.
 - [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. The timeline, status line and horizon notice take each instant's own offset in that zone, so DST days group correctly.
 - [src/features/timeline/timeline-controller.ts](src/features/timeline/timeline-controller.ts): routes timeline input; the view, folded-night [day scale](src/features/timeline/day-scale.ts), gesture and frame window each have their own module beside it.
-- [src/features/point/point-session.ts](src/features/point/point-session.ts): progressive point series and the lazy Windgram.
+- [src/features/point/point-session.ts](src/features/point/point-session.ts): progressive point series, the card's values, and the Windgram rendered at idle. [point-card.tsx](src/features/point/point-card.tsx) draws the card; [point-anchor.ts](src/features/point/point-anchor.ts) keeps it beside the point on desktop.
+- [src/features/controls/field-row.tsx](src/features/controls/field-row.tsx): the Field row, ⋯, peek and the wind chip; [field-overlays.ts](src/features/controls/field-overlays.ts) holds each Field's overlays. [src/app/dismiss-stack.ts](src/app/dismiss-stack.ts): one stack for every popover, closed by Escape or a press outside.
+- [src/features/lift-map/map-readout.ts](src/features/lift-map/map-readout.ts) and [map-reticle.ts](src/features/lift-map/map-reticle.ts): the value under a hovering mouse, and the touch reticle.
 - [src/features/sites/sites-layer.ts](src/features/sites/sites-layer.ts): flying-site POIs, click snapping and launch search; [data and licences](src/features/sites/README.md).
 - [src/features/location/location-controller.ts](src/features/location/location-controller.ts): geolocation and marker lifetime.
 - [src/features/navigation/url-state.ts](src/features/navigation/url-state.ts): shared map URL parsing and serialization.
