@@ -221,6 +221,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     // A Windgram not drawn yet opens in the Models view; a drawn one switches to it.
     const drawn = !!modelsButton();
     if (models && !drawn && compareView) comparing = true;
+    // The Windgram action shows the Windgram, even if the Models view was open last time.
+    if (!models && comparing) { stopComparing(); feature.syncViewMode?.(); }
     writer.point({ expanded: true });
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
@@ -244,9 +246,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
   }
   function open(point: Coords, mode: PointOpenView = 'card'): Promise<void> {
+    const was = { direct, expanded: view.point.value.expanded ?? false };
     direct = mode === 'windgram';
     writer.point({ expanded: mode !== 'card' });
-    return feature.open(point);
+    // An open that bails (no live build, a failed import) leaves the view as it was.
+    const restore = () => { if (!feature.current && !feature.pending) { direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
+    return feature.open(point).then(restore, error => { restore(); throw error; });
   }
 
   return {

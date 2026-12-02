@@ -60,7 +60,7 @@ export function createPreviewContext(given?: Services) {
     pendingSite: null as GeoPoint | null,
     /** The pending site came from a search or saved-launch pick, so opening it moves the clock to midday. */
     arriving: false,
-    /** The pilot changed the hour of day since the last pick (a `t=` link counts), so a pick keeps it. */
+    /** The pilot chose an hour of day in this visit, so a pick keeps it; a link's hour is the sender's. */
     hourSet: false,
     /** The Field shown before this one, for V. */
     previousField: null as RowField | null,

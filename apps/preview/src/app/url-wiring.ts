@@ -21,7 +21,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         const build = ctx.build()!, frames = renderedFrames(build.manifest);
         const index = state.hourSet ? -1 : arrivalFrameIndex(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), ctx.forecast().timeZone, Date.now());
         // The jump is not the pilot's hour, so a later pick still lands on 13:00.
-        if (index >= 0 && frames[index]!.id !== ctx.selectedFrame()) { ops.selectIndex(index, 'replace'); state.hourSet = false; }
+        // No Auto reload here: the build on screen has the frame, and a reload would close the card this opens.
+        if (index >= 0 && frames[index]!.id !== ctx.selectedFrame()) { ops.selectIndex(index, 'none'); ops.writeUrl('replace'); state.hourSet = false; }
       }
       void live.point.open(site).catch(() => {});
     },

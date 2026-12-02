@@ -232,7 +232,6 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
 
   function render(): void {
     attr(root, { 'data-style': state.style, 'data-visible': state.visible, 'data-paused': state.paused });
-    if (!showTrigger) rail.hidden = !state.visible;
     const pausedActive = state.visible && state.paused && state.style !== 'barbs';
     triggerGlyph.innerHTML = ICONS[state.style];
     triggerState.innerHTML = !state.visible ? ICONS['eye-off'] : pausedActive ? ICONS.pause : '';

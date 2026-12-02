@@ -171,7 +171,6 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       onDayChange: () => {
         if (!live.point?.isOpen()) return;
         live.point.collapse();
-        if (ctx.intent().pointHorizon !== 'forecast') commands.setPointHorizon('forecast');
       },
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {

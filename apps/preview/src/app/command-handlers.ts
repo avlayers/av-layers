@@ -90,7 +90,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectLayer(selected) {
       const layer = selected === 'lift' ? null : selected, cur = ctx.intent();
       const from = rowField(cur.customLayer), to = rowField(layer);
-      if (to !== from) state.previousField = from;
+      if (to !== from) { state.previousField = from; saveOverlays(); }
       showLayer({ customLayer: layer, requestedLayer: layer });
       // Each Field brings back the overlays it had when the pilot last left it.
       if (to !== from) ops.showFieldOverlays(to);
@@ -177,7 +177,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (horizonChanged) void live.point?.feature.setHorizon(nextHorizon);
       else live.point?.feature.syncViewMode?.();
       // 1 and 3 on the card open the Windgram in that view.
-      if (live.point?.isOpen() && !ctx.store.view.point.value.expanded) live.point.expand();
+      if (live.point?.isOpen() && !ctx.store.view.point.value.expanded && !ctx.forecast().expired && ctx.forecast().pendingModel === null) live.point.expand();
     },
     selectFrame(index, mode) { ops.selectIndex(index, mode); },
     updateRun() {

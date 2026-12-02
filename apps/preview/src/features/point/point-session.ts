@@ -120,6 +120,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!options.publish.card) return;
     const frame = progress?.payload.frames.find(candidate => candidate.id === series.frameId);
     const validMs = frame ? Date.parse(frame.validTime) : NaN;
+    // Before any value arrives the card keeps what the series said: loading, or failed.
+    if (!progress) return;
     options.publish.card({ values: frame ? pointCardValues(frame) : null, validMs: Number.isFinite(validMs) ? validMs : null, failed: false });
   }
 
@@ -275,7 +277,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       options.onVisibleDaysChange?.(null);
       activeTimeZone = undefined;
       cancelPreload?.(); cancelPreload = null;
-      updatePointSeries = selection = lastRendered = progress = null;
+      updatePointSeries = selection = lastRendered = progress = visibleDays = null;
     }
   };
 }

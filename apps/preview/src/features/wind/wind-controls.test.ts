@@ -556,7 +556,7 @@ describe('wind controls', () => {
     expect(root.parent).toBeNull();
   });
 
-  it('supports rail-only mode with an explicit WIND header and hides the altitude rail when wind is off', () => {
+  it('supports rail-only mode with an explicit WIND header and keeps the altitude rail, dimmed, when wind is off', () => {
     const onChange = vi.fn<(state: WindControlState) => void>();
     const controls = createWindControls(parent as unknown as HTMLElement, { onChange, showTrigger: false });
     const root = parent.children[0]!;
@@ -568,7 +568,8 @@ describe('wind controls', () => {
     controls.setState?.({ visible: false, paused: true });
     expect(controls.state.visible).toBe(false);
     expect(controls.state.paused).toBe(true);
-    expect(one(root, 'wind-controls-rail').hidden).toBe(true);
+    expect(one(root, 'wind-controls-rail').hidden).toBe(false);
+    expect(root.getAttribute('data-visible')).toBe('false');
 
     controls.setState?.({ visible: true });
     expect(one(root, 'wind-controls-rail').hidden).toBe(false);
