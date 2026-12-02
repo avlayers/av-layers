@@ -16,6 +16,9 @@ it('gives only the value in display units', () => {
   // Convergence on a coarse grid sits well under 0.1 m/s.
   expect(formatReadout(read('bl-convergence', 0.034), 'metric')).toBe('0.03 m/s');
   expect(formatReadout(read('bl-convergence', null, 'no-lift'), 'metric')).toBe('not evaluated');
+  expect(formatReadout(read('star-rating', 3.45), 'metric')).toBe('3★');
+  expect(formatReadout(read('star-rating', 3.5, 'valid', true), 'imperial')).toBe('≈3.5★');
+  expect(formatReadout(read('star-rating', null, 'no-lift'), 'metric')).toBe('hazard');
 });
 
 it('says why there is no value', () => {

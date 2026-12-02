@@ -286,12 +286,13 @@ Caps can only lower quality, and the lowest names the reason:
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
-  blue and weak-thermal hours, ignored above 820 hPa surface pressure.
+  blue and weak-thermal hours. Cover counts only where surface pressure is
+  820 hPa or more; the saturated layer always counts.
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
 - Missing CAPE or rain caps at 3 stars.
 
-A hazard makes the hour `hazard` with no stars: steady rain over 1 mm/h,
+A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind
 within 500 m of the ground from 45 km/h, or wind through the climb from
 45 km/h (36 km/h at full relief). Each storm or showers cell makes every

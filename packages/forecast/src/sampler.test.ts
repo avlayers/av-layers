@@ -82,6 +82,16 @@ describe('scalar sampling', () => {
     const none = { values: new Float32Array(4), flags: new Uint8Array(4).fill(STATUS_NO_LIFT) };
     expect(sampleGrid(grid, none, 0.5, 0.5, 'bl-convergence')).toMatchObject({ value: null, status: STATUS_NO_LIFT });
   });
+  it('samples star rating layers at the nearest cell', () => {
+    // The rating marks hazards no-lift; the reason code is valid or unavailable.
+    for (const [layer, far] of [['star-rating', STATUS_NO_LIFT], ['star-rating-reason', STATUS_UNAVAILABLE]] as const) {
+      const field = { values: Float32Array.of(4, 2, 1, 0), flags: Uint8Array.of(0, 0, 0, far) };
+      expect(sampleGrid(grid, field, 0.9, 0.1, layer)).toMatchObject({ value: 4, status: STATUS_VALID, interpolated: false });
+      expect(sampleGrid(grid, field, 0.1, 0.9, layer)).toMatchObject({ status: far, interpolated: false });
+      const plan = planSample(grid, 0.9, 0.1)!, cells = plan.contributors.map(c => ({ value: field.values[c.index]!, flags: field.flags[c.index]! }));
+      expect(sampleCells(plan, cells, publishedReduction(layer, structuredClone(LAYERS[layer])))).toMatchObject({ value: 4, interpolated: false });
+    }
+  });
   it('falls back to nearest contributor without renormalizing, row then column on ties', () => {
     const field = { values: Float32Array.of(10, 20, 30, 40), flags: Uint8Array.of(0, STATUS_UNAVAILABLE, 0, 0) };
     expect(sampleGrid(grid, field, 0.5, 0.5, 'precip-rate')).toMatchObject({ value: 10, interpolated: false });
