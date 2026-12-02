@@ -56,7 +56,8 @@ describe('BottomDock capsule view', () => {
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: true,
-    convergenceOverlay: false,
+    linesNote: null,
+    fieldNote: '',
     ascentOnly: false,
     units: 'metric' as const,
     reference: 'agl' as const,
@@ -94,16 +95,19 @@ describe('BottomDock capsule view', () => {
     expect(html).not.toContain('ascent-only');
   });
 
-  it('keys the convergence overlay under the lift legend, with the ascent-only switch', () => {
+  it('keys the Convergence field with its ascent-only switch and the lines over another field', () => {
     const withConvergence = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
     withConvergence.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
-    // The build on screen lags a model switch: one without convergence keys no overlay.
-    expect(serializeVNode(<BottomDock {...baseProps} convergenceOverlay />)).not.toContain('legend-convergence');
-    // Ascent only belongs to convergence: the Field legend alone never offers it.
+    // Ascent only belongs to convergence: the Lift legend never offers it.
     expect(serializeVNode(<BottomDock {...baseProps} build={withConvergence} />)).not.toContain('id="ascent-only"');
-    const html = serializeVNode(<BottomDock {...baseProps} build={withConvergence} convergenceOverlay ascentOnly />);
-    expect(html).toContain('id="legend-convergence"');
-    expect(html.indexOf('id="ascent-only"')).toBeGreaterThan(html.indexOf('id="legend-convergence"'));
-    expect(html).not.toContain('#2F5DA8');
+    const field = serializeVNode(<BottomDock {...baseProps} build={withConvergence} layer="bl-convergence" ascentOnly />);
+    expect(field).toContain('id="ascent-only"');
+    expect(field).toContain('not evaluated');
+    expect(field).not.toContain('legend-convergence-lines');
+    const lines = serializeVNode(<BottomDock {...baseProps} build={withConvergence} linesNote="Thin lines: moderate" />);
+    expect(lines).toContain('id="legend-convergence-lines"');
+    expect(lines).not.toContain('show-convergence-field');
+    expect(serializeVNode(<BottomDock {...baseProps} linesNote="On, but too coarse" onShowConvergence={() => {}} />)).toContain('show-convergence-field');
+    expect(serializeVNode(<BottomDock {...baseProps} fieldNote="HRDPS has no Convergence; showing Lift." />)).toContain('HRDPS has no Convergence');
   });
 });
