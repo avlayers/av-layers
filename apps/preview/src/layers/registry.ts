@@ -58,7 +58,16 @@ interface LayerRecord {
   readonly shortName?: string;
   /** Drawn by its own map channel (rain) and never offered as a Field. */
   readonly hidden?: true;
+  /** How strongly the cloud veil and rain fill draw over this Field, as factors on their usual opacity; absent draws them as usual. */
+  readonly sky?: SkyOverField;
 }
+
+interface SkyOverField { readonly cloud: number; readonly rainFill: number }
+/** Lift and Climb read through a lighter sky. */
+const LIGHT_SKY: SkyOverField = { cloud: 0.5, rainFill: 0.3 };
+const FULL_SKY: SkyOverField = { cloud: 1, rainFill: 1 };
+/** Slate's infrared cloud is brighter, so it fades further. */
+const SLATE_CLOUD = 0.8;
 
 /**
  * Climb strength over 0 … 5 m/s: clear below 0.3 m/s (no usable climb), then green through
@@ -112,15 +121,15 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
     reference: 'msl', legendTitle: unit => `Top of usable lift (${unit} MSL)`, publishedGroundColors: true,
     remapMask: 'usable-lift-agl'
-  } },
+  }, sky: LIGHT_SKY },
   'usable-lift-agl': { lift: {
     reference: 'agl', legendTitle: unit => `Lift above ground (${unit} AGL)`, publishedGroundColors: false
-  } },
+  }, sky: LIGHT_SKY },
   'precip-rate': { hidden: true },
   'thermal-velocity': { shortName: 'Climb', scalar: {
     range: [0, 5], stops: { stone: CLIMB, chart: CLIMB, classic: CLIMB, slate: CLIMB },
     help: 'Thermal updraft, before glider sink'
-  } },
+  }, sky: LIGHT_SKY },
   'thermal-top-msl': {},
   'pbl-height-agl': {},
   'sensible-heat-flux': {},
@@ -142,7 +151,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
     help: 'Rising and sinking air, terrain flow and wave removed'
-  } },
+  }, sky: { cloud: 0.5, rainFill: 0 } },
   'bl-terrain-w': {},
   'bl-wind-convergence': {},
   'star-rating': { shortName: 'Stars', scalar: {
@@ -157,6 +166,12 @@ const LIFT_BY_REFERENCE = new Map<AltitudeReference, LayerId>(
 );
 
 export const layerRecord = (layer: LayerId): LayerRecord => LAYER_RECORDS[layer];
+
+/** The sky over the drawn Field: `layer` null while no Field draws (hidden, or peeking). Rain over Convergence would sit beside its sink blues, so it keeps only its rims. */
+export function skyOverField(layer: LayerId | null, theme: MapTheme): SkyOverField {
+  const sky = layer ? LAYER_RECORDS[layer].sky ?? FULL_SKY : FULL_SKY;
+  return theme === 'slate' && sky.cloud < 1 ? { ...sky, cloud: sky.cloud * SLATE_CLOUD } : sky;
+}
 
 export const isLiftLayer = (layer: LayerId): boolean => !!LAYER_RECORDS[layer].lift;
 

@@ -7,7 +7,7 @@ import type { ChannelView } from '../../channels/channel';
 import { ConvergenceLinesChannel, convergenceLinesTraceable, type FieldScene } from './convergence-lines-channel';
 
 const view: ChannelView = {
-  theme: 'stone', opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, liftVisible: true, cloudsVisible: false, rainVisible: false, isobarsVisible: false,
+  theme: 'stone', opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, customLayer: null, reference: 'agl', liftVisible: true, cloudsVisible: false, rainVisible: false, isobarsVisible: false,
   convergenceLinesVisible: false, ascentOnly: false, windVisible: false, windStyle: 'trails', windPaused: false
 };
 

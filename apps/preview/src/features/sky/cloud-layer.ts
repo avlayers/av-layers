@@ -278,6 +278,8 @@ export class CloudLayerController {
   private shownBitmapKey = '';
   private shownContourKey = '';
   private lastStyleKey = '';
+  /** Over a Field the veil draws lighter (`skyOverField`). */
+  private fade = 1;
 
   constructor(private readonly map: MapLibreMap, supported: boolean) {
     this.canvas = supported ? new OffscreenCanvas(CLOUD_CANVAS_W, CLOUD_CANVAS_H) : null;
@@ -400,9 +402,11 @@ export class CloudLayerController {
     this.contours.clear();
   }
 
+  setFade(fade: number): void { this.fade = fade; }
+
   private effectiveOpacity(opacity: number, visible: boolean): number {
     if (!visible) return 0;
-    return clampOpacity(0.56 + opacity * 0.44);
+    return clampOpacity((0.56 + opacity * 0.44) * this.fade);
   }
 
   private paintContours(field: SynopticField, styles: ResolvedChannelStyles, visible: boolean): void {

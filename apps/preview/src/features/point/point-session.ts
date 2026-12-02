@@ -1,11 +1,20 @@
 import {
-  pointSeriesSelection, type GeoPoint, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  pointCardValues, pointSeriesSelection, type GeoPoint, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
 import { renderBuildDetails } from './build-details';
 
 type PointWindgram = typeof import('@av/windgram');
+
+/** What the point card shows; `validMs` is the selected hour, null while values load. */
+export interface PointCardState {
+  readonly values: PointCardValues | null;
+  readonly validMs: number | null;
+  /** The series failed before any value arrived. */
+  readonly failed: boolean;
+}
+const NO_CARD: PointCardState = { values: null, validMs: null, failed: false };
 
 export interface PointSessionOptions {
   readonly series: PointSeriesController;
@@ -15,6 +24,10 @@ export interface PointSessionOptions {
   readonly getUnits: () => UnitSystem;
   readonly getHorizon: () => PointHorizon;
   readonly getViewMode?: () => PointViewMode;
+  /** Whether the Windgram is shown; when not, it renders at idle so expanding only reveals it. */
+  readonly getExpanded?: () => boolean;
+  /** Runs `task` when the page is idle; returns a cancel. */
+  readonly idle?: (task: () => void) => () => void;
   readonly getMapOffset: () => number;
   readonly getDisplayedFrame: () => string | null;
   readonly ensureLive: () => boolean;
@@ -32,8 +45,17 @@ export interface PointSessionOptions {
     horizon(selectable: boolean, label: string): void;
     wind(text: string): void;
     elevation?(elevationM: number | null, reference: 'terrain' | 'model' | null): void;
+    /** The point card: the selected hour's values and time, or that the series failed before any arrived. */
+    card?(card: PointCardState): void;
     changed(): void;
   };
+}
+
+/** `requestIdleCallback`, or a 300 ms timer where the browser lacks it (Safari). */
+function whenIdle(task: () => void): () => void {
+  if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(() => task(), { timeout: 2000 }); return () => cancelIdleCallback(id); }
+  const id = setTimeout(task, 300);
+  return () => clearTimeout(id);
 }
 
 export interface PointSession {
@@ -41,6 +63,10 @@ export interface PointSession {
   close(): void;
   suspend(): void;
   loadRange(): Promise<void>;
+  /** Renders the Windgram now, loading it first if the idle preload has not. */
+  expand(): Promise<void>;
+  /** Back to the card: the timeline stops highlighting the Windgram's days. */
+  collapse(): void;
   syncViewMode?(): void;
   updateSelection(): void;
   followMapFrame(frameId: string | null): void;
@@ -60,6 +86,12 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   let lastRendered: { context: PointSeriesContext; payload: PointSeries; totalFrames: number; loading: boolean } | null = null;
   let selection: { update: ReturnType<PointWindgram['renderPointWindgram']>; frame: string | null; units: UnitSystem; mapFrame: string | null; mapOffset: number } | null = null;
   let activeTimeZone: string | undefined;
+  /** The latest series progress, kept whether or not the Windgram has drawn it. */
+  let progress: { context: PointSeriesContext; payload: PointSeries; totalFrames: number; loading: boolean } | null = null;
+  let cancelPreload: (() => void) | null = null, loadingWindgram: Promise<void> | null = null;
+  /** Days the rendered Windgram shows; the timeline highlights them only while it is expanded. */
+  let visibleDays: readonly string[] | null = null;
+  const expanded = (): boolean => options.getExpanded?.() ?? true;
 
   const body = (): HTMLElement | null => options.body();
   const setStatus = (message = ''): void => options.publish.status(message);
@@ -84,11 +116,29 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     options.publish.elevation(null, null);
   }
 
-  function showPoint(context: PointSeriesContext, payload: PointSeries, totalFrames: number, loading: boolean): void {
+  function publishCard(): void {
+    if (!options.publish.card) return;
+    const frame = progress?.payload.frames.find(candidate => candidate.id === series.frameId);
+    const validMs = frame ? Date.parse(frame.validTime) : NaN;
+    // Before any value arrives the card keeps what the series said: loading, or failed.
+    if (!progress) return;
+    options.publish.card({ values: frame ? pointCardValues(frame) : null, validMs: Number.isFinite(validMs) ? validMs : null, failed: false });
+  }
+
+  /** Loads the Windgram chunk once; a failed import lets a later call retry. */
+  function loadWindgram(): Promise<void> {
+    if (windgram) return Promise.resolve();
+    loadingWindgram ??= import('@av/windgram').then(module => { windgram = module; }).finally(() => { loadingWindgram = null; });
+    return loadingWindgram;
+  }
+
+  /** Draws the latest progress into the Windgram once the chunk is in; the card's values never wait for it. */
+  function renderWindgram(): void {
+    if (!progress || progress.context !== series.current || !windgram) return;
+    const { context, payload, totalFrames, loading } = progress;
     const host = body();
-    if (!windgram || !host) return;
-    lastRendered = { context, payload, totalFrames, loading };
-    publishSiteElevation(payload);
+    if (!host) return;
+    lastRendered = progress;
     updatePointSeries = windgram.renderPointWindgram(host, payload, context.build, {
       point: context.point,
       frameId: series.frameId,
@@ -101,7 +151,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       viewMode: options.getViewMode?.(),
       onViewModeChange: options.onViewModeChange,
       onRequestFullHorizon: options.onRequestFullHorizon,
-      onVisibleDaysChange: options.onVisibleDaysChange,
+      onVisibleDaysChange: days => { visibleDays = days; if (expanded()) options.onVisibleDaysChange?.(days); },
       compare: options.compare,
       onFrame(id) {
         if (options.getBuild() !== context.build || !options.ensureLive() || !series.selectFrame(context, id)) return;
@@ -110,10 +160,41 @@ export function createPointSession(options: PointSessionOptions): PointSession {
         options.publish.changed();
       }
     });
+    selection = null;
     host.tabIndex = 0;
+    options.publish.changed();
+  }
+
+  /** Renders the Windgram at idle, one render at a time; a newer point replaces a queued one. */
+  function preload(): void {
+    if (cancelPreload || windgram && lastRendered === progress) return;
+    cancelPreload = (options.idle ?? whenIdle)(() => {
+      cancelPreload = null;
+      void loadWindgram().then(renderWindgram, () => { /* Expanding retries the import. */ });
+    });
+  }
+
+  function showPoint(context: PointSeriesContext, payload: PointSeries, totalFrames: number, loading: boolean): void {
+    progress = { context, payload, totalFrames, loading };
+    publishSiteElevation(payload);
+    publishCard();
+    if (windgram && expanded()) renderWindgram();
+    // Each chunk would redraw a hidden Windgram; the idle render waits for the whole series.
+    else if (!loading) preload();
     options.publish.busy(loading);
     if (!loading) setStatus();
     options.publish.changed();
+  }
+
+  async function expand(): Promise<void> {
+    cancelPreload?.(); cancelPreload = null;
+    options.onVisibleDaysChange?.(visibleDays);
+    try { await loadWindgram(); } catch { setStatus('Windgram unavailable. Try again.'); return; }
+    if (lastRendered !== progress) renderWindgram();
+  }
+
+  function collapse(): void {
+    options.onVisibleDaysChange?.(null);
   }
 
   function suspend(): void {
@@ -122,7 +203,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     body()?.replaceChildren();
     options.onVisibleDaysChange?.(null);
     activeTimeZone = undefined;
-    updatePointSeries = selection = lastRendered = null;
+    cancelPreload?.(); cancelPreload = null;
+    updatePointSeries = selection = lastRendered = progress = visibleDays = null;
   }
 
   function close(): void {
@@ -130,6 +212,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     options.publish.busy(false);
     setStatus('');
     options.publish.wind('');
+    options.publish.card?.(NO_CARD);
     options.publish.close();
   }
 
@@ -138,13 +221,14 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!context || options.getBuild() !== context.build || !options.ensureLive()) return;
     await series.load(options.getHorizon(), options.getSelectedFrame(), {
       canRender: () => options.getBuild() === context.build && options.ensureLive(),
-      prepare: windgram ? undefined : async () => { windgram = await import('@av/windgram'); },
+      prepare: windgram || !expanded() ? undefined : loadWindgram,
       onLoading() { options.publish.busy(true); setStatus('Loading forecast…'); options.publish.changed(); },
       onProgress(payload, totalFrames, loading) { showPoint(context, payload, totalFrames, loading); },
       onError(detail) {
         updatePointSeries?.(series.frameId, options.getUnits(), options.getDisplayedFrame(), false);
         options.publish.busy(false);
-        setStatus((body()?.children.length ?? 0) ? detail : `Forecast unavailable. ${detail}`);
+        setStatus(progress ? detail : `Forecast unavailable. ${detail}`);
+        if (!progress) options.publish.card?.({ values: null, validMs: null, failed: true });
       }
     });
   }
@@ -157,17 +241,21 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     options.publish.open(point);
     setStatus('');
     if (body()) { windgram?.disposePointWindgram(body()!); body()!.replaceChildren(); }
-    updatePointSeries = selection = lastRendered = null;
+    cancelPreload?.(); cancelPreload = null;
+    updatePointSeries = selection = lastRendered = progress = visibleDays = null;
+    options.onVisibleDaysChange?.(null);
+    options.publish.card?.(NO_CARD);
     options.publish.horizon(pointSeriesSelection(build).frames.length !== build.manifest.frames.length, 'Map forecast');
     await loadRange();
   }
 
   function syncViewMode(): void {
     if (!lastRendered || !series.current || lastRendered.context !== series.current) return;
-    showPoint(lastRendered.context, lastRendered.payload, lastRendered.totalFrames, lastRendered.loading);
+    renderWindgram();
   }
 
   function updateSelection(): void {
+    publishCard();
     if (!updatePointSeries) return;
     const frame = series.frameId, mapFrame = options.getDisplayedFrame();
     if (selection?.update === updatePointSeries && selection.frame === frame && selection.units === options.getUnits() && selection.mapFrame === mapFrame && selection.mapOffset === options.getMapOffset()) return;
@@ -176,7 +264,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   }
 
   return {
-    open, close, suspend, loadRange, syncViewMode, updateSelection,
+    open, close, suspend, loadRange, expand, collapse, syncViewMode, updateSelection,
     followMapFrame(frameId) { series.followMapFrame(frameId); updateSelection(); },
     formatWindTime(validMs) { return series.current ? formatSitePlaceTime(validMs, series.current.point, 'stamp', activeTimeZone) : '—'; },
     renderBuildDetails(container, build) { renderBuildDetails(container, build, series.current?.point, activeTimeZone); },
@@ -188,7 +276,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       if (body()) windgram?.disposePointWindgram(body()!);
       options.onVisibleDaysChange?.(null);
       activeTimeZone = undefined;
-      updatePointSeries = selection = lastRendered = null;
+      cancelPreload?.(); cancelPreload = null;
+      updatePointSeries = selection = lastRendered = progress = visibleDays = null;
     }
   };
 }

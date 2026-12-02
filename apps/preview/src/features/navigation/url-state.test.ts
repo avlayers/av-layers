@@ -51,7 +51,7 @@ describe('previewQuery', () => {
       for (const convergenceLinesVisible of [false, true]) {
         const url = previewUrl('/', { ...base, layer, convergenceLinesVisible });
         expect(url).not.toMatch(/[?&]conv=/);
-        expect(previewQuery(url.slice(1), false), `${layer} ${convergenceLinesVisible}`).toMatchObject({ layer, convergenceLinesVisible: layer === null || layer === 'thermal-velocity' ? (convergenceLinesVisible ? true : null) : convergenceLinesVisible });
+        expect(previewQuery(url.slice(1), false), `${layer} ${convergenceLinesVisible}`).toMatchObject({ layer, convergenceLinesVisible });
       }
     }
   });

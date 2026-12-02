@@ -52,6 +52,8 @@ export class RainAnimator {
   private activeDropCount = 0;
   private darkChrome: boolean;
   private opacity: number;
+  /** Over a Field the drops draw lighter (`skyOverField`); none stops the animation. */
+  private fill = 1;
   private visible: boolean;
   private rafId: number | null = null;
   private lastTickMs = 0;
@@ -152,6 +154,13 @@ export class RainAnimator {
     if (!this.rafId && this.shouldRenderStatic()) this.drawFrame(0);
   }
 
+  setFill(fill: number): void {
+    if (this.fill === fill || this.disposed) return;
+    this.fill = fill;
+    if (!this.hasActiveRain()) this.clearCanvas();
+    this.syncLoop();
+  }
+
   setVisible(visible: boolean): void {
     if (this.visible === visible || this.disposed) return;
     this.visible = visible;
@@ -183,7 +192,7 @@ export class RainAnimator {
 
   private hasActiveRain(): boolean {
     return Boolean(
-      this.ctx && this.visible && this.opacity > 0.02
+      this.ctx && this.visible && this.opacity * this.fill > 0.02
       && this.field && this.field.wetIndices.length > 0
       && this.spawnDist && this.spawnDist.indices.length > 0
     );
@@ -345,7 +354,7 @@ export class RainAnimator {
     ctx.clearRect(0, 0, this.cssW, this.cssH);
 
     const dark = this.darkChrome;
-    const masterAlpha = Math.min(1, 0.50 + this.opacity * 0.50);
+    const masterAlpha = Math.min(1, 0.50 + this.opacity * 0.50) * this.fill;
     const center = this.map.getCenter();
     const centerLon = center.lng;
     const centerLat = center.lat;

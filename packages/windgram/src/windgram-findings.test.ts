@@ -255,7 +255,7 @@ describe('Windgram review findings', () => {
     expect(aloft260Reading.heightAglM).toBe(260);
     expect(aloft260Reading.surfaceWindShift).not.toBeNull();
     bound.paint({ aglText: '260 m AGL', mslText: '1,260 m MSL', useTol: false, telemetry: dummyTel, reading: { ...aloft260Reading, speedKt: 10, directionDeg: 90, overdeveloped: false }, unitSystem: 'metric' });
-    expect(windDir.textContent).toBe('E · Sfc G46');
+    expect(windDir.textContent).toBe('E · Gnd G46');
     expect(back.getAttribute('class')).not.toContain('is-caution');
     expect(hazardEl.textContent).not.toContain('Gust front');
     expect(hazardEl.textContent).not.toBe('Wind shift');
@@ -464,7 +464,7 @@ describe('Windgram review findings', () => {
     expect(h1Reading.heightAglReference).toBe('model');
     expect(h1Reading.heightAglM!).toBeCloseTo(2597.272 - 1794, 2);
     const h1SnappedTel = buildWindgramTelemetry(sceneData(viewNoSite), h1Reading, noSite.hours[1]!.mapLift, true, true);
-    expect(h1SnappedTel.altChip).toBe('★ TOL 300 m AGL');
+    expect(h1SnappedTel.altChip).toBe('▲ TOL 300 m AGL');
     const h1FreeTel = buildWindgramTelemetry(sceneData(viewNoSite), h1Reading, noSite.hours[1]!.mapLift, false, true);
     expect(h1FreeTel.altChip).toContain('803 m model AGL');
     const noSiteSvg = renderWindgramSvg(viewNoSite);

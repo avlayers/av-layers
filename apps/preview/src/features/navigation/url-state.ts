@@ -98,14 +98,9 @@ export function previewUrl(pathname: string, state: {
   if (state.validTime) params.set('t', state.validTime);
   if (state.theme && state.theme !== DEFAULT_THEME) params.set('theme', state.theme);
   if (state.liftVisible === false) params.set('field', '0');
-  if (state.cloudsVisible === false) params.set('clouds', '0');
-  if (state.rainVisible === false) params.set('rain', '0');
-  if (state.isobarsVisible === true) params.set('isobars', '1');
-  // A Convergence Field reads as lines on without the flag, so its lines are always written.
-  if (state.layer === 'bl-convergence' && state.convergenceLinesVisible !== undefined) params.set('convlines', state.convergenceLinesVisible ? '1' : '0');
-  else if (state.convergenceLinesVisible === true) params.set('convlines', '1');
-  if (state.ascentOnly === true) params.set('ascent', '1');
-  if (state.windVisible !== undefined) params.set('wind', state.windVisible ? '1' : '0');
+  // Every overlay flag is written, so a link shows the sender's overlays whatever the reader's own Field sets are.
+  const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['wind', state.windVisible]] as const;
+  for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   if (state.windHeight && state.windHeight !== 'surface') params.set('wheight', String(state.windHeight));
   if (state.units && state.units !== 'metric') params.set('units', state.units);

@@ -21,3 +21,11 @@ export function displayedWindSpeed(speedMps: number, system: WindSpeedSystem): n
 export function quantizedBarbSpeed(speedKt: number): number {
   return Number.isFinite(speedKt) && speedKt >= CALM_BARB_KNOTS ? Math.round(speedKt / 5) * 5 : 0;
 }
+
+const COMPASS_16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'] as const;
+
+/** The compass point nearest `directionDeg`, from 8 points (N, NE, …) or 16 (N, NNE, …). */
+export function compassPoint(directionDeg: number, points: 8 | 16 = 8): string {
+  const step = 16 / points, index = ((Math.round(directionDeg / (22.5 * step)) % points) + points) % points;
+  return COMPASS_16[index * step]!;
+}

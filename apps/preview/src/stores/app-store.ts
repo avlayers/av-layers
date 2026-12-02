@@ -1,7 +1,7 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { PinnedBuild, PointHorizon, UnitSystem } from '@av/client';
+import type { PinnedBuild, PointCardValues, PointHorizon, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import type { AltitudeReference } from '../layers/registry';
 import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
@@ -33,7 +33,6 @@ export interface PreviewIntent {
   readonly peeking: boolean;
   readonly windStyle: WindStyle;
   readonly windVisible: boolean;
-  readonly windVisibleOverride: boolean | null;
   readonly windPaused: boolean;
   readonly windHeight: WindHeight;
   readonly fixedWindHeight: number;
@@ -78,6 +77,16 @@ interface PointView {
   readonly wind: string;
   /** The open point as a named launch: its wind directions (see `Site.wind`), ParaglidingEarth site number and whether the user saved it. */
   readonly site?: { readonly wind?: number; readonly ref?: number; readonly favorite: boolean } | null;
+  /** The Windgram is shown instead of the card. */
+  readonly expanded?: boolean;
+  /** The selected hour's values on the card; null while they load. */
+  readonly card?: PointCardValues | null;
+  /** The card's hour, which shows on the map's clock like the dock's. */
+  readonly validMs?: number | null;
+  /** The series failed before any value arrived. */
+  readonly failed?: boolean;
+  /** Ground elevation at the point, metres. */
+  readonly elevationM?: number | null;
 }
 
 interface LocationView {

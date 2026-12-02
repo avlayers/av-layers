@@ -130,3 +130,30 @@ describe('point session selection beyond the map horizon', () => {
     expect(elevations.at(-1)).toEqual([null, null]);
   });
 });
+
+describe('point card values', () => {
+  it('keeps a failure on the card across hour changes until a value arrives, and renders the hidden Windgram only once the series is whole', async () => {
+    const test = harness();
+    const cards: Array<{ failed: boolean }> = [];
+    const idle: Array<() => void> = [];
+    const options = { ...test.options, getExpanded: () => false, idle: (task: () => void) => { idle.push(task); return () => {}; }, publish: { ...test.options.publish, card: (card: { failed: boolean }) => cards.push(card) } };
+    test.series.load = (async (_h: unknown, _f: unknown, view: { onError?(detail: string): void }) => { view.onError?.('Network'); }) as never;
+    const session = createPointSession(options as PointSessionOptions);
+    await session.open({ lat: 40, lon: -100 });
+    expect(cards.at(-1)).toMatchObject({ failed: true });
+    session.updateSelection();
+    expect(cards.at(-1)).toMatchObject({ failed: true });
+
+    render.mockClear();
+    test.series.load = async (_h, _f, view: { onProgress(payload: unknown, total: number, loading: boolean): void }) => {
+      view.onProgress({ frames: [] }, 8, true);
+      view.onProgress({ frames: [] }, 8, false);
+    };
+    await session.open({ lat: 40, lon: -100 });
+    expect(cards.at(-1)).toMatchObject({ failed: false });
+    // One idle render for the whole series, none per chunk.
+    expect(idle).toHaveLength(1);
+    idle[0]!();
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+  });
+});

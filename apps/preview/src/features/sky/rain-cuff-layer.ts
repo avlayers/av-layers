@@ -36,6 +36,8 @@ export class RainCuffLayer {
   private shownKey = '';
   private dryHidden = false;
   private lastStyleSig = '';
+  /** Over a Field the fill draws lighter (`skyOverField`). */
+  fill = 1;
 
   constructor(private readonly map: MapLibreMap) {}
 
@@ -94,7 +96,7 @@ export class RainCuffLayer {
       this.shownKey = '';
       this.lastStyleSig = '';
       this.map.addSource(RAIN_CUFF_SOURCE_ID, { type: 'image', coordinates: entry.coordinates });
-      const layer = previewRasterLayer(visible ? clampOpacity(0.66 + opacity * 0.34) : 0);
+      const layer = previewRasterLayer(visible ? clampOpacity((0.66 + opacity * 0.34) * this.fill) : 0);
       this.map.addLayer(
         { ...layer, id: RAIN_CUFF_SOURCE_ID, source: RAIN_CUFF_SOURCE_ID, paint: { ...layer.paint, 'raster-opacity-transition': { duration: 0, delay: 0 } } },
         rainCuffBeforeId(this.map)
@@ -114,7 +116,7 @@ export class RainCuffLayer {
 
   syncStyle(opacity: number, visible: boolean): void {
     const hasLayer = Boolean(this.map.getLayer(RAIN_CUFF_SOURCE_ID));
-    const cuffOpacity = visible && !this.dryHidden ? clampOpacity(0.66 + opacity * 0.34) : 0;
+    const cuffOpacity = visible && !this.dryHidden ? clampOpacity((0.66 + opacity * 0.34) * this.fill) : 0;
     const sig = `${hasLayer}:${visible}:${cuffOpacity.toFixed(3)}`;
     if (sig === this.lastStyleSig) return;
     this.lastStyleSig = sig;

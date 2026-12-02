@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
 import { createLocationController } from '../features/location/location-controller';
@@ -26,9 +26,12 @@ import { markFieldless, markNumericUnavailable } from '../features/forecast/fore
 import { LiftRouter } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
+import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, type MapReadout } from '../features/lift-map/map-readout';
+import { installMapReticle, type MapReticle } from '../features/lift-map/map-reticle';
+import { isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
@@ -101,7 +104,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
     // Lift and scalar-field layers draw from numeric map-data on the GPU; other layers and builds without readable map-data use the palette raster.
     const numericSource = { baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
-    let readout: MapReadout | null = null;
+    let readout: MapReadout | null = null, reticle: MapReticle | null = null;
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
     const dropFields = (buildId: string | null) => queueMicrotask(() => {
@@ -129,7 +132,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         if (next.displayed) revealTerrain();
         if (ctx.intent().liftVisible) convergence.follow(next.displayed);
         // The picture under a still pointer may have changed.
-        readout?.refresh();
+        readout?.refresh(); reticle?.refresh();
         if (!overlayUiChanged(view.overlay.value, next)) return;
         const displayedChanged = !sameSelection(view.overlay.value.displayed, next.displayed);
         writer.overlay(next);
@@ -189,8 +192,11 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         ops.prepareFrameIndex(index);
       },
       onPrepare: index => ops.prepareFrameIndex(index),
-      // The Windgram belongs to the day it opened on; a new day closes it.
-      onDayChange: () => { if (live.point?.isOpen()) live.point.close(); },
+      // The Windgram belongs to the day it opened on; a new day goes back to the card, which follows the scrub.
+      onDayChange: () => {
+        if (!live.point?.isOpen()) return;
+        live.point.collapse();
+      },
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {
@@ -267,11 +273,12 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     });
 
     const signal = ctx.lifecycle.signal;
+    const popovers = createDismissStack(document, signal);
     publishDockClearance(root, signal);
-    let hintTimer: ReturnType<typeof setTimeout> | null = null;
     installShortcuts({
-      root, signal, store, commands,
-      point: { isOpen: point.isOpen, close: point.close, dismiss: target => point.feature.dismiss(target, map.getContainer()) },
+      root, signal, store, commands, popovers,
+      point: { isOpen: point.isOpen, back: () => point.back() },
+      zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => {
         const current = ctx.build();
         if (!current || !ctx.forecastSession.ensureLive()) return false;
@@ -291,11 +298,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         ops.selectIndex(best, 'replace');
         return true;
       },
-      hint: text => {
-        writer.notices({ hint: text });
-        if (hintTimer !== null) clearTimeout(hintTimer);
-        hintTimer = setTimeout(() => { hintTimer = null; if (store.view.notices.value.hint === text) writer.notices({ hint: '' }); }, 3000);
-      },
+      hint: commands.hint,
       singleKeys: singleKeysEnabled
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
@@ -304,7 +307,28 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       timeInput.addEventListener('change', () => { ops.writeUrl('replace'); if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto(); }, { signal });
     }
 
-    installMapWiring(ctx, ops, map, point, wind, page.showMapFailure, (at, zoom) => sites?.snap(at, zoom) ?? null);
+    const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
+    installMapWiring(ctx, ops, map, point, wind, page.showMapFailure, snap);
+    reticle = installMapReticle(map, {
+      read: (lat, lon) => overlay.readAt(lat, lon),
+      wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
+      height: () => ctx.intent().windHeight,
+      units: () => ctx.intent().units,
+      enabled: () => !ctx.mapFailed() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
+      open(lat, lon) {
+        state.pendingSite = null; state.arriving = false;
+        const at = normalizePoint(lat, lon);
+        void point.open(snap(at, map.getZoom()) ?? at);
+      },
+      bounds() {
+        // Between the top bar and the dock; on a phone also above the Field row and an open card.
+        const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+        const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
+        const lows = ['#map-dock', ...(isPhoneLayout() ? ['#field-row', '#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top);
+        return { top, bottom: Math.min(box.height, ...lows) - 8 };
+      }
+    });
+    signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     installBrowserLifecycle({ document, window, signal, onVisibility: () => ops.updateFreshness(), onPageHide: page.pageHide, onPageShow: page.pageShow });
     window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
 

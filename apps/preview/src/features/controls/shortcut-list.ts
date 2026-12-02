@@ -4,7 +4,8 @@
  * Single-character keys can be turned off (WCAG 2.1.4); the rest always work.
  */
 export const SHORTCUT_LIST: readonly { readonly keys: string; readonly action: string; readonly character: boolean }[] = [
-  { keys: 'L / T / C', action: 'Field: Lift / Climb / Convergence', character: true },
+  { keys: 'L / T / C / K', action: 'Field: Lift / Climb / Convergence / Stars', character: true },
+  { keys: 'V', action: 'The Field before this one', character: true },
   { keys: 'H', action: 'Hide or show the Field', character: true },
   { keys: 'N', action: 'Convergence lines', character: true },
   { keys: 'W / O / R / I', action: 'Wind / clouds / rain / isobars', character: true },
@@ -17,11 +18,12 @@ export const SHORTCUT_LIST: readonly { readonly keys: string; readonly action: s
   { keys: 'P or hold Space', action: 'Peek at bare terrain', character: true },
   { keys: 'F', action: 'Forecast at the map centre', character: true },
   { keys: '/', action: 'Search launches', character: true },
-  { keys: '1 / 3', action: 'Point forecast: day / 3D view', character: true },
+  { keys: 'Enter, 1 / 3', action: 'Open the Windgram: day / 3 days', character: true },
+  { keys: '+ / −', action: 'Zoom in / out', character: true },
   { keys: '← / →', action: 'Previous / next hour', character: false },
   { keys: 'Page Up / Page Down', action: 'Same hour the day before / after', character: false },
   { keys: '?', action: 'This list', character: true },
-  { keys: 'Esc', action: 'Close a menu or the point forecast', character: false }
+  { keys: 'Esc', action: 'Close a menu, or step back from the Windgram to the card, then close it', character: false }
 ];
 
 const KEY = 'preview-single-keys';
