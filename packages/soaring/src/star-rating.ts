@@ -85,7 +85,7 @@ const finite = (x: number | null | undefined): x is number => typeof x === 'numb
 const factorIndex = (factor: StarFactor): number => STAR_FACTORS.indexOf(factor);
 
 /** Piecewise-linear through `[x, y]` anchors, constant beyond the ends. */
-export function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[]): number {
+function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[]): number {
   if (x <= anchors[0]![0]) return anchors[0]![1];
   for (let i = 1; i < anchors.length; i++) {
     const [x1, y1] = anchors[i]!;
@@ -103,7 +103,7 @@ export const storedStars = (r: number): number => Math.floor(r * 20 + 1e-6) / 20
 export const shownStars = (stored: number): number => Math.floor(stored * 2 + 1e-6) / 2;
 
 /** Rain cap for the model's rain class. */
-export const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
+const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
   lerpAnchors(rainMmPerHour, resolving ? A.rainResolving : A.rainParameterised);
 
 /** Everything but rain and nearby storms, from one column. */
@@ -172,12 +172,13 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   if (cloud > 0) cloud *= clamp01((h - (P.cloudBonusFullHeightM - P.cloudBonusRampM)) / P.cloudBonusRampM);
   const strong = lerpAnchors(w, A.strongThermal);
   const quality = Math.min(5, Math.max(0, Math.min(q + cloud, strong)));
-  const qualityFactor = strong < q + cloud ? 'strong-thermals' : c <= hs ? 'climb' : 'height';
+  const qualityFactor = strong < Math.min(5, q + cloud) ? 'strong-thermals' : c <= hs ? 'climb' : 'height';
 
   // Minimum in tie order: hazard-like caps, then wind, then quality.
   const caps: [number, StarFactor][] = [[capC, 'storms'], [capA, windFactor], [capB, 'gusts'], [capD, 'spreading-out'],
-    [capF, 'low-cloud'], [capG, 'hazard-data-missing'], [quality, qualityFactor]];
-  let best = caps[0]!;
+    [capF, 'low-cloud'], [capG, 'hazard-data-missing']];
+  // A cap names the reason only when it is below quality.
+  let best: [number, StarFactor] = [quality, qualityFactor];
   for (const cap of caps) if (cap[0] < best[0]) best = cap;
   out.bits |= KIND_RATED;
   out.stars = best[0];

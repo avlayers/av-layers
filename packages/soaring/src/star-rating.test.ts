@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, lerpAnchors, rainHazard, rateStarColumn, shownStars, starReasonCode, storedStars,
+  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starReasonCode, storedStars,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -94,6 +94,9 @@ describe('star rating states', () => {
     expect(rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })).toMatchObject({ stars: 3, factor: 'hazard-data-missing' });
     expect(rainHazard(rateStarColumn(input({ w: 3, h: 2000, cuPot: 400 }), PARAMETERISED), null)).toBeNull();
   });
+  it('names quality, never a cap at 5, on a 5 star hour', () => {
+    expect(rate({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 })).toMatchObject({ stars: 5, factor: 'climb' });
+  });
   it('shows half a star for any rated daytime thermal hour', () => {
     expect(rate({ w: 1, h: 300, cuPot: -400 }).stars).toBe(0.5);
   });
@@ -109,7 +112,6 @@ describe('star rating states', () => {
     expect(storedStars(3.49)).toBe(3.45);
     expect(shownStars(storedStars(3.49))).toBe(3);
     expect(storedStars(1.9)).toBe(1.9);
-    expect(lerpAnchors(27, [[25, 2.5], [30, 1]])).toBeCloseTo(1.9, 10);
   });
 });
 
