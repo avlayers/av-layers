@@ -363,6 +363,22 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 - Supports no-lift status: false; public no-lift value: `null`; supports lift flags: false.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 
+### Star rating (experimental) (star-rating)
+
+- Kind: `scalar`; quantity: `paraglider-thermal-star-rating`; units: `stars`.
+- Vertical reference: `surface`; time support: `interval-flux-endpoint-profile`.
+- Method: `native-star-rating-v1`; delivery: `samples-only`.
+- Supports no-lift status: true; public no-lift value: `null`; supports lift flags: false.
+- Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
+
+### Star rating reason (star-rating-reason)
+
+- Kind: `scalar`; quantity: `paraglider-thermal-star-rating-reason`; units: `code`.
+- Vertical reference: `surface`; time support: `interval-flux-endpoint-profile`.
+- Method: `native-star-rating-v1`; delivery: `samples-only`.
+- Supports no-lift status: false; public no-lift value: `null`; supports lift flags: false.
+- Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
+
 ### Surface LCL (surface-lcl-msl)
 
 - Kind: `scalar`; quantity: `lifting-condensation-level`; units: `m MSL`.
@@ -429,7 +445,7 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 
 ## Status and support encodings
 
-Public sample statuses: `valid`, `no-usable-lift`, `unavailable`, `outside-domain`, `not-evaluated`.
+Public sample statuses: `valid`, `no-usable-lift`, `unavailable`, `outside-domain`, `not-evaluated`, `hazard`.
 
 Packed status and support bitmasks from [layer definitions](../packages/contracts/src/layers.ts):
 
@@ -811,6 +827,344 @@ Caveats:
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
 - Native shallow-column model-PBL and heat-flux closures retain positive convection below the map sink threshold. Nighttime convection is zero.
+
+### native-star-rating-model-levels-v1
+
+- Outputs: `star-rating`, `star-rating-reason`.
+- Required inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `precipitationMmPerHour`, `pblHeightM`, `hgtM`, `tempK`, `spfhKgKg`, `rhPercent`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `capeJkg`, `cloudLowPct`, `pressurePa`.
+- Spatial support: `bilinear-neighborhood`.
+
+Parameters:
+
+- `blueCuRampM`: `200`.
+- `climb0Score`: `0`.
+- `climb0X`: `0.8`.
+- `climb1Score`: `1`.
+- `climb1X`: `1.2`.
+- `climb2Score`: `2`.
+- `climb2X`: `1.6`.
+- `climb3Score`: `3`.
+- `climb3X`: `2`.
+- `climb4Score`: `4`.
+- `climb4X`: `2.6`.
+- `climb5Score`: `5`.
+- `climb5X`: `3.4`.
+- `cloudBonusFullHeightM`: `1000`.
+- `cloudBonusRampM`: `400`.
+- `cloudBonusStars`: `0.25`.
+- `cloudCapSinkRateMps`: `1`.
+- `cloudScaleM`: `300`.
+- `convectiveGustKmhPerMps`: `4.3`.
+- `dryAirGasConstantJkgK`: `287.05`.
+- `dryAirHeatCapacityJkgK`: `1004`.
+- `dryLapseRateKperM`: `0.0098`.
+- `galeKmh`: `45`.
+- `gravityMps2`: `9.80665`.
+- `gust0Score`: `5`.
+- `gust0X`: `24`.
+- `gust1Score`: `3`.
+- `gust1X`: `30`.
+- `gust2Score`: `1.5`.
+- `gust2X`: `36`.
+- `gustHazardKmh`: `44`.
+- `gustSupport0Score`: `0`.
+- `gustSupport0X`: `0`.
+- `gustSupport1Score`: `3`.
+- `gustSupport1X`: `1`.
+- `gustSupport2Score`: `6`.
+- `gustSupport2X`: `3`.
+- `height0Score`: `0`.
+- `height0X`: `200`.
+- `height1Score`: `1`.
+- `height1X`: `500`.
+- `height2Score`: `2`.
+- `height2X`: `800`.
+- `height3Score`: `3`.
+- `height3X`: `1200`.
+- `height4Score`: `4`.
+- `height4X`: `1700`.
+- `height5Score`: `5`.
+- `height5X`: `2400`.
+- `kelvinOffset`: `273.15`.
+- `latentHeatVaporizationJkg`: `2501000`.
+- `lenschowPeakZeta`: `0.3125`.
+- `lenschowScale`: `4`.
+- `lenschowShape`: `0.8`.
+- `lowCloud0Score`: `5`.
+- `lowCloud0X`: `60`.
+- `lowCloud1Score`: `2`.
+- `lowCloud1X`: `80`.
+- `lowCloud2Score`: `1`.
+- `lowCloud2X`: `95`.
+- `lowCloudMinimumSurfacePressureHpa`: `820`.
+- `lowWindHazardKmh`: `45`.
+- `maximumConvectiveGustKmh`: `8`.
+- `maximumShallowTemperatureC`: `1.5`.
+- `minimumLevelAglM`: `20`.
+- `minimumShearMps`: `0.2`.
+- `minimumSolarElevationDeg`: `-0.833`.
+- `minimumStars`: `0.5`.
+- `minimumThermalLevels`: `3`.
+- `missingHazardDataStars`: `3`.
+- `mixedLayerCapeFactor`: `1.5`.
+- `mixedLayerPoissonExponent`: `0.2854`.
+- `mountainGaleReductionKmh`: `9`.
+- `mountainReliefRampM`: `200`.
+- `mountainReliefStartM`: `200`.
+- `nearSaturationSpreadC`: `0.5`.
+- `overdevelopmentRelativeHumidityPercent`: `85`.
+- `pascalsPerHectopascal`: `100`.
+- `rainHazardMmPerHour`: `1`.
+- `rainParameterised0Score`: `5`.
+- `rainParameterised0X`: `0.2`.
+- `rainParameterised1Score`: `2`.
+- `rainParameterised1X`: `0.5`.
+- `rainParameterised2Score`: `1`.
+- `rainParameterised2X`: `1`.
+- `rainRadiusM`: `5000`.
+- `rainResolving0Score`: `5`.
+- `rainResolving0X`: `0.1`.
+- `rainResolving1Score`: `2`.
+- `rainResolving1X`: `0.3`.
+- `rainResolving2Score`: `1`.
+- `rainResolving2X`: `0.6`.
+- `saturatedLayer0Score`: `1`.
+- `saturatedLayer0X`: `300`.
+- `saturatedLayer1Score`: `5`.
+- `saturatedLayer1X`: `1000`.
+- `saturationExponent`: `17.67`.
+- `saturationTemperatureOffsetC`: `243.5`.
+- `saturationVaporPressureScaleHpa`: `6.112`.
+- `shallowLatentHeatCoefficient`: `0.000245268`.
+- `shallowTemperaturePerFlux`: `0.012`.
+- `showersCapeJkg`: `400`.
+- `showersRainMmPerHour`: `0.5`.
+- `sinkRateMps`: `1.2`.
+- `spreadingHumidity0Score`: `5`.
+- `spreadingHumidity0X`: `80`.
+- `spreadingHumidity1Score`: `2`.
+- `spreadingHumidity1X`: `90`.
+- `spreadingOffsetM`: `200`.
+- `spreadingRampM`: `400`.
+- `stormCape0Score`: `5`.
+- `stormCape0X`: `200`.
+- `stormCape1Score`: `3`.
+- `stormCape1X`: `400`.
+- `stormCape2Score`: `1.5`.
+- `stormCape2X`: `800`.
+- `stormCape3Score`: `1`.
+- `stormCape3X`: `1200`.
+- `stormCapeJkg`: `1200`.
+- `stormCapeWeight0Score`: `0`.
+- `stormCapeWeight0X`: `600`.
+- `stormCapeWeight1Score`: `0.4`.
+- `stormCapeWeight1X`: `1200`.
+- `stormCuOffsetM`: `500`.
+- `stormCuRampM`: `800`.
+- `stormDilationRadiusM`: `15000`.
+- `stormGrowthMinimum`: `0.6`.
+- `stormMoistRainMmPerHour`: `0.1`.
+- `stormRainMmPerHour`: `0.3`.
+- `stormRingRadiusM`: `30000`.
+- `stormRingStars`: `1`.
+- `stormTopHumidityPercent`: `85`.
+- `strongThermal0Score`: `5`.
+- `strongThermal0X`: `3.6`.
+- `strongThermal1Score`: `4`.
+- `strongThermal1X`: `4.2`.
+- `strongThermal2Score`: `3`.
+- `strongThermal2X`: `5`.
+- `unstableStars`: `1.5`.
+- `waterDryAirMolarMassRatio`: `0.622`.
+- `weakThermalMps`: `1.4`.
+- `weakThermalRampMps`: `0.4`.
+- `wetStars`: `1`.
+- `wind0Score`: `5`.
+- `wind0X`: `15`.
+- `wind1Score`: `4`.
+- `wind1X`: `20`.
+- `wind2Score`: `2.5`.
+- `wind2X`: `25`.
+- `wind3Score`: `1`.
+- `wind3X`: `30`.
+- `wind4Score`: `0.5`.
+- `wind4X`: `36`.
+
+Caveats:
+
+- All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
+- Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
+- Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
+- Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars.
+
+### native-star-rating-v1
+
+- Outputs: `star-rating`, `star-rating-reason`.
+- Required inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `precipitationMmPerHour`, `pblHeightM`, `hgtM`, `tempK`, `spfhKgKg`, `rhPercent`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `capeJkg`, `cloudLowPct`, `pressureLevelsHpa`.
+- Spatial support: `bilinear-neighborhood`.
+
+Parameters:
+
+- `blueCuRampM`: `200`.
+- `climb0Score`: `0`.
+- `climb0X`: `0.8`.
+- `climb1Score`: `1`.
+- `climb1X`: `1.2`.
+- `climb2Score`: `2`.
+- `climb2X`: `1.6`.
+- `climb3Score`: `3`.
+- `climb3X`: `2`.
+- `climb4Score`: `4`.
+- `climb4X`: `2.6`.
+- `climb5Score`: `5`.
+- `climb5X`: `3.4`.
+- `cloudBonusFullHeightM`: `1000`.
+- `cloudBonusRampM`: `400`.
+- `cloudBonusStars`: `0.25`.
+- `cloudCapSinkRateMps`: `1`.
+- `cloudScaleM`: `300`.
+- `convectiveGustKmhPerMps`: `4.3`.
+- `dryAirGasConstantJkgK`: `287.05`.
+- `dryAirHeatCapacityJkgK`: `1004`.
+- `dryLapseRateKperM`: `0.0098`.
+- `galeKmh`: `45`.
+- `gravityMps2`: `9.80665`.
+- `gust0Score`: `5`.
+- `gust0X`: `24`.
+- `gust1Score`: `3`.
+- `gust1X`: `30`.
+- `gust2Score`: `1.5`.
+- `gust2X`: `36`.
+- `gustHazardKmh`: `44`.
+- `gustSupport0Score`: `0`.
+- `gustSupport0X`: `0`.
+- `gustSupport1Score`: `3`.
+- `gustSupport1X`: `1`.
+- `gustSupport2Score`: `6`.
+- `gustSupport2X`: `3`.
+- `height0Score`: `0`.
+- `height0X`: `200`.
+- `height1Score`: `1`.
+- `height1X`: `500`.
+- `height2Score`: `2`.
+- `height2X`: `800`.
+- `height3Score`: `3`.
+- `height3X`: `1200`.
+- `height4Score`: `4`.
+- `height4X`: `1700`.
+- `height5Score`: `5`.
+- `height5X`: `2400`.
+- `kelvinOffset`: `273.15`.
+- `latentHeatVaporizationJkg`: `2501000`.
+- `lenschowPeakZeta`: `0.3125`.
+- `lenschowScale`: `4`.
+- `lenschowShape`: `0.8`.
+- `lowCloud0Score`: `5`.
+- `lowCloud0X`: `60`.
+- `lowCloud1Score`: `2`.
+- `lowCloud1X`: `80`.
+- `lowCloud2Score`: `1`.
+- `lowCloud2X`: `95`.
+- `lowCloudMinimumSurfacePressureHpa`: `820`.
+- `lowWindHazardKmh`: `45`.
+- `maximumConvectiveGustKmh`: `8`.
+- `maximumShallowTemperatureC`: `1.5`.
+- `minimumLevelAglM`: `20`.
+- `minimumShearMps`: `0.2`.
+- `minimumSolarElevationDeg`: `-0.833`.
+- `minimumStars`: `0.5`.
+- `minimumThermalLevels`: `3`.
+- `missingHazardDataStars`: `3`.
+- `mixedLayerCapeFactor`: `1.5`.
+- `mixedLayerPoissonExponent`: `0.2854`.
+- `mountainGaleReductionKmh`: `9`.
+- `mountainReliefRampM`: `200`.
+- `mountainReliefStartM`: `200`.
+- `nearSaturationSpreadC`: `0.5`.
+- `overdevelopmentRelativeHumidityPercent`: `85`.
+- `pascalsPerHectopascal`: `100`.
+- `rainHazardMmPerHour`: `1`.
+- `rainParameterised0Score`: `5`.
+- `rainParameterised0X`: `0.2`.
+- `rainParameterised1Score`: `2`.
+- `rainParameterised1X`: `0.5`.
+- `rainParameterised2Score`: `1`.
+- `rainParameterised2X`: `1`.
+- `rainRadiusM`: `5000`.
+- `rainResolving0Score`: `5`.
+- `rainResolving0X`: `0.1`.
+- `rainResolving1Score`: `2`.
+- `rainResolving1X`: `0.3`.
+- `rainResolving2Score`: `1`.
+- `rainResolving2X`: `0.6`.
+- `saturatedLayer0Score`: `1`.
+- `saturatedLayer0X`: `300`.
+- `saturatedLayer1Score`: `5`.
+- `saturatedLayer1X`: `1000`.
+- `saturationExponent`: `17.67`.
+- `saturationTemperatureOffsetC`: `243.5`.
+- `saturationVaporPressureScaleHpa`: `6.112`.
+- `shallowLatentHeatCoefficient`: `0.000245268`.
+- `shallowTemperaturePerFlux`: `0.012`.
+- `showersCapeJkg`: `400`.
+- `showersRainMmPerHour`: `0.5`.
+- `sinkRateMps`: `1.2`.
+- `spreadingHumidity0Score`: `5`.
+- `spreadingHumidity0X`: `80`.
+- `spreadingHumidity1Score`: `2`.
+- `spreadingHumidity1X`: `90`.
+- `spreadingOffsetM`: `200`.
+- `spreadingRampM`: `400`.
+- `stormCape0Score`: `5`.
+- `stormCape0X`: `200`.
+- `stormCape1Score`: `3`.
+- `stormCape1X`: `400`.
+- `stormCape2Score`: `1.5`.
+- `stormCape2X`: `800`.
+- `stormCape3Score`: `1`.
+- `stormCape3X`: `1200`.
+- `stormCapeJkg`: `1200`.
+- `stormCapeWeight0Score`: `0`.
+- `stormCapeWeight0X`: `600`.
+- `stormCapeWeight1Score`: `0.4`.
+- `stormCapeWeight1X`: `1200`.
+- `stormCuOffsetM`: `500`.
+- `stormCuRampM`: `800`.
+- `stormDilationRadiusM`: `15000`.
+- `stormGrowthMinimum`: `0.6`.
+- `stormMoistRainMmPerHour`: `0.1`.
+- `stormRainMmPerHour`: `0.3`.
+- `stormRingRadiusM`: `30000`.
+- `stormRingStars`: `1`.
+- `stormTopHumidityPercent`: `85`.
+- `strongThermal0Score`: `5`.
+- `strongThermal0X`: `3.6`.
+- `strongThermal1Score`: `4`.
+- `strongThermal1X`: `4.2`.
+- `strongThermal2Score`: `3`.
+- `strongThermal2X`: `5`.
+- `unstableStars`: `1.5`.
+- `waterDryAirMolarMassRatio`: `0.622`.
+- `weakThermalMps`: `1.4`.
+- `weakThermalRampMps`: `0.4`.
+- `wetStars`: `1`.
+- `wind0Score`: `5`.
+- `wind0X`: `15`.
+- `wind1Score`: `4`.
+- `wind1X`: `20`.
+- `wind2Score`: `2.5`.
+- `wind2X`: `25`.
+- `wind3Score`: `1`.
+- `wind3X`: `30`.
+- `wind4Score`: `0.5`.
+- `wind4X`: `36`.
+
+Caveats:
+
+- All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
+- Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
+- Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
+- Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars.
 
 ### native-surface-model-levels-v1
 

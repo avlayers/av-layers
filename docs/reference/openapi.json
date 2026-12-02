@@ -36,7 +36,9 @@
                     "bl-mean-wind-v",
                     "bl-convergence",
                     "bl-terrain-w",
-                    "bl-wind-convergence"
+                    "bl-wind-convergence",
+                    "star-rating",
+                    "star-rating-reason"
                   ],
                   "type": "string"
                 },
@@ -183,7 +185,9 @@
                         "bl-mean-wind-v",
                         "bl-convergence",
                         "bl-terrain-w",
-                        "bl-wind-convergence"
+                        "bl-wind-convergence",
+                        "star-rating",
+                        "star-rating-reason"
                       ],
                       "type": "string"
                     },
@@ -374,7 +378,7 @@
                         "pattern": "^[a-z][A-Za-z0-9_-]{0,63}$",
                         "type": "string"
                       },
-                      "maxItems": 16,
+                      "maxItems": 32,
                       "minItems": 1,
                       "type": "array"
                     },
@@ -529,11 +533,13 @@
                 "bl-mean-wind-v",
                 "bl-convergence",
                 "bl-terrain-w",
-                "bl-wind-convergence"
+                "bl-wind-convergence",
+                "star-rating",
+                "star-rating-reason"
               ],
               "type": "string"
             },
-            "maxItems": 23,
+            "maxItems": 25,
             "minItems": 1,
             "type": "array"
           },
@@ -983,11 +989,13 @@
                       "bl-mean-wind-v",
                       "bl-convergence",
                       "bl-terrain-w",
-                      "bl-wind-convergence"
+                      "bl-wind-convergence",
+                      "star-rating",
+                      "star-rating-reason"
                     ],
                     "type": "string"
                   },
-                  "maxItems": 23,
+                  "maxItems": 25,
                   "minItems": 1,
                   "type": "array"
                 },
@@ -2339,11 +2347,13 @@
                                       "bl-mean-wind-v",
                                       "bl-convergence",
                                       "bl-terrain-w",
-                                      "bl-wind-convergence"
+                                      "bl-wind-convergence",
+                                      "star-rating",
+                                      "star-rating-reason"
                                     ],
                                     "type": "string"
                                   },
-                                  "maxItems": 23,
+                                  "maxItems": 25,
                                   "minItems": 1,
                                   "type": "array"
                                 }
@@ -4337,7 +4347,8 @@
                                     "no-usable-lift",
                                     "unavailable",
                                     "outside-domain",
-                                    "not-evaluated"
+                                    "not-evaluated",
+                                    "hazard"
                                   ],
                                   "type": "string"
                                 },
@@ -5146,7 +5157,8 @@
                                     "no-usable-lift",
                                     "unavailable",
                                     "outside-domain",
-                                    "not-evaluated"
+                                    "not-evaluated",
+                                    "hazard"
                                   ],
                                   "type": "string"
                                 },
@@ -5314,11 +5326,13 @@
                                 "bl-mean-wind-v",
                                 "bl-convergence",
                                 "bl-terrain-w",
-                                "bl-wind-convergence"
+                                "bl-wind-convergence",
+                                "star-rating",
+                                "star-rating-reason"
                               ],
                               "type": "string"
                             },
-                            "maxItems": 23,
+                            "maxItems": 25,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -5625,7 +5639,8 @@
                                               "no-usable-lift",
                                               "unavailable",
                                               "outside-domain",
-                                              "not-evaluated"
+                                              "not-evaluated",
+                                              "hazard"
                                             ],
                                             "type": "string"
                                           },
@@ -5793,11 +5808,13 @@
                                           "bl-mean-wind-v",
                                           "bl-convergence",
                                           "bl-terrain-w",
-                                          "bl-wind-convergence"
+                                          "bl-wind-convergence",
+                                          "star-rating",
+                                          "star-rating-reason"
                                         ],
                                         "type": "string"
                                       },
-                                      "maxItems": 23,
+                                      "maxItems": 25,
                                       "minItems": 1,
                                       "type": "array"
                                     }

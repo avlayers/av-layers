@@ -234,6 +234,7 @@ export function formatSampleStatus(sample: FrameSampleLayer): string {
   if (sample.status === 'valid') return sample.value === null ? '—' : String(sample.value);
   if (sample.status === 'no-usable-lift') return 'no lift';
   if (sample.status === 'not-evaluated') return 'not evaluated';
+  if (sample.status === 'hazard') return 'hazard';
   if (sample.status === 'unavailable') return 'unavailable';
   return 'outside coverage';
 }

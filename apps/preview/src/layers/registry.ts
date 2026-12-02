@@ -128,7 +128,9 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     help: 'Rising and sinking air, terrain flow and wave removed'
   } },
   'bl-terrain-w': {},
-  'bl-wind-convergence': {}
+  'bl-wind-convergence': {},
+  'star-rating': {},
+  'star-rating-reason': {}
 };
 
 const LIFT_BY_REFERENCE = new Map<AltitudeReference, LayerId>(
