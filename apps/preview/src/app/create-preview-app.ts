@@ -74,7 +74,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const revealTerrain = () => {
       if (terrainTimer === undefined) return;
       clearTimeout(terrainTimer); terrainTimer = undefined;
-      if (!state.destroyed) showTerrain(map);
+      // An object style loads on a later animation frame, which a background tab may not run yet.
+      if (state.destroyed) return;
+      if (map.isStyleLoaded()) showTerrain(map); else map.once('style.load', () => { if (!state.destroyed) showTerrain(map); });
     };
     ctx.lifecycle.signal.addEventListener('abort', () => { clearTimeout(terrainTimer); terrainTimer = undefined; }, { once: true });
     const openedAt = map.getCenter();

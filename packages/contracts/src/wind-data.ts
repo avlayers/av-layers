@@ -60,7 +60,7 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
 
 /** True when a descriptor's fine and lift chunks are stored as byte planes (version 5). */
-export const planarChunks = (frame: Pick<WindLayout, 'version'>): boolean => frame.version >= 5;
+export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;
 
 /**
  * Cells of `cellBytes` bytes as byte planes: byte 0 of every cell, then byte 1 of every cell, and
@@ -200,23 +200,23 @@ export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...f
  * once per build when all frames match. Clients plan chunk requests from it; the API still checks
  * every chunk against its frame's checksums.
  */
-export const windLayoutSchema = z.strictObject(frameShape(shard.pick({ bytes: true, count: true }))).refine(...fieldsNeedV5);
+export const frameLayoutSchema = z.strictObject(frameShape(shard.pick({ bytes: true, count: true }))).refine(...fieldsNeedV5);
 export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
-export type WindLayout = z.infer<typeof windLayoutSchema>;
+export type FrameLayout = z.infer<typeof frameLayoutSchema>;
 
 export function parseWindFrame(bytes: Uint8Array): WindFrame {
   if (bytes.byteLength > WIND_FRAME_LIMIT) throw new ResourceLimitError('Wind frame exceeds byte budget');
   return windFrameSchema.parse(parseBoundedJson(bytes));
 }
 
-export function parseWindLayout(bytes: Uint8Array): WindLayout {
+export function parseFrameLayout(bytes: Uint8Array): FrameLayout {
   if (bytes.byteLength > WIND_FRAME_LIMIT) throw new ResourceLimitError('Wind layout exceeds byte budget');
-  return windLayoutSchema.parse(parseBoundedJson(bytes));
+  return frameLayoutSchema.parse(parseBoundedJson(bytes));
 }
 
 /** `frame` without its frame id and checksums. Frames of a build with equal layouts serialize to equal JSON. */
-export function windFrameLayout(frame: WindFrame): WindLayout {
+export function windFrameLayout(frame: WindFrame): FrameLayout {
   const shards = (list: WindFrame['wind']) => list.map(({ bytes, count }) => ({ bytes, count }));
   const { frame: _id, wind, fine, overview, lift, fields, ...rest } = frame;
   return {
@@ -228,7 +228,7 @@ export function windFrameLayout(frame: WindFrame): WindLayout {
 }
 
 /** Bind chunk and shard sizes to the publication's native and fine grids. */
-export function assertWindFrameLayout(frame: WindLayout, grids: { native: Pick<Grid, 'width' | 'height'>; fine: Pick<Grid, 'width' | 'height'> }): void {
+export function assertWindFrameLayout(frame: FrameLayout, grids: { native: Pick<Grid, 'width' | 'height'>; fine: Pick<Grid, 'width' | 'height'> }): void {
   for (const kind of ['wind', 'fine'] as const) {
     const grid = kind === 'wind' ? grids.native : grids.fine;
     const size = kind === 'wind' ? frame.tileSize : frame.fineTileSize;

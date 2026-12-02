@@ -4,7 +4,8 @@
 for each press, the requests it started and the milliseconds until each traced
 layer (the map layer, `wind`, `clouds`, `isobars`, `rain`, `conv-lines`) was
 painted for the hour selected. Every `av:uploaded` mark is followed by
-`av:painted` two animation frames later.
+`av:painted` two animation frames later, about when it reaches the screen (later
+in a background tab).
 
 ## 29 November 2026 forecast bytes
 

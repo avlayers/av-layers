@@ -24,13 +24,15 @@ function apiPreconnect(base: string | undefined) {
  * MapLibre worker into the HTTP cache: all download while discovery waits on the API.
  */
 function preloadFirstForecast(): Plugin {
+  let base = '/';
   return {
     name: 'preload-first-forecast',
     apply: 'build',
+    configResolved(config) { base = config.base; },
     transformIndexHtml: {
       order: 'post',
       handler(_html, { bundle, chunk }) {
-        if (!bundle || !chunk || chunk.name !== 'index') return [];
+        if (!bundle || chunk?.facadeModuleId !== fileURLToPath(new URL('index.html', import.meta.url))) return [];
         const chunks = new Map(Object.values(bundle).flatMap(item => item.type === 'chunk' ? [[item.fileName, item] as const] : []));
         const loaded = new Set<string>(), visit = (file: string) => {
           if (loaded.has(file)) return;
@@ -44,9 +46,9 @@ function preloadFirstForecast(): Plugin {
         const worker = Object.keys(bundle).find(file => /\/maplibre-gl-worker-[\w-]+\.js$/.test(file));
         const styles = new Set([...preload].flatMap(file => [...chunks.get(file)?.viteMetadata?.importedCss ?? []]));
         return [
-          ...[...preload].map(file => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${file}` }, injectTo: 'head' as const })),
-          ...[...styles].map(file => ({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: `/${file}` }, injectTo: 'head' as const })),
-          ...(worker ? [{ tag: 'link', attrs: { rel: 'prefetch', href: `/${worker}` }, injectTo: 'head' as const }] : [])
+          ...[...preload].map(file => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `${base}${file}` }, injectTo: 'head' as const })),
+          ...[...styles].map(file => ({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: `${base}${file}` }, injectTo: 'head' as const })),
+          ...(worker ? [{ tag: 'link', attrs: { rel: 'prefetch', href: `${base}${worker}` }, injectTo: 'head' as const }] : [])
         ];
       }
     }

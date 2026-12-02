@@ -31,8 +31,8 @@ import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles, sha256 } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
-import { WIND_INDEX_ENTRIES, windFrameSchema, windLayoutSchema } from '@av/contracts/wind-data';
-import { windChunk, windFrame, windLayout } from './wind-data';
+import { WIND_INDEX_ENTRIES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
+import { frameLayout, windChunk, windFrame } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { Problem, fail, query, response, json, finish, cached, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
@@ -381,7 +381,7 @@ app.openAPIRegistry.registerPath(
     path: '/v1/models/{model}/runs/{buildId}/data-layout',
     request: { params: z.object({ model: param, buildId: param }), query: z.object({}) },
     responses: {
-      200: { description: 'Numeric frame layout shared by every frame of the build; 404 when frames differ', content: { 'application/json': { schema: windLayoutSchema.meta({ id: 'WindLayout' }) } } },
+      200: { description: 'Numeric frame layout shared by every frame of the build', content: { 'application/json': { schema: frameLayoutSchema.meta({ id: 'NumericFrameLayout' }) } } },
       ...problemResponses
     }
   })
@@ -389,8 +389,10 @@ app.openAPIRegistry.registerPath(
 app.get('/v1/models/:model/runs/:buildId/data-layout', async c => {
   query(new URL(c.req.url), []);
   const { entry, manifest: m } = await pinnedBuild(c);
-  const result = await cached(c.req.raw, m.expiresAt, c.executionCtx, async () =>
-    response(await windLayout(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal), 'application/json; charset=utf-8', m.expiresAt));
+  const result = await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
+    const bytes = await frameLayout(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal);
+    return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await sha256(bytes));
+  });
   result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
   return result;
 });

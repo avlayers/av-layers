@@ -1,6 +1,6 @@
 import type { Grid, GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type WindLayout } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
 
@@ -67,7 +67,7 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
 
   protected override strideKey(request: FieldViewRequest): string { return `${request.build.manifest.buildId}|${request.layer}`; }
 
-  protected levelsFor(descriptor: WindLayout, request: FieldViewRequest, grid: Grid): MosaicLevel[] {
+  protected levelsFor(descriptor: FrameLayout, request: FieldViewRequest, grid: Grid): MosaicLevel[] {
     const field = descriptor.fields?.find(item => item.layer === request.layer);
     if (!field) return [];
     const offsets = fieldLevelOffsets(grid, field.levels);
@@ -78,7 +78,7 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
   }
 
   /** Map-data from before scalar fields has none in any frame, so the build is unsupported here at once. */
-  protected override buildLacks(descriptor: WindLayout): boolean { return !descriptor.fields; }
+  protected override buildLacks(descriptor: FrameLayout): boolean { return !descriptor.fields; }
 
   protected decode(_plan: MosaicPlan, _kind: string, bytes: Uint8Array): DataView { return validateFieldChunk(bytes); }
 

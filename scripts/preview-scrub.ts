@@ -1,15 +1,13 @@
 // `pnpm bench:scrub --url <preview url> [--steps 4] [--fast 6] [--out output/preview-scrub.json]`
-// loads a preview URL, waits for the first `av:presented`, then steps the hour with ArrowRight:
-// `--steps` single steps 3.5 s apart, then `--fast` presses 150 ms apart. For each press it
-// reports, per traced layer (map layer, `wind`, `clouds`, `isobars`, `rain`, `conv-lines`), the
-// milliseconds until that layer's `av:painted` for the hour the press selected, and the API
-// requests started before the next press. A fast scrub's skipped hours report no time.
+// (docs/preview-performance.md): `--steps` presses of ArrowRight 3.5 s apart, then `--fast` presses
+// 150 ms apart. A fast scrub's skipped hours report no time.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string) => { const index = args.indexOf(name); return index < 0 ? fallback : args[index + 1]!; };
+if (!args.includes('--url')) throw new Error('Usage: pnpm bench:scrub --url <preview url>');
 const url = new URL(option('--url', ''));
 const steps = Number(option('--steps', '4')), fast = Number(option('--fast', '6')), output = resolve(option('--out', 'output/preview-scrub.json'));
 if (!Number.isInteger(steps) || !Number.isInteger(fast) || steps < 0 || fast < 0 || steps + fast < 1) throw new Error('Invalid scrub options');
@@ -24,7 +22,8 @@ try {
   await page.goto(url.href, { waitUntil: 'load' });
   await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, null, { timeout: 60_000 });
   await page.waitForTimeout(5000);
-  await page.evaluate(() => (document.querySelector('[role=slider]') as HTMLElement | null)?.focus());
+  // The page's own hour shortcut, not the timeline rail's, which stops at the end of the day.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const presses: number[] = [];
   for (let i = 0; i < steps + fast; i++) {
     presses.push(await page.evaluate(() => performance.now()));
@@ -49,6 +48,7 @@ try {
     }
     return { kind: index < steps ? 'step' : 'fast', frame, painted, requests: requests.filter(start => start >= at && start < until).length };
   });
+  if (report.some(row => row.frame === null)) console.warn('Some presses selected no new hour (the end of the forecast?); their rows are empty.');
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, `${JSON.stringify({ url: url.href, presses: report }, null, 2)}\n`);
   for (const row of report) console.log(`${row.kind} ${row.frame ?? '-'} requests=${row.requests} ${Object.entries(row.painted).map(([layer, ms]) => `${layer}=${ms}ms`).join(' ')}`);

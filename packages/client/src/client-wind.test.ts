@@ -114,6 +114,40 @@ it('reads one shared layout for background frames, never waits on it in the fore
   } finally { foreground.dispose(); background.dispose(); }
 });
 
+it('releases a failed layout and switches a promoted load to the frame descriptor', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  let layout: (() => void) | null = null, failLayout = true;
+  const paths: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async url => {
+    const path = new URL(String(url)).pathname; paths.push(path);
+    if (path.endsWith('/data-layout')) {
+      if (failLayout) return new Response(null, { status: 503 });
+      await new Promise<void>(resolve => { layout = resolve; });
+      return new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))), { headers: { 'content-type': 'application/json' } });
+    }
+    if (path.endsWith(`/data/${frame}`)) return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+    return reply(path.includes('/wind/') ? wind : fine);
+  });
+  const cache = new WindDataCache();
+  const failed = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background', retries: 0 });
+  try {
+    expect(await failed.load({ build: pinned, frame, bounds })).toBe('ready');
+    expect(paths.some(path => path.endsWith(`/data/${frame}`))).toBe(true);
+    // Only the frame descriptor and the chunks stay allocated: the failed layout entry was released.
+    expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + wind.length + fine.length);
+  } finally { failed.dispose(); cache.clear(); }
+  failLayout = false; paths.length = 0;
+  const promoted = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background' });
+  try {
+    const pending = promoted.load({ build: pinned, frame, bounds });
+    await vi.waitFor(() => expect(layout).not.toBeNull());
+    promoted.setPriority('foreground');
+    expect(await pending).toBe('ready');
+    expect(paths.some(path => path.endsWith(`/data/${frame}`))).toBe(true);
+    layout!();
+  } finally { promoted.dispose(); cache.clear(); }
+});
+
 it('loads once per view and samples surface, AGL, and lift without requests', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)

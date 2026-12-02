@@ -1,8 +1,4 @@
-/**
- * Readiness marks the preview bench pairs by `detail` to time `av:requested` → `av:presented`.
- * `layer` names the map layer, or `wind`, `clouds`, `isobars`, `rain` or `conv-lines`. Every
- * `av:uploaded` is followed by `av:painted` two animation frames later, when the GPU has drawn it.
- */
+/** Readiness marks the preview bench pairs by `detail`; docs/preview-performance.md lists them. */
 type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented';
 
 interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null }

@@ -1,6 +1,6 @@
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, liftOverviewLayout, planarChunks, windLayout, type WindLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, liftOverviewLayout, planarChunks, windLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type MosaicLevel, type MosaicPlan, type MosaicViewRequest, type Placement } from './client-numeric-mosaic.ts';
 import { validateChunk, validateLiftChunk } from './client-wind-sampling.ts';
@@ -32,7 +32,7 @@ export class LiftMapSource extends NumericMosaicSource<LiftViewRequest, LiftMosa
     return build.manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
   }
 
-  protected levelsFor(descriptor: WindLayout, _request: LiftViewRequest, grid: Grid): MosaicLevel[] {
+  protected levelsFor(descriptor: FrameLayout, _request: LiftViewRequest, grid: Grid): MosaicLevel[] {
     const fineMask = decodeTileMask(descriptor.fineMask, windLayout(grid.width, grid.height, descriptor.fineTileSize).count) ?? undefined;
     return [
       { stride: 1, kind: 'fine', first: 0, tileNodes: FINE_TILE, chunkBytes: FINE_CHUNK_BYTES, ...(fineMask ? { mask: fineMask } : {}) },

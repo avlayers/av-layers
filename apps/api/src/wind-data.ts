@@ -1,5 +1,6 @@
 import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import type { ManifestV5, StoredModelPointer } from '@av/contracts';
+import { renderedFrames } from '@av/contracts/publication';
 import { sha256 } from './coverage';
 import { ensureLive, fail } from './http';
 import { binaryRead, ByteCache, countCacheHit, getR2Object, parseBoundedJson, readObjectBytes, type WaitContext } from './resources';
@@ -21,7 +22,7 @@ const parsedFrames = new WeakMap<R2Bucket, ByteCache<string, ParsedFrame>>();
 const layouts = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
 const LAYOUT_READS = 8;
 
-async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array> {
+async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal, remember = true): Promise<Uint8Array> {
   signal.throwIfAborted();
   let cache = caches.get(bucket);
   if (!cache) { cache = new ByteCache(128, 4 * 1024 * 1024); caches.set(bucket, cache); }
@@ -34,7 +35,7 @@ async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha
     const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
     const shared = ctx.cacheOrigin ? await matchStorageBytes(sharedKey, limit, ctx, ownerSignal) : undefined;
     if (shared && shared.until === until && shared.bytes.length === ref.bytes) {
-      cache!.set(cacheKey, shared.bytes, shared.bytes.byteLength, until);
+      if (remember) cache!.set(cacheKey, shared.bytes, shared.bytes.byteLength, until);
       countCacheHit(ctx);
       return shared.bytes;
     }
@@ -43,20 +44,21 @@ async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha
     const bytes = await readObjectBytes(object, limit, false, ctx, ownerSignal);
     if (bytes.length !== ref.bytes || await sha256(bytes) !== ref.sha256) return fail(503, 'publication-invalid', 'Wind data digest mismatch');
     ownerSignal.throwIfAborted();
-    cache!.set(cacheKey, bytes, bytes.byteLength, until);
+    if (remember) cache!.set(cacheKey, bytes, bytes.byteLength, until);
     const stored = storeStorageBytes(sharedKey, { bytes, until }, ctx);
     if (ctx) ctx.waitUntil(stored); else await stored;
     return bytes;
   }, ctx, signal);
 }
 
-async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal) {
+/** `remember` false reads and checks a frame without filling the isolate caches chunk reads rely on. */
+async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal, remember = true) {
   const mapData = entry.mapData;
   if (!mapData) return fail(409, 'product-unavailable', 'Numeric wind is unavailable for this build');
   if (m.mapData && (m.mapData.sha256 !== mapData.sha256 || m.mapData.bytes !== mapData.bytes)) {
     return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
   }
-  const expectedFrames = m.frames.slice(0, m.mapFrameCount ?? m.frames.length).map(item => item.id);
+  const expectedFrames = renderedFrames(m).map(item => item.id);
   if (!expectedFrames.includes(frame)) return fail(404, 'unknown-resource', 'Unknown numeric frame');
   ensureLive(entry.expiresAt);
   const until = Date.parse(entry.expiresAt), prefix = `builds/${m.model}/${m.buildId}`;
@@ -75,7 +77,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
     return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
   }
   const ref = root.framesById.get(frame)!;
-  const bytes = await verified(bucket, `${prefix}/map-data/${frame}.json`, ref, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal);
+  const bytes = await verified(bucket, `${prefix}/map-data/${frame}.json`, ref, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal, remember);
   const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
   if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
   let frameCache = parsedFrames.get(bucket);
@@ -90,7 +92,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
     } catch { return fail(503, 'publication-invalid', 'Invalid wind frame descriptor'); }
     if (descriptor.frame !== frame) return fail(503, 'publication-invalid', 'Wind frame identity mismatch');
     parsedFrame = { descriptor, parts: new Map(windFrameParts(descriptor).map(part => [part.kind, part.shards])) };
-    frameCache.set(frameKey, parsedFrame, bytes.byteLength + 512, until);
+    if (remember) frameCache.set(frameKey, parsedFrame, bytes.byteLength + 512, until);
   } else if (parsedFrame.descriptor.frame !== frame) {
     return fail(503, 'publication-invalid', 'Wind frame identity mismatch');
   }
@@ -104,24 +106,25 @@ export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   return { descriptor: result.descriptor, bytes: result.bytes.slice(), sha256: result.sha256, prefix: result.prefix };
 }
 
-/**
- * The build's frame layout (`windFrameLayout`), or 404 when frames differ so clients fall back to
- * per-frame descriptors. Reads every frame once per isolate; the response is immutable per build.
- */
-export async function windLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+/** The build's frame layout. Reads every map frame once per isolate without caching the frames. */
+export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   let cache = layouts.get(bucket);
   if (!cache) { cache = new ByteCache(32, 512 * 1024); layouts.set(bucket, cache); }
   const key = `${entry.mapData?.sha256}:${entry.mapData?.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
   // An empty entry records a build whose layouts differ.
   if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
-  const frames = m.frames.slice(0, m.mapFrameCount ?? m.frames.length).map(item => item.id);
+  const frames = renderedFrames(m).map(item => item.id);
   const texts: string[] = new Array(frames.length);
+  // The first failed read stops the others.
+  const failed = new AbortController(), reads = AbortSignal.any([signal, failed.signal]);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(LAYOUT_READS, frames.length) }, async () => {
-    while (next < frames.length) {
-      const i = next++;
-      texts[i] = JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frames[i]!, ctx, signal)).descriptor));
-    }
+    try {
+      while (next < frames.length) {
+        const i = next++;
+        texts[i] = JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frames[i]!, ctx, reads, false)).descriptor));
+      }
+    } catch (error) { failed.abort(error); throw error; }
   }));
   const bytes = texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]) : new Uint8Array(0);
   cache.set(key, bytes, bytes.byteLength + 64, Date.parse(entry.expiresAt));

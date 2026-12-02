@@ -89,6 +89,7 @@ let map: {
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
   getLayer(id: string): undefined;
+  isStyleLoaded(): boolean;
   jumpTo(camera: { center: [number, number]; zoom: number }): void;
   zoom: number;
   remove(): void;
@@ -103,7 +104,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     on(type, handler) { handlers.set(type, handler); }, once(type, handler) { handlers.set(type, handler); },
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
-    getContainer: () => ({}), getLayer: () => undefined, remove: vi.fn(),
+    getContainer: () => ({}), getLayer: () => undefined, isStyleLoaded: () => true, remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { handlers.get(type)?.(event as never); }
   };

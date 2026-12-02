@@ -2,11 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
-import { windFrameLayout, windLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
+import { windFrameLayout, frameLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
-import { windChunk, windFrame, windLayout } from '../src/wind-data';
+import { frameLayout, windChunk, windFrame } from '../src/wind-data';
 import { binaryRead } from '../src/resources';
 
 type Local = { root: string; manifest: ManifestV5; dispose(): Promise<void> };
@@ -63,10 +63,10 @@ it('serves authenticated bounded chunks and rejects absent references and bad di
 it('serves one checksum-free layout for a build whose frames share it', async () => {
   const store = bucket(), frames = local.manifest.frames.slice(0, local.manifest.mapFrameCount ?? local.manifest.frames.length);
   expect(frames.length).toBeGreaterThan(1);
-  const layout = windLayoutSchema.parse(JSON.parse(new TextDecoder().decode(await windLayout(store.bucket, local.manifest, entry(), ctx, signal))));
+  const layout = frameLayoutSchema.parse(JSON.parse(new TextDecoder().decode(await frameLayout(store.bucket, local.manifest, entry(), ctx, signal))));
   for (const frame of frames) expect(windFrameLayout((await windFrame(store.bucket, local.manifest, entry(), frame.id, ctx, signal)).descriptor)).toEqual(layout);
   expect(JSON.stringify(layout)).not.toMatch(/sha256|"frame"/);
-  await expect(windLayout(store.bucket, local.manifest, { ...entry(), mapData: undefined }, ctx, signal)).rejects.toMatchObject({ status: 409 });
+  await expect(frameLayout(store.bucket, local.manifest, { ...entry(), mapData: undefined }, ctx, signal)).rejects.toMatchObject({ status: 409 });
 });
 
 it('serves verified overview ranges and rejects unknown levels without reading payloads', async () => {

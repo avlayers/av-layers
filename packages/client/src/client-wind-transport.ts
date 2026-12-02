@@ -1,5 +1,4 @@
 import pRetry from 'p-retry';
-import { WIND_INDEX_ENTRIES } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec, RequestPriority } from './client-request-scheduler.ts';
@@ -16,12 +15,13 @@ export interface WindTransportOptions {
 }
 
 /**
- * Spans stay inside aligned 64-tile stripes (the API's span limit, a divisor of the 512-entry
- * page), so a span URL depends only on which tiles of its stripe a view needs. A foreground load
- * keeps up to 12 requests in flight and a background one 4, under the scheduler's 24 active and
- * 64 queued.
+ * Spans stay inside aligned stripes: the largest power of two of tiles, at most 64 (the API's span
+ * limit), whose bytes fit `MAX_SPAN_BYTES`. Stripes divide the 512-entry page, so a span URL
+ * depends only on which tiles of its stripe a view needs. A foreground load keeps up to 12 requests
+ * in flight and a background one 4, under the scheduler's 24 active and 64 queued.
  */
-const MAX_SPAN_BYTES = 1024 * 1024, SPAN_STRIPE = 64, FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
+const MAX_SPAN_BYTES = 1024 * 1024, MAX_SPAN_TILES = 64, FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
+const spanStripe = (bytes: number) => 2 ** Math.floor(Math.log2(Math.max(1, Math.min(MAX_SPAN_TILES, Math.floor(MAX_SPAN_BYTES / bytes)))));
 const REQUEST_TIMEOUT_MS = 15_000;
 /** Cancel reason for a queued request moved behind newer work; it re-runs without spending a retry. */
 const DEMOTED_REQUEST = new Error('Demoted wind request');
@@ -39,17 +39,26 @@ const pendingForeground = (pending: PendingBytes): boolean => pending.entries.so
 
 /**
  * One wind source's claim on shared cache entries and the requests that fill them: priority,
- * held entries, span coalescing into four lanes, streamed reads into cache bytes, retries and demotion.
+ * held entries, span coalescing into lanes, streamed reads into cache bytes, retries and demotion.
  */
 export class WindTransport implements WindOwner {
   foreground: boolean;
   readonly held = new Set<CachedBytes>();
+  private readonly promoted = new Set<() => void>();
   constructor(private readonly cache: WindDataCache, private readonly budget: PreparationBudget | undefined, private readonly options: WindTransportOptions, priority?: RequestPriority) {
     this.foreground = priority !== 'background';
   }
 
+  /** Calls `listener` whenever this transport becomes foreground; returns its removal. */
+  onPromote(listener: () => void): () => void {
+    this.promoted.add(listener);
+    return () => { this.promoted.delete(listener); };
+  }
+
   setPriority(priority: RequestPriority): void {
+    const promoted = !this.foreground && priority === 'foreground';
     this.foreground = priority === 'foreground';
+    if (promoted) for (const listener of [...this.promoted]) listener();
     for (const entry of this.held) if (entry.pending) {
       if (this.foreground) for (const handle of entry.pending.handles) handle.promote();
       else if (!pendingForeground(entry.pending)) for (const handle of entry.pending.handles) if (handle.started === false) { handle.cancel(DEMOTED_REQUEST); entry.pending.revoke.get(handle)?.(); }
@@ -138,9 +147,7 @@ export class WindTransport implements WindOwner {
       if (item.entry.used !== null || item.entry.pending) continue;
       const batch = batches.at(-1), first = batch?.[0], last = batch?.at(-1);
       if (coalesce && first && last && first.kind === item.kind && last.tile + 1 === item.tile
-        && Math.floor(item.tile / SPAN_STRIPE) === Math.floor(first.tile / SPAN_STRIPE)
-        && Math.floor(item.tile / WIND_INDEX_ENTRIES) === Math.floor(first.tile / WIND_INDEX_ENTRIES)
-        && (batch!.length + 1) * item.bytes <= MAX_SPAN_BYTES) batch!.push(item);
+        && Math.floor(item.tile / spanStripe(item.bytes)) === Math.floor(first.tile / spanStripe(item.bytes))) batch!.push(item);
       else batches.push([item]);
     }
     const check = (used: WindReadResult, expected: number) => {
