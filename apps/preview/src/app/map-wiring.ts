@@ -4,10 +4,17 @@ import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PointWiring } from './point-wiring';
 import type { WindWiring } from './wind-wiring';
+import type { DismissStack } from './dismiss-stack';
 
-/** Follows the map camera into the clock, timeline, URL and point card; a click opens the point at `snap`'s launch. */
+/** A tap this soon after the camera stops only stopped the map. */
+const SETTLE_MS = 150;
+
+/**
+ * Follows the map camera into the clock, timeline, URL and point card. Every map tap goes through one
+ * handler: it opens the point at `snap`'s launch, moves an open card there, or takes the Windgram back to the card.
+ */
 export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring, wind: WindWiring,
-  showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null): void {
+  popovers: Pick<DismissStack, 'consumeClose'>, showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
 
   function syncMapClock(settled: boolean): void {
@@ -30,18 +37,21 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
   }
 
+  let settledAt = -Infinity, movedByUser = false;
   map.on('click', event => {
-    if (ctx.mapFailed()) return;
+    // A tap that closed a popover, or stopped a moving map, does nothing else.
+    if (popovers.consumeClose() || ctx.mapFailed() || movedByUser || performance.now() - settledAt < SETTLE_MS) return;
     state.pendingSite = null;
-    if (point.isOpen()) { point.close(); return; }
+    if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);
     // Shift-click belongs to box zoom, so Alt keeps the clicked point.
-    void point.feature.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
+    void point.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
-  map.on('move', () => { syncMapClock(false); point.marker.sync(); wind.session.reconcile(); });
-  map.on('resize', () => { point.marker.sync(); point.syncBarReserve(); });
+  map.on('move', () => { syncMapClock(false); point.syncPosition(); wind.session.reconcile(); });
+  map.on('resize', () => { point.syncPosition(); point.syncBarReserve(); });
   map.on('movestart', event => {
+    movedByUser = !('pointCamera' in event) && !('previewHistory' in event);
     if (!('pointCamera' in event)) point.cancelEase();
     if (ctx.intent().model === AUTO_MODEL_ID && !('previewHistory' in event) && !('pointCamera' in event)) {
       history.cancelRestore();
@@ -49,7 +59,9 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     }
   });
   map.on('moveend', event => {
-    syncMapClock(true); point.marker.sync(); ops.updateScale();
+    if (movedByUser) settledAt = performance.now();
+    movedByUser = false;
+    syncMapClock(true); point.syncPosition(); ops.updateScale();
     const pointCameraMove = Boolean(event && typeof event === 'object' && 'pointCamera' in event);
     if (ctx.intent().model !== AUTO_MODEL_ID || pointCameraMove) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();

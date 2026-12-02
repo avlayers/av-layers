@@ -1258,6 +1258,96 @@ button:disabled { opacity: 0.45; cursor: default; }
   color: #1c2430;
 }
 #point-card:not([hidden]) { display: flex; flex-direction: column; }
+/* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
+#point-card[data-collapsed] { visibility: hidden; opacity: 0; pointer-events: none; }
+
+/* ✕ on the Windgram, on its corner so it covers no chart. */
+#point-card-close { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: 0 2px 8px #0b1b2840; background: #fff; }
+#app[data-chrome="dark"] #point-card-close { background: #1e2b3b; color: #e2e8f0; }
+
+/* The point card: a fixed height in every state (loading, values, hazard, error). */
+.point-summary {
+  --point-cap: #a85600;
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  top: 0;
+  width: 392px;
+  height: 172px;
+  box-sizing: border-box;
+  padding: 8px 10px 0 12px;
+  border-radius: 16px;
+  background: #fff;
+  color: #132036;
+  box-shadow: 0 6px 22px #0b1b2833, 0 0 0 1px #0000000d;
+  font-variant-numeric: tabular-nums;
+}
+.point-summary:not([hidden]) { display: block; }
+.point-summary[data-offscreen] { visibility: hidden; }
+.point-summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.point-summary-tail {
+  position: absolute;
+  top: calc(var(--tail-y, 86px) - 8px);
+  width: 16px;
+  height: 16px;
+  background: inherit;
+  transform: rotate(45deg);
+  box-shadow: -2px 2px 3px #0b1b2814;
+}
+.point-summary[data-side="right"] .point-summary-tail { left: -7px; }
+.point-summary[data-side="left"] .point-summary-tail { right: -7px; box-shadow: 2px -2px 3px #0b1b2814; }
+.point-summary:not([data-side]) .point-summary-tail { display: none; }
+.point-summary-head { position: relative; display: flex; align-items: center; gap: 6px; height: 30px; min-width: 0; }
+.point-launch { flex: none; }
+.point-summary-place { overflow: hidden; font-size: 15px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.point-summary-sub { flex: none; color: #5b687a; font-size: 12px; white-space: nowrap; }
+.point-close {
+  position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-left: auto;
+  border: 0; border-radius: 50%; background: #eef2f6; color: #132036; cursor: pointer;
+}
+/* A 44 px target around the 28 px glyph. */
+.point-close::before { content: ''; position: absolute; inset: -8px; }
+.point-close:hover { background: #e1e8f0; }
+.point-summary-body { display: flex; gap: 14px; align-items: flex-start; }
+.point-rose { flex: none; overflow: visible; }
+.rose-face { fill: #f6f8fa; stroke: #dfe5ec; stroke-width: 1.2; }
+.rose-face.is-hazard { stroke: #d03a2f; stroke-width: 3; }
+.rose-tick { stroke: #b9c3cf; stroke-width: 1; }
+.rose-tick.is-north { stroke-width: 2; stroke: #8f9bab; }
+.rose-wedge { fill: #132036; }
+.point-rose text { text-anchor: middle; fill: #132036; font-variant-numeric: tabular-nums; }
+.rose-dir { font-size: 11px; font-weight: 750; fill: #5b687a !important; }
+.rose-speed { font-size: 27px; font-weight: 850; }
+.rose-gust { font-size: 14px; font-weight: 800; }
+.rose-gust.is-cap { fill: var(--point-cap) !important; text-decoration: underline; }
+.point-summary-lines { flex: 1 1 auto; min-width: 0; padding-top: 2px; }
+.point-stars { display: flex; align-items: center; gap: 5px; height: 30px; font-size: 22px; font-weight: 850; }
+.point-stars-value.is-none { color: #8a95a5; }
+.point-stars-unknown { color: #8a95a5; font-size: 13px; font-weight: 800; }
+.point-stars-glyphs { display: inline-flex; gap: 4px; margin-left: 6px; }
+.point-glyph { flex: none; }
+.point-glyph.is-cap { color: var(--point-cap); }
+.point-glyph.is-hazard { color: #d03a2f; }
+.point-hazard { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: #d03a2f; font-size: 15px; font-weight: 800; }
+.point-line { height: 22px; overflow: hidden; color: #2a3648; font-size: 13.5px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
+.point-value.is-cap { color: var(--point-cap); font-weight: 750; text-decoration: underline 2px; text-underline-offset: 3px; }
+.point-ref { color: #5b687a; font-size: 10.5px; font-weight: 650; }
+.point-summary-failed { height: 74px; margin: 0; color: #526170; font-size: 13.5px; line-height: 30px; }
+.point-actions { display: flex; gap: 6px; margin-top: 8px; }
+.point-action {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: #eef2f6; color: #132036; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.point-action::before { content: ''; position: absolute; inset: -6px -2px; }
+.point-action:hover { background: #e1e8f0; }
+.point-action[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+#app[data-chrome="dark"] .point-summary { background: #111b27f5; color: #e2e8f0; box-shadow: 0 8px 24px #00000070, 0 0 0 1px #29384c; }
+#app[data-chrome="dark"] .point-summary { --point-cap: #f0a24a; }
+#app[data-chrome="dark"] .point-summary-sub, #app[data-chrome="dark"] .point-ref, #app[data-chrome="dark"] .point-summary-failed { color: #94a3b8; }
+#app[data-chrome="dark"] .point-line { color: #cbd5e1; }
+#app[data-chrome="dark"] .point-close, #app[data-chrome="dark"] .point-action { background: #1e2b3b; color: #e2e8f0; }
+#app[data-chrome="dark"] .rose-face { fill: #17222f; stroke: #334155; }
+#app[data-chrome="dark"] .rose-wedge, #app[data-chrome="dark"] .point-rose text { fill: #f1f5f9; }
 
 #point-body {
   flex: 1 1 auto;
@@ -1390,6 +1480,17 @@ a { color: #1c6b8a; }
 .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: var(--dock-clearance, 0px); }
 
 @media (max-width: 760px) {
+  .point-summary {
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    top: auto;
+    bottom: calc(var(--dock-clearance, 200px) + 4px);
+    width: auto;
+    height: 186px;
+    padding-top: 10px;
+    transform: none !important;
+  }
+  .point-summary .point-summary-tail { display: none; }
   #point-card {
     --av-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - 128px) - 38px)));
     top: auto;
@@ -1441,7 +1542,7 @@ a { color: #1c6b8a; }
   .capsule-legend:not([hidden]) { justify-self: start; }
 }
 /* The ⓘ would sit on the open point card; it returns when the card closes. */
-#app:has(#point-card:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
+#app:has(#point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
 
 /* Value under a hovering pointer; follows the pointer and never takes input. */
 #map-readout {

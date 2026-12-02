@@ -44,9 +44,10 @@ const withoutSite = (list: readonly Site[], site: GeoPoint): Site[] => list.filt
 
 /** The commands the UI calls; each updates intent, then the channels, preferences and URL. */
 /** Focuses the open point card, or `fallback` when no card is showing. */
+/** Focuses the open point: the Windgram when expanded, else the card. */
 function focusPointOr(fallback?: HTMLElement): void {
-  const body = document.querySelector<HTMLElement>('#point-body');
-  (body && !body.closest('[hidden]') ? body : fallback)?.focus();
+  const shown = [...document.querySelectorAll<HTMLElement>('#point-body, #point-summary')].find(node => !node.closest('[hidden], [inert]'));
+  (shown ?? fallback)?.focus();
 }
 
 export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCommands {
@@ -146,14 +147,16 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       preferences.setPointViewMode(mode);
       if (horizonChanged) void live.point?.feature.setHorizon(nextHorizon);
       else live.point?.feature.syncViewMode?.();
+      // 1 and 3 on the card open the Windgram in that view.
+      if (live.point?.isOpen() && !ctx.store.view.point.value.expanded) live.point.expand();
     },
     selectFrame(index, mode) { ops.selectIndex(index, mode); },
     updateRun() {
       // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
       // and give focus a visible home because the notice holding the Update button hides.
-      const point = live.point?.feature.current?.point, before = ctx.build();
+      const point = live.point?.feature.current?.point, before = ctx.build(), expanded = ctx.store.view.point.value.expanded;
       void ctx.forecastSession.updateRun().then(async () => {
-        if (point && live.point && ctx.build() !== before) await live.point.feature.open(point);
+        if (point && live.point && ctx.build() !== before) await live.point.open(point, expanded ? 'windgram' : 'card');
         if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) focusPointOr(live.map?.getCanvas());
       }).catch(() => {});
     },
@@ -161,7 +164,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const map = live.map;
       if (!map || ctx.mapFailed() || !live.point) return;
       const center = map.getCenter(), feature = live.point.feature;
-      void feature.open(normalizePoint(center.lat, center.lng)).then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
+      void live.point.open(normalizePoint(center.lat, center.lng), 'windgram').then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
     },
     locate() { live.locationController?.locate(); },
     prepareSiteSearch: async () => {
@@ -208,6 +211,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
       if (ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
+    pointAction(id) { live.point?.expand(id === 'models'); },
     closePoint() { live.point?.close(); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

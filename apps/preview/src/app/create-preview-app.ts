@@ -25,6 +25,7 @@ import { createForecastWiring } from './forecast-wiring';
 import { markFieldless, markNumericUnavailable } from '../features/forecast/forecast-model';
 import { LiftRouter } from './lift-router';
 import { installMapWiring } from './map-wiring';
+import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, type MapReadout } from '../features/lift-map/map-readout';
@@ -164,8 +165,12 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         ops.prepareFrameIndex(index);
       },
       onPrepare: index => ops.prepareFrameIndex(index),
-      // The Windgram belongs to the day it opened on; a new day closes it.
-      onDayChange: () => { if (live.point?.isOpen()) live.point.close(); },
+      // The Windgram belongs to the day it opened on; a new day goes back to the card, which follows the scrub.
+      onDayChange: () => {
+        if (!live.point?.isOpen()) return;
+        live.point.collapse();
+        if (ctx.intent().pointHorizon !== 'forecast') commands.setPointHorizon('forecast');
+      },
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {
@@ -242,11 +247,12 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     });
 
     const signal = ctx.lifecycle.signal;
+    const popovers = createDismissStack(document, signal);
     publishDockClearance(root, signal);
     let hintTimer: ReturnType<typeof setTimeout> | null = null;
     installShortcuts({
-      root, signal, store, commands,
-      point: { isOpen: point.isOpen, close: point.close, dismiss: target => point.feature.dismiss(target, map.getContainer()) },
+      root, signal, store, commands, popovers,
+      point: { isOpen: point.isOpen, back: () => point.back() },
       stepFrame: step => {
         const current = ctx.build();
         if (!current || !ctx.forecastSession.ensureLive()) return false;
@@ -279,7 +285,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       timeInput.addEventListener('change', () => { ops.writeUrl('replace'); if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto(); }, { signal });
     }
 
-    installMapWiring(ctx, ops, map, point, wind, page.showMapFailure, (at, zoom) => sites?.snap(at, zoom) ?? null);
+    installMapWiring(ctx, ops, map, point, wind, popovers, page.showMapFailure, (at, zoom) => sites?.snap(at, zoom) ?? null);
     installBrowserLifecycle({ document, window, signal, onVisibility: () => ops.updateFreshness(), onPageHide: page.pageHide, onPageShow: page.pageShow });
     window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
 

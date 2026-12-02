@@ -1,8 +1,8 @@
 import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
+import type { DismissStack } from './dismiss-stack';
 
-const POPOVERS = ['#theme-picker[open]', '#model-picker[open]', '#legend-key[open]', '#point-settings[open]', '.av-windgram-key-pop[open]', '#shortcut-help[open]'];
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,summary,[contenteditable],[contenteditable] *,[role="slider"],[role="radio"]';
 const OPACITY_STEP = 0.1;
@@ -12,7 +12,10 @@ interface ShortcutOptions {
   readonly signal: AbortSignal;
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
-  readonly point: { isOpen(): boolean; close(): void; dismiss(target: EventTarget | null): void };
+  /** Open popovers; Escape and a press outside close the top one. */
+  readonly popovers: Pick<DismissStack, 'closeTop' | 'pressOutside'>;
+  /** `back` goes one level: the Windgram to the card, the card to closed. */
+  readonly point: { isOpen(): boolean; back(): void };
   /** Steps the selected frame by ±1, or returns false when no live build is shown. */
   readonly stepFrame: (step: -1 | 1) => boolean;
   /** Moves to the same hour a day earlier or later, or returns false when no live build is shown. */
@@ -32,8 +35,8 @@ function letterOf(event: KeyboardEvent): string | null {
 }
 
 /**
- * Keyboard shortcuts and outside-click dismissal; `SHORTCUT_LIST` names every key. Escape closes
- * popovers then the point card. Single-character keys (fields, layers, units, opacity, peek, search,
+ * Keyboard shortcuts and outside-press dismissal; `SHORTCUT_LIST` names every key. Escape closes
+ * the top popover, then goes back one level on the point. Single-character keys (fields, layers, units, opacity, peek, search,
  * themes, the point view) can be turned off from the `?` list; Escape, the arrows (hours) and Page
  * Up/Down (days) always work. A key whose target this view lacks says why. Closing a point opened
  * from the keyboard returns focus to where F was pressed.
@@ -100,21 +103,15 @@ export function installShortcuts(options: ShortcutOptions): void {
 
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented) {
-      let closed = false;
-      for (const selector of POPOVERS) {
-        const open = root.querySelector<HTMLDetailsElement>(selector);
-        if (!open) continue;
-        // Focus inside the closing popup returns to its summary instead of falling to <body>.
-        const inside = event.target instanceof Node && open.contains(event.target);
-        open.open = false; closed = true;
-        if (inside) open.querySelector<HTMLElement>('summary')?.focus();
-      }
-      if (closed) event.preventDefault();
+      // Focus inside the closing popover returns to its summary instead of falling to <body>.
+      if (options.popovers.closeTop(event.target)) event.preventDefault();
       else if (point.isOpen() && !insidePointBody(event.target)) {
-        point.close();
+        point.back();
         event.preventDefault();
-        if (pointOpener?.isConnected) pointOpener.focus();
-        pointOpener = null;
+        if (!point.isOpen()) {
+          if (pointOpener?.isConnected) pointOpener.focus();
+          pointOpener = null;
+        }
       }
     }
     const target = event.target as HTMLElement | null;
@@ -147,14 +144,5 @@ export function installShortcuts(options: ShortcutOptions): void {
   }, listen);
   document.addEventListener('keyup', event => { if (event.code === 'Space') endSpacePeek(); }, listen);
   window.addEventListener('blur', endSpacePeek, listen);
-  document.addEventListener('pointerdown', event => {
-    const target = event.target && typeof (event.target as Element).closest === 'function' ? event.target as Element : null;
-    if (target) {
-      for (const selector of POPOVERS) {
-        const open = root.querySelector<HTMLDetailsElement>(selector);
-        if (open && !open.contains(target)) open.open = false;
-      }
-    }
-    point.dismiss(event.target);
-  }, listen);
+  document.addEventListener('pointerdown', event => { options.popovers.pressOutside(event.target); }, { ...listen, capture: true });
 }

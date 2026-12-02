@@ -3,7 +3,7 @@
 export type { UnitSystem } from '@av/client';
 import { formatNumber, type UnitSystem } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
-import { KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
+import { compassPoint, KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
 import type { SiteForecast } from './internal-meteo.ts';
 
 const METRES_PER_FOOT = 0.3048;
@@ -19,8 +19,7 @@ export const mpsToKnots = (mps: number): number => mps * KNOTS_PER_MPS;
 export const celsiusToFahrenheit = (celsius: number): number => (celsius * 9) / 5 + 32;
 export const fahrenheitToCelsius = (fahrenheit: number): number => (fahrenheit - 32) / 1.8;
 
-const COMPASS_16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'] as const;
-export const compass16 = (directionDeg: number): string => COMPASS_16[((Math.round(directionDeg / 22.5) % 16) + 16) % 16]!;
+export const compass16 = (directionDeg: number): string => compassPoint(directionDeg, 16);
 /** `SW 225°` style wind-direction label. */
 export const compassDegrees = (direction: number) => `${compass16(direction)} ${Math.round(direction) % 360}°`;
 

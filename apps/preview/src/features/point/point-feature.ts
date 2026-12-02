@@ -1,6 +1,6 @@
 import {
   pointSeriesSelection,
-  type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
+  type GeoPoint, type PointCardValues, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
@@ -22,6 +22,7 @@ interface PointFeatureOptions {
   readonly getUnits: () => UnitSystem;
   readonly getHorizon: () => PointHorizon;
   readonly getViewMode?: () => PointViewMode;
+  readonly getExpanded?: () => boolean;
   readonly getMapOffset: () => number;
   readonly getDisplayedFrame: () => string | null;
   readonly getWind: () => PointWind | null;
@@ -40,6 +41,7 @@ interface PointFeatureOptions {
     horizon(selectable: boolean, label: string): void;
     wind(text: string): void;
     elevation?(elevationM: number | null, reference: 'terrain' | 'model' | null): void;
+    card?(values: PointCardValues | null, hour: string): void;
   };
 }
 
@@ -48,6 +50,9 @@ export interface PointFeature {
   close(): void;
   syncSelection(): void;
   syncViewMode?(): void;
+  /** Shows the Windgram, loading it now if the idle preload has not. */
+  expand(): Promise<void>;
+  collapse(): void;
   followMapFrame(frameId: string | null): void;
   syncWind(): void;
   setHorizon(horizon: PointHorizon): Promise<void>;
@@ -57,7 +62,6 @@ export interface PointFeature {
   readonly current: PointSeriesContext | null;
   readonly frameId: string | null;
   refreshDiagnostics(): void;
-  dismiss(target: EventTarget | null, mapContainer: Element): void;
 }
 
 /** Point presentation, lazy Windgram lifetime and dependent map-wind readout. */
@@ -81,6 +85,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getUnits: options.getUnits,
         getHorizon: options.getHorizon,
         getViewMode: options.getViewMode,
+        getExpanded: options.getExpanded,
         getMapOffset: options.getMapOffset,
         getDisplayedFrame: options.getDisplayedFrame,
         ensureLive: options.ensureLive,
@@ -97,6 +102,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
           horizon: options.publish.horizon,
           wind: options.publish.wind,
           elevation: options.publish.elevation,
+          card: options.publish.card,
           changed: () => syncWind()
         }
       });
@@ -143,6 +149,8 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     },
     syncSelection() { session?.updateSelection(); syncWind(); },
     syncViewMode() { session?.syncViewMode?.(); },
+    async expand() { await ensure(); await session?.expand(); },
+    collapse() { session?.collapse(); },
     followMapFrame(frameId) { session?.followMapFrame(frameId); session?.updateSelection(); syncWind(); },
     syncWind,
     async setHorizon(horizon) { await session?.loadRange(); void horizon; },
@@ -159,12 +167,6 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     refreshDiagnostics() {
       const container = meta(), build = options.getBuild();
       if (container && build && session?.current && !container.children.length) session.renderBuildDetails(container, build);
-    },
-    dismiss(target, mapContainer) {
-      if ((!options.isOpen?.() && !session?.current && !this.pending) || !(target instanceof Node) || mapContainer.contains(target)) return;
-      const controls = ['#point-card', '#map-dock', '#model-picker', '#theme-bar', '#weather-dock', '#legend', '#locate', '#site-search', '#ref-agl', '#ref-msl', '#layer-picker', '#time', '#wind-controls', '#compact-timeline', '#display-units'];
-      if (controls.some(selector => options.root()?.querySelector(selector)?.contains(target))) return;
-      this.close();
     }
   };
 }

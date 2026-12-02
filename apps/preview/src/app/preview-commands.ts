@@ -8,6 +8,7 @@ import type { WeatherChannelKey } from '../layers/channels';
 import type { MapTheme } from '../themes/registry';
 import type { AltitudeReference } from '../layers/registry';
 import type { WindHeight, WindStyle } from '../features/wind/wind-model';
+import type { PointActionId } from '../features/point/point-actions';
 
 type WeatherChannel = WeatherChannelKey;
 
@@ -44,6 +45,8 @@ export interface PreviewCommands {
   openSite(site: Site): void;
   /** Saves the open launch as a favourite, or drops it. */
   toggleFavoriteSite(): void;
+  /** Runs a point card action: the Windgram, or its Models view. */
+  pointAction(id: PointActionId): void;
   closePoint(): void;
   refreshPointDiagnostics(): void;
 }

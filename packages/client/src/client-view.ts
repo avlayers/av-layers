@@ -5,7 +5,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
-import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint } from './client-types.ts';
+import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
 import { AUTO_MODEL_ID } from './client-auto.js';
 
@@ -152,6 +152,53 @@ function starText(frame: FrameSample): string | null {
   // Nothing limits a 5 star hour.
   const stars = shownStars(cell.value);
   return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
+}
+
+export { STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarFactor };
+
+/** An hour's stars for the point card: the shown stars, or a hazard, with what caps them and the weather flags. */
+export interface PointCardStars {
+  readonly status: 'valid' | 'hazard' | 'unavailable';
+  /** Shown stars, to the half star; null for a hazard or without a value. */
+  readonly stars: number | null;
+  /** What caps the stars (never on 5 stars), or the hazard. */
+  readonly factor: StarFactor | null;
+  /** `STAR_FLAG_*` bits. */
+  readonly flags: number;
+  /** The same in words, for a label or tooltip. */
+  readonly text: string;
+}
+
+/** One hour at a point as the point card shows it; null where the hour lacks a value. */
+export interface PointCardValues {
+  /** The 10 m wind: the bearing it blows from, its speed and the gust. */
+  readonly windFromDeg: number | null;
+  readonly windMps: number | null;
+  readonly gustMps: number | null;
+  readonly liftAglM: number | null;
+  readonly liftMslM: number | null;
+  readonly climbMps: number | null;
+  /** Null on a build without the star rating. */
+  readonly stars: PointCardStars | null;
+}
+
+export function pointCardValues(frame: PointFrame): PointCardValues {
+  const read = (layer: LayerId) => validValue(frame, layer);
+  // The Windgram's surface row prefers the profile's 10 m wind too.
+  const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
+  const wind = derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? sampled.directionDeg } : sampled;
+  const cell = frame.layers['star-rating'], text = starText(frame);
+  let stars: PointCardStars | null = null;
+  if (cell && cell.status !== 'outside-domain' && text !== null) {
+    const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
+    const status = cell.status === 'hazard' ? 'hazard' : cell.status === 'valid' && cell.value !== null ? 'valid' : 'unavailable';
+    const shown = status === 'valid' ? shownStars(cell.value!) : null;
+    stars = { status, stars: shown, factor: shown === 5 ? null : decoded?.factor ?? null, flags: decoded?.flags ?? 0, text };
+  }
+  return {
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
+    liftAglM: read('usable-lift-agl'), liftMslM: read('usable-lift-msl'), climbMps: read('thermal-velocity'), stars
+  };
 }
 
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {

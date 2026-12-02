@@ -13,6 +13,7 @@ import { convergenceLinesNote } from './features/controls/legend-model';
 import { fieldName } from './layers/channels';
 import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
 import { SiteSearch } from './features/sites/site-search-box';
+import { PointCard } from './features/point/point-card';
 import { ShortcutHelp } from './features/controls/shortcut-help';
 import { formatWind } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
@@ -261,12 +262,33 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         <p id="error" class="toast error" role="alert" hidden={!notices.error}>{notices.error}</p>
       </div>
       <p id="freshness" class="sr-only">{notices.freshness}</p>
+      <PointCard
+        open={point.open && !point.expanded}
+        location={point.location}
+        launch={!!point.site}
+        sectors={point.site?.wind}
+        elevationM={point.elevationM ?? null}
+        hour={point.hour ?? ''}
+        values={point.card ?? null}
+        failed={!point.card && !point.busy && point.status.startsWith('Forecast unavailable')}
+        units={intent.units}
+        reference={intent.reference}
+        actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
+        onClose={commands.closePoint}
+        onAction={commands.pointAction}
+      />
       <section
         id="point-card"
         aria-label="Point forecast"
         hidden={!point.open}
+        data-collapsed={point.expanded ? undefined : 'true'}
+        aria-hidden={point.expanded ? undefined : 'true'}
+        inert={!point.expanded}
         aria-busy={point.busy}
       >
+        <button type="button" id="point-card-close" class="point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
+          <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+        </button>
         <div id="point-body" tabindex={-1} />
         <p id="point-status" role="status" hidden={!point.status}>{point.status}</p>
         <details

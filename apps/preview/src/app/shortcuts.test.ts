@@ -26,7 +26,8 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   installShortcuts({
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,
-    point: { isOpen: () => open, close: () => { open = false; }, dismiss() {} },
+    popovers: { closeTop: () => false, pressOutside: () => false },
+    point: { isOpen: () => open, back: () => { open = false; } },
     stepFrame: () => false
   });
   const key = (value: string, target: unknown = doc.activeElement, repeat = false) => {
@@ -80,7 +81,8 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: intent }, forecast: { value: { layers } }, wind: { value: { supported: true } } } } as unknown as PreviewStore,
     commands: commands as unknown as PreviewCommands,
-    point: { isOpen: () => false, close() {}, dismiss() {} },
+    popovers: { closeTop: () => false, pressOutside: () => false },
+    point: { isOpen: () => false, back() {} },
     stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys
   });
   const key = (value: string, options: { target?: Element; code?: string; shiftKey?: boolean; altGr?: boolean } = {}) => {

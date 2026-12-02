@@ -14,7 +14,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const site = state.pendingSite;
       if (!site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return;
       state.pendingSite = null;
-      void live.point.feature.open(site).catch(() => {});
+      void live.point.open(site).catch(() => {});
     },
 
     writeUrl(mode) {
