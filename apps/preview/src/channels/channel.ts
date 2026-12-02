@@ -2,7 +2,7 @@ import type { PreviewIntent } from '../stores/app-store';
 
 /** Display state the map channels draw from: the matching fields of the preview intent. */
 export type ChannelView = Pick<PreviewIntent,
-  'theme' | 'opacity' | 'opacityChoices' | 'units' | 'peeking'
+  'theme' | 'opacity' | 'opacityChoices' | 'units' | 'peeking' | 'customLayer' | 'reference'
   | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly'
   | 'windVisible' | 'windStyle' | 'windPaused'>;
 
