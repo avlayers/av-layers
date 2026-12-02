@@ -80,7 +80,7 @@ describe('SynopticSampler warming', () => {
   }
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-  it('keeps three hours in flight, and neither a foreground miss nor a new anchor aborts or repeats them', async () => {
+  it('keeps at most three hours in flight; a foreground miss or a new anchor neither aborts nor repeats them', async () => {
     const { calls, subject } = held();
     subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
     subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
@@ -90,11 +90,27 @@ describe('SynopticSampler warming', () => {
     subject.preferFrames(['f1', 'f2', 'f3', 'f4', 'f5', 'f0']);
     subject.warmHorizon(hinted, 'f1', view, { needClouds: true });
     await tick();
-    expect(calls.map(call => call.frames)).toEqual([['f1'], ['f2'], ['f3'], ['f1'], ['f4'], ['f5'], ['f0']]);
+    // The foreground read of f1, and no new warming until one finishes.
+    expect(calls.map(call => call.frames)).toEqual([['f1'], ['f2'], ['f3'], ['f1']]);
+    calls[0]!.resolve(); calls[3]!.resolve();
+    await tick(); await tick();
+    // The new plan's next hour; f2 and f3 are still on their way.
+    expect(calls.map(call => call.frames).slice(4)).toEqual([['f4']]);
     expect(calls.some(call => call.signal.aborted)).toBe(false);
     for (const call of calls) call.resolve();
-    await tick();
+    await tick(); await tick();
+    expect(calls.map(call => call.frames).slice(5)).toEqual([['f5'], ['f0']]);
     expect(subject.findCached(hinted, 'f3', view, { needClouds: true })?.hasClouds).toBe(true);
+  });
+
+  it('does not ask again in one plan for an hour that failed', async () => {
+    const asked: string[] = [];
+    const api = { samples: async (_b: PinnedBuild, request: { frames: string[] }) => { asked.push(...request.frames); throw new Error('503'); } } as unknown as ApiClient;
+    const subject = new SynopticSampler(api);
+    subject.preferFrames(['f0', 'f1', 'f2']);
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    await tick(); await tick(); await tick();
+    expect(asked).toEqual(['f1', 'f2']);
   });
 
   it('drops warming in flight when paused, for a moved view or a new build', async () => {
