@@ -24,6 +24,8 @@ export class PresentationClock {
   private field: ShownHour | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private fieldLed: boolean | null = null;
+  /** The Field leads again but has not said what it draws yet. */
+  private handover = false;
 
   constructor(private readonly source: { selected(): ShownHour | null; fieldLeads(): boolean }, private readonly participants: readonly ClockParticipant[]) {}
 
@@ -33,23 +35,27 @@ export class PresentationClock {
   revealing(hour: ShownHour): void {
     this.field = hour;
     if (!this.source.fieldLeads()) return;
-    this.cancel();
+    this.cancel(); this.handover = false;
     for (const participant of this.participants) participant.show(hour);
   }
 
   /** The Field's committed picture, or null when it shows none. */
-  fieldShown(hour: ShownHour | null): void { this.field = hour; }
+  fieldShown(hour: ShownHour | null): void {
+    this.field = hour;
+    if (this.handover && hour && this.source.fieldLeads()) this.handOver();
+  }
 
   /** Call when the selection or the Field's visibility changes. */
   sync(): void {
-    const hour = this.source.selected(), fieldLeads = this.source.fieldLeads(), handover = fieldLeads && this.fieldLed === false;
+    const hour = this.source.selected(), fieldLeads = this.source.fieldLeads();
+    if (fieldLeads && this.fieldLed === false) this.handover = true;
     this.fieldLed = fieldLeads;
     if (fieldLeads) {
       this.cancel();
-      // A Field shown again may still draw an older hour while the selected one loads: every layer follows it.
-      if (handover && this.field) for (const participant of this.participants) participant.show(this.field);
+      if (this.handover && this.field) this.handOver();
       return;
     }
+    this.handover = false;
     if (!hour) { this.cancel(); return; }
     let late = false;
     for (const participant of this.participants) {
@@ -62,6 +68,12 @@ export class PresentationClock {
       const now = this.source.fieldLeads() ? null : this.source.selected();
       if (now) for (const participant of this.participants) if (!participant.ready(now)) participant.show(now);
     }, LAG_MS);
+  }
+
+  /** A Field shown again may still draw an older hour while the selected one loads: every layer follows it. */
+  private handOver(): void {
+    this.handover = false;
+    for (const participant of this.participants) participant.show(this.field!);
   }
 
   /** Drops a pending wait, for a page hide or teardown. */

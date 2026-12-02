@@ -463,6 +463,16 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
   expect(mocks.rasterSelect).not.toHaveBeenCalled();
   expect(test.app.store.view.notices.value.error).toBe('');
   expect(test.app.store.view.notices.value.frameStatus).toBe('Field hidden');
+
+  // Shown again before f1 loads, the Field still draws f0: every layer follows it, then the Field asks for f1.
+  for (const show of [() => test.app.commands.toggleWeatherLayer('lift'), () => test.app.commands.selectLayer('lift')]) {
+    if (test.app.store.view.intent.value.liftVisible) test.app.commands.toggleWeatherLayer('lift');
+    mocks.windShow.mockClear();
+    show();
+    expect(mocks.rasterSelect).toHaveBeenLastCalledWith(test.build, layer, f1.id);
+    expect(mocks.windShow).toHaveBeenLastCalledWith(expect.objectContaining({ build: test.build, frame: f0.id }));
+    expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
+  }
   test.app.dispose();
 });
 

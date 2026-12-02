@@ -51,10 +51,13 @@ it('follows the selection while the Field is hidden; a layer not ready keeps its
   f.clock.sync();
   vi.advanceTimersByTime(LAG_MS);
   expect(f.shown).toEqual(['f0', 'f2', 'f4']);
-  // Shown again, the Field leads with whatever it still draws, until it reveals the selected hour.
-  f.clock.fieldShown(f.hour('f1'));
+  // Shown again, the Field leads with whatever it still draws, until it reveals the selected hour,
+  // whether it says what it draws before or after the clock learns it leads.
+  f.clock.fieldShown(null);
   f.state.fieldLeads = true;
   f.clock.sync();
+  expect(f.shown).toHaveLength(3);
+  f.clock.fieldShown(f.hour('f1'));
   expect(f.shown.at(-1)).toBe('f1');
   expect(f.clock.displayed).toEqual(f.hour('f1'));
   f.clock.sync();
