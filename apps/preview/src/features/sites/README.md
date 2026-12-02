@@ -33,16 +33,14 @@ pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_popul
 ```
 
 The build reads Copernicus GLO-30 terrain around each launch
-([site-terrain.ts](../../../../../scripts/site-terrain.ts)), keeping it in
-`output/site-terrain.json` for the next run. A launch without an altitude takes
-the terrain's. Wind directions come from the source's table, else its written
-directions and OpenStreetMap orientation tags (O is east in German, Dutch and Scandinavian
-regions and west in Romance ones), else the sectors the launch's slope faces:
-those whose ground 100–500 m out falls at least 40 m on average and at least 80%
-as far as the steepest, for launches 500 m or more from a terrain tile's edge. The card marks the last as "(from terrain)". On the
-ParaglidingEarth launches that have a table, the slope's sectors meet a good
-one 89% of the time. Every sector beside a good one counts as at least possible,
-since a launch takes wind up to 45° across its slope.
+([site-terrain.ts](../../../../../scripts/site-terrain.ts), which holds the
+thresholds), keeping it in `output/site-terrain.json` for the next run. A launch
+without an altitude takes the terrain's. Wind directions come from the source's
+table, else its written directions and OpenStreetMap orientation tags (O is east
+in German, Dutch and Scandinavian regions and west in Romance ones), else the
+sectors where the ground falls away steeply from the launch, near the steepest
+fall. The card marks the last as "(from terrain)". Every sector beside a good one
+counts as at least possible, since a launch takes wind up to 45° across its slope.
 
 [scripts/sites.ts](../../../../../scripts/sites.ts) writes one file per z6 Web
 Mercator tile that has launches to `public/sites/<content hash>/`, with each

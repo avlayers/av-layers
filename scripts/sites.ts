@@ -136,7 +136,7 @@ function arcSectors(from: number, to: number): number {
   return mask;
 }
 /**
- * Sectors a free-text wind direction names: lists split by `;`, `,`, `/` or `.` of compass points, words or degrees,
+ * Sectors a free-text wind direction names: lists split by `;`, `,`, `/`, `.` or spaces of compass points, words or degrees,
  * `*` for all, and ranges `A-B` (or chains `A-B-C`). Degree ranges run clockwise; compass ranges take the shorter way,
  * since writers put either end first. A text that also writes W reads O as east, one that writes E reads it as west,
  * and otherwise O means `o`; parts that stay unreadable are skipped.
@@ -145,7 +145,7 @@ export function writtenSectors(text: string | null | undefined, o?: 'E' | 'W'): 
   const points = (text ?? '').toUpperCase().split(/[^A-Z]+/).map(word => WORDS[word] ?? word).filter(word => word in BEARINGS);
   const meaning = points.some(word => word.includes('W')) ? 'E' : points.some(word => word.includes('E')) ? 'W' : o;
   let mask = 0;
-  for (const part of (text ?? '').split(/[;,/]|\.(?!\d)/).map(item => item.trim()).filter(Boolean)) {
+  for (const part of (text ?? '').replace(/\s*-\s*/g, '-').split(/[;,/\s]+|\.(?!\d)/).filter(Boolean)) {
     if (part === '*') return 255;
     const ends = part.split('-'), at = ends.map(item => bearing(item, meaning));
     if (at.some(Number.isNaN)) continue;
@@ -306,7 +306,7 @@ async function main(args: readonly string[]): Promise<void> {
     .map(({ properties }) => ({ name: properties.name, lat: properties.latitude, lon: properties.longitude }));
   const launches = [...launchRows(collection).values()].flatMap(bySource => [...bySource.values()].flat()).map(row => ({ lat: row.lat / SCALE, lon: row.lon / SCALE }));
   await mkdir(new URL('.', pathToFileURL(terrainPath)), { recursive: true });
-  const terrain = await launchTerrain(launches, terrainPath), terrainAt: TerrainFinder = (lat, lon) => terrain.get(`${lat.toFixed(5)},${lon.toFixed(5)}`);
+  const terrainAt = await launchTerrain(launches, terrainPath);
   const tiles = siteTiles(collection, terrainAt, regionOf), searchIndex = siteIndex(collection, regionOf, places, 40, terrainAt), index = `${JSON.stringify(searchIndex)}\n`;
   const bodies = [...tiles].map(([key, tile]) => [key, `${JSON.stringify(tile)}\n`] as const);
   const hash = createHash('sha256');

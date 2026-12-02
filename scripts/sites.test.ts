@@ -1,6 +1,9 @@
-import { expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
-import { launchGround, patchWindow } from './site-terrain';
+import { launchGround, launchTerrain, patchWindow } from './site-terrain';
 import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
 
 type Extra = Partial<{ source: string; source_id: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
@@ -100,6 +103,8 @@ it('reads OpenStreetMap written directions: points, words, O by language, degree
   expect(writtenSectors('NNE-N')).toBe(at(0, 1));
   expect(writtenSectors('290-20')).toBe(at(6, 7, 0));
   expect(writtenSectors('E-SE-S')).toBe(at(2, 3, 4));
+  expect(writtenSectors('SW S SE')).toBe(at(3, 4, 5));
+  expect(writtenSectors('S - SE')).toBe(at(3, 4));
   expect(writtenSectors('315-45')).toBe(at(7, 0, 1));
   expect(writtenSectors('*')).toBe(255);
   expect(writtenSectors('J;WMW;N-;')).toBe(0);
@@ -168,4 +173,27 @@ it('places a launch in the pixel window around it, counting pixels from their ce
   };
   expect(ground(centre)).toEqual({ altitudeM: 800, wind: 2 << 8 });
   expect(ground(edge)).toEqual({ altitudeM: 800, wind: 0 });
+});
+
+it('reads a written O by the region a launch is in', () => {
+  const collection = { schema_version: '2', generated_utc: '', sites: [site('takeoff', 46.12345, 7.5, { wind: { direction: 'SO' } }), site('takeoff', 46.23456, 7.6, { wind: { direction: 'SO' } })] };
+  const regionOf = (lat: number, lon: number) => lat < 46.2 && lon === 7.5 ? ['Bayern', 'DE'] as const : ['Rhône-Alpes', 'FR'] as const;
+  expect(siteTiles(collection, undefined, regionOf).get(tileKey(46, 7))!.pge!.wind).toEqual([1 << 4 | 2 << 6 | 1 << 8, 1 << 8 | 2 << 10 | 1 << 12]);
+});
+
+it('reuses a terrain cache made with the same settings and drops one made with others', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'site-terrain-')), path = join(dir, 'cache.json'), ground = { altitudeM: 900, wind: 2 };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+  try {
+    await launchTerrain([], path);
+    const { version } = JSON.parse(readFileSync(path, 'utf8')) as { version: string };
+    writeFileSync(path, JSON.stringify({ version, points: { '46.10000,7.20000': ground } }));
+    expect((await launchTerrain([{ lat: 46.1, lon: 7.2 }], path))(46.1, 7.2)).toEqual(ground);
+    writeFileSync(path, JSON.stringify({ version: 'other', points: { '46.10000,7.20000': ground } }));
+    expect((await launchTerrain([], path))(46.1, 7.2)).toBeUndefined();
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ version, points: {} });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    fetch.mockRestore();
+  }
 });

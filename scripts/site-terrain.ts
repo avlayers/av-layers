@@ -13,7 +13,7 @@ const FACING_FROM_M = 100, FACING_TO_M = 500, FACING_STEP_M = 50;
 const FACING_MIN_DROP_M = 40;
 /** … and at least this share of the steepest sector's fall. */
 const FACING_SHARE = 0.8;
-/** Changes with anything that changes `launchGround`'s output, so a cache from other settings is read again. */
+/** Tags the cache file, so one from other settings is read again; bump the leading number when `launchGround` or `patchWindow` logic changes. */
 const CACHE_VERSION = `2:${WINDOW_M}:${FACING_FROM_M}-${FACING_TO_M}/${FACING_STEP_M}:${FACING_MIN_DROP_M}:${FACING_SHARE}`;
 
 /** A launch's ground: altitude in metres above EGM2008 (0 where unknown) and two bits per sector it faces, 2 good. */
@@ -67,10 +67,10 @@ export function patchWindow(grid: RasterGrid, lat: number, lon: number): { box: 
 }
 
 /**
- * Terrain under each point, keyed `lat,lon` to five decimals; points at sea or off the dataset are left out. `cachePath`
+ * Terrain under each point, looked up by the same coordinates; points at sea or off the dataset have none. `cachePath`
  * keeps earlier results, also from a run that fails part way, since a full read takes minutes.
  */
-export async function launchTerrain(points: readonly { lat: number; lon: number }[], cachePath: string, concurrency = 24): Promise<Map<string, LaunchTerrain>> {
+export async function launchTerrain(points: readonly { lat: number; lon: number }[], cachePath: string, concurrency = 24): Promise<(lat: number, lon: number) => LaunchTerrain | undefined> {
   const file = existsSync(cachePath) ? JSON.parse(await readFile(cachePath, 'utf8')) as { version?: string; points?: Record<string, LaunchTerrain | null> } : {};
   const cache = file.version === CACHE_VERSION && file.points ? file.points : {};
   const missing = points.filter(point => !(pointKey(point.lat, point.lon) in cache));
@@ -106,5 +106,5 @@ export async function launchTerrain(points: readonly { lat: number; lon: number 
   } finally {
     await writeFile(cachePath, JSON.stringify({ version: CACHE_VERSION, points: cache }));
   }
-  return new Map(Object.entries(cache).filter((entry): entry is [string, LaunchTerrain] => entry[1] !== null));
+  return (lat, lon) => cache[pointKey(lat, lon)] ?? undefined;
 }

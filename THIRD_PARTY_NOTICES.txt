@@ -95,6 +95,7 @@ published packages at those versions.
   @aws-sdk/checksums 3.1002.0              Apache-2.0
   zarrita 0.7.5                            MIT
   p-retry 9.0.0                            MIT
+  geotiff 3.0.5                            MIT
   d3-contour 4.0.2                         ISC
   d3-array 3.2.5                           ISC
   internmap 2.0.3                          ISC
@@ -200,6 +201,14 @@ License and attribution: https://dataspace.copernicus.eu/explore-data/data-colle
 Native data are retained; Cloud Optimized GeoTIFFs are losslessly repacked.
 Prepared elevation arrays are derived from these data.
 
+Copernicus DEM GLO-30 (AWS distribution)
+Data attribution: DLR e.V. (2010–2014), Airbus Defence and Space GmbH
+(2014–2018); supplied under Copernicus by the European Union and ESA.
+Dataset: https://registry.opendata.aws/copernicus-dem/
+License and attribution: https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
+Flying-site altitudes the sources lack, and wind directions marked `est`, are
+derived from these data.
+
 OpenFreeMap / OpenMapTiles / OpenStreetMap basemap vector tiles, sprites, and glyphs
 Vector tiles, sprites, and font glyphs for the preview map are served by
 OpenFreeMap (https://openfreemap.org/) using the OpenMapTiles schema
@@ -216,7 +225,8 @@ licensed under Creative Commons Attribution-ShareAlike 3.0 Unported
 (https://creativecommons.org/licenses/by-sa/3.0/). `osm`: OpenStreetMap
 (© OpenStreetMap contributors), licensed under the Open Database License 1.0
 (https://opendatacommons.org/licenses/odbl/1-0/). scripts/sites.ts reduces
-each to launch names, coordinates, altitudes, wind directions and source ids.
+each to launch names, coordinates, altitudes, wind directions and source ids,
+filling missing altitudes and directions from Copernicus DEM GLO-30 (above).
 The search index beside the tiles also holds region names and nearby towns
 from Natural Earth 1:10m admin-1 and populated-places data (public domain,
 https://www.naturalearthdata.com/), in tables of their own.
