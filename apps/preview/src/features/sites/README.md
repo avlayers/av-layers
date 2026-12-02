@@ -35,9 +35,9 @@ pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_popul
 The build reads Copernicus GLO-30 terrain around each launch
 ([site-terrain.ts](../../../../../scripts/site-terrain.ts)), keeping it in
 `output/site-terrain.json` for the next run. A launch without an altitude takes
-the terrain's. Wind directions come from the source's table, then the directions
-written in OpenStreetMap tags (O is east in German, Dutch and Scandinavian
-regions and west in Romance ones), then the sectors the launch's slope faces:
+the terrain's. Wind directions come from the source's table, else its written
+directions and OpenStreetMap orientation tags (O is east in German, Dutch and Scandinavian
+regions and west in Romance ones), else the sectors the launch's slope faces:
 those whose ground 100–500 m out falls at least 40 m on average and at least 80%
 as far as the steepest, for launches 500 m or more from a terrain tile's edge. The card marks the last as "(from terrain)". On the
 ParaglidingEarth launches that have a table, the slope's sectors meet a good

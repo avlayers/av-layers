@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
-import { launchGround } from './site-terrain';
+import { launchGround, patchWindow } from './site-terrain';
 import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
 
 type Extra = Partial<{ source: string; source_id: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
@@ -94,6 +94,12 @@ it('reads OpenStreetMap written directions: points, words, O by language, degree
   expect(writtenSectors('O.SO', 'W')).toBe(at(5, 6));
   expect(writtenSectors('210')).toBe(at(5));
   expect(writtenSectors('SE-SW')).toBe(at(3, 4, 5));
+  // Compass ranges take the shorter way whichever end comes first; degree ranges run clockwise.
+  expect(writtenSectors('S-SE')).toBe(at(3, 4));
+  expect(writtenSectors('W-SW')).toBe(at(5, 6));
+  expect(writtenSectors('NNE-N')).toBe(at(0, 1));
+  expect(writtenSectors('290-20')).toBe(at(6, 7, 0));
+  expect(writtenSectors('E-SE-S')).toBe(at(2, 3, 4));
   expect(writtenSectors('315-45')).toBe(at(7, 0, 1));
   expect(writtenSectors('*')).toBe(255);
   expect(writtenSectors('J;WMW;N-;')).toBe(0);
@@ -105,6 +111,8 @@ it('widens every good sector to its neighbours, takes written directions, then t
   expect(levels(launchWind({ wind: { W: 'good', NW: 'unsuitable', SW: 'unsuitable', S: 'possible' } }, terrain).code)).toEqual([0, 0, 0, 0, 1, 1, 2, 1]);
   expect(launchWind({ wind: { N: 'possible' } }, terrain)).toEqual({ code: 1, estimated: false });
   expect(launchWind({ wind: { direction: 'E-SE' }, tags: {} }, terrain)).toEqual({ code: 1 << 2 | 2 << 4 | 2 << 6 | 1 << 8, estimated: false });
+  // The table outranks the source's own text.
+  expect(launchWind({ wind: { S: 'good', direction: 'N;NE' } }, terrain)).toEqual({ code: 1 << 6 | 2 << 8 | 1 << 10, estimated: false });
   expect(launchWind({ tags: { 'free_flying:site_orientation': 'N;' } }, terrain)).toEqual({ code: 2 | 1 << 2 | 1 << 14, estimated: false });
   expect(launchWind({ wind: { N: 'unsuitable' } }, terrain)).toEqual({ code: 1 << 6 | 2 << 8 | 1 << 10, estimated: true });
   expect(launchWind({}, { altitudeM: 0, wind: 0 })).toEqual({ code: 0, estimated: false });
@@ -141,4 +149,23 @@ it('finds the sectors a launch faces from the fall of the ground around it', () 
   expect(launchGround({ ...slope, z: new Array(size * size).fill(500) }).wind).toBe(0);
   // Ground cut off within 500 m, at a tile edge, gives no sectors.
   expect(launchGround({ ...slope, x: 10 })).toEqual({ altitudeM: 1000, wind: 0 });
+});
+
+it('places a launch in the pixel window around it, counting pixels from their centres', () => {
+  const grid = { west: 7, north: 47, dx: 1 / 3600, dy: -1 / 3600, width: 3601, height: 3601 };
+  const centre = patchWindow(grid, 46.5, 7.5);
+  expect(centre.box[2] - centre.box[0]).toBe(2 * Math.ceil(600 / centre.dxM) + 1);
+  expect(centre.x).toBeCloseTo(Math.ceil(600 / centre.dxM));
+  expect(centre.y).toBeCloseTo(Math.ceil(600 / centre.dyM));
+  // 100 m inside the tile's west edge: the window stops at it, so the launch gets an altitude and no sectors.
+  const edge = patchWindow(grid, 46.5, 7 + 100 / (111320 * Math.cos(46.5 * Math.PI / 180)));
+  expect(edge.box[0]).toBe(0);
+  expect(edge.x * edge.dxM).toBeCloseTo(100, 0);
+  // Ground falling to the south: a south face in the open, nothing at the edge.
+  const ground = (at: ReturnType<typeof patchWindow>) => {
+    const width = at.box[2] - at.box[0], height = at.box[3] - at.box[1];
+    return launchGround({ ...at, width, height, z: Array.from({ length: width * height }, (_, i) => 800 - Math.max(0, Math.floor(i / width) - at.y) * 9) });
+  };
+  expect(ground(centre)).toEqual({ altitudeM: 800, wind: 2 << 8 });
+  expect(ground(edge)).toEqual({ altitudeM: 800, wind: 0 });
 });

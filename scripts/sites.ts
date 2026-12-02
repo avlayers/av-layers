@@ -128,10 +128,18 @@ function sectorsAt(degrees: number): number {
   const at = degrees / 45, low = Math.floor(at);
   return Math.abs(at - low - 0.5) < 1e-9 ? 1 << low % 8 | 1 << (low + 1) % 8 : 1 << Math.round(at) % 8;
 }
+/** Sectors on the arc from `from` to `to`, both included. */
+function arcSectors(from: number, to: number): number {
+  let mask = sectorsAt(to);
+  const arc = ((to - from + 360) % 360) || 360;
+  for (let d = 0; d < arc; d += 22.5) mask |= sectorsAt((from + d) % 360);
+  return mask;
+}
 /**
- * Sectors a free-text wind direction names, as OpenStreetMap launches write it: lists split by `;`, `,`, `/` or `.` of
- * compass points, words or degrees, `A-B` as the clockwise arc from A to B, and `*` for all. A text that also writes W
- * reads O as east, one that writes E reads it as west, and otherwise O means `o`; parts that stay unreadable are skipped.
+ * Sectors a free-text wind direction names: lists split by `;`, `,`, `/` or `.` of compass points, words or degrees,
+ * `*` for all, and ranges `A-B` (or chains `A-B-C`). Degree ranges run clockwise; compass ranges take the shorter way,
+ * since writers put either end first. A text that also writes W reads O as east, one that writes E reads it as west,
+ * and otherwise O means `o`; parts that stay unreadable are skipped.
  */
 export function writtenSectors(text: string | null | undefined, o?: 'E' | 'W'): number {
   const points = (text ?? '').toUpperCase().split(/[^A-Z]+/).map(word => WORDS[word] ?? word).filter(word => word in BEARINGS);
@@ -139,13 +147,14 @@ export function writtenSectors(text: string | null | undefined, o?: 'E' | 'W'): 
   let mask = 0;
   for (const part of (text ?? '').split(/[;,/]|\.(?!\d)/).map(item => item.trim()).filter(Boolean)) {
     if (part === '*') return 255;
-    const [from, to, ...rest] = part.split('-').map(item => bearing(item, meaning));
-    if (rest.length || Number.isNaN(from!)) continue;
-    if (to === undefined) { mask |= sectorsAt(from!); continue; }
-    if (Number.isNaN(to)) continue;
-    const arc = ((to - from! + 360) % 360) || 360;
-    for (let d = 0; d <= arc; d += 22.5) mask |= sectorsAt((from! + Math.min(d, arc)) % 360);
-    mask |= sectorsAt(to);
+    const ends = part.split('-'), at = ends.map(item => bearing(item, meaning));
+    if (at.some(Number.isNaN)) continue;
+    const degrees = ends.every(item => /^\s*\d/.test(item));
+    mask |= sectorsAt(at[0]!);
+    for (let i = 1; i < at.length; i++) {
+      const [from, to] = [at[i - 1]!, at[i]!], clockwise = (to - from + 360) % 360;
+      mask |= degrees || clockwise <= 180 ? arcSectors(from, to) : arcSectors(to, from);
+    }
   }
   return mask;
 }
@@ -156,7 +165,7 @@ const noTerrain: TerrainFinder = () => undefined;
 
 /**
  * A launch's wind directions as two bits per sector, and whether they are the terrain's estimate. The source's table
- * counts first, then directions written in OpenStreetMap tags, then the sectors the launch's slope faces. Every sector
+ * counts first, else its written directions and OpenStreetMap orientation tags, else the sectors the launch's slope faces. Every sector
  * beside a good one counts as at least possible, since a launch takes wind up to 45° across its slope, even where the
  * source marks it unsuitable (ParaglidingEarth marks every sector it does not rate).
  */
@@ -164,7 +173,8 @@ export function launchWind(site: Pick<SourceSite, 'wind' | 'tags'>, terrain: Lau
   const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
   const written = [wind?.direction_ideal, wind?.direction, tags?.['free_flying:site_orientation'], tags?.['free_flying:orientation']]
     .reduce((mask, text) => mask | writtenSectors(text, o), 0);
-  let levels: number[] = COMPASS.map((_, i) => level(i) || (written >> i & 1 ? 2 : 0)), estimated = false;
+  const table = COMPASS.map((_, i) => level(i));
+  let levels: number[] = table.some(Boolean) ? table : COMPASS.map((_, i) => written >> i & 1 ? 2 : 0), estimated = false;
   if (!levels.some(Boolean) && terrain?.wind) { levels = COMPASS.map((_, i) => terrain.wind >> (2 * i) & 3); estimated = true; }
   const code = levels.reduce<number>((code, value, i) => {
     const widened = value || (levels[(i + 7) % 8] === 2 || levels[(i + 1) % 8] === 2 ? 1 : 0);

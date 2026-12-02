@@ -13,6 +13,8 @@ const FACING_FROM_M = 100, FACING_TO_M = 500, FACING_STEP_M = 50;
 const FACING_MIN_DROP_M = 40;
 /** … and at least this share of the steepest sector's fall. */
 const FACING_SHARE = 0.8;
+/** Changes with anything that changes `launchGround`'s output, so a cache from other settings is read again. */
+const CACHE_VERSION = `2:${WINDOW_M}:${FACING_FROM_M}-${FACING_TO_M}/${FACING_STEP_M}:${FACING_MIN_DROP_M}:${FACING_SHARE}`;
 
 /** A launch's ground: altitude in metres above EGM2008 (0 where unknown) and two bits per sector it faces, 2 good. */
 export interface LaunchTerrain { readonly altitudeM: number; readonly wind: number }
@@ -53,15 +55,33 @@ const tileId = (lat: number, lon: number) => {
 };
 const pointKey = (lat: number, lon: number) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 
+/** A raster's grid: the first pixel's centre (GLO-30 pixels are points) and the step per pixel, in degrees. */
+export interface RasterGrid { readonly west: number; readonly north: number; readonly dx: number; readonly dy: number; readonly width: number; readonly height: number }
+
+/** The pixel window `[x0, y0, x1, y1)` to read around a point, and the point's place in it. */
+export function patchWindow(grid: RasterGrid, lat: number, lon: number): { box: readonly [number, number, number, number]; x: number; y: number; dxM: number; dyM: number } {
+  const dxM = 111320 * Math.cos(lat * Math.PI / 180) * Math.abs(grid.dx), dyM = 110540 * Math.abs(grid.dy);
+  const cx = (lon - grid.west) / grid.dx, cy = (lat - grid.north) / grid.dy, hx = Math.ceil(WINDOW_M / dxM), hy = Math.ceil(WINDOW_M / dyM);
+  const box = [Math.max(0, Math.floor(cx) - hx), Math.max(0, Math.floor(cy) - hy), Math.min(grid.width, Math.floor(cx) + hx + 1), Math.min(grid.height, Math.floor(cy) + hy + 1)] as const;
+  return { box, x: cx - box[0], y: cy - box[1], dxM, dyM };
+}
+
 /**
  * Terrain under each point, keyed `lat,lon` to five decimals; points at sea or off the dataset are left out. `cachePath`
- * keeps earlier results, also from a run that fails part way, since a full read takes minutes. GLO-30 pixels are
- * points, so the origin is a pixel centre.
+ * keeps earlier results, also from a run that fails part way, since a full read takes minutes.
  */
 export async function launchTerrain(points: readonly { lat: number; lon: number }[], cachePath: string, concurrency = 24): Promise<Map<string, LaunchTerrain>> {
-  const cache: Record<string, LaunchTerrain | null> = existsSync(cachePath) ? JSON.parse(await readFile(cachePath, 'utf8')) : {};
+  const file = existsSync(cachePath) ? JSON.parse(await readFile(cachePath, 'utf8')) as { version?: string; points?: Record<string, LaunchTerrain | null> } : {};
+  const cache = file.version === CACHE_VERSION && file.points ? file.points : {};
   const missing = points.filter(point => !(pointKey(point.lat, point.lon) in cache));
-  const available = missing.length ? new Set((await (await fetch(`${ORIGIN}/tileList.txt`)).text()).split('\n').map(line => line.trim())) : new Set();
+  const tileList = () => pRetry(async () => {
+    const response = await fetch(`${ORIGIN}/tileList.txt`);
+    const ids = response.ok ? (await response.text()).split('\n').map(line => line.trim()).filter(Boolean) : [];
+    // The list names about 26,000 tiles; a failed or cut-off one would mark launches as off the dataset for good.
+    if (ids.length < 20_000) throw new Error(`Terrain tile list: HTTP ${response.status}, ${ids.length} tiles`);
+    return new Set(ids);
+  }, { retries: 4 });
+  const available = missing.length ? await tileList() : new Set<string>();
   const byTile = new Map<string, { lat: number; lon: number }[]>();
   for (const point of missing) {
     const id = tileId(point.lat, point.lon);
@@ -70,13 +90,12 @@ export async function launchTerrain(points: readonly { lat: number; lon: number 
   }
   const read = (id: string, list: readonly { lat: number; lon: number }[]) => pRetry(async () => {
     const image = await (await fromUrl(`${ORIGIN}/${id}/${id}.tif`)).getImage();
-    const [west, north] = image.getOrigin(), [dx, dy] = image.getResolution(), width = image.getWidth(), height = image.getHeight();
+    const [west, north] = image.getOrigin(), [dx, dy] = image.getResolution();
+    const grid = { west: west!, north: north!, dx: dx!, dy: dy!, width: image.getWidth(), height: image.getHeight() };
     for (const { lat, lon } of list) {
-      const dxM = 111320 * Math.cos(lat * Math.PI / 180) * Math.abs(dx), dyM = 110540 * Math.abs(dy);
-      const cx = (lon - west!) / dx!, cy = (lat - north!) / dy!, hx = Math.ceil(WINDOW_M / dxM), hy = Math.ceil(WINDOW_M / dyM);
-      const box = [Math.max(0, Math.floor(cx) - hx), Math.max(0, Math.floor(cy) - hy), Math.min(width, Math.floor(cx) + hx + 1), Math.min(height, Math.floor(cy) + hy + 1)] as const;
+      const { box, x, y, dxM, dyM } = patchWindow(grid, lat, lon);
       const [z] = await image.readRasters({ window: [...box] }) as unknown as [ArrayLike<number>];
-      cache[pointKey(lat, lon)] = launchGround({ z, width: box[2] - box[0], height: box[3] - box[1], x: cx - box[0], y: cy - box[1], dxM, dyM });
+      cache[pointKey(lat, lon)] = launchGround({ z, width: box[2] - box[0], height: box[3] - box[1], x, y, dxM, dyM });
     }
   }, { retries: 4 });
   const queue = [...byTile];
@@ -85,7 +104,7 @@ export async function launchTerrain(points: readonly { lat: number; lon: number 
       for (let next = queue.shift(); next; next = queue.shift()) await read(...next);
     }));
   } finally {
-    await writeFile(cachePath, JSON.stringify(cache));
+    await writeFile(cachePath, JSON.stringify({ version: CACHE_VERSION, points: cache }));
   }
   return new Map(Object.entries(cache).filter((entry): entry is [string, LaunchTerrain] => entry[1] !== null));
 }
