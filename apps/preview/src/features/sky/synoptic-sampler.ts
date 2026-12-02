@@ -36,6 +36,8 @@ const SAMPLE_COLS = 8;
 const SAMPLE_ROWS = 6;
 const MAX_FIELD_CACHE = 256;
 const MAX_FOREGROUND_INFLIGHT = 3;
+/** Warming requests in flight at once. A cold `/samples` read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
+const WARM_CONCURRENCY = 3;
 
 export function rawMapViewBounds(map: MapLibreMap): ViewportBounds {
   const b = map.getBounds();
@@ -144,6 +146,8 @@ function fieldSatisfies(field: SynopticField, wantClouds: boolean, wantMslp: boo
 export class SynopticSampler {
   private readonly cache = new Map<string, SynopticField>();
   private readonly fgInflight = new Map<string, { promise: Promise<SynopticField | null>; controller: AbortController }>();
+  /** Warming requests in flight, by `buildId:frame:box:channels`, so a walk from a new anchor does not ask again. */
+  private readonly warmInflight = new Set<string>();
   private warmAbort: AbortController | null = null;
   private warmToken = 0;
   private preferred: readonly string[] = [];
@@ -161,10 +165,12 @@ export class SynopticSampler {
     this.fgInflight.clear();
   }
 
+  /** Stops warming and drops its requests in flight: the view or build they were for has gone. */
   pauseWarming(): void {
     this.warmToken++;
     this.warmAbort?.abort();
     this.warmAbort = null;
+    this.warmInflight.clear();
   }
 
   resetActive(): void {
@@ -241,9 +247,8 @@ export class SynopticSampler {
       if (resolved) this.active = resolved;
       return existing.controller.signal.aborted ? undefined : resolved;
     }
-
-    // Pause background warming while foreground frame misses are in flight.
-    this.pauseWarming();
+    // Warming keeps running: its requests are the next hours. A warming request for this hour may still be
+    // queued behind foreground work, so ask in the foreground too; the API coalesces the identical reads.
 
     while (this.fgInflight.size >= MAX_FOREGROUND_INFLIGHT) {
       const oldestKey = this.fgInflight.keys().next().value;
@@ -289,15 +294,16 @@ export class SynopticSampler {
     const wantMslp = hasMslp && Boolean(needed.needMslp);
     if (!wantClouds && !wantMslp) return;
 
-    this.pauseWarming();
-    const token = this.warmToken;
-    const controller = new AbortController();
-    this.warmAbort = controller;
+    // A new anchor stops the previous walk; its requests in flight still land in the cache.
+    const token = ++this.warmToken;
+    const controller = this.warmAbort ??= new AbortController();
 
     const box = scaleAdaptiveSampleBox(raw);
     const buildId = build.manifest.buildId;
     const candidateFrames = this.preferred[0] === anchorFrame ? this.preferred.slice(1) : pilotHorizonFrameOrder(build, anchorFrame);
+    const spec = `${wantClouds ? 'c' : ''}${wantMslp ? 'p' : ''}`;
     const missing = candidateFrames.filter(f => {
+      if (this.warmInflight.has(`${buildId}:${f}:${box.key}:${spec}`)) return false;
       const existing = this.cache.get(`${buildId}:${f}:${box.key}`);
       if (existing && fieldSatisfies(existing, wantClouds, wantMslp)) return false;
       for (const cand of this.cache.values()) {
@@ -314,25 +320,31 @@ export class SynopticSampler {
     const pointsCount = SAMPLE_COLS * SAMPLE_ROWS;
     const batchSize = Math.max(1, Math.min(6, Math.floor(maxValues / Math.max(1, pointsCount * layerCount))));
 
-    void (async () => {
-      for (let i = 0; i < missing.length; i += batchSize) {
+    let next = 0;
+    const work = async (): Promise<void> => {
+      while (next < missing.length) {
         if (token !== this.warmToken || controller.signal.aborted || build.expiresAtMs <= Date.now()) return;
-        const batch = missing.slice(i, i + batchSize).filter(f => {
+        const batch = missing.slice(next, next += batchSize).filter(f => {
           const cur = this.cache.get(`${buildId}:${f}:${box.key}`);
           return !cur || !fieldSatisfies(cur, wantClouds, wantMslp);
         });
         if (!batch.length) continue;
+        const request = this.fetchBatch(build, batch, box, {
+          fetchClouds: wantClouds,
+          hasLow: wantClouds && hasLow,
+          fetchMslp: wantMslp
+        }, controller.signal, 'background');
+        const keys = batch.map(f => `${buildId}:${f}:${box.key}:${spec}`);
+        for (const key of keys) this.warmInflight.add(key);
         let ok: SynopticField[];
-        try {
-          ok = await this.fetchBatch(build, batch, box, {
-            fetchClouds: wantClouds,
-            hasLow: wantClouds && hasLow,
-            fetchMslp: wantMslp
-          }, controller.signal, 'background');
-        } catch { return; } // Background capacity is exhausted; later batches would fail the same way.
+        try { ok = await request; }
+        catch { return; } // Background capacity is exhausted; later batches would fail the same way.
+        // A pause cleared the set and may have started a walk of its own.
+        finally { if (this.warmAbort === controller) for (const key of keys) this.warmInflight.delete(key); }
         if (!ok.length && controller.signal.aborted) return;
       }
-    })();
+    };
+    for (let i = 0; i < WARM_CONCURRENCY; i++) void work();
   }
 
   private touchCache(key: string, field: SynopticField): void {

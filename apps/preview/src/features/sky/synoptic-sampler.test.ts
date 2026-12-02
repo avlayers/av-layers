@@ -64,3 +64,45 @@ describe('SynopticSampler horizon order', () => {
     expect(requested).toEqual(['f3', 'f1', 'f2']);
   });
 });
+
+describe('SynopticSampler warming', () => {
+  const frames = ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'].map((id, hour) => ({ id, validTime: new Date(Date.UTC(2026, 0, 1, hour)).toISOString() }));
+  const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 6, descriptors: { maxSampleValues: 1 } } } as unknown as PinnedBuild;
+  function held() {
+    const calls: { frames: string[]; signal: AbortSignal; resolve: () => void }[] = [];
+    const api = {
+      samples: (_b: PinnedBuild, request: { points: unknown[]; frames: string[]; signal: AbortSignal }) => new Promise(resolve => calls.push({
+        frames: request.frames, signal: request.signal,
+        resolve: () => resolve({ points: request.points.map(() => ({ sample: { frames: request.frames.map(id => ({ id, layers: { 'cloud-cover-total': { status: 'valid', value: 50 } } })) } })) })
+      }))
+    } as unknown as ApiClient;
+    return { calls, subject: new SynopticSampler(api) };
+  }
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it('keeps three hours in flight, and neither a foreground miss nor a new anchor aborts or repeats them', async () => {
+    const { calls, subject } = held();
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    await tick();
+    expect(calls.map(call => call.frames)).toEqual([['f1'], ['f2'], ['f3']]);
+    void subject.load(hinted, 'f1', view, { needClouds: true });
+    subject.preferFrames(['f1', 'f2', 'f3', 'f4', 'f5', 'f0']);
+    subject.warmHorizon(hinted, 'f1', view, { needClouds: true });
+    await tick();
+    expect(calls.map(call => call.frames)).toEqual([['f1'], ['f2'], ['f3'], ['f1'], ['f4'], ['f5'], ['f0']]);
+    expect(calls.some(call => call.signal.aborted)).toBe(false);
+    for (const call of calls) call.resolve();
+    await tick();
+    expect(subject.findCached(hinted, 'f3', view, { needClouds: true })?.hasClouds).toBe(true);
+  });
+
+  it('drops warming in flight when paused, for a moved view or a new build', async () => {
+    const { calls, subject } = held();
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    await tick();
+    subject.pauseWarming();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(call => call.signal.aborted)).toBe(true);
+  });
+});
