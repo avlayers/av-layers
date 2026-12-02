@@ -72,7 +72,7 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   const commands = {
     selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
   };
-  const hint = vi.fn();
+  const hint = vi.fn(), zoomIn = vi.fn(), zoomOut = vi.fn();
   let singleKeys = true;
   const linesButton = Object.assign(new Element(), { id: 'toggle-convergence-lines', title: '', getAttribute: (name: string) => name === 'aria-disabled' ? linesOff : null });
   let linesOff: string | null = null;
@@ -84,7 +84,8 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
     commands: commands as unknown as PreviewCommands,
     popovers: { closeTop: () => false, pressOutside: () => false },
     point: { isOpen: () => false, back() {} },
-    stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys
+    stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys,
+    zoom: { in: zoomIn, out: zoomOut, owns: target => (target as unknown) === canvas }
   });
   const key = (value: string, options: { target?: Element; code?: string; shiftKey?: boolean; altGr?: boolean } = {}) => {
     const event = Object.assign(new Event('keydown', { cancelable: true }), { key: value, code: options.code ?? '', repeat: false, shiftKey: !!options.shiftKey, altKey: !!options.altGr, ctrlKey: !!options.altGr, metaKey: false });
@@ -93,6 +94,12 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
     return event;
   };
   const button = Object.assign(new Element(), { tag: 'button' }), input = Object.assign(new Element(), { tag: 'input' });
+  const canvas = new Element();
+  // + and − zoom from anywhere but the map canvas, which zooms itself; = is + without Shift.
+  key('+'); key('='); key('-', { target: button });
+  expect([zoomIn.mock.calls.length, zoomOut.mock.calls.length]).toEqual([2, 1]);
+  expect(key('+', { target: canvas }).defaultPrevented).toBe(false);
+  expect(zoomIn).toHaveBeenCalledTimes(2);
 
   key('l'); key('T', { target: button });
   expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
