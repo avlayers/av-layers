@@ -3,7 +3,7 @@ import type { LiftMosaic } from '@av/client';
 import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
 import { MAP_THEMES } from '../../themes/registry';
-import { colourMosaic, colourTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
+import { colourMosaic, colourTexel, sampleTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
 
 /** A mosaic from rows of [msl, mslStatus, agl, aglStatus]. */
 function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosaic {
@@ -65,4 +65,28 @@ it('colours a crop of the mosaic at each pixel centre', () => {
   expect([...target.data.subarray(0, 4)]).toEqual(colour(grid, 'usable-lift-msl', 0.5, 0.5, ramp));
   expect([...target.data.subarray(4, 8)]).toEqual(colour(grid, 'usable-lift-msl', 1.5, 0.5, ramp));
   expect(target.data[3]).toBe(255);
+});
+
+it('takes the nearest texel when the picture is nearest, so a hazard never lowers its neighbour', () => {
+  const picture = { values: Uint16Array.of(100, 0), flags: Uint8Array.of(STATUS_VALID, STATUS_NO_LIFT), width: 2, height: 1, offset: 0, scale: 20,
+    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba };
+  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
+  sampleTexel(picture, 0.9, 0.5, out);
+  expect(out.value).toBeLessThan(100);
+  sampleTexel({ ...picture, nearest: true }, 0.9, 0.5, out);
+  expect(out).toMatchObject({ value: 100, noLiftWeight: 0 });
+  sampleTexel({ ...picture, nearest: true }, 1.1, 0.5, out);
+  expect(out.noLiftWeight).toBe(1);
+});
+
+it('draws a coarse star cell\'s hazard share as the veil over its band', () => {
+  const ramp = new Uint8Array(1024 * 4).fill(200), veil: Rgba = [190, 40, 50, 150];
+  const picture = { values: Uint16Array.of(80), flags: Uint8Array.of(STATUS_VALID | (3 << 2)), width: 1, height: 1, offset: 0, scale: 20,
+    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: veil, nearest: true, hazardShare: true };
+  const tinted = new Uint8Array(4), plain = new Uint8Array(4);
+  colourTexel(picture, 0.5, 0.5, ramp, tinted);
+  colourTexel({ ...picture, hazardShare: false }, 0.5, 0.5, ramp, plain);
+  expect([...plain]).toEqual([200, 200, 200, 200]);
+  expect(tinted[1]).toBeLessThan(200);
+  expect(tinted[3]).toBeGreaterThan(200);
 });

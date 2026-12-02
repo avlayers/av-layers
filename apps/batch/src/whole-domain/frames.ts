@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assertWholeDomainDonorsActive, coverageAtZoom, layerSurface, matchesFrameIntervals, renderedLayers, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
-import { deriveFrame, prepareNativeProfiles, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
+import { deriveFrame, prepareNativeProfiles, starRatingModel, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
 import { createNormalizedFrameTarget, type ForecastProvider } from '../provider.js';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { BUILD_BUDGETS } from '../capacity.js';
@@ -175,7 +175,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       const inMap = ordinal < mapFrames;
       const frameLayers = inMap ? product.layers : prepared.nativeSurfaceLayers;
       const scalarRejections: Partial<Record<LayerId, number>> = {};
-      const nativeFields = deriveFrame(frame, workingMask, { ...deriveOptions, layers: frameLayers, diagnostics: inMap ? diagnostics : undefined, nativeCoverage: prepared.native.mask.coverage, scalarRejections });
+      const nativeFields = deriveFrame(frame, workingMask, { ...deriveOptions, layers: frameLayers, starModel: starRatingModel(product, hour), diagnostics: inMap ? diagnostics : undefined, nativeCoverage: prepared.native.mask.coverage, scalarRejections });
       if (inMap && !nativeFields['usable-lift-msl']) throw new Error('Whole-domain terrain derivation requires native MSL flags');
       const deriveNativeWallMs = Date.now() - tDerive, tFine = Date.now();
       const nativeClearance = inMap ? { validTime: descriptor.validTime, grid: mask.grid, diagnostics: diagnostics!, flags: nativeFields['usable-lift-msl']!.flags } : undefined;

@@ -1,5 +1,5 @@
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
-import { CONVERGENCE_PARAMETERS, DEFAULT_SOARING_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS } from '@av/soaring/parameters';
+import { CONVERGENCE_PARAMETERS, DEFAULT_SOARING_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import { DEFAULT_HORIZON_DEG } from '@av/solar/parameters';
 import { ALL_HOURS_PRECIP_METHOD_ID, LIFT_METHOD_ID, LAYER_IDS, nativeLayerMethodGroup, nativeMethodId, type LayerId, type NativeMethodGroup } from './layers.js';
 import type { ProductDefinition } from './product.js';
@@ -148,13 +148,19 @@ const nativeInputs = {
   cloud: ['terrainM', 'surfacePressurePa', 'temp2mK', 'specificHumidity2mKgKg'],
   surface: ['temp2mK', 'specificHumidity2mKgKg', 'surfacePressurePa', 'mslpPa', 'capeJkg', 'cloudTotalPct', 'cloudLowPct'],
   wind: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'pblHeightM', 'hgtM', 'tempK', 'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps', 'gust10mMps'],
-  convergence: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'precipitationMmPerHour', 'pblHeightM', 'hgtM', 'tempK', 'spfhKgKg', 'omegaPaS', 'u10mMps', 'v10mMps', 'uWindMps', 'vWindMps']
+  convergence: ['terrainM', 'surfacePressurePa', 'temp2mK', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'precipitationMmPerHour', 'pblHeightM', 'hgtM', 'tempK', 'spfhKgKg', 'omegaPaS', 'u10mMps', 'v10mMps', 'uWindMps', 'vWindMps'],
+  'star-rating': ['terrainM', 'surfacePressurePa', 'temp2mK', 'specificHumidity2mKgKg', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'precipitationMmPerHour', 'pblHeightM', 'hgtM', 'tempK', 'spfhKgKg', 'rhPercent',
+    'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps', 'gust10mMps', 'capeJkg', 'cloudLowPct']
 } as const satisfies Record<NativeMethodGroup, readonly NormalizedInputId[]>;
 export const NATIVE_METHOD_PARAMETERS = Object.freeze({ ...THERMODYNAMIC_CONSTANTS, ...NATIVE_DIAGNOSTIC_PARAMETERS,
   lenschowScale: DEFAULT_SOARING_PARAMETERS.lenschowScale,
   lenschowShape: DEFAULT_SOARING_PARAMETERS.lenschowShape,
   lenschowPeakZeta: DEFAULT_SOARING_PARAMETERS.lenschowPeakZeta,
   minimumSolarElevationDeg: DEFAULT_HORIZON_DEG });
+/** Star rating constants with each anchor flattened to `<name><i>X` and `<name><i>Score`. */
+const STAR_RATING_METHOD_PARAMETERS = Object.freeze({ ...NATIVE_METHOD_PARAMETERS, ...STAR_RATING_PARAMETERS,
+  ...Object.fromEntries(Object.entries(STAR_RATING_ANCHORS).flatMap(([name, anchors]) =>
+    anchors.flatMap(([x, score], i) => [[`${name}${i}X`, x], [`${name}${i}Score`, score]]))) });
 const CONVERGENCE_METHOD_PARAMETERS = Object.freeze({ ...CONVERGENCE_PARAMETERS, minimumLevelAglM: NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM,
   minimumSolarElevationDeg: DEFAULT_HORIZON_DEG });
 const nativeCaveats: Record<NativeMethodGroup, string> = {
@@ -162,12 +168,14 @@ const nativeCaveats: Record<NativeMethodGroup, string> = {
   cloud: 'Surface LCL uses the native surface parcel and Bolton condensation temperature.',
   surface: 'Source CAPE parcel and cloud-layer definitions are recorded in provenance. Instantaneous gust inputs retain their source diagnostic meaning.',
   wind: 'Earth-relative vectors integrate from model ground to resolved thermal top or model PBL top, with the 10 m vector anchored at ground; missing segments remain unavailable.',
+  'star-rating': 'Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.',
   convergence: 'Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian over evaluated cells, sigma = max(filterWidthCells cells, minimumFilterSigmaM), or windConvergenceFilterSigmaM for wind convergence, -div of the 10 m wind with map factors; under minimumFilterWeight of the in-domain kernel weight is no-lift.'
 };
+const STAR_RATING_NEIGHBOURHOOD_CAVEAT = 'Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars.';
 const CONVERGENCE_REMOVAL_CAVEAT = 'Before filtering, each column mean loses the larger of two same-sign parts, never past zero: the layer mean of level wind dot terrain slope times exp(-AGL / max(terrainDecayCells rows, minimumTerrainDecayM)), and, where rows are up to maximumAloftRemovalSpacingM apart, the strongest mean w within aloftReachCells over aloftDepthM above h + aloftBaseAboveLayerM (wave), weighted by wind speed there and by terrain relief around. bl-convergence is the filtered rest, bounded by the filtered mean.';
 interface NativeMethod {
   id: string; requiredInputs: readonly NormalizedInputId[]; inputs: Readonly<Record<string, (typeof NORMALIZED_INPUTS)[NormalizedInputId]>>;
-  outputs: readonly LayerId[]; spatialSupport: 'column' | 'gaussian-neighborhood'; parameters: Readonly<Record<string, number>>; caveats: readonly string[];
+  outputs: readonly LayerId[]; spatialSupport: 'column' | 'bilinear-neighborhood' | 'gaussian-neighborhood'; parameters: Readonly<Record<string, number>>; caveats: readonly string[];
 }
 function nativeMethodsForCoordinate(coordinate: 'isobaric' | 'model-levels') {
   const pressure = coordinate === 'isobaric' ? 'pressureLevelsHpa' : 'pressurePa';
@@ -177,12 +185,12 @@ function nativeMethodsForCoordinate(coordinate: 'isobaric' | 'model-levels') {
     return [group, Object.freeze<NativeMethod>({ id, requiredInputs: Object.freeze(inputs),
       inputs: Object.freeze(Object.fromEntries(inputs.map(input => [input, NORMALIZED_INPUTS[input]]))),
       outputs: Object.freeze(LAYER_IDS.filter(layer => nativeLayerMethodGroup(layer) === group)),
-      spatialSupport: group === 'convergence' ? 'gaussian-neighborhood' as const : 'column' as const,
-      parameters: group === 'convergence' ? CONVERGENCE_METHOD_PARAMETERS : NATIVE_METHOD_PARAMETERS,
+      spatialSupport: group === 'convergence' ? 'gaussian-neighborhood' as const : group === 'star-rating' ? 'bilinear-neighborhood' as const : 'column' as const,
+      parameters: group === 'convergence' ? CONVERGENCE_METHOD_PARAMETERS : group === 'star-rating' ? STAR_RATING_METHOD_PARAMETERS : NATIVE_METHOD_PARAMETERS,
       caveats: Object.freeze([
         'All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.',
         'Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.',
-        nativeCaveats[group], ...(group === 'convergence' ? [CONVERGENCE_REMOVAL_CAVEAT] : [])
+        nativeCaveats[group], ...(group === 'convergence' ? [CONVERGENCE_REMOVAL_CAVEAT] : group === 'star-rating' ? [STAR_RATING_NEIGHBOURHOOD_CAVEAT] : [])
       ]) })];
   }))) as Readonly<Record<NativeMethodGroup, NativeMethod>>;
 }

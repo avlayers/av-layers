@@ -59,6 +59,8 @@ export interface NumericReadout {
   readonly status: 'valid' | 'no-lift' | 'unavailable' | 'outside';
   /** Read from a coarser level than the view's full detail. */
   readonly coarse: boolean;
+  /** A coarse star cell holds a hazard among rated cells. */
+  readonly hazardNearby?: true;
 }
 
 
@@ -220,7 +222,7 @@ export class LiftMapOverlay implements LiftSurface {
   private visible = true;
   private ascentOnly = false;
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
-  private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0 };
+  private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
   private disposed = false;
   private readonly host: LiftLayerHost;
   private readonly trace = new SelectionTrace();
@@ -491,7 +493,7 @@ export class LiftMapOverlay implements LiftSurface {
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) return { ...base, value: null, status: 'no-lift' };
-    return { ...base, status: 'valid', value: sample.value / picture.scale };
+    return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 ? { hazardNearby: true as const } : {} };
   }
 
   private geometryOf(grid: Grid): GridGeometry {

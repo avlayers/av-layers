@@ -48,7 +48,8 @@ function sameIndices(a: Uint32Array, b: Uint32Array): boolean {
   return true;
 }
 
-function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbourhood {
+/** The cached geometry of `grid` over `activeIndices`; the star rating's neighbourhood reads its ordinals and spacing. */
+export function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbourhood {
   const cached = neighbourhoods.get(grid);
   if (cached && sameIndices(cached.activeIndices, activeIndices)) return cached;
   const { width, height } = grid, n = activeIndices.length, geometry = prepareGridGeometry(grid);

@@ -14,7 +14,7 @@ export const normalizedInputSchema = z.object({
 
 export const methodDescriptorSchema = z.object({
   id: methodIdSchema,
-  requiredInputs: z.array(inputIdSchema).min(1).max(16),
+  requiredInputs: z.array(inputIdSchema).min(1).max(32),
   inputs: z.record(inputIdSchema, normalizedInputSchema),
   outputs: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,63}$/)).min(1).max(16),
   spatialSupport: z.enum(['column', 'bilinear-neighborhood', 'gaussian-neighborhood']),
@@ -27,5 +27,5 @@ export const methodDescriptorSchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['requiredInputs'], message: 'Method input dependencies are incomplete or duplicated' });
   }
   if (new Set(method.outputs).size !== method.outputs.length) ctx.addIssue({ code: 'custom', path: ['outputs'], message: 'Method outputs are duplicated' });
-  if (Object.keys(method.parameters).length > 32) ctx.addIssue({ code: 'custom', path: ['parameters'], message: 'Method parameter budget exceeded' });
+  if (Object.keys(method.parameters).length > 192) ctx.addIssue({ code: 'custom', path: ['parameters'], message: 'Method parameter budget exceeded' });
 });

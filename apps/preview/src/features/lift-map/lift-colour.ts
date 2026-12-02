@@ -1,6 +1,6 @@
 import type { LiftLayer, LiftMosaic } from '@av/client';
-import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE } from '@av/contracts/layers';
-import { LIFT_VALUE_OFFSET } from '@av/contracts/wind-data';
+import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { LIFT_VALUE_OFFSET, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { layerRecord } from '../../layers/registry';
 import { MAX_LIFT_VAL, STOP_RAMP_SIZE, compiledPalette, rampLutFor } from '../raster/tile-remap-core';
 import type { MapTheme } from '../../themes/registry';
@@ -27,7 +27,14 @@ export interface NumericPicture {
   /** Values at or below zero draw nothing (`hideNonPositiveValues`). */
   readonly hideNonPositive: boolean;
   readonly noLift: Rgba;
+  /** Each point takes its nearest texel (stepped values and codes). */
+  readonly nearest?: boolean;
+  /** Valid texels carry a hazard share in flag bits 2–5 (`STAR_HAZARD_SHIFT`), drawn as `noLift` over the band. */
+  readonly hazardShare?: boolean;
 }
+
+/** A hazard share's veil alpha as a fraction of the veil's own: at least 0.35, full from half. */
+const hazardVeilFraction = (share: number): number => Math.max(0.35, Math.min(1, share / 0.5));
 
 const CLEAR: Rgba = [0, 0, 0, 0];
 
@@ -62,20 +69,27 @@ export function sampledRamp(low: number, high: number, sample: (value: number, o
 const clampIndex = (value: number, size: number) => Math.min(size - 1, Math.max(0, value));
 
 /** What `sampleTexel` reads at one point: the blended value (stored − offset) and the weight of no-lift texels in it. */
-export interface TexelSample { value: number; noLiftWeight: number; /** The nearest texel's status where a gap leaves nothing. */ status: number }
+export interface TexelSample {
+  value: number; noLiftWeight: number;
+  /** The nearest texel's status where a gap leaves nothing. */
+  status: number;
+  /** The nearest valid texel's hazard share, 0–1, on a `hazardShare` picture; else 0. */
+  share: number;
+}
 
 /**
  * The value the numeric map draws at texel coordinate (`x`, `y`), where texel centres sit at
  * k + 0.5: the bilinear blend of the four nearest texels, or the nearest texel where one of them
- * is a gap. No-lift texels count as zero when `zeroNoLift` is set. Returns false, with the
+ * is a gap or the picture is `nearest`. No-lift texels count as zero when `zeroNoLift` is set. Returns false, with the
  * nearest texel's status in `out.status`, where the map draws nothing for want of data.
  * It allocates nothing, since day previews call it per pixel.
  */
 export function sampleTexel(picture: NumericPicture, x: number, y: number, out: TexelSample): boolean {
   const { values: raw, flags, width, height, zeroNoLift } = picture;
+  out.share = 0;
   if (!width || !height) { out.status = STATUS_OUTSIDE; return false; }
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
-  let value = 0, noLiftWeight = 0, gap = false;
+  let value = 0, noLiftWeight = 0, gap = !!picture.nearest;
   for (let corner = 0; corner < 4; corner++) {
     const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
     const status = flags[i]! & STATUS_MASK, weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
@@ -91,12 +105,13 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
     const noLiftNearest = status === STATUS_NO_LIFT;
     value = noLiftNearest && zeroNoLift ? 0 : raw[i]! - picture.offset;
     noLiftWeight = noLiftNearest ? 1 : 0;
+    if (picture.hazardShare && status === STATUS_VALID) out.share = ((flags[i]! >> STAR_HAZARD_SHIFT) & 15) / 15;
   }
   out.value = value; out.noLiftWeight = noLiftWeight;
   return true;
 }
 
-const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0 };
+const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
 
 /**
  * Colours one point at texel coordinate (`x`, `y`) into `out` as straight-alpha RGBA (alpha 0 =
@@ -107,7 +122,7 @@ const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0 };
 export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0): void {
   const { zeroNoLift, noLift } = picture;
   if (!sampleTexel(picture, x, y, scratch)) { out.fill(0, offset, offset + 4); return; }
-  const { value, noLiftWeight } = scratch;
+  const { value, noLiftWeight, share } = scratch;
   if (zeroNoLift && noLiftWeight > 0.5) {
     if (noLift[3] > 0) { out[offset] = noLift[0]; out[offset + 1] = noLift[1]; out[offset + 2] = noLift[2]; out[offset + 3] = noLift[3]; }
     else out.fill(0, offset, offset + 4);
@@ -117,6 +132,16 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
   // Linear ramp lookup at t × 1023, as `texture()` filters the 1024-texel ramp.
   const position = Math.min(1, Math.max(0, (value - picture.rampLow) / picture.rampSpan)) * (STOP_RAMP_SIZE - 1), low = Math.floor(position), high = Math.min(STOP_RAMP_SIZE - 1, low + 1), t = position - low;
   const alpha = ramp[low * 4 + 3]! + (ramp[high * 4 + 3]! - ramp[low * 4 + 3]!) * t;
+  if (share > 0) {
+    // The veil over the band, straight alpha.
+    const veil = noLift[3] / 255 * hazardVeilFraction(share), band = alpha / 255, total = veil + band * (1 - veil);
+    for (let channel = 0; channel < 3; channel++) {
+      const bandColour = (ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t) / 255;
+      out[offset + channel] = Math.round((noLift[channel]! / 255 * veil + bandColour * band * (1 - veil)) / total * 255);
+    }
+    out[offset + 3] = Math.round(total * 255);
+    return;
+  }
   if (alpha <= 0) { out.fill(0, offset, offset + 4); return; }
   for (let channel = 0; channel < 3; channel++) out[offset + channel] = Math.round(ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t);
   out[offset + 3] = Math.round(alpha);

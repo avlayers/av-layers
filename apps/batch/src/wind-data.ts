@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type FieldEncoding, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type FieldEncoding, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -284,6 +284,42 @@ function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCove
     const stored = Math.round(field.values[at]! * encoding.scale) + encoding.offset;
     if (!Number.isFinite(stored) || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, (flags & SUPPORT_MASK) | STATUS_UNAVAILABLE);
     else writeFieldCell(view, pos, stored, flags & (STATUS_MASK | SUPPORT_MASK));
+  }
+  return bytes;
+}
+
+/** Levels whose cells span at most this many native cells keep any hazard visible as at least one fifteenth. */
+const STAR_HAZARD_FLOOR_CELLS = 64;
+
+/**
+ * One star rating tile at `stride` (1 is native), from the native cells under each cell: outside when
+ * outside cells outnumber covered ones, the hazard share of rated cells in bits 2–5 (no-lift at half),
+ * and the second-best valid stars, so one stray cell does not set the area's best.
+ */
+function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, stride: number, tx: number, ty: number): Uint8Array {
+  if (!field.coverage || field.coverage !== coverage) throw new Error('The star rating must be packed on the native output coverage');
+  const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
+  for (let i = 0; i < size * size; i++) {
+    const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride, pos = i * FIELD_CELL_BYTES;
+    let valid = 0, hazard = 0, unavailable = 0, outside = 0, best = -1, second = -1;
+    for (let y = y0; y < y0 + stride; y++) for (let x = x0; x < x0 + stride; x++) {
+      const cell = x < native.width && y < native.height ? sparseCoverageLookup(coverage, x, y) : undefined;
+      if (!cell?.output) { outside++; continue; }
+      const status = field.flags[cell.offset]! & STATUS_MASK, value = field.values[cell.offset]!;
+      if (status === STATUS_NO_LIFT) hazard++;
+      else if (status === STATUS_VALID && Number.isFinite(value)) {
+        valid++;
+        if (value > best) { second = best; best = value; } else if (value > second) second = value;
+      } else unavailable++;
+    }
+    const covered = valid + hazard + unavailable;
+    if (covered === 0 || covered < outside) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
+    if (valid + hazard === 0) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
+    const share = hazard / (valid + hazard);
+    let fifteenths = Math.round(share * 15);
+    if (share > 0 && fifteenths === 0 && stride * stride <= STAR_HAZARD_FLOOR_CELLS) fifteenths = 1;
+    const value = second >= 0 ? second : Math.max(0, best);
+    writeFieldCell(view, pos, Math.round(value * encoding.scale) + encoding.offset, (share >= 0.5 ? STATUS_NO_LIFT : STATUS_VALID) | (fifteenths << STAR_HAZARD_SHIFT));
   }
   return bytes;
 }
@@ -591,7 +627,8 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         while (chunk >= fieldOffsets[index + 1]!) index++;
         const stride = fieldStrideList[index]!, sel = fieldSels[index]!, slot = chunk - fieldOffsets[index]!;
         const columns = fieldLayout(plan.native, stride).columns, tile = sel.tiles ? sel.tiles[slot]! : slot, tx = tile % columns, ty = Math.floor(tile / columns);
-        const cells = stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
+        const cells = encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
+          : stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
           : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
             const childSlot = slotOf(fieldSels[index - 1]!, child);
             return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);

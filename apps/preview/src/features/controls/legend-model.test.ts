@@ -46,3 +46,11 @@ it('labels every convergence band apart in ft/min on a coarse grid, and keys its
   expect(model.noLift).not.toMatch(/lines/);
   expect(model.notEvaluated).toMatch(/^rgb\(/);
 });
+
+it('keys stars by band with a hazard swatch', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating'] });
+  const model = legendModel(build, 'star-rating', 'metric')!;
+  expect(model.title).toBe('Stars');
+  expect(model.stops.map(stop => stop.label)).toEqual(['1', '2', '3', '4', '5', 'hazard']);
+  expect(model).toMatchObject({ noLift: '', cutoff: '' });
+});

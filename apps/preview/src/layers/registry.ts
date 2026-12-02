@@ -38,6 +38,14 @@ export interface ScalarLayerRecord {
   readonly positiveWhenCoarse?: true;
   /** Levels in ramp units traced as vector lines while the layer draws as an overlay; the last is drawn strongest. */
   readonly lines?: readonly number[];
+  /** Legend labels of `bands` after the first, in place of their edge values. */
+  readonly bandLabels?: readonly string[];
+  /** Word for veiled cells in the legend and readout; 'not evaluated' when absent. */
+  readonly veilLabel?: string;
+  /** Draw each texel's own value, never a blend (stepped ratings). */
+  readonly nearest?: true;
+  /** Coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`), drawn as the veil over the band. */
+  readonly hazardShare?: true;
 }
 
 interface Band { readonly from: number; readonly color: string; readonly alpha: number }
@@ -92,6 +100,14 @@ function bandStops(bands: readonly Band[], [low, high]: readonly [number, number
 const CONVERGENCE_RANGE = [-0.6, 1.6] as const, CONVERGENCE = bandStops(CONVERGENCE_BANDS, CONVERGENCE_RANGE);
 const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CONVERGENCE_SWATCH_TOP;
 
+/** Stars in violet, deepening with the rating; clear below ½ star (night, no thermals). Each band is the rounded star count. */
+const STAR_BANDS: readonly Band[] = [
+  { from: -Infinity, color: '#000000', alpha: 0 }, { from: 0.5, color: '#D4C0EA', alpha: 165 },
+  { from: 1.5, color: '#A57FD2', alpha: 185 }, { from: 2.5, color: '#7F4DBC', alpha: 205 },
+  { from: 3.5, color: '#5A2A9A', alpha: 222 }, { from: 4.5, color: '#33105F', alpha: 238 }
+];
+const STAR_RANGE = [0, 5] as const, STARS = bandStops(STAR_BANDS, STAR_RANGE);
+
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
     reference: 'msl', legendTitle: unit => `Top of usable lift (${unit} MSL)`, publishedGroundColors: true,
@@ -128,7 +144,12 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     help: 'Rising and sinking air, terrain flow and wave removed'
   } },
   'bl-terrain-w': {},
-  'bl-wind-convergence': {}
+  'bl-wind-convergence': {},
+  'star-rating': { shortName: 'Stars', scalar: {
+    range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS }, bands: STAR_BANDS,
+    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★. Not a safety call: foehn, lee and valley winds are not checked'
+  } },
+  'star-rating-reason': { hidden: true }
 };
 
 const LIFT_BY_REFERENCE = new Map<AltitudeReference, LayerId>(

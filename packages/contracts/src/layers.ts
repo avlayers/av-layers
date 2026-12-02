@@ -6,8 +6,8 @@ export type { LayerSpec } from './layer-schemas.js';
 
 /** Wire status codes (`STATUS_*`), by code, as the samples encode them. */
 export const SAMPLE_STATUSES = ['valid', 'no-usable-lift', 'unavailable', 'outside-domain'] as const;
-/** Public statuses: the wire's, plus `not-evaluated`, which convergence layers report for their no-lift code. */
-export const PUBLIC_SAMPLE_STATUSES = [...SAMPLE_STATUSES, 'not-evaluated'] as const;
+/** Public statuses: the wire's, plus what layers report for their no-lift code: convergence `not-evaluated`, star rating `hazard`. */
+export const PUBLIC_SAMPLE_STATUSES = [...SAMPLE_STATUSES, 'not-evaluated', 'hazard'] as const;
 export const STATUS_VALID = 0, STATUS_NO_LIFT = 1, STATUS_UNAVAILABLE = 2, STATUS_OUTSIDE = 3, STATUS_MASK = 3;
 export const SUPPORT_PARCEL_CROSSING = 4, SUPPORT_PROFILE_TOP = 8, SUPPORT_PBL_CLOSURE = 16;
 export const SUPPORT_CUMULUS = 32, SUPPORT_OVERDEVELOPED = 64, SUPPORT_CLOUD_CAPPED = 128;
@@ -78,9 +78,11 @@ export function paletteValueLut(colors: readonly string[], edges: readonly numbe
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
-export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence';
+export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating';
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
-  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION : 1}`;
+  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : 1}`;
+/** Bump with any change to the star rating's inputs, constants or outputs. */
+export const STAR_RATING_METHOD_VERSION = 1;
 /**
  * Version 3 removes terrain-forced motion and wave from each column and filters the rest at about one cell;
  * version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
@@ -108,12 +110,16 @@ export const convergenceTopMps = (spacingM: number): number => spacingM <= 4500 
 /** Grids coarser than this resolve only large-scale ascent, so they draw no lines. */
 export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
 export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
+/** Star rating layers: stars, and the limiting factor with weather flags (`decodeStarReason` in `@av/soaring`). */
+export const STAR_RATING_LAYER_IDS = ['star-rating', 'star-rating-reason'] as const;
+export const isStarRatingLayer = (layer: string): layer is (typeof STAR_RATING_LAYER_IDS)[number] => (STAR_RATING_LAYER_IDS as readonly string[]).includes(layer);
 /**
  * A sample's public status: a convergence layer's no-lift code means the cell was not evaluated
- * (shallow, stable or showery boundary layer), never "no usable lift".
+ * (shallow, stable or showery boundary layer), a star rating's means a forecast hazard; never "no usable lift".
  */
 export function sampleStatusName(code: number, layer: string): SampleStatus {
-  return code === STATUS_NO_LIFT && isConvergenceLayer(layer) ? 'not-evaluated' : SAMPLE_STATUSES[code & STATUS_MASK]!;
+  if (code !== STATUS_NO_LIFT) return SAMPLE_STATUSES[code & STATUS_MASK]!;
+  return isConvergenceLayer(layer) ? 'not-evaluated' : layer === 'star-rating' ? 'hazard' : 'no-usable-lift';
 }
 
 export const LAYER_IDS = [
@@ -121,7 +127,7 @@ export const LAYER_IDS = [
   'thermal-velocity', 'thermal-top-msl', 'pbl-height-agl', 'sensible-heat-flux', 'latent-heat-flux',
   'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', 'sfc-temp-c', 'sfc-dewpoint-c', 'mslp-hpa',
   'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'bl-mean-wind-u', 'bl-mean-wind-v',
-  ...CONVERGENCE_LAYER_IDS
+  ...CONVERGENCE_LAYER_IDS, ...STAR_RATING_LAYER_IDS
 ] as const;
 export type LayerId = (typeof LAYER_IDS)[number];
 const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);
@@ -174,6 +180,9 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'bl-convergence': nativeLayer('convergence', { label: 'Convergence · BL up/down (experimental)', quantity: 'boundary-layer-unexplained-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   'bl-terrain-w': nativeLayer('convergence', { label: 'Terrain- and wave-forced BL up/down', quantity: 'boundary-layer-explained-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   'bl-wind-convergence': nativeLayer('convergence', { label: '10 m wind convergence', quantity: '10m-wind-convergence', units: '1/s', verticalReference: 'surface', supportsNoLift: true }),
+  // Status no-lift means a forecast hazard; value 0 is night or no thermals.
+  'star-rating': nativeLayer('star-rating', { label: 'Star rating (experimental)', quantity: 'paraglider-thermal-star-rating', units: 'stars', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile', supportsNoLift: true }),
+  'star-rating-reason': nativeLayer('star-rating', { label: 'Star rating reason', quantity: 'paraglider-thermal-star-rating-reason', units: 'code', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile' }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];

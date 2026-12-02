@@ -434,6 +434,52 @@ describe('lift pyramid', () => {
     }
   });
 
+  it('keeps a lone star rating hazard at regional levels and the second-best stars', async () => {
+    vi.resetModules();
+    vi.doMock('@av/contracts/wind-data', async (importOriginal: () => Promise<object>) => ({
+      ...await importOriginal(), FIELD_ENCODINGS: { 'star-rating': { scale: 20, offset: 0, aggregate: 'stars' } }
+    }));
+    const root = await mkdtemp(join(tmpdir(), 'av-field-stars-'));
+    try {
+      const { createWindDataWriter: writerFor } = await import('./wind-data.js');
+      const fine = { kind: 'regular-latlon' as const, width: 300, height: 200, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
+      const native = { ...fine, width: 200, height: 50, dx: 1, dy: 1 }, plan = { native, fine };
+      const dense = (width: number, height: number, inside: (x: number, y: number) => boolean) => {
+        const output = new Uint8Array(Math.ceil(width * height / 8));
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (inside(x, y)) { const i = y * width + x; output[i >> 3] |= 1 << (i & 7); }
+        return sparseCoverageFromDense({ width, height, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo: new Uint8Array(output.length) });
+      };
+      const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, () => true);
+      const stored = coverage.blockIds.length * 256, nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!;
+      const lift = { values: new Float32Array(stored).fill(1500), flags: new Uint8Array(stored) };
+      const activeIndices = Uint32Array.from({ length: native.width * native.height }, (_, i) => i);
+      const n = activeIndices.length, values = (v: number) => new Float32Array(n).fill(v), zeros = () => new Uint8Array(n);
+      const aux = (v: number) => ({ values: values(v), missing: zeros() });
+      const frame = { activeIndices, terrainM: values(0), surfacePressurePa: values(100000), pressureLevelsHpa: [900], hgtM: [values(1000)],
+        missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros()] }, auxSurface: { u10mMps: aux(1), v10mMps: aux(1) }, auxLevels: { uWindMps: [aux(1)], vWindMps: [aux(1)] } } as unknown as NormalizedFrame;
+      const prepared = { plan, fine: { mask: { coverage } }, native: { mask: { coverage: nativeCoverage } } } as unknown as WholeDomainPrepared;
+      const stars = { values: new Float32Array(nativeStored).fill(2), flags: new Uint8Array(nativeStored), coverage: nativeCoverage };
+      const set = (x: number, y: number, value: number, flags = STATUS_VALID) => { const o = sparseCoverageLookup(nativeCoverage, x, y)!.offset; stars.values[o] = value; stars.flags[o] = flags; };
+      set(5, 3, 0, STATUS_NO_LIFT); set(6, 3, 5); set(7, 3, 4); set(9, 3, 4.5);
+      const writer = writerFor(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 }, undefined, { activeIndices, fineCoverage: coverage });
+      await writer.writeFrame(frame, 'f1', { msl: lift, agl: lift }, prepared, { elevationM: new Float32Array(fine.width * fine.height), valid: new Uint8Array(fine.width * fine.height).fill(1) }, undefined,
+        { 'star-rating': stars });
+      const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/field-star-rating-0.bin')), out = new Uint8Array(bytes.length);
+      for (let at = 0; at < bytes.length; at += FIELD_CHUNK_BYTES) out.set(fromBytePlanes(bytes.subarray(at, at + FIELD_CHUNK_BYTES), 3), at);
+      const view = new DataView(out.buffer), at = (chunk: number, x: number, y: number) => ({
+        stored: view.getUint16(chunk * FIELD_CHUNK_BYTES + (y * 64 + x) * 3, true), flags: view.getUint8(chunk * FIELD_CHUNK_BYTES + (y * 64 + x) * 3 + 2) });
+      // Native: the hazard is no-lift with a full share; stride 2 (chunk 4) cell (2,1) holds the hazard, 5, 2 and 2.
+      expect(at(0, 5, 3)).toEqual({ stored: 0, flags: STATUS_NO_LIFT | (15 << 2) });
+      expect(at(4, 2, 1)).toEqual({ stored: 40, flags: STATUS_VALID | (4 << 2) });
+      // Stride 4 (chunk 6) spans 16 cells: one hazard rounds to 1/15 and the second-best is 4 under 5; a lone 4.5 gives way to 2.
+      expect(at(6, 1, 0)).toEqual({ stored: 80, flags: STATUS_VALID | (1 << 2) });
+      expect(at(6, 2, 0)).toEqual({ stored: 40, flags: STATUS_VALID });
+    } finally {
+      vi.doUnmock('@av/contracts/wind-data'); vi.resetModules();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('treats halo cells as outside, keeps odd edge rows covered and aggregates each lift layer on its own', async () => {
     const root = await mkdtemp(join(tmpdir(), 'av-lift-halo-'));
     try {

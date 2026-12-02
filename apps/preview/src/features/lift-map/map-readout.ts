@@ -19,15 +19,17 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
   const name = isLiftLayer(readout.layer) ? '' : `${shortLayerName(readout.layer)} `;
   if (readout.status !== 'valid' || readout.value === null) {
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
-    return name + (status === 'no-lift' && layerRecord(readout.layer).scalar?.veil ? 'not evaluated' : STATUS_TEXT[status]);
+    const scalar = layerRecord(readout.layer).scalar;
+    return name + (status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status]);
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
-  return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
+  return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
 }
 
-/** A lift height (descriptor unit `m …`) or climb rate (`m/s`), converted for imperial display. */
+/** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */
 function formatValue(value: number, unit: string, units: UnitSystem, digits: number): string {
+  if (unit === 'stars') return `${Math.floor(value * 2 + 1e-6) / 2}★`;
   return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);
 }
 

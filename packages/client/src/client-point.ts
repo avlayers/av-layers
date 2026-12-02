@@ -1,5 +1,5 @@
 /** Load a point's selected sample first, with bounded pages for the remaining forecast. */
-import { CONVERGENCE_LAYER_IDS, type LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_LAYER_IDS, STAR_RATING_LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { maxProfileFrames } from '@av/contracts/point-products';
 import { renderedFrames, surfaceFrameCount, type ManifestV5 } from '@av/contracts/publication';
 import type { PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoader, PointTerrain } from './client-types.ts';
@@ -23,7 +23,7 @@ export function fieldSeriesPages(frameIds: readonly string[], fieldCount: number
 }
 // Chart scalars and the inputs to /profile cloud and wind diagnostics.
 const profileFields: readonly LayerId[] = [...diagnostics, ...CONVERGENCE_LAYER_IDS, 'pbl-height-agl', 'wind-gust-10m',
-  'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low'];
+  'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', ...STAR_RATING_LAYER_IDS];
 
 /** Published map-lift layers and the frames where those layers can be sampled. */
 export function pointLiftExpectation(build: PinnedBuild): { layers: readonly LayerId[]; frames: ReadonlySet<string> } {

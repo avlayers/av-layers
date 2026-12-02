@@ -189,8 +189,8 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         signal.throwIfAborted();
         const status = sample.frames[0]?.layers[layer]?.status;
         if (build.expiresAtMs <= clock()) continue;
-        // A convergence layer reports a covered cell it skipped as not-evaluated: the grid still holds the center.
-        if (status === 'valid' || status === 'no-usable-lift' || status === 'not-evaluated') return { build, frame };
+        // Convergence reports a skipped cell as not-evaluated and the star rating a hazard: the grid still holds the center.
+        if (status === 'valid' || status === 'no-usable-lift' || status === 'not-evaluated' || status === 'hazard') return { build, frame };
         // A regional grid that holds the center outranks grids that only overlap the view; the global default never does.
         if (status === 'outside-domain' && hasViewport && (viewportMatch || fallbackMatch)) {
           recordFallback(build, frame, model === DEFAULT_MODEL ? (viewportMatch ? 1 : 2) : 0, spacing);

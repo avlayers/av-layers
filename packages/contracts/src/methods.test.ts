@@ -164,7 +164,7 @@ describe('native method metadata', () => {
     const product = getProduct(model);
     if (!product) throw new Error(`Missing production product: ${model}`);
     const descriptors = createWholeDomainDescriptors(product);
-    expect(product.layers).toHaveLength(23);
+    expect(product.layers).toHaveLength(25);
     for (const layer of ['thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const) {
       const method = descriptors.methods[descriptors.layers[layer]!.methodId]!;
       expect(method.requiredInputs).toContain(pressure);
@@ -173,6 +173,7 @@ describe('native method metadata', () => {
     const layer = descriptors.layers['wind-gust-10m']!;
     expect(layer.timeSupport).toBe(gust);
     expect(descriptors.methods[layer.methodId]!.inputs.gust10mMps!.timeSupport).toBe(gust);
+    expect(descriptors.methods[descriptors.layers['star-rating']!.methodId]!.inputs.gust10mMps!.timeSupport).toBe(gust);
     expect(descriptorSchema.safeParse(descriptors).success).toBe(true);
   });
 
