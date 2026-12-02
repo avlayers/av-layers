@@ -6,7 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, windFromComponents } from '@av/soaring';
+import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, windFromComponents } from '@av/soaring';
 import { AUTO_MODEL_ID } from './client-auto.js';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
@@ -130,6 +130,17 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
   return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}${cause}`;
 }
 
+/** The hour's stars and what limits them, or the hazard; null when not published. */
+function starText(frame: FrameSample): string | null {
+  const cell = frame.layers['star-rating'];
+  if (!cell || cell.status === 'outside-domain') return null;
+  const reason = frame.layers['star-rating-reason'], factor = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value).factor : null;
+  const why = factor ? factor.replaceAll('-', ' ') : null;
+  if (cell.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}`;
+  if (cell.status !== 'valid' || cell.value === null) return 'Stars unavailable';
+  return `${shownStars(cell.value)}★${why ? ` (${why})` : ''}`;
+}
+
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
   const read = (layer: LayerId) => validValue(frame, layer);
   const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
@@ -142,6 +153,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const regime = cloudRegime(nativeSupport);
   const thermalText = formatClimbRate(thermal, units);
   const summary = [
+    ...[starText(frame)].filter(text => text !== null),
     formatPointMapLift(lift, units),
     `w* ${thermalText}`, `LCL ${formatAltitude(lclM, units)}`,
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,

@@ -325,3 +325,13 @@ it('groups thousands and fixes decimals', () => {
   expect(formatClimbRate(5.2, 'imperial')).toBe('1,024 ft/min');
   expect(formatClimbRate(-0.01, 'metric')).toBe('0.0 m/s');
 });
+
+it('leads the point summary with the hour\'s stars and their reason, or the hazard', () => {
+  const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'hazard' | 'unavailable' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const summary = (layers: Record<string, ReturnType<typeof cell>>) => pointFrameView({ ...build.manifest.frames[0], layers }, build, 'metric').summary;
+  // Reason codes: factor index in the low 5 bits (climb 3, storm-nearby 13), weather flags above.
+  expect(summary({ 'star-rating': cell(3.45), 'star-rating-reason': cell(3) })).toMatch(/^3★ \(climb\) · /);
+  expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32) })).toMatch(/^Hazard: storm nearby · /);
+  expect(summary({ 'star-rating': cell(null, 'unavailable') })).toMatch(/^Stars unavailable · /);
+  expect(summary({})).not.toContain('★');
+});
