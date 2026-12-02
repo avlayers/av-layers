@@ -60,7 +60,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     ops.writeUrl('replace');
   };
 
-  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer'>>): void => {
+  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>): void => {
     live.timeline?.cancelGesture();
     writer.intent({ ...patch, liftVisible: true, peeking: false });
     ops.syncChannels();
@@ -76,8 +76,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       void ctx.forecastSession.load(model);
       ops.focusRegion(model);
     },
-    selectReference(reference) { showLayer({ reference, customLayer: null }); },
-    selectLayer(selected) { showLayer({ customLayer: selected === 'lift' ? null : selected }); },
+    selectReference(reference) { showLayer({ reference, customLayer: null, requestedLayer: null }); },
+    selectLayer(selected) {
+      const layer = selected === 'lift' ? null : selected;
+      // Convergence comes with its lines, as it always drew them as a Field; the pilot can turn them off.
+      showLayer({ customLayer: layer, requestedLayer: layer, ...(layer === 'bl-convergence' ? { convergenceLinesVisible: true } : {}) });
+    },
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
       const id = target === 'lift' ? liftLayerFor(ctx.intent().reference) : target;
@@ -86,7 +90,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     prepareWeatherChannel(channel) {
       const frame = ctx.selectedFrame();
       if (channel === 'lift') commands.prepareLayer('lift');
-      else if (channel !== 'wind' && channel !== 'convergence' && frame) ops.prepareFrame(frame, channel);
+      else if (channel !== 'wind' && channel !== 'convergenceLines' && frame) ops.prepareFrame(frame, channel);
     },
     setTheme(theme) {
       if (ctx.intent().theme === theme) return;

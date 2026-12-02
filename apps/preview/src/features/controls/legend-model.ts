@@ -96,6 +96,19 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   };
 }
 
+/**
+ * Convergence lines drawn over another field, in words: thin and bold mark moderate and strong rising
+ * air at this build's grid scale. Null when `build` has no convergence lines to trace.
+ */
+export function convergenceLinesNote(build: PinnedBuild, units: UnitSystem): string | null {
+  const record = scalarLayer('bl-convergence'), descriptor = build.manifest.descriptors.layers['bl-convergence'];
+  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null;
+  if (!record?.lines || !descriptor || !grid || gridSpacingM(grid) > CONVERGENCE_LINE_MAX_SPACING_M) return null;
+  const shown = displayUnit(descriptor.units, units), scale = scalarScale('bl-convergence', grid);
+  const text = (value: number) => shown.digits > 0 ? (value * scale * shown.factor).toFixed(2) : String(Math.round(value * scale * shown.factor));
+  return `Thin lines: moderate rising air (${text(record.lines[0]!)} ${shown.unit}). Bold lines: strong (${text(record.lines.at(-1)!)} ${shown.unit}). Lines that hold for several hours are the most reliable.`;
+}
+
 const WHOLE_MOTION_CONVERGENCE_HELP = 'How fast the model\'s air rises or sinks through the upper boundary layer. Lines that hold for several hours are the most reliable.';
 /** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands. */
 function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, help: string, units: UnitSystem, ascentOnly: boolean): LegendModel {

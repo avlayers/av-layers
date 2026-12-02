@@ -11,7 +11,7 @@ import { SelectionTrace } from '../../platform/trace';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { canHideSink, isLiftLayer } from '../../layers/registry';
 import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
-import { mapDeck, type DeckOwner } from '../map/map-deck';
+import { mapDeck } from '../map/map-deck';
 import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
 import type { PreviewDraw } from '../raster/raster-overview';
 import { matches, type RasterSelection } from '../raster/raster-slots';
@@ -44,20 +44,6 @@ export interface LiftMapOverlayOptions {
   onSelectedPending?: (pending: boolean, selection: RasterSelection | null) => void;
   onPreviewsChanged?: () => void;
   host?: LiftLayerHost;
-  /** Deck slot to draw in; 'lift' by default. */
-  owner?: DeckOwner;
-  /** After each new mosaic reaches the screen. */
-  onDrawn?: () => void;
-  /** Draw at the slider's opacity, not this layer's own saved choice: an overlay has no slider of its own. */
-  sliderOpacity?: boolean;
-  /** The view flag that shows this map; `liftVisible` by default. */
-  visibility?: 'liftVisible' | 'convergenceVisible';
-  /** Draw, trace and read only the selected build, layer and hour (coarse or detailed); until it arrives, show nothing. */
-  exactFrame?: boolean;
-  /** Detailed mosaics kept for the view; `LIFT_RETAINED_MOSAICS` by default. */
-  retained?: number;
-  /** Load coarse previews of distant hours after the near ones; on by default. */
-  previews?: boolean;
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -151,7 +137,8 @@ function scratchCanvas(width: number, height: number): OffscreenCanvas | HTMLCan
   return canvas;
 }
 
-function deckHost(map: Map, owner: DeckOwner): LiftLayerHost {
+function deckHost(map: Map): LiftLayerHost {
+  const owner = 'lift';
   const deck = mapDeck(map);
   let attached = false, last: Omit<LiftMapLayerProps, 'beforeId'> | null = null;
   const draw = () => {
@@ -241,7 +228,7 @@ export class LiftMapOverlay implements LiftSurface {
   constructor(private readonly map: Map, private readonly kinds: readonly NumericMapKind[], private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
     this.theme = options.theme ?? DEFAULT_THEME;
     this.opacity = options.opacity ?? 1;
-    this.host = options.host ?? deckHost(map, options.owner ?? 'lift');
+    this.host = options.host ?? deckHost(map);
     map.on('movestart', this.moveStart);
     map.on('moveend', this.moveEnd);
   }
@@ -267,10 +254,8 @@ export class LiftMapOverlay implements LiftSurface {
     if (build.expiresAtMs <= Date.now() || !kind) { this.clear(); return; }
     const group = kind.group(layer);
     if (this.build !== build || this.family?.group !== group) this.resetBuild(build, { kind, group, layer });
-    const selection = { build, layer, frame }, before = this.current(this.shown);
+    const selection = { build, layer, frame };
     this.requested = selection; this.replacementFailed = this.selectedLimited = this.held = false; this.failure = null;
-    // Under `exactFrame` a new hour hides the scene and a return to the shown hour brings it back.
-    if (before !== this.current(this.shown)) this.render();
     this.view ??= liftViewOf(this.map);
     const shown = this.shown, key = this.view?.key;
     if (shown && !shown.coarse && matches(shown.selection, selection) && shown.key === key) {
@@ -366,7 +351,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
-    const visible = view[this.options.visibility ?? 'liftVisible'] && !view.peeking, shownAgain = visible && !this.visible, choices = this.options.sliderOpacity ? null : view.opacityChoices ?? null;
+    const visible = view.liftVisible && !view.peeking, shownAgain = visible && !this.visible, choices = view.opacityChoices ?? null;
     if (view.ascentOnly !== this.ascentOnly) {
       this.ascentOnly = view.ascentOnly;
       if (this.family && canHideSink(this.family.layer)) { this.render(); this.options.onPreviewsChanged?.(); }
@@ -473,10 +458,10 @@ export class LiftMapOverlay implements LiftSurface {
     this.releaseStale();
   }
 
-  /** The mosaic on screen, its layer, grid and grid geometry, or null. */
-  scene(): { mosaic: MosaicBox; layer: LayerId; grid: Grid; geometry: GridGeometry } | null {
-    const drawn = this.current(this.drawn), layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
-    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, grid, geometry: this.geometryOf(grid) } : null;
+  /** The mosaic on screen, its layer, hour, whether it is a coarse preview, its grid and grid geometry, or null. */
+  scene(): { mosaic: MosaicBox; layer: LayerId; frame: string; coarse: boolean; grid: Grid; geometry: GridGeometry } | null {
+    const drawn = this.drawn, layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
+    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, frame: drawn.selection.frame, coarse: drawn.coarse, grid, geometry: this.geometryOf(grid) } : null;
   }
 
   /**
@@ -485,7 +470,7 @@ export class LiftMapOverlay implements LiftSurface {
    * colour under the pointer. Null while nothing is on screen or lift is hidden.
    */
   readAt(lat: number, lon: number): NumericReadout | null {
-    const drawn = this.current(this.drawn);
+    const drawn = this.drawn;
     if (!drawn || !this.visible || this.disposed) return null;
     const { build, layer, frame } = drawn.selection, kind = this.kindFor(layer), grid = kind?.grid(build);
     if (!kind || !grid) return null;
@@ -507,13 +492,6 @@ export class LiftMapOverlay implements LiftSurface {
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) return { ...base, value: null, status: 'no-lift' };
     return { ...base, status: 'valid', value: sample.value / picture.scale };
-  }
-
-  /** `entry`, unless `exactFrame` and it shows another build, layer or hour than the one selected. */
-  private current(entry: Shown | null): Shown | null {
-    const requested = this.requested;
-    return !entry || !this.options.exactFrame ? entry
-      : requested && entry.selection.build === requested.build && entry.selection.layer === requested.layer && entry.selection.frame === requested.frame ? entry : null;
   }
 
   private geometryOf(grid: Grid): GridGeometry {
@@ -626,7 +604,6 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.held) this.requested = shown.selection;
     if (previous && !this.stale.includes(previous.mosaic)) this.stale.push(previous.mosaic);
     this.releaseStale();
-    this.options.onDrawn?.();
     if (shown.coarse) { this.emit(); return; }
     this.trace.idle();
     this.emit();
@@ -642,7 +619,7 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   private render(): boolean {
-    const shown = this.current(this.shown), layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
+    const shown = this.shown, layer = shown?.selection.layer, kind = layer && this.kindFor(layer);
     if (!shown || !layer || !kind) return this.host.show(null);
     const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
@@ -694,7 +671,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.retained.set(frame, mosaic);
     if (previous && previous !== mosaic && !this.referenced(previous)) previous.release();
     // Evict frames outside the front of the intent first, then the oldest.
-    const cap = this.options.retained ?? LIFT_RETAINED_MOSAICS, wanted = new Set(this.intent.slice(0, cap - 1));
+    const cap = LIFT_RETAINED_MOSAICS, wanted = new Set(this.intent.slice(0, cap - 1));
     const evictable = (old: string, item: MosaicBox) => old !== frame && old !== this.requested?.frame && !this.inUse(item);
     while (this.retained.size > cap) {
       const entries = [...this.retained].filter(([old, item]) => evictable(old, item));
@@ -736,7 +713,7 @@ export class LiftMapOverlay implements LiftSurface {
         }
       }
       // Distant frames get the coarse level only, and not on a constrained network.
-      if (live() && this.intent.length && this.options.previews !== false && !this.horizonLimited && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
+      if (live() && this.intent.length && !this.horizonLimited && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
     })().catch((error: unknown) => {
       if (error instanceof WindCapacityError) { this.horizonLimited = true; this.emit(); }
     }).finally(() => { if (this.horizonLoad === controller) this.horizonLoad = null; });

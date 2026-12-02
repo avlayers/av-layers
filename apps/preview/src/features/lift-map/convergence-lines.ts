@@ -38,13 +38,16 @@ function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, heig
   return { values: sums, valid: ok, width: w, height: h };
 }
 
+/** Whether lines can be traced on `grid`: grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M` smear them out. */
+export const linesTraceable = (grid: Grid): boolean => gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
+
 /**
  * The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic`
  * on `grid`, then mapped to lon/lat; none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
  */
 export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid, geometry: GridGeometry = prepareGridGeometry(grid)): LineCollection {
   const levels = scalarLayer(layer)?.lines ?? [], { stride, originX, originY } = mosaic;
-  if (!levels.length || gridSpacingM(grid) > CONVERGENCE_LINE_MAX_SPACING_M) return EMPTY;
+  if (!levels.length || !linesTraceable(grid)) return EMPTY;
   const full = { values: mosaic.values, valid: mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), width: mosaic.width, height: mosaic.height };
   const coarse = full.width * full.height > TRACE_TEXELS, field = coarse ? halve(full.values, full.valid, full.width, full.height) : full;
   const units = mosaic.scale * scalarScale(layer, grid), step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;

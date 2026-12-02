@@ -8,8 +8,12 @@ import type { PreviewStore } from './stores/app-store';
 import { BottomDock } from './features/controls/bottom-dock';
 import { FieldPicker } from './features/controls/field-picker';
 import { drawable } from './features/forecast/forecast-model';
+import { convergenceLinesTraceable } from './features/lift-map/convergence-lines-channel';
+import { convergenceLinesNote } from './features/controls/legend-model';
+import { fieldName } from './layers/channels';
 import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
 import { SiteSearch } from './features/sites/site-search-box';
+import { ShortcutHelp } from './features/controls/shortcut-help';
 import { formatWind } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
@@ -42,6 +46,19 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
     : (resolvedOption ? cleanModelDisplayLabel(resolvedOption.label) : intent.model);
   const name = offline ? 'Synthetic fixture' : rawLabel;
   const activeModelKm = offline ? null : formatModelResolutionKm(effectiveModelId);
+  const buildModelLabel = offline ? 'This fixture' : build ? (MODEL_OPTIONS.find(option => option.modelId === build.manifest.model) ? cleanModelDisplayLabel(MODEL_OPTIONS.find(option => option.modelId === build.manifest.model)!.label) : build.manifest.model) : '';
+  const buildKm = build && !offline ? formatModelResolutionKm(build.manifest.model) : null;
+  // Lines need a fine grid: on a coarse one the button stays and says why.
+  const linesBlocked = convergenceSupported && !convergenceLinesTraceable(build) ? `Needs a grid of 12 km or finer; ${buildModelLabel}${buildKm ? ` is ${buildKm}` : ' is coarser'}.` : undefined;
+  // The pilot's field where this build lacks it: its button shows unavailable and the legend says what is drawn instead.
+  const missingField = build && intent.requestedLayer && intent.requestedLayer !== intent.customLayer ? intent.requestedLayer : null;
+  const fieldNote = missingField ? `${buildModelLabel} has no ${fieldName(missingField)}; showing ${fieldName(intent.customLayer ?? 'lift')}.` : '';
+  const displayed = overlay.displayed;
+  const legendBuild = displayed?.build ?? null;
+  const linesOver = intent.convergenceLinesVisible && !intent.peeking && convergenceSupported && displayed?.layer !== 'bl-convergence';
+  const linesNote = !linesOver || !legendBuild ? null
+    : linesBlocked ? 'On, but this model\'s grid is too coarse to draw them.'
+    : convergenceLinesNote(legendBuild, intent.units);
   const emblem = offline ? fixtureModel : (isAutoModel ? (activeBuild?.manifest.model ?? 'auto') : intent.model);
 
   const modelChoices: ReadonlyArray<{
@@ -73,7 +90,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
   const timestamp = !build || !selected ? (forecast.expired ? 'Build expired — overlay removed' : 'No frame selected')
     : `Selected · ${formatZoneTime(Date.parse(selected.validTime), forecast.timeZone, 'stamp')}`;
   const controlsDisabled = !build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
-  const displayed = overlay.displayed;
 
   return (
     <>
@@ -137,6 +153,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             units={intent.units}
             windSupported={wind.supported}
             convergenceSupported={convergenceSupported}
+            channelBlocked={linesBlocked ? { convergenceLines: linesBlocked } : undefined}
             field={intent.customLayer ?? 'lift'}
             windVisible={intent.windVisible}
             windStyle={intent.windStyle}
@@ -147,7 +164,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             cloudsVisible={intent.cloudsVisible}
             rainVisible={intent.rainVisible}
             isobarsVisible={intent.isobarsVisible}
-            convergenceVisible={intent.convergenceVisible}
+            convergenceLinesVisible={intent.convergenceLinesVisible}
             peeking={intent.peeking}
             disabled={controlsDisabled}
             onToggleChannel={commands.toggleWeatherLayer}
@@ -157,10 +174,11 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             onSetPeeking={commands.setPeeking}
           />
 
-          {build && forecast.layers.length > 1 ? (
+          {build && (forecast.layers.length > 1 || missingField) ? (
             <FieldPicker
               build={build}
               options={forecast.layers}
+              missing={missingField ? { id: missingField, label: fieldName(missingField), reason: `Not on ${buildModelLabel}` } : null}
               selected={intent.customLayer ?? 'lift'}
               shown={intent.liftVisible && !intent.peeking}
               theme={intent.theme}
@@ -193,6 +211,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           <button id="units-metric" type="button" aria-label="Metric units (km, m)" aria-pressed={intent.units === 'metric'} onClick={() => commands.setUnits('metric')}>km</button>
           <button id="units-imperial" type="button" aria-label="Imperial units (mi, ft)" aria-pressed={intent.units === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi</button>
         </div>
+        <ShortcutHelp />
       </aside>
       <p id="location-status" role="status" hidden={!location.message} title={location.detail}>{location.message}</p>
       <BottomDock
@@ -203,7 +222,9 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         cloudsVisible={intent.cloudsVisible}
         rainVisible={intent.rainVisible}
         isobarsVisible={intent.isobarsVisible}
-        convergenceOverlay={intent.convergenceVisible && !intent.peeking && convergenceSupported}
+        linesNote={linesNote}
+        onShowConvergence={linesBlocked ? () => commands.selectLayer('bl-convergence') : undefined}
+        fieldNote={fieldNote}
         ascentOnly={intent.ascentOnly}
         units={intent.units}
         reference={intent.reference}
@@ -232,6 +253,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       <div id="toasts">
         {offline ? <p class="toast fixture-warning">SYNTHETIC FIXTURE — development data</p> : null}
         <p id="horizon-notice" class="toast" role="status" hidden={!notices.horizon}>{notices.horizon}</p>
+        <p id="shortcut-hint" class="toast status" role="status" hidden={!notices.hint}>{notices.hint}</p>
         <p id="new-run" class="toast status" role="status" hidden={!notices.newRun}>
           {notices.newRun} <button type="button" onClick={() => commands.updateRun()}>Update</button>
         </p>

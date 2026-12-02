@@ -19,9 +19,9 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   const builds = [build(), build()];
   const calls: string[] = [];
   const intent: PreviewIntent = {
-    model: 'gfs', reference: 'agl', customLayer: null, opacity: 0.5, opacityChoices: {}, units: 'metric',
+    model: 'gfs', reference: 'agl', customLayer: null, requestedLayer: null, opacity: 0.5, opacityChoices: {}, units: 'metric',
     theme: 'stone',
-    liftVisible: true, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceVisible: false, ascentOnly: false, peeking: false,
+    liftVisible: true, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, peeking: false,
     windStyle: 'trails', windVisible: true, windVisibleOverride: null, windPaused: false,
     windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', pointViewMode: '1d', requestedTime: null
   };

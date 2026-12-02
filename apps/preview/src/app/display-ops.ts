@@ -83,8 +83,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     syncLayers() {
       const current = ctx.build();
       writer.forecast({ layers: layerOptions(current) });
-      const customLayer = validatedCustomLayer(current, ctx.intent().customLayer);
-      // Falling back to lift also moves opacity to lift's.
+      // The pilot's field where this build has it, else Lift; the request stays for the next build. Falling back to lift also moves opacity to lift's.
+      const customLayer = validatedCustomLayer(current, ctx.intent().requestedLayer);
       if (customLayer !== ctx.intent().customLayer) { writer.intent({ customLayer }); ops.syncChannels(); }
     },
 

@@ -84,6 +84,11 @@ export class LiftRouter implements LiftSurface {
 
   preferPreviewFrames(frames: readonly string[], near = frames.length): void { this.intent = [...frames]; this.near = near; this.surface(this.target).preferPreviewFrames(frames, near); }
 
+  /** The numeric map's scene, when it is the surface on screen; null otherwise. */
+  scene(): ReturnType<LiftMapOverlay['scene']> {
+    return this.target === 'lift' ? this.lift.scene() : null;
+  }
+
   /** The numeric map's value under a point, when it is the surface on screen; null otherwise. */
   readAt(lat: number, lon: number): NumericReadout | null {
     return this.target === 'lift' ? this.lift.readAt(lat, lon) : null;
