@@ -330,7 +330,7 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'hazard' | 'unavailable' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
   const summary = (layers: Record<string, ReturnType<typeof cell>>) => pointFrameView({ ...build.manifest.frames[0], layers }, build, 'metric').summary;
   // Reason codes: factor index in the low 5 bits (climb 3, storm-nearby 13), weather flags above.
-  expect(summary({ 'star-rating': cell(3.45), 'star-rating-reason': cell(3) })).toMatch(/^3★ \(weak climb\) · /);
+  expect(summary({ 'star-rating': cell(3.45), 'star-rating-reason': cell(3) })).toMatch(/^3★ \(limited by climb\) · /);
   expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32) })).toMatch(/^Hazard: storm nearby · (?!storm)/);
   expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(16) })).toMatch(/^Hazard: strong wind near the ground · /);
   // Wind aloft (6) with storm, unstable and wet flags.
