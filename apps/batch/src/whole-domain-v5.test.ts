@@ -1408,7 +1408,7 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   expect(await surfaceBytes(serialRoot, serial, 'fine')).toEqual(await surfaceBytes(referenceRoot, reference, 'fine'));
   const nativeBytes = (await surfaceBytes(serialRoot, serial, 'native'))[0]!, referenceNativeBytes = (await surfaceBytes(referenceRoot, reference, 'native'))[0]!;
   for (let cell = 0; cell < surface(serial, 'native').samples.storedCells; cell++) {
-    expect(nativeBytes.subarray(cell * 105 * 5, cell * 105 * 5 + 21 * 5)).toEqual(referenceNativeBytes.subarray(cell * 21 * 5, (cell + 1) * 21 * 5));
+    expect(nativeBytes.subarray(cell * 115 * 5, cell * 115 * 5 + 23 * 5)).toEqual(referenceNativeBytes.subarray(cell * 23 * 5, (cell + 1) * 23 * 5));
   }
   for (const artifact of reference.artifacts) expect(await readFile(join(referenceRoot, artifact.tilesKey)))
     .toEqual(await readFile(join(serialRoot, serial.artifacts.find(item => item.layer === artifact.layer)!.tilesKey)));
