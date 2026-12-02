@@ -298,7 +298,8 @@ export class SkyComposite implements MapChannel {
           needMslp: this.isobarsVisible
         });
       }
-      if (this.rainVisible) {
+      // Rain restarts its walk, aborting what is in flight, so it waits until the selected hour has drawn.
+      if (this.rainVisible && this.painted.rain === this.selection()) {
         this.rain.warmHorizon(build, frame, raw);
       }
     }, WARM_IDLE_MS);
@@ -327,17 +328,14 @@ export class SkyComposite implements MapChannel {
     const showIso = this.wanted('isobars');
     const raw = rawMapViewBounds(this.map);
 
-    let synopticReady = !(showClouds || showIso);
     if (showClouds || showIso) {
       const seq = ++this.synopticSeq;
       const cached = this.sampler.findCached(build, frame, raw, {
         needClouds: showClouds,
         needMslp: showIso
       });
-      if (cached) {
-        this.paintSynopticField(cached);
-        synopticReady = true;
-      } else {
+      if (cached) this.paintSynopticField(cached);
+      else {
         if (showClouds) this.awaitChannel('clouds');
         if (showIso) this.awaitChannel('isobars');
         void this.refreshSynoptic(build, frame, raw, seq);
@@ -346,15 +344,13 @@ export class SkyComposite implements MapChannel {
       this.synopticSeq++;
     }
 
-    let rainReady = !this.wanted('rain');
     if (this.wanted('rain')) {
       if (!hasRain(build)) {
         this.rain.clear();
         this.painted.rain = null;
         this.pending.rain = 'unavailable';
-        rainReady = true;
       } else {
-        rainReady = this.rain.tryPaintCached(build, frame, raw, {
+        const rainReady = this.rain.tryPaintCached(build, frame, raw, {
           styles: this.styles,
           opacity: SKY_OPACITY,
           visible: true
@@ -371,9 +367,8 @@ export class SkyComposite implements MapChannel {
 
     this.syncShown();
     this.emitStatus();
-    if (synopticReady && rainReady) {
-      this.scheduleHorizonWarm();
-    }
+    // Warm the next hours now, not after this one lands: a cold hour of sky takes over a second to read.
+    this.scheduleHorizonWarm();
   }
 
   private recomputeStyles(): void {

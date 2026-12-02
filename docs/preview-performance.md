@@ -7,6 +7,24 @@ painted for the hour selected. Every `av:uploaded` mark is followed by
 `av:painted` two animation frames later, about when it reaches the screen (later
 in a background tab).
 
+## 2 December 2026 sky warming
+
+Clouds and isobars read `/samples`, about 80 R2 ranges for one hour of the
+sample grid: 1.7 s cold at the API, and 1.2–4 s in the browser behind other
+forecast reads. Warming asked for one hour at a time, and every hour step
+aborted the request for the next hour and started over. It now keeps three
+requests in flight, starts with the selection instead of after it draws, and lets
+requests in flight finish across steps. Drawing an hour costs 7–18 ms
+(headless), so it stays on the selection.
+
+`bench:scrub`, GFS with clouds and isobars, each run at a new view so `/samples`
+is cold at the API:
+
+| | Steps 3.5 s apart | Fast presses 150 ms apart |
+| --- | --- | --- |
+| Before (3 views) | sky up to 2.7 s after lift on 4 of 18 steps | sky missing on 2–3 of 6 presses, up to 2.3 s late on the last |
+| After (3 views) | sky with lift on every step | sky with lift on every press |
+
 ## 2 December 2026 hidden Field
 
 `bench:scrub`, headless SwiftShader, GFS over Virginia with barbs (`field=0`):

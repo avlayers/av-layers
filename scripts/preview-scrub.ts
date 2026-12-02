@@ -37,8 +37,8 @@ try {
       const detail = (mark as PerformanceMark).detail as { layer?: string | null; frame?: string | null } | null;
       return { name: mark.name, at: mark.startTime, layer: detail?.layer ?? null, frame: detail?.frame ?? null };
     }),
-    requests: performance.getEntriesByType('resource').filter(entry => entry.name.includes('/v1/')).map(entry => entry.startTime)
-  })) as { marks: Mark[]; requests: number[] };
+    requests: (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(entry => entry.name.includes('/v1/')).map(entry => ({ at: entry.startTime, end: entry.responseEnd, url: entry.name }))
+  })) as { marks: Mark[]; requests: { at: number; end: number; url: string }[] };
   const report = presses.map((at, index) => {
     const until = presses[index + 1] ?? Infinity;
     const frame = marks.find(mark => mark.name === 'av:requested' && mark.at >= at && mark.at < until)?.frame ?? null;
@@ -47,7 +47,10 @@ try {
       if (mark.name !== 'av:painted' || mark.frame !== frame || mark.at < at || mark.layer === null || mark.layer in painted) continue;
       painted[mark.layer] = Math.round(mark.at - at);
     }
-    return { kind: index < steps ? 'step' : 'fast', frame, painted, requests: requests.filter(start => start >= at && start < until).length };
+    const started = requests.filter(request => request.at >= at && request.at < until);
+    // `start-end path?query`, in ms after the press, for finding what a late layer waited on.
+    const urls = started.map(request => { const { pathname, search } = new URL(request.url); return `${Math.round(request.at - at)}-${Math.round(request.end - at)} ${pathname}${search}`; });
+    return { kind: index < steps ? 'step' : 'fast', frame, painted, requests: started.length, urls };
   });
   if (report.some(row => row.frame === null)) console.warn('Some presses selected no new hour (the end of the forecast?); their rows are empty.');
   await mkdir(dirname(output), { recursive: true });

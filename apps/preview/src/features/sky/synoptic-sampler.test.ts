@@ -64,3 +64,70 @@ describe('SynopticSampler horizon order', () => {
     expect(requested).toEqual(['f3', 'f1', 'f2']);
   });
 });
+
+describe('SynopticSampler warming', () => {
+  const frames = ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'].map((id, hour) => ({ id, validTime: new Date(Date.UTC(2026, 0, 1, hour)).toISOString() }));
+  const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 6, descriptors: { maxSampleValues: 1 } } } as unknown as PinnedBuild;
+  function held() {
+    const calls: { frames: string[]; signal: AbortSignal; resolve: () => void }[] = [];
+    const api = {
+      samples: (_b: PinnedBuild, request: { points: unknown[]; frames: string[]; signal: AbortSignal }) => new Promise(resolve => calls.push({
+        frames: request.frames, signal: request.signal,
+        resolve: () => resolve({ points: request.points.map(() => ({ sample: { frames: request.frames.map(id => ({ id, layers: { 'cloud-cover-total': { status: 'valid', value: 50 } } })) } })) })
+      }))
+    } as unknown as ApiClient;
+    return { calls, subject: new SynopticSampler(api) };
+  }
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it('keeps at most three hours in flight; a foreground miss or a new anchor neither aborts nor repeats them', async () => {
+    const { calls, subject } = held();
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    await tick();
+    expect(calls.map(call => call.frames)).toEqual([['f1'], ['f2'], ['f3']]);
+    void subject.load(hinted, 'f1', view, { needClouds: true });
+    subject.preferFrames(['f1', 'f2', 'f3', 'f4', 'f5', 'f0']);
+    subject.warmHorizon(hinted, 'f1', view, { needClouds: true });
+    await tick();
+    // The foreground read of f1, and no new warming until one finishes.
+    expect(calls.map(call => call.frames)).toEqual([['f1'], ['f2'], ['f3'], ['f1']]);
+    calls[0]!.resolve(); calls[3]!.resolve();
+    await tick(); await tick();
+    // The new plan's next hour; f2 and f3 are still on their way.
+    expect(calls.map(call => call.frames).slice(4)).toEqual([['f4']]);
+    expect(calls.some(call => call.signal.aborted)).toBe(false);
+    for (const call of calls) call.resolve();
+    await tick(); await tick();
+    expect(calls.map(call => call.frames).slice(5)).toEqual([['f5'], ['f0']]);
+    expect(subject.findCached(hinted, 'f3', view, { needClouds: true })?.hasClouds).toBe(true);
+  });
+
+  it('counts requests, not hours, against the limit', async () => {
+    const { calls, subject } = held();
+    const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 192 } } } as unknown as PinnedBuild;
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
+    subject.warmHorizon(paired, 'f0', view, { needClouds: true });
+    await tick();
+    expect(calls.map(call => call.frames)).toEqual([['f1', 'f2'], ['f3', 'f4'], ['f5']]);
+  });
+
+  it('does not ask again in one plan for an hour that failed', async () => {
+    const asked: string[] = [];
+    const api = { samples: async (_b: PinnedBuild, request: { frames: string[] }) => { asked.push(...request.frames); throw new Error('503'); } } as unknown as ApiClient;
+    const subject = new SynopticSampler(api);
+    subject.preferFrames(['f0', 'f1', 'f2']);
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    await tick(); await tick(); await tick();
+    expect(asked).toEqual(['f1', 'f2']);
+  });
+
+  it('drops warming in flight when paused, for a moved view or a new build', async () => {
+    const { calls, subject } = held();
+    subject.warmHorizon(hinted, 'f0', view, { needClouds: true });
+    await tick();
+    subject.pauseWarming();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(call => call.signal.aborted)).toBe(true);
+  });
+});
