@@ -7,6 +7,8 @@ import { prepareNativeProfiles } from './native-fields.js';
 import { readProfileRecord } from './profile-pack.js';
 import type { AuxField } from './inputs.js';
 
+const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0 } as const;
+
 function fixture(hour = 12) {
   const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: 32, height: 2,
     lon0: 0, lat0: 1, dx: 0.1, dy: -0.1, wrapLongitude: false };
@@ -30,7 +32,7 @@ function fixture(hour = 12) {
 
 it('emits synoptic fields, LCL and PBL winds through darkness while skipping convection', () => {
   const { frame, mask, coverage } = fixture(3);
-  const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage });
+  const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
   const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
   for (const layer of ['sfc-temp-c', 'sfc-dewpoint-c', 'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const) {
     expect(fields[layer]!.flags[slot] & STATUS_MASK).toBe(STATUS_VALID);
@@ -53,7 +55,7 @@ it.each(['surface-temperature', 'level-temperature', 'level-height', 'surface-pr
     if (missing === 'surface-pressure') frame.missing.surfacePressure[0] = 1;
     if (missing === 'surface-humidity') frame.missing.humidity2m[0] = 1;
     if (missing === 'flux') { frame.missing.sensibleHeatFlux[0] = 1; frame.missing.latentHeatFlux[0] = 1; }
-    const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage });
+    const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
     const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
     const missingColumn = ['surface-temperature', 'level-temperature', 'level-height'].includes(missing);
     expect(fields['thermal-top-msl']!.flags[slot] & STATUS_MASK).toBe(missingColumn ? STATUS_UNAVAILABLE : STATUS_VALID);
@@ -75,7 +77,7 @@ it.each(['surface-temperature', 'level-temperature', 'level-height', 'surface-pr
 it('keeps positive thermal velocity below the map sink threshold', () => {
   const { frame, mask, coverage } = fixture();
   frame.sensibleHeatFluxWm2.fill(1); frame.latentHeatFluxWm2.fill(0);
-  const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage });
+  const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
   const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
   expect(fields['thermal-velocity']!.flags[slot] & STATUS_MASK).toBe(STATUS_VALID);
   expect(fields['thermal-velocity']!.values[slot]).toBeGreaterThan(0);
@@ -113,7 +115,7 @@ it('preserves per-field missingness without erasing independent surface observat
 it('preserves lift float bytes when adding native diagnostics and cloud support', () => {
   const { frame, mask, coverage } = fixture();
   const baseline = deriveFrame(frame, mask, { layers: ['usable-lift-msl', 'usable-lift-agl'] });
-  const enriched = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage });
+  const enriched = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
   for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
     expect(new Uint8Array(enriched[layer]!.values.buffer)).toEqual(new Uint8Array(baseline[layer]!.values.buffer));
     for (const index of frame.activeIndices) expect(enriched[layer]!.flags[index]! & ~CLOUD_SUPPORT_MASK).toBe(baseline[layer]!.flags[index]);

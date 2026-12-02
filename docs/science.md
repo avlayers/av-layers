@@ -260,6 +260,55 @@ scale and the point text's "steady" band follow the grid spacing
 ([`convergenceTopMps`](../packages/contracts/src/layers.ts)); grids coarser
 than 12 km show large-scale ascent and draw no lines.
 
+## Star rating
+
+`star-rating` rates thermal soaring for a paraglider from ½ to 5 stars each
+daylight hour. [`rateStarColumn`](../packages/soaring/src/star-rating.ts) and
+`finishStarRating` compute it; the anchors and thresholds live in
+[`STAR_RATING_ANCHORS` and `STAR_RATING_PARAMETERS`](../packages/soaring/src/parameters.ts).
+Each piece below is piecewise-linear between its anchors.
+
+Quality comes from the climb score $c$ (thermal velocity $w^*$) and the height
+score $h_s$ (usable lift above model terrain at 1.2 m/s sink, under the cloud
+limit): $q = (2\min(c, h_s) + \max(c, h_s))/3$, so the weaker of the two leads.
+Cumulus adds up to ¼ star once usable height reaches 1,000 m, and a blue
+top takes up to ¼ away. Thermals over 3.6 m/s hold quality down
+(`strong-thermals`).
+
+Caps can only lower quality, and the lowest names the reason:
+
+- Wind: the strongest of the boundary-layer mean, the wind at cloud base or
+  thermal top, the strongest within 500 m of the ground, and the wind 1,000 m
+  above model terrain, blended in as relief over 3×3 cells rises from 200 to
+  400 m.
+- Gusts: the 10 m gust, less the source window's excess on interval-maximum
+  sources and less up to 8 km/h of convective gust.
+- Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
+- Spreading: cumulus depth with humidity at the thermal top.
+- Low cloud: low-cloud cover and the first near-saturated layer, weighted to
+  blue and weak-thermal hours, ignored above 820 hPa surface pressure.
+- Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
+  adjacent cells, capped harder since rain there sits in cells.
+- Missing CAPE or rain caps at 3 stars.
+
+A hazard makes the hour `hazard` with no stars: steady rain over 1 mm/h,
+storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind
+within 500 m of the ground from 45 km/h, or wind through the climb from
+45 km/h (36 km/h at full relief). Each storm or showers cell makes every
+cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
+the adjacent ones at 1 star.
+
+Night is 0 stars with factor `night` and no hazards. A daylight hour without
+usable height is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
+hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
+shown as the half star at or below.
+
+`star-rating-reason` holds the factor index from `STAR_FACTORS` in the low 5
+bits and the flags storm nearby (1), unstable (2) and wet (4) above them.
+Zoomed-out tiles show the second-best star value under each cell, with the
+share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
+as hazard.
+
 ## Algorithm sources
 
 The solar, thermodynamic, and dry-lift equations are adapted from Windgrams

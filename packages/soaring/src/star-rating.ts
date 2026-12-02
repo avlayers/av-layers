@@ -18,7 +18,7 @@ export const STAR_FACTORS = [
 export type StarFactor = (typeof STAR_FACTORS)[number];
 /** Weather flags carried above the reason code: a storm nearby, unstable air, rain. */
 export const STAR_FLAG_STORM = 1, STAR_FLAG_UNSTABLE = 2, STAR_FLAG_WET = 4;
-export const STAR_REASON_FLAG_SHIFT = 5;
+const STAR_REASON_FLAG_SHIFT = 5;
 
 export interface StarModel {
   /** Rain is concentrated in cells (convection-resolving model), so the grid passes a neighbourhood maximum. */

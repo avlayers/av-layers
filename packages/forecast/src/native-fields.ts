@@ -1,10 +1,13 @@
 /** Map native arrays to sparse point channels and fixed-width profile records. */
 import {
-  getBit, MAX_GRID_CELLS, sparseCoverageLookup, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, acceptDirectScalar, isConvergenceLayer, isNativeThermalLayer,
+  getBit, MAX_GRID_CELLS, sparseCoverageLookup, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, acceptDirectScalar, isConvergenceLayer, isNativeThermalLayer, isStarRatingLayer,
   SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED,
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
-import { deriveNativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel } from '@av/soaring';
+import {
+  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starReasonCode,
+  type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
+} from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC } from '@av/thermodynamics';
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
@@ -12,6 +15,7 @@ import type { GridField } from './sampler.js';
 import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from './profile-pack.js';
 import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
 import { convergencePass } from './convergence.js';
+import { starRatingPass } from './star-rating.js';
 
 const number = (n: number): number | null => Number.isFinite(n) ? n : null;
 const at = (field: AuxField | undefined, i: number): number | null => field && !field.missing[i] ? number(field.values[i]!) : null;
@@ -58,7 +62,39 @@ function columnReader(frame: NormalizedFrame, includeLevels = true) {
   return { input, read: readColumn };
 }
 
-export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage) {
+const speed = (u: number | null | undefined, v: number | null | undefined): number | null =>
+  u === null || u === undefined || v === null || v === undefined || !Number.isFinite(u) || !Number.isFinite(v) ? null : Math.hypot(u, v);
+const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
+
+/** The star rating's inputs from one read column and its diagnostics. */
+function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, reliefM: number, daylight: boolean): StarRatingInput {
+  const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
+  const top = diagnostic.thermalTopM, limit = diagnostic.effectiveCloudLimitM;
+  const windAt = (height: number | null) => { const w = nativeColumnWindAtHeight(input, height, count); return speed(w.blTopWindU, w.blTopWindV); };
+  const ground = input.terrainM;
+  let low = speed(input.wind10mU, input.wind10mV);
+  for (let j = 0; j < count; j++) {
+    const level = input.levels[j]!;
+    if (level.heightM > ground + LOW_WIND_DEPTH_M) break;
+    const s = speed(level.uMps, level.vMps);
+    if (s !== null && (low === null || s > low)) low = s;
+  }
+  const lowTop = windAt(ground + LOW_WIND_DEPTH_M);
+  if (lowTop !== null && (low === null || lowTop > low)) low = lowTop;
+  return {
+    daylight, terrainM: number(ground), reliefM,
+    thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
+    surfaceLclM: diagnostic.surfaceLclM, mixedLayerLclM: diagnostic.mixedLayerLclM, saturatedLayerM: diagnostic.saturatedLayerM,
+    thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,
+    wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
+    blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
+    cloudBaseWindMps: top === null ? null : windAt(limit === null ? top : Math.min(top, limit)),
+    crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low,
+    capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
+  };
+}
+
+export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel) {
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
   const rejections: Partial<Record<LayerId, number>> = {};
@@ -66,11 +102,13 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     const field = { values: new Float32Array(size).fill(NaN), flags: new Uint8Array(size).fill(STATUS_OUTSIDE), ...(coverage ? { coverage } : {}) };
     fields[layer] = field;
     return { layer, field, binding: directSurfaceBinding(layer), supportsLiftFlags: isNativeThermalLayer(layer) };
-  }).filter(channel => !isConvergenceLayer(channel.layer));
+  }).filter(channel => !isConvergenceLayer(channel.layer) && !isStarRatingLayer(channel.layer));
   const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame, layers) : undefined;
-  // Each column's output slot, kept for the convergence layers written after every column is read.
-  const slots = convergence ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
-  const wantsColumn = layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
+  if (layers.some(isStarRatingLayer) && !starModel) throw new Error('Star rating layers need the product star model');
+  const stars = starModel && layers.some(isStarRatingLayer) ? { pass: starRatingPass(frame, starModel), model: starModel } : undefined;
+  // Each column's output slot, kept for the neighbourhood layers written after every column is read.
+  const slots = convergence || stars ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
+  const wantsColumn = !!stars || layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
   const readColumn = columnReader(frame, wantsColumn || !!convergence);
   const values: Partial<Record<LayerId, number | null>> = {};
   const slotOf = (i: number): number | undefined => {
@@ -85,6 +123,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     input.daylight = daylight;
     const diagnostic = wantsColumn ? deriveNativeColumnDiagnostics(input, count) : undefined;
     convergence?.column(i, input, count);
+    if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, stars.pass.relief(i), daylight), stars.model));
     const support = diagnostic ? (diagnostic.cumulus ? SUPPORT_CUMULUS : 0) | (diagnostic.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (diagnostic.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0) : 0;
     values['sfc-temp-c'] = number(input.surfaceTemperatureC); values['sfc-dewpoint-c'] = input.surfaceDewPointC ?? null;
     values['sensible-heat-flux'] = input.sensibleHeatFluxWm2 ?? null; values['latent-heat-flux'] = input.latentHeatFluxWm2 ?? null;
@@ -108,6 +147,17 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
       const field = fields[layer], slot = slots![i]!;
       if (!field || slot < 0) return;
       field.values[slot] = value; field.flags[slot] = status;
+    });
+    const rating = fields['star-rating'], reason = fields['star-rating-reason'];
+    stars?.pass.finish((i, result) => {
+      const slot = slots![i]!;
+      if (slot < 0) return;
+      const code = starReasonCode(result);
+      if (rating) {
+        rating.values[slot] = result.stars ?? NaN;
+        rating.flags[slot] = result.status === 'unavailable' ? STATUS_UNAVAILABLE : result.status === 'hazard' ? STATUS_NO_LIFT : STATUS_VALID;
+      }
+      if (reason) { reason.values[slot] = code ?? NaN; reason.flags[slot] = code === null ? STATUS_UNAVAILABLE : STATUS_VALID; }
     });
   }
   return { fields, write, finish, rejections };

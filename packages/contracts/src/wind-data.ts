@@ -43,8 +43,12 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  * How a layer is stored as a scalar field: stored = round(value × scale) + offset, as uint16.
  * `aggregate` reduces 2×2 valid children to one coarser cell: `mean`, or `max`, the most positive
  * valid child, so a thin line of ascent survives zooming out and a sink beside it cannot hide it.
+ * `stars` reads the native cells under each coarser cell: the second-best valid value, and the
+ * hazard (no-lift) share of rated cells in flag bits 2–5 as fifteenths (`STAR_HAZARD_SHIFT`).
  */
-export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' }
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' }
+/** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
+export const STAR_HAZARD_SHIFT = 2;
 
 /** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
 export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {
@@ -53,7 +57,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   // 0.01 m/s, −10 … 645.35 m/s.
   'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' },
   // 1 mm/s, ±32.768 m/s; `max` keeps a thin line of ascent when zoomed out.
-  'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' }
+  'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' },
+  // 0.05 stars, exact steps of the stored rating.
+  'star-rating': { scale: 20, offset: 0, aggregate: 'stars' }
 };
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
