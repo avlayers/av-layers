@@ -107,6 +107,11 @@ it('reads OpenStreetMap written directions: points, words, O by language, degree
   expect(writtenSectors('S - SE')).toBe(at(3, 4));
   expect(writtenSectors('SW-SW')).toBe(at(5));
   expect(writtenSectors('0-360')).toBe(255);
+  expect(writtenSectors('200-200')).toBe(at(4));
+  expect(writtenSectors('N/A')).toBe(0);
+  expect(writtenSectors('N–S')).toBe(writtenSectors('N-S'));
+  expect(writtenSectors('180°-270°')).toBe(at(4, 5, 6));
+  expect(writtenSectors('North-West; south east')).toBe(at(3, 7));
   expect(writtenSectors('315-45')).toBe(at(7, 0, 1));
   expect(writtenSectors('*')).toBe(255);
   expect(writtenSectors('J;WMW;N-;')).toBe(0);

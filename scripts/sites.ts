@@ -137,23 +137,25 @@ function arcSectors(from: number, to: number): number {
 }
 /**
  * Sectors a free-text wind direction names: lists split by `;`, `,`, `/`, `.` or spaces of compass points, words or degrees,
- * `*` for all, and ranges `A-B` (or chains `A-B-C`). Degree ranges run clockwise; compass ranges take the shorter way,
+ * `*` for all, and ranges `A-B` or `A–B` (or chains `A-B-C`); `N/A` names none. Degree ranges run clockwise; compass ranges take the shorter way,
  * since writers put either end first. A text that also writes W reads O as east, one that writes E reads it as west,
  * and otherwise O means `o`; parts that stay unreadable are skipped.
  */
 export function writtenSectors(text: string | null | undefined, o?: 'E' | 'W'): number {
-  const points = (text ?? '').toUpperCase().split(/[^A-Z]+/).map(word => WORDS[word] ?? word).filter(word => word in BEARINGS);
+  const clean = (text ?? '').replace(/\bN\/A\b/gi, '').replace(/°/g, '').replace(/\b(NORTH|SOUTH)[-\s]?(EAST|WEST)\b/gi, (_, a: string, b: string) => a[0]! + b[0]!)
+    .replace(/\s*[-\u2010-\u2015]\s*/g, '-');
+  const points = clean.toUpperCase().split(/[^A-Z]+/).map(word => WORDS[word] ?? word).filter(word => word in BEARINGS);
   const meaning = points.some(word => word.includes('W')) ? 'E' : points.some(word => word.includes('E')) ? 'W' : o;
   let mask = 0;
-  for (const part of (text ?? '').replace(/\s*-\s*/g, '-').split(/[;,/\s]+|\.(?!\d)/).filter(Boolean)) {
+  for (const part of clean.split(/[;,/\s]+|\.(?!\d)/).filter(Boolean)) {
     if (part === '*') return 255;
     const ends = part.split('-'), at = ends.map(item => bearing(item, meaning));
     if (at.some(Number.isNaN)) continue;
     const degrees = ends.every(item => /^\s*\d/.test(item));
     mask |= sectorsAt(at[0]!);
     for (let i = 1; i < at.length; i++) {
-      const [from, to] = [at[i - 1]!, at[i]!], clockwise = (to - from + 360) % 360;
-      if (degrees || clockwise) mask |= degrees || clockwise <= 180 ? arcSectors(from, to) : arcSectors(to, from);
+      const [from, to] = [at[i - 1]!, at[i]!], clockwise = (to - from + 360) % 360, circle = degrees && Number(ends[i - 1]) !== Number(ends[i]);
+      if (clockwise || circle) mask |= degrees || clockwise <= 180 ? arcSectors(from, to) : arcSectors(to, from);
     }
   }
   return mask;
