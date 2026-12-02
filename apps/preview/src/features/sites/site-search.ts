@@ -144,9 +144,9 @@ export function searchSites(sites: readonly Site[], places: readonly Site[], que
   const country = (place: Site) => place.country ? `, ${countryName(place.country)}` : '';
   const title = (place: Site) => `Near ${place.name}${around.some(town => town.place !== place && town.place.country === place.country) && place.region ? `, ${place.region}` : ''}${country(place)}`;
   const found = [
-    { title: 'In this view', hits: hereShown }, { title: 'Elsewhere, nearest first', hits: awayShown },
+    { title: 'In this view', hits: hereShown }, { title: 'Elsewhere', hits: awayShown },
     ...around.map(town => ({ title: title(town.place), hits: town.hits })),
-    { title: 'By region or country', hits: byArea }, { title: 'Within a name', hits: loose.filter(fresh).slice(0, Math.max(0, room - byArea.length)) }
+    { title: 'By region', hits: byArea }, { title: 'Other matches', hits: loose.filter(fresh).slice(0, Math.max(0, room - byArea.length)) }
   ].filter(group => group.hits.length);
   if (found.length || !words.some(word => word.length >= TYPO_LETTERS)) return found;
   const similar: SiteHit[] = [];

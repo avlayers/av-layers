@@ -56,7 +56,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         {
           modelId: AUTO_MODEL_ID as ModelId,
           label: 'Auto',
-          subtitle: 'Finest grid for this view',
+          subtitle: 'Finest grid',
           kmBadge: isAutoModel && activeModelKm ? activeModelKm : 'Finest',
           isAuto: true
         },
@@ -86,7 +86,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
               id="model-selected"
               data-model={emblem}
               data-auto={isAutoModel ? 'true' : 'false'}
-              title={activeModelKm ? `${name} · Approx. ${activeModelKm} grid spacing` : name}
+              title={activeModelKm ? `${name} · ${activeModelKm}` : name}
             >
               {isAutoModel ? <ModelEmblem isAuto /> : null}
               <span class="model-copy">
@@ -174,7 +174,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         </div>
         {intent.peeking ? (
           <div class="topbar-subrow">
-            <span id="peek-badge" role="status">Bare terrain peek · Release or tap Peek to restore</span>
+            <span id="peek-badge" role="status">Peeking</span>
           </div>
         ) : null}
       </header>
@@ -257,7 +257,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             if (keyPop) keyPop.open = false;
           }}
         >
-          <summary id="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point coordinates and forecast details'}>
+          <summary id="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
             <span class="point-info-coords">{point.location}</span>
             <span class="point-info-glyph" aria-hidden="true">ⓘ</span>
           </summary>

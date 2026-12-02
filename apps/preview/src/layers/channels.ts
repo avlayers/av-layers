@@ -46,9 +46,9 @@ export function formatWindLevelLabel(height: WindHeight, units: UnitSystem = 'me
 }
 
 const CLOUD_STYLE_SUMMARIES: Readonly<Record<CloudStyleId, string>> = {
-  'sunlit-veil': 'Billowy sunlit Cu + neutral overcast ground shadow',
-  nephanalysis: `Crisp vector ${SKY_COVER_TIERS.broken} / ${SKY_COVER_TIERS.overcast}% total cloud isolines + airy veil`,
-  'satellite-ir': 'Simulated IR deck (bright upper tops, gray low cloud)'
+  'sunlit-veil': 'Total cloud',
+  nephanalysis: `Total cloud, ${SKY_COVER_TIERS.broken} / ${SKY_COVER_TIERS.overcast}% contours`,
+  'satellite-ir': 'Simulated IR'
 };
 
 const path = (d: string, strokeWidth?: string): GlyphShape => ({ tag: 'path', attrs: strokeWidth ? { d, 'stroke-width': strokeWidth } : { d } });
@@ -68,7 +68,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     visibility: 'liftVisible',
     detail: (theme, ctx) => {
       const field = ctx?.field ?? 'lift';
-      return `Shows or hides the selected field, ${fieldName(field)}: ${field === 'lift' ? themeOption(theme).liftDetail : fieldButton(field).detail(theme)}`;
+      return fieldButton(field).detail(theme);
     },
     // Stacked map sheets: the forecast field drawn over the base map.
     glyph: [path('M12 4.2 3.5 8.6 12 13l8.5-4.4L12 4.2Z'), path('m3.5 12.6 8.5 4.4 8.5-4.4M3.5 16.4l8.5 4.4 8.5-4.4')]
@@ -80,7 +80,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     title: 'Convergence (experimental)',
     visibility: 'convergenceVisible',
     needs: 'convergenceSupported',
-    detail: () => 'Rising and sinking boundary-layer air, drawn over the selected field. Turn the field off to see it alone.',
+    detail: () => 'Rising and sinking boundary-layer air',
     glyph: CONVERGENCE_GLYPH
   },
   {
@@ -95,7 +95,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     detail: (_theme, ctx) => {
       const styleLabel = WIND_STYLE_LABELS[ctx?.windStyle ?? 'trails'];
       const level = formatWindLevelLabel(ctx?.windHeight ?? 'surface', ctx?.units ?? 'metric');
-      return `${styleLabel} at ${level} · adjust height on the right WIND rail`;
+      return `${styleLabel} at ${level}`;
     },
     glyph: [path('M3 7.2h12.2a2.4 2.4 0 1 0-2.1-3.5M3 12h15.2a2.4 2.4 0 1 1-2.1 3.5M3 16.8h8.8')],
     styleGlyphs: {
@@ -118,7 +118,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     shortLabel: 'Rain',
     title: 'Precipitation',
     visibility: 'rainVisible',
-    detail: () => 'Asymmetric inner storm cuff + crisp dry halo & falling rain',
+    detail: () => 'Rain rate',
     glyph: [
       path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'),
       path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')
@@ -131,7 +131,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     title: 'Pressure Isobars',
     shortcut: 'I',
     visibility: 'isobarsVisible',
-    detail: () => 'Sea-level contours every 2 hPa (bold 4 hPa) with H / L centers',
+    detail: () => 'Sea-level pressure, 2 hPa',
     glyph: [
       path('M2.6 13.8C3.5 7 8.4 3.2 16 3.4c2.3.1 4.1.7 5.4 1.8'),
       path('M5.2 19C6.2 11.8 10.4 8.2 17.2 8.4c1.6.1 2.9.5 4 1.3', '1.65'),
@@ -146,7 +146,7 @@ export const PEEK_CHANNEL: ChannelRecord<'peek'> = {
   shortLabel: 'Peek',
   title: 'Bare Terrain Peek',
   shortcut: 'Space / P',
-  detail: () => 'Hold to inspect bare terrain & relief, or click to latch',
+  detail: () => 'Hold to hide overlays, click to latch',
   glyph: [path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')]
 };
 
@@ -176,6 +176,6 @@ export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ?
 
 /** The Field button for Lift (usable thermal ceiling) or a scalar field layer (its registry name and help). */
 export function fieldButton(field: 'lift' | LayerId): FieldButtonRecord {
-  if (field === 'lift') return { title: 'Thermal Lift', detail: theme => themeOption(theme).liftDetail, glyph: LIFT_GLYPH };
+  if (field === 'lift') return { title: 'Thermal Lift', detail: () => 'Top of usable lift', glyph: LIFT_GLYPH };
   return { title: fieldName(field), detail: () => scalarLayer(field)?.help ?? LAYERS[field].label, glyph: FIELD_GLYPHS[field] ?? [] };
 }

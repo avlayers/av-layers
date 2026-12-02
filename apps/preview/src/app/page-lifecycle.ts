@@ -43,7 +43,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
           live.point?.marker.clear();
           if (!pointInterrupted) return;
           try { live.point?.feature.suspend(); }
-          finally { writer.point({ open: true, busy: false, status: 'Point request interrupted. Click the map again.' }); }
+          finally { writer.point({ open: true, busy: false, status: 'Point failed. Click again.' }); }
         },
         ...[...live.channels].reverse().map(channel => () => channel.clear(true))
       ]);
@@ -59,8 +59,8 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
       writer.forecast({ mapFailed: true, pendingModel: null });
       writer.notices({
         error: error instanceof maplibregl.GPUInitializationError
-          ? 'Map unavailable: this browser needs WebGL2. Enable graphics acceleration or try another browser.'
-          : `Map initialization failed: ${error instanceof Error ? error.message : String(error)}`,
+          ? 'Map needs WebGL2'
+          : `Map failed: ${error instanceof Error ? error.message : String(error)}`,
         freshness: '', runAge: ''
       });
       live.point?.marker.clear();

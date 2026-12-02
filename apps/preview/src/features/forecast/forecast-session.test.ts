@@ -165,7 +165,7 @@ describe('forecast session', () => {
       expect(test.catalog).not.toHaveBeenCalled();
       later();
       await test.session.checkNewRun();
-      expect(test.calls).toContain('notices:{"newRun":"A newer gfs run is available."}');
+      expect(test.calls).toContain('notices:{"newRun":"New gfs run"}');
       expect(test.session.build).toBe(pinned);
       await test.session.checkNewRun();
       expect(test.catalog).toHaveBeenCalledTimes(1);

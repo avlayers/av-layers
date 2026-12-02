@@ -212,7 +212,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         return;
       }
       hooks.stopTimer(); disposeExpiry(); clearBuild();
-      hooks.onCleared('No active forecast builds available.');
+      hooks.onCleared('No forecast available');
       hooks.onUrl('replace');
     } catch (error) {
       if (!request.signal.aborted) writer.notices({ error: error instanceof Error ? error.message : String(error) });
@@ -281,7 +281,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     try {
       const entry = (await api.catalog()).find(model => model.model === current.manifest.model);
       if (destroyed || build !== current || !entry?.available || !entry.cycle || !(Date.parse(entry.cycle) > Date.parse(current.manifest.cycle))) return;
-      writer.notices({ newRun: `A newer ${current.manifest.model} run is available.` });
+      writer.notices({ newRun: `New ${current.manifest.model} run` });
     } catch { /* Best effort: the next check retries. */ }
   }
 

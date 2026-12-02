@@ -25,7 +25,7 @@ export function renderPointSeries(
   const section = node('section', 'av-point-series');
   const summary = node('p', 'av-point-values');
   const time = node('p', 'av-point-time');
-  const incomplete = node('p', 'av-point-incomplete', 'Forecast incomplete. Some hours could not be loaded.');
+  const incomplete = node('p', 'av-point-incomplete', 'Some hours missing');
   incomplete.role = 'status';
   const chart = node('div', 'av-point-chart');
   chart.role = 'group';
@@ -55,10 +55,7 @@ export function renderPointSeries(
   const getViews = (units: UnitSystem) => viewsByUnit[units] ??= payload.frames.map(frame => pointFrameView(frame, build, units));
   const views = getViews(options.unitSystem);
   const knownFloors = views.filter(view => view.terrainM !== null).length;
-  legend.textContent = knownFloors === 0 ? 'Heights MSL · Blue lift ceiling marks · Gold LCL · Surface elevation unknown'
-    : knownFloors === views.length ? 'Heights MSL · Blue lift bars · Gold LCL · Gray surface elevation'
-    : 'Heights MSL · Blue lift bars or ceiling marks · Gold LCL · Gray surface elevation where known';
-  if (views.some(view => view.thermalTopM !== null)) legend.textContent += ' · Native thermal top purple';
+  legend.textContent = `MSL · blue lift · gold LCL${knownFloors ? ' · gray ground' : ''}${views.some(view => view.thermalTopM !== null) ? ' · purple model top' : ''}`;
   const heightValues = views.flatMap(view => [view.terrainM, view.mslM, view.lclM, view.thermalTopM].filter((value): value is number => value !== null));
   const minimum = Math.min(0, ...heightValues), span = Math.max(1, ...heightValues) - minimum;
   const percent = (meters: number) => Math.min(100, Math.max(0, (meters - minimum) / span * 100));

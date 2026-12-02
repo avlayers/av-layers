@@ -49,7 +49,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         writer.notices({ horizon: '' });
         ctx.services.windCache.clear(); ops.clearForecast();
         writer.notices({ freshness: 'Expired immutable build', runAge: '' });
-        ops.showError('This build has expired. Reload to discover the latest retained build.');
+        ops.showError('Forecast expired. Reload.');
       },
       // Every settled load ends here, so a site waiting for its view's build opens now.
       onUrl(mode) { ops.writeUrl(mode); ops.openPendingSite(); },

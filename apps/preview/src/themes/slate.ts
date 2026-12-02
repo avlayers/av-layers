@@ -6,7 +6,7 @@ export const slate: ThemeRecord<'slate'> = {
   label: 'Dark Slate Radar',
   chipLabel: 'Slate',
   shortLabel: 'Dark Slate',
-  summary: 'Charcoal relief · bronze–gold lift glow · satellite mist & animated rain',
+  summary: 'Dark relief, gold lift',
   swatch: 'linear-gradient(135deg, #1b222c 0%, #c67e2a 55%, #38bdf8 100%)',
   remap: true,
   darkChrome: true,
@@ -20,7 +20,6 @@ export const slate: ThemeRecord<'slate'> = {
     rimStrokeColor: 'rgba(224, 242, 254, 0.96)', coreStrokeColor: 'rgba(255, 255, 255, 0.99)',
     cuffRgb: [186, 224, 248], cuffMaxAlpha: 88
   },
-  liftDetail: 'Usable thermal ceiling (Dark Slate palette)',
   opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 78, g: 48, b: 24, a: 16 },
