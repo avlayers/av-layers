@@ -27,40 +27,31 @@ function unwrap(line: [number, number][]): [number, number][][] {
 /** Texels traced at full resolution; a larger mosaic is traced at half resolution, which keeps tracing off the frame budget. */
 const TRACE_TEXELS = 250_000;
 
-/** The highest of each 2×2 block of `values`, as map-data overviews keep it, so a line one texel wide survives; a block with fewer than two valid texels is invalid. */
+/** `values` and their validity averaged over 2×2 blocks; a block with fewer than two valid texels is invalid. */
 function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, height: number) {
   const w = width >> 1, h = height >> 1, sums = new Float32Array(w * h), ok = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let highest = -Infinity, count = 0;
-    for (const i of [2 * y * width + 2 * x, 2 * y * width + 2 * x + 1, (2 * y + 1) * width + 2 * x, (2 * y + 1) * width + 2 * x + 1]) if (valid[i]) { highest = Math.max(highest, values[i]!); count++; }
-    if (count >= 2) { sums[y * w + x] = highest; ok[y * w + x] = 1; }
+    let sum = 0, count = 0;
+    for (const i of [2 * y * width + 2 * x, 2 * y * width + 2 * x + 1, (2 * y + 1) * width + 2 * x, (2 * y + 1) * width + 2 * x + 1]) if (valid[i]) { sum += values[i]!; count++; }
+    if (count >= 2) { sums[y * w + x] = sum / count; ok[y * w + x] = 1; }
   }
   return { values: sums, valid: ok, width: w, height: h };
 }
 
-/** A drawn line is at least this long and, where its contour closes, this many times longer than wide: a round cell or a speck is not a line. */
-const LINE_MIN_LENGTH_M = 10_000, LINE_MIN_CELLS = 3, LINE_MIN_ASPECT = 2.5;
+/** A drawn contour spans at least this far, in metres and in traced cells: a speck or a small round cell is not a line. */
+const LINE_MIN_EXTENT_M = 10_000, LINE_MIN_CELLS = 3;
 const METRES_PER_DEGREE = 111_195;
 
-/** Whether the contour `line` (lon/lat) outlines something line-shaped: a closed one by its half perimeter and its perimeter² over area, an open one by its length. */
-function lineShaped(line: [number, number][], minLengthM: number): boolean {
-  const east = METRES_PER_DEGREE * Math.cos(line[0]![1] * Math.PI / 180);
-  let perimeter = 0, area = 0;
-  for (let i = 1; i < line.length; i++) {
-    const ax = (line[i - 1]![0] - line[0]![0]) * east, ay = (line[i - 1]![1] - line[0]![1]) * METRES_PER_DEGREE;
-    const bx = (line[i]![0] - line[0]![0]) * east, by = (line[i]![1] - line[0]![1]) * METRES_PER_DEGREE;
-    perimeter += Math.hypot(bx - ax, by - ay);
-    area += (ax * by - bx * ay) / 2;
-  }
-  const first = line[0]!, last = line.at(-1)!;
-  if (Math.hypot(first[0] - last[0], first[1] - last[1]) > 1e-9) return perimeter >= minLengthM;
-  // A rectangle `LINE_MIN_ASPECT` times longer than wide has perimeter² / area = 4 (aspect + 1)² / aspect.
-  return perimeter / 2 >= minLengthM && perimeter * perimeter >= 4 * (LINE_MIN_ASPECT + 1) ** 2 / LINE_MIN_ASPECT * Math.abs(area);
+/** Whether the contour `line` (lon/lat) spans `minExtentM` across the diagonal of its bounds, so a contour cut by the edge of the view never passes where the whole one would not. */
+function longEnough(line: [number, number][], minExtentM: number): boolean {
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (const [lon, lat] of line) { west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat); }
+  return Math.hypot((east - west) * METRES_PER_DEGREE * Math.cos((south + north) * Math.PI / 360), (north - south) * METRES_PER_DEGREE) >= minExtentM;
 }
 
 /**
  * The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic`
- * on `grid`, then mapped to lon/lat, keeping the line-shaped ones (`lineShaped`); none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
+ * on `grid`, then mapped to lon/lat, keeping those long enough (`longEnough`); none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
  */
 export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid, geometry: GridGeometry = prepareGridGeometry(grid)): LineCollection {
   const levels = scalarLayer(layer)?.lines ?? [], { stride, originX, originY } = mosaic;
@@ -68,7 +59,7 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   const full = { values: mosaic.values, valid: mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), width: mosaic.width, height: mosaic.height };
   const coarse = full.width * full.height > TRACE_TEXELS, field = coarse ? halve(full.values, full.valid, full.width, full.height) : full;
   const units = mosaic.scale * scalarScale(layer, grid), step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;
-  const minLengthM = Math.max(LINE_MIN_LENGTH_M, LINE_MIN_CELLS * gridSpacingM(grid) * stride * step);
+  const minExtentM = Math.max(LINE_MIN_EXTENT_M, LINE_MIN_CELLS * gridSpacingM(grid) * stride * step);
   // Texel nodes sit at the centres of their stride blocks; a halved node at the centre of its 2×2 texels.
   const toGeo = (x: number, y: number): [number, number] => {
     const tx = x * step + shift, ty = y * step + shift;
@@ -77,7 +68,7 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   };
   return { type: 'FeatureCollection', features: levels.flatMap((level, index) =>
     contourLines(field.values, field.width, field.height, level * units + mosaic.offset, (x, y) => [x, y], { valid: field.valid })
-      .flatMap(line => unwrap(line.map(([x, y]) => toGeo(x, y)))).filter(line => lineShaped(line, minLengthM))
+      .flatMap(line => unwrap(line.map(([x, y]) => toGeo(x, y)))).filter(line => longEnough(line, minExtentM))
       .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }))) };
 }
 

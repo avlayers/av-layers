@@ -39,8 +39,9 @@ it('draws nothing through cells it did not evaluate', () => {
 
 it('keeps a line along or across the antimeridian continuous', () => {
   const wrapped: Grid = { ...grid, lon0: 179.97 };
-  // North-south lines beside it and east-west lines crossing it.
-  for (const value of [(x: number) => 1.8 - 0.6 * Math.abs(x - mid), (_: number, y: number) => 1.8 - 0.6 * Math.abs(y - mid)]) {
+  // North-south lines beside it, east-west lines crossing it, and closed rings around it.
+  for (const value of [(x: number) => 1.8 - 0.6 * Math.abs(x - mid), (_: number, y: number) => 1.8 - 0.6 * Math.abs(y - mid),
+    (x: number, y: number) => 1.8 - 0.9 * Math.abs(Math.hypot(x - mid, y - mid) - 5)]) {
     const lines = convergenceLines(mosaic(value), 'bl-convergence', wrapped).features;
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
@@ -58,13 +59,27 @@ it('splits a line where its points fall off the grid geometry', () => {
   for (const line of lines.features) for (const point of line.geometry.coordinates) expect(point.every(Number.isFinite)).toBe(true);
 });
 
-it('draws only line-shaped contours: no round cell, no speck, no stub', () => {
-  // A round peak 8 km across, a line 5 km long, and a line 3 cells wide and 12 km long.
-  expect(convergenceLines(mosaic((x, y) => 1.8 - 0.4 * Math.hypot(x - mid, y - mid)), 'bl-convergence', grid).features).toHaveLength(0);
+it('draws a contour only where it spans 10 km', () => {
+  // A round peak 5 km across and a line 6 km long draw nothing; the same line 12 km long draws.
+  expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.hypot(x - mid, y - mid)), 'bl-convergence', grid).features).toHaveLength(0);
   expect(convergenceLines(mosaic((x, y) => Math.abs(y - mid) <= 2 ? 1.8 - 0.6 * Math.abs(x - mid) : 0), 'bl-convergence', grid).features).toHaveLength(0);
   expect(convergenceLines(mosaic((x, y) => Math.abs(y - mid) <= 5 ? 1.8 - 0.6 * Math.abs(x - mid) : 0), 'bl-convergence', grid).features.length).toBeGreaterThan(0);
-  // A bent line is still a line.
+  // A bent line and a closed ring of lift are lines too.
   expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.min(y <= mid ? Math.abs(x - 3) : 9, x >= 3 ? Math.abs(y - mid) : 9)), 'bl-convergence', grid).features.length).toBeGreaterThan(0);
+  expect(convergenceLines(mosaic((x, y) => 1.8 - 0.9 * Math.abs(Math.hypot(x - mid, y - mid) - 5)), 'bl-convergence', grid).features.length).toBeGreaterThan(0);
+});
+
+it('draws the same contour or less when the edge of the view cuts it', () => {
+  // The round peak that draws nothing whole draws nothing with its centre on the edge either.
+  for (const centre of [0, 1, 2]) expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.hypot(x - centre, y - mid)), 'bl-convergence', grid).features).toHaveLength(0);
+});
+
+it('asks for three traced cells where they span more than 10 km', () => {
+  // 0.035° cells (3.9 km): a peak whose contour spans about 11 km, under three cells.
+  const coarser: Grid = { ...grid, dx: 0.035, dy: -0.035, lat0: 45.49 };
+  const peak = mosaic((x, y) => 1.8 - 1.14 * Math.hypot(x - mid, y - mid));
+  expect(convergenceLines(peak, 'bl-convergence', coarser).features).toHaveLength(0);
+  expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.hypot(x - mid, y - mid)), 'bl-convergence', coarser).features.length).toBeGreaterThan(0);
 });
 
 it('draws no lines on grids too coarse to resolve them', () => {
@@ -82,4 +97,13 @@ it('traces a large mosaic at half resolution in the same place', () => {
   expect(strong.length).toBeGreaterThan(0);
   const offset = (1.8 - 0.87 * scale) / 0.06 * 0.01;
   for (const line of strong) for (const [lon] of line.geometry.coordinates) expect(Math.min(Math.abs(lon - 13 + offset), Math.abs(lon - 13 - offset))).toBeLessThan(0.012);
+});
+
+it('traces a large mosaic from the mean of each 2×2 block', () => {
+  // One texel in four at 1.5 m/s inside a band: the block mean, 0.375 m/s, is under the first level.
+  const wideSize = 600, wide: Grid = { ...grid, width: wideSize, height: wideSize };
+  const field: FieldMosaic = { ...mosaic(() => 0), width: wideSize, height: wideSize,
+    values: Uint16Array.from({ length: wideSize * wideSize }, (_, i) => { const x = i % wideSize, y = Math.floor(i / wideSize); return (y > 100 && y < 500 && x % 2 === 0 && y % 2 === 0 ? 1500 : 0) + 32768; }),
+    flags: new Uint8Array(wideSize * wideSize) };
+  expect(convergenceLines(field, 'bl-convergence', wide).features).toHaveLength(0);
 });

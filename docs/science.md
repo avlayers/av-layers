@@ -261,8 +261,8 @@ Sink is treated as lift is: lee and wave sink leave the map and show in
 `bl-terrain-w` and in the point text, which states the whole motion.
 On flat ground with no wave the layer is the filtered mean. A column whose
 layer lacks level winds is unavailable. Resolved convective cells and
-streets pass the filter; the map draws lines only around features at least
-10 km long and 2.5 times longer than wide
+streets pass the filter; the map draws a line only around a contour that spans
+at least 10 km and three traced cells
 ([`convergenceLines`](../apps/preview/src/features/lift-map/convergence-lines.ts)).
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF
