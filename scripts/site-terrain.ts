@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fromUrl } from 'geotiff';
+import pRetry from 'p-retry';
 
 const ORIGIN = 'https://copernicus-dem-30m.s3.amazonaws.com';
 /** Ground sampled around a launch, metres. */
@@ -28,10 +29,12 @@ function bilinear(patch: TerrainPatch, x: number, y: number): number {
 /**
  * The patch's elevation at the launch, and the sectors it faces: for 16 bearings, the mean fall from the launch to the
  * ground 100–500 m out; each compass sector weighs its centre bearing half and its two edges a quarter. Wind from a
- * faced sector blows up the slope.
+ * faced sector blows up the slope. A patch that stops short of 500 m on any side (a launch by a tile edge) gives no sectors.
  */
 export function launchGround(patch: TerrainPatch): LaunchTerrain {
-  const x = patch.x - 0.5, y = patch.y - 0.5, z0 = bilinear(patch, x, y), falls: number[] = [];
+  const { x, y, width, height } = patch, z0 = bilinear(patch, x, y), falls: number[] = [];
+  const rx = FACING_TO_M / patch.dxM, ry = FACING_TO_M / patch.dyM;
+  if (x < rx || y < ry || x + rx > width - 1 || y + ry > height - 1) return { altitudeM: Math.round(z0), wind: 0 };
   for (let k = 0; k < 16; k++) {
     const bearing = k * Math.PI / 8;
     let sum = 0, count = 0;
@@ -52,19 +55,20 @@ const pointKey = (lat: number, lon: number) => `${lat.toFixed(5)},${lon.toFixed(
 
 /**
  * Terrain under each point, keyed `lat,lon` to five decimals; points at sea or off the dataset are left out. `cachePath`
- * keeps earlier results, since a full read takes minutes.
+ * keeps earlier results, also from a run that fails part way, since a full read takes minutes. GLO-30 pixels are
+ * points, so the origin is a pixel centre.
  */
 export async function launchTerrain(points: readonly { lat: number; lon: number }[], cachePath: string, concurrency = 24): Promise<Map<string, LaunchTerrain>> {
   const cache: Record<string, LaunchTerrain | null> = existsSync(cachePath) ? JSON.parse(await readFile(cachePath, 'utf8')) : {};
-  const available = new Set((await (await fetch(`${ORIGIN}/tileList.txt`)).text()).split('\n').map(line => line.trim()));
+  const missing = points.filter(point => !(pointKey(point.lat, point.lon) in cache));
+  const available = missing.length ? new Set((await (await fetch(`${ORIGIN}/tileList.txt`)).text()).split('\n').map(line => line.trim())) : new Set();
   const byTile = new Map<string, { lat: number; lon: number }[]>();
-  for (const point of points) {
-    const key = pointKey(point.lat, point.lon), id = tileId(point.lat, point.lon);
-    if (key in cache) continue;
-    if (!available.has(id)) { cache[key] = null; continue; }
+  for (const point of missing) {
+    const id = tileId(point.lat, point.lon);
+    if (!available.has(id)) { cache[pointKey(point.lat, point.lon)] = null; continue; }
     byTile.set(id, [...byTile.get(id) ?? [], point]);
   }
-  const read = async (id: string, list: readonly { lat: number; lon: number }[]) => {
+  const read = (id: string, list: readonly { lat: number; lon: number }[]) => pRetry(async () => {
     const image = await (await fromUrl(`${ORIGIN}/${id}/${id}.tif`)).getImage();
     const [west, north] = image.getOrigin(), [dx, dy] = image.getResolution(), width = image.getWidth(), height = image.getHeight();
     for (const { lat, lon } of list) {
@@ -74,11 +78,14 @@ export async function launchTerrain(points: readonly { lat: number; lon: number 
       const [z] = await image.readRasters({ window: [...box] }) as unknown as [ArrayLike<number>];
       cache[pointKey(lat, lon)] = launchGround({ z, width: box[2] - box[0], height: box[3] - box[1], x: cx - box[0], y: cy - box[1], dxM, dyM });
     }
-  };
+  }, { retries: 4 });
   const queue = [...byTile];
-  await Promise.all(Array.from({ length: concurrency }, async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) await read(...next);
-  }));
-  await writeFile(cachePath, JSON.stringify(cache));
+  try {
+    await Promise.all(Array.from({ length: concurrency }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await read(...next);
+    }));
+  } finally {
+    await writeFile(cachePath, JSON.stringify(cache));
+  }
   return new Map(Object.entries(cache).filter((entry): entry is [string, LaunchTerrain] => entry[1] !== null));
 }

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { launchGround } from './site-terrain';
-import { launchWind, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
+import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
 
 type Extra = Partial<{ source: string; source_id: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
 const site = (kind: string, lat: number, lng: number, { altitude_m, ...extra }: Extra = {}) =>
@@ -80,11 +80,18 @@ it('rejects other collection schemas', () => {
 const at = (...sectors: number[]) => sectors.reduce((mask, i) => mask | 1 << i, 0);
 const levels = (code: number) => Array.from({ length: 8 }, (_, i) => code >> (2 * i) & 3);
 
-it('reads OpenStreetMap written directions: points, words, German O, degrees, clockwise arcs and all', () => {
+it('reads OpenStreetMap written directions: points, words, O by language, degrees, clockwise arcs and all', () => {
   expect(writtenSectors('SW')).toBe(at(5));
   expect(writtenSectors('S;SW, w')).toBe(at(4, 5, 6));
   expect(writtenSectors('NNE')).toBe(at(0, 1));
-  expect(writtenSectors('SO;south')).toBe(at(3, 4));
+  expect(writtenSectors('SO;south')).toBe(at(4));
+  expect(writtenSectors('SO;south', 'E')).toBe(at(3, 4));
+  expect(writtenSectors('O,SO', 'W')).toBe(at(5, 6));
+  // A text that writes E or W says which way O points, whatever the country.
+  expect(writtenSectors('N;NE;E;SE;S;SO;O;NO;', 'E')).toBe(255);
+  expect(writtenSectors('E;O;')).toBe(at(2, 6));
+  expect(writtenSectors('SW;SO')).toBe(at(3, 5));
+  expect(writtenSectors('O.SO', 'W')).toBe(at(5, 6));
   expect(writtenSectors('210')).toBe(at(5));
   expect(writtenSectors('SE-SW')).toBe(at(3, 4, 5));
   expect(writtenSectors('315-45')).toBe(at(7, 0, 1));
@@ -111,13 +118,27 @@ it('takes the terrain altitude and estimated directions where the source has non
   expect(siteTiles(collection, terrainAt).get(tileKey(46, 7))!.pge).toMatchObject({ wind: [1 << 6 | 2 << 8 | 1 << 10, 1 << 6 | 2 << 8 | 1 << 10, 0], est: [1, 1, 0] });
 });
 
+it('reads O as east where launches write German, Dutch or Scandinavian, and as west in Romance countries', () => {
+  expect(oDirection(['Bayern', 'DE'])).toBe('E');
+  expect(oDirection(['Bozen', 'IT', 'Trentino-South Tyrol'])).toBe('E');
+  expect(oDirection(['Bern', 'CH'])).toBe('E');
+  expect(oDirection(['Vaud', 'CH'])).toBe('W');
+  expect(oDirection(['Haute-Normandie', 'FR'])).toBe('W');
+  expect(oDirection(['Antwerp', 'BE'])).toBe('E');
+  expect(oDirection(['Namur', 'BE'])).toBe('W');
+  expect(oDirection(['Otago', 'NZ'])).toBeUndefined();
+  expect(oDirection(null)).toBeUndefined();
+});
+
 it('finds the sectors a launch faces from the fall of the ground around it', () => {
   // 30 m cells, ground falling 0.3 m per metre to the south and flat elsewhere: a south-facing slope.
   const size = 41, z = Array.from({ length: size * size }, (_, i) => 1000 - Math.max(0, Math.floor(i / size) - 20) * 9);
-  const slope = { z, width: size, height: size, x: 20.5, y: 20.5, dxM: 30, dyM: 30 };
+  const slope = { z, width: size, height: size, x: 20, y: 20, dxM: 30, dyM: 30 };
   expect(launchGround(slope)).toEqual({ altitudeM: 1000, wind: 2 << 8 });
   // A summit falls every way alike.
   const peak = { ...slope, z: Array.from({ length: size * size }, (_, i) => 1000 - Math.hypot(i % size - 20, Math.floor(i / size) - 20) * 9) };
   expect(launchGround(peak).wind).toBe(0xaaaa);
   expect(launchGround({ ...slope, z: new Array(size * size).fill(500) }).wind).toBe(0);
+  // Ground cut off within 500 m, at a tile edge, gives no sectors.
+  expect(launchGround({ ...slope, x: 10 })).toEqual({ altitudeM: 1000, wind: 0 });
 });

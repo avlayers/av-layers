@@ -104,9 +104,22 @@ const optional = <T>(values: T[], empty: T) => values.some(value => value !== em
 const BEARINGS: Readonly<Record<string, number>> = Object.fromEntries(
   ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'].map((name, i) => [name, i * 22.5]));
 const WORDS: Readonly<Record<string, string>> = { NORTH: 'N', EAST: 'E', SOUTH: 'S', WEST: 'W' };
-/** A written direction as a bearing: a compass point (German O for E too), a word, or degrees; NaN otherwise. */
-function bearing(text: string): number {
-  const word = text.trim().toUpperCase(), name = WORDS[word] ?? word.replace(/O/g, 'E');
+/** Where launches write O for east (Ost, Oost, öst); in French, Spanish, Portuguese and Italian it is west. */
+const O_EAST = new Set(['DE', 'AT', 'NL', 'LI', 'DK', 'NO', 'SE']);
+const O_WEST = new Set(['FR', 'BE', 'ES', 'PT', 'IT', 'MC', 'AD', 'CH', 'MX', 'GT', 'HN', 'SV', 'NI', 'CR', 'PA', 'CU', 'DO', 'CO', 'VE', 'EC', 'PE', 'BO', 'CL', 'AR', 'UY', 'PY', 'BR']);
+const DUTCH_OR_GERMAN = new Set(['West Flanders', 'East Flanders', 'Antwerp', 'Limburg', 'Flemish Brabant', 'Bozen']);
+const FRENCH_OR_ITALIAN_CH = new Set(['Genève', 'Vaud', 'Neuchâtel', 'Jura', 'Fribourg', 'Valais', 'Ticino']);
+
+/** What a written O means in `region`: E, W, or undefined where the language is unknown. */
+export function oDirection(region: Region | null): 'E' | 'W' | undefined {
+  const [name = '', country = ''] = region ?? [];
+  if (O_EAST.has(country) || DUTCH_OR_GERMAN.has(name) || (country === 'CH' && !FRENCH_OR_ITALIAN_CH.has(name))) return 'E';
+  return O_WEST.has(country) ? 'W' : undefined;
+}
+
+/** A written direction as a bearing: a compass point (O read as `o`), a word, or degrees; NaN otherwise. */
+function bearing(text: string, o: 'E' | 'W' | undefined): number {
+  const word = text.trim().toUpperCase(), name = WORDS[word] ?? (o ? word.replace(/O/g, o) : word);
   if (name in BEARINGS) return BEARINGS[name]!;
   return /^\d{1,3}$/.test(word) && Number(word) <= 360 ? Number(word) % 360 : NaN;
 }
@@ -116,14 +129,17 @@ function sectorsAt(degrees: number): number {
   return Math.abs(at - low - 0.5) < 1e-9 ? 1 << low % 8 | 1 << (low + 1) % 8 : 1 << Math.round(at) % 8;
 }
 /**
- * Sectors a free-text wind direction names, as OpenStreetMap launches write it: lists split by `;` or `,` of compass
- * points, words or degrees, `A-B` as the clockwise arc from A to B, and `*` for all. Unreadable parts are skipped.
+ * Sectors a free-text wind direction names, as OpenStreetMap launches write it: lists split by `;`, `,`, `/` or `.` of
+ * compass points, words or degrees, `A-B` as the clockwise arc from A to B, and `*` for all. A text that also writes W
+ * reads O as east, one that writes E reads it as west, and otherwise O means `o`; parts that stay unreadable are skipped.
  */
-export function writtenSectors(text: string | null | undefined): number {
+export function writtenSectors(text: string | null | undefined, o?: 'E' | 'W'): number {
+  const points = (text ?? '').toUpperCase().split(/[^A-Z]+/).map(word => WORDS[word] ?? word).filter(word => word in BEARINGS);
+  const meaning = points.some(word => word.includes('W')) ? 'E' : points.some(word => word.includes('E')) ? 'W' : o;
   let mask = 0;
-  for (const part of (text ?? '').split(/[;,]/).map(item => item.trim()).filter(Boolean)) {
+  for (const part of (text ?? '').split(/[;,/]|\.(?!\d)/).map(item => item.trim()).filter(Boolean)) {
     if (part === '*') return 255;
-    const [from, to, ...rest] = part.split('-').map(bearing);
+    const [from, to, ...rest] = part.split('-').map(item => bearing(item, meaning));
     if (rest.length || Number.isNaN(from!)) continue;
     if (to === undefined) { mask |= sectorsAt(from!); continue; }
     if (Number.isNaN(to)) continue;
@@ -144,10 +160,10 @@ const noTerrain: TerrainFinder = () => undefined;
  * beside a good one counts as at least possible, since a launch takes wind up to 45° across its slope, even where the
  * source marks it unsuitable (ParaglidingEarth marks every sector it does not rate).
  */
-export function launchWind(site: Pick<SourceSite, 'wind' | 'tags'>, terrain: LaunchTerrain | undefined): { code: number; estimated: boolean } {
+export function launchWind(site: Pick<SourceSite, 'wind' | 'tags'>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
   const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
   const written = [wind?.direction_ideal, wind?.direction, tags?.['free_flying:site_orientation'], tags?.['free_flying:orientation']]
-    .reduce((mask, text) => mask | writtenSectors(text), 0);
+    .reduce((mask, text) => mask | writtenSectors(text, o), 0);
   let levels: number[] = COMPASS.map((_, i) => level(i) || (written >> i & 1 ? 2 : 0)), estimated = false;
   if (!levels.some(Boolean) && terrain?.wind) { levels = COMPASS.map((_, i) => terrain.wind >> (2 * i) & 3); estimated = true; }
   const code = levels.reduce<number>((code, value, i) => {
@@ -163,14 +179,14 @@ function sourceRef(site: SourceSite): number {
 }
 
 /** Each tile's launches, a section per source, with wind directions and source ids. */
-export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noTerrain): Map<number, SiteTile> {
+export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noTerrain, regionOf: RegionFinder = () => null): Map<number, SiteTile> {
   const tiles = new Map<number, SiteTile>();
   for (const [key, bySource] of launchRows(collection)) {
     const tile: SiteTile = {};
     for (const source of Object.keys(SITE_SOURCES) as SourceId[]) {
       const list = bySource.get(source);
       if (!list) continue;
-      const winds = list.map(row => launchWind(row.site, terrainAt(row.lat / SCALE, row.lon / SCALE)));
+      const winds = list.map(row => launchWind(row.site, terrainAt(row.lat / SCALE, row.lon / SCALE), oDirection(regionOf(row.lat / SCALE, row.lon / SCALE))));
       const wind = optional(winds.map(({ code }) => code), 0), est = optional(winds.map(({ estimated }) => estimated ? 1 : 0), 0);
       const ref = optional(list.map(row => sourceRef(row.site)), 0);
       tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}) };
@@ -281,7 +297,7 @@ async function main(args: readonly string[]): Promise<void> {
   const launches = [...launchRows(collection).values()].flatMap(bySource => [...bySource.values()].flat()).map(row => ({ lat: row.lat / SCALE, lon: row.lon / SCALE }));
   await mkdir(new URL('.', pathToFileURL(terrainPath)), { recursive: true });
   const terrain = await launchTerrain(launches, terrainPath), terrainAt: TerrainFinder = (lat, lon) => terrain.get(`${lat.toFixed(5)},${lon.toFixed(5)}`);
-  const tiles = siteTiles(collection, terrainAt), searchIndex = siteIndex(collection, regionOf, places, 40, terrainAt), index = `${JSON.stringify(searchIndex)}\n`;
+  const tiles = siteTiles(collection, terrainAt, regionOf), searchIndex = siteIndex(collection, regionOf, places, 40, terrainAt), index = `${JSON.stringify(searchIndex)}\n`;
   const bodies = [...tiles].map(([key, tile]) => [key, `${JSON.stringify(tile)}\n`] as const);
   const hash = createHash('sha256');
   for (const [key, body] of [...bodies, ['index', index] as const]) hash.update(`${key}\n${body}`);
