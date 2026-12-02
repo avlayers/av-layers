@@ -54,7 +54,7 @@ interface LayerRecord {
   readonly scalar?: ScalarLayerRecord;
   /** Layer picker and legend name; defaults to the descriptor label. */
   readonly shortName?: string;
-  /** Drawn by its own map channel (rain, convergence) and never offered as a Field. */
+  /** Drawn by its own map channel (rain) and never offered as a Field. */
   readonly hidden?: true;
 }
 
@@ -75,7 +75,7 @@ const CLIMB: readonly RgbaStop[] = [
 ];
 
 /**
- * Convergence in a diverging blue-to-crimson swatch, as drawn for 2–4 km grids (m/s): blue sink, a clear
+ * Convergence in a diverging blue-to-crimson swatch, as drawn for grids up to 4.5 km (m/s): blue sink, a clear
  * neutral band, then pale rose through red to deep crimson. It shares no hue run with Climb's green-to-magenta
  * ramp, so an up/down map never reads as thermal strength. Sink draws lighter than ascent.
  */
@@ -135,8 +135,8 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'wind-gust-10m': {},
   'bl-mean-wind-u': {},
   'bl-mean-wind-v': {},
-  // Drawn only by the Convergence overlay (Layers → Conv), never as the primary Field.
-  'bl-convergence': { shortName: 'Convergence', hidden: true, scalar: {
+  // A Field; its lines also draw over any Field as the Conv lines layer.
+  'bl-convergence': { shortName: 'Convergence', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
     help: 'Rising and sinking air, terrain flow and wave removed'

@@ -38,16 +38,31 @@ function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, heig
   return { values: sums, valid: ok, width: w, height: h };
 }
 
+/** A drawn contour spans at least this far, in metres and in mosaic texels: a speck or a single small cell is not a line, and a piece of a line between showers still is. */
+const LINE_MIN_EXTENT_M = 6000, LINE_MIN_CELLS = 3;
+const METRES_PER_DEGREE = 111_195;
+
+/** Whether the contour `line` (lon/lat) spans `minExtentM` across the diagonal of its bounds, so a contour cut by the edge of the view never passes where the whole one would not. */
+function longEnough(line: [number, number][], minExtentM: number): boolean {
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (const [lon, lat] of line) { west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat); }
+  return Math.hypot((east - west) * METRES_PER_DEGREE * Math.cos((south + north) * Math.PI / 360), (north - south) * METRES_PER_DEGREE) >= minExtentM;
+}
+
+/** Whether lines can be traced on `grid`: grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M` smear them out. */
+export const linesTraceable = (grid: Grid): boolean => gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
+
 /**
  * The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic`
- * on `grid`, then mapped to lon/lat; none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
+ * on `grid`, then mapped to lon/lat, keeping those long enough (`longEnough`); none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
  */
 export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid, geometry: GridGeometry = prepareGridGeometry(grid)): LineCollection {
   const levels = scalarLayer(layer)?.lines ?? [], { stride, originX, originY } = mosaic;
-  if (!levels.length || gridSpacingM(grid) > CONVERGENCE_LINE_MAX_SPACING_M) return EMPTY;
+  if (!levels.length || !linesTraceable(grid)) return EMPTY;
   const full = { values: mosaic.values, valid: mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), width: mosaic.width, height: mosaic.height };
   const coarse = full.width * full.height > TRACE_TEXELS, field = coarse ? halve(full.values, full.valid, full.width, full.height) : full;
   const units = mosaic.scale * scalarScale(layer, grid), step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;
+  const minExtentM = Math.max(LINE_MIN_EXTENT_M, LINE_MIN_CELLS * gridSpacingM(grid) * stride);
   // Texel nodes sit at the centres of their stride blocks; a halved node at the centre of its 2×2 texels.
   const toGeo = (x: number, y: number): [number, number] => {
     const tx = x * step + shift, ty = y * step + shift;
@@ -56,7 +71,7 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   };
   return { type: 'FeatureCollection', features: levels.flatMap((level, index) =>
     contourLines(field.values, field.width, field.height, level * units + mosaic.offset, (x, y) => [x, y], { valid: field.valid })
-      .flatMap(line => unwrap(line.map(([x, y]) => toGeo(x, y))))
+      .flatMap(line => unwrap(line.map(([x, y]) => toGeo(x, y)))).filter(line => longEnough(line, minExtentM))
       .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }))) };
 }
 

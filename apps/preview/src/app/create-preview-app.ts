@@ -6,7 +6,7 @@ import { BasemapChannel } from '../features/map/basemap';
 import { CoverageSeam } from '../features/map/coverage-seam';
 import { createMap, createMapCamera } from '../features/map/map-controller';
 import { createPreviewGeography } from '../features/map/preview-geography';
-import { ConvergenceOverlay } from '../features/lift-map/convergence-overlay';
+import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { RasterOverlay } from '../features/raster/raster-overlay';
@@ -22,7 +22,7 @@ import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
-import { markFieldless } from '../features/forecast/forecast-model';
+import { markFieldless, markNumericUnavailable } from '../features/forecast/forecast-model';
 import { LiftRouter } from './lift-router';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
@@ -31,6 +31,7 @@ import { installMapReadout, type MapReadout } from '../features/lift-map/map-rea
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
+import { singleKeysEnabled } from '../features/controls/shortcut-list';
 import { apiBaseUrl, offlineFixture, type Services } from './services';
 import { reportLiftFallback } from './lift-fallback-report';
 import type { DiscoveryHandoff } from './discovery-handoff';
@@ -92,17 +93,17 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const numericSource = { baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
     let readout: MapReadout | null = null;
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
-    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => {
-      if (!markFieldless(buildId)) return;
-      // After the load that found it settles; a field layer on screen falls back to lift.
-      queueMicrotask(() => {
-        if (state.destroyed || ctx.build()?.manifest.buildId !== buildId) return;
-        const before = ctx.intent().customLayer;
-        ops.syncLayers();
-        if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
-      });
-    } };
-    const convergence = new ConvergenceOverlay(map, new FieldMapSource(fieldSource), { budget: preparationBudget, view: ctx.intent() });
+    // After the load that found it settles; a field layer on screen falls back to lift.
+    const dropFields = (buildId: string | null) => queueMicrotask(() => {
+      if (state.destroyed || (buildId !== null && ctx.build()?.manifest.buildId !== buildId)) return;
+      const before = ctx.intent().customLayer;
+      ops.syncLayers();
+      if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
+    });
+    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => { if (markFieldless(buildId)) dropFields(buildId); } };
+    // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
+    let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
+    const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         convergence.follow(next.displayed);
@@ -118,12 +119,15 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       },
       beforeReveal: selection => { wind.session.beforeRasterReveal(selection); ops.syncSky(selection); },
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
-      onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); }
+      onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); },
+      // No GPU for map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
+      onDeviceUnavailable: () => { markNumericUnavailable(); dropFields(null); }
     }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(numericSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
       protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged
     }), preparationBudget);
+    fieldScene = () => overlay.scene();
     const cur = ctx.intent();
     live.sky = new SkyComposite(map, services.api, {
       theme: cur.theme, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
@@ -182,7 +186,6 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
           const frames = renderedFrames(current.manifest).map(frame => frame.id);
           const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork());
           overlay.preferPreviewFrames(intent.frames, intent.near);
-          convergence.preferFrames(intent.frames, intent.near);
           live.wind?.session.preferFrames(intent.frames);
           live.sky?.preferFrames(intent.frames);
         }
@@ -240,6 +243,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
 
     const signal = ctx.lifecycle.signal;
     publishDockClearance(root, signal);
+    let hintTimer: ReturnType<typeof setTimeout> | null = null;
     installShortcuts({
       root, signal, store, commands,
       point: { isOpen: point.isOpen, close: point.close, dismiss: target => point.feature.dismiss(target, map.getContainer()) },
@@ -249,7 +253,25 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         const frames = renderedFrames(current.manifest), index = frames.findIndex(frame => frame.id === ctx.selectedFrame());
         ops.selectIndex(Math.max(0, Math.min(frames.length - 1, index + step)), 'replace');
         return true;
-      }
+      },
+      stepDay: step => {
+        const current = ctx.build();
+        if (!current || !ctx.forecastSession.ensureLive()) return false;
+        const frames = renderedFrames(current.manifest), index = frames.findIndex(frame => frame.id === ctx.selectedFrame());
+        if (index < 0) return false;
+        // The frame nearest the same time a day away, within the run.
+        const target = Date.parse(frames[index]!.validTime) + step * 86_400_000;
+        let best = index;
+        frames.forEach((frame, i) => { if (Math.abs(Date.parse(frame.validTime) - target) < Math.abs(Date.parse(frames[best]!.validTime) - target)) best = i; });
+        ops.selectIndex(best, 'replace');
+        return true;
+      },
+      hint: text => {
+        writer.notices({ hint: text });
+        if (hintTimer !== null) clearTimeout(hintTimer);
+        hintTimer = setTimeout(() => { hintTimer = null; if (store.view.notices.value.hint === text) writer.notices({ hint: '' }); }, 3000);
+      },
+      singleKeys: singleKeysEnabled
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
     if (timeInput) {

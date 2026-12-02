@@ -231,6 +231,8 @@ export function WeatherChannelDock(props: {
   units: UnitSystem;
   windSupported: boolean;
   convergenceSupported: boolean;
+  /** Why a shown channel cannot draw on this build; its button stays visible but does nothing. */
+  channelBlocked?: Partial<Record<WeatherChannelKey, string>>;
   /** The selected Field, which the Field channel shows or hides. */
   field: 'lift' | LayerId;
   windVisible: boolean;
@@ -243,7 +245,7 @@ export function WeatherChannelDock(props: {
   cloudsVisible: boolean;
   rainVisible: boolean;
   isobarsVisible: boolean;
-  convergenceVisible: boolean;
+  convergenceLinesVisible: boolean;
   peeking: boolean;
   disabled: boolean;
   onToggleChannel: (channel: WeatherChannelKey) => void;
@@ -346,9 +348,10 @@ export function WeatherChannelDock(props: {
 
   const channelUnderlyingOn = (key: WeatherChannelKey): boolean => props[weatherChannel(key).visibility];
 
+  const blockedReason = (key: DockChannelKey): string | undefined => key === 'peek' ? undefined : props.channelBlocked?.[key];
   const channelActive = (key: DockChannelKey): boolean => {
     if (key === 'peek') return props.peeking;
-    if (props.peeking) return false;
+    if (props.peeking || blockedReason(key)) return false;
     return channelUnderlyingOn(key);
   };
 
@@ -363,13 +366,15 @@ export function WeatherChannelDock(props: {
   const activeIsOn = activeInfoKey ? channelActive(activeInfoKey) : false;
   const windPausedActive = props.windVisible && props.windPaused && props.windStyle !== 'barbs';
   const dataState = (key: DockChannelKey) => key === 'peek' ? undefined : props.channelStatus[key];
-  const stateBadge = (key: DockChannelKey) => !activeIsOn ? 'OFF'
+  const stateBadge = (key: DockChannelKey) => blockedReason(key) ? 'NOT HERE'
+    : !activeIsOn ? 'OFF'
     : dataState(key) === 'loading' ? 'LOADING'
     : dataState(key) === 'unavailable' ? 'UNAVAILABLE'
     : key === 'wind' && windPausedActive ? 'PAUSED'
     : 'ON';
 
   const triggerAction = (key: DockChannelKey) => {
+    if (blockedReason(key)) return;
     if (key === 'peek') props.onSetPeeking(!props.peeking);
     else props.onToggleChannel(key);
   };
@@ -390,14 +395,17 @@ export function WeatherChannelDock(props: {
           const mutedByPeek = props.peeking && channelUnderlyingOn(key);
           const isInspected = touchInspectKey === key;
           const state = isActive ? dataState(key) : undefined, stateLabel = state === 'loading' || state === 'unavailable' ? `, ${state}` : '';
+          const blocked = blockedReason(key);
           return (
             <button
               key={key}
               id={channel.id}
               type="button"
-              class={`icon-channel-btn${isActive ? ' is-active' : ''}${mutedByPeek ? ' is-peek-muted' : ''}${isInspected ? ' is-inspected' : ''}${stateLabel ? ` is-${state}` : ''}`}
-              aria-label={`${channelTitle(channel)} (${isActive ? (key === 'wind' && windPausedActive ? 'paused' : 'on') + stateLabel : mutedByPeek ? 'temporarily hidden while peeking' : 'off'})`}
+              class={`icon-channel-btn${isActive ? ' is-active' : ''}${mutedByPeek ? ' is-peek-muted' : ''}${isInspected ? ' is-inspected' : ''}${stateLabel ? ` is-${state}` : ''}${blocked ? ' is-blocked' : ''}`}
+              aria-label={`${channelTitle(channel)} (${blocked ? `not available: ${blocked}` : isActive ? (key === 'wind' && windPausedActive ? 'paused' : 'on') + stateLabel : mutedByPeek ? 'temporarily hidden while peeking' : 'off'})`}
               aria-pressed={isActive}
+              aria-disabled={blocked ? 'true' : undefined}
+              aria-keyshortcuts={channel.shortcut && !channel.shortcut.includes(' ') ? channel.shortcut : undefined}
               aria-busy={state === 'loading' || undefined}
               disabled={props.disabled}
               onPointerEnter={e => { if (e.pointerType !== 'touch') enterChannelHover(key); }}
@@ -413,7 +421,7 @@ export function WeatherChannelDock(props: {
                     setTouchInspectKey(key);
                     armTouchAutoDismiss();
                   } else {
-                    props.onToggleChannel(key);
+                    if (!blocked) props.onToggleChannel(key);
                     armTouchAutoDismiss();
                   }
                 } else {
@@ -426,7 +434,7 @@ export function WeatherChannelDock(props: {
                   touchChannelHandledRef.current = false;
                   return;
                 }
-                props.onToggleChannel(key);
+                if (!blocked) props.onToggleChannel(key);
               }}
             >
               <ChannelGlyph channel={channel} windStyle={props.windStyle} />
@@ -521,6 +529,7 @@ export function WeatherChannelDock(props: {
               units: props.units
             })}
           </p>
+          {blockedReason(activeDesc.key) ? <p class="hover-card-detail hover-card-blocked">{blockedReason(activeDesc.key)}</p> : null}
 
           {activeDesc.key === 'wind' ? (
             <div class="hover-encoding-group" role="group" aria-label="Wind display style">
@@ -558,7 +567,7 @@ export function WeatherChannelDock(props: {
             </div>
           ) : null}
 
-          {touchInspectKey === activeDesc.key ? (
+          {touchInspectKey === activeDesc.key && !blockedReason(activeDesc.key) ? (
             <button
               type="button"
               class="hover-card-action"

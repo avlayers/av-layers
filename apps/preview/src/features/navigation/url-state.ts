@@ -39,12 +39,10 @@ export function previewQuery(search: string, offline: boolean) {
   const wstyle = params.get('wstyle');
   const units = params.get('units');
   const theme = params.get('theme');
-  // Convergence was once a Field (`layer=bl-convergence`); such links now open its overlay over Lift.
-  const convergenceLink = layer === 'bl-convergence';
   return {
     model: queryModel(params, offline),
     reference,
-    layer: layer && !isLiftLayer(layer) && !convergenceLink ? layer : null,
+    layer: layer && !isLiftLayer(layer) ? layer : null,
     opacity: opacity === null ? null : Math.min(1, Math.max(0, opacity)),
     validTime: params.get('t'),
     theme: parseMapTheme(theme),
@@ -53,7 +51,9 @@ export function previewQuery(search: string, offline: boolean) {
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
-    convergenceVisible: parseFlag(params.get('conv')) ?? (convergenceLink ? true : null),
+    // `convlines` shows convergence lines. `conv` (fill over the Field, before Convergence was a Field again)
+    // reads as lines over the linked field. A Convergence Field link without either opens with its lines.
+    convergenceLinesVisible: parseFlag(params.get('convlines')) ?? parseFlag(params.get('conv')) ?? (layer === 'bl-convergence' ? true : null),
     ascentOnly: parseFlag(params.get('ascent')),
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
@@ -81,7 +81,7 @@ export function previewUrl(pathname: string, state: {
   cloudsVisible?: boolean;
   rainVisible?: boolean;
   isobarsVisible?: boolean;
-  convergenceVisible?: boolean;
+  convergenceLinesVisible?: boolean;
   ascentOnly?: boolean;
   windVisible?: boolean;
   windStyle?: WindStyleParam;
@@ -101,7 +101,9 @@ export function previewUrl(pathname: string, state: {
   if (state.cloudsVisible === false) params.set('clouds', '0');
   if (state.rainVisible === false) params.set('rain', '0');
   if (state.isobarsVisible === true) params.set('isobars', '1');
-  if (state.convergenceVisible === true) params.set('conv', '1');
+  // A Convergence Field reads as lines on without the flag, so its lines are always written.
+  if (state.layer === 'bl-convergence' && state.convergenceLinesVisible !== undefined) params.set('convlines', state.convergenceLinesVisible ? '1' : '0');
+  else if (state.convergenceLinesVisible === true) params.set('convlines', '1');
   if (state.ascentOnly === true) params.set('ascent', '1');
   if (state.windVisible !== undefined) params.set('wind', state.windVisible ? '1' : '0');
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);

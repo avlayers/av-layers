@@ -54,3 +54,75 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   expect(button.focus).toHaveBeenCalledOnce();
   controller.abort();
 });
+
+it('toggles fields, layers and settings by key, also from a focused button, and says why a key cannot act', () => {
+  class Element extends EventTarget {
+    id = ''; isConnected = true; focus = vi.fn(); tag = 'div';
+    matches(selector: string) { return selector === 'button' ? this.tag === 'button' : selector.split(',').includes(this.tag); }
+    contains() { return false; }
+  }
+  const doc = Object.assign(new EventTarget(), { activeElement: null as Element | null });
+  vi.stubGlobal('HTMLElement', Element);
+  vi.stubGlobal('Node', Element);
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', new EventTarget());
+  const intent = { customLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, peeking: false, theme: 'stone' };
+  const layers = [{ id: 'lift' }, { id: 'thermal-velocity' }];
+  const commands = {
+    selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
+  };
+  const hint = vi.fn();
+  let singleKeys = true;
+  const linesButton = Object.assign(new Element(), { id: 'toggle-convergence-lines' });
+  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#toggle-convergence-lines' ? linesButton : null });
+  const controller = new AbortController();
+  installShortcuts({
+    root: root as unknown as HTMLElement, signal: controller.signal,
+    store: { view: { intent: { value: intent }, forecast: { value: { layers } }, wind: { value: { supported: true } } } } as unknown as PreviewStore,
+    commands: commands as unknown as PreviewCommands,
+    point: { isOpen: () => false, close() {}, dismiss() {} },
+    stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys
+  });
+  const key = (value: string, options: { target?: Element; code?: string; shiftKey?: boolean; altGr?: boolean } = {}) => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: value, code: options.code ?? '', repeat: false, shiftKey: !!options.shiftKey, altKey: !!options.altGr, ctrlKey: !!options.altGr, metaKey: false });
+    Object.defineProperty(event, 'target', { value: options.target ?? new Element() });
+    doc.dispatchEvent(event);
+    return event;
+  };
+  const button = Object.assign(new Element(), { tag: 'button' }), input = Object.assign(new Element(), { tag: 'input' });
+
+  key('l'); key('T', { target: button });
+  expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
+  // This model has no Convergence: the key says so and changes nothing.
+  key('c');
+  expect(commands.selectLayer).toHaveBeenCalledTimes(2);
+  expect(hint).toHaveBeenLastCalledWith('This model has no Convergence');
+  key('n'); key('o'); key('r'); key('h');
+  expect(commands.toggleWeatherLayer.mock.calls).toEqual([['convergenceLines'], ['clouds'], ['rain'], ['lift']]);
+  key('a'); key('u'); key('.');
+  expect(commands.selectReference).toHaveBeenCalledWith('msl');
+  expect(commands.setUnits).toHaveBeenCalledWith('imperial');
+  expect(commands.setOpacity).toHaveBeenCalledWith(0.6);
+  key('s');
+  expect(commands.setAscentOnly).not.toHaveBeenCalled();
+  expect(hint).toHaveBeenLastCalledWith('Ascent only applies to the Convergence field');
+  // A non-Latin layout reaches letters by key position.
+  key('д', { code: 'KeyL' });
+  expect(commands.selectLayer).toHaveBeenLastCalledWith('lift');
+  // AltGr letters (Polish ą) type a character, never a shortcut.
+  key('ą', { code: 'KeyA', altGr: true });
+  expect(commands.selectReference).toHaveBeenCalledTimes(1);
+  // Typing, and Space on a button, belong to the control.
+  key('r', { target: input });
+  expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);
+  expect(key(' ', { target: button, code: 'Space' }).defaultPrevented).toBe(false);
+  // Shift+arrows belong to the map; Page Down steps a day.
+  expect(key('ArrowRight', { shiftKey: true }).defaultPrevented).toBe(false);
+  expect(key('PageDown').defaultPrevented).toBe(true);
+  // Single keys off: letters do nothing, Page Up still works.
+  singleKeys = false;
+  key('o');
+  expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);
+  expect(key('PageUp').defaultPrevented).toBe(true);
+  controller.abort();
+});

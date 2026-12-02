@@ -1,5 +1,5 @@
 import { getProduct } from '@av/contracts/models';
-import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
+import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { sha256 } from './coverage';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { Problem, fail, validateId, ensureLive } from './http';
@@ -217,9 +217,9 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     fail(503, 'publication-invalid', 'Publication does not match admitted product');
   }
   const admitted = { ...product, layers: m.layers };
-  const matches = (legacyRainTiles: boolean, legacyConvergence?: 'pre-upfit' | 'v1') => sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyRainTiles, legacyConvergence }), m));
+  const matches = (legacyRainTiles: boolean, legacyConvergence?: LegacyConvergence) => sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyRainTiles, legacyConvergence }), m));
   // Legacy rain tiles and convergence: delete each legacy branch once builds published before that change have expired.
-  if (product.terrainSubdivisionFactor === undefined || ![false, true].some(rain => ([undefined, 'v1', 'pre-upfit'] as const).some(convergence => matches(rain, convergence)))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
+  if (product.terrainSubdivisionFactor === undefined || ![false, true].some(rain => ([undefined, 'v2', 'v1', 'pre-upfit'] as const).some(convergence => matches(rain, convergence)))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
   let plan: ReturnType<typeof planWholeDomainGrid>;
   try { plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor); }
   catch { return fail(503, 'publication-invalid', 'Invalid product grid'); }

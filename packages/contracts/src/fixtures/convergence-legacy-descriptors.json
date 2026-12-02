@@ -1,0 +1,1396 @@
+{
+ "gfs/v2": {
+  "layers": {
+   "bl-convergence": {
+    "id": "bl-convergence",
+    "kind": "scalar",
+    "label": "Convergence · BL up/down (experimental)",
+    "quantity": "boundary-layer-unexplained-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v2",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-terrain-w": {
+    "id": "bl-terrain-w",
+    "kind": "scalar",
+    "label": "Terrain- and wave-forced BL up/down",
+    "quantity": "boundary-layer-explained-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v2",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-wind-convergence": {
+    "id": "bl-wind-convergence",
+    "kind": "scalar",
+    "label": "10 m wind convergence",
+    "quantity": "10m-wind-convergence",
+    "units": "1/s",
+    "verticalReference": "surface",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v2",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   }
+  },
+  "method": {
+   "id": "native-convergence-v2",
+   "requiredInputs": [
+    "terrainM",
+    "surfacePressurePa",
+    "temp2mK",
+    "sensibleHeatFluxWm2",
+    "latentHeatFluxWm2",
+    "precipitationMmPerHour",
+    "pblHeightM",
+    "hgtM",
+    "tempK",
+    "spfhKgKg",
+    "omegaPaS",
+    "u10mMps",
+    "v10mMps",
+    "uWindMps",
+    "vWindMps",
+    "pressureLevelsHpa"
+   ],
+   "inputs": {
+    "terrainM": {
+     "id": "terrainM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "MSL",
+     "timeSupport": "static",
+     "missingness": "explicit-cell-mask"
+    },
+    "surfacePressurePa": {
+     "id": "surfacePressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "temp2mK": {
+     "id": "temp2mK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "cell",
+     "verticalReference": "2 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "sensibleHeatFluxWm2": {
+     "id": "sensibleHeatFluxWm2",
+     "quantity": "upward-sensible-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "latentHeatFluxWm2": {
+     "id": "latentHeatFluxWm2",
+     "quantity": "upward-latent-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "precipitationMmPerHour": {
+     "id": "precipitationMmPerHour",
+     "quantity": "liquid-water-equivalent-precipitation-rate",
+     "units": "mm/h",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "pblHeightM": {
+     "id": "pblHeightM",
+     "quantity": "boundary-layer-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "hgtM": {
+     "id": "hgtM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "level-cell",
+     "verticalReference": "MSL at profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "tempK": {
+     "id": "tempK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "level-cell",
+     "verticalReference": "profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "spfhKgKg": {
+     "id": "spfhKgKg",
+     "quantity": "specific-humidity",
+     "units": "kg/kg",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "omegaPaS": {
+     "id": "omegaPaS",
+     "quantity": "pressure-vertical-velocity",
+     "units": "Pa/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "u10mMps": {
+     "id": "u10mMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "v10mMps": {
+     "id": "v10mMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "uWindMps": {
+     "id": "uWindMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "vWindMps": {
+     "id": "vWindMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "pressureLevelsHpa": {
+     "id": "pressureLevelsHpa",
+     "quantity": "air-pressure-coordinate",
+     "units": "hPa",
+     "dimensions": "level",
+     "verticalReference": "strictly decreasing isobaric levels",
+     "timeSupport": "static",
+     "missingness": "all-levels-required"
+    }
+   },
+   "outputs": [
+    "bl-convergence",
+    "bl-terrain-w",
+    "bl-wind-convergence"
+   ],
+   "spatialSupport": "gaussian-neighborhood",
+   "parameters": {
+    "lowerDepthFraction": 0.25,
+    "minimumDepthM": 300,
+    "showerRateMmPerHour": 1,
+    "filterWidthCells": 1,
+    "minimumFilterSigmaM": 6000,
+    "filterTruncationSigmas": 3,
+    "minimumFilterWeight": 0.5,
+    "terrainDecayCells": 1,
+    "minimumTerrainDecayM": 1500,
+    "aloftBaseAboveLayerM": 1000,
+    "aloftDepthM": 1500,
+    "minimumAloftSpanM": 1000,
+    "aloftCalmWindMps": 5,
+    "aloftWaveWindMps": 10,
+    "aloftReliefBlockM": 20000,
+    "aloftFlatReliefM": 200,
+    "aloftWaveReliefM": 500,
+    "maximumAloftRemovalSpacingM": 4500,
+    "minimumLevelAglM": 20,
+    "minimumSolarElevationDeg": -0.833
+   },
+   "caveats": [
+    "All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.",
+    "Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.",
+    "Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.",
+    "bl-convergence is the filtered mean less the larger of two same-sign parts, never past zero: the layer mean of level wind dot terrain slope times exp(-AGL / max(terrainDecayCells rows, minimumTerrainDecayM)), and, where rows are up to maximumAloftRemovalSpacingM apart, mean w over aloftDepthM above h + aloftBaseAboveLayerM (wave), weighted 0 to 1 by wind speed there (aloftCalmWindMps to aloftWaveWindMps) and by terrain relief over 3x3 aloftReliefBlockM blocks (aloftFlatReliefM to aloftWaveReliefM)."
+   ]
+  }
+ },
+ "gfs/v1": {
+  "layers": {
+   "bl-convergence": {
+    "id": "bl-convergence",
+    "kind": "scalar",
+    "label": "Convergence · BL up/down (experimental)",
+    "quantity": "boundary-layer-mean-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-terrain-w": {
+    "id": "bl-terrain-w",
+    "kind": "scalar",
+    "label": "Terrain- and wave-forced BL up/down",
+    "quantity": "terrain-forced-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-wind-convergence": {
+    "id": "bl-wind-convergence",
+    "kind": "scalar",
+    "label": "10 m wind convergence",
+    "quantity": "10m-wind-convergence",
+    "units": "1/s",
+    "verticalReference": "surface",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   }
+  },
+  "method": {
+   "id": "native-convergence-v1",
+   "requiredInputs": [
+    "terrainM",
+    "surfacePressurePa",
+    "temp2mK",
+    "sensibleHeatFluxWm2",
+    "latentHeatFluxWm2",
+    "precipitationMmPerHour",
+    "pblHeightM",
+    "hgtM",
+    "tempK",
+    "spfhKgKg",
+    "omegaPaS",
+    "u10mMps",
+    "v10mMps",
+    "pressureLevelsHpa"
+   ],
+   "inputs": {
+    "terrainM": {
+     "id": "terrainM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "MSL",
+     "timeSupport": "static",
+     "missingness": "explicit-cell-mask"
+    },
+    "surfacePressurePa": {
+     "id": "surfacePressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "temp2mK": {
+     "id": "temp2mK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "cell",
+     "verticalReference": "2 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "sensibleHeatFluxWm2": {
+     "id": "sensibleHeatFluxWm2",
+     "quantity": "upward-sensible-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "latentHeatFluxWm2": {
+     "id": "latentHeatFluxWm2",
+     "quantity": "upward-latent-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "precipitationMmPerHour": {
+     "id": "precipitationMmPerHour",
+     "quantity": "liquid-water-equivalent-precipitation-rate",
+     "units": "mm/h",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "pblHeightM": {
+     "id": "pblHeightM",
+     "quantity": "boundary-layer-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "hgtM": {
+     "id": "hgtM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "level-cell",
+     "verticalReference": "MSL at profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "tempK": {
+     "id": "tempK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "level-cell",
+     "verticalReference": "profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "spfhKgKg": {
+     "id": "spfhKgKg",
+     "quantity": "specific-humidity",
+     "units": "kg/kg",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "omegaPaS": {
+     "id": "omegaPaS",
+     "quantity": "pressure-vertical-velocity",
+     "units": "Pa/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "u10mMps": {
+     "id": "u10mMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "v10mMps": {
+     "id": "v10mMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "pressureLevelsHpa": {
+     "id": "pressureLevelsHpa",
+     "quantity": "air-pressure-coordinate",
+     "units": "hPa",
+     "dimensions": "level",
+     "verticalReference": "strictly decreasing isobaric levels",
+     "timeSupport": "static",
+     "missingness": "all-levels-required"
+    }
+   },
+   "outputs": [
+    "bl-convergence",
+    "bl-terrain-w",
+    "bl-wind-convergence"
+   ],
+   "spatialSupport": "gaussian-neighborhood",
+   "parameters": {
+    "lowerDepthFraction": 0.25,
+    "minimumDepthM": 300,
+    "showerRateMmPerHour": 1,
+    "filterWidthCells": 1,
+    "minimumFilterSigmaM": 6000,
+    "filterTruncationSigmas": 3,
+    "minimumFilterWeight": 0.5,
+    "minimumLevelAglM": 20,
+    "minimumSolarElevationDeg": -0.833,
+    "terrainDecayMeanFactor": 0.375
+   },
+   "caveats": [
+    "All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.",
+    "Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.",
+    "Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors."
+   ]
+  }
+ },
+ "gfs/pre-upfit": {
+  "layers": {
+   "bl-convergence": {
+    "id": "bl-convergence",
+    "kind": "scalar",
+    "label": "Convergence · BL up/down (experimental)",
+    "quantity": "boundary-layer-mean-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-terrain-w": {
+    "id": "bl-terrain-w",
+    "kind": "scalar",
+    "label": "Terrain- and wave-forced BL up/down",
+    "quantity": "terrain-forced-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-wind-convergence": {
+    "id": "bl-wind-convergence",
+    "kind": "scalar",
+    "label": "10 m wind convergence",
+    "quantity": "10m-wind-convergence",
+    "units": "1/s",
+    "verticalReference": "surface",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   }
+  },
+  "method": {
+   "id": "native-convergence-v1",
+   "requiredInputs": [
+    "terrainM",
+    "surfacePressurePa",
+    "temp2mK",
+    "sensibleHeatFluxWm2",
+    "latentHeatFluxWm2",
+    "precipitationMmPerHour",
+    "pblHeightM",
+    "hgtM",
+    "tempK",
+    "spfhKgKg",
+    "omegaPaS",
+    "u10mMps",
+    "v10mMps",
+    "pressureLevelsHpa"
+   ],
+   "inputs": {
+    "terrainM": {
+     "id": "terrainM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "MSL",
+     "timeSupport": "static",
+     "missingness": "explicit-cell-mask"
+    },
+    "surfacePressurePa": {
+     "id": "surfacePressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "temp2mK": {
+     "id": "temp2mK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "cell",
+     "verticalReference": "2 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "sensibleHeatFluxWm2": {
+     "id": "sensibleHeatFluxWm2",
+     "quantity": "upward-sensible-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "latentHeatFluxWm2": {
+     "id": "latentHeatFluxWm2",
+     "quantity": "upward-latent-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "precipitationMmPerHour": {
+     "id": "precipitationMmPerHour",
+     "quantity": "liquid-water-equivalent-precipitation-rate",
+     "units": "mm/h",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "pblHeightM": {
+     "id": "pblHeightM",
+     "quantity": "boundary-layer-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "hgtM": {
+     "id": "hgtM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "level-cell",
+     "verticalReference": "MSL at profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "tempK": {
+     "id": "tempK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "level-cell",
+     "verticalReference": "profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "spfhKgKg": {
+     "id": "spfhKgKg",
+     "quantity": "specific-humidity",
+     "units": "kg/kg",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "omegaPaS": {
+     "id": "omegaPaS",
+     "quantity": "pressure-vertical-velocity",
+     "units": "Pa/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "u10mMps": {
+     "id": "u10mMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "v10mMps": {
+     "id": "v10mMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "pressureLevelsHpa": {
+     "id": "pressureLevelsHpa",
+     "quantity": "air-pressure-coordinate",
+     "units": "hPa",
+     "dimensions": "level",
+     "verticalReference": "strictly decreasing isobaric levels",
+     "timeSupport": "static",
+     "missingness": "all-levels-required"
+    }
+   },
+   "outputs": [
+    "bl-convergence",
+    "bl-terrain-w",
+    "bl-wind-convergence"
+   ],
+   "spatialSupport": "gaussian-neighborhood",
+   "parameters": {
+    "lowerDepthFraction": 0.25,
+    "minimumDepthM": 300,
+    "showerRateMmPerHour": 1,
+    "filterWidthCells": 1,
+    "minimumFilterSigmaM": 2000,
+    "filterTruncationSigmas": 3,
+    "minimumFilterWeight": 0.7,
+    "minimumLevelAglM": 20,
+    "minimumSolarElevationDeg": -0.833,
+    "terrainDecayMeanFactor": 0.375
+   },
+   "caveats": [
+    "All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.",
+    "Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.",
+    "Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld."
+   ]
+  }
+ },
+ "icon-eu/v2": {
+  "layers": {
+   "bl-convergence": {
+    "id": "bl-convergence",
+    "kind": "scalar",
+    "label": "Convergence · BL up/down (experimental)",
+    "quantity": "boundary-layer-unexplained-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v2",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-terrain-w": {
+    "id": "bl-terrain-w",
+    "kind": "scalar",
+    "label": "Terrain- and wave-forced BL up/down",
+    "quantity": "boundary-layer-explained-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v2",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-wind-convergence": {
+    "id": "bl-wind-convergence",
+    "kind": "scalar",
+    "label": "10 m wind convergence",
+    "quantity": "10m-wind-convergence",
+    "units": "1/s",
+    "verticalReference": "surface",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v2",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   }
+  },
+  "method": {
+   "id": "native-convergence-model-levels-v2",
+   "requiredInputs": [
+    "terrainM",
+    "surfacePressurePa",
+    "temp2mK",
+    "sensibleHeatFluxWm2",
+    "latentHeatFluxWm2",
+    "precipitationMmPerHour",
+    "pblHeightM",
+    "hgtM",
+    "tempK",
+    "spfhKgKg",
+    "omegaPaS",
+    "u10mMps",
+    "v10mMps",
+    "uWindMps",
+    "vWindMps",
+    "pressurePa"
+   ],
+   "inputs": {
+    "terrainM": {
+     "id": "terrainM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "MSL",
+     "timeSupport": "static",
+     "missingness": "explicit-cell-mask"
+    },
+    "surfacePressurePa": {
+     "id": "surfacePressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "temp2mK": {
+     "id": "temp2mK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "cell",
+     "verticalReference": "2 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "sensibleHeatFluxWm2": {
+     "id": "sensibleHeatFluxWm2",
+     "quantity": "upward-sensible-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "latentHeatFluxWm2": {
+     "id": "latentHeatFluxWm2",
+     "quantity": "upward-latent-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "precipitationMmPerHour": {
+     "id": "precipitationMmPerHour",
+     "quantity": "liquid-water-equivalent-precipitation-rate",
+     "units": "mm/h",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "pblHeightM": {
+     "id": "pblHeightM",
+     "quantity": "boundary-layer-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "hgtM": {
+     "id": "hgtM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "level-cell",
+     "verticalReference": "MSL at profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "tempK": {
+     "id": "tempK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "level-cell",
+     "verticalReference": "profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "spfhKgKg": {
+     "id": "spfhKgKg",
+     "quantity": "specific-humidity",
+     "units": "kg/kg",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "omegaPaS": {
+     "id": "omegaPaS",
+     "quantity": "pressure-vertical-velocity",
+     "units": "Pa/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "u10mMps": {
+     "id": "u10mMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "v10mMps": {
+     "id": "v10mMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "uWindMps": {
+     "id": "uWindMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "vWindMps": {
+     "id": "vWindMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "pressurePa": {
+     "id": "pressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "level-cell",
+     "verticalReference": "terrain-following model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    }
+   },
+   "outputs": [
+    "bl-convergence",
+    "bl-terrain-w",
+    "bl-wind-convergence"
+   ],
+   "spatialSupport": "gaussian-neighborhood",
+   "parameters": {
+    "lowerDepthFraction": 0.25,
+    "minimumDepthM": 300,
+    "showerRateMmPerHour": 1,
+    "filterWidthCells": 1,
+    "minimumFilterSigmaM": 6000,
+    "filterTruncationSigmas": 3,
+    "minimumFilterWeight": 0.5,
+    "terrainDecayCells": 1,
+    "minimumTerrainDecayM": 1500,
+    "aloftBaseAboveLayerM": 1000,
+    "aloftDepthM": 1500,
+    "minimumAloftSpanM": 1000,
+    "aloftCalmWindMps": 5,
+    "aloftWaveWindMps": 10,
+    "aloftReliefBlockM": 20000,
+    "aloftFlatReliefM": 200,
+    "aloftWaveReliefM": 500,
+    "maximumAloftRemovalSpacingM": 4500,
+    "minimumLevelAglM": 20,
+    "minimumSolarElevationDeg": -0.833
+   },
+   "caveats": [
+    "All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.",
+    "Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.",
+    "Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.",
+    "bl-convergence is the filtered mean less the larger of two same-sign parts, never past zero: the layer mean of level wind dot terrain slope times exp(-AGL / max(terrainDecayCells rows, minimumTerrainDecayM)), and, where rows are up to maximumAloftRemovalSpacingM apart, mean w over aloftDepthM above h + aloftBaseAboveLayerM (wave), weighted 0 to 1 by wind speed there (aloftCalmWindMps to aloftWaveWindMps) and by terrain relief over 3x3 aloftReliefBlockM blocks (aloftFlatReliefM to aloftWaveReliefM)."
+   ]
+  }
+ },
+ "icon-eu/v1": {
+  "layers": {
+   "bl-convergence": {
+    "id": "bl-convergence",
+    "kind": "scalar",
+    "label": "Convergence · BL up/down (experimental)",
+    "quantity": "boundary-layer-mean-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-terrain-w": {
+    "id": "bl-terrain-w",
+    "kind": "scalar",
+    "label": "Terrain- and wave-forced BL up/down",
+    "quantity": "terrain-forced-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-wind-convergence": {
+    "id": "bl-wind-convergence",
+    "kind": "scalar",
+    "label": "10 m wind convergence",
+    "quantity": "10m-wind-convergence",
+    "units": "1/s",
+    "verticalReference": "surface",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   }
+  },
+  "method": {
+   "id": "native-convergence-model-levels-v1",
+   "requiredInputs": [
+    "terrainM",
+    "surfacePressurePa",
+    "temp2mK",
+    "sensibleHeatFluxWm2",
+    "latentHeatFluxWm2",
+    "precipitationMmPerHour",
+    "pblHeightM",
+    "hgtM",
+    "tempK",
+    "spfhKgKg",
+    "omegaPaS",
+    "u10mMps",
+    "v10mMps",
+    "pressurePa"
+   ],
+   "inputs": {
+    "terrainM": {
+     "id": "terrainM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "MSL",
+     "timeSupport": "static",
+     "missingness": "explicit-cell-mask"
+    },
+    "surfacePressurePa": {
+     "id": "surfacePressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "temp2mK": {
+     "id": "temp2mK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "cell",
+     "verticalReference": "2 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "sensibleHeatFluxWm2": {
+     "id": "sensibleHeatFluxWm2",
+     "quantity": "upward-sensible-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "latentHeatFluxWm2": {
+     "id": "latentHeatFluxWm2",
+     "quantity": "upward-latent-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "precipitationMmPerHour": {
+     "id": "precipitationMmPerHour",
+     "quantity": "liquid-water-equivalent-precipitation-rate",
+     "units": "mm/h",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "pblHeightM": {
+     "id": "pblHeightM",
+     "quantity": "boundary-layer-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "hgtM": {
+     "id": "hgtM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "level-cell",
+     "verticalReference": "MSL at profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "tempK": {
+     "id": "tempK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "level-cell",
+     "verticalReference": "profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "spfhKgKg": {
+     "id": "spfhKgKg",
+     "quantity": "specific-humidity",
+     "units": "kg/kg",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "omegaPaS": {
+     "id": "omegaPaS",
+     "quantity": "pressure-vertical-velocity",
+     "units": "Pa/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "u10mMps": {
+     "id": "u10mMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "v10mMps": {
+     "id": "v10mMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "pressurePa": {
+     "id": "pressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "level-cell",
+     "verticalReference": "terrain-following model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    }
+   },
+   "outputs": [
+    "bl-convergence",
+    "bl-terrain-w",
+    "bl-wind-convergence"
+   ],
+   "spatialSupport": "gaussian-neighborhood",
+   "parameters": {
+    "lowerDepthFraction": 0.25,
+    "minimumDepthM": 300,
+    "showerRateMmPerHour": 1,
+    "filterWidthCells": 1,
+    "minimumFilterSigmaM": 6000,
+    "filterTruncationSigmas": 3,
+    "minimumFilterWeight": 0.5,
+    "minimumLevelAglM": 20,
+    "minimumSolarElevationDeg": -0.833,
+    "terrainDecayMeanFactor": 0.375
+   },
+   "caveats": [
+    "All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.",
+    "Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.",
+    "Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors."
+   ]
+  }
+ },
+ "icon-eu/pre-upfit": {
+  "layers": {
+   "bl-convergence": {
+    "id": "bl-convergence",
+    "kind": "scalar",
+    "label": "Convergence · BL up/down (experimental)",
+    "quantity": "boundary-layer-mean-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-terrain-w": {
+    "id": "bl-terrain-w",
+    "kind": "scalar",
+    "label": "Terrain- and wave-forced BL up/down",
+    "quantity": "terrain-forced-upward-air-velocity",
+    "units": "m/s",
+    "verticalReference": "model-AGL",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   },
+   "bl-wind-convergence": {
+    "id": "bl-wind-convergence",
+    "kind": "scalar",
+    "label": "10 m wind convergence",
+    "quantity": "10m-wind-convergence",
+    "units": "1/s",
+    "verticalReference": "surface",
+    "timeSupport": "valid-time",
+    "methodId": "native-convergence-model-levels-v1",
+    "delivery": "samples-only",
+    "supportsNoLift": true,
+    "supportsLiftFlags": false,
+    "noLiftSampleValue": null,
+    "zeroOnNoLiftInterpolation": false,
+    "hideNonPositiveValues": false
+   }
+  },
+  "method": {
+   "id": "native-convergence-model-levels-v1",
+   "requiredInputs": [
+    "terrainM",
+    "surfacePressurePa",
+    "temp2mK",
+    "sensibleHeatFluxWm2",
+    "latentHeatFluxWm2",
+    "precipitationMmPerHour",
+    "pblHeightM",
+    "hgtM",
+    "tempK",
+    "spfhKgKg",
+    "omegaPaS",
+    "u10mMps",
+    "v10mMps",
+    "pressurePa"
+   ],
+   "inputs": {
+    "terrainM": {
+     "id": "terrainM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "MSL",
+     "timeSupport": "static",
+     "missingness": "explicit-cell-mask"
+    },
+    "surfacePressurePa": {
+     "id": "surfacePressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "temp2mK": {
+     "id": "temp2mK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "cell",
+     "verticalReference": "2 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "sensibleHeatFluxWm2": {
+     "id": "sensibleHeatFluxWm2",
+     "quantity": "upward-sensible-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "latentHeatFluxWm2": {
+     "id": "latentHeatFluxWm2",
+     "quantity": "upward-latent-heat-flux",
+     "units": "W/m2",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "precipitationMmPerHour": {
+     "id": "precipitationMmPerHour",
+     "quantity": "liquid-water-equivalent-precipitation-rate",
+     "units": "mm/h",
+     "dimensions": "cell",
+     "verticalReference": "surface",
+     "timeSupport": "interval-mean",
+     "missingness": "explicit-cell-mask"
+    },
+    "pblHeightM": {
+     "id": "pblHeightM",
+     "quantity": "boundary-layer-height",
+     "units": "m",
+     "dimensions": "cell",
+     "verticalReference": "model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "hgtM": {
+     "id": "hgtM",
+     "quantity": "geopotential-height",
+     "units": "m",
+     "dimensions": "level-cell",
+     "verticalReference": "MSL at profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "tempK": {
+     "id": "tempK",
+     "quantity": "air-temperature",
+     "units": "K",
+     "dimensions": "level-cell",
+     "verticalReference": "profile levels (isobaric or model levels)",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "spfhKgKg": {
+     "id": "spfhKgKg",
+     "quantity": "specific-humidity",
+     "units": "kg/kg",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "omegaPaS": {
+     "id": "omegaPaS",
+     "quantity": "pressure-vertical-velocity",
+     "units": "Pa/s",
+     "dimensions": "level-cell",
+     "verticalReference": "native model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "u10mMps": {
+     "id": "u10mMps",
+     "quantity": "eastward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "v10mMps": {
+     "id": "v10mMps",
+     "quantity": "northward-wind",
+     "units": "m/s",
+     "dimensions": "cell",
+     "verticalReference": "10 m model AGL",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    },
+    "pressurePa": {
+     "id": "pressurePa",
+     "quantity": "air-pressure",
+     "units": "Pa",
+     "dimensions": "level-cell",
+     "verticalReference": "terrain-following model levels",
+     "timeSupport": "valid-time",
+     "missingness": "explicit-cell-mask"
+    }
+   },
+   "outputs": [
+    "bl-convergence",
+    "bl-terrain-w",
+    "bl-wind-convergence"
+   ],
+   "spatialSupport": "gaussian-neighborhood",
+   "parameters": {
+    "lowerDepthFraction": 0.25,
+    "minimumDepthM": 300,
+    "showerRateMmPerHour": 1,
+    "filterWidthCells": 1,
+    "minimumFilterSigmaM": 2000,
+    "filterTruncationSigmas": 3,
+    "minimumFilterWeight": 0.7,
+    "minimumLevelAglM": 20,
+    "minimumSolarElevationDeg": -0.833,
+    "terrainDecayMeanFactor": 0.375
+   },
+   "caveats": [
+    "All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.",
+    "Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.",
+    "Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld."
+   ]
+  }
+ }
+}

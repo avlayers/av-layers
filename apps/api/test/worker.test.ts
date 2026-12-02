@@ -282,27 +282,30 @@ describe('read-only worker', () => {
     expect(sparse.maxInFlight).toBeLessThanOrEqual(32 * 1024 * 1024);
   }, 120_000);
 
-  it('reads builds published with either version 1 convergence method and refuses other method drift', async () => {
+  it('reads builds published with every earlier convergence method and refuses other method drift', async () => {
     const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
-    const legacy = createWholeDomainDescriptors(gfs, { legacyConvergence: 'pre-upfit' }), v1 = createWholeDomainDescriptors(gfs, { legacyConvergence: 'v1' });
-    const methodId = legacy.layers['bl-convergence']!.methodId;
-    expect(methodId).toBe('native-convergence-v1');
+    const legacy = createWholeDomainDescriptors(gfs, { legacyConvergence: 'pre-upfit' }), v1 = createWholeDomainDescriptors(gfs, { legacyConvergence: 'v1' }), v2 = createWholeDomainDescriptors(gfs, { legacyConvergence: 'v2' });
+    const methodId = legacy.layers['bl-convergence']!.methodId, v2Id = v2.layers['bl-convergence']!.methodId;
+    expect([methodId, v2Id]).toEqual(['native-convergence-v1', 'native-convergence-v2']);
     expect(legacy.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7, terrainDecayMeanFactor: 0.375 });
     expect(v1.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, terrainDecayMeanFactor: 0.375 });
     expect(v1.methods[methodId]!.requiredInputs).not.toContain('uWindMps');
-    const drifted = { ...legacy, methods: { ...legacy.methods, [methodId]: { ...legacy.methods[methodId]!, parameters: { ...legacy.methods[methodId]!.parameters, minimumFilterWeight: 0.6 } } } };
-    const cases = [[legacy, 200], [v1, 200], [drifted, 503]] as const;
-    const publications = await Promise.all(cases.map(async ([descriptors], i) => {
+    expect(v2.methods[v2Id]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, aloftWaveReliefM: 500 });
+    expect(v2.methods[v2Id]!.parameters).not.toHaveProperty('aloftReachCells');
+    const drift = (descriptors: typeof legacy, id: string) => ({ ...descriptors, methods: { ...descriptors.methods, [id]: { ...descriptors.methods[id]!, parameters: { ...descriptors.methods[id]!.parameters, minimumFilterWeight: 0.6 } } } });
+    const cases = [[legacy, methodId, 200], [v1, methodId, 200], [v2, v2Id, 200], [drift(legacy, methodId), methodId, 503], [drift(v2, v2Id), v2Id, 503]] as const;
+    const publications = await Promise.all(cases.map(async ([descriptors, id], i) => {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000000${i}`);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
-      // A version 1 build names its own method ids in the manifest's method identity.
-      const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v2', methodId) };
+      // An earlier build names its own method ids in the manifest's method identity.
+      expect(publication.manifest.method.id).toContain('native-convergence-v3');
+      const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v3', id) };
       publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
       return publication;
     }));
     for (const [i, { manifest, samplePoint, objects, shards }] of publications.entries()) {
       const response = await callSparse(new SparseMemoryBucket(objects, shards), `/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
-      expect(response.status, await response.clone().text()).toBe(cases[i]![1]);
+      expect(response.status, await response.clone().text()).toBe(cases[i]![2]);
       await response.arrayBuffer();
     }
   }, 60_000);
@@ -365,13 +368,13 @@ describe('read-only worker', () => {
   it('reports the current deployment marker without storage reads or caching, while supporting local runs', async () => {
     const local = await call('/healthz');
     expect(local.status).toBe(200);
-    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'convergence-v2'] });
+    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3'] });
     for (const deploymentId of [`${'a'.repeat(40)}-12345-1`, `${'a'.repeat(40)}-12345-2`]) {
       const response = await app.fetch(new Request('https://api.example/healthz'), {
         BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_DEPLOYMENT_ID: deploymentId
       }, ctx);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'convergence-v2'] });
+      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3'] });
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.has('etag')).toBe(false);
     }

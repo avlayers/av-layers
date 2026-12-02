@@ -2,23 +2,29 @@ import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
-import { layerRecord } from '../../layers/registry';
+import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
+import { shortLayerName } from '../forecast/forecast-model';
 import type { NumericReadout } from './lift-map-overlay';
 
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
 const OFFSET_PX = 14;
 
-/** One reading as its value in display units, or why there is none; a coarse value reads `≈`. */
+/**
+ * One reading as its value in display units, or why there is none; a coarse value reads `≈`. Fields
+ * other than Lift lead with their name, since Climb and Convergence share m/s, and an up/down field
+ * signs its rising values.
+ */
 export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
+  const name = isLiftLayer(readout.layer) ? '' : `${shortLayerName(readout.layer)} `;
   if (readout.status !== 'valid' || readout.value === null) {
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
     const scalar = layerRecord(readout.layer).scalar;
-    return status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status];
+    return name + (status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status]);
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
-  const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1;
-  return `${readout.coarse ? '≈' : ''}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
+  const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
+  return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */
