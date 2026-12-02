@@ -185,15 +185,17 @@ function surfacePressure(input: NativeDiagnosticInput, levelCount: number): numb
 function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top: number | null, pressure: number | null) {
   const { terrainM, surfaceTemperatureC: t, surfaceDewPointC: td } = input;
   const surfaceLclM = finite(terrainM) && finite(td) ? value(terrainM + boltonLclHeightMetersAgl(t, td)) : null;
-  let effectiveCloudLimitM = surfaceLclM;
+  let saturatedLayerM: number | null = null;
   for (let i = 0; i < levelCount; i++) {
     const l = input.levels[i];
     if (finite(l.heightM) && l.heightM > terrainM + P.minimumLevelAglM && finite(l.temperatureC) && finite(l.dewPointC) && l.temperatureC - l.dewPointC <= P.nearSaturationSpreadC) {
-      effectiveCloudLimitM = effectiveCloudLimitM === null ? l.heightM : Math.min(effectiveCloudLimitM, l.heightM);
+      saturatedLayerM = l.heightM;
       break;
     }
   }
-  return { surfaceLclM, mixedLayerLclM: mixedLayerLcl(input, levelCount, top, pressure), effectiveCloudLimitM };
+  const effectiveCloudLimitM = saturatedLayerM === null ? surfaceLclM : surfaceLclM === null ? saturatedLayerM : Math.min(surfaceLclM, saturatedLayerM);
+  // `saturatedLayerM`: the first near-saturated level, real cloud or fog, where the LCL is only where cloud would form.
+  return { surfaceLclM, mixedLayerLclM: mixedLayerLcl(input, levelCount, top, pressure), effectiveCloudLimitM, saturatedLayerM };
 }
 
 export type NativeColumnDiagnostics = ReturnType<typeof deriveNativeColumnDiagnostics>;

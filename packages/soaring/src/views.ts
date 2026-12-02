@@ -39,6 +39,9 @@ function ceiling(input: SoaringViewInput, sinkRateMps: number, cloudCap: boolean
   return Math.min(terrainM + usable, cap);
 }
 
+/** Usable lift top (m MSL) for `sinkRateMps`, capped at the cloud limit when `cloudCap`; null without usable lift. */
+export const usableLiftTopM = (input: SoaringViewInput, sinkRateMps: number, cloudCap: boolean): number | null => ceiling(input, sinkRateMps, cloudCap);
+
 /** Cloud flags need only local updraft evaluation; whole-grid callers avoid ceiling solves. */
 export function deriveCloudRegime(input: SoaringViewInput) {
   const { terrainM, thermalTopM, thermalVelocityMps: w, effectiveCloudLimitM: cap } = input;
