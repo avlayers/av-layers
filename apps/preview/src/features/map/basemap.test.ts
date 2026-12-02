@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { WEATHER_CEILING_ID } from '@av/client';
-import { applyBasemapTheme, compositeBasemapStyle } from './basemap';
+import { applyBasemapTheme, compositeBasemapStyle, showTerrain } from './basemap';
 import { MAP_THEMES } from '../../themes/registry';
 
 it('builds OpenFreeMap vector overlays and DEM terrain relief across all 8 soaring themes', () => {
@@ -63,4 +63,17 @@ it('updates terrain, water, road, border, and label paint properties in place wh
   expect(setPaintProperty).toHaveBeenCalledWith('water', 'fill-color', '#0d1520');
   expect(setPaintProperty).toHaveBeenCalledWith('waterway', 'line-color', '#244563');
   expect(setPaintProperty).toHaveBeenCalledWith('place-city', 'text-color', '#e2e8f0');
+});
+
+it('can hide every DEM layer until showTerrain, leaving the rest of the style unchanged', () => {
+  const shown = compositeBasemapStyle('stone'), hidden = compositeBasemapStyle('stone', true);
+  const dem = shown.layers.filter(layer => 'source' in layer && layer.source === 'terrain-dem').map(layer => layer.id);
+  expect(dem.length).toBeGreaterThanOrEqual(2);
+  for (const [index, layer] of hidden.layers.entries()) {
+    if (dem.includes(layer.id)) expect(layer.layout).toMatchObject({ visibility: 'none' });
+    else expect(layer).toEqual(shown.layers[index]);
+  }
+  const setLayoutProperty = vi.fn();
+  showTerrain({ getLayer: id => hidden.layers.find(layer => layer.id === id), setLayoutProperty });
+  expect(setLayoutProperty.mock.calls).toEqual(dem.map(id => [id, 'visibility', 'visible']));
 });

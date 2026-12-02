@@ -2,7 +2,7 @@ import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, 
 import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
 import { createLocationController } from '../features/location/location-controller';
-import { BasemapChannel } from '../features/map/basemap';
+import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { CoverageSeam } from '../features/map/coverage-seam';
 import { createMap, createMapCamera } from '../features/map/map-controller';
 import { createPreviewGeography } from '../features/map/preview-geography';
@@ -38,6 +38,9 @@ import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
 
+/** Longest wait for the first forecast picture before DEM terrain loads anyway. */
+const TERRAIN_WAIT_MS = 3000;
+
 export interface PreviewApp {
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
@@ -65,7 +68,15 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
     for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
-    const map = live.map = createMap({ container, offlineFixture, camera: startup.query.camera, theme: ctx.intent().theme });
+    const map = live.map = createMap({ container, offlineFixture, camera: startup.query.camera, theme: ctx.intent().theme, terrainHidden: true });
+    // Terrain waits for the first forecast picture, or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
+    let terrainTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => revealTerrain(), TERRAIN_WAIT_MS);
+    const revealTerrain = () => {
+      if (terrainTimer === undefined) return;
+      clearTimeout(terrainTimer); terrainTimer = undefined;
+      if (!state.destroyed) showTerrain(map);
+    };
+    ctx.lifecycle.signal.addEventListener('abort', () => { clearTimeout(terrainTimer); terrainTimer = undefined; }, { once: true });
     const openedAt = map.getCenter();
     const camera = live.camera = createMapCamera(map, {
       home: { lat: openedAt.lat, lng: openedAt.lng },
@@ -106,6 +117,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
+        if (next.displayed) revealTerrain();
         convergence.follow(next.displayed);
         // The picture under a still pointer may have changed.
         readout?.refresh();

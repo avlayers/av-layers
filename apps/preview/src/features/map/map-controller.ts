@@ -13,6 +13,8 @@ interface MapOptions {
   readonly offlineFixture: boolean;
   readonly camera: { center: [number, number]; zoom: number } | null;
   readonly theme?: MapTheme;
+  /** Hide DEM terrain until `showTerrain`, so the first forecast's requests go first. */
+  readonly terrainHidden?: boolean;
 }
 
 /**
@@ -51,7 +53,7 @@ function createMapInstance(options: MapOptions): maplibregl.Map {
     maxTileCacheZoomLevels: 2,
     style: options.offlineFixture
       ? { version: 8, sources: {}, layers: [{ id: 'neutral-background', type: 'background', paint: { 'background-color': '#d5dde3' } }] }
-      : compositeBasemapStyle(options.theme ?? DEFAULT_THEME)
+      : compositeBasemapStyle(options.theme ?? DEFAULT_THEME, options.terrainHidden)
   });
 }
 

@@ -1,7 +1,7 @@
 {
   "stone": {
     "darkChrome": false,
-    "basemap": "b9b9eb6a3654897722ab68d8eb0a2c9b87e9a112722d54f8a0f4abec71d9af7e",
+    "basemap": "6fa3faee49947c91920aea404786a1606cfc009d734cd1027c6623d520b2c56e",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(51, 65, 85, 0.50)",
@@ -154,7 +154,7 @@
   },
   "slate": {
     "darkChrome": true,
-    "basemap": "2838fc68b2cde06b5f813abedb47524dd036dfeea94216e11425f5e6b691b267",
+    "basemap": "022feaf952351afdb19f2bf7e78302a15cb4972a540c5f1ea6ea772d618988fe",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(186, 214, 242, 0.56)",
@@ -307,7 +307,7 @@
   },
   "chart": {
     "darkChrome": false,
-    "basemap": "f67e9236841996eb811e29cc8b4241cde0336471870b5d4fb9481ffca95d0029",
+    "basemap": "a62a00518058259d6e5e4f30496fc14668b8d863a0d04af2998b848a97e6f9d1",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(51, 65, 85, 0.50)",
@@ -453,7 +453,7 @@
   },
   "classic": {
     "darkChrome": false,
-    "basemap": "bca0b57172c1fc1f00731b70a3311679934ce1b9d10fa1174bcb963ee279b75b",
+    "basemap": "a6b3634a928c50c2aabe462d338a5833088985c0021e3179ade1c0e4547da1da",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(51, 65, 85, 0.50)",
