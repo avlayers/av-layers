@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, windTargetHeight } from '@av/forecast/wind';
@@ -85,6 +85,68 @@ function overviewReply(path: string, grid: { width: number; height: number }, ti
   return reply(out);
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('reads one shared layout for background frames, never waits on it in the foreground, and falls back when a build has none', async () => {
+  const pinned = build(), [first, second] = pinned.manifest.frames.map(item => item.id) as [string, string];
+  let layout = true;
+  const paths: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async url => {
+    const path = new URL(String(url)).pathname; paths.push(path);
+    if (path.endsWith('/data-layout')) return layout ? new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(first)))), { headers: { 'content-type': 'application/json' } }) : new Response(null, { status: 404 });
+    const frame = /\/data\/([^/]+)$/.exec(path)?.[1];
+    return frame ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } }) : reply(path.includes('/wind/') ? wind : fine);
+  });
+  const cache = new WindDataCache();
+  const foreground = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher });
+  const background = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background' });
+  const json = () => paths.filter(path => !/\/(wind|fine)\/\d+$/.test(path));
+  try {
+    expect(await foreground.load({ build: pinned, frame: first, bounds })).toBe('ready');
+    expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
+    expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
+    expect(json().slice(1)).toEqual([expect.stringMatching(/\/data-layout$/)]);
+    paths.length = 0; cache.clear(); layout = false;
+    expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
+    expect(json()).toEqual([expect.stringMatching(/\/data-layout$/), expect.stringMatching(new RegExp(`/data/${second}$`))]);
+    paths.length = 0;
+    expect(await background.load({ build: pinned, frame: first, bounds })).toBe('ready');
+    expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
+  } finally { foreground.dispose(); background.dispose(); }
+});
+
+it('releases a failed layout and switches a promoted load to the frame descriptor', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  let layout: (() => void) | null = null, failLayout = true;
+  const paths: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async url => {
+    const path = new URL(String(url)).pathname; paths.push(path);
+    if (path.endsWith('/data-layout')) {
+      if (failLayout) return new Response(null, { status: 503 });
+      await new Promise<void>(resolve => { layout = resolve; });
+      return new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))), { headers: { 'content-type': 'application/json' } });
+    }
+    if (path.endsWith(`/data/${frame}`)) return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+    return reply(path.includes('/wind/') ? wind : fine);
+  });
+  const cache = new WindDataCache();
+  const failed = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background', retries: 0 });
+  try {
+    expect(await failed.load({ build: pinned, frame, bounds })).toBe('ready');
+    expect(paths.some(path => path.endsWith(`/data/${frame}`))).toBe(true);
+    // Only the frame descriptor and the chunks stay allocated: the failed layout entry was released.
+    expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + wind.length + fine.length);
+  } finally { failed.dispose(); cache.clear(); }
+  failLayout = false; paths.length = 0;
+  const promoted = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background' });
+  try {
+    const pending = promoted.load({ build: pinned, frame, bounds });
+    await vi.waitFor(() => expect(layout).not.toBeNull());
+    promoted.setPriority('foreground');
+    expect(await pending).toBe('ready');
+    expect(paths.some(path => path.endsWith(`/data/${frame}`))).toBe(true);
+    layout!();
+  } finally { promoted.dispose(); cache.clear(); }
+});
 
 it('loads once per view and samples surface, AGL, and lift without requests', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
@@ -823,12 +885,15 @@ it('coalesces contiguous tile spans, slices per-tile cache entries, and serves q
   });
   const fallbackSource = new WindDataSource('https://api.test', { fetchImpl: legacyFetcher, cache: legacyCache, coalesceSpans: true });
   expect(await fallbackSource.load({ build: pinned, frame, bounds: [-180, -85, 180, 85] })).toBe('ready');
-  expect(legacyCache.spansUnsupported).toBe(true);
   expect(fallbackSource.sample(75, 20, 'surface')).toEqual({ status: 'valid', u: 5, v: -3 });
-  fallbackSource.dispose(); legacyCache.clear();
+  // A second rejected span marks spans unsupported.
+  const regional = new WindDataSource('https://api.test', { fetchImpl: legacyFetcher, cache: legacyCache, coalesceSpans: true });
+  expect(await regional.load({ build: pinned, frame, bounds: [-20, -20, 20, 20] })).toBe('ready');
+  expect(legacyCache.spansUnsupported).toBe(true);
+  fallbackSource.dispose(); regional.dispose(); legacyCache.clear();
 });
 
-it('skips outside sparse wind/fine tiles during admission, aligns 8-tile spans, and falls back to overview on a missing detail chunk', async () => {
+it('skips outside sparse wind/fine tiles during admission and falls back to overview on a missing detail chunk', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   pinned.manifest.descriptors.bounds = [0, 0, 128, 16];
   pinned.manifest.surfaces[0]!.grid = { kind: 'regular-latlon', width: 128, height: 16, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
@@ -918,11 +983,14 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
     }
     return overviewReply(path, spanBuild.manifest.surfaces[0].grid, () => spanTile);
   });
-  const spanSource = new WindDataSource('https://api.test', { fetchImpl: spanFetch, cache: spanCache, coalesceSpans: true });
-  expect(await spanSource.load({ build: spanBuild, frame: spanFrame, bounds: [-180, -85, 180, 85] })).toBe('ready');
+  for (const view of [[-180, -85, 180, 85], [-20, -20, 20, 20], [100, 20, 140, 60]] as const) {
+    const spanSource = new WindDataSource('https://api.test', { fetchImpl: spanFetch, cache: spanCache, coalesceSpans: true });
+    expect(await spanSource.load({ build: spanBuild, frame: spanFrame, bounds: view })).toBe('ready');
+    spanSource.dispose();
+  }
   expect(spanCalls).toBeGreaterThanOrEqual(3);
   expect(spanCache.spansUnsupported).toBe(false);
-  spanSource.dispose(); spanCache.clear();
+  spanCache.clear();
 
   // Overview-less regional build (e.g. pre-overview av-wrf at z=8.02: 55 wind + 6 fine = 7.34 MiB > 4 MiB) uses SINGLE_VIEW_MAX_BYTES.
   const regional = build();
@@ -1153,8 +1221,8 @@ it('uses bounded scheduler handles for descriptor and exact chunk lengths', asyn
   const requests: Array<ForecastRequestSpec & { init?: RequestInit }> = [];
   const request = (spec: ForecastRequestSpec & { init?: RequestInit }): ForecastRequestHandle => {
     requests.push(spec);
-    const response = spec.url.endsWith(`/data/${frame}`)
-      ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
+    const response = spec.url.endsWith('/data-layout')
+      ? new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))), { headers: { 'content-type': 'application/json' } })
       : reply(spec.url.includes('/wind/') ? wind : fine);
     return { response: Promise.resolve(response), settled: Promise.resolve(), promote() {}, cancel() {} };
   };
@@ -1162,8 +1230,9 @@ it('uses bounded scheduler handles for descriptor and exact chunk lengths', asyn
   const source = new WindDataSource('https://api.test', { request, priority: 'background' } as ConstructorParameters<typeof WindDataSource>[1]);
   try {
     expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+    // A background load reads the build's shared layout instead of the frame descriptor.
     expect(requests).toHaveLength(3);
-    const desc = requests.find(spec => spec.url.endsWith(`/data/${frame}`))!;
+    const desc = requests.find(spec => spec.url.endsWith('/data-layout'))!;
     expect(desc).toMatchObject({ kind: 'json', priority: 'background', maxResponseBytes: WIND_FRAME_LIMIT });
     expect(desc.exactResponseBytes).toBeUndefined();
     for (const spec of requests) {
@@ -1172,6 +1241,28 @@ it('uses bounded scheduler handles for descriptor and exact chunk lengths', asyn
       const bytes = spec.url.includes('/wind/') ? wind.length : fine.length;
       expect(spec).toMatchObject({ kind: 'wind', priority: 'background', maxResponseBytes: bytes, exactResponseBytes: bytes });
     }
+  } finally { source.dispose(); }
+});
+
+it('splits span requests at aligned 64-tile stripes', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  pinned.manifest.descriptors.bounds = [0, 0, 153.6, 1];
+  // 96 wind tiles in one row; the view needs tiles 50–80, across the stripe boundary at 64.
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 1536, height: 1, lon0: 0, dx: 0.1 });
+  const metadata = JSON.parse(descriptor(frame));
+  const urls: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async url => {
+    const path = String(url); urls.push(path);
+    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+    const [first, last = first] = path.split('/').at(-1)!.split('-').map(Number);
+    const tile = path.includes('/wind/') ? globalWind : globalFine, bytes = new Uint8Array((last! - first! + 1) * tile.length);
+    for (let offset = 0; offset < bytes.length; offset += tile.length) bytes.set(tile, offset);
+    return reply(bytes);
+  });
+  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, coalesceSpans: true });
+  try {
+    expect(await source.load({ build: pinned, frame, bounds: [80.4, 0, 129.2, 1] })).toBe('ready');
+    expect(urls.filter(url => url.includes('/wind/')).map(url => url.split('/').at(-1))).toEqual(['50-63', '64-80']);
   } finally { source.dispose(); }
 });
 
@@ -1237,7 +1328,7 @@ it('promotes active and queued handles and future chunks without restarting a lo
     const promote = vi.fn();
     requests.push({ spec, promote });
     const response = spec.kind === 'json'
-      ? Promise.resolve(new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } }))
+      ? Promise.resolve(new Response(JSON.stringify(spec.url.endsWith('/data-layout') ? windFrameLayout(metadata) : metadata), { headers: { 'content-type': 'application/json' } }))
       : gate.then(() => reply(spec.url.includes('/wind/') ? globalWind : globalFine));
     return { response, settled: Promise.resolve(), promote, cancel() {} };
   };
@@ -1553,7 +1644,7 @@ it('does not report expired prepared data as ready even after sampling clears th
 it('stops unshared detail followers promptly after a missing chunk and falls back to overview', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 4);
@@ -1571,9 +1662,9 @@ it('stops unshared detail followers promptly after a missing chunk and falls bac
   try {
     expect(await source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] })).toBe('ready');
     expect(source.isOverview).toBe(true);
-    expect(started.filter(path => /\/wind\//.test(path))).toHaveLength(4);
-    expect(cancelled).toHaveLength(3);
-    expect(started.some(path => /\/wind\/[4-7]$/.test(path))).toBe(false);
+    expect(started.filter(path => /\/wind\//.test(path))).toHaveLength(12);
+    expect(cancelled).toHaveLength(11);
+    expect(started.some(path => /\/wind\/1[2-5]$/.test(path))).toBe(false);
   } finally { source.dispose(); }
 });
 
@@ -1620,7 +1711,7 @@ it('fails one source promptly without cancelling a different consumer of shared 
 it('waits for unshared aborted bodies before replanning a missing detail chunk', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 4);
@@ -1643,19 +1734,19 @@ it('waits for unshared aborted bodies before replanning a missing detail chunk',
   let shared: Promise<'ready' | 'unavailable'> | undefined;
   let pressure: ReturnType<typeof budget.reserve> = null;
   try {
-    await Promise.race([vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(4)), pending.then(value => { throw new Error(`unexpected ${value}`); })]);
-    shared = sharedSource.load({ build: pinned, frame, bounds: [34, 0, 42, 1] });
+    await Promise.race([vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(12)), pending.then(value => { throw new Error(`unexpected ${value}`); })]);
+    shared = sharedSource.load({ build: pinned, frame, bounds: [17, 0, 21, 1] });
     void shared.catch(() => {});
     await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/2')).length).toBe(2));
     pressure = budget.reserve('other', budget.limit - budget.used - 2 * layout.chunkBytes - 2 * globalFine.length);
     expect(pressure).not.toBeNull();
     fail();
-    await vi.waitFor(() => expect(cancels).toHaveLength(2));
+    await vi.waitFor(() => expect(cancels).toHaveLength(10));
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
     cancels.forEach(resolve => resolve());
     expect(await pending).toBe('ready');
     expect(source.isOverview).toBe(true);
-    expect(cancels).toHaveLength(2);
+    expect(cancels).toHaveLength(10);
   } finally {
     pressure?.release(); fail(); source.dispose(); sharedSource.dispose(); scheduler.dispose();
     await Promise.resolve(); cancels.forEach(resolve => resolve());
@@ -1667,7 +1758,7 @@ it('waits for unshared aborted bodies before replanning a missing detail chunk',
 it('drains newly unshared cancellation while another shared body stays live', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 4);
@@ -1692,9 +1783,9 @@ it('drains newly unshared cancellation while another shared body stays live', as
   let outcome = 'pending', pressure: ReturnType<typeof budget.reserve> = null;
   void one.then(() => { outcome = 'ready'; }, () => { outcome = 'failed'; });
   try {
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(4));
-    two = departing.load({ build: pinned, frame, bounds: [34, 0, 42, 1] }); void two.catch(() => {});
-    three = retained.load({ build: pinned, frame, bounds: [50, 0, 58, 1] }); void three.catch(() => {});
+    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/')).length).toBe(12));
+    two = departing.load({ build: pinned, frame, bounds: [17, 0, 21, 1] }); void two.catch(() => {});
+    three = retained.load({ build: pinned, frame, bounds: [25, 0, 29, 1] }); void three.catch(() => {});
     await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/3')).length).toBe(2));
     pressure = budget.reserve('other', budget.limit - budget.used - 2 * layout.chunkBytes - 2 * globalFine.length);
     expect(pressure).not.toBeNull();
@@ -1709,7 +1800,9 @@ it('drains newly unshared cancellation while another shared body stays live', as
     expect(outcome).toBe('pending');
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
     expect([...signals.entries()].find(([path]) => path.endsWith('/wind/3'))![1].aborted).toBe(false);
-    [...cancellations.entries()].find(([path]) => path.endsWith('/wind/2'))![1]();
+    // Every other unshared lane (wind/2 and wind/4–11) drains before the overview fallback.
+    await vi.waitFor(() => expect(cancellations.size).toBe(10));
+    for (const [path, release] of cancellations) if (!path.endsWith('/wind/1')) release();
     expect(await one).toBe('ready');
     expect(first.isOverview).toBe(true);
   } finally {
@@ -1723,7 +1816,7 @@ it('drains newly unshared cancellation while another shared body stays live', as
 it('cancels unstarted lane followers without waiting for a shared predecessor', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const cache = new WindDataCache(), take = vi.spyOn(cache, 'take');
   const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>(), signals = new Map<string, AbortSignal>();
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
@@ -1736,16 +1829,16 @@ it('cancels unstarted lane followers without waiting for a shared predecessor', 
   const first = new WindDataSource('https://api.test', { cache, request: spec => scheduler.request(spec), coalesceSpans: false });
   const second = new WindDataSource('https://api.test', { cache, request: spec => scheduler.request(spec), coalesceSpans: false });
   const one = first.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
-  const two = second.load({ build: pinned, frame, bounds: [0, 0, 10, 1] });
+  const two = second.load({ build: pinned, frame, bounds: [0, 0, 5, 1] });
   const outcome = Promise.allSettled([one, two]);
   try {
     await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0')).length).toBe(2));
-    await vi.waitFor(() => expect([...signals.keys()].some(path => path.endsWith('/wind/3'))).toBe(true));
+    await vi.waitFor(() => expect([...signals.keys()].some(path => path.endsWith('/wind/11'))).toBe(true));
     first.dispose();
     expect(await Promise.race([one.then(() => 'ready', () => 'cancelled'), new Promise<string>(resolve => setTimeout(() => resolve('stalled'), 1000))])).toBe('cancelled');
     const shared = [...signals.entries()].find(([path]) => path.endsWith('/wind/0'))!;
     expect(shared[1].aborted).toBe(false);
-    expect([...signals.keys()].some(path => path.endsWith('/wind/4'))).toBe(false);
+    expect([...signals.keys()].some(path => path.endsWith('/wind/12'))).toBe(false);
     for (const [path, controller] of streams) if (!signals.get(path)!.aborted) { controller.enqueue(path.includes('/wind/') ? globalWind : globalFine); controller.close(); }
     expect(await two).toBe('ready');
   } finally { first.dispose(); second.dispose(); scheduler.dispose(); await outcome; cache.clear(); }
@@ -1754,7 +1847,7 @@ it('cancels unstarted lane followers without waiting for a shared predecessor', 
 it('dispatches later lanes at live priority while retaining a different foreground owner', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const cache = new WindDataCache(), take = vi.spyOn(cache, 'take');
   const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>(), signals = new Map<string, AbortSignal>();
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
@@ -1768,17 +1861,17 @@ it('dispatches later lanes at live priority while retaining a different foregrou
   const first = new WindDataSource('https://api.test', { cache, request, coalesceSpans: false });
   const second = new WindDataSource('https://api.test', { cache, request, coalesceSpans: false });
   const one = first.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
-  const two = second.load({ build: pinned, frame, bounds: [0, 0, 10, 1] });
+  const two = second.load({ build: pinned, frame, bounds: [0, 0, 5, 1] });
   const outcomes = Promise.allSettled([one, two]);
   try {
     await vi.waitFor(() => expect(take.mock.calls.filter(([url]) => url.endsWith('/wind/0')).length).toBe(2));
-    await vi.waitFor(() => expect([...streams.keys()].some(path => path.endsWith('/wind/3'))).toBe(true));
+    await vi.waitFor(() => expect([...streams.keys()].some(path => path.endsWith('/wind/11'))).toBe(true));
     const shared = [...streams.entries()].find(([path]) => path.endsWith('/wind/0'))!;
     first.setPriority('background');
     expect(signals.get(shared[0])!.aborted).toBe(false);
     shared[1].enqueue(globalWind); shared[1].close();
-    await vi.waitFor(() => expect(request.mock.calls.some(([spec]) => spec.url.endsWith('/wind/4'))).toBe(true));
-    expect(request.mock.calls.find(([spec]) => spec.url.endsWith('/wind/4'))![0].priority).toBe('background');
+    await vi.waitFor(() => expect(request.mock.calls.some(([spec]) => spec.url.endsWith('/wind/12'))).toBe(true));
+    expect(request.mock.calls.find(([spec]) => spec.url.endsWith('/wind/12'))![0].priority).toBe('background');
     expect(request.mock.calls.find(([spec]) => spec.url.endsWith('/wind/0'))![0].priority).toBe('foreground');
     expect(signals.get(shared[0])!.aborted).toBe(false);
   } finally { first.dispose(); second.dispose(); scheduler.dispose(); await outcomes; cache.clear(); }
@@ -1787,7 +1880,7 @@ it('dispatches later lanes at live priority while retaining a different foregrou
 it('frees unissued foreground wind claims on demotion so a new selected request can start', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, MiB = 1024 * 1024;
   pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const budget = createPreparationBudget(28 * MiB, { foregroundReserveBytes: 24 * MiB });
   const background = budget.reserve('background', 4 * MiB, 'background')!;
   const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
@@ -1801,9 +1894,9 @@ it('frees unissued foreground wind claims on demotion so a new selected request 
   const outcomes = Promise.allSettled([pending]);
   let selected: ReturnType<typeof scheduler.request> | undefined;
   try {
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/'))).toHaveLength(4));
+    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/'))).toHaveLength(12));
     scheduler.setForegroundPending(1, true);
-    expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + 4 * globalWind.length);
+    expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + 12 * globalWind.length);
     const before = budget.used, required = budget.limit - before;
     source.setPriority('background');
     expect(budget.used).toBe(before);

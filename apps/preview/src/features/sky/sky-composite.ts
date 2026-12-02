@@ -12,6 +12,7 @@ import { IsobarLayerController } from './isobar-layer';
 import { RainLayerController, type LiveRainRenderState } from './rain-layer';
 import { hasRain } from './rain-field-source';
 import { rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
+import { SelectionTrace } from '../../platform/trace';
 
 /** Clouds and rain keep one strength; the opacity slider and its per-theme defaults belong to Lift and Climb. */
 const SKY_OPACITY = 0.72;
@@ -53,6 +54,7 @@ export class SkyComposite implements MapChannel {
   private disposed = false;
   /** `buildId:frame` each channel currently draws; a channel whose key differs from the selection stays hidden. */
   private readonly painted: Record<SkyChannel, string | null> = { clouds: null, isobars: null, rain: null };
+  private readonly traces: Record<SkyChannel, SelectionTrace> = { clouds: new SelectionTrace(), isobars: new SelectionTrace(), rain: new SelectionTrace() };
   private readonly pending: Record<SkyChannel, 'loading' | 'unavailable' | null> = { clouds: null, isobars: null, rain: null };
   private lastStatus = '';
   private readonly onStatus: (status: SkyStatus) => void;
@@ -251,6 +253,7 @@ export class SkyComposite implements MapChannel {
     for (const channel of SKY_CHANNELS) {
       if (!this.wanted(channel) || !this.selection()) continue;
       status[channel] = this.painted[channel] === this.selection() ? 'ready' : this.pending[channel] ?? 'loading';
+      if (status[channel] === 'ready' && this.build && this.frame) this.traces[channel].mark('av:uploaded', { build: this.build, layer: channel, frame: this.frame });
     }
     const key = JSON.stringify(status);
     if (key === this.lastStatus) return;

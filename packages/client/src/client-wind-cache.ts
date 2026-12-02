@@ -47,6 +47,7 @@ export interface PendingBytes {
 export class WindDataCache {
   private readonly entries = new Set<CachedBytes>();
   private readonly unavailableBuilds = new Map<string, number>();
+  private readonly layoutMissing = new Set<string>();
   private bytes = 0;
   private spanFailures = 0;
   private readonly failures = new Map<string, { until: number; attempts: number }>();
@@ -138,6 +139,14 @@ export class WindDataCache {
     if (until === undefined) return false;
     if (until <= now) { this.unavailableBuilds.delete(buildId); return false; }
     return true;
+  }
+
+  /** Builds whose frames have no shared layout; their loads read each frame's descriptor. */
+  isLayoutMissing(buildId: string): boolean { return this.layoutMissing.has(buildId); }
+
+  markLayoutMissing(buildId: string): void {
+    if (this.layoutMissing.size >= 64) this.layoutMissing.clear();
+    this.layoutMissing.add(buildId);
   }
 
   markBuildUnavailable(buildId: string, now = Date.now()): void {
@@ -233,6 +242,7 @@ export class WindDataCache {
 
   clear(): void {
     this.unavailableBuilds.clear();
+    this.layoutMissing.clear();
     this.failures.clear();
     this.spanFailures = 0;
     for (const e of this.entries) { e.expiresAt = 0; if (!e.references && !e.pending) this.remove(e); }
