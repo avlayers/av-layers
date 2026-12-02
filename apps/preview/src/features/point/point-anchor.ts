@@ -11,7 +11,7 @@ interface AnchorMap {
   getContainer(): HTMLElement;
 }
 
-export type CardSide = 'left' | 'right';
+type CardSide = 'left' | 'right';
 
 /** The side with room for the card at `x`: right first, then left; null when neither has it. */
 export function cardRoom(x: number, width: number): CardSide | null {

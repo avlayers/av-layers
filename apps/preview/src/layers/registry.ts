@@ -62,7 +62,7 @@ interface LayerRecord {
   readonly sky?: SkyOverField;
 }
 
-export interface SkyOverField { readonly cloud: number; readonly rainFill: number }
+interface SkyOverField { readonly cloud: number; readonly rainFill: number }
 /** Lift and Climb read through a lighter sky. */
 const LIGHT_SKY: SkyOverField = { cloud: 0.5, rainFill: 0.3 };
 const FULL_SKY: SkyOverField = { cloud: 1, rainFill: 1 };

@@ -6,7 +6,7 @@ import type { ComponentChildren } from 'preact';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 
-export interface PointCardProps {
+interface PointCardProps {
   readonly open: boolean;
   /** Launch name, or the point's coordinates. */
   readonly location: string;

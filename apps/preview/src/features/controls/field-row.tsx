@@ -26,7 +26,7 @@ function Glyph({ shapes, size = 18 }: { shapes: readonly { tag: string; attrs: R
   );
 }
 
-export interface FieldRowProps {
+interface FieldRowProps {
   readonly build: PinnedBuild | null;
   readonly options: readonly LayerOption[];
   readonly selected: Field;

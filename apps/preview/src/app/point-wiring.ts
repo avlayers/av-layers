@@ -47,7 +47,7 @@ interface PointWiringOptions {
 }
 
 /** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
-export type PointOpenView = 'card' | 'expanded' | 'windgram';
+type PointOpenView = 'card' | 'expanded' | 'windgram';
 
 /** The point card, its map marker and the camera ease that keeps the point clear of the card. */
 export interface PointWiring {

@@ -51,7 +51,7 @@ type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' 
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last. */
-export function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
+function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
   const last = query.camera === null ? preferences.fields().last : null;
   return query.layer ?? (last && last !== 'lift' ? last : null);
 }

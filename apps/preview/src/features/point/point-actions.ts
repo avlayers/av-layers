@@ -1,7 +1,7 @@
 export type PointActionId = 'windgram' | 'models';
 
 /** One button on the point card; a new action is one entry here. `glyph` is a 24-unit SVG path. */
-export interface PointAction {
+interface PointAction {
   readonly id: PointActionId;
   readonly label: string;
   readonly hint: string;

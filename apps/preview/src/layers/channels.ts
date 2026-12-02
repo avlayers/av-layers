@@ -7,7 +7,6 @@ import type { CloudStyleId, ThemeRecord } from '../themes/theme';
 import { WIND_STYLE_LABELS, windStopLabel, type WindHeight, type WindStyle } from '../features/wind/wind-model';
 
 export type WeatherChannelKey = 'lift' | 'convergenceLines' | 'wind' | 'clouds' | 'rain' | 'isobars';
-export type DockChannelKey = WeatherChannelKey | 'peek';
 type GlyphShape = ThemeRecord['glyph'][number];
 
 interface ChannelDetailContext {
@@ -19,7 +18,7 @@ interface ChannelDetailContext {
 }
 
 /** A dock button: copy, shortcut and 24×24 stroked glyph. */
-interface ChannelRecord<Key extends DockChannelKey = DockChannelKey> {
+interface ChannelRecord<Key extends WeatherChannelKey = WeatherChannelKey> {
   readonly key: Key;
   readonly id: string;
   readonly shortLabel: string;
@@ -147,18 +146,6 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
   }
 ];
 
-export const PEEK_CHANNEL: ChannelRecord<'peek'> = {
-  key: 'peek',
-  id: 'peek-toggle',
-  shortLabel: 'Peek',
-  title: 'Bare Terrain Peek',
-  shortcut: 'Space / P',
-  detail: () => 'Hold to hide overlays, click to latch',
-  glyph: [path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')]
-};
-
-/** Every dock button in order: the weather overlays, then peek. */
-export const DOCK_CHANNELS: readonly ChannelRecord[] = [...WEATHER_CHANNELS, PEEK_CHANNEL];
 
 export const weatherChannel = (key: WeatherChannelKey): WeatherChannelRecord => WEATHER_CHANNELS.find(channel => channel.key === key)!;
 

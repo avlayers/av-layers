@@ -8,7 +8,7 @@ import {
   WIND_ENCODING_OPTIONS
 } from './topbar-model';
 import { LAYER_IDS } from '@av/contracts/layers';
-import { DOCK_CHANNELS, fieldButton, formatWindLevelLabel } from '../../layers/channels';
+import { WEATHER_CHANNELS, fieldButton, formatWindLevelLabel } from '../../layers/channels';
 import { layerRecord, scalarLayer } from '../../layers/registry';
 import { resolveChannelStyles } from '../map/channel-styles';
 import { MAP_THEMES, THEME_OPTIONS } from '../../themes/registry';
@@ -42,14 +42,14 @@ describe('topbar icon controls, model km resolution badges & composable per-chan
   });
 
   it('normalizes lift, wind, clouds, rain, isobars, and peek in the unified channel dock', () => {
-    expect(DOCK_CHANNELS.map(c => c.key)).toEqual(['lift', 'convergenceLines', 'wind', 'clouds', 'rain', 'isobars', 'peek']);
-    expect(DOCK_CHANNELS.filter(c => c.hasStyles).map(c => c.key)).toEqual(['wind']);
+    expect(WEATHER_CHANNELS.map(c => c.key)).toEqual(['lift', 'convergenceLines', 'wind', 'clouds', 'rain', 'isobars']);
+    expect(WEATHER_CHANNELS.filter(c => c.hasStyles).map(c => c.key)).toEqual(['wind']);
     expect(WIND_ENCODING_OPTIONS.map(opt => opt.id)).toEqual(['trails', 'barbs', 'hybrid']);
     expect(formatWindLevelLabel('surface', 'metric')).toBe('ground');
     expect(formatWindLevelLabel('lift', 'imperial')).toBe('TOL');
     expect(formatWindLevelLabel(1000, 'metric')).toBe('1,000 m AGL');
     expect(formatWindLevelLabel(1000, 'imperial')).toBe('3,300 ft AGL');
-    for (const channel of DOCK_CHANNELS) {
+    for (const channel of WEATHER_CHANNELS) {
       for (const theme of MAP_THEMES) {
         expect(channel.detail(theme).length).toBeGreaterThan(0);
       }

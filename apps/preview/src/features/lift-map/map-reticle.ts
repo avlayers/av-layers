@@ -11,7 +11,7 @@ const LINGER_MS = 2000;
 /** Below the ring's centre to the chip's top. */
 const CHIP_GAP_PX = 30;
 
-export interface ReticleOptions {
+interface ReticleOptions {
   read(lat: number, lon: number): NumericReadout | null;
   /** The wind drawn on the map at the rail height, or null while it is hidden or not ready for the shown hour. */
   wind(lat: number, lon: number): { u: number | null; v: number | null } | null;

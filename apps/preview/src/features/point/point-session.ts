@@ -14,7 +14,7 @@ export interface PointCardState {
   /** The series failed before any value arrived. */
   readonly failed: boolean;
 }
-export const NO_CARD: PointCardState = { values: null, validMs: null, failed: false };
+const NO_CARD: PointCardState = { values: null, validMs: null, failed: false };
 
 export interface PointSessionOptions {
   readonly series: PointSeriesController;

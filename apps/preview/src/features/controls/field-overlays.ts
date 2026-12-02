@@ -41,7 +41,7 @@ export interface StoredFields {
   readonly last: RowField | null;
 }
 
-export const isRowField = (value: unknown): value is RowField => typeof value === 'string' && (ROW_FIELDS as readonly string[]).includes(value);
+const isRowField = (value: unknown): value is RowField => typeof value === 'string' && (ROW_FIELDS as readonly string[]).includes(value);
 /** The row's Field for a drawn field: Lift for null, or the layer itself. */
 export const rowField = (layer: LayerId | null): RowField | null => layer === null ? 'lift' : isRowField(layer) ? layer : null;
 
