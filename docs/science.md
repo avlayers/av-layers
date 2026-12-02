@@ -252,7 +252,8 @@ before removal averages a narrow line into the wave or slope flow beside it.
 The kept part and the whole mean are then Gaussian-filtered over evaluated
 cells with $\sigma = \max(\Delta x, 1.5\ \mathrm{km})$, about one cell: a
 model resolves nothing narrower, and a wider filter flattens a line (at 6 km
-a line one cell wide on a 1.5 km grid keeps a quarter of its peak). Where
+a line with a one-cell Gaussian cross-section on a 1.5 km grid keeps a
+quarter of its peak). Where
 neighbours of mixed sign leave the filtered kept part opposed to the filtered
 mean or larger than it, the mean bounds it, so the map value keeps the
 mean's sign and never exceeds it. Wind convergence keeps a 6 km filter.
@@ -262,7 +263,7 @@ Sink is treated as lift is: lee and wave sink leave the map and show in
 On flat ground with no wave the layer is the filtered mean. A column whose
 layer lacks level winds is unavailable. Resolved convective cells and
 streets pass the filter; the map draws a line only around a contour that spans
-at least 10 km and three traced cells
+at least 6 km and three texels of the map data
 ([`convergenceLines`](../apps/preview/src/features/lift-map/convergence-lines.ts)).
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF

@@ -101,7 +101,7 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
 
 /** Layers of the boundary-layer convergence pass: up/down that terrain flow and deep motion leave unexplained, the part they explain, and 10 m wind convergence. */
 export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
-/** Top edge of the convergence swatch (m/s, as drawn for 2–4 km grids) and its clear band about zero. */
+/** Top edge of the convergence swatch (m/s, as drawn for grids up to 4.5 km) and its clear band about zero. */
 export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
 /** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
 export const convergenceTopMps = (spacingM: number): number => spacingM <= 4500 ? 1.46 : spacingM <= 12_000 ? 0.5 : 0.2;

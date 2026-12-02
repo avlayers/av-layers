@@ -38,8 +38,8 @@ function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, heig
   return { values: sums, valid: ok, width: w, height: h };
 }
 
-/** A drawn contour spans at least this far, in metres and in traced cells: a speck or a small round cell is not a line. */
-const LINE_MIN_EXTENT_M = 10_000, LINE_MIN_CELLS = 3;
+/** A drawn contour spans at least this far, in metres and in mosaic texels: a speck or a single small cell is not a line, and a piece of a line between showers still is. */
+const LINE_MIN_EXTENT_M = 6000, LINE_MIN_CELLS = 3;
 const METRES_PER_DEGREE = 111_195;
 
 /** Whether the contour `line` (lon/lat) spans `minExtentM` across the diagonal of its bounds, so a contour cut by the edge of the view never passes where the whole one would not. */
@@ -62,7 +62,7 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   const full = { values: mosaic.values, valid: mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), width: mosaic.width, height: mosaic.height };
   const coarse = full.width * full.height > TRACE_TEXELS, field = coarse ? halve(full.values, full.valid, full.width, full.height) : full;
   const units = mosaic.scale * scalarScale(layer, grid), step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;
-  const minExtentM = Math.max(LINE_MIN_EXTENT_M, LINE_MIN_CELLS * gridSpacingM(grid) * stride * step);
+  const minExtentM = Math.max(LINE_MIN_EXTENT_M, LINE_MIN_CELLS * gridSpacingM(grid) * stride);
   // Texel nodes sit at the centres of their stride blocks; a halved node at the centre of its 2×2 texels.
   const toGeo = (x: number, y: number): [number, number] => {
     const tx = x * step + shift, ty = y * step + shift;

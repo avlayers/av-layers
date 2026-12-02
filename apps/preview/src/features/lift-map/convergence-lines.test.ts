@@ -59,11 +59,11 @@ it('splits a line where its points fall off the grid geometry', () => {
   for (const line of lines.features) for (const point of line.geometry.coordinates) expect(point.every(Number.isFinite)).toBe(true);
 });
 
-it('draws a contour only where it spans 10 km', () => {
-  // A round peak 5 km across and a line 6 km long draw nothing; the same line 12 km long draws.
-  expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.hypot(x - mid, y - mid)), 'bl-convergence', grid).features).toHaveLength(0);
-  expect(convergenceLines(mosaic((x, y) => Math.abs(y - mid) <= 2 ? 1.8 - 0.6 * Math.abs(x - mid) : 0), 'bl-convergence', grid).features).toHaveLength(0);
-  expect(convergenceLines(mosaic((x, y) => Math.abs(y - mid) <= 5 ? 1.8 - 0.6 * Math.abs(x - mid) : 0), 'bl-convergence', grid).features.length).toBeGreaterThan(0);
+it('draws a contour only where it spans 6 km', () => {
+  // A round peak 4.5 km across and a line 4 km long draw nothing; the same line 8 km long draws.
+  expect(convergenceLines(mosaic((x, y) => 1.8 - 0.65 * Math.hypot(x - mid, y - mid)), 'bl-convergence', grid).features).toHaveLength(0);
+  expect(convergenceLines(mosaic((x, y) => Math.abs(y - mid) <= 1 ? 1.8 - 0.9 * Math.abs(x - mid) : 0), 'bl-convergence', grid).features).toHaveLength(0);
+  expect(convergenceLines(mosaic((x, y) => Math.abs(y - mid) <= 3 ? 1.8 - 0.9 * Math.abs(x - mid) : 0), 'bl-convergence', grid).features.length).toBeGreaterThan(0);
   // A bent line and a closed ring of lift are lines too.
   expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.min(y <= mid ? Math.abs(x - 3) : 9, x >= 3 ? Math.abs(y - mid) : 9)), 'bl-convergence', grid).features.length).toBeGreaterThan(0);
   expect(convergenceLines(mosaic((x, y) => 1.8 - 0.9 * Math.abs(Math.hypot(x - mid, y - mid) - 5)), 'bl-convergence', grid).features.length).toBeGreaterThan(0);
@@ -71,15 +71,24 @@ it('draws a contour only where it spans 10 km', () => {
 
 it('draws the same contour or less when the edge of the view cuts it', () => {
   // The round peak that draws nothing whole draws nothing with its centre on the edge either.
-  for (const centre of [0, 1, 2]) expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.hypot(x - centre, y - mid)), 'bl-convergence', grid).features).toHaveLength(0);
+  for (const centre of [0, 1, 2]) expect(convergenceLines(mosaic((x, y) => 1.8 - 0.65 * Math.hypot(x - centre, y - mid)), 'bl-convergence', grid).features).toHaveLength(0);
 });
 
-it('asks for three traced cells where they span more than 10 km', () => {
+it('keeps the pieces of a line that cells it did not evaluate break up', () => {
+  const field = mosaic(x => 1.8 - 0.6 * Math.abs(x - mid));
+  for (let x = 0; x < size; x++) field.flags[7 * size + x] = STATUS_NO_LIFT;
+  expect(convergenceLines(field, 'bl-convergence', grid).features.length).toBeGreaterThan(1);
+});
+
+it('asks for three texels where they span more than 6 km', () => {
   // 0.035° cells (3.9 km): a peak whose contour spans about 11 km, under three cells.
   const coarser: Grid = { ...grid, dx: 0.035, dy: -0.035, lat0: 45.49 };
-  const peak = mosaic((x, y) => 1.8 - 1.14 * Math.hypot(x - mid, y - mid));
-  expect(convergenceLines(peak, 'bl-convergence', coarser).features).toHaveLength(0);
+  expect(convergenceLines(mosaic((x, y) => 1.8 - 1.14 * Math.hypot(x - mid, y - mid)), 'bl-convergence', coarser).features).toHaveLength(0);
   expect(convergenceLines(mosaic((x, y) => 1.8 - 0.6 * Math.hypot(x - mid, y - mid)), 'bl-convergence', coarser).features.length).toBeGreaterThan(0);
+  // Texels of 3 × 3 cells (3.3 km) on the fine grid: a peak spanning about 8 km, under three texels.
+  const wide: Grid = { ...grid, width: 3 * size, height: 3 * size, lat0: 45.44 };
+  expect(convergenceLines({ ...mosaic((x, y) => 1.8 - 1.31 * Math.hypot(x - mid, y - mid)), stride: 3 }, 'bl-convergence', wide).features).toHaveLength(0);
+  expect(convergenceLines({ ...mosaic((x, y) => 1.8 - 0.6 * Math.hypot(x - mid, y - mid)), stride: 3 }, 'bl-convergence', wide).features.length).toBeGreaterThan(0);
 });
 
 it('draws no lines on grids too coarse to resolve them', () => {

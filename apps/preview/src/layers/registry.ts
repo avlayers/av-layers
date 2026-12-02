@@ -69,7 +69,7 @@ const CLIMB: readonly RgbaStop[] = [
 ];
 
 /**
- * Convergence in a diverging blue-to-crimson swatch, as drawn for 2–4 km grids (m/s): blue sink, a clear
+ * Convergence in a diverging blue-to-crimson swatch, as drawn for grids up to 4.5 km (m/s): blue sink, a clear
  * neutral band, then pale rose through red to deep crimson. It shares no hue run with Climb's green-to-magenta
  * ramp, so an up/down map never reads as thermal strength. Sink draws lighter than ascent.
  */
