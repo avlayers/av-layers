@@ -69,9 +69,38 @@ it('traces the Convergence field\'s own detailed picture and loads nothing', () 
   f.channel.follow({ build: b, layer: 'bl-convergence', frame });
   expect(f.lines.at(-1)).toMatchObject({ layer: 'bl-convergence', mosaic: scene.mosaic });
   expect(f.requests).toHaveLength(0);
-  // With the Field hidden it loads the hour itself.
+  // A hidden Field still holds the hour: nothing extra loads.
   f.channel.update({ ...view, convergenceLinesVisible: true, liftVisible: false });
+  f.channel.follow({ build: b, layer: 'bl-convergence', frame });
+  expect(f.lines.at(-1)).toMatchObject({ mosaic: scene.mosaic });
+  expect(f.requests).toHaveLength(0);
+});
+
+it('clears the last hour\'s lines while a scrub over the Convergence field settles', () => {
+  const b = build(), frames = b.manifest.frames.map(frame => frame.id!), grid = b.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
+  let frame = frames[0]!;
+  const f = fixture(() => ({ mosaic: { stride: 1 }, layer: 'bl-convergence', frame, coarse: false, grid, geometry: {} as never }));
+  f.channel.update({ ...view, convergenceLinesVisible: true });
+  f.channel.follow({ build: b, layer: 'bl-convergence', frame });
+  expect(f.lines.at(-1)).toMatchObject({ frame: frames[0] });
+  vi.advanceTimersByTime(20); frame = frames[1]!;
+  f.channel.follow({ build: b, layer: 'bl-convergence', frame });
+  expect(f.lines.at(-1)).toBeNull();
+  vi.advanceTimersByTime(200);
+  expect(f.lines.at(-1)).toMatchObject({ frame: frames[1] });
+});
+
+it('does not retry a failed hour until the hour changes', async () => {
+  const f = fixture(), b = build(), frames = b.manifest.frames.map(frame => frame.id!);
+  f.channel.update({ ...view, convergenceLinesVisible: true });
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[0]! });
+  f.resolves[0]!('unavailable' as never);
+  await settle();
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[0]! });
   expect(f.requests).toHaveLength(1);
+  vi.advanceTimersByTime(200);
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[1]! });
+  expect(f.requests).toHaveLength(2);
 });
 
 it('waits for a scrub to settle before loading, and drops a late hour', async () => {

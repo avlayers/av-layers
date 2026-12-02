@@ -83,8 +83,8 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
     point: { isOpen: () => false, close() {}, dismiss() {} },
     stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys
   });
-  const key = (value: string, options: { target?: Element; code?: string; shiftKey?: boolean } = {}) => {
-    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: value, code: options.code ?? '', repeat: false, shiftKey: !!options.shiftKey, altKey: false, ctrlKey: false, metaKey: false });
+  const key = (value: string, options: { target?: Element; code?: string; shiftKey?: boolean; altGr?: boolean } = {}) => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: value, code: options.code ?? '', repeat: false, shiftKey: !!options.shiftKey, altKey: !!options.altGr, ctrlKey: !!options.altGr, metaKey: false });
     Object.defineProperty(event, 'target', { value: options.target ?? new Element() });
     doc.dispatchEvent(event);
     return event;
@@ -109,6 +109,9 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   // A non-Latin layout reaches letters by key position.
   key('д', { code: 'KeyL' });
   expect(commands.selectLayer).toHaveBeenLastCalledWith('lift');
+  // AltGr letters (Polish ą) type a character, never a shortcut.
+  key('ą', { code: 'KeyA', altGr: true });
+  expect(commands.selectReference).toHaveBeenCalledTimes(1);
   // Typing, and Space on a button, belong to the control.
   key('r', { target: input });
   expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);

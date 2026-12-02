@@ -37,7 +37,7 @@ export function convergenceLinesTraceable(build: PinnedBuild | null | undefined)
 
 /**
  * Convergence lines over whatever Field shows, at the Field's hour, as MapLibre vectors. It never
- * draws a fill. While the Field on screen is convergence it traces that picture and loads nothing;
+ * draws a fill. While the Field is convergence, shown or hidden, it traces that picture and loads nothing;
  * otherwise it loads the hour's detailed convergence mosaic itself, traces it and lets it go, so it
  * holds no mosaic between hours. A preview (coarse) picture shows no lines, and during a scrub
  * tracing waits for the hour to hold.
@@ -45,11 +45,12 @@ export function convergenceLinesTraceable(build: PinnedBuild | null | undefined)
 export class ConvergenceLinesChannel implements MapChannel {
   private readonly lines: Lines;
   private visible = false;
-  private fieldShown = false;
   private target: RasterSelection | null = null;
   private load: { key: string; controller: AbortController } | null = null;
   /** The key of the lines on screen: `buildId|frame|view`. */
   private traced = '';
+  /** The key whose load failed: not retried until the hour or view changes. */
+  private failedKey = '';
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastChange = Number.NEGATIVE_INFINITY;
   private view: ReturnType<typeof liftViewOf> = null;
@@ -75,15 +76,15 @@ export class ConvergenceLinesChannel implements MapChannel {
   }
 
   update(view: ChannelView): void {
-    const visible = view.convergenceLinesVisible && !view.peeking, fieldShown = view.liftVisible && !view.peeking;
-    if (visible === this.visible && fieldShown === this.fieldShown) return;
-    this.visible = visible; this.fieldShown = fieldShown;
+    const visible = view.convergenceLinesVisible && !view.peeking;
+    if (visible === this.visible) return;
+    this.visible = visible;
     this.sync(false);
   }
 
   clear(): void {
     this.cancel();
-    this.traced = '';
+    this.traced = ''; this.failedKey = '';
     this.lines.show(null);
   }
 
@@ -114,21 +115,23 @@ export class ConvergenceLinesChannel implements MapChannel {
     const target = this.target;
     if (!this.visible || !target || !convergenceLinesTraceable(target.build)) { this.clear(); return; }
     const key = `${target.build.manifest.buildId}|${target.frame}|${this.view?.key ?? ''}`;
-    if (this.fieldShown && target.layer === LAYER) {
-      // The Field is convergence: its own detailed picture of this hour, or no lines yet.
+    if (target.layer === LAYER) {
+      // The Field is convergence, shown or hidden: its own detailed picture of this hour, or no lines yet.
       this.cancel();
-      const scene = this.fieldScene();
+      const scene = this.fieldScene(), fieldKey = `field|${key}`;
       const usable = scene && scene.layer === LAYER && scene.frame === target.frame && !scene.coarse;
-      if (!usable) { this.traced = ''; this.lines.show(null); return; }
+      // Lines of another hour must not sit over this one, even while a scrub settles.
+      if (!usable || this.traced !== fieldKey) { this.traced = ''; this.lines.show(null); }
+      if (!usable) return;
       if (defer) { this.later(); return; }
-      this.traced = `field|${key}`;
+      this.traced = fieldKey;
       this.lines.show({ ...scene, mosaic: scene.mosaic as FieldMosaic });
       return;
     }
     if (this.traced === key && !this.load) return;
     // Lines of another hour must not sit over this one.
     if (this.traced !== key) { this.traced = ''; this.lines.show(null); }
-    if (this.load?.key === key) return;
+    if (this.load?.key === key || this.failedKey === key) return;
     this.cancel();
     if (defer) { this.later(); return; }
     this.fetch(target, key);
@@ -147,13 +150,13 @@ export class ConvergenceLinesChannel implements MapChannel {
     void this.source.load({ build: target.build, layer: LAYER, frame: target.frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background', signal: controller.signal }).then(result => {
       if (this.load?.controller !== controller) { if (result !== 'unavailable') result.release(); return; }
       this.load = null;
-      if (result === 'unavailable') return;
+      if (result === 'unavailable') { this.failedKey = key; return; }
       try {
         this.traced = key;
         let geometry = this.geometries.get(grid);
         if (!geometry) this.geometries.set(grid, geometry = prepareGridGeometry(grid));
         this.lines.show({ mosaic: result, layer: LAYER, grid, geometry });
       } finally { result.release(); }
-    }, () => { if (this.load?.controller === controller) this.load = null; });
+    }, () => { if (this.load?.controller === controller) { this.load = null; this.failedKey = key; } });
   }
 }

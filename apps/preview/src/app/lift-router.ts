@@ -21,6 +21,8 @@ export interface SurfaceCallbacks {
    * page with `device` when the GPU cannot run the numeric map, after which every build draws from the raster.
    */
   onRasterFallback?(build: PinnedBuild, layer: LayerId, scope: FallbackScope): void;
+  /** Called once per page when the GPU cannot run the numeric map, so fields with no raster stop being offered. */
+  onDeviceUnavailable?(): void;
 }
 
 /**
@@ -44,6 +46,7 @@ export class LiftRouter implements LiftSurface {
   /** Build ids, and `buildId|frame` keys, that draw from the raster. */
   private readonly fallback = new Set<string>();
   private deviceReported = false;
+  private deviceDropped = false;
   private readonly latest: Record<Target, OverlayState | null> = { lift: null, raster: null };
   private readonly pending: Record<Target, [boolean, RasterSelection | null]> = { lift: [false, null], raster: [false, null] };
 
@@ -164,6 +167,10 @@ export class LiftRouter implements LiftSurface {
     if (from !== this.target) return;
     const last = this.last;
     const whole = !!last && this.lift.unavailable(last.build, last.layer);
+    if (from === 'lift' && !replay && state.replacementFailed && this.lift.deviceUnavailable && !this.deviceDropped) {
+      this.deviceDropped = true;
+      try { this.app.onDeviceUnavailable?.(); } catch { /* the fallback below still runs */ }
+    }
     if (from === 'lift' && !replay && state.replacementFailed && last && this.lift.draws(last.layer) && last.build.templates[last.layer] && (whole || this.lift.lastFailure === 'frame')) {
       // No readable map-data: this build draws from the palette raster from now on. A frame it
       // cannot draw falls back for that frame; memory pressure or a network failure keeps the lift map.

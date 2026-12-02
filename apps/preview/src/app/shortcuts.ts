@@ -26,6 +26,8 @@ interface ShortcutOptions {
 /** A pressed Latin letter, upper case, by its character, or by its key position on a non-Latin layout. */
 function letterOf(event: KeyboardEvent): string | null {
   if (/^[a-z]$/i.test(event.key)) return event.key.toUpperCase();
+  // Ctrl+Alt is AltGr: its character (ą, ć, a Cyrillic letter) is not the key's letter shortcut.
+  if (event.ctrlKey && event.altKey) return null;
   return event.key.length === 1 && /^Key[A-Z]$/.test(event.code ?? '') ? event.code.slice(3) : null;
 }
 

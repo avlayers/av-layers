@@ -22,7 +22,7 @@ import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
-import { markFieldless } from '../features/forecast/forecast-model';
+import { markFieldless, markNumericUnavailable } from '../features/forecast/forecast-model';
 import { LiftRouter } from './lift-router';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
@@ -93,16 +93,14 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const numericSource = { baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
     let readout: MapReadout | null = null;
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
-    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => {
-      if (!markFieldless(buildId)) return;
-      // After the load that found it settles; a field layer on screen falls back to lift.
-      queueMicrotask(() => {
-        if (state.destroyed || ctx.build()?.manifest.buildId !== buildId) return;
-        const before = ctx.intent().customLayer;
-        ops.syncLayers();
-        if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
-      });
-    } };
+    // After the load that found it settles; a field layer on screen falls back to lift.
+    const dropFields = (buildId: string | null) => queueMicrotask(() => {
+      if (state.destroyed || (buildId !== null && ctx.build()?.manifest.buildId !== buildId)) return;
+      const before = ctx.intent().customLayer;
+      ops.syncLayers();
+      if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
+    });
+    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => { if (markFieldless(buildId)) dropFields(buildId); } };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
@@ -121,7 +119,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       },
       beforeReveal: selection => { wind.session.beforeRasterReveal(selection); ops.syncSky(selection); },
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
-      onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); }
+      onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); },
+      // No GPU for map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
+      onDeviceUnavailable: () => { markNumericUnavailable(); dropFields(null); }
     }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(numericSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,

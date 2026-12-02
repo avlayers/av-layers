@@ -34,9 +34,13 @@ export function markFieldless(buildId: string): boolean {
   return true;
 }
 
+let numericDevice = true;
+/** Records that this device's GPU cannot draw map-data, so layers with no raster tiles stop being offered. */
+export function markNumericUnavailable(): void { numericDevice = false; }
+
 /** Whether the map can draw `layer` of `build`: from raster tiles, or from its scalar field in map-data. */
 export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>
-  !!build.templates[layer] || (!!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
+  !!build.templates[layer] || (numericDevice && !!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
 
 export const shortLayerName = (layer: LayerId, descriptor?: { label: string }): string =>
   layerRecord(layer).shortName ?? (descriptor?.label ?? layer).replace(/\s*\(.*\)$/, '');
