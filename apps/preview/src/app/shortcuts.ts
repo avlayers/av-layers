@@ -2,9 +2,10 @@ import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
+import { ASCENT_OFF, MISSING_FIELD, NO_WIND, REFERENCE_OFF } from '../features/controls/field-overlays';
 
 /** Focus inside these takes every key itself. */
-const TYPING = 'input,select,textarea,summary,[contenteditable],[contenteditable] *,[role="slider"],[role="radio"]';
+const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"],[role="radio"]';
 const OPACITY_STEP = 0.1;
 
 interface ShortcutOptions {
@@ -83,15 +84,15 @@ export function installShortcuts(options: ShortcutOptions): void {
     switch (letter) {
       case 'P': spacePeek = false; commands.setPeeking(!cur.peeking); return true;
       case 'F': if (!event.repeat) { pointOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null; commands.forecastAtCenter(); } return true;
-      case 'W': if (options.store.view.wind.value.supported) commands.toggleWeatherLayer('wind'); else hint('This model has no wind to draw'); return true;
+      case 'W': if (options.store.view.wind.value.supported) commands.toggleWeatherLayer('wind'); else hint(NO_WIND); return true;
       case 'I': commands.toggleWeatherLayer('isobars'); return true;
       case 'O': commands.toggleWeatherLayer('clouds'); return true;
       case 'R': commands.toggleWeatherLayer('rain'); return true;
       case 'H': commands.toggleWeatherLayer('lift'); return true;
       case 'L': commands.selectLayer('lift'); return true;
-      case 'T': if (hasField('thermal-velocity')) commands.selectLayer('thermal-velocity'); else hint('This model has no Climb'); return true;
-      case 'C': if (hasField('bl-convergence')) commands.selectLayer('bl-convergence'); else hint('This model has no Convergence'); return true;
-      case 'K': if (hasField('star-rating')) commands.selectLayer('star-rating'); else hint('This model has no star rating'); return true;
+      case 'T': if (hasField('thermal-velocity')) commands.selectLayer('thermal-velocity'); else hint(MISSING_FIELD['thermal-velocity']); return true;
+      case 'C': if (hasField('bl-convergence')) commands.selectLayer('bl-convergence'); else hint(MISSING_FIELD['bl-convergence']); return true;
+      case 'K': if (hasField('star-rating')) commands.selectLayer('star-rating'); else hint(MISSING_FIELD['star-rating']); return true;
       case 'V': commands.selectPreviousField(); return true;
       case 'N': {
         // The switch says why it is off, as it does when pressed.
@@ -100,10 +101,10 @@ export function installShortcuts(options: ShortcutOptions): void {
         return true;
       }
       case 'A':
-        if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint('Above ground or sea level applies to the Lift field');
+        if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
         return true;
       case 'S':
-        if (cur.customLayer === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint('Ascent only applies to the Convergence field');
+        if (cur.customLayer === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
         return true;
       case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
       case 'M': togglePopover('#model-picker'); return true;
@@ -128,8 +129,8 @@ export function installShortcuts(options: ShortcutOptions): void {
     // AltGr arrives as Ctrl+Alt: it types `[`, `]` and `?` on many layouts, but never a letter shortcut.
     const altGr = event.ctrlKey && event.altKey && event.key.length === 1 && !/^[a-z]$/i.test(event.key);
     if (event.defaultPrevented || event.metaKey || ((event.altKey || event.ctrlKey) && !altGr) || target?.matches?.(TYPING)) return;
-    // A focused button takes Space and Enter; every other key stays a shortcut.
-    const onButton = !!target?.matches?.('button');
+    // A focused button or popover summary takes Space and Enter; every other key stays a shortcut.
+    const onButton = !!target?.matches?.('button, summary');
     if (event.code === 'Space') {
       if (onButton || options.singleKeys?.() === false) return;
       event.preventDefault();

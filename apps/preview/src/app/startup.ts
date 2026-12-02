@@ -57,15 +57,17 @@ export function startLayer(query: PreviewQuery, preferences: Pick<Preferences, '
 }
 
 /**
- * The overlays a view opens with: the link's flags; a view link without any (as links were before every
- * flag was written) shows the overlays every Field had then; otherwise the Field's remembered set, or its default.
+ * The overlays a view opens with: the link's flags, where a view link lacks one (links from before every
+ * flag was written) that flag's old default; without a view link, the Field's remembered set, or its default.
  */
 function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>): OverlaySet {
   const field = rowField(startLayer(query, preferences)) ?? 'lift';
   const flags = [query.cloudsVisible, query.rainVisible, query.isobarsVisible, query.convergenceLinesVisible, query.ascentOnly, query.windVisible];
-  const oldLink = query.camera !== null && flags.every(flag => flag === null);
-  // Before `av.fields.v1`, wind visibility was stored with the wind controls.
-  const stored = preferences.fields().sets[field], legacyWind = preferences.wind()?.visible;
+  // Links write every flag; one from before wrote only those off their defaults, so a missing flag means that default.
+  const oldLink = query.camera !== null && flags.some(flag => flag === null);
+  // Before `av.fields.v1` was first written, wind visibility was stored with the wind controls.
+  const fields = preferences.fields(), fresh = fields.last === null && Object.keys(fields.sets).length === 0;
+  const stored = fields.sets[field], legacyWind = fresh ? preferences.wind()?.visible : undefined;
   const base = oldLink ? { wind: legacyWind ?? true, clouds: true, rain: true, isobars: false, convergenceLines: false, ascentOnly: false }
     : stored ?? { ...DEFAULT_OVERLAYS[field], ...(field === 'lift' && legacyWind !== undefined ? { wind: legacyWind } : {}) };
   return {
@@ -139,7 +141,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const initial: PreviewInitialState = {
     intent: {
       model, reference: query.reference, customLayer: visibleCustomLayer(startLayer(query, preferences)), ...display, peeking: false,
-      windVisibleOverride: query.windVisible, windPaused: false, fixedWindHeight: initialFixedHeight,
+      windPaused: false, fixedWindHeight: initialFixedHeight,
       pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime
     },
     forecast: {

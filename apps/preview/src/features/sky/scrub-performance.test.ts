@@ -349,7 +349,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
     const store = createPreviewStore({
       intent: {
         model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: {}, units: 'metric',
-        windStyle: 'trails', windVisible: true, windVisibleOverride: null, windPaused: false,
+        windStyle: 'trails', windVisible: true, windPaused: false,
         windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null
       },
       forecast: {

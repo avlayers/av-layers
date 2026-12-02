@@ -214,7 +214,7 @@
 }
 .wind-controls-status[hidden] { display: none; }
 
-/* Unified 48px Vertical Wind Altitude Rail: WIND eyebrow + TOL cap + nonlinear AGL slider + SFC icon cap */
+/* The wind height slider: TOL at the top, heights between, ground at the bottom. */
 .wind-controls-rail {
   display: flex;
   flex-direction: column;

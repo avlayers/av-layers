@@ -1,4 +1,4 @@
-import { DEFAULT_OVERLAYS, overlayIntent, overlaysOf, rowField } from '../features/controls/field-overlays';
+import { overlaysOf, rowField } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable } from '../features/forecast/forecast-model';
@@ -90,11 +90,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectLayer(selected) {
       const layer = selected === 'lift' ? null : selected, cur = ctx.intent();
       const from = rowField(cur.customLayer), to = rowField(layer);
-      // Each Field brings back the overlays it had when the pilot last left it.
-      const overlays = to && to !== from ? preferences.fields().sets[to] ?? DEFAULT_OVERLAYS[to] : null;
       if (to !== from) state.previousField = from;
-      showLayer({ customLayer: layer, requestedLayer: layer, ...(overlays ? overlayIntent(overlays) : {}) });
-      if (overlays && overlays.wind !== cur.windVisible && live.wind && ctx.store.view.wind.value.supported) live.wind.set({ style: cur.windStyle, visible: overlays.wind, paused: cur.windPaused, height: cur.windHeight });
+      showLayer({ customLayer: layer, requestedLayer: layer });
+      // Each Field brings back the overlays it had when the pilot last left it.
+      if (to !== from) ops.showFieldOverlays(to);
       if (to) preferences.setFields({ ...preferences.fields(), last: to });
     },
     hint(text) {
@@ -157,7 +156,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     beginOpacityGesture() { opacity.begin(); },
     resetOpacityGesture() { if (opacity.reset()) saveOpacity(); },
     setUnits: units => ops.setUnits(units),
-    setWind(state) { live.wind?.set(state); },
+    setWind(state) {
+      const visible = ctx.intent().windVisible;
+      live.wind?.set(state);
+      if (ctx.intent().windVisible !== visible) saveOverlays();
+    },
     setPointHorizon(horizon) {
       const next = horizon as PointHorizon;
       if (ctx.intent().pointHorizon === next) return;

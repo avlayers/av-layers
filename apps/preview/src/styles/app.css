@@ -40,7 +40,6 @@ html, body, #app { margin: 0; height: 100%; }
   border: 1px solid var(--av-border);
   background: var(--av-surface-subtle);
 }
-#layer-picker[hidden] { display: none; }
 .layer-button {
   position: relative;
   display: inline-flex;
@@ -1219,3 +1218,28 @@ div.more-row { cursor: default; }
 .reticle-chip[data-parts="field wind"] .reticle-wind { padding-left: 8px; border-left: 1px solid #ffffff40; }
 .reticle-wind { flex: none; }
 .reticle-tag { flex: none; width: 30px; margin-left: auto; text-align: right; font-size: 10.5px; font-weight: 750; opacity: 0.8; }
+
+/* Desktop: the model chip keeps one width, so Auto switching models never moves the Field row beside it. */
+@media (min-width: 761px) {
+  #model-selected { width: 200px; }
+  .model-copy { flex: 1; min-width: 0; }
+  #model-name, #model-run { overflow: hidden; text-overflow: ellipsis; }
+}
+/* ⋯ opens toward the map from its right edge, so it never runs off a narrow window. */
+.more-pop { left: auto; right: 0; }
+/* AGL / MSL stays in place off the Lift field, dimmed; pressing it says why. */
+.capsule-ref-seg.is-off { opacity: 0.45; }
+/* A wide Windgram readout laid out unseen must not widen the page. */
+#app { overflow: hidden; }
+@media (max-width: 760px) {
+  /* The expanded Windgram stops below the top bar on short phones. */
+  #point-card {
+    --av-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - var(--row-clearance) - 64px) - 38px)));
+    max-height: min(56dvh, calc(100dvh - var(--row-clearance) - 64px));
+  }
+}
+@media (max-width: 360px) {
+  /* Too narrow for names: each segment shows its Field glyph, named by its label. */
+  #field-row .segment-name { display: none; }
+  #field-row .segment-glyph { display: inline-flex; }
+}

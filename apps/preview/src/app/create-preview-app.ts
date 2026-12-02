@@ -310,7 +310,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
-    state.pendingSite = startup.query.site; state.hourSet = startup.query.validTime !== null;
+    state.pendingSite = startup.query.site;
     if (state.pendingSite) sites?.want(state.pendingSite);
     void ctx.forecastSession.load(ctx.intent().model);
   }

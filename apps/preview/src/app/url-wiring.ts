@@ -20,8 +20,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         state.arriving = false;
         const build = ctx.build()!, frames = renderedFrames(build.manifest);
         const index = state.hourSet ? -1 : arrivalFrameIndex(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), ctx.forecast().timeZone, Date.now());
-        if (index >= 0 && frames[index]!.id !== ctx.selectedFrame()) ops.selectIndex(index, 'replace');
-        state.hourSet = false;
+        // The jump is not the pilot's hour, so a later pick still lands on 13:00.
+        if (index >= 0 && frames[index]!.id !== ctx.selectedFrame()) { ops.selectIndex(index, 'replace'); state.hourSet = false; }
       }
       void live.point.open(site).catch(() => {});
     },
@@ -56,7 +56,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         });
         ops.syncChannels();
         if (display.units !== ctx.intent().units) ops.setUnits(display.units);
-        live.wind?.restore({ visible: display.windVisible, style: display.windStyle, height: display.windHeight }, urlState.windVisible);
+        live.wind?.restore({ visible: display.windVisible, style: display.windStyle, height: display.windHeight });
         // The entry's flying site replaces the one shown; a point that is no site stays.
         const shown = live.point?.site() ?? null;
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();

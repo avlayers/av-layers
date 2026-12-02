@@ -59,7 +59,7 @@ it('opens the point forecast at the map center with F or the button, and Escape 
 it('toggles fields, layers and settings by key, also from a focused button, and says why a key cannot act', () => {
   class Element extends EventTarget {
     id = ''; isConnected = true; focus = vi.fn(); tag = 'div';
-    matches(selector: string) { return selector === 'button' ? this.tag === 'button' : selector.split(',').includes(this.tag); }
+    matches(selector: string) { return selector === 'button, summary' ? this.tag === 'button' || this.tag === 'summary' : selector.split(',').includes(this.tag); }
     contains() { return false; }
   }
   const doc = Object.assign(new EventTarget(), { activeElement: null as Element | null });

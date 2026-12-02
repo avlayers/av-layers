@@ -2,7 +2,7 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
 import type { PinnedBuild, UnitSystem } from '@av/client';
-import { fieldButton, fieldName, weatherChannel, type WeatherChannelKey } from '../../layers/channels';
+import { fieldButton, weatherChannel, type WeatherChannelKey } from '../../layers/channels';
 import { liftLayerFor, type AltitudeReference } from '../../layers/registry';
 import { THEME_OPTIONS, type MapTheme } from '../../themes/registry';
 import type { LayerOption } from '../forecast/forecast-model';
@@ -10,7 +10,7 @@ import { compactWindHeight, type WindHeight, type WindStatus, type WindStyle } f
 import { StarGlyph } from '../point/point-card';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { legendModel } from './legend-model';
-import { ROW_FIELDS, type RowField } from './field-overlays';
+import { ASCENT_OFF, MISSING_FIELD, NO_WIND, ROW_FIELDS, type RowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 
 type Field = 'lift' | LayerId;
@@ -30,8 +30,6 @@ export interface FieldRowProps {
   readonly build: PinnedBuild | null;
   readonly options: readonly LayerOption[];
   readonly selected: Field;
-  /** The model's name, for why a Field is missing. */
-  readonly modelLabel: string;
   readonly theme: MapTheme;
   readonly units: UnitSystem;
   readonly reference: AltitudeReference;
@@ -76,20 +74,21 @@ export function FieldRow(props: FieldRowProps) {
   useEffect(() => {
     if (inspected === null) return;
     const close = (event: Event) => { if (event.type === 'pointerdown' && (event.target as Element | null)?.closest?.('#layer-picker')) return; setInspected(null); };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setInspected(null); };
+    // Escape closes only the card: it goes first, so the point card stays open.
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setInspected(null); } };
     document.addEventListener('pointerdown', close, true);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', onKey); };
+    document.addEventListener('keydown', onKey, true);
+    return () => { document.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', onKey, true); };
   }, [inspected]);
 
   const available = (field: Field) => props.options.some(option => option.id === field);
-  const missing = (field: RowField) => `${props.modelLabel || 'This model'} has no ${field === 'star-rating' ? 'star rating' : fieldName(field)}`;
+  const missing = (field: RowField) => field === 'lift' ? '' : MISSING_FIELD[field];
   const card = inspected ? fieldButton(inspected) : null;
-  const ascentReason = props.selected === 'bl-convergence' ? null : 'Ascent only applies to the Convergence field';
+  const ascentReason = props.selected === 'bl-convergence' ? null : ASCENT_OFF;
   const linesReason = !props.convergenceSupported ? 'This model has no convergence lines' : props.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
-    const channel = weatherChannel(key), blocked = key === 'wind' && !props.windSupported ? 'This model has no wind to draw' : null;
+    const channel = weatherChannel(key), blocked = key === 'wind' && !props.windSupported ? NO_WIND : null;
     const shown = on && !props.peeking && !blocked, state = shown ? props.channelStatus[key] : undefined;
     return (
       <button
@@ -113,7 +112,7 @@ export function FieldRow(props: FieldRowProps) {
   );
 
   return (
-    <div id="field-row" role="toolbar" aria-label="Forecast field and overlays">
+    <div id="field-row" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = has && field === props.selected;
@@ -142,7 +141,7 @@ export function FieldRow(props: FieldRowProps) {
                 // A long press showed what the Field is; it does not choose it.
                 const held = press.current; press.current = null;
                 if (held?.shown && held.field === field) return;
-                if (has) props.onSelect(field); else props.onHint(missing(field));
+                if (has) props.onSelect(field); else { setInspected(null); props.onHint(missing(field)); }
               }}
             >
               {field === 'star-rating' ? <StarGlyph size={20} grey={!has} /> : (
@@ -171,7 +170,7 @@ export function FieldRow(props: FieldRowProps) {
             <span class="more-row-label">Wind</span>
             <span class="more-choices">
               {WIND_ENCODING_OPTIONS.map(option => (
-                <button key={option.id} type="button" aria-pressed={props.windStyle === option.id} title={option.summary} onClick={() => props.onWindStyle(option.id)}>{option.id === 'trails' ? 'Trails' : option.id === 'barbs' ? 'Barbs' : 'Both'}</button>
+                <button key={option.id} type="button" aria-pressed={props.windStyle === option.id} title={option.summary} onClick={() => props.onWindStyle(option.id)}>{option.label}</button>
               ))}
             </span>
             <button type="button" class="more-pause" aria-pressed={props.windPaused} aria-label={props.windPaused ? 'Play wind' : 'Pause wind'}
@@ -245,11 +244,14 @@ export function PeekButton({ peeking, disabled, onPeek }: { peeking: boolean; di
 }
 
 /** The wind height in use as a chip; it opens the height slider, which drops down beneath it over the map. */
-export function WindChip({ height, units, active, supported }: { height: WindHeight; units: UnitSystem; active: boolean; supported: boolean }) {
+export function WindChip({ height, units, active, supported, onHint }: { height: WindHeight; units: UnitSystem; active: boolean; supported: boolean; onHint: (text: string) => void }) {
   const label = compactWindHeight(height, units);
+  // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
-    <details id="wind-height" class={active ? undefined : 'is-dimmed'} hidden={!supported}>
-      <summary class="rail-button wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : label}`} title="Wind height">
+    <details id="wind-height" class={active && supported ? undefined : 'is-dimmed'}>
+      <summary class="rail-button wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : label}${supported ? '' : `: ${NO_WIND}`}`}
+        aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
+        onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
         <svg width="17" height="13" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
           <path d="M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2" />
         </svg>

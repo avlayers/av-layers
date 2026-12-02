@@ -33,7 +33,6 @@ export interface PreviewIntent {
   readonly peeking: boolean;
   readonly windStyle: WindStyle;
   readonly windVisible: boolean;
-  readonly windVisibleOverride: boolean | null;
   readonly windPaused: boolean;
   readonly windHeight: WindHeight;
   readonly fixedWindHeight: number;

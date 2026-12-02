@@ -12,6 +12,7 @@ import { convergenceLinesNote } from './features/controls/legend-model';
 import { fieldName } from './layers/channels';
 import { ModelEmblem } from './features/controls/topbar-icons';
 import { FieldRow, PeekButton, WindChip } from './features/controls/field-row';
+import { REFERENCE_OFF } from './features/controls/field-overlays';
 import { SiteSearch } from './features/sites/site-search-box';
 import { cardHour, CloseGlyph, PointCard } from './features/point/point-card';
 import { ShortcutHelp } from './features/controls/shortcut-help';
@@ -148,7 +149,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             build={build}
             options={forecast.layers}
             selected={intent.customLayer ?? 'lift'}
-            modelLabel={buildModelLabel}
             theme={intent.theme}
             units={intent.units}
             reference={intent.reference}
@@ -195,7 +195,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           </svg>
         </button>
         <PeekButton peeking={intent.peeking} disabled={controlsDisabled} onPeek={commands.setPeeking} />
-        <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} />
+        <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
         <ShortcutHelp />
       </aside>
       <p id="location-status" role="status" hidden={!location.message} title={location.detail}>{location.message}</p>
@@ -213,7 +213,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         ascentOnly={intent.ascentOnly}
         units={intent.units}
         reference={intent.reference}
-        referenceOff={intent.customLayer !== null ? 'Above ground or sea level applies to the Lift field' : null}
+        referenceOff={intent.customLayer !== null ? REFERENCE_OFF : null}
         onHint={commands.hint}
         disabled={controlsDisabled}
         opacity={intent.opacity}
