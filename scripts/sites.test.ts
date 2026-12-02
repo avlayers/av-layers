@@ -1,6 +1,10 @@
-import { expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
-import { regionFinder, siteIndex, siteTiles } from './sites';
+import { launchGround, launchTerrain, patchWindow } from './site-terrain';
+import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
 
 type Extra = Partial<{ source: string; source_id: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
 const site = (kind: string, lat: number, lng: number, { altitude_m, ...extra }: Extra = {}) =>
@@ -37,7 +41,8 @@ it('gives tiles wind directions and source ids as columns only where a row has o
     site('takeoff', 46.23456, 7.6, { wind: { N: 'unsuitable' } }),
     site('takeoff', 46.34567, 7.7, { source: 'openstreetmap', source_id: '99' })
   ] }).get(tileKey(46, 7))!;
-  expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2, 0], ref: [123, 0] });
+  // N good widens to NW possible.
+  expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2 | 1 << 14, 0], ref: [123, 0] });
   expect(tiles.osm).toEqual({ name: ['takeoff 46.34567'], lat: [4634567], lon: [770000] });
 });
 
@@ -73,4 +78,129 @@ it('finds the division holding a point, the nearest one for a point just offshor
 
 it('rejects other collection schemas', () => {
   expect(() => siteTiles({ schema_version: '1', generated_utc: '', sites: [] })).toThrow(/schema 2/);
+});
+
+const at = (...sectors: number[]) => sectors.reduce((mask, i) => mask | 1 << i, 0);
+const levels = (code: number) => Array.from({ length: 8 }, (_, i) => code >> (2 * i) & 3);
+
+it('reads OpenStreetMap written directions: points, words, O by language, degrees, clockwise arcs and all', () => {
+  expect(writtenSectors('SW')).toBe(at(5));
+  expect(writtenSectors('S;SW, w')).toBe(at(4, 5, 6));
+  expect(writtenSectors('NNE')).toBe(at(0, 1));
+  expect(writtenSectors('SO;south')).toBe(at(4));
+  expect(writtenSectors('SO;south', 'E')).toBe(at(3, 4));
+  expect(writtenSectors('O,SO', 'W')).toBe(at(5, 6));
+  // A text that writes E or W says which way O points, whatever the country.
+  expect(writtenSectors('N;NE;E;SE;S;SO;O;NO;', 'E')).toBe(255);
+  expect(writtenSectors('E;O;')).toBe(at(2, 6));
+  expect(writtenSectors('SW;SO')).toBe(at(3, 5));
+  expect(writtenSectors('O.SO', 'W')).toBe(at(5, 6));
+  expect(writtenSectors('210')).toBe(at(5));
+  expect(writtenSectors('SE-SW')).toBe(at(3, 4, 5));
+  // Compass ranges take the shorter way whichever end comes first; degree ranges run clockwise.
+  expect(writtenSectors('S-SE')).toBe(at(3, 4));
+  expect(writtenSectors('W-SW')).toBe(at(5, 6));
+  expect(writtenSectors('NNE-N')).toBe(at(0, 1));
+  expect(writtenSectors('290-20')).toBe(at(6, 7, 0));
+  expect(writtenSectors('E-SE-S')).toBe(at(2, 3, 4));
+  expect(writtenSectors('SW S SE')).toBe(at(3, 4, 5));
+  expect(writtenSectors('S - SE')).toBe(at(3, 4));
+  expect(writtenSectors('SW-SW')).toBe(at(5));
+  expect(writtenSectors('0-360')).toBe(255);
+  expect(writtenSectors('200-200')).toBe(at(4));
+  expect(writtenSectors('N/A')).toBe(0);
+  expect(writtenSectors('N–S')).toBe(writtenSectors('N-S'));
+  expect(writtenSectors('180°-270°')).toBe(at(4, 5, 6));
+  expect(writtenSectors('North-West; south east')).toBe(at(3, 7));
+  expect(writtenSectors('315-45')).toBe(at(7, 0, 1));
+  expect(writtenSectors('*')).toBe(255);
+  expect(writtenSectors('J;WMW;N-;')).toBe(0);
+  expect(writtenSectors(null)).toBe(0);
+});
+
+it('widens every good sector to its neighbours, takes written directions, then the terrain, marking only the terrain as estimated', () => {
+  const terrain = { altitudeM: 900, wind: 2 << 8 };
+  expect(levels(launchWind({ wind: { W: 'good', NW: 'unsuitable', SW: 'unsuitable', S: 'possible' } }, terrain).code)).toEqual([0, 0, 0, 0, 1, 1, 2, 1]);
+  expect(launchWind({ wind: { N: 'possible' } }, terrain)).toEqual({ code: 1, estimated: false });
+  expect(launchWind({ wind: { direction: 'E-SE' }, tags: {} }, terrain)).toEqual({ code: 1 << 2 | 2 << 4 | 2 << 6 | 1 << 8, estimated: false });
+  // The table outranks the source's own text.
+  expect(launchWind({ wind: { S: 'good', direction: 'N;NE' } }, terrain)).toEqual({ code: 1 << 6 | 2 << 8 | 1 << 10, estimated: false });
+  expect(launchWind({ tags: { 'free_flying:site_orientation': 'N;' } }, terrain)).toEqual({ code: 2 | 1 << 2 | 1 << 14, estimated: false });
+  expect(launchWind({ wind: { N: 'unsuitable' } }, terrain)).toEqual({ code: 1 << 6 | 2 << 8 | 1 << 10, estimated: true });
+  expect(launchWind({}, { altitudeM: 0, wind: 0 })).toEqual({ code: 0, estimated: false });
+});
+
+it('takes the terrain altitude and estimated directions where the source has none', () => {
+  const terrain = { altitudeM: 1234, wind: 2 << 8 };
+  const collection = { schema_version: '2', generated_utc: '', sites: [site('takeoff', 46.12345, 7.5), site('takeoff', 46.23456, 7.6, { altitude_m: 0 }), site('takeoff', 46.34567, 7.7, { altitude_m: 850 })] };
+  const terrainAt = (lat: number) => lat < 46.3 ? terrain : undefined;
+  expect(siteIndex(collection, () => null, [], 40, terrainAt).pge!.alt).toEqual([1230, 1230, 850]);
+  expect(siteTiles(collection, terrainAt).get(tileKey(46, 7))!.pge).toMatchObject({ wind: [1 << 6 | 2 << 8 | 1 << 10, 1 << 6 | 2 << 8 | 1 << 10, 0], est: [1, 1, 0] });
+});
+
+it('reads O as east where launches write German, Dutch or Scandinavian, and as west in Romance countries', () => {
+  expect(oDirection(['Bayern', 'DE'])).toBe('E');
+  expect(oDirection(['Bozen', 'IT', 'Trentino-South Tyrol'])).toBe('E');
+  expect(oDirection(['Bern', 'CH'])).toBe('E');
+  expect(oDirection(['Vaud', 'CH'])).toBe('W');
+  expect(oDirection(['Haute-Normandie', 'FR'])).toBe('W');
+  expect(oDirection(['Antwerp', 'BE'])).toBe('E');
+  expect(oDirection(['Namur', 'BE'])).toBe('W');
+  expect(oDirection(['Otago', 'NZ'])).toBeUndefined();
+  expect(oDirection(null)).toBeUndefined();
+});
+
+it('finds the sectors a launch faces from the fall of the ground around it', () => {
+  // 30 m cells, ground falling 0.3 m per metre to the south and flat elsewhere: a south-facing slope.
+  const size = 41, z = Array.from({ length: size * size }, (_, i) => 1000 - Math.max(0, Math.floor(i / size) - 20) * 9);
+  const slope = { z, width: size, height: size, x: 20, y: 20, dxM: 30, dyM: 30 };
+  expect(launchGround(slope)).toEqual({ altitudeM: 1000, wind: 2 << 8 });
+  // A summit falls every way alike.
+  const peak = { ...slope, z: Array.from({ length: size * size }, (_, i) => 1000 - Math.hypot(i % size - 20, Math.floor(i / size) - 20) * 9) };
+  expect(launchGround(peak).wind).toBe(0xaaaa);
+  expect(launchGround({ ...slope, z: new Array(size * size).fill(500) }).wind).toBe(0);
+  // Ground cut off within 500 m, at a tile edge, gives no sectors.
+  expect(launchGround({ ...slope, x: 10 })).toEqual({ altitudeM: 1000, wind: 0 });
+});
+
+it('places a launch in the pixel window around it, counting pixels from their centres', () => {
+  const grid = { west: 7, north: 47, dx: 1 / 3600, dy: -1 / 3600, width: 3601, height: 3601 };
+  const centre = patchWindow(grid, 46.5, 7.5);
+  expect(centre.box[2] - centre.box[0]).toBe(2 * Math.ceil(600 / centre.dxM) + 1);
+  expect(centre.x).toBeCloseTo(Math.ceil(600 / centre.dxM));
+  expect(centre.y).toBeCloseTo(Math.ceil(600 / centre.dyM));
+  // 100 m inside the tile's west edge: the window stops at it, so the launch gets an altitude and no sectors.
+  const edge = patchWindow(grid, 46.5, 7 + 100 / (111320 * Math.cos(46.5 * Math.PI / 180)));
+  expect(edge.box[0]).toBe(0);
+  expect(edge.x * edge.dxM).toBeCloseTo(100, 0);
+  // Ground falling to the south: a south face in the open, nothing at the edge.
+  const ground = (at: ReturnType<typeof patchWindow>) => {
+    const width = at.box[2] - at.box[0], height = at.box[3] - at.box[1];
+    return launchGround({ ...at, width, height, z: Array.from({ length: width * height }, (_, i) => 800 - Math.max(0, Math.floor(i / width) - at.y) * 9) });
+  };
+  expect(ground(centre)).toEqual({ altitudeM: 800, wind: 2 << 8 });
+  expect(ground(edge)).toEqual({ altitudeM: 800, wind: 0 });
+});
+
+it('reads a written O by the region a launch is in', () => {
+  const collection = { schema_version: '2', generated_utc: '', sites: [site('takeoff', 46.12345, 7.5, { wind: { direction: 'SO' } }), site('takeoff', 46.23456, 7.6, { wind: { direction: 'SO' } })] };
+  const regionOf = (lat: number, lon: number) => lat < 46.2 && lon === 7.5 ? ['Bayern', 'DE'] as const : ['Rhône-Alpes', 'FR'] as const;
+  expect(siteTiles(collection, undefined, regionOf).get(tileKey(46, 7))!.pge!.wind).toEqual([1 << 4 | 2 << 6 | 1 << 8, 1 << 8 | 2 << 10 | 1 << 12]);
+});
+
+it('reuses a terrain cache made with the same settings and drops one made with others', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'site-terrain-')), path = join(dir, 'cache.json'), ground = { altitudeM: 900, wind: 2 };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+  try {
+    await launchTerrain([], path);
+    const { version } = JSON.parse(readFileSync(path, 'utf8')) as { version: string };
+    writeFileSync(path, JSON.stringify({ version, points: { '46.10000,7.20000': ground } }));
+    expect((await launchTerrain([{ lat: 46.1, lon: 7.2 }], path))(46.1, 7.2)).toEqual(ground);
+    writeFileSync(path, JSON.stringify({ version: 'other', points: { '46.10000,7.20000': ground } }));
+    expect((await launchTerrain([], path))(46.1, 7.2)).toBeUndefined();
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ version, points: {} });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    fetch.mockRestore();
+  }
 });

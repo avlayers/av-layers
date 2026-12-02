@@ -58,7 +58,7 @@ describe('tilesFor', () => {
 
 describe('SiteCatalog', () => {
   const bodies: Record<number, object> = {
-    [ALPS]: { pge: { ...section([['Near', 46.0, 7.0], ['Far', 46.1, 7.0]]), wind: [6, 0], ref: [0, 77] }, osm: section([['', 46.2, 7.2]]), bad: { ...section([['Broken', 46, 7]]), lon: [] } },
+    [ALPS]: { pge: { ...section([['Near', 46.0, 7.0], ['Far', 46.1, 7.0]]), wind: [6, 8], est: [0, 1], ref: [0, 77] }, osm: section([['', 46.2, 7.2]]), bad: { ...section([['Broken', 46, 7]]), lon: [] } },
     [FIJI]: { pge: section([['East of the dateline', -16.0, 179.995]]) }
   };
   const world = {
@@ -107,7 +107,7 @@ describe('SiteCatalog', () => {
     expect(catalog.at({ lat: 46.1, lon: 7.0 })?.name).toBe('Far');
     expect(catalog.at({ lat: 46.1001, lon: 7.0 })).toBeNull();
     expect(catalog.at({ lat: 46.0, lon: 7.0 })).toEqual({ name: 'Near', lat: 46, lon: 7, wind: 6 });
-    expect(catalog.at({ lat: 46.1, lon: 7.0 })?.ref).toBe(77);
+    expect(catalog.at({ lat: 46.1, lon: 7.0 })).toMatchObject({ ref: 77, wind: 8, windEstimated: true });
     expect(catalog.places()).toEqual([]);
   });
 

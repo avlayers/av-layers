@@ -94,7 +94,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     linked = next;
     options.siteChanged();
   };
-  const siteView = () => spot && { wind: spot.wind, ref: spot.ref, favorite: spot.favorite };
+  const siteView = () => spot && { wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, favorite: spot.favorite };
   let elevation: Elevation = { metres: null, reference: null };
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;
