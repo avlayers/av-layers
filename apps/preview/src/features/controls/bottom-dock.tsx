@@ -100,7 +100,6 @@ function ScaleStops(props: { model: LegendModel }) {
 function LayerKeyBody(props: ResolvedDockProps) {
   const cloudStops = themeOption(props.theme).cloudLegend;
   const rainStops = themeOption(props.theme).rainLegend;
-  const activeTheme = themeOption(props.theme);
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
 
   return (
@@ -139,24 +138,23 @@ function LayerKeyBody(props: ResolvedDockProps) {
         {props.model?.ascentOnly !== undefined ? (
           <label id="ascent-only" class="capsule-opacity-row">
             <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
-            <span>Ascent only: hide sink <kbd>S</kbd></span>
+            <span>Ascent only <kbd>S</kbd></span>
           </label>
         ) : null}
       </div>
       {props.fieldNote ? <p id="legend-field-note">{props.fieldNote}</p> : null}
-      <p id="legend-theme"><strong>{activeTheme.label}:</strong> {activeTheme.summary}.</p>
       {props.model ? (
         <>
-          <p id="legend-reference">{props.model.reference}</p>
-          <p id="legend-no-lift">{props.model.noLift}</p>
-          <p id="legend-cutoff">{props.model.cutoff}</p>
+          {props.model.reference ? <p id="legend-reference">{props.model.reference}</p> : null}
+          {props.model.noLift ? <p id="legend-no-lift">{props.model.noLift}</p> : null}
+          {props.model.cutoff ? <p id="legend-cutoff">{props.model.cutoff}</p> : null}
         </>
       ) : null}
       {props.linesNote ? (
         <div id="legend-convergence-lines" class="mini-scale-block">
           <p class="mini-scale-label">Convergence lines</p>
           <p>{props.linesNote}</p>
-          {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="hover-encoding-pill" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence field</button> : null}
+          {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="hover-encoding-pill" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence</button> : null}
         </div>
       ) : null}
       {props.cloudsVisible ? (
@@ -174,7 +172,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
       ) : null}
       {props.rainVisible ? (
         <div class="mini-scale-block">
-          <p class="mini-scale-label">Precipitation (inner storm cuff + falling rain)</p>
+          <p class="mini-scale-label">Rain</p>
           <div class="mini-scale-row">
             {rainStops.map(stop => (
               <span key={stop.label} class="mini-chip">
@@ -186,9 +184,9 @@ function LayerKeyBody(props: ResolvedDockProps) {
         </div>
       ) : null}
       {props.isobarsVisible ? (
-        <p id="legend-isobars"><strong>Isobars:</strong> Sea-level pressure every 2 hPa (bold every 4 hPa) with synoptic H/L centers.</p>
+        <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
       ) : null}
-      <p class="legend-shortcuts">Keyboard: press <kbd>?</kbd> for every shortcut.</p>
+      <p class="legend-shortcuts"><kbd>?</kbd> shortcuts</p>
     </div>
   );
 }

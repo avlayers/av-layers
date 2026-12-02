@@ -199,7 +199,7 @@ export function ThemeIconPicker(props: {
               </button>
             </div>
             {infoOpen ? (
-              <p class="theme-inspector-body">{inspected.summary}. Press <strong>[</strong> or <strong>]</strong> to cycle.</p>
+              <p class="theme-inspector-body">{inspected.summary}</p>
             ) : null}
           </div>
         </div>
@@ -577,7 +577,7 @@ export function WeatherChannelDock(props: {
               }}
             >
               {activeDesc.key === 'peek'
-                ? (activeIsOn ? 'Restore overlays' : 'Latch bare terrain peek')
+                ? (activeIsOn ? 'Restore overlays' : 'Peek')
                 : (activeIsOn ? `Hide ${channelTitle(activeDesc)}` : `Show ${channelTitle(activeDesc)}`)}
             </button>
           ) : null}

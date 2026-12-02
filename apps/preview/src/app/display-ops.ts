@@ -151,7 +151,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         live.overlay!.select(current, selected, frame);
         ops.syncChannels();
         ops.refreshSeam();
-      } catch (error) { ops.showError(`Overlay display failed: ${error instanceof Error ? error.message : String(error)}`); }
+      } catch (error) { ops.showError(`Overlay failed: ${error instanceof Error ? error.message : String(error)}`); }
       finally { state.selectingOverlay = false; live.point?.feature.syncSelection(); }
     },
 
@@ -211,8 +211,8 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
   const disposers = [
     effect(() => { root.dataset.chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light'; }),
     effect(() => {
-      const { build, pendingModel, resolving, expired, timeZone } = view.forecast.value;
-      const notices = overlayNotices(view.overlay.value, { build, pendingModel, resolving, expired, timeZone });
+      const { pendingModel, resolving, expired, timeZone } = view.forecast.value;
+      const notices = overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone });
       untracked(() => writer.notices(notices));
     }),
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '' })); }),

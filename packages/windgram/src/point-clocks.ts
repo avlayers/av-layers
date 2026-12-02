@@ -23,7 +23,7 @@ export function formatSplitClocks(
   const pointStamp = formatSitePlaceTime(pointMs, point, 'stamp', explicitTimeZone);
   if (!mapValidTime) return `Point: ${pointStamp} · Map: unavailable`;
   const mapMs = Date.parse(mapValidTime);
-  if (pointMs === mapMs && mapOffsetMinutes === 0) return `Point and map: ${pointStamp}`;
+  if (pointMs === mapMs && mapOffsetMinutes === 0) return pointStamp;
   const mapStamp = mapOffsetMinutes === 0
     ? formatSitePlaceTime(mapMs, point, 'stamp', explicitTimeZone)
     : formatPlaceTime(mapMs, mapOffsetMinutes, 'stamp');

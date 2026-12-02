@@ -76,7 +76,6 @@ export function renderWindgramKey(
   southernHemisphere = false,
 ): string {
   const icon = (content: string, width = 32) => `<svg xmlns="${SVG_NS}" viewBox="0 0 ${width} 22" width="${width}" height="22" aria-hidden="true">${content}</svg>`;
-  const feathers = 'half 5 / full 10 / flag 50 kt';
   const lapseGreenLimit = formatQuantity(knotsToMps(9), 'wind', undefined, system);
   const freezing = icon(
     `<path d="M1 11H31" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${SNOWFLAKE_PATH}" transform="translate(16 11)" fill="none" stroke="#67e8f9"/>`,
@@ -111,23 +110,23 @@ export function renderWindgramKey(
     }).join('');
     return (
       `<div class="windgram-legend">` +
-      `<div class="wg-key-head"><strong>Visual Chart Key</strong><span>Lapse rate · ${escape(lapseUnit)}</span>${examplesLink(system, fieldMode)}</div>` +
+      `<div class="wg-key-head"><strong>Key</strong><span>Lapse rate ${escape(lapseUnit)}</span>${examplesLink(system, fieldMode)}</div>` +
       `<div class="wg-key-spectrum">` +
       `<div class="wg-key-bands wg-key-bands-4" role="list" aria-label="Environmental lapse rate bands">${lapseCells}</div>` +
       `</div>` +
       `<div class="wg-key-wind-box">` +
-      `<div class="wg-key-wind-copy"><strong>Wind · ${feathers} (15 = 10 + 5 kt)</strong><span>Green wind is below ${escape(lapseGreenLimit)}; white ≥${escape(lapseGreenLimit)}. Barb points to wind source; hover arrow points downwind.</span></div>` +
+      `<div class="wg-key-wind-copy"><strong>Wind</strong><span>Green &lt; ${escape(lapseGreenLimit)}</span></div>` +
       windStrip +
       `</div>` +
       `<div class="wg-key-grid">` +
-      `<div class="wg-key-item">${lift}<div><strong>Map usable lift</strong><span>Magnetic Top-of-Lift curve</span></div></div>` +
-      `<div class="wg-key-item">${potential}<div><strong>Cloud base (LCL)</strong><span>Potential cumulus base</span></div></div>` +
-      `<div class="wg-key-item">${humidity}<div><strong>Moisture layer</strong><span>Inferred RH ≥${CLOUD_RH_THRESHOLD_PERCENT}%</span></div></div>` +
-      `<div class="wg-key-item">${freezing}<div><strong>${escape(formatQuantity(0, 'temperature', undefined, system))} freezing</strong><span>Cyan isotherm &amp; freeze mark</span></div></div>` +
-      `<div class="wg-key-item">${missing}<div><strong>Missing data</strong><span>Unavailable hours or heights</span></div></div>` +
+      `<div class="wg-key-item">${lift}<div><strong>Top of lift</strong></div></div>` +
+      `<div class="wg-key-item">${potential}<div><strong>Cloud base (LCL)</strong></div></div>` +
+      `<div class="wg-key-item">${humidity}<div><strong>Moisture</strong><span>RH ≥${CLOUD_RH_THRESHOLD_PERCENT}%</span></div></div>` +
+      `<div class="wg-key-item">${freezing}<div><strong>${escape(formatQuantity(0, 'temperature', undefined, system))}</strong></div></div>` +
+      `<div class="wg-key-item">${missing}<div><strong>No data</strong></div></div>` +
       `</div>` +
-      `<details class="wg-key-more"><summary>More chart details</summary>` +
-      `<p class="wg-key-foot">Faint barbs are interpolated between native model levels. Dashed amber marks native parcel top; dashed teal marks effective cloud limit; dashed gray marks fine terrain.${usesDsm ? ' The digital surface model (DSM) includes vegetation and buildings.' : ''}</p>` +
+      `<details class="wg-key-more"><summary>More</summary>` +
+      `<p class="wg-key-foot">Faint barbs: interpolated · dashed amber: parcel top · teal: cloud limit · gray: fine terrain${usesDsm ? ' (DSM, includes trees and buildings)' : ''}</p>` +
       `</details>` +
       `</div>`
     );
@@ -182,29 +181,29 @@ export function renderWindgramKey(
 
   return (
     `<div class="windgram-legend">` +
-    `<div class="wg-key-head"><strong>Visual Chart Key</strong><span>Net climb · ${escape(liftUnit)} (includes ${escape(sinkLabel)} sink)</span>${examplesLink(system, fieldMode)}</div>` +
+    `<div class="wg-key-head"><strong>Key</strong><span>Net climb ${escape(liftUnit)}, after ${escape(sinkLabel)} sink</span>${examplesLink(system, fieldMode)}</div>` +
     `<div class="wg-key-spectrum">` +
     `<div class="wg-key-bands wg-key-bands-6" role="list" aria-label="Net thermal climb bands">${climbCells}</div>` +
     `<div class="wg-key-backdrops">` +
     `<span class="wg-key-chip"><i class="wg-key-sky-swatch"></i>Neutral sky</span>` +
-    `<span class="wg-key-chip"><i class="wg-key-inv-swatch"></i>Inversion lid (dT/dz &gt; 0)</span>` +
+    `<span class="wg-key-chip"><i class="wg-key-inv-swatch"></i>Inversion</span>` +
     `</div>` +
     `</div>` +
     `<div class="wg-key-wind-box">` +
-    `<div class="wg-key-wind-copy"><strong>Wind · ${feathers} (15 = 10 + 5 kt)</strong><span>Green wind is below ${escape(greenLimit)} · yellow ≥${escape(yellowLimit)} · red ≥${escape(redLimit)} · magenta ≥${escape(pennantLimit)}. Barb points to wind source; hover arrow points downwind.</span></div>` +
+    `<div class="wg-key-wind-copy"><strong>Wind</strong><span>Green &lt; ${escape(greenLimit)} · yellow ${escape(yellowLimit)}+ · red ${escape(redLimit)}+ · magenta ${escape(pennantLimit)}+</span></div>` +
     windStrip +
     `</div>` +
     `<div class="wg-key-grid">` +
-    `<div class="wg-key-item">${lift}<div><strong>Map usable lift</strong><span>Magnetic Top-of-Lift curve</span></div></div>` +
-    `<div class="wg-key-item">${nativeLift}<div><strong>Native lift estimate</strong><span>Dashed ceiling beyond map hours</span></div></div>` +
-    `<div class="wg-key-item">${cumulus}<div><strong>Cu &amp; OD</strong><span>Cumulus base &amp; spreadout risk</span></div></div>` +
-    `<div class="wg-key-item">${cloudDeck}<div><strong>Inferred moisture</strong><span>RH ${CLOUD_SCT_RH_PERCENT}–&lt;${CLOUD_BKN_RH_PERCENT}%, ${CLOUD_BKN_RH_PERCENT}–&lt;${CLOUD_RH_THRESHOLD_PERCENT}%, ≥${CLOUD_RH_THRESHOLD_PERCENT}%</span></div></div>` +
-    `<div class="wg-key-item">${ascentIcon}<div><strong>Modeled ascent aloft</strong><span>Cyan ascent; indigo inversion lid</span></div></div>` +
-    `<div class="wg-key-item">${freezing}<div><strong>${escape(formatQuantity(0, 'temperature', undefined, system))} freezing</strong><span>Cyan isotherm &amp; freeze mark</span></div></div>` +
-    `<div class="wg-key-item">${missing}<div><strong>Missing data</strong><span>Unavailable hours or heights</span></div></div>` +
+    `<div class="wg-key-item">${lift}<div><strong>Top of lift</strong></div></div>` +
+    `<div class="wg-key-item">${nativeLift}<div><strong>Model lift top</strong><span>Beyond map hours</span></div></div>` +
+    `<div class="wg-key-item">${cumulus}<div><strong>Cu / OD</strong></div></div>` +
+    `<div class="wg-key-item">${cloudDeck}<div><strong>Moisture</strong><span>RH ${CLOUD_SCT_RH_PERCENT} / ${CLOUD_BKN_RH_PERCENT} / ${CLOUD_RH_THRESHOLD_PERCENT}%</span></div></div>` +
+    `<div class="wg-key-item">${ascentIcon}<div><strong>Ascent aloft</strong></div></div>` +
+    `<div class="wg-key-item">${freezing}<div><strong>${escape(formatQuantity(0, 'temperature', undefined, system))}</strong></div></div>` +
+    `<div class="wg-key-item">${missing}<div><strong>No data</strong></div></div>` +
     `</div>` +
-    `<details class="wg-key-more"><summary>More chart details</summary>` +
-    `<p class="wg-key-foot">Dome colors show Lenschow net thermal climb (already subtracting ${escape(sinkLabel)} glider sink). Top cap strip marks model sky cover. Faint barbs are interpolated; dashed pink marks surface LCL; dashed amber marks parcel top; dashed teal marks cloud limit; dashed slate marks model ground when above site ground.${usesDsm ? ' The digital surface model (DSM) includes vegetation and buildings.' : ''}</p>` +
+    `<details class="wg-key-more"><summary>More</summary>` +
+    `<p class="wg-key-foot">Top strip: sky cover · faint barbs: interpolated · dashed pink: LCL · amber: parcel top · teal: cloud limit · slate: model ground${usesDsm ? ' · ground is DSM, includes trees and buildings' : ''}</p>` +
     `</details>` +
     `</div>`
   );

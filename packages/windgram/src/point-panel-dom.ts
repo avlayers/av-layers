@@ -12,7 +12,7 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const liftSummary = node('p', 'av-windgram-lift-summary');
   const profileStatus = node('p', 'av-windgram-profile-status');
   profileStatus.role = 'status';
-  const incomplete = node('p', 'av-point-incomplete', 'Forecast incomplete. Some hours could not be loaded.');
+  const incomplete = node('p', 'av-point-incomplete', 'Some hours missing');
   incomplete.role = 'status';
   const chartHost = node('div', 'av-windgram-host');
   // The Models view takes the chart's place, so comparing adds no height to the card.

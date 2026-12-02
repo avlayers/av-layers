@@ -33,15 +33,15 @@ describe('searchSites', () => {
   it('needs every word, in any order, and puts word starts before mid-word matches, then the nearest', () => {
     expect(names('forclaz col')).toEqual(['Montmin (Col de la Forclaz)', 'Col de la Forclaz']);
     expect(names('la')).toEqual(['Montmin (Col de la Forclaz)', 'Col de la Forclaz', 'Planfait', 'Décollage de Coche Cabane', 'Saint-Hilaire du Touvet']);
-    expect(groups('ne')).toEqual([['By region or country', 'Stanwell Park', 'Mt Gilbert'], ['Within a name', 'Décollage de Coche Cabane']]);
+    expect(groups('ne')).toEqual([['By region', 'Stanwell Park', 'Mt Gilbert'], ['Other matches', 'Décollage de Coche Cabane']]);
     expect(names('forclaz zermatt')).toEqual([]);
     expect(searchSites(Array.from({ length: 20 }, (_, i) => ({ name: `Launch ${i}`, lat: 45, lon: 6 })), [], 'launch', HERE).flatMap(group => group.hits)).toHaveLength(8);
     expect(names('  ')).toEqual([]);
   });
 
   it('lists word-start matches in view first, and no mid-word match in view before a word-start match elsewhere', () => {
-    expect(groups('col', site => site.lon > 6.5)).toEqual([['In this view', 'Col de la Forclaz'], ['Elsewhere, nearest first', 'Montmin (Col de la Forclaz)'], ['Within a name', 'Décollage de Coche Cabane']]);
-    expect(groups('col', site => site.lon > 6.3 && site.lon < 6.5)).toEqual([['Elsewhere, nearest first', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz'], ['Within a name', 'Décollage de Coche Cabane']]);
+    expect(groups('col', site => site.lon > 6.5)).toEqual([['In this view', 'Col de la Forclaz'], ['Elsewhere', 'Montmin (Col de la Forclaz)'], ['Other matches', 'Décollage de Coche Cabane']]);
+    expect(groups('col', site => site.lon > 6.3 && site.lon < 6.5)).toEqual([['Elsewhere', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz'], ['Other matches', 'Décollage de Coche Cabane']]);
   });
 
   it('reads st and mt as their long forms, as whole words only', () => {
@@ -53,10 +53,10 @@ describe('searchSites', () => {
 
   it('matches the English name, the region in either language and the country, after name matches', () => {
     expect(names('olympus')).toEqual(['Ολυμπος']);
-    expect(groups('valais')).toEqual([['By region or country', 'Col de la Forclaz']]);
-    expect(groups('forclaz wallis')).toEqual([['By region or country', 'Col de la Forclaz']]);
-    expect(groups('australia')).toEqual([['By region or country', 'Mount Bakewell', 'Stanwell Park']]);
-    expect(groups('haute')).toEqual([['By region or country', 'Planfait', 'Montmin (Col de la Forclaz)']]);
+    expect(groups('valais')).toEqual([['By region', 'Col de la Forclaz']]);
+    expect(groups('forclaz wallis')).toEqual([['By region', 'Col de la Forclaz']]);
+    expect(groups('australia')).toEqual([['By region', 'Mount Bakewell', 'Stanwell Park']]);
+    expect(groups('haute')).toEqual([['By region', 'Planfait', 'Montmin (Col de la Forclaz)']]);
   });
 
   it('lists the launches around a town, measured from it, after launches named like it', () => {
@@ -64,7 +64,7 @@ describe('searchSites', () => {
     expect(found.map(group => group.title)).toEqual(['Near Annecy, France']);
     expect(found[0]!.hits.map(hit => hit.name)).toEqual(['Planfait', 'Montmin (Col de la Forclaz)', 'Décollage de Coche Cabane']);
     expect(found[0]!.hits[0]!.distanceM).toBeLessThan(10_000);
-    expect(groups('an').map(group => group[0])).toEqual(['Within a name']);
+    expect(groups('an').map(group => group[0])).toEqual(['Other matches']);
     expect(groups('nelson')).toEqual([]);
     expect(groups('ann')).toEqual([]);
     expect(groups('gene').map(group => group[0])).toEqual(['Near Geneva, Switzerland']);
@@ -76,12 +76,12 @@ describe('searchSites', () => {
     expect(searchSites(launches, sydneys, 'sydney', { lat: -35, lon: 149 }).map(group => [group.title, ...group.hits.map(hit => hit.name)]))
       .toEqual([['Near Sydney, New South Wales, Australia', 'Stanwell Park'], ['Near Sydney, Victoria, Australia', 'Flinders']]);
     expect(searchSites(launches, sydneys.slice(0, 2), 'sydney', HERE).map(group => group.title)).toEqual(['Near Sydney, Australia']);
-    expect(groups('stanwell')).toEqual([['Elsewhere, nearest first', 'Stanwell Park']]);
+    expect(groups('stanwell')).toEqual([['Elsewhere', 'Stanwell Park']]);
     const many = [...Array.from({ length: 12 }, (_, i) => ({ name: `Annecy ${i}`, lat: 45.9 + i / 1000, lon: 6.117, country: 'FR' })), ...Array.from({ length: 12 }, (_, i) => ({ name: `Other ${i}`, lat: 45.95 + i / 1000, lon: 6.117, region: 'Annecy land', country: 'FR' }))];
     const found = searchSites(many, TOWNS, 'annecy', HERE);
-    expect(found.map(group => [group.title, group.hits.length])).toEqual([['Elsewhere, nearest first', 5], ['Near Annecy, France', 5]]);
+    expect(found.map(group => [group.title, group.hits.length])).toEqual([['Elsewhere', 5], ['Near Annecy, France', 5]]);
     expect(new Set(found.flatMap(group => group.hits.map(hit => hit.name))).size).toBe(10);
-    expect(searchSites(many, [], 'annecy', HERE).map(group => [group.title, group.hits.length])).toEqual([['Elsewhere, nearest first', 8]]);
+    expect(searchSites(many, [], 'annecy', HERE).map(group => [group.title, group.hits.length])).toEqual([['Elsewhere', 8]]);
   });
 
   it('puts a whole-word match before a longer word that starts the same', () => {
@@ -96,7 +96,7 @@ describe('searchSites', () => {
     expect(groups('st hilaere')).toEqual([['Similar names', 'Saint-Hilaire du Touvet']]);
     expect(groups('plamfait')).toEqual([['Similar names', 'Planfait']]);
     expect(groups('stanwel prk')).toEqual([]);
-    expect(groups('forcl')).toEqual([['Elsewhere, nearest first', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz']]);
+    expect(groups('forcl')).toEqual([['Elsewhere', 'Montmin (Col de la Forclaz)', 'Col de la Forclaz']]);
     expect(groups('colx')).toEqual([]);
   });
 

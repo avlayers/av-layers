@@ -1074,7 +1074,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 .capsule-popover-scale {
   padding-top: 1px;
 }
-.legend-shortcuts { font-size: 10.5px; color: #526170; }
 
 #timebar, #compact-timeline { display: contents; }
 
@@ -1126,7 +1125,6 @@ button:disabled { opacity: 0.45; cursor: default; }
 #app[data-chrome="dark"] .model-choice-sub,
 #app[data-chrome="dark"] .model-disclaimer,
 #app[data-chrome="dark"] .capsule-opacity-title,
-#app[data-chrome="dark"] .legend-shortcuts,
 #app[data-chrome="dark"] #point-location,
 #app[data-chrome="dark"] #point-status,
 #app[data-chrome="dark"] #point-wind,

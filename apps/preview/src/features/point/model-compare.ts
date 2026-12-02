@@ -91,9 +91,9 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     // The strongest climb is marked only where at least two models give one.
     const climbs = (day: string) => rows.filter(row => row.state === 'ready' && row.days[day]?.climbMps != null).length;
-    const tbody = table.createTBody(), best = days.map(day => climbs(day) > 1 ? strongestClimb(rows, day) : null), outside: string[] = [];
+    const tbody = table.createTBody(), best = days.map(day => climbs(day) > 1 ? strongestClimb(rows, day) : null);
     for (const row of rows) {
-      if (row.state === 'outside') { outside.push(row.label); continue; }
+      if (row.state === 'outside') continue;
       const tr = element('tr');
       tr.dataset.model = row.model; tr.dataset.state = row.state;
       const name = element('th');
@@ -116,8 +116,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       tbody.append(tr);
     }
     const note = element('p', undefined, 'model-compare-note');
-    note.textContent = `Strongest climb ${pad(COMPARE_DAY_HOURS.first)}:00–${pad(COMPARE_DAY_HOURS.last)}:00 local, with that hour's wind, and the day's highest lift top (MSL).`
-      + `${outside.length ? ` Not covering this point: ${outside.join(', ')}.` : ''} Agreement between models is not a measure of forecast accuracy.`;
+    note.textContent = `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · top MSL`;
     body.replaceChildren(table, note);
     const loading = rows.filter(row => row.state === 'loading').length, ready = rows.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));
@@ -138,7 +137,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       const point = options.point();
       if (!point || !days.length) {
         controller?.abort(); controller = null; request = null; rows = [];
-        body!.replaceChildren(element('p', 'Pick a point to compare models.', 'model-compare-note'));
+        body!.replaceChildren(element('p', 'Pick a point.', 'model-compare-note'));
         return;
       }
       const current = options.builds();
