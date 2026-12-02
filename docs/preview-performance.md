@@ -7,6 +7,21 @@ painted for the hour selected. Every `av:uploaded` mark is followed by
 `av:painted` two animation frames later, about when it reaches the screen (later
 in a background tab).
 
+## 2 December 2026 hidden Field
+
+`bench:scrub`, headless SwiftShader, GFS over Virginia with barbs (`field=0`):
+production after #201 against this change on a local build reading the
+production API. Steps are 3.5 s apart, fast presses 150 ms apart.
+
+| | Requests per step | Wind painted after the key |
+| --- | ---: | ---: |
+| Before | 8 (the hidden Field's lift) | 590–760 ms; nothing during a fast scrub |
+| After | 0 | 130–300 ms, every fast press |
+
+With HRRR and convergence lines, a hidden Field costs 2 requests per step (the
+lines' own convergence hour). The Field shown is unchanged: wind and lift paint
+together.
+
 ## 29 November 2026 forecast bytes
 
 `pnpm bytes --url <preview> [--view default|gfs-alps|icon-alps]` loads the map

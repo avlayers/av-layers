@@ -20,7 +20,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   await page.goto(url.href, { waitUntil: 'load' });
-  await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, null, { timeout: 60_000 });
+  // Any layer's first picture: a hidden Field never presents.
+  await page.waitForFunction(() => performance.getEntriesByName('av:painted').length > 0, null, { timeout: 60_000 });
   await page.waitForTimeout(5000);
   // The page's own hour shortcut, not the timeline rail's, which stops at the end of the day.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

@@ -40,7 +40,7 @@ it('warms the full rendered axis for wide and small viewports', async () => {
     field: { setField: vi.fn(), setPrepared: vi.fn(), clear: vi.fn() },
     publish: { status: vi.fn(), quality: vi.fn(), displayed: vi.fn(), reservation: vi.fn(), pointWind: vi.fn() },
     state: () => ({ build, selectedFrame: frame, height: 'surface', visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
-    displayedRaster: () => null,
+    shownHour: () => null,
     replacementFailed: () => false
   });
   session.update();
@@ -71,7 +71,7 @@ it('warms the horizon in the order of the app frame intent', async () => {
     field: { setField: vi.fn(), setPrepared: vi.fn(), clear: vi.fn() },
     publish: { status: vi.fn(), quality: vi.fn(), displayed: vi.fn(), reservation: vi.fn(), pointWind: vi.fn() },
     state: () => ({ build, selectedFrame: selected, height: 'surface', visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
-    displayedRaster: () => null,
+    shownHour: () => null,
     replacementFailed: () => false
   });
   const hint = [selected, ...frames.slice(1).reverse()];

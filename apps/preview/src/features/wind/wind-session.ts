@@ -43,7 +43,8 @@ interface WindSessionOptions {
     build: PinnedBuild | null; selectedFrame: string | null; height: WindHeight; visible: boolean;
     mapReady: boolean; expired: boolean; mapFailed: boolean; aborted: boolean;
   };
-  readonly displayedRaster: () => { build: PinnedBuild; frame: string } | null;
+  /** The hour on screen (`PresentationClock.displayed`); wind installs only for it. */
+  readonly shownHour: () => { build: PinnedBuild; frame: string } | null;
   readonly replacementFailed: () => boolean;
 }
 
@@ -63,7 +64,10 @@ export interface WindSession {
   reconcile(): void;
   clear(): void;
   heightChanged(previous: WindHeight): void;
-  beforeRasterReveal(target: { build: PinnedBuild; frame: string }): void;
+  /** Shows `target`'s wind, or none when its field is not ready. */
+  showHour(target: { build: PinnedBuild; frame: string }): void;
+  /** Whether `target` can show now: wind is off, or its field is ready at this height and view. */
+  canShow(target: { build: PinnedBuild; frame: string }): boolean;
   /** The app's frame intent (selected first); horizon warming follows it while it leads with the selected frame. */
   preferFrames(frames: readonly string[]): void;
   readonly ready: ReadonlyMap<string, ReadonlySet<WindHeight>>;
@@ -307,9 +311,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   }
   function reconcile(): void {
     if (destroyed) return;
-    const s = state(), raster = options.displayedRaster(), job = selected();
+    const s = state(), shown = options.shownHour(), job = selected();
     if (installed && (installedHeight !== s.height || !usableAt(installed))) clearPresentation(job, s.height);
-    const matches = !!raster && raster.build === s.build && raster.frame === s.selectedFrame;
+    const matches = !!shown && shown.build === s.build && shown.frame === s.selectedFrame;
     if (matches && usableAt(job, s.height) && job && (installed !== job || installedHeight !== s.height)) {
       if (installed) clearPresentation(job, s.height);
       install(job, s.height);
@@ -555,7 +559,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (job?.status === 'ready') prepare(job, s.height);
       reconcile(); schedule(); schedulePreparation();
     },
-    beforeRasterReveal(target) {
+    canShow(target) {
+      const s = state();
+      return destroyed || !active() || (target.build === s.build && target.frame === s.selectedFrame && usableAt(selected(), s.height));
+    },
+    showHour(target) {
       if (destroyed) return;
       const s = state(), camera = cameraBounds(map);
       if (installed && installed.build === target.build && installed.frame === target.frame && installedHeight === s.height && coversBounds(installed.bounds, camera)) return;

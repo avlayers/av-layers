@@ -4,6 +4,7 @@ import type { ChannelView } from '../channels/channel';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { LiftMapOverlay, NumericReadout } from '../features/lift-map/lift-map-overlay';
 import type { OverlayState } from '../features/raster/overlay-state';
+import { emptyOverlay } from '../stores/app-store';
 import type { PreviewDraw } from '../features/raster/raster-overview';
 import type { RasterSelection } from '../features/raster/raster-slots';
 import type { MapTheme } from '../themes/registry';
@@ -33,6 +34,8 @@ export interface SurfaceCallbacks {
  * has raster tiles of the layer; a layer without them stays on the numeric map, which reports
  * the failure. Only the active surface's callbacks reach the app; the previous surface keeps its
  * drawn scene until the new one shows something, and a retiring numeric map stops loading.
+ * A hidden Field (`liftVisible` false; peeking is not hidden) loads nothing: the numeric map holds its
+ * mosaics, the raster lets go, the app sees an empty state, and showing it again selects the latest hour.
  */
 export class LiftRouter implements LiftSurface {
   readonly lift: LiftMapOverlay;
@@ -47,6 +50,7 @@ export class LiftRouter implements LiftSurface {
   private readonly fallback = new Set<string>();
   private deviceReported = false;
   private deviceDropped = false;
+  private hidden = false;
   private readonly latest: Record<Target, OverlayState | null> = { lift: null, raster: null };
   private readonly pending: Record<Target, [boolean, RasterSelection | null]> = { lift: [false, null], raster: [false, null] };
 
@@ -66,6 +70,7 @@ export class LiftRouter implements LiftSurface {
 
   select(build: PinnedBuild, layer: LayerId, frame: string): void {
     this.last = { build, layer, frame };
+    if (this.hidden) return;
     const switched = this.switchTo(this.targetFor(build, layer, frame));
     // A held lift map stores the intent, so its select warms the right neighbours once.
     if (switched && this.target === 'lift') this.lift.preferPreviewFrames(this.intent, this.near);
@@ -81,11 +86,15 @@ export class LiftRouter implements LiftSurface {
   }
 
   prepare(layer: LayerId, frame: string): void {
+    if (this.hidden) return;
     const target = this.last ? this.targetFor(this.last.build, layer, frame) : this.target;
     if (target === this.target) this.surface(target).prepare(layer, frame);
   }
 
-  preferPreviewFrames(frames: readonly string[], near = frames.length): void { this.intent = [...frames]; this.near = near; this.surface(this.target).preferPreviewFrames(frames, near); }
+  preferPreviewFrames(frames: readonly string[], near = frames.length): void {
+    this.intent = [...frames]; this.near = near;
+    if (!this.hidden) this.surface(this.target).preferPreviewFrames(frames, near);
+  }
 
   /** The numeric map's scene, when it is the surface on screen; null otherwise. */
   scene(): ReturnType<LiftMapOverlay['scene']> {
@@ -111,7 +120,12 @@ export class LiftRouter implements LiftSurface {
   }
 
   refresh(): void { this.both(surface => surface.refresh()); }
-  update(view: ChannelView): void { this.both(surface => surface.update(view)); }
+  update(view: ChannelView): void {
+    this.both(surface => surface.update(view));
+    if (view.liftVisible === !this.hidden) return;
+    this.hidden = !view.liftVisible;
+    if (this.hidden) this.hide(); else this.show();
+  }
   setOpacity(value: number): void { this.both(surface => surface.setOpacity(value)); }
   setTheme(theme: MapTheme): void { this.both(surface => surface.setTheme(theme)); }
   setWindActive(active: boolean, numericResident?: boolean): void { this.both(surface => surface.setWindActive(active, numericResident)); }
@@ -132,6 +146,26 @@ export class LiftRouter implements LiftSurface {
 
   destroy(): void { this.both(surface => surface.destroy()); }
 
+  private hide(): void {
+    const retiring = this.retiring;
+    this.retiring = null;
+    for (const target of new Set<Target>([this.target, ...(retiring ? [retiring] : [])])) {
+      // The numeric map keeps its mosaics, so showing the Field again is instant; the raster's tiles are cheap to fetch again.
+      if (target === 'lift') this.lift.hold(); else this.raster.clear();
+    }
+    this.app.onSelectedPending(false, null);
+    this.app.onState(emptyOverlay);
+  }
+
+  private show(): void {
+    const [pending, selection] = this.pending[this.target];
+    this.app.onSelectedPending(pending, selection);
+    const last = this.last;
+    if (last) this.select(last.build, last.layer, last.frame);
+    const latest = this.latest[this.target];
+    if (latest) this.state(this.target, latest, true);
+  }
+
   private surface(target: Target): LiftSurface { return target === 'lift' ? this.lift : this.raster; }
 
   private both(action: (surface: LiftSurface) => void): void {
@@ -143,10 +177,10 @@ export class LiftRouter implements LiftSurface {
   private gate(from: Target): SurfaceCallbacks {
     return {
       onState: state => this.state(from, state),
-      beforeReveal: selection => { if (from === this.target) this.app.beforeReveal(selection); },
+      beforeReveal: selection => { if (from === this.target && !this.hidden) this.app.beforeReveal(selection); },
       onSelectedPending: (pending, selection) => {
         this.pending[from] = [pending, selection];
-        if (from === this.target) this.app.onSelectedPending(pending, selection);
+        if (from === this.target && !this.hidden) this.app.onSelectedPending(pending, selection);
       }
     };
   }
@@ -164,7 +198,7 @@ export class LiftRouter implements LiftSurface {
 
   private state(from: Target, state: OverlayState, replay = false): void {
     if (!replay) this.latest[from] = state;
-    if (from !== this.target) return;
+    if (from !== this.target || this.hidden) return;
     const last = this.last;
     const whole = !!last && this.lift.unavailable(last.build, last.layer);
     if (from === 'lift' && !replay && state.replacementFailed && this.lift.deviceUnavailable && !this.deviceDropped) {
