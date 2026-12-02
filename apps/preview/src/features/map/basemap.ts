@@ -503,11 +503,13 @@ export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME, terrainHi
   };
 }
 
-/** Shows the DEM layers `compositeBasemapStyle` hid. */
-export function showTerrain(map: { getLayer(id: string): unknown; setLayoutProperty(layerId: string, name: string, value: unknown): void }): void {
+/** Shows the DEM layers `compositeBasemapStyle` hid; false while the style has not added them yet. */
+export function showTerrain(map: { getLayer(id: string): unknown; setLayoutProperty(layerId: string, name: string, value: unknown): void }): boolean {
+  let shown = false;
   for (const layer of terrainLayers(themeOption(DEFAULT_THEME).basemap)) {
-    if ('source' in layer && layer.source === TERRAIN_SOURCE_ID && map.getLayer(layer.id)) map.setLayoutProperty(layer.id, 'visibility', 'visible');
+    if ('source' in layer && layer.source === TERRAIN_SOURCE_ID && map.getLayer(layer.id)) { map.setLayoutProperty(layer.id, 'visibility', 'visible'); shown = true; }
   }
+  return shown;
 }
 
 /** Updates terrain, hillshade, water, road, border, and label paint properties in place for `theme`. */

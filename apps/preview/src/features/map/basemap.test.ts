@@ -74,6 +74,8 @@ it('can hide every DEM layer until showTerrain, leaving the rest of the style un
     else expect(layer).toEqual(shown.layers[index]);
   }
   const setLayoutProperty = vi.fn();
-  showTerrain({ getLayer: id => hidden.layers.find(layer => layer.id === id), setLayoutProperty });
+  // Before the style adds its layers there is nothing to show yet.
+  expect(showTerrain({ getLayer: () => undefined, setLayoutProperty })).toBe(false);
+  expect(showTerrain({ getLayer: id => hidden.layers.find(layer => layer.id === id), setLayoutProperty })).toBe(true);
   expect(setLayoutProperty.mock.calls).toEqual(dem.map(id => [id, 'visibility', 'visible']));
 });

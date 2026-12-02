@@ -29,7 +29,7 @@ async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha
   const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
   const hit = cache.get(cacheKey);
   if (hit) { countCacheHit(ctx); return hit; }
-  return binaryRead(bucket, cacheKey, async ownerSignal => {
+  const bytes = await binaryRead(bucket, cacheKey, async ownerSignal => {
     const cached = cache!.get(cacheKey);
     if (cached) return cached;
     const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
@@ -49,6 +49,9 @@ async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha
     if (ctx) ctx.waitUntil(stored); else await stored;
     return bytes;
   }, ctx, signal);
+  // A remembering caller may have joined a read a layout build started.
+  if (remember && !cache.get(cacheKey)) cache.set(cacheKey, bytes, bytes.byteLength, Date.parse(expiresAt));
+  return bytes;
 }
 
 /** `remember` false reads and checks a frame without filling the isolate caches chunk reads rely on. */

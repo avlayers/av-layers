@@ -75,8 +75,8 @@ export async function loadWindFrame(transport: WindTransport, cache: WindDataCac
       const promoted = cache.hasReady(layoutUrl, WIND_FRAME_LIMIT) ? null : new Promise<'promoted'>(resolve => { unsubscribe = transport.onPromote(() => resolve('promoted')); });
       const first = promoted ? await Promise.race([layout, promoted]) : await layout;
       if (first === 'promoted') {
-        // The layout keeps loading for later frames; this load no longer holds it.
-        void layout.then(result => { if (result && result !== 'product-unavailable') transport.release(result.entry); }, () => {});
+        // The layout keeps loading for later frames; the transport holds it until its next releaseAll.
+        void layout.then(result => { if (result === null) cache.markLayoutMissing(request.buildId); }, error => { if (error instanceof WindFormatError) cache.markLayoutMissing(request.buildId); });
         read = null;
       } else {
         read = first;
