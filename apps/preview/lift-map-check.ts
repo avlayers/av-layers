@@ -7,7 +7,7 @@ import { Deck, MapView } from '@deck.gl/core';
 import type { FieldMapSource, FieldMosaic, LiftLayer, LiftMosaic } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FIELD_ENCODINGS, encodeLift } from '@av/contracts/wind-data';
+import { FIELD_ENCODINGS, STAR_HAZARD_SHIFT, encodeLift } from '@av/contracts/wind-data';
 import { colourTexel, liftPicture, liftRamp, type NumericPicture, type Rgba } from './src/features/lift-map/lift-colour';
 import { LiftMapLayer } from './src/features/lift-map/lift-map-layer';
 import { fieldKind } from './src/features/lift-map/numeric-kinds';
@@ -41,13 +41,14 @@ function syntheticField(): FieldMosaic {
   return { buildId: 'check', frame: 'f', layer: 'thermal-velocity', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
 }
 
-/** Stars from 0 to 5 in steps, drawn nearest, with hazard, unavailable and outside blocks. */
+/** Stars from 0 to 5 in steps, drawn nearest, with hazard, hazard-share, unavailable and outside blocks. */
 function syntheticStars(): FieldMosaic {
   const n = SIZE * SIZE, { scale, offset } = FIELD_ENCODINGS['star-rating']!, values = new Uint16Array(n), flags = new Uint8Array(n);
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
     const i = y * SIZE + x, block = ((y >> 3) * 8 + (x >> 3)) % 7;
     flags[i] = block === 2 ? STATUS_NO_LIFT : block === 4 ? STATUS_UNAVAILABLE : block === 5 ? STATUS_OUTSIDE : STATUS_VALID;
     values[i] = flags[i] === STATUS_VALID ? Math.round(((x * 7 + y * 3) % 21) * 0.25 * scale) + offset : offset;
+    if (block === 6) flags[i] |= ((x + y) % 16) << STAR_HAZARD_SHIFT;
   }
   return { buildId: 'check', frame: 'f', layer: 'star-rating', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
 }

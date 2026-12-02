@@ -3,6 +3,7 @@ import type { Texture } from '@luma.gl/core';
 import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
+import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { STOP_RAMP_SIZE } from '../raster/tile-remap-core';
 import type { NumericPicture } from './lift-colour';
 
@@ -80,7 +81,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
 const geometryKey = (mosaic: MosaicPlacement): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
-type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; nearest: number };
+type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; nearest: number; hazardShare: number };
 
 /** `NumericPicture` as uniforms. */
 const liftMapModule: LumaModule = {
@@ -95,9 +96,10 @@ layout(std140) uniform liftMapUniforms {
   float rampSpan;
   float opacity;
   float nearest;
+  float hazardShare;
 } liftMap;
 `,
-  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', nearest: 'f32' },
+  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', nearest: 'f32', hazardShare: 'f32' },
   getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
 };
 
@@ -132,7 +134,7 @@ void main(void) {
   vec2 p = v_tex - 0.5;
   ivec2 i0 = ivec2(floor(p));
   vec2 f = fract(p);
-  float value = 0.0, noLiftWeight = 0.0;
+  float value = 0.0, noLiftWeight = 0.0, share = 0.0;
   bool gap = liftMap.nearest > 0.5;
   for (int corner = 0; corner < 4; corner++) {
     ivec2 d = ivec2(corner & 1, corner >> 1);
@@ -146,8 +148,9 @@ void main(void) {
   }
   if (gap) {
     ivec2 n = clamp(ivec2(floor(v_tex)), ivec2(0), size - 1);
-    uint status = texelFetch(u_flags, n, 0).r & 3u;
+    uint flag = texelFetch(u_flags, n, 0).r, status = flag & 3u;
     if (status >= 2u) discard;
+    if (liftMap.hazardShare > 0.5 && status == 0u) share = float((flag >> ${STAR_HAZARD_SHIFT}u) & 15u) / 15.0;
     bool noLiftNearest = status == 1u && zeroNoLift;
     value = noLiftNearest ? 0.0 : float(texelFetch(u_values, n, 0).r) - liftMap.valueOffset;
     noLiftWeight = noLiftNearest ? 1.0 : 0.0;
@@ -159,6 +162,12 @@ void main(void) {
   if (liftMap.hideNonPositive > 0.5 && value <= 0.0) discard;
   float t = clamp((value - liftMap.rampLow) / liftMap.rampSpan, 0.0, 1.0);
   vec4 c = texture(u_ramp, vec2(t * ${(STOP_RAMP_SIZE - 1).toFixed(1)} / ${STOP_RAMP_SIZE.toFixed(1)} + 0.5 / ${STOP_RAMP_SIZE.toFixed(1)}, 0.5));
+  if (share > 0.0) {
+    // The veil over the band, straight alpha (hazardVeilFraction).
+    float veil = liftMap.noLift.a * max(0.35, min(1.0, share / 0.5)), total = veil + c.a * (1.0 - veil);
+    fragColor = vec4((liftMap.noLift.rgb * veil + c.rgb * c.a * (1.0 - veil)) / total, total * liftMap.opacity);
+    return;
+  }
   if (c.a <= 0.0) discard;
   fragColor = vec4(c.rgb, c.a * liftMap.opacity);
 }
@@ -212,7 +221,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override initializeState(): void {
-    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, nearest: 0 } };
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, nearest: 0, hazardShare: 0 } };
   }
 
   override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
@@ -238,7 +247,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     uniforms.noLift[0] = r / 255; uniforms.noLift[1] = g / 255; uniforms.noLift[2] = b / 255; uniforms.noLift[3] = a / 255;
     uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
     uniforms.valueOffset = picture.offset; uniforms.rampLow = picture.rampLow; uniforms.rampSpan = picture.rampSpan; uniforms.opacity = this.props.opacity;
-    uniforms.nearest = picture.nearest ? 1 : 0;
+    uniforms.nearest = picture.nearest ? 1 : 0; uniforms.hazardShare = picture.hazardShare ? 1 : 0;
     model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp });
     model.shaderInputs.setProps({ liftMap: uniforms });
     // A pipeline that failed to link, or is still compiling, draws nothing: report only real draws.

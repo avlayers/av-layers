@@ -24,7 +24,7 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
-  return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
+  return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */

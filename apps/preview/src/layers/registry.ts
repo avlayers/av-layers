@@ -44,6 +44,8 @@ export interface ScalarLayerRecord {
   readonly veilLabel?: string;
   /** Draw each texel's own value, never a blend (stepped ratings). */
   readonly nearest?: true;
+  /** Coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`), drawn as the veil over the band. */
+  readonly hazardShare?: true;
 }
 
 interface Band { readonly from: number; readonly color: string; readonly alpha: number }
@@ -145,7 +147,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'bl-wind-convergence': {},
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS }, bands: STAR_BANDS,
-    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, help: 'Thermal flying, ½–5 stars'
+    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★. Not a safety call: foehn, lee and valley winds are not checked'
   } },
   'star-rating-reason': { hidden: true }
 };

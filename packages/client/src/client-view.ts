@@ -6,7 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint } from './client-types.ts';
-import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, windFromComponents } from '@av/soaring';
+import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
 import { AUTO_MODEL_ID } from './client-auto.js';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
@@ -130,15 +130,26 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
   return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}${cause}`;
 }
 
-/** The hour's stars and what limits them, or the hazard; null when not published. */
+/** What limits an hour's stars, or its hazard, in a pilot's words. */
+const STAR_WHY: Readonly<Record<StarFactor, string>> = {
+  night: 'night', 'no-thermals': 'no thermals', 'cloud-too-low': 'cloud too low', climb: 'weak climb', height: 'low top of lift',
+  'strong-thermals': 'strong, rough thermals', 'wind-aloft': 'strong wind aloft', gusts: 'gusts', storms: 'storm risk',
+  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'no storm or rain data',
+  'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
+};
+
+/** The hour's stars and what limits them, or the hazard, then storm, unstable and rain warnings; null when not published. */
 function starText(frame: FrameSample): string | null {
   const cell = frame.layers['star-rating'];
   if (!cell || cell.status === 'outside-domain') return null;
-  const reason = frame.layers['star-rating-reason'], factor = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value).factor : null;
-  const why = factor ? factor.replaceAll('-', ' ') : null;
-  if (cell.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}`;
+  const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
+  const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, why = factor ? STAR_WHY[factor] : null;
+  const stormy = factor === 'storm' || factor === 'storms' || factor === 'storm-nearby' || factor === 'showers';
+  const warnings = [...(flags & STAR_FLAG_STORM && !stormy ? ['storm nearby'] : []), ...(flags & STAR_FLAG_UNSTABLE ? ['unstable air'] : []),
+    ...(flags & STAR_FLAG_WET && factor !== 'rain' ? ['rain'] : [])].map(text => ` · ${text}`).join('');
+  if (cell.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
   if (cell.status !== 'valid' || cell.value === null) return 'Stars unavailable';
-  return `${shownStars(cell.value)}★${why ? ` (${why})` : ''}`;
+  return `${shownStars(cell.value)}★${why ? ` (${why})` : ''}${warnings}`;
 }
 
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
