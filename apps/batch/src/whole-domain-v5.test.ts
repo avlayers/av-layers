@@ -1319,7 +1319,7 @@ it('emits all native channels and profiles with serial/parallel parity and close
   ]);
   expect(serial.artifacts).toHaveLength(6);
   expect(new Set(serial.artifacts.map(artifact => artifact.layer))).toEqual(new Set(['usable-lift-msl', 'usable-lift-agl']));
-  expect(surface(serial, 'native').layers).toHaveLength(21);
+  expect(surface(serial, 'native').layers).toHaveLength(23);
   expect(surface(serial, 'fine').profiles).toBeUndefined();
   const profiles = surface(serial, 'native').profiles!;
   expect(profiles).toMatchObject({ format: 'native-column-profile-v1', levelCount: 3, recordBytes: profileRecordBytes(3) });
@@ -1398,7 +1398,7 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
     expect(() => assertUsefulHorizon({ ...serial, model: 'gfs', mapFrameCount: 3 }, Date.parse(serial.cycle))).not.toThrow();
   } finally { publicationPolicy.minHorizonHours = 6; }
   expect(serial.artifacts).toHaveLength(2);
-  expect(surface(serial, 'native').samples.channelCount).toBe(105);
+  expect(surface(serial, 'native').samples.channelCount).toBe(115);
   expect(surface(serial, 'fine').samples.channelCount).toBe(2);
   expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1, tiles: 2 });
   for (const [index, hour] of configured.frameHours.entries()) {
