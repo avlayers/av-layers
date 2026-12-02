@@ -13,7 +13,7 @@ Clouds and isobars read `/samples`, about 80 R2 ranges for one hour of the
 sample grid: 1.7 s cold at the API, and 1.2–4 s in the browser behind other
 forecast reads. Warming asked for one hour at a time, and every hour step
 aborted the request for the next hour and started over. It now keeps three
-hours in flight, starts with the selection instead of after it draws, and lets
+requests in flight, starts with the selection instead of after it draws, and lets
 requests in flight finish across steps. Drawing an hour costs 7–18 ms
 (headless), so it stays on the selection.
 

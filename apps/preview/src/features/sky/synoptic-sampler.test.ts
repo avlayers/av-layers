@@ -103,6 +103,15 @@ describe('SynopticSampler warming', () => {
     expect(subject.findCached(hinted, 'f3', view, { needClouds: true })?.hasClouds).toBe(true);
   });
 
+  it('counts requests, not hours, against the limit', async () => {
+    const { calls, subject } = held();
+    const paired = { ...hinted, manifest: { ...hinted.manifest, descriptors: { maxSampleValues: 192 } } } as unknown as PinnedBuild;
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
+    subject.warmHorizon(paired, 'f0', view, { needClouds: true });
+    await tick();
+    expect(calls.map(call => call.frames)).toEqual([['f1', 'f2'], ['f3', 'f4'], ['f5']]);
+  });
+
   it('does not ask again in one plan for an hour that failed', async () => {
     const asked: string[] = [];
     const api = { samples: async (_b: PinnedBuild, request: { frames: string[] }) => { asked.push(...request.frames); throw new Error('503'); } } as unknown as ApiClient;

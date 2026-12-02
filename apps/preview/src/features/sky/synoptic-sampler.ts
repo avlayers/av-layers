@@ -36,7 +36,7 @@ const SAMPLE_COLS = 8;
 const SAMPLE_ROWS = 6;
 const MAX_FIELD_CACHE = 256;
 const MAX_FOREGROUND_INFLIGHT = 3;
-/** Warming requests in flight at once. A cold `/samples` read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
+/** Warming requests in flight at once (each carries up to `batchSize` hours). A cold `/samples` read is R2-latency bound (about 1.7 s for 80 ranges), so they overlap. */
 const WARM_CONCURRENCY = 3;
 
 interface WarmPlan {
@@ -163,6 +163,7 @@ export class SynopticSampler {
   private readonly warmInflight = new Set<string>();
   private warmAbort: AbortController | null = null;
   private warmPlan: WarmPlan | null = null;
+  private warmRequests = 0;
   private preferred: readonly string[] = [];
   private active: SynopticField | null = null;
 
@@ -184,6 +185,7 @@ export class SynopticSampler {
     this.warmAbort?.abort();
     this.warmAbort = null;
     this.warmInflight.clear();
+    this.warmRequests = 0;
   }
 
   resetActive(): void {
@@ -319,10 +321,10 @@ export class SynopticSampler {
     this.pumpWarming();
   }
 
-  /** Starts warming requests for the plan's next missing hours, at most `WARM_CONCURRENCY` in flight. */
+  /** Starts warming requests for the plan's next missing hours, at most `WARM_CONCURRENCY` requests in flight. */
   private pumpWarming(): void {
     const plan = this.warmPlan;
-    while (plan && this.warmPlan === plan && this.warmInflight.size < WARM_CONCURRENCY && plan.build.expiresAtMs > Date.now()) {
+    while (plan && this.warmPlan === plan && this.warmRequests < WARM_CONCURRENCY && plan.build.expiresAtMs > Date.now()) {
       const { build, box, wantClouds, wantMslp } = plan, buildId = build.manifest.buildId;
       const batch = plan.frames.filter(frame => {
         const key = `${buildId}:${frame}:${box.key}`;
@@ -339,6 +341,7 @@ export class SynopticSampler {
       const controller = this.warmAbort ??= new AbortController();
       const keys = batch.map(frame => `${buildId}:${frame}:${box.key}`);
       for (const key of keys) this.warmInflight.add(key);
+      this.warmRequests++;
       void this.fetchBatch(build, batch, box, { fetchClouds: wantClouds, hasLow: wantClouds && plan.hasLow, fetchMslp: wantMslp }, controller.signal, 'background').then(fields => {
         // An hour that failed is not asked again until the next anchor.
         for (const frame of batch) if (!fields.some(field => field.frame === frame)) plan.failed.add(frame);
@@ -347,8 +350,9 @@ export class SynopticSampler {
         // A pause cleared the set and dropped the plan.
         if (this.warmAbort !== controller) return;
         for (const key of keys) this.warmInflight.delete(key);
-        // Background capacity is exhausted: later hours would fail the same way.
-        if (more) this.pumpWarming(); else if (this.warmPlan === plan) this.warmPlan = null;
+        this.warmRequests--;
+        // Background capacity is exhausted: later hours, of any plan, would fail the same way.
+        if (more) this.pumpWarming(); else this.warmPlan = null;
       });
     }
   }
