@@ -55,7 +55,8 @@ export class PresentationClock {
       if (this.handover && this.field) this.handOver();
       return;
     }
-    this.handover = false;
+    // What a hidden Field drew last is not what it will draw when shown; it says so again then.
+    this.handover = false; this.field = null;
     if (!hour) { this.cancel(); return; }
     let late = false;
     for (const participant of this.participants) {
