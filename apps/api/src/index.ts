@@ -31,8 +31,8 @@ import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles, sha256 } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
-import { WIND_INDEX_ENTRIES, windFrameSchema } from '@av/contracts/wind-data';
-import { windChunk, windFrame } from './wind-data';
+import { WIND_INDEX_ENTRIES, windFrameSchema, windLayoutSchema } from '@av/contracts/wind-data';
+import { windChunk, windFrame, windLayout } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { Problem, fail, query, response, json, finish, cached, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
@@ -112,7 +112,7 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   await next();
 };
 for (const path of ['sample', 'samples', 'profile']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
-for (const path of ['data/:frame', 'data/:frame/:kind/:tile']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
+for (const path of ['data-layout', 'data/:frame', 'data/:frame/:kind/:tile']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 const problemSchema = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() });
 const problemResponses = {
@@ -375,6 +375,25 @@ app.openAPIRegistry.registerPath(
     }
   })
 );
+app.openAPIRegistry.registerPath(
+  createRoute({
+    method: 'get',
+    path: '/v1/models/{model}/runs/{buildId}/data-layout',
+    request: { params: z.object({ model: param, buildId: param }), query: z.object({}) },
+    responses: {
+      200: { description: 'Numeric frame layout shared by every frame of the build; 404 when frames differ', content: { 'application/json': { schema: windLayoutSchema.meta({ id: 'WindLayout' }) } } },
+      ...problemResponses
+    }
+  })
+);
+app.get('/v1/models/:model/runs/:buildId/data-layout', async c => {
+  query(new URL(c.req.url), []);
+  const { entry, manifest: m } = await pinnedBuild(c);
+  const result = await cached(c.req.raw, m.expiresAt, c.executionCtx, async () =>
+    response(await windLayout(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal), 'application/json; charset=utf-8', m.expiresAt));
+  result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
+  return result;
+});
 app.get('/v1/models/:model/runs/:buildId/data/:frame', async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame'));

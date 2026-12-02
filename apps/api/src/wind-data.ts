@@ -1,4 +1,4 @@
-import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import type { ManifestV5, StoredModelPointer } from '@av/contracts';
 import { sha256 } from './coverage';
 import { ensureLive, fail } from './http';
@@ -18,6 +18,8 @@ interface ParsedFrame { descriptor: WindFrame; parts: Map<string, WindFrame['win
 const caches = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
 const parsedRoots = new WeakMap<R2Bucket, ByteCache<string, ParsedRoot>>();
 const parsedFrames = new WeakMap<R2Bucket, ByteCache<string, ParsedFrame>>();
+const layouts = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
+const LAYOUT_READS = 8;
 
 async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array> {
   signal.throwIfAborted();
@@ -100,6 +102,30 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
 export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal) {
   const result = await loadFrame(bucket, m, entry, frame, ctx, signal);
   return { descriptor: result.descriptor, bytes: result.bytes.slice(), sha256: result.sha256, prefix: result.prefix };
+}
+
+/**
+ * The build's frame layout (`windFrameLayout`), or 404 when frames differ so clients fall back to
+ * per-frame descriptors. Reads every frame once per isolate; the response is immutable per build.
+ */
+export async function windLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  let cache = layouts.get(bucket);
+  if (!cache) { cache = new ByteCache(32, 512 * 1024); layouts.set(bucket, cache); }
+  const key = `${entry.mapData?.sha256}:${entry.mapData?.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
+  // An empty entry records a build whose layouts differ.
+  if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
+  const frames = m.frames.slice(0, m.mapFrameCount ?? m.frames.length).map(item => item.id);
+  const texts: string[] = new Array(frames.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(LAYOUT_READS, frames.length) }, async () => {
+    while (next < frames.length) {
+      const i = next++;
+      texts[i] = JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frames[i]!, ctx, signal)).descriptor));
+    }
+  }));
+  const bytes = texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]) : new Uint8Array(0);
+  cache.set(key, bytes, bytes.byteLength + 64, Date.parse(entry.expiresAt));
+  return bytes.length ? bytes.slice() : differ();
 }
 
 export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, tile: number, ctx: WaitContext, signal: AbortSignal, count = 1): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {

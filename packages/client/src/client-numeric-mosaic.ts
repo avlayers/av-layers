@@ -1,5 +1,5 @@
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
-import type { TileMask, WindFrame } from '@av/contracts/wind-data';
+import type { TileMask, WindLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
@@ -51,7 +51,7 @@ export interface MosaicLevel {
 
 /** Where each fetched tile lands in the mosaic, in level nodes. */
 export interface Placement { slot: number; x: number; y: number; columns: number; rows: number }
-export interface MosaicPlan { root: string; level: MosaicLevel; tasks: WindChunkTask[]; placements: Placement[]; box: { x: number; y: number; width: number; height: number }; transport: WindTransport; descriptor: WindFrame }
+export interface MosaicPlan { root: string; level: MosaicLevel; tasks: WindChunkTask[]; placements: Placement[]; box: { x: number; y: number; width: number; height: number }; transport: WindTransport; descriptor: WindLayout }
 
 /** Largest fetched set for one view; a view that needs more uses a coarser level. */
 export const MOSAIC_VIEW_MAX_BYTES = 1024 * 1024;
@@ -119,7 +119,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   /** The grid a request's levels sit on. */
   protected abstract gridFor(build: PinnedBuild): Grid | undefined;
   /** Levels the descriptor stores for `request`, finest first; none when it has nothing to draw. */
-  protected abstract levelsFor(descriptor: WindFrame, request: Request, grid: Grid): MosaicLevel[];
+  protected abstract levelsFor(descriptor: WindLayout, request: Request, grid: Grid): MosaicLevel[];
   protected abstract decode(plan: MosaicPlan, kind: string, bytes: Uint8Array): DataView;
   /** Bytes of a mosaic of `texels` texels. */
   protected abstract texelBytes(texels: number): number;
@@ -130,7 +130,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   protected strideKey(request: Request): string { return request.build.manifest.buildId; }
 
   /** Whether a frame with no levels for a request shows the whole build lacks this source's data (an older format). */
-  protected buildLacks(_descriptor: WindFrame): boolean { return false; }
+  protected buildLacks(_descriptor: WindLayout): boolean { return false; }
 
   private markUnsupported(buildId: string): void {
     if (this.unsupportedBuilds.has(buildId)) return;
@@ -207,7 +207,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     } catch (error) { transport.releaseAll(); throw error; }
   }
 
-  private choose(request: Request, levels: MosaicLevel[], descriptor: WindFrame, grid: Grid, root: string, transport: WindTransport, coarsen: number): MosaicPlan | null {
+  private choose(request: Request, levels: MosaicLevel[], descriptor: WindLayout, grid: Grid, root: string, transport: WindTransport, coarsen: number): MosaicPlan | null {
     const strides = levels.map(level => level.stride);
     const chosen = selectLiftStride(strides, fineCellMetres(grid), request.metresPerPixel, coarsen > 1 ? undefined : this.previousStride.get(this.strideKey(request)));
     const fit = (from: number): MosaicPlan | null => {

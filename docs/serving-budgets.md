@@ -114,6 +114,8 @@ combined work across all grids selected by a request.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
   admission reserves 17,140 B for the configured GFS coverage (the written
   descriptor is about 14 KB); a dense GFS frame would need about 36 KiB.
+  The build layout reads every map frame descriptor once per isolate, 8 at a
+  time, and keeps the result (or that frames differ) in a 32-entry, 512 KiB cache.
 - **Manifest cache:** 64 entries, 8 MiB max, bounded by `expiresAt`; 4
   concurrent cold loads. Validated manifest bytes also use the Cache API through
   build expiry. Shared storage entries are scoped to the API origin; each read

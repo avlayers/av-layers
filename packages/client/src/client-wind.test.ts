@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, windTargetHeight } from '@av/forecast/wind';
@@ -85,6 +85,34 @@ function overviewReply(path: string, grid: { width: number; height: number }, ti
   return reply(out);
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('reads one shared layout for background frames, never waits on it in the foreground, and falls back when a build has none', async () => {
+  const pinned = build(), [first, second] = pinned.manifest.frames.map(item => item.id) as [string, string];
+  let layout = true;
+  const paths: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async url => {
+    const path = new URL(String(url)).pathname; paths.push(path);
+    if (path.endsWith('/data-layout')) return layout ? new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(first)))), { headers: { 'content-type': 'application/json' } }) : new Response(null, { status: 404 });
+    const frame = /\/data\/([^/]+)$/.exec(path)?.[1];
+    return frame ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } }) : reply(path.includes('/wind/') ? wind : fine);
+  });
+  const cache = new WindDataCache();
+  const foreground = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher });
+  const background = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background' });
+  const json = () => paths.filter(path => !/\/(wind|fine)\/\d+$/.test(path));
+  try {
+    expect(await foreground.load({ build: pinned, frame: first, bounds })).toBe('ready');
+    expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
+    expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
+    expect(json().slice(1)).toEqual([expect.stringMatching(/\/data-layout$/)]);
+    paths.length = 0; cache.clear(); layout = false;
+    expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
+    expect(json()).toEqual([expect.stringMatching(/\/data-layout$/), expect.stringMatching(new RegExp(`/data/${second}$`))]);
+    paths.length = 0;
+    expect(await background.load({ build: pinned, frame: first, bounds })).toBe('ready');
+    expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
+  } finally { foreground.dispose(); background.dispose(); }
+});
 
 it('loads once per view and samples surface, AGL, and lift without requests', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
@@ -1153,8 +1181,8 @@ it('uses bounded scheduler handles for descriptor and exact chunk lengths', asyn
   const requests: Array<ForecastRequestSpec & { init?: RequestInit }> = [];
   const request = (spec: ForecastRequestSpec & { init?: RequestInit }): ForecastRequestHandle => {
     requests.push(spec);
-    const response = spec.url.endsWith(`/data/${frame}`)
-      ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
+    const response = spec.url.endsWith('/data-layout')
+      ? new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))), { headers: { 'content-type': 'application/json' } })
       : reply(spec.url.includes('/wind/') ? wind : fine);
     return { response: Promise.resolve(response), settled: Promise.resolve(), promote() {}, cancel() {} };
   };
@@ -1162,8 +1190,9 @@ it('uses bounded scheduler handles for descriptor and exact chunk lengths', asyn
   const source = new WindDataSource('https://api.test', { request, priority: 'background' } as ConstructorParameters<typeof WindDataSource>[1]);
   try {
     expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+    // A background load reads the build's shared layout instead of the frame descriptor.
     expect(requests).toHaveLength(3);
-    const desc = requests.find(spec => spec.url.endsWith(`/data/${frame}`))!;
+    const desc = requests.find(spec => spec.url.endsWith('/data-layout'))!;
     expect(desc).toMatchObject({ kind: 'json', priority: 'background', maxResponseBytes: WIND_FRAME_LIMIT });
     expect(desc.exactResponseBytes).toBeUndefined();
     for (const spec of requests) {
@@ -1237,7 +1266,7 @@ it('promotes active and queued handles and future chunks without restarting a lo
     const promote = vi.fn();
     requests.push({ spec, promote });
     const response = spec.kind === 'json'
-      ? Promise.resolve(new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } }))
+      ? Promise.resolve(new Response(JSON.stringify(spec.url.endsWith('/data-layout') ? windFrameLayout(metadata) : metadata), { headers: { 'content-type': 'application/json' } }))
       : gate.then(() => reply(spec.url.includes('/wind/') ? globalWind : globalFine));
     return { response, settled: Promise.resolve(), promote, cancel() {} };
   };
