@@ -38,7 +38,8 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   minimumDepthM: 300,
   showerRateMmPerHour: 1,
   filterWidthCells: 1,
-  minimumFilterSigmaM: 6000,
+  minimumFilterSigmaM: 1500,
+  windConvergenceFilterSigmaM: 6000,
   filterTruncationSigmas: 3,
   minimumFilterWeight: 0.5,
   terrainDecayCells: 1,
@@ -51,5 +52,6 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   aloftReliefBlockM: 20000,
   aloftFlatReliefM: 200,
   aloftWaveReliefM: 500,
+  aloftReachCells: 1,
   maximumAloftRemovalSpacingM: 4500
 } as const);

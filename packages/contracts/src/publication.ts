@@ -121,10 +121,13 @@ export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
 export const RASTER_FALLBACK_ZOOM_DROP = 2;
 /** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; publishers wait for it before writing coarse builds. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
-/** The `/healthz` capability of an API that accepts convergence method version 2 descriptors; publishers wait for it before committing such a build. */
-export const CONVERGENCE_V2_CAPABILITY = 'convergence-v2';
-/** Whether a build's product method id names convergence method version 2. */
-export const usesConvergenceV2 = (methodId: string): boolean => /(^|\+)native-convergence(-model-levels)?-v2(\+|$)/.test(methodId);
+/** The `/healthz` capabilities of an API that accepts each convergence method version a build may carry; publishers wait for theirs before committing. */
+export const CONVERGENCE_CAPABILITIES = ['convergence-v2', 'convergence-v3'] as const;
+/** The capability a build's product method id needs from the API: its convergence method version from 2 on, else none. */
+export function convergenceCapability(methodId: string): string | undefined {
+  const version = /(?:^|\+)native-convergence(?:-model-levels)?-v(\d+)(?:\+|$)/.exec(methodId)?.[1];
+  return version && Number(version) >= 2 ? `convergence-v${version}` : undefined;
+}
 /** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
 export function rasterZoomFor(maxZoom: number, numericMapData: boolean): number {
   return numericMapData ? Math.max(0, maxZoom - RASTER_FALLBACK_ZOOM_DROP) : maxZoom;

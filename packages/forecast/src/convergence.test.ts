@@ -139,6 +139,24 @@ describe('boundary-layer convergence', () => {
     expect(derive(coarse)['bl-convergence']!.values[centre]).toBeGreaterThan(0.48);
   });
 
+  it('removes a wave whose band aloft sits a cell off the band in the boundary layer, and no farther', () => {
+    // Rising air on column 7 below 2500 m, and on column 7 + offset above it.
+    const tilted = (offset: number) => deep((z, x) => x === (z >= 2500 ? 7 + offset : 7) ? 1 : 0)['bl-convergence']!.values[centre]!;
+    expect(tilted(1)).toBeLessThan(0.02);
+    expect(tilted(-1)).toBeLessThan(0.02);
+    expect(tilted(2)).toBeGreaterThan(0.3);
+  });
+
+  it('keeps a line beside wave sink, which a filter before removal would cancel', () => {
+    // Columns 0–6 sink through the whole depth (wave); a boundary-layer line rises on columns 8–9.
+    const fields = deep((z, x) => x <= 6 ? -1 : z < 2500 && (x === 8 || x === 9) ? 1 : 0);
+    expect(fields['bl-convergence']!.values[centre + 1]).toBeGreaterThan(0.4);
+    expect(fields['bl-convergence']!.values[centre - 3]).toBe(0);
+    expect(fields['bl-terrain-w']!.values[centre - 3]).toBeLessThan(-0.9);
+    // Where the filtered mean sinks, the kept part is bounded by it and shows no lift.
+    expect(fields['bl-convergence']!.values[centre - 1]).toBe(0);
+  });
+
   it('keeps a line whose ascent continues aloft when the wind there is too light for wave', () => {
     // A sea-breeze front or light-wind line under building cumulus: the same deep ascent, 3 m/s aloft.
     const line = deep(() => 0.5, 3);
@@ -208,6 +226,31 @@ describe('boundary-layer convergence', () => {
     expect(fields['bl-wind-convergence']!.flags[centre]).toBe(STATUS_VALID);
   });
 
+  it('keeps most of a narrow line and little of a single cell', () => {
+    // A north-south line with a Gaussian cross-section one cell wide (sigma), as a model resolves a front.
+    const line = derive(fixture(x => Math.exp(-((x - 7) ** 2) / 2)))['bl-convergence']!.values[centre]!;
+    expect(line).toBeGreaterThan(0.65);
+    expect(line).toBeLessThan(0.75);
+    const spike = derive(fixture((x, y) => x === 7 && y === 7 ? 1 : 0))['bl-convergence']!.values[centre]!;
+    expect(spike).toBeLessThan(0.2);
+  });
+
+  it('filters at 1.5 km on a grid finer than that', () => {
+    // 0.009° cells (1 km): the filter is 1.5 cells wide, so a line one cell wide keeps 1 / sqrt(1 + 1.5²) of its peak.
+    const fine: Grid = { ...LATLON, dx: 0.009, dy: -0.009, lat0: 0.063 };
+    const line = derive(fixture(x => Math.exp(-((x - 7) ** 2) / 2), undefined, undefined, undefined, fine))['bl-convergence']!.values[centre]!;
+    expect(line).toBeGreaterThan(0.5);
+    expect(line).toBeLessThan(0.61);
+  });
+
+  it('filters wind convergence at 6 km, wider than vertical motion', () => {
+    // 10 m winds converge at 1e-4 s⁻¹ east of column 7 and not at all west of it.
+    const wind = derive(fixture(undefined, x => [-1e-4 * Math.max(0, x - 7) * metresPerCell, 0]))['bl-wind-convergence']!.values;
+    // Two cells (4.4 km) west of the edge a 6 km Gaussian still carries a quarter of the step; a one-cell filter would carry 2%.
+    expect(wind[centre - 2]).toBeGreaterThan(0.15e-4);
+    expect(wind[centre - 2]).toBeLessThan(0.35e-4);
+  });
+
   it('smooths a one-cell spike and keeps the filter centred', () => {
     const fields = derive(fixture((x, y) => x === 7 && y === 7 ? 1 : 0));
     const peak = fields['bl-convergence']!.values[centre]!, beside = fields['bl-convergence']!.values[centre + 1]!;
@@ -223,12 +266,13 @@ describe('boundary-layer convergence', () => {
     expect(derive(stable)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
     const showers = fixture(); showers.frame.precipitationMmPerHour![centre + 1] = 2;
     expect(derive(showers)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
-    // The domain edge leaves the kernel's reach whole; a thin heated strip keeps too little of it.
+    // The domain edge leaves the kernel's reach whole; a column of cells between neighbours without vertical motion keeps too little of it.
     const plain = derive(fixture())['bl-convergence']!;
     expect(plain.flags[0]).toBe(STATUS_VALID);
     expect(plain.flags[7]).toBe(STATUS_VALID);
-    const strip = fixture(); strip.frame.sensibleHeatFluxWm2.forEach((_, i) => { if (Math.abs(i - centre) > 1) strip.frame.sensibleHeatFluxWm2[i] = -5; });
+    const strip = fixture(); strip.frame.auxLevels!.omegaPaS!.forEach(level => level!.missing.forEach((_, i) => { if (i % size !== 7) level!.missing[i] = 1; }));
     expect(derive(strip)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
+    expect(derive(strip)['bl-convergence']!.flags[centre + 1]).toBe(STATUS_UNAVAILABLE);
     // Not-evaluated cells carry a finite value, as sample packs require.
     const night = derive(stable);
     const cell = new DataView(new ArrayBuffer(5));

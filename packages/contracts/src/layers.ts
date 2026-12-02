@@ -82,10 +82,11 @@ export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'conv
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
   `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION : 1}`;
 /**
- * Version 2 publishes `bl-convergence` with terrain-forced and deep motion removed and `bl-terrain-w`
- * as the removed part; version 1 published the whole layer mean and a 10 m terrain estimate.
+ * Version 3 removes terrain-forced motion and wave from each column and filters the rest at about one cell;
+ * version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
+ * layer mean and a 10 m terrain estimate.
  */
-export const CONVERGENCE_METHOD_VERSION = 2;
+export const CONVERGENCE_METHOD_VERSION = 3;
 /** Whether a published convergence layer's `methodId` is version 1 (see `CONVERGENCE_METHOD_VERSION`). */
 export const isWholeMotionConvergence = (methodId: string): boolean => methodId.endsWith('-v1');
 
@@ -100,10 +101,10 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
 
 /** Layers of the boundary-layer convergence pass: up/down that terrain flow and deep motion leave unexplained, the part they explain, and 10 m wind convergence. */
 export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
-/** Top edge of the convergence swatch (m/s, as drawn for 2–4 km grids) and its clear band about zero. */
+/** Top edge of the convergence swatch (m/s, as drawn for grids up to 4.5 km) and its clear band about zero. */
 export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
 /** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
-export const convergenceTopMps = (spacingM: number): number => spacingM <= 1500 ? 2.5 : spacingM <= 4500 ? 1.46 : spacingM <= 12_000 ? 0.5 : 0.2;
+export const convergenceTopMps = (spacingM: number): number => spacingM <= 4500 ? 1.46 : spacingM <= 12_000 ? 0.5 : 0.2;
 /** Grids coarser than this resolve only large-scale ascent, so they draw no lines. */
 export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
 export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
