@@ -32,6 +32,17 @@ that saves it. While the open point is a named launch the URL carries
 pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_populated_places_simple.geojson
 ```
 
+The build reads Copernicus GLO-30 terrain around each launch
+([site-terrain.ts](../../../../../scripts/site-terrain.ts)), keeping it in
+`output/site-terrain.json` for the next run. A launch without an altitude takes
+the terrain's. Wind directions come from the source's table, then the directions
+written in OpenStreetMap tags, then the sectors the launch's slope faces: those
+whose ground 100–500 m out falls at least 40 m on average and at least 80% as
+far as the steepest. The card marks the last as "(from terrain)". On the
+ParaglidingEarth launches that have a table, the slope's sectors meet a good
+one 89% of the time. Every sector beside a good one counts as at least possible,
+since a launch takes wind up to 45° across its slope.
+
 [scripts/sites.ts](../../../../../scripts/sites.ts) writes one file per z6 Web
 Mercator tile that has launches to `public/sites/<content hash>/`, with each
 launch's wind directions and source id; the search index `index.json` beside

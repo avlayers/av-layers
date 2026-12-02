@@ -184,8 +184,8 @@ export function formatPlace(site: Site, units: UnitSystem): string {
   return [area, site.altitude ? formatAltitude(site.altitude, units) : ''].filter(Boolean).join(' · ');
 }
 
-/** "Good wind N, NW · possible NE" from a launch's `wind`; "Possible wind NE" where no sector is rated good. */
-export function formatWind(wind: number): string {
+/** "Good wind N, NW · possible NE" from a launch's `wind`; "Possible wind NE" where no sector is rated good; "(from terrain)" when `estimated`. */
+export function formatWind(wind: number, estimated = false): string {
   const [possible, good] = [1, 2].map(level => COMPASS.filter((_, i) => (wind >> (2 * i) & 3) === level).join(', ')) as [string, string];
-  return good ? `Good wind ${good}${possible && ` · possible ${possible}`}` : `Possible wind ${possible}`;
+  return `${good ? `Good wind ${good}${possible && ` · possible ${possible}`}` : `Possible wind ${possible}`}${estimated ? ' (from terrain)' : ''}`;
 }

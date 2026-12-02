@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
-import { regionFinder, siteIndex, siteTiles } from './sites';
+import { launchGround } from './site-terrain';
+import { launchWind, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
 
 type Extra = Partial<{ source: string; source_id: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
 const site = (kind: string, lat: number, lng: number, { altitude_m, ...extra }: Extra = {}) =>
@@ -37,7 +38,8 @@ it('gives tiles wind directions and source ids as columns only where a row has o
     site('takeoff', 46.23456, 7.6, { wind: { N: 'unsuitable' } }),
     site('takeoff', 46.34567, 7.7, { source: 'openstreetmap', source_id: '99' })
   ] }).get(tileKey(46, 7))!;
-  expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2, 0], ref: [123, 0] });
+  // N good widens to NW possible.
+  expect(tiles.pge).toMatchObject({ wind: [2 | 1 << 2 | 1 << 14, 0], ref: [123, 0] });
   expect(tiles.osm).toEqual({ name: ['takeoff 46.34567'], lat: [4634567], lon: [770000] });
 });
 
@@ -73,4 +75,49 @@ it('finds the division holding a point, the nearest one for a point just offshor
 
 it('rejects other collection schemas', () => {
   expect(() => siteTiles({ schema_version: '1', generated_utc: '', sites: [] })).toThrow(/schema 2/);
+});
+
+const at = (...sectors: number[]) => sectors.reduce((mask, i) => mask | 1 << i, 0);
+const levels = (code: number) => Array.from({ length: 8 }, (_, i) => code >> (2 * i) & 3);
+
+it('reads OpenStreetMap written directions: points, words, German O, degrees, clockwise arcs and all', () => {
+  expect(writtenSectors('SW')).toBe(at(5));
+  expect(writtenSectors('S;SW, w')).toBe(at(4, 5, 6));
+  expect(writtenSectors('NNE')).toBe(at(0, 1));
+  expect(writtenSectors('SO;south')).toBe(at(3, 4));
+  expect(writtenSectors('210')).toBe(at(5));
+  expect(writtenSectors('SE-SW')).toBe(at(3, 4, 5));
+  expect(writtenSectors('315-45')).toBe(at(7, 0, 1));
+  expect(writtenSectors('*')).toBe(255);
+  expect(writtenSectors('J;WMW;N-;')).toBe(0);
+  expect(writtenSectors(null)).toBe(0);
+});
+
+it('widens every good sector to its neighbours, takes written directions, then the terrain, marking only the terrain as estimated', () => {
+  const terrain = { altitudeM: 900, wind: 2 << 8 };
+  expect(levels(launchWind({ wind: { W: 'good', NW: 'unsuitable', SW: 'unsuitable', S: 'possible' } }, terrain).code)).toEqual([0, 0, 0, 0, 1, 1, 2, 1]);
+  expect(launchWind({ wind: { N: 'possible' } }, terrain)).toEqual({ code: 1, estimated: false });
+  expect(launchWind({ wind: { direction: 'E-SE' }, tags: {} }, terrain)).toEqual({ code: 1 << 2 | 2 << 4 | 2 << 6 | 1 << 8, estimated: false });
+  expect(launchWind({ tags: { 'free_flying:site_orientation': 'N;' } }, terrain)).toEqual({ code: 2 | 1 << 2 | 1 << 14, estimated: false });
+  expect(launchWind({ wind: { N: 'unsuitable' } }, terrain)).toEqual({ code: 1 << 6 | 2 << 8 | 1 << 10, estimated: true });
+  expect(launchWind({}, { altitudeM: 0, wind: 0 })).toEqual({ code: 0, estimated: false });
+});
+
+it('takes the terrain altitude and estimated directions where the source has none', () => {
+  const terrain = { altitudeM: 1234, wind: 2 << 8 };
+  const collection = { schema_version: '2', generated_utc: '', sites: [site('takeoff', 46.12345, 7.5), site('takeoff', 46.23456, 7.6, { altitude_m: 0 }), site('takeoff', 46.34567, 7.7, { altitude_m: 850 })] };
+  const terrainAt = (lat: number) => lat < 46.3 ? terrain : undefined;
+  expect(siteIndex(collection, () => null, [], 40, terrainAt).pge!.alt).toEqual([1230, 1230, 850]);
+  expect(siteTiles(collection, terrainAt).get(tileKey(46, 7))!.pge).toMatchObject({ wind: [1 << 6 | 2 << 8 | 1 << 10, 1 << 6 | 2 << 8 | 1 << 10, 0], est: [1, 1, 0] });
+});
+
+it('finds the sectors a launch faces from the fall of the ground around it', () => {
+  // 30 m cells, ground falling 0.3 m per metre to the south and flat elsewhere: a south-facing slope.
+  const size = 41, z = Array.from({ length: size * size }, (_, i) => 1000 - Math.max(0, Math.floor(i / size) - 20) * 9);
+  const slope = { z, width: size, height: size, x: 20.5, y: 20.5, dxM: 30, dyM: 30 };
+  expect(launchGround(slope)).toEqual({ altitudeM: 1000, wind: 2 << 8 });
+  // A summit falls every way alike.
+  const peak = { ...slope, z: Array.from({ length: size * size }, (_, i) => 1000 - Math.hypot(i % size - 20, Math.floor(i / size) - 20) * 9) };
+  expect(launchGround(peak).wind).toBe(0xaaaa);
+  expect(launchGround({ ...slope, z: new Array(size * size).fill(500) }).wind).toBe(0);
 });

@@ -1,8 +1,9 @@
 // Builds the preview's flying-site tiles and search index.
-// Usage: pnpm sites:build <collection.json> <admin-1.geojson> <populated-places.geojson>
+// Usage: pnpm sites:build <collection.json> <admin-1.geojson> <populated-places.geojson> [terrain-cache.json]
 //   collection: a `flying-site-collection` (schema v2) export
 //   admin-1, populated places: Natural Earth 1:10m `ne_10m_admin_1_states_provinces` and
 //   `ne_10m_populated_places_simple` as GeoJSON
+//   terrain cache: launch terrain read earlier (site-terrain.ts), default output/site-terrain.json
 // Writes apps/preview/public/sites/<content hash>/<x * 64 + y>.json per non-empty z6 Web Mercator tile, the search
 // index index.json beside them, and the tile list apps/preview/src/features/sites/site-tiles.ts
 // (formats: site-catalog.ts).
@@ -11,6 +12,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
+import { launchTerrain, type LaunchTerrain } from './site-terrain';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 
@@ -21,7 +23,7 @@ interface SourceSite {
   roles: readonly string[];
   name: string | null;
   location: { lat: number; lng: number; altitude_m?: number | null };
-  wind?: Partial<Record<typeof COMPASS[number], string | null>> | null;
+  wind?: Partial<Record<typeof COMPASS[number] | 'direction' | 'direction_ideal', string | null>> | null;
   tags?: Record<string, string | undefined> | null;
 }
 
@@ -37,13 +39,15 @@ export interface SiteSection {
   /** 1e-5° integers, each the difference from the previous row. */
   lat: number[];
   lon: number[];
-  /** Tiles: two bits per compass sector from N clockwise, 2 good and 1 possible; 0 where the source says nothing. */
+  /** Tiles: two bits per compass sector from N clockwise, 2 good and 1 possible; 0 where neither the source nor the terrain says. */
   wind?: number[];
+  /** Tiles: 1 where `wind` is the slope the launch faces, for want of the source's directions. */
+  est?: number[];
   /** Tiles: the source's numeric id of the launch, or 0. */
   ref?: number[];
   /** Index: row of `regions`, or -1. */
   rg?: number[];
-  /** Index: metres above sea level to 10 m, or 0 where unknown. */
+  /** Index: metres above sea level to 10 m, the source's or else the terrain's, or 0 where unknown. */
   alt?: number[];
   /** Index: the English name where it differs, else ''. */
   en?: string[];
@@ -97,9 +101,60 @@ const columns = (list: readonly { name: string; lat: number; lon: number }[]) =>
 /** `values` as an optional column: absent when every row is `empty`. */
 const optional = <T>(values: T[], empty: T) => values.some(value => value !== empty) ? values : undefined;
 
-/** A wind table as two bits per sector; a table with no good or possible sector says nothing. */
-function windCode(wind: SourceSite['wind']): number {
-  return COMPASS.reduce((code, sector, i) => code | (wind?.[sector] === 'good' ? 2 : wind?.[sector] === 'possible' ? 1 : 0) << (2 * i), 0);
+const BEARINGS: Readonly<Record<string, number>> = Object.fromEntries(
+  ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'].map((name, i) => [name, i * 22.5]));
+const WORDS: Readonly<Record<string, string>> = { NORTH: 'N', EAST: 'E', SOUTH: 'S', WEST: 'W' };
+/** A written direction as a bearing: a compass point (German O for E too), a word, or degrees; NaN otherwise. */
+function bearing(text: string): number {
+  const word = text.trim().toUpperCase(), name = WORDS[word] ?? word.replace(/O/g, 'E');
+  if (name in BEARINGS) return BEARINGS[name]!;
+  return /^\d{1,3}$/.test(word) && Number(word) <= 360 ? Number(word) % 360 : NaN;
+}
+/** Sectors (bit i from N clockwise) holding a bearing; one on a boundary between two takes both. */
+function sectorsAt(degrees: number): number {
+  const at = degrees / 45, low = Math.floor(at);
+  return Math.abs(at - low - 0.5) < 1e-9 ? 1 << low % 8 | 1 << (low + 1) % 8 : 1 << Math.round(at) % 8;
+}
+/**
+ * Sectors a free-text wind direction names, as OpenStreetMap launches write it: lists split by `;` or `,` of compass
+ * points, words or degrees, `A-B` as the clockwise arc from A to B, and `*` for all. Unreadable parts are skipped.
+ */
+export function writtenSectors(text: string | null | undefined): number {
+  let mask = 0;
+  for (const part of (text ?? '').split(/[;,]/).map(item => item.trim()).filter(Boolean)) {
+    if (part === '*') return 255;
+    const [from, to, ...rest] = part.split('-').map(bearing);
+    if (rest.length || Number.isNaN(from!)) continue;
+    if (to === undefined) { mask |= sectorsAt(from!); continue; }
+    if (Number.isNaN(to)) continue;
+    const arc = ((to - from! + 360) % 360) || 360;
+    for (let d = 0; d <= arc; d += 22.5) mask |= sectorsAt((from! + Math.min(d, arc)) % 360);
+    mask |= sectorsAt(to);
+  }
+  return mask;
+}
+
+/** Terrain under a launch at its stored coordinates, or undefined. */
+export type TerrainFinder = (lat: number, lon: number) => LaunchTerrain | undefined;
+const noTerrain: TerrainFinder = () => undefined;
+
+/**
+ * A launch's wind directions as two bits per sector, and whether they are the terrain's estimate. The source's table
+ * counts first, then directions written in OpenStreetMap tags, then the sectors the launch's slope faces. Every sector
+ * beside a good one counts as at least possible, since a launch takes wind up to 45° across its slope, even where the
+ * source marks it unsuitable (ParaglidingEarth marks every sector it does not rate).
+ */
+export function launchWind(site: Pick<SourceSite, 'wind' | 'tags'>, terrain: LaunchTerrain | undefined): { code: number; estimated: boolean } {
+  const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
+  const written = [wind?.direction_ideal, wind?.direction, tags?.['free_flying:site_orientation'], tags?.['free_flying:orientation']]
+    .reduce((mask, text) => mask | writtenSectors(text), 0);
+  let levels: number[] = COMPASS.map((_, i) => level(i) || (written >> i & 1 ? 2 : 0)), estimated = false;
+  if (!levels.some(Boolean) && terrain?.wind) { levels = COMPASS.map((_, i) => terrain.wind >> (2 * i) & 3); estimated = true; }
+  const code = levels.reduce<number>((code, value, i) => {
+    const widened = value || (levels[(i + 7) % 8] === 2 || levels[(i + 1) % 8] === 2 ? 1 : 0);
+    return code | widened << (2 * i);
+  }, 0);
+  return { code, estimated: estimated && code !== 0 };
 }
 
 /** A ParaglidingEarth launch's site number, or 0. */
@@ -108,30 +163,32 @@ function sourceRef(site: SourceSite): number {
 }
 
 /** Each tile's launches, a section per source, with wind directions and source ids. */
-export function siteTiles(collection: Collection): Map<number, SiteTile> {
+export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noTerrain): Map<number, SiteTile> {
   const tiles = new Map<number, SiteTile>();
   for (const [key, bySource] of launchRows(collection)) {
     const tile: SiteTile = {};
     for (const source of Object.keys(SITE_SOURCES) as SourceId[]) {
       const list = bySource.get(source);
       if (!list) continue;
-      const wind = optional(list.map(row => windCode(row.site.wind)), 0);
+      const winds = list.map(row => launchWind(row.site, terrainAt(row.lat / SCALE, row.lon / SCALE)));
+      const wind = optional(winds.map(({ code }) => code), 0), est = optional(winds.map(({ estimated }) => estimated ? 1 : 0), 0);
       const ref = optional(list.map(row => sourceRef(row.site)), 0);
-      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(ref ? { ref } : {}) };
+      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}) };
     }
     tiles.set(key, tile);
   }
   return tiles;
 }
 
-/** Altitude to 10 m; 0 for none and for the sources' placeholders (0, -32768, heights above any launch). */
-function altitude(site: SourceSite): number {
-  const metres = site.location.altitude_m ?? Number(site.tags?.ele);
-  return Number.isFinite(metres) && metres >= -430 && metres <= 6500 ? Math.round(metres / 10) * 10 : 0;
+/** Altitude to 10 m, the terrain's where the source has none or a placeholder (0, -32768, heights above any launch); 0 for neither. */
+function altitude(site: SourceSite, terrain: LaunchTerrain | undefined): number {
+  const valid = (metres: number | null | undefined): metres is number => Number.isFinite(metres) && metres! >= -430 && metres! <= 6500 && metres !== 0;
+  const source = site.location.altitude_m ?? Number(site.tags?.ele), metres = valid(source) ? source : terrain?.altitudeM;
+  return valid(metres) ? Math.round(metres / 10) * 10 : 0;
 }
 
 /** The search index: every named launch with its region, altitude and English name, plus the towns in `places` within `nearKm` of a launch. */
-export function siteIndex(collection: Collection, regionOf: RegionFinder, places: readonly { name: string; lat: number; lon: number }[], nearKm = 40): SiteIndex {
+export function siteIndex(collection: Collection, regionOf: RegionFinder, places: readonly { name: string; lat: number; lon: number }[], nearKm = 40, terrainAt: TerrainFinder = noTerrain): SiteIndex {
   const rows = [...launchRows(collection).values()], regions: Region[] = [], regionRows = new Map<Region, number>();
   const index: SiteIndex = { regions, places: { name: [], lat: [], lon: [] } };
   const regionRow = (row: { lat: number; lon: number }) => {
@@ -147,7 +204,7 @@ export function siteIndex(collection: Collection, regionOf: RegionFinder, places
     launches.push(...list);
     const rg = list.map(regionRow);
     const en = optional(list.map(row => { const english = tidy(row.site.tags?.['name:en']); return english === row.name ? '' : english; }), '');
-    index[SITE_SOURCES[source]] = { ...columns(list), rg, alt: list.map(row => altitude(row.site)), ...(en ? { en } : {}) };
+    index[SITE_SOURCES[source]] = { ...columns(list), rg, alt: list.map(row => altitude(row.site, terrainAt(row.lat / SCALE, row.lon / SCALE))), ...(en ? { en } : {}) };
   }
   // Towns on a 1° grid of the launches: near enough is a launch in the town's cell or a neighbour, within `nearKm`.
   const cells = new Map<string, Row[]>();
@@ -214,14 +271,17 @@ export function regionFinder(features: readonly Admin1[], nearDeg = 0.5): Region
 }
 
 async function main(args: readonly string[]): Promise<void> {
-  const [collectionPath, regionsPath, placesPath] = args;
-  if (!collectionPath || !regionsPath || !placesPath) throw new Error('Usage: pnpm sites:build <collection.json> <admin-1.geojson> <populated-places.geojson>');
+  const [collectionPath, regionsPath, placesPath, terrainPath = 'output/site-terrain.json'] = args;
+  if (!collectionPath || !regionsPath || !placesPath) throw new Error('Usage: pnpm sites:build <collection.json> <admin-1.geojson> <populated-places.geojson> [terrain-cache.json]');
   const read = async (path: string) => JSON.parse(await readFile(path, 'utf8')) as unknown;
   const collection = await read(collectionPath) as Collection;
   const regionOf = regionFinder((await read(regionsPath) as { features: Admin1[] }).features);
   const places = (await read(placesPath) as { features: { properties: { name: string; latitude: number; longitude: number } }[] }).features
     .map(({ properties }) => ({ name: properties.name, lat: properties.latitude, lon: properties.longitude }));
-  const tiles = siteTiles(collection), searchIndex = siteIndex(collection, regionOf, places), index = `${JSON.stringify(searchIndex)}\n`;
+  const launches = [...launchRows(collection).values()].flatMap(bySource => [...bySource.values()].flat()).map(row => ({ lat: row.lat / SCALE, lon: row.lon / SCALE }));
+  await mkdir(new URL('.', pathToFileURL(terrainPath)), { recursive: true });
+  const terrain = await launchTerrain(launches, terrainPath), terrainAt: TerrainFinder = (lat, lon) => terrain.get(`${lat.toFixed(5)},${lon.toFixed(5)}`);
+  const tiles = siteTiles(collection, terrainAt), searchIndex = siteIndex(collection, regionOf, places, 40, terrainAt), index = `${JSON.stringify(searchIndex)}\n`;
   const bodies = [...tiles].map(([key, tile]) => [key, `${JSON.stringify(tile)}\n`] as const);
   const hash = createHash('sha256');
   for (const [key, body] of [...bodies, ['index', index] as const]) hash.update(`${key}\n${body}`);

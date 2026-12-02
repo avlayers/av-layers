@@ -61,6 +61,7 @@
     "@types/node": "22.19.15",
     "@types/pngjs": "6.0.5",
     "eslint": "10.14.0",
+    "geotiff": "3.0.5",
     "knip": "5.66.0",
     "p-retry": "9.0.0",
     "pixelmatch": "7.1.0",

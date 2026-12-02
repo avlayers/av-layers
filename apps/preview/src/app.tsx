@@ -288,7 +288,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             <p id="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
             {point.site ? (
               <p id="point-site">
-                {point.site.wind ? <span>{formatWind(point.site.wind)}</span> : null}
+                {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
                 {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
                 <button id="point-favorite" type="button" onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
               </p>

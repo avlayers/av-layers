@@ -79,7 +79,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     linked = next;
     options.siteChanged();
   };
-  const siteView = () => spot && { wind: spot.wind, ref: spot.ref, favorite: spot.favorite };
+  const siteView = () => spot && { wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, favorite: spot.favorite };
   let elevation: Elevation = { metres: null, reference: null };
 
   const syncBarReserve = (): void => {
