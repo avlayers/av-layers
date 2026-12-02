@@ -37,13 +37,19 @@ it('follows the selection while the Field is hidden; a layer not ready keeps its
   f.state.selected = f.hour('f1');
   f.clock.sync();
   expect([f.shown, f.sky]).toEqual([['f0'], ['f0', 'f1']]);
-  // A newer hour restarts the wait, so a scrub keeps the last ready picture.
+  // A newer late hour keeps the first deadline, so a scrub never holds an old picture past LAG_MS.
   vi.advanceTimersByTime(LAG_MS - 1);
   f.state.selected = f.hour('f2');
   f.clock.sync();
-  vi.advanceTimersByTime(LAG_MS - 1);
   expect(f.shown).toEqual(['f0']);
   vi.advanceTimersByTime(1);
   expect(f.shown).toEqual(['f0', 'f2']);
-  f.clock.dispose();
+  // A ready hour shows at once and drops the wait.
+  f.state.selected = f.hour('f3');
+  f.clock.sync();
+  f.state.ready.add('f4'); f.state.selected = f.hour('f4');
+  f.clock.sync();
+  vi.advanceTimersByTime(LAG_MS);
+  expect(f.shown).toEqual(['f0', 'f2', 'f4']);
+  f.clock.cancel();
 });

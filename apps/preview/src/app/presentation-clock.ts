@@ -14,8 +14,6 @@ interface ClockParticipant {
 /** How long a layer may keep the previous hour while the selected one loads (a guess; tune from the bench). */
 export const LAG_MS = 300;
 
-const same = (a: ShownHour | null, b: ShownHour | null) => a === b || (!!a && !!b && a.build === b.build && a.frame === b.frame);
-
 /**
  * Owns the hour on screen, which every layer shows and the point card reads. While the Field is shown,
  * peeked or not, it leads: the hour it reveals, before its state commits, is the hour. While it is hidden
@@ -43,21 +41,21 @@ export class PresentationClock {
 
   /** Call when the selection or the Field's visibility changes. */
   sync(): void {
-    this.cancel();
     const hour = this.source.selected();
-    if (this.source.fieldLeads() || !hour) return;
-    const late = this.participants.filter(participant => {
-      if (!participant.ready(hour)) return true;
-      participant.show(hour); return false;
-    });
-    if (!late.length) return;
-    this.timer = setTimeout(() => {
+    if (this.source.fieldLeads() || !hour) { this.cancel(); return; }
+    let late = false;
+    for (const participant of this.participants) {
+      if (participant.ready(hour)) participant.show(hour); else late = true;
+    }
+    if (!late) { this.cancel(); return; }
+    // The wait counts from the first late hour, so a scrub never keeps an old picture longer.
+    this.timer ??= setTimeout(() => {
       this.timer = null;
-      if (same(this.displayed, hour)) for (const participant of late) participant.show(hour);
+      const now = this.source.fieldLeads() ? null : this.source.selected();
+      if (now) for (const participant of this.participants) if (!participant.ready(now)) participant.show(now);
     }, LAG_MS);
   }
 
-  dispose(): void { this.cancel(); }
-
-  private cancel(): void { if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; } }
+  /** Drops a pending wait, for a page hide or teardown. */
+  cancel(): void { if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; } }
 }
