@@ -263,7 +263,7 @@ export class SynopticSampler {
       return existing.controller.signal.aborted ? undefined : resolved;
     }
     // Warming keeps running: its requests are the next hours. A warming request for this hour may still be
-    // queued behind foreground work, so ask in the foreground too; the API coalesces the identical reads.
+    // queued behind foreground work, so ask in the foreground too; the API coalesces identical range reads in flight.
 
     while (this.fgInflight.size >= MAX_FOREGROUND_INFLIGHT) {
       const oldestKey = this.fgInflight.keys().next().value;
@@ -343,7 +343,7 @@ export class SynopticSampler {
       for (const key of keys) this.warmInflight.add(key);
       this.warmRequests++;
       void this.fetchBatch(build, batch, box, { fetchClouds: wantClouds, hasLow: wantClouds && plan.hasLow, fetchMslp: wantMslp }, controller.signal, 'background').then(fields => {
-        // An hour that failed is not asked again until the next anchor.
+        // An hour that failed is not asked again until warming is planned again.
         for (const frame of batch) if (!fields.some(field => field.frame === frame)) plan.failed.add(frame);
         return true;
       }, () => false).then(more => {
