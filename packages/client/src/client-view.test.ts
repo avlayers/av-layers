@@ -335,6 +335,7 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(16) })).toMatch(/^Hazard: strong wind near the ground · /);
   // Wind aloft (6) with storm, unstable and wet flags.
   expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · rain · /);
+  expect(summary({ 'star-rating': cell(5), 'star-rating-reason': cell(3) })).toMatch(/^5★ · /);
   expect(summary({ 'star-rating': cell(null, 'unavailable') })).toMatch(/^Stars unavailable · /);
   expect(summary({})).not.toContain('★');
 });

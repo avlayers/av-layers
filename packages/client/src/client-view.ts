@@ -149,7 +149,9 @@ function starText(frame: FrameSample): string | null {
     ...(flags & STAR_FLAG_WET && factor !== 'rain' ? ['rain'] : [])].map(text => ` · ${text}`).join('');
   if (cell.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
   if (cell.status !== 'valid' || cell.value === null) return 'Stars unavailable';
-  return `${shownStars(cell.value)}★${why ? ` (${why})` : ''}${warnings}`;
+  // Nothing limits a 5 star hour.
+  const stars = shownStars(cell.value);
+  return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
 }
 
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
