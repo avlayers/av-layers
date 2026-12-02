@@ -276,7 +276,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.loadSelected(selection);
   }
 
-  /** Stops every load and keeps the scene on screen, for while another surface takes over. */
+  /** Stops every load and keeps the mosaics, for while another surface takes over or the Field is hidden. */
   hold(): void {
     this.held = true; this.chaining = false;
     this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');

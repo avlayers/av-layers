@@ -37,12 +37,15 @@ interface StatusContext {
   readonly resolving: boolean;
   readonly expired: boolean;
   readonly timeZone: string;
+  /** The Field is hidden, so it shows no hour. */
+  readonly fieldHidden?: boolean;
 }
 
 /** The timeline status line and tile notice for the raster overlay state. */
 export function overlayNotices(state: OverlayState, ctx: StatusContext): { frameStatus: string; overviewFailed: number; tileError: string } {
   const { displayed, requested, quality, viewLoading, overviewFailed, incomplete, replacementFailed } = state;
   const { pendingModel } = ctx;
+  if (ctx.fieldHidden) return { frameStatus: ctx.expired ? 'Forecast expired' : pendingModel || ctx.resolving ? 'Loading forecast…' : 'Field hidden', overviewFailed: 0, tileError: pendingModel ? `Loading ${pendingModel}…` : '' };
   const pending = requested && (!displayed || displayed.build !== requested.build || displayed.layer !== requested.layer || displayed.frame !== requested.frame);
   const displayedTime = displayed?.build.manifest.frames.find(frame => frame.id === displayed.frame)?.validTime;
   const displayedLabel = displayedTime ? formatZoneTime(Date.parse(displayedTime), ctx.timeZone, 'stamp') : '';

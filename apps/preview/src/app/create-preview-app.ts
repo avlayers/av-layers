@@ -24,6 +24,7 @@ import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
 import { markFieldless, markNumericUnavailable } from '../features/forecast/forecast-model';
 import { LiftRouter } from './lift-router';
+import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
@@ -69,7 +70,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     if (!container) throw new Error('Missing element #map');
     for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
     const map = live.map = createMap({ container, offlineFixture, camera: startup.query.camera, theme: ctx.intent().theme, terrainHidden: true });
-    // Terrain waits for the first forecast picture, or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
+    // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
     let terrainTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => revealTerrain(), TERRAIN_WAIT_MS);
     const revealTerrain = () => {
       if (terrainTimer === undefined) return;
@@ -91,12 +92,9 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       root, map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
       lowMemory: preparationBudget.limit <= 128 * 1024 * 1024,
       raster: () => live.overlay,
-      displayedRaster: () => {
-        const displayed = view.overlay.value.displayed;
-        return displayed ? { build: displayed.build, frame: displayed.frame } : null;
-      },
+      shownHour: (): ShownHour | null => clock.displayed,
       selectedPending: pending => { state.windPending = pending; ops.syncSelectedAdmission(); },
-      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => live.point?.feature.syncWind(),
+      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); },
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
     // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
@@ -116,21 +114,35 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
+    const clock: PresentationClock = live.clock = new PresentationClock({
+      selected: () => { const build = ctx.build(), frame = ctx.selectedFrame(); return build && frame ? { build, frame } : null; },
+      fieldLeads: () => ctx.intent().liftVisible
+    }, [
+      { ready: hour => wind.session.canShow(hour), show: hour => wind.session.showHour(hour) },
+      { ready: () => true, show: () => ops.syncSky() },
+      // Over a shown Field, lines follow its committed picture (`onState`); over a hidden one, the hour.
+      { ready: () => true, show: hour => { if (!ctx.intent().liftVisible) convergence.follow(hour); } }
+    ]);
+    ctx.lifecycle.signal.addEventListener('abort', () => clock.cancel(), { once: true });
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         if (next.displayed) revealTerrain();
-        convergence.follow(next.displayed);
+        if (ctx.intent().liftVisible) convergence.follow(next.displayed);
         // The picture under a still pointer may have changed.
         readout?.refresh();
         if (!overlayUiChanged(view.overlay.value, next)) return;
         const displayedChanged = !sameSelection(view.overlay.value.displayed, next.displayed);
         writer.overlay(next);
-        if (displayedChanged) ops.syncSky(null);
+        if (displayedChanged) {
+          clock.fieldShown(next.displayed);
+          // A Field cleared with nothing requested (page hide, forecast cleared) must not restart sky.
+          if (next.requested) ops.syncSky();
+        }
         wind.session.reconcile();
         ops.updatePreparation();
         if (!state.selectingOverlay) live.point?.feature.syncSelection();
       },
-      beforeReveal: selection => { wind.session.beforeRasterReveal(selection); ops.syncSky(selection); },
+      beforeReveal: selection => clock.revealing(selection),
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
       onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); },
       // No GPU for map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
@@ -214,7 +226,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         return timeZoneOffsetMinutesAt(frame ? Date.parse(frame.validTime) : Date.now(), ctx.forecast().timeZone);
       },
       displayedFrame: () => {
-        const displayed = view.overlay.value.displayed;
+        const displayed = clock.displayed;
         return displayed && displayed.build === ctx.build() ? displayed.frame : null;
       },
       wind: () => wind.pointWind(),

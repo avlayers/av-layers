@@ -5,7 +5,6 @@ import type { LayerId } from '@av/contracts/layers';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { drawable } from '../forecast/forecast-model';
-import type { RasterSelection } from '../raster/raster-slots';
 import { ConvergenceLineLayer, linesTraceable } from './convergence-lines';
 import { liftViewOf, viewCovers } from './lift-map-overlay';
 import { SelectionTrace } from '../../platform/trace';
@@ -36,18 +35,21 @@ export function convergenceLinesTraceable(build: PinnedBuild | null | undefined)
   return !!build && !!grid && drawable(build, LAYER) && linesTraceable(grid);
 }
 
+/** The hour the lines follow, with the layer the Field draws for it; no layer when the Field is hidden. */
+interface LinesTarget { readonly build: PinnedBuild; readonly frame: string; readonly layer?: LayerId }
+
 /**
- * Convergence lines over whatever Field shows, at the Field's hour, as MapLibre vectors. It never
- * draws a fill. While the Field is convergence, shown or hidden, it traces that picture and loads nothing;
- * otherwise it loads the hour's detailed convergence mosaic itself, traces it and lets it go, so it
- * holds no mosaic between hours. A preview (coarse) picture shows no lines, and during a scrub
+ * Convergence lines over whatever Field shows, at the hour on screen, as MapLibre vectors. It never
+ * draws a fill. While the Field shows convergence it traces that picture and loads nothing; otherwise,
+ * the Field hidden included, it loads the hour's detailed convergence mosaic itself, traces it and lets
+ * it go, so it holds no mosaic between hours. A preview (coarse) picture shows no lines, and during a scrub
  * tracing waits for the hour to hold.
  */
 export class ConvergenceLinesChannel implements MapChannel {
   private readonly lines: Lines;
   private readonly trace = new SelectionTrace();
   private visible = false;
-  private target: RasterSelection | null = null;
+  private target: LinesTarget | null = null;
   private load: { key: string; controller: AbortController } | null = null;
   /** The key of the lines on screen: `buildId|frame|view`. */
   private traced = '';
@@ -66,8 +68,8 @@ export class ConvergenceLinesChannel implements MapChannel {
     this.update(view);
   }
 
-  /** Follows the Field's displayed selection; called on every Field state, since its picture can sharpen within one selection. */
-  follow(selection: RasterSelection | null): void {
+  /** Follows the hour on screen; called on every Field state, since its picture can sharpen within one selection. */
+  follow(selection: LinesTarget | null): void {
     const changed = selection?.build !== this.target?.build || selection?.frame !== this.target?.frame;
     this.target = selection;
     if (changed) {
@@ -118,7 +120,7 @@ export class ConvergenceLinesChannel implements MapChannel {
     if (!this.visible || !target || !convergenceLinesTraceable(target.build)) { this.clear(); return; }
     const key = `${target.build.manifest.buildId}|${target.frame}|${this.view?.key ?? ''}`;
     if (target.layer === LAYER) {
-      // The Field is convergence, shown or hidden: its own detailed picture of this hour, or no lines yet.
+      // The Field shows convergence: its own detailed picture of this hour, or no lines yet.
       this.cancel();
       const scene = this.fieldScene(), fieldKey = `field|${key}`;
       const usable = scene && scene.layer === LAYER && scene.frame === target.frame && !scene.coarse;
@@ -145,7 +147,7 @@ export class ConvergenceLinesChannel implements MapChannel {
     this.timer = setTimeout(() => { this.timer = null; this.sync(false); }, SETTLE_MS);
   }
 
-  private fetch(target: RasterSelection, key: string): void {
+  private fetch(target: LinesTarget, key: string): void {
     const view = this.view ?? (this.view = liftViewOf(this.map)), grid = nativeGrid(target.build);
     if (!view || !grid) return;
     const controller = new AbortController();

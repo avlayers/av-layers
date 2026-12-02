@@ -38,7 +38,7 @@ function session() {
     field: { install: vi.fn(), setField: vi.fn(), setPrepared: vi.fn(), clear: vi.fn() },
     publish: { status: vi.fn(), quality: vi.fn(), displayed: vi.fn(), reservation: vi.fn(), pointWind: vi.fn() },
     state: () => ({ build, selectedFrame: frame, height: 'surface', visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
-    displayedRaster: () => null,
+    shownHour: () => null,
     replacementFailed: () => false
   });
 }

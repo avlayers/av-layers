@@ -100,7 +100,7 @@ import { createWindSession, type WindSession } from './wind-session';
 type ProposedSession = WindSession & {
   readonly ready: ReadonlyMap<string, ReadonlySet<WindHeight>>;
   readonly staged: { build: PinnedBuild; frame: string; height: WindHeight } | null;
-  beforeRasterReveal(target: { build: PinnedBuild; frame: string }): void;
+  showHour(target: { build: PinnedBuild; frame: string }): void;
 };
 
 const opened: WindSession[] = [];
@@ -135,7 +135,7 @@ function harness(lowMemory = false, budget?: PreparationBudget) {
   const session = createWindSession({
     apiBaseUrl: 'https://api.test', lowMemory, scheduler, cache, budget, field, publish, selectedPending, relieveDisplay,
     map: { getZoom: () => 5, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
-    overlay: { setWindActive: vi.fn() }, state: () => state, displayedRaster: () => raster, replacementFailed: () => false
+    overlay: { setWindActive: vi.fn() }, state: () => state, shownHour: () => raster, replacementFailed: () => false
   });
   opened.push(session);
   return { session: session as ProposedSession, state, build, frames, scheduler, cache, field, publish, selectedPending, relieveDisplay,
@@ -317,7 +317,7 @@ it('keeps cached samplers ready across repeated warm height and time changes', a
   const builds = wind.sources.map(source => source.fieldBuilds);
   for (const frame of [f.frames[3]!, f.frames[6]!, f.frames[1]!]) {
     f.state.selectedFrame = frame; f.session.update();
-    f.session.beforeRasterReveal({ build: f.build, frame });
+    f.session.showHour({ build: f.build, frame });
     f.setRaster({ build: f.build, frame }); f.session.reconcile();
   }
   f.state.height = 'surface'; f.session.heightChanged(500);
@@ -396,7 +396,7 @@ it('drops stale-camera readiness, clears installed wind, and restores the warm j
   expect(f.session.staged).toBeNull();
   expect(f.session.preparation.ready).toBe(0);
   const installs = f.field.install.mock.calls.length;
-  f.session.beforeRasterReveal({ build: f.build, frame: f.frames[0]! });
+  f.session.showHour({ build: f.build, frame: f.frames[0]! });
   expect(f.session.installed).toBeNull();
   expect(f.field.install).toHaveBeenCalledTimes(installs);
   f.setBounds(home);
@@ -575,7 +575,7 @@ it('stages selected wind without publishing and clears old wind synchronously be
   expect(f.session.staged?.height).toBe('surface');
   expect(f.session.installed?.frame).toBe(f.frames[0]);
   const installs = f.field.install.mock.calls.length;
-  f.session.beforeRasterReveal({ build: f.build, frame: f.frames[1]! });
+  f.session.showHour({ build: f.build, frame: f.frames[1]! });
   expect(f.field.clear).toHaveBeenCalled();
   expect(f.field.install).toHaveBeenCalledTimes(installs + 1);
   expect(f.session.installed?.frame).toBe(f.frames[1]);
@@ -596,8 +596,8 @@ it('clears installed wind and its point sampler before revealing a cold target',
   f.state.selectedFrame = f.frames[7]!;
   f.session.update();
   f.field.clear.mockClear();
-  expect(typeof f.session.beforeRasterReveal).toBe('function');
-  f.session.beforeRasterReveal({ build: f.build, frame: f.frames[7]! });
+  expect(typeof f.session.showHour).toBe('function');
+  f.session.showHour({ build: f.build, frame: f.frames[7]! });
   expect(f.field.clear).toHaveBeenCalledOnce();
   expect(f.session.installed).toBeNull();
   f.setRaster({ build: f.build, frame: f.frames[7]! });

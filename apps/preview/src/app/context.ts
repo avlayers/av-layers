@@ -12,6 +12,7 @@ import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
 import type { PointWiring } from './point-wiring';
+import type { PresentationClock } from './presentation-clock';
 import { createStartup, safeStorage } from './startup';
 import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
@@ -21,6 +22,7 @@ interface LiveParts {
   map: maplibregl.Map | null;
   camera: MapCamera | null;
   overlay: LiftSurface | null;
+  clock: PresentationClock | null;
   sky: SkyComposite | null;
   seam: CoverageSeam | null;
   sites: SiteCatalog | null;
@@ -48,7 +50,7 @@ export function createPreviewContext(given?: Services) {
   const services = given ?? createServices();
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
-    map: null, camera: null, overlay: null, sky: null, seam: null, sites: null,
+    map: null, camera: null, overlay: null, clock: null, sky: null, seam: null, sites: null,
     wind: null, point: null, timeline: null, locationController: null, channels: []
   };
   const state = {

@@ -27,7 +27,7 @@ interface WindWiringOptions {
   readonly cache: WindDataCache;
   readonly budget: PreparationBudget;
   readonly raster: () => LiftSurface | null;
-  readonly displayedRaster: () => { build: PinnedBuild; frame: string } | null;
+  readonly shownHour: () => { build: PinnedBuild; frame: string } | null;
   readonly selectedPending: (pending: boolean) => void;
   readonly syncChannels: () => void;
   readonly preparationChanged: () => void;
@@ -131,7 +131,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
         mapReady: forecast.mapReady, expired: forecast.expired, mapFailed: forecast.mapFailed, aborted: options.aborted()
       };
     },
-    displayedRaster: options.displayedRaster,
+    shownHour: options.shownHour,
     replacementFailed: () => view.overlay.value.replacementFailed
   });
 
@@ -210,7 +210,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     },
     setUnits(units) { controls?.setUnits(units); },
     pointWind() {
-      const installed = session.installed, displayed = options.displayedRaster();
+      const installed = session.installed, displayed = options.shownHour();
       return installed && installed.build === build() && displayed?.build === installed.build && displayed.frame === installed.frame
         ? { build: installed.build, frame: installed.frame, overview: installed.isOverview, sample: (lat, lon) => installed.source.sample(lat, lon, installed.height) }
         : null;

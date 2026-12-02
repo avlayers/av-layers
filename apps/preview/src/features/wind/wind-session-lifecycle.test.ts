@@ -101,7 +101,7 @@ function harness(budget?: PreparationBudget) {
   const session = createWindSession({ apiBaseUrl: 'https://api.test', lowMemory: true, budget, cache, field,
     map: { getZoom: () => 8, getBounds: () => ({ getWest: () => bounds[0]!, getSouth: () => bounds[1]!, getEast: () => bounds[2]!, getNorth: () => bounds[3]! }) },
     scheduler: { fetch }, overlay: { setWindActive: vi.fn() }, state: () => state,
-    displayedRaster: () => ({ build: state.build, frame: state.selectedFrame }), replacementFailed: () => false,
+    shownHour: () => ({ build: state.build, frame: state.selectedFrame }), replacementFailed: () => false,
     publish
   });
   opened.push(session);
@@ -325,7 +325,7 @@ it.each(['height', 'raster'] as const)('contains a graphics clear failure during
   else f.state.selectedFrame = 'f1';
   const change = () => transition === 'height'
     ? f.session.heightChanged('surface')
-    : f.session.beforeRasterReveal({ build: f.state.build, frame: f.state.selectedFrame });
+    : f.session.showHour({ build: f.state.build, frame: f.state.selectedFrame });
   expect(change).not.toThrow();
   await vi.advanceTimersByTimeAsync(1000);
   expect(f.session.installed).toBeNull();

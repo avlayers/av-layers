@@ -37,7 +37,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
       if (!event.persisted) { disposePermanently(); return; }
       const pointInterrupted = live.point?.feature.pending;
       cleanup([
-        () => { resumeModel = ctx.forecastSession.suspend(); },
+        () => { resumeModel = ctx.forecastSession.suspend(); }, () => live.clock?.cancel(),
         () => live.wind?.session.clear(), () => services.windCache.clear(), () => live.locationController?.reset(),
         () => {
           live.point?.marker.clear();
