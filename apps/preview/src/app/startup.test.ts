@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { previewQuery } from '../features/navigation/url-state';
 import { WIND_STORAGE_KEY } from '../features/wind/wind-model';
+import { FIELDS_STORAGE_KEY } from '../features/controls/field-overlays';
 import { createStartup, resolveDisplay } from './startup';
 
 function memoryStorage(entries: Record<string, string>) {
@@ -17,6 +18,29 @@ const stored = memoryStorage({
 });
 
 describe('resolveDisplay', () => {
+  const remembered = memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: { 'thermal-velocity': { wind: false, clouds: true, rain: false, isobars: true, convergenceLines: false, ascentOnly: true } }, last: 'thermal-velocity' }) });
+  const overlays = (search: string, storage = remembered) => {
+    const { preferences } = createStartup('', storage, true), query = previewQuery(search, true);
+    const display = resolveDisplay(query, preferences);
+    return [display.windVisible, display.cloudsVisible, display.rainVisible, display.isobarsVisible, display.convergenceLinesVisible, display.ascentOnly];
+  };
+
+  it('opens a visit without a view link on the Field shown last, with its remembered overlays', () => {
+    const { initial } = createStartup('', remembered, true);
+    expect(initial.intent.customLayer).toBe('thermal-velocity');
+    // Ascent only belongs to Convergence alone.
+    expect(overlays('')).toEqual([false, true, false, true, false, false]);
+    // A Field never shown starts from its defaults: Climb with wind only.
+    expect(overlays('', memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, last: 'thermal-velocity' }) }))).toEqual([true, false, false, false, false, false]);
+  });
+
+  it('shows a link exactly as sent, and an old view link without flags with the old defaults', () => {
+    expect(createStartup('?lat=-45&lon=168.75&z=10', remembered, true).initial.intent.customLayer).toBeNull();
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity&wind=1&clouds=0&rain=1&isobars=0&convlines=1&ascent=0')).toEqual([true, false, true, false, true, false]);
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity')).toEqual([true, true, true, false, false, false]);
+  });
+
+
   it('prefers the URL, then the stored preference, then the default', () => {
     const { preferences } = createStartup('', stored, true);
     expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'metric', windStyle: 'hybrid' });

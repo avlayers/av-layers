@@ -56,7 +56,7 @@ export interface WindWiring {
   /** Applies a wind control change; `commit` also saves it and writes the URL. */
   set(state: WindState, commit?: boolean): void;
   /** Applies wind state restored from history. */
-  restore(state: Pick<WindState, 'style' | 'visible' | 'height'>, override: boolean | null): void;
+  restore(state: Pick<WindState, 'style' | 'visible' | 'height'>): void;
   setUnits(units: 'metric' | 'imperial'): void;
   /** The installed wind field when it matches the displayed raster frame. */
   pointWind(): PointWind | null;
@@ -68,7 +68,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   const intent = () => view.intent.value;
   const build = () => view.forecast.value.build;
   let controls: WindControls | null = null;
-  let lastControlVisible = intent().windVisible;
   let horizonPrepared = false;
 
   const overlay = new WindOverlay(options.map, { budget: options.budget, relieve: bytes => { options.raster()?.relievePressure(bytes); } });
@@ -93,7 +92,8 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   };
   const syncHostVisibility = (): void => {
     const host = root.querySelector<HTMLElement>('#wind-controls');
-    if (host) host.hidden = !build()?.manifest.mapData || !intent().windVisible || intent().peeking;
+    // With wind off or peeking the slider stays in its popover, dimmed, so the chip never opens onto nothing.
+    if (host) host.hidden = !build()?.manifest.mapData;
   };
   const syncReservation = (): void => {
     const raster = options.raster();
@@ -138,7 +138,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   const set = (state: WindState, commit = true): void => {
     const previousHeight = intent().windHeight;
     const fixedWindHeight = typeof state.height === 'number' ? state.height : intent().fixedWindHeight;
-    if (state.visible !== lastControlVisible) { lastControlVisible = state.visible; writer.intent({ windVisibleOverride: state.visible }); }
     writer.intent({
       windStyle: state.style, windVisible: state.visible, windPaused: state.paused, windHeight: state.height, fixedWindHeight,
       ...(commit && state.visible ? { peeking: false } : {})
@@ -164,7 +163,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       onChange: state => set(state, false),
       onCommit: options.writeUrl
     });
-    lastControlVisible = controls.state.visible;
     controls.setUnits(cur.units);
     controls.setStatus(view.wind.value.status);
     controls.setQuality?.(view.wind.value.overview);
@@ -198,10 +196,9 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       else session.clear();
       syncReservation();
     },
-    restore(state, override) {
+    restore(state) {
       const previousHeight = intent().windHeight;
-      lastControlVisible = state.visible;
-      writer.intent({ windVisibleOverride: override, windVisible: state.visible, windStyle: state.style, windHeight: state.height });
+      writer.intent({ windVisible: state.visible, windStyle: state.style, windHeight: state.height });
       controls?.setState?.(state);
       options.syncChannels();
       syncHostVisibility();

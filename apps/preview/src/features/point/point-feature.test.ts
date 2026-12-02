@@ -91,29 +91,6 @@ describe('point map wind readout', () => {
     test.feature.dispose();
   });
 
-  it('dismisses a pending lazy open outside the map before requests can start, while keeping #model-picker open', async () => {
-    class NodeStub { contains(node: unknown) { return node === this; } }
-    vi.stubGlobal('Node', NodeStub);
-    const test = await harness();
-    const map = new NodeStub() as unknown as Element;
-    const modelPicker = new NodeStub() as unknown as Element;
-    const outside = new NodeStub() as unknown as Node;
-    test.setRoot({
-      querySelector: (selector: string) => (selector === '#model-picker' ? modelPicker : null)
-    } as unknown as HTMLElement);
-    const pending = test.feature.open(point);
-    test.feature.dismiss(map, map);
-    expect(test.feature.pending).toBe(true);
-    test.feature.dismiss(modelPicker, map);
-    expect(test.feature.pending).toBe(true);
-    test.feature.dismiss(outside, map);
-    expect(test.feature.pending).toBe(false);
-    await pending;
-    expect(test.session.open).not.toHaveBeenCalled();
-    expect(test.publish.horizon).not.toHaveBeenCalled();
-    test.feature.dispose();
-  });
-
   it('allows only the newest click waiting on the lazy session to open', async () => {
     const test = await harness(), next = { lat: 41, lon: -99 };
     const first = test.feature.open(point), second = test.feature.open(next);

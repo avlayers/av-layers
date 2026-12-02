@@ -3,7 +3,7 @@ import {
   type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type PinnedBuild, type UnitSystem
 } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { formatShortDayLabel } from '@av/windgram';
 
 interface ModelComparisonOptions {
@@ -34,7 +34,6 @@ export interface ModelComparison {
 const NO_VALUE = '—';
 /** Below this the map draws no climb, so the table marks no strongest day either. */
 const MARKED_CLIMB_MPS = 0.3;
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as const;
 const pad = (hour: number) => String(hour).padStart(2, '0');
@@ -70,7 +69,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const at = peak.climbAt ? clock.format(new Date(peak.climbAt)) : null;
     const lines = [
       peak.noLift ? 'no usable lift' : peak.liftTopMslM === null ? null : `top ${formatAltitude(peak.liftTopMslM, units)}`,
-      [at, peak.windSpeedMps === null ? null : `${peak.windDirectionDeg === null ? '' : `${COMPASS[Math.round(peak.windDirectionDeg / 45) % 8]} `}${displayedWindSpeed(peak.windSpeedMps, units)}\u00a0${windSpeedUnitLabel(units)}`]
+      [at, peak.windSpeedMps === null ? null : `${peak.windDirectionDeg === null ? '' : `${compassPoint(peak.windDirectionDeg)} `}${displayedWindSpeed(peak.windSpeedMps, units)}\u00a0${windSpeedUnitLabel(units)}`]
         .filter(Boolean).join(' · ')
     ].filter(Boolean) as string[];
     td.append(climb, ...lines.map(line => element('span', line, 'model-compare-sub')));

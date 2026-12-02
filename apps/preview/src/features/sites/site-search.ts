@@ -1,4 +1,5 @@
 import { formatAltitude, type GeoPoint, type UnitSystem } from '@av/client';
+import { compassPoint } from '@av/contracts/units';
 import type { Site } from './site-catalog';
 
 /** A search result: a launch, or a typed coordinate pair (empty name), with its distance and bearing from the point its group measures from. */
@@ -16,7 +17,6 @@ const RAD = Math.PI / 180, EARTH_RADIUS_M = 6_371_008.8;
 const RESULTS = 8, TOWN_ROWS = 5;
 /** Towns one search lists launches around, how far from a town its launches may be, and the letters of a town's name that bring it up. */
 const TOWNS = 2, TOWN_REACH_M = 40_000, TOWN_LETTERS = 4;
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const folded = new WeakMap<readonly Site[], Keys>();
 
 /** Letters that NFD leaves whole, as typed on a keyboard without them. */
@@ -168,7 +168,7 @@ export function nearestSites(sites: readonly Site[], near: GeoPoint, limit: numb
 export function formatAway(item: SiteHit, units: UnitSystem): string {
   if (item.distanceM < 50) return 'here';
   const value = item.distanceM / (units === 'imperial' ? 1609.344 : 1000);
-  return `${value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString('en-US')} ${units === 'imperial' ? 'mi' : 'km'} ${COMPASS[Math.round(item.bearing / 45) % 8]}`;
+  return `${value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString('en-US')} ${units === 'imperial' ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
 }
 
 let regions: Intl.DisplayNames | null | undefined;
@@ -186,6 +186,6 @@ export function formatPlace(site: Site, units: UnitSystem): string {
 
 /** "Good wind N, NW · possible NE" from a launch's `wind`; "Possible wind NE" where no sector is rated good; "(from terrain)" when `estimated`. */
 export function formatWind(wind: number, estimated = false): string {
-  const [possible, good] = [1, 2].map(level => COMPASS.filter((_, i) => (wind >> (2 * i) & 3) === level).join(', ')) as [string, string];
+  const [possible, good] = [1, 2].map(level => [0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => (wind >> (2 * i) & 3) === level ? [compassPoint(i * 45)] : []).join(', ')) as [string, string];
   return `${good ? `Good wind ${good}${possible && ` · possible ${possible}`}` : `Possible wind ${possible}`}${estimated ? ' (from terrain)' : ''}`;
 }

@@ -2,6 +2,8 @@ import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapF
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { localMinuteOfDay } from '../features/timeline/arrival-hour';
+import { DEFAULT_OVERLAYS, overlayIntent, rowField, type RowField } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import type { PreviewContext } from './context';
@@ -17,6 +19,8 @@ export interface PreviewOps {
   /** Drops the frame-intent hint; the timeline sends a fresh one for the next build. */
   clearFrameIntent(): void;
   syncLayers(): void;
+  /** Shows `field`'s remembered overlays (or its defaults), wind included; null keeps the current ones. */
+  showFieldOverlays(field: RowField | null): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;
   updatePreparation(): void;
@@ -30,7 +34,7 @@ export interface PreviewOps {
   prepareFrame(frameId: string, channel?: 'clouds' | 'rain' | 'isobars'): void;
   prepareFrameIndex(index: number): void;
   selectIndex(index: number, mode: 'none' | 'push' | 'replace', fromTimeline?: boolean): void;
-  focusRegion(model: ModelId): void;
+  focusRegion(model: ModelId, keepView?: boolean): void;
   setUnits(units: UnitSystem): void;
   writeUrl(mode: 'push' | 'replace'): void;
   applyHistory(): Promise<void>;
@@ -80,7 +84,18 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       writer.forecast({ layers: layerOptions(current) });
       // The pilot's field where this build has it, else Lift; the request stays for the next build. Falling back to lift also moves opacity to lift's.
       const customLayer = validatedCustomLayer(current, ctx.intent().requestedLayer);
-      if (customLayer !== ctx.intent().customLayer) { writer.intent({ customLayer }); ops.syncChannels(); }
+      if (customLayer === ctx.intent().customLayer) return;
+      // The Field drawn instead keeps its own look, so the request's look never lands in its set.
+      writer.intent({ customLayer });
+      ops.showFieldOverlays(rowField(customLayer));
+      ops.syncChannels();
+    },
+
+    showFieldOverlays(field) {
+      if (!field) return;
+      const overlays = ctx.startup.preferences.fields().sets[field] ?? DEFAULT_OVERLAYS[field], cur = ctx.intent();
+      writer.intent(overlayIntent(overlays));
+      if (overlays.wind !== cur.windVisible && live.wind && view.wind.value.supported) live.wind.set({ style: cur.windStyle, visible: overlays.wind, paused: cur.windPaused, height: cur.windHeight });
     },
 
     syncSelectedAdmission() {
@@ -174,6 +189,9 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (!frame) return;
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = renderedFrames(current!.manifest).findIndex(item => item.id === ctx.selectedFrame());
+      // A new hour of day counts as setting the hour; a day pick keeps the hour, so it does not.
+      const before = renderedFrames(current!.manifest)[previous], zone = ctx.forecast().timeZone;
+      if (before && localMinuteOfDay(before.validTime, zone) !== localMinuteOfDay(frame.validTime, zone)) state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
@@ -184,8 +202,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       }
     },
 
-    focusRegion(model) {
-      live.camera?.focusRegion(MODEL_OPTIONS.find(choice => choice.modelId === model)?.bounds);
+    focusRegion(model, keepView) {
+      live.camera?.focusRegion(MODEL_OPTIONS.find(choice => choice.modelId === model)?.bounds, keepView);
     },
 
     setUnits(units) {

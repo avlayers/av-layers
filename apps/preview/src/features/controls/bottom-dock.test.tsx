@@ -61,7 +61,7 @@ describe('BottomDock capsule view', () => {
     ascentOnly: false,
     units: 'metric' as const,
     reference: 'agl' as const,
-    referenceHidden: false,
+    referenceOff: null,
     disabled: false,
     opacity: 0.5,
     scaleWidth: 48,

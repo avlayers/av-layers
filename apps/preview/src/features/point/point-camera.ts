@@ -1,5 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { prefersReducedMotion } from '../../platform/motion';
+import { PHONE_MAX_WIDTH } from '../../platform/layout';
+import { cardRoom, lastRightFit } from './point-anchor';
 
 interface ScreenBox {
   readonly left: number;
@@ -15,6 +17,8 @@ interface PointRevealGeometry {
   readonly topbarBottomPx?: number;
   readonly bottomClearancePx?: number;
   readonly rightClearancePx?: number;
+  /** The desktop card sits beside the point (`point-anchor.ts`) instead of at `cardRect`. */
+  readonly anchoredCard?: boolean;
 }
 
 interface PointRevealTarget {
@@ -34,7 +38,6 @@ interface PannablePointMap {
   getContainer(): unknown;
 }
 
-const MOBILE_MAX_WIDTH = 760;
 const RENDERED_CARD_MIN_HEIGHT = 150;
 
 function clamp(value: number, min: number, max: number): number {
@@ -63,7 +66,7 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
   const cardHeight = rawCardValid ? cardRect!.bottom - cardRect!.top : 0;
   const hasRenderedChart = rawCardValid && cardHeight >= RENDERED_CARD_MIN_HEIGHT;
 
-  if (viewport.width <= MOBILE_MAX_WIDTH) {
+  if (viewport.width <= PHONE_MAX_WIDTH) {
     // Usable map space on mobile is the open window below #topbar and above #point-card.
     // During the initial loading frame before the SVG mounts, #point-card is ~28px tall;
     // estimate its full sheet height so the camera immediately centers above the sheet.
@@ -86,6 +89,22 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
     };
   }
 
+  const minX = 48;
+  const maxX = Math.max(minX + 60, viewport.width - rightClearance - 16);
+  const minY = Math.max(72, topbarBottom + 12);
+  const maxY = Math.max(minY + 60, viewport.height - bottomClearance - 16);
+  if (input.anchoredCard) {
+    // The card opens beside the point; ease only when the point is near an edge or neither side has room for it.
+    const noRoom = cardRoom(pointPx.x, viewport.width) === null;
+    const nearEdge = pointPx.x < minX || pointPx.x > maxX || pointPx.y < minY || pointPx.y > maxY;
+    if (!noRoom && !nearEdge) return null;
+    const targetX = noRoom ? Math.max(minX + 16, lastRightFit(viewport.width) - 8) : clamp(pointPx.x, minX + 16, maxX - 16);
+    const targetY = clamp(pointPx.y, minY + 16, maxY - 16);
+    const dx = Math.round(pointPx.x - targetX), dy = Math.round(pointPx.y - targetY);
+    if (Math.hypot(dx, dy) < 10) return null;
+    return { targetX, targetY, panBy: [dx, dy], centerOffset: [targetX - Math.round(viewport.width / 2), targetY - Math.round(viewport.height / 2)] };
+  }
+
   const effectiveCard: ScreenBox = hasRenderedChart
     ? cardRect!
     : {
@@ -95,10 +114,6 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
         bottom: Math.min(viewport.height - 84, 486),
       };
 
-  const minX = 48;
-  const maxX = Math.max(minX + 60, viewport.width - rightClearance - 16);
-  const minY = Math.max(72, topbarBottom + 12);
-  const maxY = Math.max(minY + 60, viewport.height - bottomClearance - 16);
   const cardPad = 20;
   const underCard =
     pointPx.x >= effectiveCard.left - cardPad
@@ -156,7 +171,10 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
 
   const originLeft = containerBox?.left ?? 0;
   const originTop = containerBox?.top ?? 0;
-  const cardNode = root.querySelector?.('#point-card');
+  // The card, or the Windgram when it is expanded.
+  const summary = root.querySelector?.('#point-summary') as HTMLElement | null | undefined;
+  const collapsed = !!summary && !summary.hidden;
+  const cardNode = collapsed ? summary : root.querySelector?.('#point-card');
   const rawCard = cardNode && !(cardNode as HTMLElement).hidden ? measureElementBox(cardNode) : null;
   const cardRect = rawCard
     ? {
@@ -178,6 +196,7 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
     cardRect,
     topbarBottomPx,
     bottomClearancePx,
+    ...(collapsed && width > PHONE_MAX_WIDTH ? { anchoredCard: true } : {}),
   });
   if (!target) return false;
 

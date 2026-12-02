@@ -163,6 +163,12 @@ export class RainLayerController {
     this.syncStyleAndVisibility(styles, opacity, visible);
   }
 
+  /** Over a Field the fill and drops draw lighter (`skyOverField`); the rims stay. Applies on the next style sync. */
+  setFill(fill: number): void {
+    this.cuff.fill = fill;
+    this.animator?.setFill(fill);
+  }
+
   syncStyleAndVisibility(styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
     this.animator?.setDarkChrome(styles.darkChrome);
     this.animator?.setOpacity(opacity);

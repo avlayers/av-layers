@@ -8,6 +8,7 @@ import type { WeatherChannelKey } from '../layers/channels';
 import type { MapTheme } from '../themes/registry';
 import type { AltitudeReference } from '../layers/registry';
 import type { WindHeight, WindStyle } from '../features/wind/wind-model';
+import type { PointActionId } from '../features/point/point-actions';
 
 type WeatherChannel = WeatherChannelKey;
 
@@ -19,6 +20,10 @@ export interface PreviewCommands {
   forecastAtCenter(): void;
   selectReference(reference: AltitudeReference): void;
   selectLayer(layer: 'lift' | LayerId): void;
+  /** Says briefly, on screen and to screen readers, why a control did nothing. */
+  hint(text: string): void;
+  /** Back to the Field shown before this one. */
+  selectPreviousField(): void;
   prepareLayer(layer: 'lift' | LayerId): void;
   prepareWeatherChannel(channel: WeatherChannel): void;
   setTheme(theme: MapTheme): void;
@@ -44,6 +49,8 @@ export interface PreviewCommands {
   openSite(site: Site): void;
   /** Saves the open launch as a favourite, or drops it. */
   toggleFavoriteSite(): void;
+  /** Runs a point card action: the Windgram, or its Models view. */
+  pointAction(id: PointActionId): void;
   closePoint(): void;
   refreshPointDiagnostics(): void;
 }

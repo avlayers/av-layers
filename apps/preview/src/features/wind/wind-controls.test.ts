@@ -284,13 +284,13 @@ describe('wind controls', () => {
     expect(one(root, 'wind-controls-lift').textContent ?? '').toBe('');
     expect(all(one(root, 'wind-controls-lift')).map(node => node.textContent).join('')).toContain('Top of lift');
     expect(one(root, 'wind-controls-surface').textContent ?? '').toBe('');
-    expect(all(one(root, 'wind-controls-surface')).map(node => node.textContent).join('')).toContain('Surface');
-    expect(all(one(root, 'wind-controls-surface')).map(node => node.textContent).join('')).toContain('SFC');
+    expect(all(one(root, 'wind-controls-surface')).map(node => node.textContent).join('')).toContain('Ground');
+    expect(all(one(root, 'wind-controls-surface')).map(node => node.textContent).join('')).toContain('ground');
     const range = one(root, 'wind-controls-range') as FakeElement & { type: string };
     expect(range.type).toBe('range');
     expect([range.min, range.max, range.step, range.value]).toEqual(['0', '9', '1', '0']);
     expect(range.getAttribute('aria-label')).toBe('Wind height');
-    expect(range.getAttribute('aria-valuetext')).toBe('Surface');
+    expect(range.getAttribute('aria-valuetext')).toBe('Ground');
     controls.destroy();
   });
 
@@ -428,7 +428,7 @@ describe('wind controls', () => {
     expect(controls.state.height).toBe('surface');
     expect(one(root, 'wind-controls-scale').getAttribute('data-height')).toBe('surface');
     expect(range.value).toBe('0');
-    expect(range.getAttribute('aria-valuetext')).toBe('Surface');
+    expect(range.getAttribute('aria-valuetext')).toBe('Ground');
 
     fire(one(root, 'wind-controls-lift'), 'click');
     fire(range, 'pointerdown');
@@ -454,7 +454,7 @@ describe('wind controls', () => {
     expect(one(root, 'wind-controls-unit').textContent).toBe('ft AGL');
     expect(byClass(root, 'wind-controls-tick').map(tick => tick.textContent).filter(Boolean)).toEqual(['70', '820', '3.3k', '13.1k']);
     expect(one(root, 'wind-controls-value').textContent).toBe('70');
-    expect(one(root, 'wind-controls-range').getAttribute('aria-valuetext')).toBe('Surface');
+    expect(one(root, 'wind-controls-range').getAttribute('aria-valuetext')).toBe('Ground');
     expect(controls.state.height).toBe('surface');
     controls.destroy();
   });
@@ -556,7 +556,7 @@ describe('wind controls', () => {
     expect(root.parent).toBeNull();
   });
 
-  it('supports rail-only mode with an explicit WIND header and hides the altitude rail when wind is off', () => {
+  it('supports rail-only mode with an explicit WIND header and keeps the altitude rail, dimmed, when wind is off', () => {
     const onChange = vi.fn<(state: WindControlState) => void>();
     const controls = createWindControls(parent as unknown as HTMLElement, { onChange, showTrigger: false });
     const root = parent.children[0]!;
@@ -568,7 +568,8 @@ describe('wind controls', () => {
     controls.setState?.({ visible: false, paused: true });
     expect(controls.state.visible).toBe(false);
     expect(controls.state.paused).toBe(true);
-    expect(one(root, 'wind-controls-rail').hidden).toBe(true);
+    expect(one(root, 'wind-controls-rail').hidden).toBe(false);
+    expect(root.getAttribute('data-visible')).toBe('false');
 
     controls.setState?.({ visible: true });
     expect(one(root, 'wind-controls-rail').hidden).toBe(false);

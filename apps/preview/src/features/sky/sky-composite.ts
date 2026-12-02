@@ -6,6 +6,8 @@ import {
 import { resolveChannelStyles, type ResolvedChannelStyles } from '../map/channel-styles';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import type { MapTheme } from '../../themes/registry';
+import type { LayerId } from '@av/contracts/layers';
+import { liftLayerFor, skyOverField } from '../../layers/registry';
 import { canRemapTiles } from '../raster/tile-remap';
 import { CloudLayerController } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
@@ -47,6 +49,7 @@ export class SkyComposite implements MapChannel {
   private rainVisible: boolean;
   private isobarsVisible: boolean;
   private peeking = false;
+  private fadeKey = '1:1';
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
   private synopticSeq = 0;
@@ -150,7 +153,19 @@ export class SkyComposite implements MapChannel {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
+    this.setFieldUnder(view.liftVisible && !view.peeking ? view.customLayer ?? liftLayerFor(view.reference) : null);
     this.setVisibility(view);
+  }
+
+  /** Clouds and rain draw lighter over a drawn Field, so it reads through them. */
+  private setFieldUnder(layer: LayerId | null): void {
+    if (!this.supported || this.disposed) return;
+    const sky = skyOverField(layer, this.theme), key = `${sky.cloud}:${sky.rainFill}`;
+    if (key === this.fadeKey) return;
+    this.fadeKey = key;
+    this.clouds.setFade(sky.cloud);
+    this.rain.setFill(sky.rainFill);
+    this.syncShown();
   }
 
   setTheme(theme: MapTheme): void {

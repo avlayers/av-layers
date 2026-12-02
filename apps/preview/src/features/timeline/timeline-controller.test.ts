@@ -1332,7 +1332,7 @@ function mediaSetup(matches: (query: string) => boolean) {
 }
 
 it.each([
-  ['an upright phone', (query: string) => query.includes('(max-width: 720px)')],
+  ['an upright phone', (query: string) => query.includes('(max-width: 760px)')],
   ['a phone in landscape', (query: string) => query.includes('(max-height: 560px)')]
 ])('keeps the enlarged preview closed on %s', (_name, matches) => {
   const { row, timeline, onSelect, loupe } = mediaSetup(matches);

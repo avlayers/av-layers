@@ -194,7 +194,7 @@ export function buildWindgramTelemetry(
       ? `${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${aglSuffix}`
       : `${formatQuantity(reading.heightM, 'elevation', undefined, system)} MSL`;
   const altChip = snappedToTol
-    ? (hasTolAtHour ? `★ TOL ${aglDisplay}` : '')
+    ? (hasTolAtHour ? `▲ TOL ${aglDisplay}` : '')
     : hasTolAtHour
       ? `${aglDisplay} ↺ TOL`
       : aglDisplay;
@@ -237,7 +237,7 @@ export function buildWindgramTelemetry(
         ? `RH ${Math.round(reading.relativeHumidityPercent)}%`
         : null;
   const calloutSoar = [climbPart, cloudPart].filter((v): v is string => v !== null).join(' · ');
-  const calloutBadge = snappedToTol ? '★ TOP OF LIFT' : 'ALTITUDE';
+  const calloutBadge = snappedToTol ? '▲ TOP OF LIFT' : 'ALTITUDE';
 
   return {
     timeChip,
