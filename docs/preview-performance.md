@@ -1,5 +1,11 @@
 # Preview timeline performance
 
+`pnpm bench:scrub --url <preview>` steps the hour on a live preview and reports,
+for each press, the requests it started and the milliseconds until each traced
+layer (the map layer, `wind`, `clouds`, `isobars`, `rain`, `conv-lines`) was
+painted for the hour selected. Every `av:uploaded` mark is followed by
+`av:painted` two animation frames later.
+
 ## 29 November 2026 forecast bytes
 
 `pnpm bytes --url <preview> [--view default|gfs-alps|icon-alps]` loads the map

@@ -7,6 +7,7 @@ import type { MapBoundsPort, Bounds } from '../map/viewport-policy';
 import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField } from './wind-overlay';
 import type { WindHeight, WindStatus } from './wind-model';
+import { SelectionTrace } from '../../platform/trace';
 
 interface WindSchedulerPort {
   fetch: typeof fetch;
@@ -91,7 +92,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   let blockedNumericBytes = 0, blockedSharedBytes = 0, pending: boolean | undefined, upgradeKey = '';
   let preparing: WindPreparation | null = null, upgrade: WindUpgrade | null = null;
   let upgradeBlocked: { resource: 'numeric' | 'preparation'; bytes: number } | null = null;
-  const narrowPlans = new Set<string>();
+  const narrowPlans = new Set<string>(), trace = new SelectionTrace();
   const isCapacity = (error: unknown) => error instanceof WindCapacityError || (error instanceof Error && ('code' in error && error.code === 'capacity' || error instanceof RangeError && /byte budget/.test(error.message)));
   const sharedBytes = () => options.budget?.used ?? options.cache.allocatedBytes;
   const admissionBlocked = () => numericBlocked || acquisitionBlocked;
@@ -291,6 +292,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!current()) return false;
       installed = job; installedHeight = height;
       displayFailure = null;
+      trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame });
       publish.displayed(true); publish.quality(job.source.isOverview === true); publish.pointWind();
       return true;
     } catch (error) {

@@ -8,6 +8,7 @@ import { drawable } from '../forecast/forecast-model';
 import type { RasterSelection } from '../raster/raster-slots';
 import { ConvergenceLineLayer, linesTraceable } from './convergence-lines';
 import { liftViewOf, viewCovers } from './lift-map-overlay';
+import { SelectionTrace } from '../../platform/trace';
 
 const LAYER = 'bl-convergence';
 /** A frame change this soon after the last one is a scrub: tracing waits until the hour holds this long. */
@@ -44,6 +45,7 @@ export function convergenceLinesTraceable(build: PinnedBuild | null | undefined)
  */
 export class ConvergenceLinesChannel implements MapChannel {
   private readonly lines: Lines;
+  private readonly trace = new SelectionTrace();
   private visible = false;
   private target: RasterSelection | null = null;
   private load: { key: string; controller: AbortController } | null = null;
@@ -126,6 +128,7 @@ export class ConvergenceLinesChannel implements MapChannel {
       if (defer) { this.later(); return; }
       this.traced = fieldKey;
       this.lines.show({ ...scene, mosaic: scene.mosaic as FieldMosaic });
+      this.trace.mark('av:uploaded', { build: target.build, layer: 'conv-lines', frame: target.frame });
       return;
     }
     if (this.traced === key && !this.load) return;
@@ -156,6 +159,7 @@ export class ConvergenceLinesChannel implements MapChannel {
         let geometry = this.geometries.get(grid);
         if (!geometry) this.geometries.set(grid, geometry = prepareGridGeometry(grid));
         this.lines.show({ mosaic: result, layer: LAYER, grid, geometry });
+        this.trace.mark('av:uploaded', { build: target.build, layer: 'conv-lines', frame: target.frame });
       } finally { result.release(); }
     }, () => { if (this.load?.controller === controller) { this.load = null; this.failedKey = key; } });
   }
