@@ -80,7 +80,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
 const geometryKey = (mosaic: MosaicPlacement): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
-type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number };
+type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; nearest: number };
 
 /** `NumericPicture` as uniforms. */
 const liftMapModule: LumaModule = {
@@ -94,9 +94,10 @@ layout(std140) uniform liftMapUniforms {
   float rampLow;
   float rampSpan;
   float opacity;
+  float nearest;
 } liftMap;
 `,
-  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32' },
+  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', nearest: 'f32' },
   getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
 };
 
@@ -132,7 +133,7 @@ void main(void) {
   ivec2 i0 = ivec2(floor(p));
   vec2 f = fract(p);
   float value = 0.0, noLiftWeight = 0.0;
-  bool gap = false;
+  bool gap = liftMap.nearest > 0.5;
   for (int corner = 0; corner < 4; corner++) {
     ivec2 d = ivec2(corner & 1, corner >> 1);
     ivec2 at = clamp(i0 + d, ivec2(0), size - 1);
@@ -211,7 +212,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override initializeState(): void {
-    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1 } };
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, nearest: 0 } };
   }
 
   override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
@@ -237,6 +238,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     uniforms.noLift[0] = r / 255; uniforms.noLift[1] = g / 255; uniforms.noLift[2] = b / 255; uniforms.noLift[3] = a / 255;
     uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
     uniforms.valueOffset = picture.offset; uniforms.rampLow = picture.rampLow; uniforms.rampSpan = picture.rampSpan; uniforms.opacity = this.props.opacity;
+    uniforms.nearest = picture.nearest ? 1 : 0;
     model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp });
     model.shaderInputs.setProps({ liftMap: uniforms });
     // A pipeline that failed to link, or is still compiling, draws nothing: report only real draws.

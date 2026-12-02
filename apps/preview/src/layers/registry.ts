@@ -42,6 +42,8 @@ export interface ScalarLayerRecord {
   readonly bandLabels?: readonly string[];
   /** Word for veiled cells in the legend and readout; 'not evaluated' when absent. */
   readonly veilLabel?: string;
+  /** Draw each texel's own value, never a blend (stepped ratings). */
+  readonly nearest?: true;
 }
 
 interface Band { readonly from: number; readonly color: string; readonly alpha: number }
@@ -143,7 +145,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'bl-wind-convergence': {},
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS }, bands: STAR_BANDS,
-    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', help: 'Thermal flying, ½–5 stars'
+    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, help: 'Thermal flying, ½–5 stars'
   } },
   'star-rating-reason': { hidden: true }
 };

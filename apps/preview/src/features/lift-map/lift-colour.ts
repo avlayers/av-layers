@@ -27,6 +27,8 @@ export interface NumericPicture {
   /** Values at or below zero draw nothing (`hideNonPositiveValues`). */
   readonly hideNonPositive: boolean;
   readonly noLift: Rgba;
+  /** Each point takes its nearest texel (stepped values and codes). */
+  readonly nearest?: boolean;
 }
 
 const CLEAR: Rgba = [0, 0, 0, 0];
@@ -67,7 +69,7 @@ export interface TexelSample { value: number; noLiftWeight: number; /** The near
 /**
  * The value the numeric map draws at texel coordinate (`x`, `y`), where texel centres sit at
  * k + 0.5: the bilinear blend of the four nearest texels, or the nearest texel where one of them
- * is a gap. No-lift texels count as zero when `zeroNoLift` is set. Returns false, with the
+ * is a gap or the picture is `nearest`. No-lift texels count as zero when `zeroNoLift` is set. Returns false, with the
  * nearest texel's status in `out.status`, where the map draws nothing for want of data.
  * It allocates nothing, since day previews call it per pixel.
  */
@@ -75,7 +77,7 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
   const { values: raw, flags, width, height, zeroNoLift } = picture;
   if (!width || !height) { out.status = STATUS_OUTSIDE; return false; }
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
-  let value = 0, noLiftWeight = 0, gap = false;
+  let value = 0, noLiftWeight = 0, gap = !!picture.nearest;
   for (let corner = 0; corner < 4; corner++) {
     const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
     const status = flags[i]! & STATUS_MASK, weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);

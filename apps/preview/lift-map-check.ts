@@ -1,5 +1,5 @@
 /**
- * Browser check for the numeric map layer: draws synthetic lift and climb mosaics that cover
+ * Browser check for the numeric map layer: draws synthetic lift, climb and star mosaics that cover
  * every status branch and compares the read-back pixels with the CPU colouriser. Run by
  * scripts/lift-map-smoke.ts; not part of the app bundle.
  */
@@ -41,6 +41,17 @@ function syntheticField(): FieldMosaic {
   return { buildId: 'check', frame: 'f', layer: 'thermal-velocity', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
 }
 
+/** Stars from 0 to 5 in steps, drawn nearest, with hazard, unavailable and outside blocks. */
+function syntheticStars(): FieldMosaic {
+  const n = SIZE * SIZE, { scale, offset } = FIELD_ENCODINGS['star-rating']!, values = new Uint16Array(n), flags = new Uint8Array(n);
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = y * SIZE + x, block = ((y >> 3) * 8 + (x >> 3)) % 7;
+    flags[i] = block === 2 ? STATUS_NO_LIFT : block === 4 ? STATUS_UNAVAILABLE : block === 5 ? STATUS_OUTSIDE : STATUS_VALID;
+    values[i] = flags[i] === STATUS_VALID ? Math.round(((x * 7 + y * 3) % 21) * 0.25 * scale) + offset : offset;
+  }
+  return { buildId: 'check', frame: 'f', layer: 'star-rating', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
+}
+
 export interface LiftMapCheck { layer: string; compared: number; mismatched: number; maxDiff: number; drawn: number; sample?: { expected: number[]; actual: number[]; tex: [number, number] } }
 
 /** A lift layer, with a visible no-lift colour where the layer zeroes no-lift texels. */
@@ -52,6 +63,11 @@ function liftCheck(layer: LiftLayer) {
 function fieldCheck() {
   const mosaic = syntheticField(), kind = fieldKind({} as FieldMapSource);
   return check(mosaic.layer, mosaic, kind.picture(mosaic, 'thermal-velocity', null), kind.ramp('thermal-velocity', 'slate'));
+}
+
+function starCheck() {
+  const mosaic = syntheticStars(), kind = fieldKind({} as FieldMapSource);
+  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'star-rating', null), kind.ramp('star-rating', 'stone'));
 }
 
 async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: NumericPicture, ramp: Uint8Array): Promise<LiftMapCheck> {
@@ -95,4 +111,4 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
   return { layer, compared, mismatched, maxDiff, drawn, sample };
 }
 
-(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck()];
+(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck()];
