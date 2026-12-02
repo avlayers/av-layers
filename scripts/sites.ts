@@ -153,7 +153,7 @@ export function writtenSectors(text: string | null | undefined, o?: 'E' | 'W'): 
     mask |= sectorsAt(at[0]!);
     for (let i = 1; i < at.length; i++) {
       const [from, to] = [at[i - 1]!, at[i]!], clockwise = (to - from + 360) % 360;
-      mask |= degrees || clockwise <= 180 ? arcSectors(from, to) : arcSectors(to, from);
+      if (degrees || clockwise) mask |= degrees || clockwise <= 180 ? arcSectors(from, to) : arcSectors(to, from);
     }
   }
   return mask;
