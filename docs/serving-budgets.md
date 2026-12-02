@@ -56,7 +56,8 @@ combined work across all grids selected by a request.
   [lease](../apps/preview/src/features/wind/wind-deck.ts) in the preparation
   budget, and hiding wind keeps any warm 8 MiB numeric cache charged until cleared.
   Numeric wind skips outside tiles via `windMask`/`fineMask` before admission,
-  aligns multi-tile span requests to canonical 8-tile stripes (`<= 1 MiB`), and
+  aligns multi-tile span requests to canonical 64-tile stripes (`<= 1 MiB`), keeps
+  up to 12 foreground or 4 background requests in flight per load, and
   falls back to overview data if a detail chunk is unavailable.
   An overview holds one wind height at a time: a height change fetches that
   height's `5,120`-byte chunks and returns the previous height's to the cache,

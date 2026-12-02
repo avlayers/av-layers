@@ -15,7 +15,13 @@ export interface WindTransportOptions {
   retryMinTimeoutMs?: number;
 }
 
-const MAX_SPAN_BYTES = 1024 * 1024, SPAN_STRIPE = 8, LANES = 4;
+/**
+ * Spans stay inside aligned 64-tile stripes (the API's span limit, a divisor of the 512-entry
+ * page), so a span URL depends only on which tiles of its stripe a view needs. A foreground load
+ * keeps up to 12 requests in flight and a background one 4, under the scheduler's 24 active and
+ * 64 queued.
+ */
+const MAX_SPAN_BYTES = 1024 * 1024, SPAN_STRIPE = 64, FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
 const REQUEST_TIMEOUT_MS = 15_000;
 /** Cancel reason for a queued request moved behind newer work; it re-runs without spending a retry. */
 const DEMOTED_REQUEST = new Error('Demoted wind request');
@@ -141,7 +147,7 @@ export class WindTransport implements WindOwner {
       if (typeof used !== 'number') throw new Error('Numeric chunk missing');
       if (used !== expected) throw new Error('Numeric chunk length mismatch');
     };
-    const lanes: Promise<unknown>[] = Array.from({ length: LANES }, () => Promise.resolve());
+    const lanes: Promise<unknown>[] = Array.from({ length: this.foreground ? FOREGROUND_LANES : BACKGROUND_LANES }, () => Promise.resolve());
     let failure: unknown;
     for (const [index, batch] of batches.entries()) {
       const first = batch[0]!, entries = batch.map(item => item.entry), lane = index % lanes.length;
