@@ -178,6 +178,8 @@ export interface PointCardValues {
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
   readonly climbMps: number | null;
+  /** The model finds no usable lift here: a forecast, not missing data. */
+  readonly noLift: boolean;
   /** Null on a build without the star rating. */
   readonly stars: PointCardStars | null;
 }
@@ -197,7 +199,8 @@ export function pointCardValues(frame: PointFrame): PointCardValues {
   }
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
-    liftAglM: read('usable-lift-agl'), liftMslM: read('usable-lift-msl'), climbMps: read('thermal-velocity'), stars
+    liftAglM: read('usable-lift-agl'), liftMslM: read('usable-lift-msl'), climbMps: read('thermal-velocity'),
+    noLift: frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift', stars
   };
 }
 

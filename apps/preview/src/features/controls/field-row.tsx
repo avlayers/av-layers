@@ -249,7 +249,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
     <details id="wind-height" class={active && supported ? undefined : 'is-dimmed'}>
-      <summary class="rail-button wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : label}${supported ? '' : `: ${NO_WIND}`}`}
+      <summary class="rail-button wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${label} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
         <svg width="17" height="13" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">

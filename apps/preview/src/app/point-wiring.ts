@@ -266,8 +266,11 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     close() {
       ease = null;
       options.timeline()?.setHighlightedDays?.(null);
+      const doc = typeof document === 'undefined' ? null : document, active = doc?.activeElement;
       marker.clear(); anchor.clear();
       feature.close();
+      // Focus inside the closed card would fall to the page; the map takes it, so keys keep working.
+      if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
     },
     cancelEase() { ease = null; },
     closeModels() { if (comparing) stopComparing(); },

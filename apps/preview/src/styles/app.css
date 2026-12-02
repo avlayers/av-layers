@@ -850,6 +850,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .rose-dir { font-size: 11px; font-weight: 750; fill: #5b687a !important; }
 .rose-speed { font-size: 27px; font-weight: 850; }
 .rose-gust { font-size: 14px; font-weight: 800; }
+.rose-unit { font-size: 8.5px; font-weight: 700; fill: #5b687a !important; }
 .rose-gust.is-cap { fill: var(--point-cap) !important; text-decoration: underline; }
 .point-summary-lines { flex: 1 1 auto; min-width: 0; padding-top: 2px; }
 .point-stars { display: flex; align-items: center; gap: 5px; height: 30px; font-size: 22px; font-weight: 850; }
@@ -1068,6 +1069,8 @@ a { color: #1c6b8a; }
   background: rgb(255 255 255 / 0.92); color: #1c2430; box-shadow: 0 1px 4px rgb(15 23 42 / 0.18);
 }
 #map-readout[hidden] { display: none; }
+/* The open card already reads the point; the hover value would only peek out from under it. */
+#app:has(#point-summary:not([hidden])) #map-readout { display: none; }
 #app[data-chrome="dark"] #map-readout { background: rgb(15 23 42 / 0.9); color: #e2e8f0; }
 
 /* A layer this model cannot draw: the button stays so its card can say why. */
@@ -1089,6 +1092,7 @@ a { color: #1c6b8a; }
   border-radius: 9px; background: var(--av-surface, #fff); box-shadow: 0 8px 24px rgb(15 23 42 / 0.18); font-size: 12px;
 }
 .shortcut-help-title { margin: 0 0 6px; font-weight: 700; }
+.shortcut-help-body:focus { outline: none; }
 .shortcut-help-body dl { margin: 6px 0 0; display: grid; gap: 3px; }
 .shortcut-help-body dl > div { display: grid; grid-template-columns: 104px 1fr; gap: 6px; align-items: baseline; }
 .shortcut-help-body dl > div.is-off { opacity: 0.45; }
@@ -1165,7 +1169,7 @@ div.more-row { cursor: default; }
   color: var(--av-text); cursor: pointer;
 }
 .rail-button::-webkit-details-marker { display: none; }
-.rail-button:hover:not(:disabled) { background: var(--av-surface-hover); }
+@media (hover: hover) { .rail-button:hover:not(:disabled):not(.is-on):not([aria-pressed="true"]) { background: var(--av-surface-hover); } }
 .rail-button.is-on, .rail-button[aria-pressed="true"] { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
 .wind-chip { height: 46px; align-content: center; gap: 2px; }
 .wind-chip-height { font-size: 10.5px; font-weight: 750; letter-spacing: 0.02em; line-height: 1; }

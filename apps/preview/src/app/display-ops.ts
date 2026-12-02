@@ -34,7 +34,7 @@ export interface PreviewOps {
   prepareFrame(frameId: string, channel?: 'clouds' | 'rain' | 'isobars'): void;
   prepareFrameIndex(index: number): void;
   selectIndex(index: number, mode: 'none' | 'push' | 'replace', fromTimeline?: boolean): void;
-  focusRegion(model: ModelId): void;
+  focusRegion(model: ModelId, keepView?: boolean): void;
   setUnits(units: UnitSystem): void;
   writeUrl(mode: 'push' | 'replace'): void;
   applyHistory(): Promise<void>;
@@ -204,8 +204,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       }
     },
 
-    focusRegion(model) {
-      live.camera?.focusRegion(MODEL_OPTIONS.find(choice => choice.modelId === model)?.bounds);
+    focusRegion(model, keepView) {
+      live.camera?.focusRegion(MODEL_OPTIONS.find(choice => choice.modelId === model)?.bounds, keepView);
     },
 
     setUnits(units) {

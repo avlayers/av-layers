@@ -293,8 +293,8 @@ export function renderWindgramSvg(
       const pillW = Math.max(16, panel.width - 3);
       const pillCx = pillX + pillW / 2;
       const classes = `wg-day-banner${panel.isSelectedDay ? ' is-selected' : ''}${panel.isBestDay ? ' is-best' : ''}`;
-      const pillTitle = `${panel.isBestDay ? '★ ' : ''}${panel.label}`;
-      const rankHint = panel.isBestDay ? ' — ★ highest daily thermal score in window (peak lift height, w*, and surface wind)' : '';
+      const pillTitle = `${panel.isBestDay ? '▲ ' : ''}${panel.label}`;
+      const rankHint = panel.isBestDay ? ' — ▲ highest daily thermal score in window (peak lift height, w*, and surface wind)' : '';
       parts.push(
         `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${panel.label} 1-day windgram${rankHint}`)}">` +
         `<title>${escape(`Open ${panel.label} 1-day windgram${rankHint}`)}</title>` +
@@ -332,7 +332,7 @@ export function renderWindgramSvg(
     text(
       view.left - (view.compact ? 8 : 10),
       view.bottom + 28,
-      `${view.compact ? 'Sfc' : 'Surface'} ${unitLabel('temperature', system)}`,
+      `${view.compact ? 'Gnd' : 'Ground'} ${unitLabel('temperature', system)}`,
       'text-anchor="end" class="wg-axis-unit"',
     ),
   );

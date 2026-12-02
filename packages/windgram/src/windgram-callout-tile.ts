@@ -117,8 +117,8 @@ export const tile2x2Renderer: WindgramCalloutRenderer = {
           return { width: Math.ceil(fallbackWidth), height: legacySoar ? 58 : 47 };
         }
 
-        // Header badge ('★ TOL' vs 'ALT') + hovered hour timestamp
-        setText(badge, useTol ? '★ TOL' : 'ALT');
+        // Header badge ('▲ TOL' vs 'ALT') + hovered hour timestamp
+        setText(badge, useTol ? '▲ TOL' : 'ALT');
         setAttr(badge, 'class', useTol ? 'wg-tile-badge' : 'wg-tile-badge is-free');
         setAttr(badgePill, 'class', useTol ? 'wg-tile-pill' : 'wg-tile-pill is-free');
         const compactTime = telemetry.compactTime ?? '';

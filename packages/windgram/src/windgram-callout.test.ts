@@ -102,8 +102,8 @@ describe('Windgram callout', () => {
 
     const baseReading = readWindgram(scene, 0, 1800);
     const dummyTelemetry = {
-      timeChip: '3:00 PM', altChip: '★ TOL 500 m AGL', snappedToTol: true, canSnapToTol: false,
-      calloutBadge: '★ TOP OF LIFT', calloutMeteo: '', calloutSoar: '', hasPositiveClimb: true,
+      timeChip: '3:00 PM', altChip: '▲ TOL 500 m AGL', snappedToTol: true, canSnapToTol: false,
+      calloutBadge: '▲ TOP OF LIFT', calloutMeteo: '', calloutSoar: '', hasPositiveClimb: true,
     };
 
     // 1) Flyable wind (270° W blowing East -> downwind arrow rotated 90°), clear air under SCT 35% sky, dewpoint Td 2°, no surface gust aloft at 300 m AGL.
@@ -116,11 +116,11 @@ describe('Windgram callout', () => {
       unitSystem: 'metric',
     });
     expect(size).toEqual({ width: 204, height: 74 });
-    expect(badge.textContent).toBe('★ TOL');
+    expect(badge.textContent).toBe('▲ TOL');
     expect(windArrow.getAttribute('transform')).toBe('translate(16.5 33) rotate(90)');
     expect(windSpeed.textContent).toBe('16 km/h');
     expect(windSpeed.getAttribute('class')).toContain('is-ok');
-    expect(windDir.textContent).toBe('W · Sfc G41');
+    expect(windDir.textContent).toBe('W · Gnd G41');
     expect(Number(climbFill.getAttribute('height'))).toBeGreaterThan(0);
     expect(oktas.map(el => el.getAttribute('class')?.includes('is-lit') ?? false)).toEqual([true, true, false, false, false]);
     expect(skyCodeEl.textContent).toBe('SCT 35%');
@@ -166,7 +166,7 @@ describe('Windgram callout', () => {
     expect(badge.textContent).toBe('ALT');
     expect(back.getAttribute('class')).toContain('is-caution');
     expect(windBg.getAttribute('class')).toContain('is-caution');
-    expect(windDir.textContent).toBe('WNW · Sfc G44');
+    expect(windDir.textContent).toBe('WNW · Gnd G44');
     expect(windDir.textContent).not.toMatch(/Caution|Strong/i);
     expect(cloudBg.getAttribute('class')).toContain('is-cloud');
     expect(skyCodeEl.textContent).toBe('OVC');
@@ -307,7 +307,7 @@ describe('Windgram callout', () => {
     expect(cloudText.textContent).toMatch(/^☁ (SCT|BKN) deck · \d+ m$/);
     expect(cloudBg.getAttribute('class')).toContain('is-cloud');
 
-    // d) Hour 1 below Cu base (1,850 m), at ★ TOL Cu base (2,200 m), and inside towering Cu (2,650 m)
+    // d) Hour 1 below Cu base (1,850 m), at ▲ TOL Cu base (2,200 m), and inside towering Cu (2,650 m)
     const belowCu = readWindgram(scene, 1, 1850);
     bound.paint({ aglText: '350 m AGL', mslText: '1,850 m MSL', useTol: false, telemetry: dummyTel, reading: belowCu, unitSystem: 'metric' });
     expect(skyCodeEl.textContent).toBe('SCT 38%');

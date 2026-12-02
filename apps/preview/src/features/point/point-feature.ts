@@ -120,7 +120,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     const sample = wind.sample(context.point.lat, context.point.lon), units = options.getUnits();
     const speed = sample.status === 'valid' && sample.u !== null && sample.v !== null ? displayedWindSpeed(Math.hypot(sample.u, sample.v), units) : null;
     const value = speed !== null ? `${speed} ${windSpeedUnitLabel(units)}`
-      : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? 'No usable lift' : 'Wind unavailable';
+      : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? 'No lift' : 'Wind unavailable';
     const label = wind.overview ? 'Map wind overview' : 'Map wind';
     options.publish.wind(`${label} · ${activeSession.formatWindTime(Date.parse(validTime))} · ${value}`);
   }

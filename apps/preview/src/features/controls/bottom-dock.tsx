@@ -285,14 +285,14 @@ export function BottomDock(props: BottomDockProps) {
         <footer id="timebar">
           <div id="compact-timeline" />
           <input
-            id="time" class="sr-only" type="range" min="0" max={Math.max(0, props.frameCount - 1)} step="1"
+            id="time" class="sr-only" aria-hidden="true" type="range" min="0" max={Math.max(0, props.frameCount - 1)} step="1"
             value={props.selectedIndex} aria-label="Forecast time" tabindex={-1}
           />
           <p id="timestamp" class="sr-only">{props.timestamp}</p>
         </footer>
         <div class="timebar-status sr-only">
           <p id="frame-status" role="status" aria-live="polite" data-quality={props.quality}>{props.frameStatus}</p>
-          <p id="timeline-status" hidden={!props.overviewTotal} data-ready={props.overviewReady} data-total={props.overviewTotal} data-detail-ready={props.detailReady}>
+          <p id="timeline-status" aria-hidden="true" hidden={!props.overviewTotal} data-ready={props.overviewReady} data-total={props.overviewTotal} data-detail-ready={props.detailReady}>
             Preview{props.windActive ? ' + wind' : ''} ready {props.overviewReady} / {props.overviewTotal}
             {' · '}Detail ready {props.detailReady} / {props.overviewTotal}{props.preparationLimited ? ' · Capacity limited' : ''}
           </p>

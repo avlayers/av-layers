@@ -84,7 +84,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       live.timeline?.cancelGesture();
       if (ctx.intent().model === AUTO_MODEL_ID) history.cancelRestore();
       void ctx.forecastSession.load(model);
-      ops.focusRegion(model);
+      // A model that covers the view keeps it; one that doesn't brings its region into view.
+      ops.focusRegion(model, true);
     },
     selectReference(reference) { showLayer({ reference, customLayer: null, requestedLayer: null }); },
     selectLayer(selected) {

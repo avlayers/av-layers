@@ -113,6 +113,7 @@ function WindRose({ values, units, sectors, hazard, gustCapped }: {
       <text x="60" y="45" class="rose-dir">{point ?? ''}</text>
       <text x="60" y="70" class="rose-speed">{speed(mps, units)}</text>
       <text x="60" y="88" class={gustCapped ? 'rose-gust is-cap' : 'rose-gust'}>{`G ${speed(gust, units)}`}</text>
+      <text x="60" y="98" class="rose-unit">{unit}</text>
     </svg>
   );
 }
@@ -178,7 +179,8 @@ export function PointCard(props: PointCardProps) {
           ) : (
             <>
               <StarLine stars={stars} />
-              <div class="point-line">Lift {value(formatAltitude(lift, units).replace('—', '–'), cap === 'lift')} <span class="point-ref">{props.reference.toUpperCase()}</span></div>
+              {values?.noLift ? <div class="point-line">No lift</div>
+                : <div class="point-line">Lift {value(formatAltitude(lift, units).replace('—', '–'), cap === 'lift')} <span class="point-ref">{props.reference.toUpperCase()}</span></div>}
               <div class="point-line">Climb {value(formatClimbRate(values?.climbMps ?? null, units).replace('—', '–'), cap === 'climb')}</div>
             </>
           )}

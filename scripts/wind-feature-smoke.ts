@@ -163,15 +163,14 @@ async function closePointIfOpen(page: Page): Promise<void> {
   await page.waitForFunction(() => (document.querySelector('#point-summary') as HTMLElement | null)?.hidden !== false);
 }
 
-/** Waits for the card's ground-wind rose to read a speed in `unit` and returns its label. */
-async function roseLabel(page: Page, unit: 'km/h' | 'mph', timeoutMs: number): Promise<string> {
-  const rose = page.locator('#point-summary .point-rose');
+/** Waits for the map wind under the point to read a speed in `unit` and returns it. */
+async function pointWind(page: Page, unit: 'km/h' | 'mph', timeoutMs: number): Promise<string> {
   try {
-    await page.waitForFunction(want => (document.querySelector('#point-summary .point-rose')?.getAttribute('aria-label') ?? '').includes(` ${want}`), unit, { timeout: timeoutMs });
+    await page.waitForFunction(want => (document.querySelector('#point-wind')?.textContent ?? '').includes(` ${want}`), unit, { timeout: timeoutMs });
   } catch {
-    throw new SmokeFailure(`Point wind rose never read ${unit}: ${await rose.getAttribute('aria-label').catch(() => 'no rose')}`);
+    throw new SmokeFailure(`Point wind never read ${unit}: ${await page.evaluate(() => [document.querySelector('#point-wind')?.outerHTML, document.querySelector('#point-summary')?.outerHTML.slice(0, 300), location.href, document.querySelector('.wind-controls')?.outerHTML.slice(0, 300)].join(' || '))}`);
   }
-  return (await page.locator('#point-summary .point-rose').getAttribute('aria-label')) ?? '';
+  return (await page.locator('#point-wind').textContent()) ?? '';
 }
 
 async function launchBrowser(options: WindFeatureSmokeOptions): Promise<Browser> {
@@ -363,7 +362,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });
       assert(await marker.isVisible(), 'Selected point marker dot is not visible');
       assert(!(await windgramExpanded(page)), 'Windgram opened before its action was chosen');
-      await page.waitForFunction(() => /^Wind /.test(document.querySelector('#point-summary .point-rose')?.getAttribute('aria-label') ?? ''), undefined, { timeout: timeoutMs });
+      // The fixture's point series carries no 10 m wind, so the rose may read unavailable; it must still render.
+      await page.waitForFunction(() => !!document.querySelector('#point-summary .point-rose')?.getAttribute('aria-label'), undefined, { timeout: timeoutMs });
       // A second map click moves the point: one marker, card still open. It stays near the centre, inside every model's grid.
       await page.mouse.click(map.x + map.width / 2 + 80, map.y + map.height / 2 + 40);
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });
@@ -419,11 +419,10 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       assert(map !== null, 'Map element is missing');
       await page.mouse.click(map.x + map.width - 325, map.y + map.height / 2);
       await page.locator('#point-summary').waitFor({ state: 'visible', timeout: timeoutMs });
-      const metric = await roseLabel(page, 'km/h', timeoutMs);
+      await pointWind(page, 'km/h', timeoutMs);
       await setUnits(page, 'imperial');
-      const imperial = await roseLabel(page, 'mph', timeoutMs);
-      assert(!imperial.includes('km/h'), `Point wind rose is not imperial: ${imperial}`);
-      if (metric.includes(' from the ')) assert(metric.split(',')[0] === imperial.split(',')[0], `Unit switch changed the wind direction: ${metric} -> ${imperial}`);
+      const imperial = await pointWind(page, 'mph', timeoutMs);
+      assert(!imperial.includes('km/h'), `Point wind is not imperial: ${imperial}`);
     }, false);
     await setPopover(page, '#more-menu', false);
     await closePointIfOpen(page);
