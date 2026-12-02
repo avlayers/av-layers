@@ -6,7 +6,7 @@ export const stone: ThemeRecord<'stone'> = {
   label: 'Daylight Stone',
   chipLabel: 'Stone',
   shortLabel: 'Daylight Stone',
-  summary: 'Warm stone relief · amber–garnet lift · neutral cloud veil & animated rain',
+  summary: 'Warm relief, amber lift',
   swatch: 'linear-gradient(135deg, #e5dfd3 0%, #ea7b36 55%, #8e1428 100%)',
   remap: true,
   darkChrome: false,
@@ -20,7 +20,6 @@ export const stone: ThemeRecord<'stone'> = {
     rimStrokeColor: 'rgba(15, 23, 42, 0.88)', coreStrokeColor: 'rgba(15, 23, 42, 0.96)',
     cuffRgb: [18, 28, 44], cuffMaxAlpha: 96
   },
-  liftDetail: 'Usable thermal ceiling (Daylight Stone palette)',
   opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 245, g: 222, b: 174, a: 18 },

@@ -96,7 +96,7 @@ export function formatPointMapTimes(point: PlaceClock | null, map: PlaceClock | 
   const pointStamp = formatPlaceTime(pointMs, point.offsetMinutes, 'stamp');
   if (!map) return `Point: ${pointStamp} · Map: unavailable`;
   const mapMs = Date.parse(map.validTime);
-  if (pointMs === mapMs && point.offsetMinutes === map.offsetMinutes) return `Point and map: ${pointStamp}`;
+  if (pointMs === mapMs && point.offsetMinutes === map.offsetMinutes) return pointStamp;
   return `Point: ${pointStamp} · Map: ${formatPlaceTime(mapMs, map.offsetMinutes, 'stamp')}`;
 }
 
@@ -194,7 +194,7 @@ export function mapForecastHorizonNotice(manifest: MapTimeline, nowMs = Date.now
   const endMs = mapForecastEnd(manifest);
   if (endMs === null || nowMs < endMs) return null;
   const when = formatTime ? formatTime(endMs) : new Date(endMs).toISOString();
-  return `Map forecast ended at ${when} — update overdue. Showing historical forecast.`;
+  return `Forecast ended ${when}`;
 }
 
 export function buildAgeMs(createdAt: string, now = Date.now()): number {

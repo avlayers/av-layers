@@ -113,11 +113,11 @@ describe('Point windgram panel', () => {
 
     // Hybrid: 6 quantitative climb swatches with 6 visible/accessible ranges, 1.2 m/s / 236 ft/min sink stated, sky/inversion separated
     expect(hybridMetric.match(/class="wg-key-band"/g)).toHaveLength(6);
-    expect(hybridMetric).toContain('includes 1.2 m/s sink');
-    expect(hybridImperial).toContain('includes 236 ft/min sink');
+    expect(hybridMetric).toContain('after 1.2 m/s sink');
+    expect(hybridImperial).toContain('after 236 ft/min sink');
     expect(hybridMetric).toContain('wg-key-backdrops');
     expect(hybridMetric).toContain('Neutral sky');
-    expect(hybridMetric).toContain('Inversion lid');
+    expect(hybridMetric).toContain('Inversion');
 
     // Lapse: 8 quantitative swatches with 8 visible/accessible ranges, 15 kt barb colored white (#ffffff), 50 kt filled pennant drawn
     expect(lapseMetric.match(/class="wg-key-band"/g)).toHaveLength(8);
@@ -127,16 +127,15 @@ describe('Point windgram panel', () => {
     const barb50Match = lapseMetric.match(/data-key-barb="50"[^>]*>([\s\S]*?)<\/g>/);
     expect(barb50Match?.[1]).toContain('Z" fill="#ffffff"');
     expect(lapseMetric).toContain('data-key-hover-dial');
-    expect(lapseMetric).toContain('Barb points to wind source; hover arrow points downwind');
 
     // Scientific wording: modeled ascent aloft, inferred moisture ranges, separate lift line samples, missing hours or heights, secondary disclosure
-    expect(hybridMetric).toContain('Modeled ascent aloft');
+    expect(hybridMetric).toContain('Ascent aloft');
     expect(hybridMetric).not.toContain('stable wave');
-    expect(hybridMetric).toContain('Inferred moisture');
-    expect(hybridMetric).toContain('83–&lt;89%, 89–&lt;94%, ≥94%');
+    expect(hybridMetric).toContain('Moisture');
+    expect(hybridMetric).toContain('RH 83 / 89 / 94%');
     expect(hybridMetric).not.toMatch(/SCT\/BKN/i);
-    expect(hybridMetric).toContain('Native lift estimate');
-    expect(hybridMetric).toContain('Unavailable hours or heights');
+    expect(hybridMetric).toContain('Model lift top');
+    expect(hybridMetric).toContain('No data');
     expect(hybridMetric).toContain('<details class="wg-key-more">');
   });
 

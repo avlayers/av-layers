@@ -6,7 +6,7 @@ export const chart: ThemeRecord<'chart'> = {
   label: 'Chart-Crisp Topo',
   chipLabel: 'Chart',
   shortLabel: 'Chart Topo',
-  summary: '500 m lift terraces · dot-stipple clouds · teal isobars & animated rain',
+  summary: '500 m lift steps',
   swatch: 'linear-gradient(135deg, #f3efe6 0%, #d97724 55%, #0f4c5c 100%)',
   remap: true,
   darkChrome: false,
@@ -20,7 +20,6 @@ export const chart: ThemeRecord<'chart'> = {
     rimStrokeColor: 'rgba(15, 23, 42, 0.88)', coreStrokeColor: 'rgba(15, 23, 42, 0.96)',
     cuffRgb: [18, 28, 44], cuffMaxAlpha: 96
   },
-  liftDetail: 'Usable thermal ceiling (Chart Topo palette)',
   opacity: { lift: 0.9, field: 0.9 },
   liftStops: [
     { at: 0, r: 248, g: 231, b: 180, a: 34 },

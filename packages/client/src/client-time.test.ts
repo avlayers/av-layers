@@ -13,7 +13,7 @@ it('prints place time as local clock with UTC in parentheses', () => {
   expect(placeDateKey(Date.parse('2026-10-30T00:30:00.000Z'), -60)).toBe('2026-10-29');
   expect(formatPlaceTime(Number.NaN, 0)).toBe('—');
   const instant = { validTime: '2026-10-30T06:00:00.000Z', offsetMinutes: -60 };
-  expect(formatPointMapTimes(instant, { ...instant })).toBe('Point and map: Oct 30, 05:00 (06:00 UTC)');
+  expect(formatPointMapTimes(instant, { ...instant })).toBe('Oct 30, 05:00 (06:00 UTC)');
   expect(formatPointMapTimes(instant, { validTime: instant.validTime, offsetMinutes: 0 })).toBe('Point: Oct 30, 05:00 (06:00 UTC) · Map: Oct 30, 06:00 (06:00 UTC)');
   expect(formatPointMapTimes(instant, null)).toBe('Point: Oct 30, 05:00 (06:00 UTC) · Map: unavailable');
   expect(formatPointMapTimes(null, instant)).toBe('Point time unavailable');
@@ -84,16 +84,16 @@ it('shows map forecast exhaustion at the last valid time, independently of inter
   const manifest = { frames: [...frames].reverse() };
   const horizon = Date.parse('2026-10-30T09:00:00Z');
   expect(mapForecastHorizonNotice(manifest, horizon - 1)).toBeNull();
-  expect(mapForecastHorizonNotice(manifest, horizon)).toContain('Map forecast ended at 2026-10-30T09:00:00.000Z');
-  expect(mapForecastHorizonNotice(manifest, horizon, () => 'Oct 30, 09:00 (09:00 UTC)')).toContain('Map forecast ended at Oct 30, 09:00 (09:00 UTC)');
-  expect(mapForecastHorizonNotice(manifest, horizon + 6 * 3600_000)).toContain('Showing historical forecast');
+  expect(mapForecastHorizonNotice(manifest, horizon)).toContain('Forecast ended 2026-10-30T09:00:00.000Z');
+  expect(mapForecastHorizonNotice(manifest, horizon, () => 'Oct 30, 09:00 (09:00 UTC)')).toContain('Forecast ended Oct 30, 09:00 (09:00 UTC)');
+  expect(mapForecastHorizonNotice(manifest, horizon + 6 * 3600_000)).toContain('Forecast ended');
 });
 
 it('uses the rendered prefix when the point forecast continues', () => {
   const manifest = { frames, version: 5, mapFrameCount: 2 };
   const horizon = Date.parse(frames[1].validTime);
   expect(mapForecastHorizonNotice(manifest, horizon - 1)).toBeNull();
-  expect(mapForecastHorizonNotice(manifest, horizon)).toContain(`Map forecast ended at ${frames[1].validTime}`);
+  expect(mapForecastHorizonNotice(manifest, horizon)).toContain(`Forecast ended ${frames[1].validTime}`);
   expect(horizon).toBeLessThan(Date.parse(frames.at(-1)!.validTime));
 });
 

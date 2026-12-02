@@ -7,7 +7,7 @@ export const classic: ThemeRecord<'classic'> = {
   label: 'Classic Soaring',
   chipLabel: 'Classic',
   shortLabel: 'Classic',
-  summary: 'Natural shaded relief · 22-step classic palette · sunlit cloud veil & cuffed rain',
+  summary: 'Shaded relief, 22-step lift',
   swatch: `linear-gradient(135deg, ${LIFT_COLORS[3]} 0%, ${LIFT_COLORS[7]} 35%, ${LIFT_COLORS[9]} 68%, ${LIFT_COLORS[13]} 100%)`,
   remap: false,
   darkChrome: false,
@@ -21,7 +21,6 @@ export const classic: ThemeRecord<'classic'> = {
     rimStrokeColor: 'rgba(15, 23, 42, 0.88)', coreStrokeColor: 'rgba(15, 23, 42, 0.96)',
     cuffRgb: [18, 28, 44], cuffMaxAlpha: 108
   },
-  liftDetail: 'Usable thermal ceiling in classic 22-step soaring palette',
   opacity: { lift: 0.5, field: 1 },
   // Classic draws the published palette unchanged (remap: false); the record type
   // still requires a lift ramp, so it carries Stone's.

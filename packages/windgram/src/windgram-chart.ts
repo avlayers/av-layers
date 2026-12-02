@@ -55,7 +55,7 @@ function renderTemperatureLabelsSvg(labels: readonly PlacedTemperatureLabel[]): 
 function heightAxisHeader(view: WindgramView, system: UnitSystem) {
   const x = view.left - 8;
   return text(x, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"') +
-    `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift">Lift w*<title>Deardorff convective velocity scale w* (mean thermal strength before glider sink)</title></text>` +
+    `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift">Lift w*<title>Thermal strength before glider sink</title></text>` +
     text(x, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"');
 }
 
@@ -129,9 +129,9 @@ export function renderWindgramSvg(
   ];
   for (const field of view.fields) {
     const fieldTitle = field.className.startsWith('wg-inversion-')
-      ? '<title>Temperature inversion (dT/dz &gt; 0) · stable lid resisting vertical mixing</title>'
+      ? '<title>Inversion</title>'
       : field.className.startsWith('wg-wave-')
-        ? '<title>Resolved statically stable model ascent</title>'
+        ? '<title>Stable ascent</title>'
         : '';
     parts.push(
       `<path d="${escape(field.path)}" class="${escape(field.className)}" fill-rule="evenodd"${field.className === 'windgram-missing' ? ` fill="url(#${id}-missing)"` : ''}>${fieldTitle}</path>`,
@@ -148,7 +148,7 @@ export function renderWindgramSvg(
       : view.timeAxis.length ? [{ x: view.left, width: view.plotWidth }] : [];
   for (const span of uncovered) {
     parts.push(
-      `<rect x="${fmt(span.x)}" y="${view.top}" width="${fmt(span.width)}" height="${fmt(view.plotHeight)}" fill="url(#${id}-missing)" data-forecast-unavailable=""><title>Forecast unavailable for these hours in this run</title></rect>`,
+      `<rect x="${fmt(span.x)}" y="${view.top}" width="${fmt(span.width)}" height="${fmt(view.plotHeight)}" fill="url(#${id}-missing)" data-forecast-unavailable=""><title>No data</title></rect>`,
     );
     if (span.width >= 64) parts.push(text(span.x + span.width / 2, view.top + view.plotHeight / 2, 'Unavailable', 'text-anchor="middle" class="wg-unavailable"'));
   }
@@ -162,10 +162,10 @@ export function renderWindgramSvg(
           ? ` fill="url(#${id}-cloud-bkn)"`
           : '';
       const deckTitle = deck.className === 'wg-cloud-deck-ovc'
-        ? `Inferred saturated moisture band (RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%)`
+        ? `RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%`
         : deck.className === 'wg-cloud-deck-bkn'
-          ? `Inferred moisture band (RH ${CLOUD_BKN_RH_PERCENT}–<${CLOUD_RH_THRESHOLD_PERCENT}%)`
-          : `Inferred moisture band (RH ${CLOUD_SCT_RH_PERCENT}–<${CLOUD_BKN_RH_PERCENT}%)`;
+          ? `RH ${CLOUD_BKN_RH_PERCENT}–${CLOUD_RH_THRESHOLD_PERCENT}%`
+          : `RH ${CLOUD_SCT_RH_PERCENT}–${CLOUD_BKN_RH_PERCENT}%`;
       parts.push(
         `<path d="${escape(deck.path)}" class="${escape(deck.className)}" fill-rule="evenodd"${fillAttr}${ovcAttr}><title>${escape(deckTitle)}</title></path>`,
       );
@@ -173,7 +173,7 @@ export function renderWindgramSvg(
   } else {
     for (const band of view.cloudBands) {
       parts.push(
-        `<rect x="${fmt(band.x)}" y="${fmt(band.y)}" width="${fmt(band.width)}" height="${fmt(band.height)}" fill="url(#${id}-humidity)" data-cloud-band="humidity"><title>Interpolated relative humidity of at least ${CLOUD_RH_THRESHOLD_PERCENT}%</title></rect>`,
+        `<rect x="${fmt(band.x)}" y="${fmt(band.y)}" width="${fmt(band.width)}" height="${fmt(band.height)}" fill="url(#${id}-humidity)" data-cloud-band="humidity"><title>RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%</title></rect>`,
       );
     }
   }

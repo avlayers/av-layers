@@ -20,8 +20,7 @@ export interface LegendModel {
   readonly notEvaluated?: string;
 }
 
-const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval')
-  ? 'Aggregated over the forecast interval ending at the selected time.' : 'Instantaneous value at the selected valid time.';
+const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval') ? 'Mean to this time' : '';
 
 /** Legend stops a scalar layer shows across its ramp range. */
 const SCALAR_LEGEND_STOPS = 6;
@@ -51,19 +50,17 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
       title,
       unitLabel: `Lift ${altitudeUnit}`,
       stops,
-      reference: `${lift.legendReference} (${opt.shortLabel}: ${opt.summary})`,
-      noLift: publishedGround
-        ? `No usable lift: ${opt.label} MSL colors ground elevation.`
-        : 'No usable lift: clear areas over terrain relief.',
-      cutoff: Number.isFinite(sink) && sink > 0 ? `Usable lift requires predicted updrafts above ${sink} m/s. Nearby terrain can cross this cutoff.` : 'Usable lift depends on the predicted updraft and terrain.'
+      reference: '',
+      noLift: publishedGround ? 'No lift: ground colours' : 'No lift: clear',
+      cutoff: Number.isFinite(sink) && sink > 0 ? `Lift: updraft > ${sink} m/s` : ''
     };
   }
   return {
     title,
     unitLabel: `${shortLayerName(layer, descriptor)} ${palette.units}`,
     stops,
-    reference: `${descriptor.label} in ${palette.units}.`,
-    noLift: descriptor.hideNonPositiveValues ? 'Zero or trace values are clear on the map.' : 'Shaded across all covered cells.',
+    reference: '',
+    noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : '',
     cutoff: timeNote(descriptor)
   };
 }
@@ -91,12 +88,12 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
     unitLabel: `${shortLayerName(layer, descriptor)} ${shown.unit}`,
     stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 ? `${text(value)}+` : text(value) })),
     reference: help,
-    noLift: descriptor.hideNonPositiveValues ? 'Zero or trace values are clear on the map.' : `Clear at ${text(low)} ${shown.unit} and below.`,
+    noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : `Clear: ≤ ${text(low)} ${shown.unit}`,
     cutoff: timeNote(descriptor)
   };
 }
 
-const WHOLE_MOTION_CONVERGENCE_HELP = 'How fast the model\'s air rises or sinks through the upper boundary layer. Lines that hold for several hours are the most reliable.';
+const WHOLE_MOTION_CONVERGENCE_HELP = 'Rising and sinking air, upper boundary layer';
 /** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands. */
 function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, help: string, units: UnitSystem, ascentOnly: boolean): LegendModel {
   const record = scalarLayer(layer), veil = record?.veil;
@@ -110,15 +107,15 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
   };
   const spacingM = grid ? gridSpacingM(grid) : null, km = spacingM ? Math.round(spacingM / 100) / 10 : null;
   const lines = record?.lines && spacingM !== null && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M
-    ? ` Thin lines mark ${text(record.lines[0]!)} ${shown.unit}, bold lines ${text(record.lines.at(-1)!)} ${shown.unit}.` : '';
+    ? `Lines ${text(record.lines[0]!)} / bold ${text(record.lines.at(-1)!)} ${shown.unit}` : '';
   return {
     title: `${name} (${shown.unit})`,
     unitLabel: `${name} ${shown.unit}`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
     // Retained version 1 builds draw the whole motion. Delete with `legacyConvergence: 'v1'`.
     reference: layer === 'bl-convergence' && isWholeMotionConvergence(descriptor.methodId) ? WHOLE_MOTION_CONVERGENCE_HELP : help,
-    noLift: `Grey: not evaluated where the boundary layer is shallow, stable or showery. Clear: near zero.${lines}${hidesSink ? ' Zoomed out past the model grid, sink is hidden.' : ''}`,
-    cutoff: `${km ? `Scale for this model's ${km} km grid; ` : ''}colours are not comparable between models. ${timeNote(descriptor)}`,
+    noLift: lines,
+    cutoff: km ? `Scaled to ${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
     ...veil ? { notEvaluated: `rgb(${veil[0]} ${veil[1]} ${veil[2]} / ${(veil[3] / 255).toFixed(2)})` } : {}
   };
