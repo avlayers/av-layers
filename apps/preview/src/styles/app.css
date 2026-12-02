@@ -1199,3 +1199,23 @@ div.more-row { cursor: default; }
 @media (max-width: 360px) {
   #field-row .row-toggle { width: 36px; }
 }
+
+/* The touch reticle: a ring at the centre of the visible map and its chip below; only the chip takes taps. */
+#map-reticle { position: absolute; z-index: 2; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+#map-reticle[hidden] { display: none; }
+.reticle-ring { position: absolute; left: -22px; top: -22px; overflow: visible; fill: none; stroke: #fff; stroke-width: 2; filter: drop-shadow(0 1px 2px #0b1b2880); }
+.reticle-ring circle { stroke-dasharray: 3 3; }
+.reticle-north { stroke-width: 2.4; }
+.reticle-arrow { stroke: #16324f; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.reticle-chip {
+  position: absolute; left: -118px; top: 30px; width: 236px; height: 34px; padding: 0 10px;
+  display: flex; align-items: center; gap: 8px; pointer-events: auto;
+  border: 0; border-radius: 9px; background: #16324fe8; color: #fff; box-shadow: var(--av-shadow-card);
+  font: 650 13px/1 var(--av-font-sans); white-space: nowrap; cursor: pointer;
+}
+.reticle-chip[data-parts=""] { visibility: hidden; }
+.reticle-field { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 750; }
+.reticle-field:empty, .reticle-wind:empty { display: none; }
+.reticle-chip[data-parts="field wind"] .reticle-wind { padding-left: 8px; border-left: 1px solid #ffffff40; }
+.reticle-wind { flex: none; }
+.reticle-tag { flex: none; width: 30px; margin-left: auto; text-align: right; font-size: 10.5px; font-weight: 750; opacity: 0.8; }
