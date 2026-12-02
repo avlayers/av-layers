@@ -1,5 +1,5 @@
 import {
-  formatAltitude, formatClimbRate, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem
+  formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem
 } from '@av/client';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { ComponentChildren } from 'preact';
@@ -35,7 +35,7 @@ const CAP_MARK: Partial<Record<StarFactor, Mark>> = {
 /** Factors that mean no stars at all: a grey star and "–". */
 const NO_STARS: ReadonlySet<StarFactor> = new Set(['night', 'no-thermals', 'cloud-too-low']);
 const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
-  storm: 'Storm', 'storm-nearby': 'Storm', showers: 'Showers', rain: 'Rain', gusts: 'Gusts', 'wind-low': 'Wind'
+  storm: 'Storm', storms: 'Storm', 'storm-nearby': 'Storm', showers: 'Showers', rain: 'Rain', gusts: 'Gusts', 'wind-low': 'Wind'
 };
 const COMPASS_WORDS: Record<string, string> = {
   N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
@@ -67,6 +67,16 @@ function Glyph({ kind, tone, label }: { kind: keyof typeof GLYPH_PATHS; tone: 'c
   );
 }
 
+/** The card's hour, "15:00", on the map's clock so it reads like the dock. */
+export function cardHour(validMs: number, timeZone: string): string {
+  return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
+}
+
+/** The ✕ of both point close buttons. */
+export function CloseGlyph() {
+  return <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" /></svg>;
+}
+
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
 /** Arc of one launch sector on the rose's rim, `index` 0 (N) to 7 clockwise. */
@@ -77,7 +87,7 @@ function sectorPath(index: number): string {
 }
 
 /** The ground-wind rose: the wedge sits on the rim the wind comes from, pointing in. */
-export function WindRose({ values, units, sectors, hazard, gustCapped }: {
+function WindRose({ values, units, sectors, hazard, gustCapped }: {
   values: PointCardValues | null; units: UnitSystem; sectors?: number; hazard: boolean; gustCapped: boolean;
 }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
@@ -124,7 +134,7 @@ function StarLine({ stars }: { stars: PointCardStars | null | undefined }) {
   if (mark === 'wind' || mark === 'cloud' || mark === 'rain' || mark === 'storm') glyphs.push(<Glyph key="cap" kind={mark} tone="cap" label={stars.text} />);
   if (stars.flags & STAR_FLAG_STORM && mark !== 'storm') glyphs.push(<Glyph key="storm" kind="storm" tone="hazard" label="Storm nearby" />);
   if (stars.flags & STAR_FLAG_WET && mark !== 'rain') glyphs.push(<Glyph key="wet" kind="rain" tone="cap" label="Rain" />);
-  if (stars.flags & STAR_FLAG_UNSTABLE && factor !== 'gusts') glyphs.push(<Glyph key="unstable" kind="gust" tone="cap" label="Unstable air" />);
+  if (stars.flags & STAR_FLAG_UNSTABLE) glyphs.push(<Glyph key="unstable" kind="gust" tone="cap" label="Unstable air" />);
   const unknown = factor === 'hazard-data-missing';
   return (
     <div class="point-stars" title={stars.text}>
@@ -157,7 +167,7 @@ export function PointCard(props: PointCardProps) {
         <span class="point-summary-place">{props.location}</span>
         <span class="point-summary-sub">{sub}</span>
         <button type="button" id="point-close" class="point-close" aria-label="Close point forecast" onClick={props.onClose}>
-          <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+          <CloseGlyph />
         </button>
       </header>
       <div class="point-summary-body">

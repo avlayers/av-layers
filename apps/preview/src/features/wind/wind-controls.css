@@ -509,6 +509,6 @@
   outline-offset: 1px;
 }
 
-@media (min-width: 721px) {
+@media (min-width: 761px) {
   .wind-controls-rail { height: 252px; }
 }

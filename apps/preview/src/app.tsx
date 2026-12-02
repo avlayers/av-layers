@@ -6,14 +6,14 @@ import type { ModelId } from '@av/contracts/publication';
 import type { PreviewCommands } from './app/preview-commands';
 import type { PreviewStore } from './stores/app-store';
 import { BottomDock } from './features/controls/bottom-dock';
-import { FieldPicker } from './features/controls/field-picker';
 import { drawable } from './features/forecast/forecast-model';
 import { convergenceLinesTraceable } from './features/lift-map/convergence-lines-channel';
 import { convergenceLinesNote } from './features/controls/legend-model';
 import { fieldName } from './layers/channels';
-import { ModelEmblem, ThemeIconPicker, WeatherChannelDock } from './features/controls/topbar-icons';
+import { ModelEmblem } from './features/controls/topbar-icons';
+import { FieldRow, PeekButton, WindChip } from './features/controls/field-row';
 import { SiteSearch } from './features/sites/site-search-box';
-import { PointCard } from './features/point/point-card';
+import { cardHour, CloseGlyph, PointCard } from './features/point/point-card';
 import { ShortcutHelp } from './features/controls/shortcut-help';
 import { formatWind } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
@@ -144,52 +144,39 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             </div>
           </details>
 
-          <ThemeIconPicker
-            theme={intent.theme}
-            onSelectTheme={commands.setTheme}
-          />
-
-          <WeatherChannelDock
+          <FieldRow
+            build={build}
+            options={forecast.layers}
+            selected={intent.customLayer ?? 'lift'}
+            modelLabel={buildModelLabel}
             theme={intent.theme}
             units={intent.units}
+            reference={intent.reference}
+            disabled={controlsDisabled}
             windSupported={wind.supported}
             convergenceSupported={convergenceSupported}
-            channelBlocked={linesBlocked ? { convergenceLines: linesBlocked } : undefined}
-            field={intent.customLayer ?? 'lift'}
+            linesBlocked={linesBlocked}
             windVisible={intent.windVisible}
             windStyle={intent.windStyle}
             windPaused={intent.windPaused}
-            windHeight={intent.windHeight}
-            channelStatus={{ ...notices.skyStatus, wind: wind.status }}
-            liftVisible={intent.liftVisible}
             cloudsVisible={intent.cloudsVisible}
             rainVisible={intent.rainVisible}
             isobarsVisible={intent.isobarsVisible}
             convergenceLinesVisible={intent.convergenceLinesVisible}
+            ascentOnly={intent.ascentOnly}
             peeking={intent.peeking}
-            disabled={controlsDisabled}
-            onToggleChannel={commands.toggleWeatherLayer}
+            channelStatus={{ ...notices.skyStatus, wind: wind.status }}
+            onPrepare={commands.prepareLayer}
+            onSelect={commands.selectLayer}
+            onHint={commands.hint}
+            onToggle={commands.toggleWeatherLayer}
             onPrepareChannel={commands.prepareWeatherChannel}
-            onSetWindStyle={style => commands.setWind({ style, visible: true, paused: intent.windPaused, height: intent.windHeight })}
-            onSetWindPaused={paused => commands.setWind({ style: intent.windStyle, visible: true, paused, height: intent.windHeight })}
-            onSetPeeking={commands.setPeeking}
+            onAscentOnly={commands.setAscentOnly}
+            onWindStyle={style => commands.setWind({ style, visible: true, paused: intent.windPaused, height: intent.windHeight })}
+            onWindPaused={paused => commands.setWind({ style: intent.windStyle, visible: true, paused, height: intent.windHeight })}
+            onTheme={commands.setTheme}
+            onUnits={commands.setUnits}
           />
-
-          {build && (forecast.layers.length > 1 || missingField) ? (
-            <FieldPicker
-              build={build}
-              options={forecast.layers}
-              missing={missingField ? { id: missingField, label: fieldName(missingField), reason: `Not on ${buildModelLabel}` } : null}
-              selected={intent.customLayer ?? 'lift'}
-              shown={intent.liftVisible && !intent.peeking}
-              theme={intent.theme}
-              units={intent.units}
-              reference={intent.reference}
-              disabled={controlsDisabled}
-              onPrepare={commands.prepareLayer}
-              onSelect={commands.selectLayer}
-            />
-          ) : null}
         </div>
         {intent.peeking ? (
           <div class="topbar-subrow">
@@ -207,11 +194,8 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             <circle cx="12" cy="12" r="6.8" /><circle cx="12" cy="12" r="2.2" /><path d="M12 2v3.5m0 13V22M2 12h3.5m13 0H22" />
           </svg>
         </button>
-        <div id="wind-controls" hidden={!wind.supported || !intent.windVisible || intent.peeking} />
-        <div id="display-units" role="group" aria-label="Display units">
-          <button id="units-metric" type="button" aria-label="Metric units (km, m)" aria-pressed={intent.units === 'metric'} onClick={() => commands.setUnits('metric')}>km</button>
-          <button id="units-imperial" type="button" aria-label="Imperial units (mi, ft)" aria-pressed={intent.units === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi</button>
-        </div>
+        <PeekButton peeking={intent.peeking} disabled={controlsDisabled} onPeek={commands.setPeeking} />
+        <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} />
         <ShortcutHelp />
       </aside>
       <p id="location-status" role="status" hidden={!location.message} title={location.detail}>{location.message}</p>
@@ -229,7 +213,8 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         ascentOnly={intent.ascentOnly}
         units={intent.units}
         reference={intent.reference}
-        referenceHidden={intent.customLayer !== null}
+        referenceOff={intent.customLayer !== null ? 'Above ground or sea level applies to the Lift field' : null}
+        onHint={commands.hint}
         disabled={controlsDisabled}
         opacity={intent.opacity}
         scaleWidth={notices.scaleWidth}
@@ -268,9 +253,9 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         launch={!!point.site}
         sectors={point.site?.wind}
         elevationM={point.elevationM ?? null}
-        hour={point.hour ?? ''}
+        hour={point.validMs == null ? '' : cardHour(point.validMs, forecast.timeZone)}
         values={point.card ?? null}
-        failed={!point.card && !point.busy && point.status.startsWith('Forecast unavailable')}
+        failed={point.failed ?? false}
         units={intent.units}
         reference={intent.reference}
         actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
@@ -287,7 +272,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         aria-busy={point.busy}
       >
         <button type="button" id="point-card-close" class="point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
-          <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+          <CloseGlyph />
         </button>
         <div id="point-body" tabindex={-1} />
         <p id="point-status" role="status" hidden={!point.status}>{point.status}</p>

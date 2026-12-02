@@ -4,7 +4,6 @@ import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PointWiring } from './point-wiring';
 import type { WindWiring } from './wind-wiring';
-import type { DismissStack } from './dismiss-stack';
 
 /** A tap this soon after the camera stops only stopped the map. */
 const SETTLE_MS = 150;
@@ -14,7 +13,7 @@ const SETTLE_MS = 150;
  * handler: it opens the point at `snap`'s launch, moves an open card there, or takes the Windgram back to the card.
  */
 export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring, wind: WindWiring,
-  popovers: Pick<DismissStack, 'consumeClose'>, showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null): void {
+  showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
 
   function syncMapClock(settled: boolean): void {
@@ -37,11 +36,11 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
   }
 
-  let settledAt = -Infinity, movedByUser = false;
+  let settledAt = -Infinity, moving = false;
   map.on('click', event => {
-    // A tap that closed a popover, or stopped a moving map, does nothing else.
-    if (popovers.consumeClose() || ctx.mapFailed() || movedByUser || performance.now() - settledAt < SETTLE_MS) return;
-    state.pendingSite = null;
+    // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
+    if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS) return;
+    state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);
     // Shift-click belongs to box zoom, so Alt keeps the clicked point.
@@ -51,7 +50,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   map.on('move', () => { syncMapClock(false); point.syncPosition(); wind.session.reconcile(); });
   map.on('resize', () => { point.syncPosition(); point.syncBarReserve(); });
   map.on('movestart', event => {
-    movedByUser = !('pointCamera' in event) && !('previewHistory' in event);
+    moving = true;
     if (!('pointCamera' in event)) point.cancelEase();
     if (ctx.intent().model === AUTO_MODEL_ID && !('previewHistory' in event) && !('pointCamera' in event)) {
       history.cancelRestore();
@@ -59,8 +58,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     }
   });
   map.on('moveend', event => {
-    if (movedByUser) settledAt = performance.now();
-    movedByUser = false;
+    if (moving) settledAt = performance.now();
+    moving = false;
     syncMapClock(true); point.syncPosition(); ops.updateScale();
     const pointCameraMove = Boolean(event && typeof event === 'object' && 'pointCamera' in event);
     if (ctx.intent().model !== AUTO_MODEL_ID || pointCameraMove) ops.updateWind();

@@ -1,4 +1,5 @@
 import { browserTimeZone, type UnitSystem } from '@av/client';
+import type { LayerId } from '@av/contracts/layers';
 import type { PointViewMode } from '@av/windgram';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import type { Site } from '../features/sites/site-catalog';
@@ -15,6 +16,7 @@ import { visibleCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/layer-opacity';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
 import { initialModel, offlineFixture } from './services';
+import { DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, overlayIntent, parseStoredFields, rowField, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
 
 interface StorageLike {
@@ -28,6 +30,8 @@ interface Preferences {
   theme(): MapTheme | null;
   pointViewMode(): PointViewMode | null;
   wind(): StoredWindPreferences | null;
+  /** Each Field's overlays and the Field shown last (`av.fields.v1`). */
+  fields(): StoredFields;
   /** Named launches opened, latest first; each a name and coordinates. */
   recentSites(): Site[];
   /** Launches the user saved, latest first. */
@@ -37,6 +41,7 @@ interface Preferences {
   setTheme(theme: MapTheme): void;
   setPointViewMode(mode: PointViewMode): void;
   setWind(state: WindControlState, fixedHeight: number): void;
+  setFields(fields: StoredFields): void;
   setRecentSites(sites: readonly Site[]): void;
   setFavoriteSites(sites: readonly Site[]): void;
 }
@@ -45,25 +50,47 @@ type PreviewQuery = ReturnType<typeof previewQuery>;
 type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'liftVisible' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
+/** The Field a view opens on: the link's, or on a visit without a view link, the one shown last. */
+export function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
+  const last = query.camera === null ? preferences.fields().last : null;
+  return query.layer ?? (last && last !== 'lift' ? last : null);
+}
+
+/**
+ * The overlays a view opens with: the link's flags; a view link without any (as links were before every
+ * flag was written) shows the overlays every Field had then; otherwise the Field's remembered set, or its default.
+ */
+function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>): OverlaySet {
+  const field = rowField(startLayer(query, preferences)) ?? 'lift';
+  const flags = [query.cloudsVisible, query.rainVisible, query.isobarsVisible, query.convergenceLinesVisible, query.ascentOnly, query.windVisible];
+  const oldLink = query.camera !== null && flags.every(flag => flag === null);
+  // Before `av.fields.v1`, wind visibility was stored with the wind controls.
+  const stored = preferences.fields().sets[field], legacyWind = preferences.wind()?.visible;
+  const base = oldLink ? { wind: legacyWind ?? true, clouds: true, rain: true, isobars: false, convergenceLines: false, ascentOnly: false }
+    : stored ?? { ...DEFAULT_OVERLAYS[field], ...(field === 'lift' && legacyWind !== undefined ? { wind: legacyWind } : {}) };
+  return {
+    wind: query.windVisible ?? base.wind, clouds: query.cloudsVisible ?? base.clouds, rain: query.rainVisible ?? base.rain,
+    isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
+    ascentOnly: query.ascentOnly ?? base.ascentOnly
+  };
+}
+
 /**
  * Display settings in their one precedence: URL value, then stored preference, then default.
  * Startup and history restore both read it, so back/forward lands where a fresh load would.
  */
-export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacityChoices' | 'theme' | 'wind'>): ResolvedDisplay {
+export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacityChoices' | 'theme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
+  const overlays = resolveOverlays(query, preferences);
   return {
     units: query.units ?? preferences.units() ?? 'metric',
     // A linked opacity holds for the linked theme and field; every other view keeps the pilot's choice or its default.
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(theme, visibleCustomLayer(query.layer))]: query.opacity },
     theme,
     liftVisible: query.liftVisible ?? true,
-    cloudsVisible: query.cloudsVisible ?? true,
-    rainVisible: query.rainVisible ?? true,
-    isobarsVisible: query.isobarsVisible ?? false,
-    convergenceLinesVisible: query.convergenceLinesVisible ?? false,
-    ascentOnly: query.ascentOnly ?? false,
+    ...overlayIntent(overlays),
     windStyle: query.windStyle ?? storedWind?.style ?? 'trails',
-    windVisible: query.windVisible ?? storedWind?.visible ?? true,
+    windVisible: overlays.wind,
     windHeight: query.windHeight ?? storedWind?.height ?? 'surface'
   };
 }
@@ -92,6 +119,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
+    fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
     recentSites: () => storedSites('preview-recent-sites'),
     favoriteSites: () => storedSites('preview-favorite-sites'),
     setUnits(units) { write('preview-units', units); },
@@ -100,7 +128,8 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
     setFavoriteSites(sites) { write('preview-favorite-sites', JSON.stringify(sites)); },
-    setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); }
+    setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); },
+    setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); }
   };
   const query = previewQuery(search, offline), storedWind = preferences.wind(), display = resolveDisplay(query, preferences);
   const model = initialModel(query.model, offline);
@@ -109,7 +138,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const browserZone = browserTimeZone();
   const initial: PreviewInitialState = {
     intent: {
-      model, reference: query.reference, customLayer: visibleCustomLayer(query.layer), ...display, peeking: false,
+      model, reference: query.reference, customLayer: visibleCustomLayer(startLayer(query, preferences)), ...display, peeking: false,
       windVisibleOverride: query.windVisible, windPaused: false, fixedWindHeight: initialFixedHeight,
       pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime
     },

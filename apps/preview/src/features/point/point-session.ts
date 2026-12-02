@@ -1,11 +1,20 @@
 import {
-  pointCardValues, pointSeriesSelection, timeZoneOffsetMinutesAt, type GeoPoint, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  pointCardValues, pointSeriesSelection, type GeoPoint, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
 import { renderBuildDetails } from './build-details';
 
 type PointWindgram = typeof import('@av/windgram');
+
+/** What the point card shows; `validMs` is the selected hour, null while values load. */
+export interface PointCardState {
+  readonly values: PointCardValues | null;
+  readonly validMs: number | null;
+  /** The series failed before any value arrived. */
+  readonly failed: boolean;
+}
+export const NO_CARD: PointCardState = { values: null, validMs: null, failed: false };
 
 export interface PointSessionOptions {
   readonly series: PointSeriesController;
@@ -36,8 +45,8 @@ export interface PointSessionOptions {
     horizon(selectable: boolean, label: string): void;
     wind(text: string): void;
     elevation?(elevationM: number | null, reference: 'terrain' | 'model' | null): void;
-    /** The selected hour's values for the point card, and that hour at the point ("15:00"). */
-    card?(values: PointCardValues | null, hour: string): void;
+    /** The point card: the selected hour's values and time, or that the series failed before any arrived. */
+    card?(card: PointCardState): void;
     changed(): void;
   };
 }
@@ -111,14 +120,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!options.publish.card) return;
     const frame = progress?.payload.frames.find(candidate => candidate.id === series.frameId);
     const validMs = frame ? Date.parse(frame.validTime) : NaN;
-    const hour = Number.isFinite(validMs) ? hourAt(validMs) : '';
-    options.publish.card(frame ? pointCardValues(frame) : null, hour);
-  }
-
-  /** The hour at the point, "15:00", in the point's zone. */
-  function hourAt(validMs: number): string {
-    const offset = activeTimeZone ? timeZoneOffsetMinutesAt(validMs, activeTimeZone) : 0;
-    return new Date(validMs + offset * 60_000).toISOString().slice(11, 16);
+    options.publish.card({ values: frame ? pointCardValues(frame) : null, validMs: Number.isFinite(validMs) ? validMs : null, failed: false });
   }
 
   /** Loads the Windgram chunk once; a failed import lets a later call retry. */
@@ -175,7 +177,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     publishSiteElevation(payload);
     publishCard();
     if (windgram && expanded()) renderWindgram();
-    else preload();
+    // Each chunk would redraw a hidden Windgram; the idle render waits for the whole series.
+    else if (!loading) preload();
     options.publish.busy(loading);
     if (!loading) setStatus();
     options.publish.changed();
@@ -207,7 +210,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     options.publish.busy(false);
     setStatus('');
     options.publish.wind('');
-    options.publish.card?.(null, '');
+    options.publish.card?.(NO_CARD);
     options.publish.close();
   }
 
@@ -223,6 +226,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
         updatePointSeries?.(series.frameId, options.getUnits(), options.getDisplayedFrame(), false);
         options.publish.busy(false);
         setStatus(progress ? detail : `Forecast unavailable. ${detail}`);
+        if (!progress) options.publish.card?.({ values: null, validMs: null, failed: true });
       }
     });
   }
@@ -237,7 +241,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (body()) { windgram?.disposePointWindgram(body()!); body()!.replaceChildren(); }
     cancelPreload?.(); cancelPreload = null;
     updatePointSeries = selection = lastRendered = progress = visibleDays = null;
-    options.publish.card?.(null, '');
+    options.onVisibleDaysChange?.(null);
+    options.publish.card?.(NO_CARD);
     options.publish.horizon(pointSeriesSelection(build).frames.length !== build.manifest.frames.length, 'Map forecast');
     await loadRange();
   }

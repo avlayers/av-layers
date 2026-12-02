@@ -1,4 +1,6 @@
 import { AUTO_MODEL_ID, samePoint } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
+import { arrivalFrameIndex } from '../features/timeline/arrival-hour';
 import type { ModelId } from '@av/contracts/publication';
 import { committedFrame, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
 import type { PreviewContext } from './context';
@@ -14,6 +16,13 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const site = state.pendingSite;
       if (!site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return;
       state.pendingSite = null;
+      if (state.arriving) {
+        state.arriving = false;
+        const build = ctx.build()!, frames = renderedFrames(build.manifest);
+        const index = state.hourSet ? -1 : arrivalFrameIndex(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), ctx.forecast().timeZone, Date.now());
+        if (index >= 0 && frames[index]!.id !== ctx.selectedFrame()) ops.selectIndex(index, 'replace');
+        state.hourSet = false;
+      }
       void live.point.open(site).catch(() => {});
     },
 
@@ -26,7 +35,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         model: cur.model, reference: cur.reference, layer: cur.customLayer, opacity: cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)],
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
-        ...(cur.windVisibleOverride !== null ? { windVisible: cur.windVisible } : {}),
+        windVisible: cur.windVisible,
         windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? state.pendingSite
       }, mode, true);
     },
@@ -51,7 +60,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // The entry's flying site replaces the one shown; a point that is no site stays.
         const shown = live.point?.site() ?? null;
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();
-        state.pendingSite = samePoint(shown, urlState.site) ? null : urlState.site;
+        state.pendingSite = samePoint(shown, urlState.site) ? null : urlState.site; state.arriving = false;
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
         writer.intent({ requestedTime: urlState.validTime });
         if (urlState.model && urlState.model !== ctx.intent().model) { await ctx.forecastSession.load(urlState.model as ModelId); return; }

@@ -2,6 +2,7 @@ import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapF
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { localMinuteOfDay } from '../features/timeline/arrival-hour';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import type { PreviewContext } from './context';
@@ -176,6 +177,9 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (!frame) return;
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = renderedFrames(current!.manifest).findIndex(item => item.id === ctx.selectedFrame());
+      // A new hour of day counts as setting the hour; a day pick keeps the hour, so it does not.
+      const before = renderedFrames(current!.manifest)[previous], zone = ctx.forecast().timeZone;
+      if (before && localMinuteOfDay(before.validTime, zone) !== localMinuteOfDay(frame.validTime, zone)) state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);

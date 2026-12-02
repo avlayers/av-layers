@@ -3,7 +3,7 @@ import { prefersReducedMotion } from '../../platform/motion';
 import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
   WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS as STOPS,
-  WIND_STYLE_LABELS as STYLE_LABELS, WIND_STYLES as STYLES, windStopLabel as stopLabel, windStopValue as stopValue,
+  WIND_STYLE_LABELS as STYLE_LABELS, compactWindHeight, WIND_STYLES as STYLES, windStopLabel as stopLabel, windStopValue as stopValue,
   type StoredWindPreferences, type WindControlState, type WindHeight, type WindStatus, type WindStyle, type WindUnits
 } from './wind-model';
 
@@ -61,12 +61,6 @@ const persist = (s: WindControlState, fixedHeight: number) => {
 
 function compactTickValue(v: number): string {
   return v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v);
-}
-
-function compactHeightBadge(height: WindHeight, fixedHeight: number, units: WindUnits): string {
-  if (height === 'surface') return 'SFC';
-  if (height === 'lift') return 'TOL';
-  return compactTickValue(stopValue(fixedHeight, units));
 }
 
 export function createWindControls(parent: HTMLElement, options: WindControlsOptions): WindControls {
@@ -171,10 +165,10 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   const readout = el('output', 'wind-controls-value');
 
   const surface = btn('wind-controls-surface');
-  const surfaceSr = el('span', 'sr-only', 'Surface');
+  const surfaceSr = el('span', 'sr-only', 'Ground');
   const surfaceRow = el('span', 'wind-controls-surface-row');
   surfaceRow.setAttribute('aria-hidden', 'true');
-  surfaceRow.append(icon('sfc', 'wind-controls-surface-icon'), el('span', 'wind-controls-surface-title', 'SFC'));
+  surfaceRow.append(icon('sfc', 'wind-controls-surface-icon'), el('span', 'wind-controls-surface-title', 'ground'));
   surface.append(surfaceSr, surfaceRow);
 
   axis.append(range, readout); scale.append(unitLine, axis); rail.append(railHead, lift, scale, surface);
@@ -217,7 +211,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
     const shown = state.height === 'lift' ? STOPS.length - 1 : state.height === 'surface' ? 0 : index;
     const normPos = String(shown / (STOPS.length - 1));
     const fixedPos = String(index / (STOPS.length - 1));
-    const valueText = numeric ? `${stopLabel(fixedHeight, units)} ${unit}` : state.height === 'lift' ? 'Top of lift' : 'Surface';
+    const valueText = numeric ? `${stopLabel(fixedHeight, units)} ${unit}` : state.height === 'lift' ? 'Top of lift' : 'Ground';
     range.value = String(shown);
     range.setAttribute('aria-valuetext', valueText);
     unitLine.textContent = unit;
@@ -229,8 +223,8 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
     readout.style.setProperty('--wind-controls-position', fixedPos);
     trackFill.style.setProperty('--wind-controls-position', normPos);
     scale.setAttribute('data-height', numeric ? 'fixed' : String(state.height));
-    triggerMeta.textContent = compactHeightBadge(state.height, fixedHeight, units);
-    popupLevel.textContent = numeric ? valueText : state.height === 'lift' ? 'TOL (auto)' : 'SFC';
+    triggerMeta.textContent = compactWindHeight(typeof state.height === 'number' ? fixedHeight : state.height, units);
+    popupLevel.textContent = numeric ? valueText : state.height === 'lift' ? 'TOL (auto)' : 'Ground';
     for (const [b, cls, sel] of [[lift, 'wind-controls-lift', state.height === 'lift'], [surface, 'wind-controls-surface', state.height === 'surface']] as const) {
       b.setAttribute('aria-pressed', String(sel)); b.className = sel ? `${cls} is-selected` : cls;
     }

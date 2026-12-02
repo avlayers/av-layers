@@ -40,7 +40,7 @@ interface WeatherChannelRecord extends ChannelRecord<WeatherChannelKey> {
 }
 
 export function formatWindLevelLabel(height: WindHeight, units: UnitSystem = 'metric'): string {
-  if (height === 'surface') return 'SFC';
+  if (height === 'surface') return 'ground';
   if (height === 'lift') return 'TOL';
   return `${windStopLabel(height, units)} ${units === 'imperial' ? 'ft' : 'm'} AGL`;
 }

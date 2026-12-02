@@ -74,7 +74,8 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   };
   const hint = vi.fn();
   let singleKeys = true;
-  const linesButton = Object.assign(new Element(), { id: 'toggle-convergence-lines' });
+  const linesButton = Object.assign(new Element(), { id: 'toggle-convergence-lines', title: '', getAttribute: (name: string) => name === 'aria-disabled' ? linesOff : null });
+  let linesOff: string | null = null;
   const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#toggle-convergence-lines' ? linesButton : null });
   const controller = new AbortController();
   installShortcuts({
@@ -101,6 +102,12 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(hint).toHaveBeenLastCalledWith('This model has no Convergence');
   key('n'); key('o'); key('r'); key('h');
   expect(commands.toggleWeatherLayer.mock.calls).toEqual([['convergenceLines'], ['clouds'], ['rain'], ['lift']]);
+  // Off on this build: N says why, as the switch's title does.
+  linesOff = 'true'; linesButton.title = 'This model has no convergence lines';
+  key('n');
+  expect(hint).toHaveBeenLastCalledWith('This model has no convergence lines');
+  expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);
+  linesOff = null;
   key('a'); key('u'); key('.');
   expect(commands.selectReference).toHaveBeenCalledWith('msl');
   expect(commands.setUnits).toHaveBeenCalledWith('imperial');

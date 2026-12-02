@@ -1,10 +1,10 @@
 import {
   pointSeriesSelection,
-  type GeoPoint, type PointCardValues, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
+  type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import type { PointSession } from './point-session';
+import type { PointCardState, PointSession } from './point-session';
 
 export interface PointWind {
   readonly build: PinnedBuild;
@@ -16,7 +16,6 @@ export interface PointWind {
 interface PointFeatureOptions {
   readonly root: () => HTMLElement | null;
   readonly series: PointSeriesController;
-  readonly isOpen?: () => boolean;
   readonly getBuild: () => PinnedBuild | null;
   readonly getSelectedFrame: () => string | null;
   readonly getUnits: () => UnitSystem;
@@ -41,7 +40,7 @@ interface PointFeatureOptions {
     horizon(selectable: boolean, label: string): void;
     wind(text: string): void;
     elevation?(elevationM: number | null, reference: 'terrain' | 'model' | null): void;
-    card?(values: PointCardValues | null, hour: string): void;
+    card?(card: PointCardState): void;
   };
 }
 

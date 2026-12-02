@@ -249,10 +249,10 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     const signal = ctx.lifecycle.signal;
     const popovers = createDismissStack(document, signal);
     publishDockClearance(root, signal);
-    let hintTimer: ReturnType<typeof setTimeout> | null = null;
     installShortcuts({
       root, signal, store, commands, popovers,
       point: { isOpen: point.isOpen, back: () => point.back() },
+      zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => {
         const current = ctx.build();
         if (!current || !ctx.forecastSession.ensureLive()) return false;
@@ -272,11 +272,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         ops.selectIndex(best, 'replace');
         return true;
       },
-      hint: text => {
-        writer.notices({ hint: text });
-        if (hintTimer !== null) clearTimeout(hintTimer);
-        hintTimer = setTimeout(() => { hintTimer = null; if (store.view.notices.value.hint === text) writer.notices({ hint: '' }); }, 3000);
-      },
+      hint: commands.hint,
       singleKeys: singleKeysEnabled
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
@@ -285,13 +281,13 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
       timeInput.addEventListener('change', () => { ops.writeUrl('replace'); if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto(); }, { signal });
     }
 
-    installMapWiring(ctx, ops, map, point, wind, popovers, page.showMapFailure, (at, zoom) => sites?.snap(at, zoom) ?? null);
+    installMapWiring(ctx, ops, map, point, wind, page.showMapFailure, (at, zoom) => sites?.snap(at, zoom) ?? null);
     installBrowserLifecycle({ document, window, signal, onVisibility: () => ops.updateFreshness(), onPageHide: page.pageHide, onPageShow: page.pageShow });
     window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
-    state.pendingSite = startup.query.site;
+    state.pendingSite = startup.query.site; state.hourSet = startup.query.validTime !== null;
     if (state.pendingSite) sites?.want(state.pendingSite);
     void ctx.forecastSession.load(ctx.intent().model);
   }

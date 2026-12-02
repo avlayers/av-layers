@@ -82,8 +82,10 @@ interface PointView {
   readonly expanded?: boolean;
   /** The selected hour's values on the card; null while they load. */
   readonly card?: PointCardValues | null;
-  /** The selected hour at the point, "15:00". */
-  readonly hour?: string;
+  /** The card's hour, which shows on the map's clock like the dock's. */
+  readonly validMs?: number | null;
+  /** The series failed before any value arrived. */
+  readonly failed?: boolean;
   /** Ground elevation at the point, metres. */
   readonly elevationM?: number | null;
 }

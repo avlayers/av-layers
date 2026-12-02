@@ -45,7 +45,7 @@ describe('topbar icon controls, model km resolution badges & composable per-chan
     expect(DOCK_CHANNELS.map(c => c.key)).toEqual(['lift', 'convergenceLines', 'wind', 'clouds', 'rain', 'isobars', 'peek']);
     expect(DOCK_CHANNELS.filter(c => c.hasStyles).map(c => c.key)).toEqual(['wind']);
     expect(WIND_ENCODING_OPTIONS.map(opt => opt.id)).toEqual(['trails', 'barbs', 'hybrid']);
-    expect(formatWindLevelLabel('surface', 'metric')).toBe('SFC');
+    expect(formatWindLevelLabel('surface', 'metric')).toBe('ground');
     expect(formatWindLevelLabel('lift', 'imperial')).toBe('TOL');
     expect(formatWindLevelLabel(1000, 'metric')).toBe('1,000 m AGL');
     expect(formatWindLevelLabel(1000, 'imperial')).toBe('3,300 ft AGL');

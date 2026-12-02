@@ -46,8 +46,8 @@ interface PointWiringOptions {
   readonly siteChanged: () => void;
 }
 
-/** How a point opens: the card, or straight into the Windgram (F, or a reopen of an expanded point). */
-export type PointOpenView = 'card' | 'windgram';
+/** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
+export type PointOpenView = 'card' | 'expanded' | 'windgram';
 
 /** The point card, its map marker and the camera ease that keeps the point clear of the card. */
 export interface PointWiring {
@@ -57,6 +57,8 @@ export interface PointWiring {
   /** Keeps the marker and the desktop card on the point as the map moves. */
   syncPosition(): void;
   open(point: Coords, view?: PointOpenView): Promise<void>;
+  /** How the open point shows now, so a reopen can restore it. */
+  shownAs(): PointOpenView;
   /** Shows the Windgram for the open point; `models` opens its Models view. */
   expand(models?: boolean): void;
   /** Back from the Windgram to the card. */
@@ -120,7 +122,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   // model switch one of its rows asks for, and closes with the point or when another point opens.
   let comparison: ModelComparison | null = null, comparing = false, keepComparing = false;
   let shown: { host: HTMLElement; days: readonly string[]; timeZone: string } | null = null;
-  let reopenAt: { point: Coords; model: ModelId; comparing: boolean } | null = null;
+  let reopenAt: { point: Coords; model: ModelId; comparing: boolean; view: PointOpenView } | null = null;
   const stopComparing = (): void => {
     comparing = false; shown = null;
     comparison?.close();
@@ -142,7 +144,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
           selectModel: model => {
             // The model on the map already shows this point; reloading it would only close the card.
             if (model === options.build()?.manifest.model) return;
-            reopenAt = coords && { point: coords, model, comparing }; options.selectModel(model);
+            reopenAt = coords && { point: coords, model, comparing, view: shownAs() }; options.selectModel(model);
           }
         });
         if (comparing && shown && !options.destroyed()) comparison.show(shown.host, shown.days, shown.timeZone);
@@ -162,7 +164,6 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const feature = createPointFeature({
     root: () => root,
     series: options.series,
-    isOpen: () => view.point.value.open,
     getBuild: options.build,
     getSelectedFrame: options.selectedFrame,
     getUnits: () => view.intent.value.units,
@@ -191,8 +192,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), site: siteView() });
         easeAfterLayout(ease);
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, status: '', wind: '', site: null, card: null, hour: '', elevationM: null }); },
-      card: (card, hour) => writer.point({ card, hour }),
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, status: '', wind: '', site: null, card: null, validMs: null, failed: false, elevationM: null }); },
+      card: ({ values, validMs, failed }) => writer.point({ card: values, validMs, failed }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
@@ -213,13 +214,17 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const active = root.ownerDocument?.activeElement;
     return !!active && !!root.querySelector(selector)?.contains(active);
   };
+  const modelsButton = () => root.querySelector<HTMLElement>('#point-body [data-point-view="models"]');
   const expand = (models = false): void => {
     if (!view.point.value.open) return;
     const focusFollows = focusIn('#point-summary');
+    // A Windgram not drawn yet opens in the Models view; a drawn one switches to it.
+    const drawn = !!modelsButton();
+    if (models && !drawn && compareView) comparing = true;
     writer.point({ expanded: true });
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
-      if (models && view.point.value.expanded) root.querySelector<HTMLElement>('#point-body [data-point-view="models"]')?.click();
+      if (models && drawn && !comparing && view.point.value.expanded) modelsButton()?.click();
       if (focusFollows) setTimeout(() => { if (view.point.value.expanded) root.querySelector<HTMLElement>('#point-body')?.focus(); }, 0);
       if (ease) easeAfterLayout(ease);
     });
@@ -228,20 +233,26 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (!view.point.value.expanded) return;
     direct = false;
     const focusFollows = focusIn('#point-card');
+    for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open]')) open.open = false;
     writer.point({ expanded: false });
     feature.collapse();
     // The card shows once the store renders.
     if (focusFollows) setTimeout(() => root.querySelector<HTMLElement>('#point-summary')?.focus(), 0);
   };
 
+  function shownAs(): PointOpenView {
+    return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
+  }
+  function open(point: Coords, mode: PointOpenView = 'card'): Promise<void> {
+    direct = mode === 'windgram';
+    writer.point({ expanded: mode !== 'card' });
+    return feature.open(point);
+  }
+
   return {
     feature, marker, relabel, syncBarReserve, site: () => linked, expand, collapse,
     syncPosition() { marker.sync(); anchor.sync(); },
-    open(point, mode = 'card') {
-      direct = mode === 'windgram';
-      writer.point({ expanded: direct });
-      return feature.open(point);
-    },
+    open, shownAs,
     back() {
       if (view.point.value.expanded && !direct) collapse();
       else this.close();
@@ -261,9 +272,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       reopenAt = null;
       if (!at || !build || at.model !== build.manifest.model || options.destroyed()) return;
       keepComparing = at.comparing;
-      writer.point({ expanded: true });
       // An open that never reaches the card must not carry the view to the next point.
-      void feature.open(at.point).finally(() => { keepComparing = false; });
+      void open(at.point, at.view).finally(() => { keepComparing = false; });
     }
   };
 }

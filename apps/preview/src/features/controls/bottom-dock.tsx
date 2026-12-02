@@ -23,7 +23,9 @@ interface BottomDockProps {
   readonly ascentOnly: boolean;
   readonly units: UnitSystem;
   readonly reference: AltitudeReference;
-  readonly referenceHidden: boolean;
+  /** Why AGL/MSL does not apply to the shown Field; the switch stays in place, dimmed. */
+  readonly referenceOff: string | null;
+  readonly onHint?: (text: string) => void;
   readonly disabled: boolean;
   readonly opacity: number;
   readonly scaleWidth: number;
@@ -53,13 +55,13 @@ interface ResolvedDockProps extends BottomDockProps {
 
 function ReferenceToggle(props: {
   reference: AltitudeReference;
-  referenceHidden: boolean;
+  referenceOff: string | null;
   disabled: boolean;
   onReference: (reference: AltitudeReference) => void;
   onPrepareLayer: (layer: 'lift' | LayerId) => void;
 }) {
   return (
-    <div id="reference" role="group" aria-label="Lift reference" hidden={props.referenceHidden}>
+    <div id="reference" role="group" aria-label="Lift reference" hidden={props.referenceOff !== null}>
       {(['agl', 'msl'] as const).map(reference => (
         <button
           key={reference}
@@ -109,7 +111,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
           <span id="lift-units">{props.unitLabel}</span>
           <ReferenceToggle
             reference={props.reference}
-            referenceHidden={props.referenceHidden}
+            referenceOff={props.referenceOff}
             disabled={props.disabled}
             onReference={props.onReference}
             onPrepareLayer={props.onPrepareLayer}
@@ -212,25 +214,26 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
           </summary>
           <LayerKeyBody {...props} />
         </details>
-        {!props.referenceHidden ? (
-          // Both references stay visible with the active one filled, so it reads as a two-way switch.
-          <div class="capsule-ref-seg" role="group" aria-label="Lift reference">
+        {(
+          // Both references stay visible with the active one filled, so it reads as a two-way switch; off the Lift field it stays, dimmed.
+          <div class={props.referenceOff ? 'capsule-ref-seg is-off' : 'capsule-ref-seg'} role="group" aria-label="Lift reference" title={props.referenceOff ?? undefined}>
             {(['agl', 'msl'] as const).map(reference => (
               <button
                 key={reference}
                 type="button"
                 class={props.reference === reference ? 'capsule-ref-option is-selected' : 'capsule-ref-option'}
                 aria-pressed={props.reference === reference}
+                aria-disabled={props.referenceOff ? 'true' : undefined}
                 disabled={props.disabled}
-                title={reference === 'agl' ? 'Lift above ground level' : 'Lift above mean sea level'}
-                onPointerEnter={() => props.onPrepareLayer(liftLayerFor(reference))}
-                onFocus={() => props.onPrepareLayer(liftLayerFor(reference))}
-                onPointerDown={() => props.onPrepareLayer(liftLayerFor(reference))}
-                onClick={() => { if (props.reference !== reference) props.onReference(reference); }}
+                title={props.referenceOff ?? (reference === 'agl' ? 'Lift above ground level' : 'Lift above mean sea level')}
+                onPointerEnter={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
+                onFocus={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
+                onPointerDown={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
+                onClick={() => { if (props.referenceOff) props.onHint?.(props.referenceOff); else if (props.reference !== reference) props.onReference(reference); }}
               >{reference.toUpperCase()}</button>
             ))}
           </div>
-        ) : null}
+        )}
       </div>
     </aside>
   );

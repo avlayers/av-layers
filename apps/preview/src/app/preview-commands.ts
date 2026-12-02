@@ -20,6 +20,10 @@ export interface PreviewCommands {
   forecastAtCenter(): void;
   selectReference(reference: AltitudeReference): void;
   selectLayer(layer: 'lift' | LayerId): void;
+  /** Says briefly, on screen and to screen readers, why a control did nothing. */
+  hint(text: string): void;
+  /** Back to the Field shown before this one. */
+  selectPreviousField(): void;
   prepareLayer(layer: 'lift' | LayerId): void;
   prepareWeatherChannel(channel: WeatherChannel): void;
   setTheme(theme: MapTheme): void;

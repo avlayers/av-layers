@@ -22,6 +22,8 @@ interface ShortcutOptions {
   readonly stepDay?: (step: -1 | 1) => boolean;
   /** Says briefly, on screen and to screen readers, why a key did nothing. */
   readonly hint?: (text: string) => void;
+  /** Zooms the map one step; `owns` says the map canvas has the key and zooms itself. */
+  readonly zoom?: { in(): void; out(): void; owns(target: Node): boolean };
   /** Whether single-character keys are on; Escape, the arrows and Page Up/Down always work. */
   readonly singleKeys?: () => boolean;
 }
@@ -54,7 +56,7 @@ export function installShortcuts(options: ShortcutOptions): void {
     return !!body && target !== body && target instanceof Node && body.contains(target);
   };
   const endSpacePeek = () => { if (spacePeek) { spacePeek = false; commands.setPeeking(false); } };
-  const hasField = (layer: 'thermal-velocity' | 'bl-convergence') => forecast().layers.some(option => option.id === layer);
+  const hasField = (layer: 'thermal-velocity' | 'bl-convergence' | 'star-rating') => forecast().layers.some(option => option.id === layer);
   const togglePopover = (selector: string) => {
     const popover = root.querySelector<HTMLDetailsElement>(selector);
     if (!popover) return;
@@ -70,6 +72,11 @@ export function installShortcuts(options: ShortcutOptions): void {
       return true;
     }
     if (key === '?') { togglePopover('#shortcut-help'); return true; }
+    // The map canvas handles + and - itself while it has focus.
+    if ((key === '+' || key === '=' || key === '-') && !(event.target instanceof Node && options.zoom?.owns(event.target))) {
+      if (key === '-') options.zoom?.out(); else options.zoom?.in();
+      return true;
+    }
     if (key === '[' || key === ']') { commands.setTheme(stepTheme(cur.theme, key === ']' ? 1 : -1)); return true; }
     if (key === ',' || key === '.') { commands.setOpacity(Math.round((cur.opacity + (key === '.' ? OPACITY_STEP : -OPACITY_STEP)) * 100) / 100); return true; }
     if ((key === '1' || key === '3') && point.isOpen()) { commands.setPointViewMode?.(key === '3' ? '3d' : '1d'); return true; }
@@ -84,11 +91,14 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'L': commands.selectLayer('lift'); return true;
       case 'T': if (hasField('thermal-velocity')) commands.selectLayer('thermal-velocity'); else hint('This model has no Climb'); return true;
       case 'C': if (hasField('bl-convergence')) commands.selectLayer('bl-convergence'); else hint('This model has no Convergence'); return true;
-      case 'N':
-        if (root.querySelector('#toggle-convergence-lines[aria-disabled="true"]')) hint('This model\'s grid is too coarse for convergence lines');
-        else if (!root.querySelector('#toggle-convergence-lines')) hint('This model has no convergence lines');
-        else commands.toggleWeatherLayer('convergenceLines');
+      case 'K': if (hasField('star-rating')) commands.selectLayer('star-rating'); else hint('This model has no star rating'); return true;
+      case 'V': commands.selectPreviousField(); return true;
+      case 'N': {
+        // The switch says why it is off, as it does when pressed.
+        const lines = root.querySelector<HTMLElement>('#toggle-convergence-lines');
+        if (lines?.getAttribute('aria-disabled') === 'true') hint(lines.title); else commands.toggleWeatherLayer('convergenceLines');
         return true;
+      }
       case 'A':
         if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint('Above ground or sea level applies to the Lift field');
         return true;

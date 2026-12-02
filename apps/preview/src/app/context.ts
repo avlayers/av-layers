@@ -1,3 +1,4 @@
+import type { RowField } from '../features/controls/field-overlays';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
@@ -57,6 +58,12 @@ export function createPreviewContext(given?: Services) {
     urlReady: false, selectingOverlay: false, destroyed: false,
     /** A flying site from a link or the search, opened once a build for its view is in. */
     pendingSite: null as GeoPoint | null,
+    /** The pending site came from a search or saved-launch pick, so opening it moves the clock to midday. */
+    arriving: false,
+    /** The pilot changed the hour of day since the last pick (a `t=` link counts), so a pick keeps it. */
+    hourSet: false,
+    /** The Field shown before this one, for V. */
+    previousField: null as RowField | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
     scrubDirection: 1 as -1 | 1
   };

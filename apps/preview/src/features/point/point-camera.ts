@@ -1,7 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { prefersReducedMotion } from '../../platform/motion';
-import { PHONE_MAX_WIDTH as MOBILE_MAX_WIDTH } from '../../platform/layout';
-import { ANCHORED_CARD_WIDTH } from './point-anchor';
+import { PHONE_MAX_WIDTH } from '../../platform/layout';
+import { cardRoom, lastRightFit } from './point-anchor';
 
 interface ScreenBox {
   readonly left: number;
@@ -18,7 +18,7 @@ interface PointRevealGeometry {
   readonly bottomClearancePx?: number;
   readonly rightClearancePx?: number;
   /** The desktop card sits beside the point (`point-anchor.ts`) instead of at `cardRect`. */
-  readonly anchoredCardWidth?: number;
+  readonly anchoredCard?: boolean;
 }
 
 interface PointRevealTarget {
@@ -66,7 +66,7 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
   const cardHeight = rawCardValid ? cardRect!.bottom - cardRect!.top : 0;
   const hasRenderedChart = rawCardValid && cardHeight >= RENDERED_CARD_MIN_HEIGHT;
 
-  if (viewport.width <= MOBILE_MAX_WIDTH) {
+  if (viewport.width <= PHONE_MAX_WIDTH) {
     // Usable map space on mobile is the open window below #topbar and above #point-card.
     // During the initial loading frame before the SVG mounts, #point-card is ~28px tall;
     // estimate its full sheet height so the camera immediately centers above the sheet.
@@ -93,13 +93,12 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
   const maxX = Math.max(minX + 60, viewport.width - rightClearance - 16);
   const minY = Math.max(72, topbarBottom + 12);
   const maxY = Math.max(minY + 60, viewport.height - bottomClearance - 16);
-  if (input.anchoredCardWidth) {
+  if (input.anchoredCard) {
     // The card opens beside the point; ease only when the point is near an edge or neither side has room for it.
-    const room = input.anchoredCardWidth + 30;
-    const noRoom = pointPx.x + room > viewport.width - rightClearance && pointPx.x - room < 12;
+    const noRoom = cardRoom(pointPx.x, viewport.width) === null;
     const nearEdge = pointPx.x < minX || pointPx.x > maxX || pointPx.y < minY || pointPx.y > maxY;
     if (!noRoom && !nearEdge) return null;
-    const targetX = noRoom ? Math.max(minX + 16, viewport.width - rightClearance - room - 8) : clamp(pointPx.x, minX + 16, maxX - 16);
+    const targetX = noRoom ? Math.max(minX + 16, lastRightFit(viewport.width) - 8) : clamp(pointPx.x, minX + 16, maxX - 16);
     const targetY = clamp(pointPx.y, minY + 16, maxY - 16);
     const dx = Math.round(pointPx.x - targetX), dy = Math.round(pointPx.y - targetY);
     if (Math.hypot(dx, dy) < 10) return null;
@@ -197,7 +196,7 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
     cardRect,
     topbarBottomPx,
     bottomClearancePx,
-    ...(collapsed && width > MOBILE_MAX_WIDTH ? { anchoredCardWidth: ANCHORED_CARD_WIDTH } : {}),
+    ...(collapsed && width > PHONE_MAX_WIDTH ? { anchoredCard: true } : {}),
   });
   if (!target) return false;
 

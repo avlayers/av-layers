@@ -1,8 +1,9 @@
 import type { GeoPoint } from '@av/client';
 import { isPhoneLayout } from '../../platform/layout';
 
-/** Width of the desktop card and the gap between the point and the card's tail. */
-export const ANCHORED_CARD_WIDTH = 392;
+/** Width of the desktop card. */
+const CARD_WIDTH = 392;
+/** The gap between the point and the card's tail, the left margin, and the right rail's column. */
 const GAP = 18, EDGE = 12, RIGHT_RESERVE = 64;
 
 interface AnchorMap {
@@ -12,16 +13,19 @@ interface AnchorMap {
 
 export type CardSide = 'left' | 'right';
 
-/** The side the card opens on: right of the point, or left when the right lacks room and the left has it. */
-export function cardSide(x: number, width: number): CardSide {
-  if (x + GAP + ANCHORED_CARD_WIDTH <= width - RIGHT_RESERVE) return 'right';
-  return x - GAP - ANCHORED_CARD_WIDTH >= EDGE ? 'left' : 'right';
+/** The side with room for the card at `x`: right first, then left; null when neither has it. */
+export function cardRoom(x: number, width: number): CardSide | null {
+  if (x + GAP + CARD_WIDTH <= width - RIGHT_RESERVE) return 'right';
+  return x - GAP - CARD_WIDTH >= EDGE ? 'left' : null;
 }
+
+/** The rightmost `x` whose card still fits on the right. */
+export const lastRightFit = (width: number): number => width - RIGHT_RESERVE - GAP - CARD_WIDTH;
 
 /** Where the card sits beside the point: its box and the tail's height inside it; null while the point is off screen. */
 export function cardPlacement(point: { x: number; y: number }, side: CardSide, view: { width: number; height: number; top: number; bottom: number }, cardHeight: number) {
   if (point.x < 0 || point.y < 0 || point.x > view.width || point.y > view.height) return null;
-  const left = side === 'right' ? point.x + GAP : point.x - GAP - ANCHORED_CARD_WIDTH;
+  const left = side === 'right' ? point.x + GAP : point.x - GAP - CARD_WIDTH;
   const top = Math.max(view.top, Math.min(point.y - cardHeight / 2, view.bottom - cardHeight));
   return { left: Math.round(left), top: Math.round(top), tail: Math.round(Math.max(18, Math.min(cardHeight - 18, point.y - top))) };
 }
@@ -42,7 +46,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     }
     const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight;
     const projected = map.project([point.lon, point.lat]);
-    side ??= cardSide(projected.x, width);
+    side ??= cardRoom(projected.x, width) ?? 'right';
     const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock');
     const top = (topbar ? topbar.getBoundingClientRect().bottom - container.getBoundingClientRect().top : 0) + 8;
     const bottom = (dock ? dock.getBoundingClientRect().top - container.getBoundingClientRect().top : height) - 8;
