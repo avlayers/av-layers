@@ -66,8 +66,9 @@ it('steps convergence through the swatch, scaled to the grid, with a veil and as
   expect(colour(0.2, lcc(3000))).toEqual([0xf6, 0xc9, 0xcf, 190]);
   expect(colour(0.6, lcc(3000))).toEqual([0xea, 0x7a, 0x8b, 220]);
   expect(colour(-0.4, lcc(3000))).toEqual([0x2f, 0x5d, 0xa8, 150]);
-  // A 1 km grid's clear band is ±0.1 × 2.5 / 1.46 ≈ ±0.17 m/s.
-  expect(colour(0.15, lcc(1000))[3]).toBe(0);
+  // A 1 km grid shares the 3 km scale; a 7 km grid's clear band is ±0.1 × 0.5 / 1.46 ≈ ±0.034 m/s.
+  expect(colour(0.15, lcc(1000))[3]).toBe(190);
+  expect(colour(0.05, lcc(7000))[3]).toBe(190);
   // Zoomed out, sink draws nothing.
   expect(colour(-0.4, lcc(3000), 2)[3]).toBe(0);
   const picture = fields.picture(climb([0.3], 'bl-convergence'), 'bl-convergence', lcc(3000));

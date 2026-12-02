@@ -32,6 +32,7 @@ function snapshotFluxInputs(raw: unknown): unknown {
   if (!FLUX_INPUTS.some(input => method.inputs[input])) return raw;
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
+export type LegacyConvergence = 'pre-upfit' | 'v1' | 'v2';
 export interface DescriptorOptions {
   /**
    * Builds published before rain moved to map-data `fields` rendered `precip-rate` tiles with the `rain` palette.
@@ -39,29 +40,44 @@ export interface DescriptorOptions {
    */
   readonly legacyRainTiles?: boolean;
   /**
-   * Convergence method version 1 as retained builds describe it: `v1` published the whole layer mean with a
-   * 10 m terrain estimate, and `pre-upfit` also used a 2 km, 0.7-weight filter and withheld wind convergence.
+   * An earlier convergence method as retained builds describe it: `v2` filtered every field at 6 km before removing
+   * the explained parts, `v1` published the whole layer mean with a 10 m terrain estimate, and `pre-upfit` also used
+   * a 2 km, 0.7-weight filter and withheld wind convergence.
    * Delete each with the API's legacy acceptance once those builds have expired.
    */
-  readonly legacyConvergence?: 'pre-upfit' | 'v1';
+  readonly legacyConvergence?: LegacyConvergence;
 }
 const V1_CONVERGENCE_QUANTITIES: Partial<Record<LayerId, string>> = { 'bl-convergence': 'boundary-layer-mean-upward-air-velocity', 'bl-terrain-w': 'terrain-forced-upward-air-velocity' };
 const V2_CONVERGENCE_INPUTS = ['uWindMps', 'vWindMps'], V2_CONVERGENCE_PARAMETERS = ['terrainDecayCells', 'minimumTerrainDecayM', 'aloftBaseAboveLayerM', 'aloftDepthM', 'minimumAloftSpanM', 'aloftCalmWindMps', 'aloftWaveWindMps', 'aloftReliefBlockM', 'aloftFlatReliefM', 'aloftWaveReliefM', 'maximumAloftRemovalSpacingM'];
-const v1ConvergenceMethodId = (id: string): string => id.replace(/-v2$/, '-v1');
+const V3_CONVERGENCE_PARAMETERS = ['windConvergenceFilterSigmaM', 'aloftReachCells'];
+const legacyConvergenceMethodId = (id: string, version: 1 | 2): string => id.replace(/-v\d+$/, `-v${version}`);
+// Version 2's two method caveats, frozen as its builds published them.
+const V2_CONVERGENCE_CAVEATS = [
+  'Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian filter, sigma = max(filterWidthCells cells, minimumFilterSigmaM), over evaluated cells; under minimumFilterWeight of the in-domain kernel weight is no-lift. Wind convergence is -div of the 10 m wind with map factors.',
+  'bl-convergence is the filtered mean less the larger of two same-sign parts, never past zero: the layer mean of level wind dot terrain slope times exp(-AGL / max(terrainDecayCells rows, minimumTerrainDecayM)), and, where rows are up to maximumAloftRemovalSpacingM apart, mean w over aloftDepthM above h + aloftBaseAboveLayerM (wave), weighted 0 to 1 by wind speed there (aloftCalmWindMps to aloftWaveWindMps) and by terrain relief over 3x3 aloftReliefBlockM blocks (aloftFlatReliefM to aloftWaveReliefM).'
+];
 const LEGACY_CONVERGENCE_CAVEAT = 'Hydrostatic w from omega, pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground, h the 3x3 maximum model PBL depth; no-lift marks a shallow, dark-and-stable or showery 3x3. Each output is Gaussian-filtered (sigma = max(filterWidthCells cells, minimumFilterSigmaM)) over evaluated cells. Wind convergence is withheld.';
-/** Today's convergence method descriptor rewritten as version 1 published it. */
-function legacyConvergenceMethod(raw: unknown, generation: 'pre-upfit' | 'v1'): unknown {
-  const method = methodDescriptorSchema.parse(raw), preUpfit = generation === 'pre-upfit';
+/** Today's convergence method descriptor rewritten as version 2 published it. */
+function v2ConvergenceMethod(raw: unknown): z.infer<typeof methodDescriptorSchema> {
+  const method = methodDescriptorSchema.parse(raw);
+  const parameters = Object.fromEntries(Object.entries(method.parameters).filter(([key]) => !V3_CONVERGENCE_PARAMETERS.includes(key)));
+  return { ...method, id: legacyConvergenceMethodId(method.id, 2), parameters: { ...parameters, minimumFilterSigmaM: 6000 },
+    caveats: [...method.caveats.slice(0, -2), ...V2_CONVERGENCE_CAVEATS] };
+}
+/** Today's convergence method descriptor rewritten as an earlier generation published it. */
+function legacyConvergenceMethod(raw: unknown, generation: LegacyConvergence): unknown {
+  const method = v2ConvergenceMethod(raw), preUpfit = generation === 'pre-upfit';
+  if (generation === 'v2') return method;
   const parameters = Object.fromEntries(Object.entries(method.parameters).filter(([key]) => !V2_CONVERGENCE_PARAMETERS.includes(key)));
-  return { ...method, id: v1ConvergenceMethodId(method.id),
+  return { ...method, id: legacyConvergenceMethodId(method.id, 1),
     requiredInputs: method.requiredInputs.filter(input => !V2_CONVERGENCE_INPUTS.includes(input)),
     inputs: Object.fromEntries(Object.entries(method.inputs).filter(([key]) => !V2_CONVERGENCE_INPUTS.includes(key))),
     parameters: { ...parameters, terrainDecayMeanFactor: 0.375, ...(preUpfit ? { minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7 } : {}) },
-    // The last caveat describes the version 2 removal; the one before it is version 1's method text.
+    // Version 2's last caveat describes its removal; the one before it is version 1's method text.
     caveats: [...method.caveats.slice(0, preUpfit ? -2 : -1), ...(preUpfit ? [LEGACY_CONVERGENCE_CAVEAT] : [])] };
 }
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
-  const quantity = options.legacyConvergence && V1_CONVERGENCE_QUANTITIES[id];
+  const quantity = options.legacyConvergence && options.legacyConvergence !== 'v2' && V1_CONVERGENCE_QUANTITIES[id];
   if (quantity) return { ...LAYERS[id], quantity };
   if (id !== 'precip-rate' || !options.legacyRainTiles) return LAYERS[id];
   const { delivery: _delivery, ...spec } = LAYERS[id];
@@ -84,7 +100,7 @@ export function createProductDescriptors(product: ProductDefinition, options: De
     for (const layer of layers) {
       if (!isConvergenceLayer(layer.id)) continue;
       const current = layer.methodId, method = methods[current];
-      layer.methodId = v1ConvergenceMethodId(current);
+      layer.methodId = legacyConvergenceMethodId(current, options.legacyConvergence === 'v2' ? 2 : 1);
       if (method) { delete methods[current]; methods[layer.methodId] = legacyConvergenceMethod(method, options.legacyConvergence); }
     }
   }

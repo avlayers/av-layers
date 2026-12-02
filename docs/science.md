@@ -213,18 +213,18 @@ layers on GFS, ICON-EU, ICON, RRFS and the WRF runs:
 - `bl-wind-convergence`: $-\nabla\cdot\mathbf{V}_{10}$ with the grid's map
   factors, exact on latitude-longitude, rotated and Lambert grids.
 
-Each layer is Gaussian-filtered over evaluated cells with
-$\sigma = \max(\Delta x, 6\ \mathrm{km})$, so convective cells on 1–3 km grids
-blur out and lines that span several cells remain. A 3×3 that is shallow
-(under 300 m), dark, without upward heat flux, or showery (over 1 mm/h) is
-not evaluated, and so is a cell whose evaluated neighbours carry under half
-the kernel's weight on model cells; the domain edge does not count against it. Missing heat flux or rain makes a cell unavailable.
+A 3×3 that is shallow (under 300 m), dark, without upward heat flux, or
+showery (over 1 mm/h) is not evaluated, and so is a cell whose evaluated
+neighbours carry under half the filter's weight on model cells; the domain
+edge does not count against it. Missing heat flux or rain makes a cell
+unavailable.
 
-After filtering, [`unexplainedW`](../packages/soaring/src/convergence.ts)
-removes the larger of two same-sign parts from the layer mean, never past
-zero, so the map value keeps the mean's sign and never exceeds it. The parts
-are not summed, because flow forced up a slope continues above the boundary
-layer and would count twice.
+In each column, before any smoothing,
+[`unexplainedW`](../packages/soaring/src/convergence.ts) removes the larger
+of two same-sign parts from the layer mean, never past zero. The parts are
+not summed, because flow forced up a slope continues above the boundary
+layer and would count twice. Removing them first matters: a filter applied
+before removal averages a narrow line into the wave or slope flow beside it.
 
 1. Flow over terrain: the layer mean of each level's wind dotted with the
    model terrain slope, decayed by $e^{-z_{agl}/H}$ with
@@ -237,20 +237,33 @@ layer and would count twice.
    above the layer top, weighted from 0 where the mean wind speed in that
    window is 5 m/s or less to 1 at 10 m/s or more, and from 0 where terrain
    relief (highest less lowest cell over the 20 km block and the eight
-   around it) is 200 m or less to 1 at 500 m or more. Terrain raises no wave
-   in light wind and plains raise none, so a sea-breeze front, a dry line
-   or a light-wind line keeps its ascent even when it continues into
-   cumulus above. A wave train that runs more than 20–40 km downwind of the
-   relief that raised it stays in the map. In stronger wind near relief a line with deep ascent cannot be
+   around it) is 200 m or less to 1 at 500 m or more. A wave tilts with
+   height, so the value used is the strongest of the mean's sign in the cell
+   and its eight neighbours. Terrain raises no wave in light wind and plains
+   raise none, so a sea-breeze front, a dry line or a light-wind line keeps
+   its ascent even when it continues into cumulus above. A wave train that
+   runs more than 20–40 km downwind of the relief that raised it stays in
+   the map. In stronger wind near relief a line with deep ascent cannot be
    told from wave and is removed with it. Coarser grids resolve no lee wave
    and keep their large-scale ascent. A column whose profile ends under
    1,000 m into the window (the highest ground under a deep boundary layer)
    removes no wave.
 
+The kept part and the whole mean are then Gaussian-filtered over evaluated
+cells with $\sigma = \max(\Delta x, 1.5\ \mathrm{km})$, about one cell: a
+model resolves nothing narrower, and a wider filter flattens a line (at 6 km
+a line one cell wide on a 1.5 km grid keeps a quarter of its peak). Where
+neighbours of mixed sign leave the filtered kept part opposed to the filtered
+mean or larger than it, the mean bounds it, so the map value keeps the
+mean's sign and never exceeds it. Wind convergence keeps a 6 km filter.
+
 Sink is treated as lift is: lee and wave sink leave the map and show in
 `bl-terrain-w` and in the point text, which states the whole motion.
-On flat ground with no wave both parts are zero and the layer is the
-filtered mean. A column whose layer lacks level winds is unavailable.
+On flat ground with no wave the layer is the filtered mean. A column whose
+layer lacks level winds is unavailable. Resolved convective cells and
+streets pass the filter; the map draws lines only around features at least
+10 km long and 2.5 times longer than wide
+([`convergenceLines`](../apps/preview/src/features/lift-map/convergence-lines.ts)).
 
 Vertical motion comes from omega on GFS, from DZDT on RRFS, from the WRF
 runs' own w, and from ICON-EU's and ICON's half-level `W`, averaged onto full levels.

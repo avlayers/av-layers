@@ -2,13 +2,14 @@
  * Boundary-layer convergence over one native frame: each column's layer-mean w (`boundaryLayerW`)
  * and the neighbourhood work around it. The 3×3 maximum PBL depth sets the layer, a shallow,
  * dark-and-stable or showery 3×3 is not evaluated, the ground carries the 10 m wind's
- * terrain-following w, and every field is Gaussian-filtered over evaluated cells.
- * `bl-convergence` is the filtered layer mean less the larger of two explained parts (`unexplainedW`):
- * the level winds' flow over the terrain slope (`terrainForcedW`), and motion that continues
- * with the same sign above the layer (`aloftW`: wave) on grids fine enough to resolve a lee wave
- * (`maximumAloftRemovalSpacingM`), where the wind aloft and the terrain relief around can raise one.
- * `bl-terrain-w` is what that removed, so the two sum to the filtered layer mean.
- * `bl-wind-convergence` is the 10 m wind's convergence, −div V with the grid's map factors.
+ * terrain-following w, and every output is Gaussian-filtered over evaluated cells.
+ * Each column's mean loses the larger of two explained parts (`unexplainedW`): the level winds'
+ * flow over the terrain slope (`terrainForcedW`), and motion that continues with the same sign
+ * above the layer (`aloftW`: wave, read as the strongest value within `aloftReachCells`) on grids
+ * fine enough to resolve a lee wave (`maximumAloftRemovalSpacingM`), where the wind aloft and the
+ * terrain relief around can raise one. `bl-convergence` is that kept part filtered at about one
+ * cell, bounded by the filtered mean; `bl-terrain-w` is the rest of the filtered mean.
+ * `bl-wind-convergence` is the 10 m wind's convergence, −div V with the grid's map factors, under a wider filter.
  * Used by `prepareNativeFields`.
  */
 import {
@@ -26,8 +27,8 @@ interface Neighbourhood {
   readonly ordinal: Int32Array;
   /** Grid-basis rotation (NaN without metrics) and metres per column and row, per active cell. */
   readonly cos: Float32Array; readonly sin: Float32Array; readonly mx: Float32Array; readonly my: Float32Array;
-  /** Filter kernel ids (`KERNELS`) along x and y, per active cell. */
-  readonly kx: Uint16Array; readonly ky: Uint16Array;
+  /** Filter kernel ids (`KERNELS`) along x and y, per active cell: the vertical-motion filter, then the wider wind-convergence one. */
+  readonly kx: Uint16Array; readonly ky: Uint16Array; readonly wideKx: Uint16Array; readonly wideKy: Uint16Array;
   /** Storage step signs along x and y. */
   readonly sx: number; readonly sy: number;
   /** Row-pass weighted sums and weights, per grid cell. */
@@ -38,7 +39,7 @@ interface Neighbourhood {
 
 const neighbourhoods = new WeakMap<Grid, Neighbourhood>();
 /** Bytes `convergencePass` and its slot cache in `prepareNativeFields` keep for a grid of `cells` with `active` acquired cells. */
-export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 16 + active * (12 * 4 + 4 + 2 + 4);
+export const convergenceWorkingBytes = (cells: number, active: number): number => cells * 16 + active * (12 * 4 + 4 + 4 + 2 + 4);
 
 function sameIndices(a: Uint32Array, b: Uint32Array): boolean {
   if (a === b) return true;
@@ -53,24 +54,25 @@ function neighbourhood(grid: Grid, activeIndices: Uint32Array): Neighbourhood {
   const { width, height } = grid, n = activeIndices.length, geometry = prepareGridGeometry(grid);
   const ordinal = new Int32Array(width * height).fill(-1);
   const [cos, sin, mx, my] = Array.from({ length: 4 }, () => new Float32Array(n).fill(NaN));
-  const kx = new Uint16Array(n), ky = new Uint16Array(n);
+  const kx = new Uint16Array(n), ky = new Uint16Array(n), wideKx = new Uint16Array(n), wideKy = new Uint16Array(n);
   for (let i = 0; i < n; i++) {
     const index = activeIndices[i]!, point = geometry.gridToGeographic(index % width, Math.floor(index / width));
     ordinal[index] = i;
     const metrics = point && geometry.rotationAndMetrics(point.lat, point.lon);
-    if (!point || !metrics) { kx[i] = ky[i] = kernelId(1); continue; }
+    if (!point || !metrics) { kx[i] = ky[i] = wideKx[i] = wideKy[i] = kernelId(1); continue; }
     cos[i] = metrics.cos; sin[i] = metrics.sin; mx[i] = Math.abs(metrics.metersPerColumn); my[i] = Math.abs(metrics.metersPerRow);
-    const sigma = Math.max(P.filterWidthCells * Math.sqrt(mx[i]! * my[i]!), P.minimumFilterSigmaM);
+    const cellM = P.filterWidthCells * Math.sqrt(mx[i]! * my[i]!), sigma = Math.max(cellM, P.minimumFilterSigmaM), wide = Math.max(cellM, P.windConvergenceFilterSigmaM);
     kx[i] = kernelId(mx[i]! / sigma); ky[i] = kernelId(my[i]! / sigma);
+    wideKx[i] = kernelId(mx[i]! / wide); wideKy[i] = kernelId(my[i]! / wide);
   }
   const [dx, dy] = grid.kind === 'lambert-conformal' ? [grid.dxM, grid.dyM] : [grid.dx, grid.dy];
-  const result = { activeIndices: activeIndices.slice(), ordinal, cos, sin, mx, my, kx, ky, sx: Math.sign(dx), sy: Math.sign(dy),
+  const result = { activeIndices: activeIndices.slice(), ordinal, cos, sin, mx, my, kx, ky, wideKx, wideKy, sx: Math.sign(dx), sy: Math.sign(dy),
     rowSum: new Float32Array(width * height), rowWeight: new Float32Array(width * height), rowReach: new Float32Array(width * height) };
   neighbourhoods.set(grid, result);
   return result;
 }
 
-/** Kernel half-width cap in cells: 2 sigma on 1 km grids, and high-latitude rows of latitude-longitude grids. */
+/** Kernel half-width cap in cells: 2 sigma of the wind-convergence filter on 1 km grids, and high-latitude rows of latitude-longitude grids. */
 const MAX_RADIUS = 12;
 interface Kernel { readonly taps: Float32Array; readonly radius: number }
 const KERNELS: Kernel[] = [], kernelIds = new Map<number, number>();
@@ -207,8 +209,8 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
    * `THIN` where evaluated values carry under `minimumFilterWeight` of the kernel weight on acquired
    * cells, so the domain edge and cells outside the acquired mask do not thin it.
    */
-  function filter(source: Float32Array, gate: Uint8Array, out: Float32Array): void {
-    const { rowSum, rowWeight, rowReach, kx, ky } = hood;
+  function filter(source: Float32Array, gate: Uint8Array, out: Float32Array, wide = false): void {
+    const { rowSum, rowWeight, rowReach } = hood, kx = wide ? hood.wideKx : hood.kx, ky = wide ? hood.wideKy : hood.ky;
     // `out` first holds the masked source the row pass reads; the column pass then overwrites it cell by cell.
     for (let i = 0; i < n; i++) out[i] = gate[i] === EVALUATED ? source[i]! : NaN;
     for (let i = 0; i < n; i++) {
@@ -245,6 +247,20 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
     }
   }
 
+  /**
+   * The motion aloft that can explain `w` at active cell `i`: the strongest value of `w`'s sign within `aloftReachCells`,
+   * because a wave tilts with height and its band aloft sits a cell off the band in the boundary layer. 0 without one.
+   */
+  function aloftAround(i: number, w: number): number {
+    const index = activeIndices[i]!, x = index % width, y = (index - x) / width, reach = P.aloftReachCells;
+    let strongest = 0;
+    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+      const j = cell(x + dx, y + dy), value = j >= 0 ? aloft[j]! : 0;
+      if (value * w > 0 && Math.abs(value) > Math.abs(strongest)) strongest = value;
+    }
+    return strongest;
+  }
+
   /** 10 m wind convergence at active cell `i`: −(∂(my u)/∂x / my + ∂(mx v)/∂y / mx), exact on orthogonal grids. */
   function windConvergence(i: number, scaledU: Float32Array, scaledV: Float32Array): number {
     return -(derivative(scaledU, i, true) / my[i]! + derivative(scaledV, i, false) / mx[i]!);
@@ -262,19 +278,25 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
     for (let i = 0; i < n; i++) { scaledU[i] = my[i]! * windU[i]!; scaledV[i] = mx[i]! * windV[i]!; }
     for (let i = 0; i < n; i++) convergence[i] = gate[i] === EVALUATED ? windConvergence(i, scaledU, scaledV) : NaN;
     if (layers.includes('bl-convergence') || layers.includes('bl-terrain-w')) {
-      const meanW = depth, forcedW = terrain, deepW = windV;
-      filter(rawW, gate, meanW); filter(terrainW, gate, forcedW);
-      if (removesAloft) filter(aloft, gate, deepW);
+      // Each column's unexplained w, before any smoothing: a filter first would average a line into the wave or slope flow beside it.
+      const keptW = depth, filteredKept = terrain, meanW = depth;
       for (let i = 0; i < n; i++) {
-        const w = meanW[i]!, forced = forcedW[i]!;
-        // A thin or missing terrain part withholds both layers; missing motion aloft removes nothing.
-        const kept = w === THIN || forced === THIN ? THIN : Number.isNaN(forced) ? NaN : unexplainedW(w, forced, removesAloft && Number.isFinite(deepW[i]!) ? deepW[i]! : 0);
+        const w = rawW[i]!, forced = terrainW[i]!;
+        // A missing terrain part withholds the cell from both filtered fields, so the two keep one mask.
+        if (Number.isNaN(forced)) rawW[i] = NaN;
+        keptW[i] = Number.isNaN(forced) ? NaN : unexplainedW(w, forced, removesAloft ? aloftAround(i, w) : 0);
+      }
+      filter(keptW, gate, filteredKept); filter(rawW, gate, meanW);
+      for (let i = 0; i < n; i++) {
+        const w = meanW[i]!, own = filteredKept[i]!;
+        // Neighbours of mixed sign can leave the filtered kept part opposed to the filtered mean or beyond it: the mean bounds it.
+        const kept = w === THIN || own === THIN ? THIN : Number.isNaN(own * w) ? NaN : own * w > 0 ? Math.sign(w) * Math.min(Math.abs(own), Math.abs(w)) : 0;
         if (layers.includes('bl-convergence')) emit('bl-convergence', i, kept);
         if (layers.includes('bl-terrain-w')) emit('bl-terrain-w', i, kept === THIN ? THIN : w - kept);
       }
     }
     if (layers.includes('bl-wind-convergence')) {
-      filter(convergence, gate, windV);
+      filter(convergence, gate, windV, true);
       for (let i = 0; i < n; i++) emit('bl-wind-convergence', i, windV[i]!);
     }
   }
