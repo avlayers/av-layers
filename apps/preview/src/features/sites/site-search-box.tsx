@@ -78,7 +78,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
           <input
             ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
-            placeholder="Launch, town, region or coordinates" value={query}
+            placeholder="Launch or place" value={query}
             onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); setMine(null); asked.current++; }}
             onKeyDown={event => {
               if (event.isComposing) return;
@@ -96,7 +96,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
               <div key={group.title} role="group" aria-label={group.title}>
                 <p class="site-search-title" aria-hidden="true">{group.title}</p>
                 {group.hits.map(hit => {
-                  const index = row++, place = hit.name ? formatPlace(hit, units) : 'Open the forecast here';
+                  const index = row++, place = hit.name ? formatPlace(hit, units) : 'Open forecast';
                   return (
                     <button
                       key={index} id={`site-result-${index}`} type="button" role="option" tabIndex={-1} aria-selected={index === chosen}

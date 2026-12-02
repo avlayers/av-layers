@@ -95,7 +95,6 @@ function ScaleStops(props: { model: LegendModel }) {
 function LayerKeyBody(props: ResolvedDockProps) {
   const cloudStops = themeOption(props.theme).cloudLegend;
   const rainStops = themeOption(props.theme).rainLegend;
-  const activeTheme = themeOption(props.theme);
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
 
   return (
@@ -131,17 +130,16 @@ function LayerKeyBody(props: ResolvedDockProps) {
           </div>
         ) : null}
       </div>
-      <p id="legend-theme"><strong>{activeTheme.label}:</strong> {activeTheme.summary}.</p>
       {props.model ? (
         <>
-          <p id="legend-reference">{props.model.reference}</p>
-          <p id="legend-no-lift">{props.model.noLift}</p>
-          <p id="legend-cutoff">{props.model.cutoff}</p>
+          {props.model.reference ? <p id="legend-reference">{props.model.reference}</p> : null}
+          {props.model.noLift ? <p id="legend-no-lift">{props.model.noLift}</p> : null}
+          {props.model.cutoff ? <p id="legend-cutoff">{props.model.cutoff}</p> : null}
         </>
       ) : null}
       {props.overlayModel ? (
         <div id="legend-convergence" class="mini-scale-block">
-          <p class="mini-scale-label">{props.overlayModel.title} over the map</p>
+          <p class="mini-scale-label">{props.overlayModel.title}</p>
           <div class="mini-scale-row">
             {props.overlayModel.stops.map(stop => (
               <span key={stop.color} class="mini-chip">
@@ -159,10 +157,10 @@ function LayerKeyBody(props: ResolvedDockProps) {
           {/* Ascent only applies to convergence alone, so it sits in convergence's block, not the Field's. */}
           <label id="ascent-only" class="capsule-opacity-row">
             <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
-            <span>Ascent only: hide sink</span>
+            <span>Ascent only</span>
           </label>
-          <p>{props.overlayModel.noLift}</p>
-          <p>{props.overlayModel.cutoff}</p>
+          {props.overlayModel.noLift ? <p>{props.overlayModel.noLift}</p> : null}
+          {props.overlayModel.cutoff ? <p>{props.overlayModel.cutoff}</p> : null}
         </div>
       ) : null}
       {props.cloudsVisible ? (
@@ -180,7 +178,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
       ) : null}
       {props.rainVisible ? (
         <div class="mini-scale-block">
-          <p class="mini-scale-label">Precipitation (inner storm cuff + falling rain)</p>
+          <p class="mini-scale-label">Rain</p>
           <div class="mini-scale-row">
             {rainStops.map(stop => (
               <span key={stop.label} class="mini-chip">
@@ -192,9 +190,8 @@ function LayerKeyBody(props: ResolvedDockProps) {
         </div>
       ) : null}
       {props.isobarsVisible ? (
-        <p id="legend-isobars"><strong>Isobars:</strong> Sea-level pressure every 2 hPa (bold every 4 hPa) with synoptic H/L centers.</p>
+        <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
       ) : null}
-      <p class="legend-shortcuts">Shortcuts: <strong>[</strong> / <strong>]</strong> map style · <strong>W</strong> wind · <strong>I</strong> isobars · <strong>Space</strong> / <strong>P</strong> peek.</p>
     </div>
   );
 }

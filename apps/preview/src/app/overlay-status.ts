@@ -1,4 +1,4 @@
-import { formatZoneTime, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { formatZoneTime, timeZoneOffsetMinutesAt } from '@av/client';
 import type { OverlayState } from '../features/raster/raster-overlay';
 
 export function sameSelection(a: OverlayState['displayed'], b: OverlayState['displayed']): boolean {
@@ -33,7 +33,6 @@ export function overlayUiChanged(prev: OverlayState, next: OverlayState): boolea
 }
 
 interface StatusContext {
-  readonly build: PinnedBuild | null;
   readonly pendingModel: string | null;
   readonly resolving: boolean;
   readonly expired: boolean;
@@ -44,16 +43,14 @@ interface StatusContext {
 export function overlayNotices(state: OverlayState, ctx: StatusContext): { frameStatus: string; overviewFailed: number; tileError: string } {
   const { displayed, requested, quality, viewLoading, overviewFailed, incomplete, replacementFailed } = state;
   const { pendingModel } = ctx;
-  const showing = displayed ? `Showing ${displayed.build.manifest.model} ${displayed.frame} ${displayed.layer}.` : 'No forecast displayed.';
   const pending = requested && (!displayed || displayed.build !== requested.build || displayed.layer !== requested.layer || displayed.frame !== requested.frame);
-  const olderBuild = displayed && displayed.build !== ctx.build;
   const displayedTime = displayed?.build.manifest.frames.find(frame => frame.id === displayed.frame)?.validTime;
   const displayedLabel = displayedTime ? formatZoneTime(Date.parse(displayedTime), ctx.timeZone, 'stamp') : '';
   const frameStatus = !displayed ? requested ? replacementFailed ? 'Forecast unavailable · No forecast shown' : 'Loading selected time · No forecast shown' : ctx.expired ? 'Forecast expired' : pendingModel || ctx.resolving ? 'Loading forecast…' : 'No forecast shown'
     : pending ? `Showing ${displayedLabel} · ${replacementFailed ? 'Selected time unavailable' : 'Loading selected time…'}`
       : quality === 'overview' ? `${displayedLabel} · Overview${replacementFailed ? ' · Detail unavailable' : ' · Loading detail…'}`
         : viewLoading ? `${displayedLabel} · Loading this view…` : `${displayedLabel} · ${incomplete ? 'Detail incomplete' : 'Full detail'}`;
-  const tileError = replacementFailed ? `Forecast replacement failed. ${showing}` : incomplete ? `Overlay tile failed to load — forecast display may be incomplete. ${showing}` : pendingModel ? `Loading ${pendingModel}. ${showing}` : olderBuild ? showing : '';
+  const tileError = replacementFailed ? 'Couldn\'t load this time' : incomplete ? 'Some tiles failed to load' : pendingModel ? `Loading ${pendingModel}…` : '';
   return { frameStatus, overviewFailed, tileError };
 }
 

@@ -14,7 +14,6 @@ export type AltitudeReference = 'agl' | 'msl';
 interface LiftLayerRecord {
   readonly reference: AltitudeReference;
   readonly legendTitle: (unit: 'm' | 'ft') => string;
-  readonly legendReference: string;
   /** The published lift palette colours ground elevation where there is no usable lift. */
   readonly publishedGroundColors: boolean;
   /** Layer whose tile masks this one when its palette is remapped to a theme. */
@@ -95,18 +94,16 @@ const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CON
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
-    reference: 'msl', legendTitle: unit => `Top of usable lift (${unit} MSL)`,
-    legendReference: 'MSL shows top of usable lift above sea level.', publishedGroundColors: true,
+    reference: 'msl', legendTitle: unit => `Top of usable lift (${unit} MSL)`, publishedGroundColors: true,
     remapMask: 'usable-lift-agl'
   } },
   'usable-lift-agl': { lift: {
-    reference: 'agl', legendTitle: unit => `Lift above ground (${unit} AGL)`,
-    legendReference: 'AGL shows usable lift height above ground.', publishedGroundColors: false
+    reference: 'agl', legendTitle: unit => `Lift above ground (${unit} AGL)`, publishedGroundColors: false
   } },
   'precip-rate': { hidden: true },
   'thermal-velocity': { shortName: 'Climb', scalar: {
     range: [0, 5], stops: { stone: CLIMB, chart: CLIMB, classic: CLIMB, slate: CLIMB },
-    help: 'The model\'s thermal updraft strength. A glider climbs slower: subtract its sink rate.'
+    help: 'Thermal updraft, before glider sink'
   } },
   'thermal-top-msl': {},
   'pbl-height-agl': {},
@@ -128,7 +125,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'bl-convergence': { shortName: 'Convergence', hidden: true, scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
-    help: 'Rising or sinking air in the upper boundary layer that flow over terrain and wave do not explain. Lines that line up with a wind shift are the most reliable.'
+    help: 'Rising and sinking air, terrain flow and wave removed'
   } },
   'bl-terrain-w': {},
   'bl-wind-convergence': {}

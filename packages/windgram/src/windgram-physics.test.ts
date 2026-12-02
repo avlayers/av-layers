@@ -100,8 +100,8 @@ describe('Windgram physics', () => {
     const lapseSvg = renderWindgramSvg(lapseScene);
     expect(lapseSvg).toContain('meteo-gram-stab-');
     expect(lapseSvg).toContain('class="wg-cloud-potential"');
-    expect(renderWindgramKey('imperial', true, 'hybrid-climb')).toContain('Net climb · ft/min');
-    expect(renderWindgramKey('imperial', true, 'lapse')).toContain('Lapse rate · °F/1,000 ft');
+    expect(renderWindgramKey('imperial', true, 'hybrid-climb')).toContain('Net climb ft/min');
+    expect(renderWindgramKey('imperial', true, 'lapse')).toContain('Lapse rate °F/1,000 ft');
   });
 
   it('models multi-regime soaring days faithfully: native-tail continuity past mapFrameCount, OD cumulus with zero fake lightning, Scorer-gated mountain wave w(ω), WMO 2.5+5n kt wind barbs, and -20..0°C SLW icing', () => {

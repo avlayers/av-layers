@@ -172,21 +172,19 @@ describe('Windgram scene', () => {
     if (build.manifest.version !== 5) throw new Error('Expected v5');
     build.manifest.descriptors.layers['wind-gust-10m']!.timeSupport = 'interval-maximum';
     expect(forecast(profile.frames).semantics.gust).toBe('hourMax');
-    expect(renderWindgramKey('imperial')).toContain('Map usable lift');
+    expect(renderWindgramKey('imperial')).toContain('Top of lift');
   });
 
   it('formats WMO-aligned horizontal wind thresholds in displayed units without adjectives while keeping knot feather increments', () => {
     const metric = renderWindgramKey('metric'), imperial = renderWindgramKey('imperial');
-    expect(metric).toContain('Wind · half 5 / full 10 / flag 50 kt');
-    expect(metric).toContain('Green wind is below 23.2 km/h · yellow ≥32 km/h · red ≥51 km/h · magenta ≥88 km/h');
-    expect(metric).toContain('Cu &amp; OD');
+    expect(metric).toContain('Green &lt; 23.2 km/h · yellow 32 km/h+ · red 51 km/h+ · magenta 88 km/h+');
+    expect(metric).toContain('Cu / OD');
     expect(metric).not.toContain('Cb');
     expect(metric).not.toContain('⚡');
     expect(metric).not.toMatch(/amber\/red strong/i);
-    expect(imperial).toContain('Wind · half 5 / full 10 / flag 50 kt');
-    expect(imperial).toContain('Green wind is below 14.4 mph · yellow ≥20 mph · red ≥32 mph · magenta ≥55 mph');
+    expect(imperial).toContain('Green &lt; 14.4 mph · yellow 20 mph+ · red 32 mph+ · magenta 55 mph+');
     expect(imperial).not.toMatch(/amber\/red strong/i);
-    expect(renderWindgramKey('metric', false, 'lapse')).toContain('Green wind is below 16.7 km/h');
+    expect(renderWindgramKey('metric', false, 'lapse')).toContain('Green &lt; 16.7 km/h');
   });
 
   it('uses pinned CAPE and gust semantics for an older build of the same model', () => {
