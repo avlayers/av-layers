@@ -23,6 +23,7 @@ export const LAG_MS = 300;
 export class PresentationClock {
   private field: ShownHour | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private fieldLed: boolean | null = null;
 
   constructor(private readonly source: { selected(): ShownHour | null; fieldLeads(): boolean }, private readonly participants: readonly ClockParticipant[]) {}
 
@@ -41,8 +42,15 @@ export class PresentationClock {
 
   /** Call when the selection or the Field's visibility changes. */
   sync(): void {
-    const hour = this.source.selected();
-    if (this.source.fieldLeads() || !hour) { this.cancel(); return; }
+    const hour = this.source.selected(), fieldLeads = this.source.fieldLeads(), handover = fieldLeads && this.fieldLed === false;
+    this.fieldLed = fieldLeads;
+    if (fieldLeads) {
+      this.cancel();
+      // A Field shown again may still draw an older hour while the selected one loads: every layer follows it.
+      if (handover && this.field) for (const participant of this.participants) participant.show(this.field);
+      return;
+    }
+    if (!hour) { this.cancel(); return; }
     let late = false;
     for (const participant of this.participants) {
       if (participant.ready(hour)) participant.show(hour); else late = true;

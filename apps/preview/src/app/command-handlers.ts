@@ -63,8 +63,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>): void => {
     live.timeline?.cancelGesture();
     writer.intent({ ...patch, liftVisible: true, peeking: false });
-    ops.syncChannels();
-    ops.updateOverlay(); ops.writeUrl('push');
+    // Select first, so a Field shown again loads the new layer, not the one it hid with.
+    ops.updateOverlay(); ops.syncChannels(); ops.writeUrl('push');
     if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
   };
 
