@@ -187,7 +187,7 @@ export function PointCard(props: PointCardProps) {
               <button key={action.id} type="button" class="point-action" data-point-action={action.id}
                 aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
                 onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
-                {action.glyph}{action.label}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={action.glyph} /></svg>{action.label}
               </button>
             ))}
           </div>
