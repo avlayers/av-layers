@@ -235,6 +235,14 @@ describe('boundary-layer convergence', () => {
     expect(spike).toBeLessThan(0.2);
   });
 
+  it('filters at 1.5 km on a grid finer than that', () => {
+    // 0.009° cells (1 km): the filter is 1.5 cells wide, so a line one cell wide keeps 1 / sqrt(1 + 1.5²) of its peak.
+    const fine: Grid = { ...LATLON, dx: 0.009, dy: -0.009, lat0: 0.063 };
+    const line = derive(fixture(x => Math.exp(-((x - 7) ** 2) / 2), undefined, undefined, undefined, fine))['bl-convergence']!.values[centre]!;
+    expect(line).toBeGreaterThan(0.5);
+    expect(line).toBeLessThan(0.61);
+  });
+
   it('filters wind convergence at 6 km, wider than vertical motion', () => {
     // 10 m winds converge at 1e-4 s⁻¹ east of column 7 and not at all west of it.
     const wind = derive(fixture(undefined, x => [-1e-4 * Math.max(0, x - 7) * metresPerCell, 0]))['bl-wind-convergence']!.values;
