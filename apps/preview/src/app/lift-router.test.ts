@@ -27,7 +27,7 @@ function surface(name: string, log: string[]) {
 function fixture() {
   const log: string[] = [], states: OverlayState[] = [];
   const lift = surface('lift', log), raster = surface('raster', log);
-  const app = { onState: (state: OverlayState) => { states.push(state); }, beforeReveal: vi.fn(), onSelectedPending: vi.fn(), onRasterFallback: vi.fn() };
+  const app = { onState: (state: OverlayState) => { states.push(state); }, beforeReveal: vi.fn(), onSelectedPending: vi.fn(), onRasterFallback: vi.fn(), onDeviceUnavailable: vi.fn() };
   const router = new LiftRouter(app, callbacks => lift.bind(callbacks) as unknown as LiftMapOverlay, callbacks => raster.bind(callbacks) as unknown as LiftSurface);
   const v4 = fixtureBuild(); v4.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const old = fixtureBuild();
@@ -117,6 +117,7 @@ it('reports a GPU that cannot run the numeric map once per page, as a device fal
   f.lift.unavailable.add(next.manifest.buildId);
   f.lift.emit({ replacementFailed: true, requested: { build: next, layer: 'usable-lift-msl', frame: f.frame } });
   expect(f.app.onRasterFallback.mock.calls).toEqual([[f.v4, 'usable-lift-msl', 'device']]);
+  expect(f.app.onDeviceUnavailable).toHaveBeenCalledOnce();
 });
 
 it('falls back per mosaic group, so a climb frame that fails leaves lift on the lift map', () => {

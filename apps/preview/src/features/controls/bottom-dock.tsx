@@ -4,7 +4,6 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
 import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
-import { drawable } from '../forecast/forecast-model';
 import { legendModel, type LegendModel } from './legend-model';
 
 interface BottomDockProps {
@@ -15,8 +14,12 @@ interface BottomDockProps {
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
-  /** The convergence overlay draws over the primary layer. */
-  readonly convergenceOverlay: boolean;
+  /** What the convergence lines over another field show, or why they cannot draw; null without lines. */
+  readonly linesNote: string | null;
+  /** Switches the Field to Convergence; offered when lines cannot draw here but the fill can. */
+  readonly onShowConvergence?: () => void;
+  /** Why the pilot's chosen field is not drawn on this build, or empty. */
+  readonly fieldNote: string;
   readonly ascentOnly: boolean;
   readonly units: UnitSystem;
   readonly reference: AltitudeReference;
@@ -45,7 +48,6 @@ interface BottomDockProps {
 
 interface ResolvedDockProps extends BottomDockProps {
   readonly model: LegendModel | null;
-  readonly overlayModel: LegendModel | null;
   readonly unitLabel: string;
 }
 
@@ -88,6 +90,9 @@ function ScaleStops(props: { model: LegendModel }) {
           </div>
         ))}
       </div>
+      {props.model.notEvaluated ? (
+        <p class="ribbon-veil"><span class="mini-chip"><i style={{ background: props.model.notEvaluated }} />not evaluated</span></p>
+      ) : null}
     </div>
   );
 }
@@ -129,7 +134,15 @@ function LayerKeyBody(props: ResolvedDockProps) {
             <ScaleStops model={props.model} />
           </div>
         ) : null}
+        {/* Ascent only belongs to the up/down field, the only layer that draws sink. */}
+        {props.model?.ascentOnly !== undefined ? (
+          <label id="ascent-only" class="capsule-opacity-row">
+            <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
+            <span>Ascent only <kbd>S</kbd></span>
+          </label>
+        ) : null}
       </div>
+      {props.fieldNote ? <p id="legend-field-note">{props.fieldNote}</p> : null}
       {props.model ? (
         <>
           {props.model.reference ? <p id="legend-reference">{props.model.reference}</p> : null}
@@ -137,30 +150,11 @@ function LayerKeyBody(props: ResolvedDockProps) {
           {props.model.cutoff ? <p id="legend-cutoff">{props.model.cutoff}</p> : null}
         </>
       ) : null}
-      {props.overlayModel ? (
-        <div id="legend-convergence" class="mini-scale-block">
-          <p class="mini-scale-label">{props.overlayModel.title}</p>
-          <div class="mini-scale-row">
-            {props.overlayModel.stops.map(stop => (
-              <span key={stop.color} class="mini-chip">
-                <i style={{ background: stop.color }} />
-                {stop.label}
-              </span>
-            ))}
-            {props.overlayModel.notEvaluated ? (
-              <span class="mini-chip">
-                <i style={{ background: props.overlayModel.notEvaluated }} />
-                not evaluated
-              </span>
-            ) : null}
-          </div>
-          {/* Ascent only applies to convergence alone, so it sits in convergence's block, not the Field's. */}
-          <label id="ascent-only" class="capsule-opacity-row">
-            <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
-            <span>Ascent only</span>
-          </label>
-          {props.overlayModel.noLift ? <p>{props.overlayModel.noLift}</p> : null}
-          {props.overlayModel.cutoff ? <p>{props.overlayModel.cutoff}</p> : null}
+      {props.linesNote ? (
+        <div id="legend-convergence-lines" class="mini-scale-block">
+          <p class="mini-scale-label">Convergence lines</p>
+          <p>{props.linesNote}</p>
+          {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="hover-encoding-pill" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence</button> : null}
         </div>
       ) : null}
       {props.cloudsVisible ? (
@@ -192,6 +186,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
       {props.isobarsVisible ? (
         <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
       ) : null}
+      <p class="legend-shortcuts"><kbd>?</kbd> shortcuts</p>
     </div>
   );
 }
@@ -275,11 +270,9 @@ function cachedLegendModel(
 
 export function BottomDock(props: BottomDockProps) {
   const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly);
-  // The build on screen, which lags a model switch, must itself publish convergence. Convergence is never the Field.
-  const overlayModel = props.convergenceOverlay && props.build && drawable(props.build, 'bl-convergence') ? legendModel(props.build, 'bl-convergence', props.units, props.theme, props.ascentOnly) : null;
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
-  const resolved: ResolvedDockProps = { ...props, model, overlayModel, unitLabel };
+  const resolved: ResolvedDockProps = { ...props, model, unitLabel };
 
   return (
     <div id="map-controls">

@@ -14,7 +14,10 @@ import { layerOpacity, type OpacityChoices } from './layer-opacity';
 export interface PreviewIntent {
   readonly model: ModelId;
   readonly reference: AltitudeReference;
+  /** The field drawn: a field layer, or null for Lift. */
   readonly customLayer: LayerId | null;
+  /** The field the pilot last chose; it is drawn again on a build that has it. */
+  readonly requestedLayer: LayerId | null;
   /** Lift and field opacity for this theme and field; the store derives it from `opacityChoices`. */
   readonly opacity: number;
   readonly opacityChoices: OpacityChoices;
@@ -24,7 +27,7 @@ export interface PreviewIntent {
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
-  readonly convergenceVisible: boolean;
+  readonly convergenceLinesVisible: boolean;
   /** Stepped up/down layers hide sink. */
   readonly ascentOnly: boolean;
   readonly peeking: boolean;
@@ -39,8 +42,8 @@ export interface PreviewIntent {
   readonly requestedTime: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceVisible' | 'ascentOnly' | 'peeking' | 'pointViewMode'>;
-type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity'> & Partial<CompositeIntentDefaults>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'peeking' | 'pointViewMode'>;
+type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer'> & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
 
 interface ForecastView {
   readonly build: PinnedBuild | null;
@@ -87,6 +90,8 @@ interface NoticeView {
   readonly error: string;
   readonly tileError: string;
   readonly horizon: string;
+  /** A short note on why a shortcut did nothing; clears itself. */
+  readonly hint: string;
   readonly freshness: string;
   /** Visible model-run label, e.g. `06Z run · 3 h old`; empty without a live build. */
   readonly runAge: string;
@@ -184,10 +189,11 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: false,
-    convergenceVisible: false,
+    convergenceLinesVisible: false,
     ascentOnly: false,
     peeking: false,
     pointViewMode: '3d' as const,
+    requestedLayer: initial.intent.customLayer,
     ...initial.intent
   };
   const normalizedIntent: PreviewIntent = Object.freeze({ ...defaulted, opacity: layerOpacity(defaulted) });

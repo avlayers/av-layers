@@ -33,10 +33,27 @@ describe('previewQuery', () => {
     expect(previewQuery('?cstyle=cu-overcast&rstyle=wet-lens', false)).toEqual(previewQuery('', false));
   });
 
-  it('opens an old convergence Field link as the convergence overlay over Lift', () => {
-    expect(previewQuery('?layer=bl-convergence', false)).toMatchObject({ layer: null, convergenceVisible: true });
-    // An explicit conv flag still wins.
-    expect(previewQuery('?layer=bl-convergence&conv=0', false).convergenceVisible).toBe(false);
+  it('opens convergence links as the Convergence Field or as lines over the linked field', () => {
+    // A Convergence Field link, old or new, opens with its lines unless a flag says otherwise.
+    expect(previewQuery('?layer=bl-convergence', false)).toMatchObject({ layer: 'bl-convergence', convergenceLinesVisible: true });
+    expect(previewQuery('?layer=bl-convergence&conv=0', false).convergenceLinesVisible).toBe(false);
+    expect(previewQuery('?layer=bl-convergence&convlines=0', false).convergenceLinesVisible).toBe(false);
+    // A `conv` overlay link keeps its field and shows lines over it; an explicit layer is never replaced.
+    expect(previewQuery('?conv=1', false)).toMatchObject({ layer: null, convergenceLinesVisible: true });
+    expect(previewQuery('?layer=thermal-velocity&conv=1', false)).toMatchObject({ layer: 'thermal-velocity', convergenceLinesVisible: true });
+    expect(previewQuery('?conv=0', false)).toMatchObject({ layer: null, convergenceLinesVisible: false });
+    expect(previewQuery('?conv=0&convlines=1', false).convergenceLinesVisible).toBe(true);
+  });
+
+  it('round-trips convergence lines and never writes conv', () => {
+    const base = { model: 'gfs', reference: 'agl' as const, lat: 1, lon: 2, zoom: 4 };
+    for (const layer of [null, 'thermal-velocity', 'bl-convergence'] as const) {
+      for (const convergenceLinesVisible of [false, true]) {
+        const url = previewUrl('/', { ...base, layer, convergenceLinesVisible });
+        expect(url).not.toMatch(/[?&]conv=/);
+        expect(previewQuery(url.slice(1), false), `${layer} ${convergenceLinesVisible}`).toMatchObject({ layer, convergenceLinesVisible: layer === null || layer === 'thermal-velocity' ? (convergenceLinesVisible ? true : null) : convergenceLinesVisible });
+      }
+    }
   });
 
   it('reads Field visibility from field, and from lift in older links', () => {

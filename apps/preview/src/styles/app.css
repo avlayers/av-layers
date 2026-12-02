@@ -1451,3 +1451,37 @@ a { color: #1c6b8a; }
 }
 #map-readout[hidden] { display: none; }
 #app[data-chrome="dark"] #map-readout { background: rgb(15 23 42 / 0.9); color: #e2e8f0; }
+
+/* A layer this model cannot draw: the button stays so its card can say why. */
+.icon-channel-btn.is-blocked { opacity: 0.45; cursor: not-allowed; }
+.layer-button.is-unavailable { opacity: 0.5; cursor: not-allowed; }
+.hover-card-blocked { font-style: italic; }
+.field-label-short { display: none; }
+@media (max-width: 400px) {
+  .field-label-long { display: none; }
+  .field-label-short { display: inline; }
+}
+
+/* The `?` shortcut list: a small key under the units switch, opening leftwards. Touch-only screens have no keys. */
+#shortcut-help { position: relative; }
+#shortcut-help > summary {
+  display: grid; place-items: center; width: 22px; height: 22px; list-style: none;
+  border: 1px solid #dce3ea; border-radius: 7px; background: var(--av-surface, #fff); color: #5b6b7b;
+  font-size: 11px; font-weight: 700; cursor: pointer;
+}
+#shortcut-help > summary::-webkit-details-marker { display: none; }
+#shortcut-help[open] > summary { background: #16324f; color: #fff; }
+.shortcut-help-body {
+  position: absolute; right: calc(100% + 8px); top: 0; z-index: 9; width: min(300px, calc(100vw - 80px));
+  max-height: min(70vh, 520px); overflow: auto; padding: 10px 12px; border: 1px solid var(--av-border, #dce3ea);
+  border-radius: 9px; background: var(--av-surface, #fff); box-shadow: 0 8px 24px rgb(15 23 42 / 0.18); font-size: 12px;
+}
+.shortcut-help-title { margin: 0 0 6px; font-weight: 700; }
+.shortcut-help-body dl { margin: 6px 0 0; display: grid; gap: 3px; }
+.shortcut-help-body dl > div { display: grid; grid-template-columns: 104px 1fr; gap: 6px; align-items: baseline; }
+.shortcut-help-body dl > div.is-off { opacity: 0.45; }
+.shortcut-help-body dt, .shortcut-help-body dd { margin: 0; }
+.shortcut-help-body kbd, #ascent-only kbd, .legend-shortcuts kbd { font: 600 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #1c2a38; }
+@media (hover: none) and (pointer: coarse) { #shortcut-help { display: none; } }
+#app[data-chrome="dark"] #shortcut-help > summary, #app[data-chrome="dark"] .shortcut-help-body { background: #0f172a; border-color: #334155; color: #cbd5e1; }
+.ribbon-veil { margin: 4px 0 0; }
