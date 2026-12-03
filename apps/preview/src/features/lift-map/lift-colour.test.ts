@@ -79,6 +79,17 @@ it('takes the nearest texel when the picture is nearest, so a hazard never lower
   expect(out.noLiftWeight).toBe(1);
 });
 
+it('ignores a gap the blend gives no weight, so a row of texel centres still blends along the row', () => {
+  const picture = { values: Uint16Array.of(100, 300, 0, 0), flags: Uint8Array.of(STATUS_VALID, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE),
+    width: 2, height: 2, offset: 0, scale: 20, rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba };
+  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
+  // On the first row's centres the gaps below have no weight; a little below, they take the nearest texel.
+  expect(sampleTexel(picture, 1, 0.5, out)).toBe(true);
+  expect(out.value).toBe(200);
+  sampleTexel(picture, 1, 0.75, out);
+  expect(out.value).toBe(300);
+});
+
 it('hatches hazards: lines over a coarse star cell\'s band, lines over a faint wash on a hazard cell', () => {
   const ramp = new Uint8Array(1024 * 4).fill(200), line: Rgba = [122, 31, 43, 170];
   const picture = { values: Uint16Array.of(80, 0), flags: Uint8Array.of(STATUS_VALID | (3 << 2), STATUS_NO_LIFT), width: 2, height: 1, offset: 0, scale: 20,

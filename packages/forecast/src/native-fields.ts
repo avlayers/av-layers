@@ -81,6 +81,16 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   }
   const lowTop = windAt(ground + LOW_WIND_DEPTH_M);
   if (lowTop !== null && (low === null || lowTop > low)) low = lowTop;
+  // A jet between the summaries above still blows through the climb; above its top it does not.
+  const climbTop = top === null ? null : limit === null ? top : Math.min(top, limit);
+  let climb: number | null = null;
+  for (let j = 0; climbTop !== null && j < count; j++) {
+    const level = input.levels[j]!;
+    if (level.heightM <= ground + LOW_WIND_DEPTH_M) continue;
+    if (level.heightM >= climbTop) break;
+    const s = speed(level.uMps, level.vMps);
+    if (s !== null && (climb === null || s > climb)) climb = s;
+  }
   return {
     daylight, terrainM: number(ground), reliefM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
@@ -89,7 +99,7 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
     cloudBaseWindMps: top === null ? null : windAt(limit === null ? top : Math.min(top, limit)),
-    crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low,
+    crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low, climbWindMps: climb,
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
   };
 }

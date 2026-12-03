@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -161,6 +161,10 @@ it('finds the sectors a launch faces from the fall of the ground around it', () 
   expect(launchGround({ ...slope, z: new Array(size * size).fill(500) }).wind).toBe(0);
   // Ground cut off within 500 m, at a tile edge, gives no sectors.
   expect(launchGround({ ...slope, x: 10 })).toEqual({ altitudeM: 1000, wind: 0 });
+  // A void read as ground would look like a 33 km cliff: no sectors beside one, no altitude on one.
+  const voided = [...z]; voided[30 * size + 20] = -32767;
+  expect(launchGround({ ...slope, z: voided, noData: -32767 })).toEqual({ altitudeM: 1000, wind: 0 });
+  expect(launchGround({ ...slope, z: z.map((value, i) => i === 20 * size + 20 ? Number.NaN : value) })).toEqual({ altitudeM: 0, wind: 0 });
 });
 
 it('places a launch in the pixel window around it, counting pixels from their centres', () => {
@@ -199,6 +203,7 @@ it('reuses a terrain cache made with the same settings and drops one made with o
     writeFileSync(path, JSON.stringify({ version: 'other', points: { '46.10000,7.20000': ground } }));
     expect((await launchTerrain([], path))(46.1, 7.2)).toBeUndefined();
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ version, points: {} });
+    expect(existsSync(`${path}.tmp`)).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     fetch.mockRestore();

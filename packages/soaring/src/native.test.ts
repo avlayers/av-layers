@@ -143,6 +143,22 @@ describe('native diagnostics', () => {
   });
 });
 
+describe('neutral layers', () => {
+  // One neutral atmosphere stored as Float32 Kelvin, translated by 0.01 K: an inversion at 2000 m caps it near 1600 m.
+  const column = (kelvin: number) => {
+    const levels = [100, 400, 800, 1200, 1600, 2000].map(z => ({ heightM: z, pressureHpa: 1000 * Math.exp(-z / 8400), dewPointC: -5, uMps: 2, vMps: 0,
+      temperatureC: Math.fround(kelvin - 0.0098 * z + (z === 2000 ? 1 : 0)) - 273.15 }));
+    return { terrainM: 0, surfaceTemperatureC: Math.fround(kelvin) - 273.15, surfaceDewPointC: -5, surfacePressureHpa: 1000,
+      sensibleHeatFluxWm2: 300, latentHeatFluxWm2: 100, pblHeightM: 1800, wind10mU: 2, wind10mV: 0, levels };
+  };
+  it.each([293.14, 293.15, 293.16, 298.15])('keeps the same top as strict lift through a neutral layer at %f K', kelvin => {
+    const input = column(kelvin), native = deriveNativeColumnDiagnostics(input), strict = deriveLift({ ...input, humidity: { dewPointC: -5 } }, input.levels.length);
+    expect(native.depthBranch).toBe('parcel-crossing');
+    expect(native.thermalDepthM).toBeCloseTo(1600, 0);
+    expect(native.thermalDepthM).toBeCloseTo(strict.depthM!, 3);
+  });
+});
+
 describe('point views', () => {
   it('interpolates North as vector components and keeps calm direction absent', () => {
     const a = 350 * Math.PI / 180, b = 10 * Math.PI / 180;

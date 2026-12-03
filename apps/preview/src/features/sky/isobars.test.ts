@@ -42,4 +42,12 @@ describe('buildIsobarGeoJson', () => {
       }
     }
   });
+
+  it('draws no isobar outside the pressures the grid holds', () => {
+    // A step from just above 1000 to just below 1002: an overshooting spline would ring through both isobars beside it.
+    const cols = 12, rows = 8, grid = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) grid[r * cols + c] = c < 6 ? 1000.05 : 1001.95;
+    const geo = buildIsobarGeoJson(grid, cols, rows, { west: -60, south: -30, east: -40, north: -15 }, 5);
+    expect(geo.lines.features.length).toBe(0);
+  });
 });

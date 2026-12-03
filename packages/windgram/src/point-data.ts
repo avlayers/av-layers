@@ -55,6 +55,7 @@ export function createPointDataSource(
     }) ? previous : groupFrames(frames, forecast.site.timeZone);
     grouped = calendar;
 
+    const hazards = new Set(frames.filter(({ id }) => loaded.get(id)?.layers['star-rating']?.status === 'hazard').map(({ validTime }) => validTime));
     const forecastMap = new Map(
       forecast.hours.map(h => [
         h.validAt,
@@ -63,6 +64,7 @@ export function createPointDataSource(
           terrainM: h.fineTerrainM ?? h.modelTerrainM,
           thermalVelocityMps: h.thermalVelocityMps,
           surfaceWindMps: h.surface.windSpeedMps,
+          hazard: hazards.has(h.validAt),
         },
       ]),
     );

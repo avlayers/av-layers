@@ -142,10 +142,13 @@ it('lets the merger reject corrupted linked inputs before publishing serving obj
 });
 it('streams40 frames across a source-part boundary with exact values/flags and one GET per input', async () => {
   const input = await fixture(), get = input.store.get.bind(input.store);
-  let active = 0, peak = 0;
+  let active = 0, peak = 0, opened!: () => void;
+  // Holds the first reads until three are in flight, so the peak never depends on timer order; a short cap fails a lower lane count.
+  const together = new Promise<void>(resolve => { opened = resolve; });
   vi.spyOn(input.store, 'get').mockImplementation(async (...args) => {
     active++; peak = Math.max(peak, active);
-    try { await new Promise(resolve => setTimeout(resolve, 2)); return await get(...args); } finally { active--; }
+    if (active === 3) opened();
+    try { await Promise.race([together, new Promise(resolve => setTimeout(resolve, 1000))]); return await get(...args); } finally { active--; }
   });
   const result = await writeServingGroups(input);
   // The first group stages its three source parts together.

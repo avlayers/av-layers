@@ -2060,6 +2060,12 @@
                     },
                     "ok": {
                       "type": "boolean"
+                    },
+                    "readers": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -2558,6 +2564,9 @@
                             "type": "string"
                           },
                           "latest": {
+                            "type": "string"
+                          },
+                          "latestBuildId": {
                             "type": "string"
                           },
                           "model": {

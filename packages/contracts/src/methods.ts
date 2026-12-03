@@ -134,8 +134,9 @@ function defineTerrainColumnMethod<const Id extends string>(id: Id, nativeMethod
     ])
   } as const);
 }
-export const TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-v2', LIFT_METHOD);
-export const MODEL_LEVEL_TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-model-levels-v2', MODEL_LEVEL_LIFT_METHOD);
+// Version 3 tapers each donor in across the below-ground bridge instead of admitting it whole at its bound.
+export const TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-v3', LIFT_METHOD);
+export const MODEL_LEVEL_TERRAIN_COLUMN_METHOD = defineTerrainColumnMethod('supported-terrain-column-1p2-model-levels-v3', MODEL_LEVEL_LIFT_METHOD);
 export const TERRAIN_COLUMN_METHODS_BY_VERTICAL_COORDINATE = Object.freeze({
   isobaric: TERRAIN_COLUMN_METHOD,
   'model-levels': MODEL_LEVEL_TERRAIN_COLUMN_METHOD

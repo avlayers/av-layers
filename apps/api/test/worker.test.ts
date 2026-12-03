@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
-import { layerSurface, renderedLayers, mapFrameCount, sourceIntervalHours, createRecipeIdentity, createWholeDomainDescriptors, encodeSparseCoverage, gridToGeographic, isCovered, manifestV5Schema, SAMPLE_BLOCK_SIZE, MAX_MANIFEST_BYTES, MAX_SAMPLE_VALUES, type ForecastSurfaceV5, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { layerSurface, renderedLayers, mapFrameCount, sourceIntervalHours, createRecipeIdentity, createWholeDomainDescriptors, encodeSparseCoverage, gridToGeographic, isCovered, manifestV5Schema, readerDigest, SAMPLE_BLOCK_SIZE, MAX_MANIFEST_BYTES, MAX_SAMPLE_VALUES, type ForecastSurfaceV5, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 import worker, { createApp } from '../src/index';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
@@ -298,14 +298,36 @@ describe('read-only worker', () => {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000000${i}`);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
       // An earlier build names its own method ids in the manifest's method identity.
-      expect(publication.manifest.method.id).toContain('native-convergence-v3');
-      const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v3', id) };
+      expect(publication.manifest.method.id).toContain('native-convergence-v4');
+      const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v4', id) };
       publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
       return publication;
     }));
     for (const [i, { manifest, samplePoint, objects, shards }] of publications.entries()) {
       const response = await callSparse(new SparseMemoryBucket(objects, shards), `/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
       expect(response.status, await response.clone().text()).toBe(cases[i]![2]);
+      await response.arrayBuffer();
+    }
+  }, 60_000);
+
+  it('reads builds published under an earlier version of a method whose content is unchanged, and no other', async () => {
+    const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!, current = createWholeDomainDescriptors(gfs);
+    const earlier = (descriptors: typeof current, from: string, to: string) => ({ ...descriptors,
+      layers: Object.fromEntries(Object.entries(descriptors.layers).map(([id, layer]) => [id, layer.methodId === from ? { ...layer, methodId: to } : layer])),
+      methods: Object.fromEntries(Object.entries(descriptors.methods).map(([id, method]) => id === from ? [to, { ...method, id: to }] : [id, method])) });
+    const star = current.layers['star-rating']!.methodId, convergence = current.layers['bl-convergence']!.methodId;
+    const both = earlier(earlier(current, star, 'native-star-rating-v1'), convergence, 'native-convergence-v3');
+    const later = earlier(current, star, 'native-star-rating-v9'), renamed = earlier(current, star, 'other-star-rating-v1');
+    const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
+    const cases = [[both, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
+    for (const [i, [descriptors, status]] of cases.entries()) {
+      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000001${i}`);
+      const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
+      const ids = new Set(publication.manifest.layers.map(layer => descriptors.layers[layer]!.methodId)), method = { ...publication.manifest.method, id: [...ids].join('+') };
+      publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
+      const { manifest, samplePoint, objects, shards } = publication;
+      const response = await callSparse(new SparseMemoryBucket(objects, shards), `/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
+      expect(response.status, await response.clone().text()).toBe(status);
       await response.arrayBuffer();
     }
   }, 60_000);
@@ -368,13 +390,16 @@ describe('read-only worker', () => {
   it('reports the current deployment marker without storage reads or caching, while supporting local runs', async () => {
     const local = await call('/healthz');
     expect(local.status).toBe(200);
-    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3', 'layer-bl-w'] });
+    // Each model advertises what its reader admits, as the publisher computes it from the same contracts.
+    const readers = Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product.modelId === 'gfs' ? publication(primary).product : product)])));
+    expect(new Set(Object.values(readers)).size).toBe(PRODUCTS.length);
+    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom'], readers });
     for (const deploymentId of [`${'a'.repeat(40)}-12345-1`, `${'a'.repeat(40)}-12345-2`]) {
       const response = await app.fetch(new Request('https://api.example/healthz'), {
         BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_DEPLOYMENT_ID: deploymentId
       }, ctx);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3', 'layer-bl-w'] });
+      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom'], readers });
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.has('etag')).toBe(false);
     }

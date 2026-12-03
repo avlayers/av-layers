@@ -1,4 +1,4 @@
-import { CONVERGENCE_LAYER_IDS, isConvergenceLayer, publishesNativeProfiles, weatherFieldDefinition, type LayerId, type WeatherLayerId } from '@av/contracts';
+import { CONVERGENCE_LAYER_IDS, isConvergenceLayer, isStarRatingLayer, publishesNativeProfiles, weatherFieldDefinition, type LayerId, type WeatherLayerId } from '@av/contracts';
 import { AUX_LEVEL_IDS, AUX_SURFACE_IDS, type AuxLevelId, type AuxSurfaceId } from './inputs.js';
 
 const DIRECT_SURFACE = {
@@ -15,6 +15,9 @@ const DIRECT_SURFACE = {
 const BL_WIND_CONSUMERS = ['bl-mean-wind-u', 'bl-mean-wind-v'] as const;
 const PBL_CONSUMERS = ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', ...BL_WIND_CONSUMERS, ...CONVERGENCE_LAYER_IDS] as const;
 const PROFILE_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps', 'omegaPaS'] as const satisfies readonly AuxLevelId[];
+/** What `rateStarColumn` reads beyond the frame's core fields: launch wind and gust, storms, low cloud, the PBL fallback, level wind and moisture. */
+const STAR_SURFACE = ['u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'cloudLowPct'] as const satisfies readonly AuxSurfaceId[];
+const STAR_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps'] as const satisfies readonly AuxLevelId[];
 const SCALAR_AUX: Partial<Record<AuxSurfaceId, WeatherLayerId>> = {
   capeJkg: 'cape-jkg', cloudTotalPct: 'cloud-cover-total', cloudLowPct: 'cloud-cover-low'
 };
@@ -43,6 +46,7 @@ export function requiredAuxiliaryFields(layers: readonly LayerId[], requirements
   }
   // Convergence carries the 10 m wind's terrain-following w at ground and the level winds' above it.
   if (layers.some(isConvergenceLayer)) { surface.add('u10mMps'); surface.add('v10mMps'); levels.add('uWindMps'); levels.add('vWindMps'); }
+  if (layers.some(isStarRatingLayer)) { for (const id of STAR_SURFACE) surface.add(id); for (const id of STAR_LEVELS) levels.add(id); }
   if (publishesNativeProfiles(layers)) for (const id of PROFILE_LEVELS) levels.add(id);
   if (surface.has('u10mMps') || surface.has('v10mMps')) { surface.add('u10mMps'); surface.add('v10mMps'); }
   if (levels.has('uWindMps') || levels.has('vWindMps')) { levels.add('uWindMps'); levels.add('vWindMps'); }

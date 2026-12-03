@@ -111,8 +111,11 @@ it('reuses a recently closed loader for the same build and point', () => {
   const build = retainedPointBuild(), other = { lat: 41, lon: -101 };
   const pointSeries = vi.fn(() => ({ load: vi.fn<PointSeriesLoader['load']>(), dispose: vi.fn() }));
   const controller = new PointSeriesController({ pointSeries });
-  controller.open(build, point); controller.open(build, other); controller.open(build, point);
+  controller.open(build, point); controller.open(build, other);
+  // A point within the key's rounding reuses the loader and reports the point that loader samples.
+  controller.open(build, { lat: point.lat + 1e-7, lon: point.lon });
   expect(pointSeries).toHaveBeenCalledTimes(2);
+  expect(controller.current!.point).toEqual(point);
   controller.dispose();
   for (const { value } of pointSeries.mock.results) expect(value.dispose).toHaveBeenCalledOnce();
 });

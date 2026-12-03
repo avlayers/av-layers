@@ -211,7 +211,7 @@ vec3 samplePrepared(vec2 lonLat) {
       vec4 tap = texelFetch(u_wind, ivec2(xs[ix], ys[iy]), 0);
       float w = wx[ix] * wy[iy];
       if (tap.a > 0.5 && w > 0.0) {
-        acc += (tap.rg * 200.0 - 100.0) * w;
+        acc += (tap.rg * 255.0 - 128.0) / 127.0 * 100.0 * w;
         wsum += w;
       }
     }
@@ -312,7 +312,7 @@ void main(void) {
   gl_Position = vec4(baseClip.xy + (offsetCss / (cssViewport * 0.5)) * baseClip.w, baseClip.z, baseClip.w);
   float maxDuration = max(windDraw.trailSteps - 1.0, 1.0) * windDraw.stepSec;
   float ageSec = mix(float(slice + 1), float(slice), positions.x) * windDraw.stepSec;
-  float fade = exp(-ageSec * 0.9) * smoothstep(maxDuration, maxDuration * 0.72, ageSec) * smoothstep(0.08, 0.26, segLen);
+  float fade = exp(-ageSec * 0.9) * (1.0 - smoothstep(maxDuration * 0.72, maxDuration, ageSec)) * smoothstep(0.08, 0.26, segLen);
   vAlpha = windDraw.opacity * fade;
   vCap = vec2(headSlice ? mix(-segLen, ext, positions.x) : -1.0, positions.y * ext);
   vHalfWidth = halfWidth;

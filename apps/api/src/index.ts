@@ -20,7 +20,7 @@ import {
   multiPointSampleResponseSchema,
   profileResponseSchema,
   renderedLayers,
-  ARTIFACT_MAX_ZOOM_CAPABILITY, CONVERGENCE_CAPABILITIES, WHOLE_MOTION_CAPABILITY,
+  ARTIFACT_MAX_ZOOM_CAPABILITY, readerDigest,
   type CatalogModelEntry,
   type LayerId,
   type ModelId,
@@ -156,8 +156,11 @@ function registerJsonRoute(
   });
 }
 
-registerJsonRoute('/healthz', {}, {}, z.object({ ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional() }), c =>
-  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY, ...CONVERGENCE_CAPABILITIES, WHOLE_MOTION_CAPABILITY] }));
+let readers: Promise<Record<string, string>> | undefined;
+registerJsonRoute('/healthz', {}, {}, z.object({ ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional(),
+  readers: z.record(z.string(), z.string()).optional() }), async c =>
+  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY],
+    readers: await (readers ??= Promise.all(Object.entries(products).map(async ([model, product]) => [model, await readerDigest(product)] as const)).then(Object.fromEntries)) }));
 
 // Counts browser fallbacks from the numeric lift map to raster tiles; one log line per report, no storage.
 app.openAPIRegistry.registerPath(
@@ -207,6 +210,7 @@ registerJsonRoute(
             ...catalogMetadata.get(model)!,
             available: true,
             latest: `/v1/models/${model}/latest`,
+            latestBuildId: m.buildId,
             cycle: m.cycle,
             expiresAt: m.expiresAt,
             surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),

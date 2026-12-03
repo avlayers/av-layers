@@ -29,7 +29,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   let center = { lat: 40, lon: -100 };
   let globe = false;
   const latest = vi.fn(async (model: string) => { calls.push(model); return builds[0]!; });
-  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string }[]);
+  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string }[]);
   const session = createForecastSession({
     api: { latest, catalog } as unknown as ApiClient, handoff,
     writer: {
@@ -160,7 +160,7 @@ describe('forecast session', () => {
       const pinned = test.builds[0]!, newer = fixtureBuild({ buildId: '20261030T060000Z-00000000-0000-4000-8000-000000000009',
         expiresAt: new Date(Date.now() + 86_400_000).toISOString(), createdAt: new Date().toISOString() });
       (newer.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
-      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: newer.manifest.cycle }]);
+      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId }]);
       await test.session.checkNewRun();
       expect(test.catalog).not.toHaveBeenCalled();
       later();
@@ -186,6 +186,21 @@ describe('forecast session', () => {
       await test.session.checkNewRun();
       expect(test.catalog).toHaveBeenCalledTimes(2);
       expect(test.calls.some(call => call.includes('"newRun":"A newer'))).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('offers a same-cycle correction of the pinned build as an updated run, and nothing for the build it holds', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const test = harness(), later = () => vi.setSystemTime(Date.now() + 5 * 60_000);
+      await test.session.load('gfs');
+      const pinned = test.builds[0]!.manifest;
+      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: pinned.cycle, latestBuildId: pinned.buildId }]);
+      later(); await test.session.checkNewRun();
+      expect(test.calls.some(call => /"newRun":"[^"]/.test(call))).toBe(false);
+      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: pinned.cycle, latestBuildId: '20261030T060000Z-00000000-0000-4000-8000-000000000010' }]);
+      later(); await test.session.checkNewRun();
+      expect(test.calls).toContain('notices:{"newRun":"Updated gfs run"}');
     } finally { vi.useRealTimers(); }
   });
 });

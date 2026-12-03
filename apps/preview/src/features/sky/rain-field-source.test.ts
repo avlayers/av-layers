@@ -35,11 +35,20 @@ describe('RainFieldSource', () => {
 
   it('samples the texel nearest each Mercator cell centre and leaves invalid or uncovered cells dry', async () => {
     const { prepareGridGeometry } = await import('@av/contracts/geometry');
-    const rates = ratesFromMosaic(mosaic(), grid, prepareGridGeometry(grid), { west: -180, east: -45, south: 0, north: 60 }, 135, 60);
+    const rates = ratesFromMosaic(mosaic(), grid, prepareGridGeometry(grid), { west: -180, east: -45, south: 0, north: 60 }, 135, 60)!;
     expect(rates[30 * 135 + 0]).toBe(2);
     expect(rates[30 * 135 + 78]).toBe(2);
     expect(rates[30 * 135 + 81]).toBe(0);
     expect(Array.from(rates).filter(value => value !== 0 && value !== 2)).toEqual([]);
+  });
+
+  it('reads a crop with no valid rain texel as unknown rain, not dry', async () => {
+    const { prepareGridGeometry } = await import('@av/contracts/geometry');
+    const unknown = mosaic(); unknown.flags.fill(2);
+    expect(ratesFromMosaic(unknown, grid, prepareGridGeometry(grid), { west: -180, east: -45, south: 0, north: 60 }, 135, 60)).toBeNull();
+    const load = vi.fn(async () => unknown);
+    expect(await source(load).decode(rainBuild, 'f001', crop, 'foreground', [], () => true)).toBeNull();
+    expect(unknown.release).toHaveBeenCalled();
   });
 
   it('builds a field from the numeric rain field and releases the mosaic', async () => {

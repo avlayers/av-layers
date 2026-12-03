@@ -111,6 +111,14 @@ requires updraft velocity to exceed `sinkRateMps` (`1.2 m/s` default in
 [`@av/soaring/parameters`](../packages/soaring/src/parameters.ts)); the upper
 crossing with `sinkRateMps` sets the usable thermal depth ([column.ts](../packages/soaring/src/column.ts)).
 
+The cloud limit that caps the usable top is the lower of the surface LCL and
+the first level whose dew-point spread over liquid water is within
+`nearSaturationSpreadC` ([native.ts](../packages/soaring/src/native.ts)). It
+stays over liquid water: cloud base forms there even below freezing. The windgram's
+cloud layers read relative humidity over a liquid–ice mix
+([`effectiveCloudHumidityPercent`](../packages/thermodynamics/src/index.ts)), so on
+cold days they can show cloud above the limit the ceiling uses.
+
 ## Terrain clearance
 
 Method `native-lift-terrain-clearance-v2` supplies unsupported-valley fallback.
@@ -156,11 +164,13 @@ Fine vapor pressure is $e_f=RH_f e_s(T_f)$, and specific humidity is
 $q_f=\epsilon e_f/[p_f-(1-\epsilon)e_f]$, with $p_f$ and $e_f$ in the same
 pressure units. Sensible and latent heat fluxes use the same supported weights.
 
-At height $z$, environmental weights are normalized among validated donors
-within their admitted below-ground support. The solver-owned
+At height $z$, donor $i$ carries $w_i\tau_i(z)$, normalized among validated
+donors, where $\tau_i$ rises linearly from 0 at the bridge bound $h_i-b$ to 1
+at its ground $h_i$. Donors therefore enter without a step, and the ceiling
+moves continuously with the DEM. The ground-supported weights $v_i$ above are
+the same taper at $h_f$. The solver-owned
 [workspace](../packages/soaring/src/column.ts) merges atmospheric heights,
-native grounds and support-entry heights, retaining one-sided temperatures at
-support changes. Raw observation and atmospheric-top checks bound this profile.
+native grounds and ten knots across each donor's bridge, so straight spans follow the curved blend. Raw observation and atmospheric-top checks bound this profile.
 The explicit ground anchor uses the native Float32 crossing tolerance. A
 one-donor, own-ground cell follows the native solve exactly.
 
@@ -219,8 +229,10 @@ layers on GFS, ICON-EU, ICON, RRFS and the WRF runs:
 A 3×3 that is shallow (under 300 m), dark, without upward heat flux, or
 showery (over 1 mm/h) is not evaluated, and so is a cell whose evaluated
 neighbours carry under half the filter's weight on model cells; the domain
-edge does not count against it. Missing heat flux or rain makes a cell
-unavailable.
+edge does not count against it. Missing heat flux at the cell makes it
+unavailable. So does missing rain in a convective 3×3, or missing heat flux
+in a daylight 3×3 with no known convection, unless a known shower there
+already excludes it.
 
 In each column, before any smoothing,
 [`unexplainedW`](../packages/soaring/src/convergence.ts) removes the larger
@@ -295,7 +307,8 @@ top takes up to ¼ away. Thermals over 3.6 m/s hold quality down
 Caps can only lower quality, and the lowest names the reason:
 
 - Wind: the strongest of the boundary-layer mean, the wind at cloud base or
-  thermal top, the strongest within 500 m of the ground, and the wind 1,000 m
+  thermal top, the strongest within 500 m of the ground, the strongest model
+  level from there up to cloud base or thermal top, and the wind 1,000 m
   above model terrain, blended in as relief over 3×3 cells rises from 200 to
   400 m.
 - Gusts: the 10 m gust, less the source window's excess on interval-maximum
@@ -307,7 +320,7 @@ Caps can only lower quality, and the lowest names the reason:
   820 hPa or more; the saturated layer always counts.
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
-- Missing CAPE or rain caps at 3 stars.
+- Missing CAPE, gust or rain caps at 3 stars.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind

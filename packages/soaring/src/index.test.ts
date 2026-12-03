@@ -30,6 +30,9 @@ describe('@av/soaring configurable m/s thresholds and presets', () => {
     expect(usableLiftDepthM(2000, minWStarParaglider * 0.999)).toBeNull();
     // Above the minimum w* threshold yields positive usable lift depth
     expect(usableLiftDepthM(2000, minWStarParaglider * 1.05)).toBeGreaterThan(600);
+    // A custom shape moves the peak: b = 0.4 peaks at ζ = 0.625, where 0.48 × 4 × ∛0.625 × 0.75 ≈ 1.231 m/s beats 1.2.
+    expect(usableLiftDepthM(1000, 0.48, { lenschowShape: 0.4 })).toBeCloseTo(851.469, 2);
+    expect(usableLiftDepthM(1000, 0.48, { lenschowShape: 0.2 })).toBe(1000);
   });
 
   it('allows overriding sinkRateMps, minimumThermalVelocityMps, and dryLapseRateKperM in deriveLift', () => {

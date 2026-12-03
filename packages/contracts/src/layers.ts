@@ -80,15 +80,25 @@ export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
 export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating';
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
-  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : 1}`;
-/** Bump with any change to the star rating's inputs, constants or outputs. */
-export const STAR_RATING_METHOD_VERSION = 1;
+  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
+    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
 /**
- * Version 3 removes terrain-forced motion and wave from each column and filters the rest at about one cell;
- * version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
+ * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 2 keeps a level within
+ * Float32 rounding of the parcel as neutral, so lift runs on through it; version 1 stopped there.
+ */
+export const NATIVE_PARCEL_METHOD_VERSION = 2;
+/**
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 2 caps a missing gust
+ * at 3 stars and counts the strongest level wind inside the climb; version 1 did neither.
+ */
+export const STAR_RATING_METHOD_VERSION = 2;
+/**
+ * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
+ * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave
+ * from each column and filters the rest at about one cell; version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
  * layer mean and a 10 m terrain estimate.
  */
-export const CONVERGENCE_METHOD_VERSION = 3;
+export const CONVERGENCE_METHOD_VERSION = 4;
 /** Whether a published convergence layer's `methodId` is version 1 (see `CONVERGENCE_METHOD_VERSION`). */
 export const isWholeMotionConvergence = (methodId: string): boolean => methodId.endsWith('-v1');
 

@@ -280,8 +280,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     lastRunCheck = now;
     try {
       const entry = (await api.catalog()).find(model => model.model === current.manifest.model);
-      if (destroyed || build !== current || !entry?.available || !entry.cycle || !(Date.parse(entry.cycle) > Date.parse(current.manifest.cycle))) return;
-      writer.notices({ newRun: `New ${current.manifest.model} run` });
+      if (destroyed || build !== current || !entry?.available || !entry.latestBuildId || entry.latestBuildId === current.manifest.buildId) return;
+      // A later cycle is a new run; the same or an earlier one is a correction or rollback of this run.
+      const newer = entry.cycle !== undefined && Date.parse(entry.cycle) > Date.parse(current.manifest.cycle);
+      writer.notices({ newRun: `${newer ? 'New' : 'Updated'} ${current.manifest.model} run` });
     } catch { /* Best effort: the next check retries. */ }
   }
 

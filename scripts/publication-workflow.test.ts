@@ -2,19 +2,19 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
-import { canonicalGridJson, createSparseCoverage, encodeSparseCoverage, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
+import { canonicalGridJson, createSparseCoverage, readerDigest, encodeSparseCoverage, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { BUILD_BUDGETS, LEGACY_FORECAST_ELAPSED_MS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/validate.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
-const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), capability: vi.fn() }));
+const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), capability: vi.fn(), reader: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
   completeForecastControlShard: async (_store: unknown, _plan: unknown, _shard: unknown, _path: unknown, build: () => Promise<string>) => { await build(); }
 }));
-vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiHasCapability: fake.capability }));
+vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiHasCapability: fake.capability, apiReaderDigest: fake.reader }));
 vi.mock('../apps/batch/src/parallel.js', () => ({ createForecastPlan: fake.plan, readBuildPlan: fake.readPlan, buildForecastShard: fake.shard, finalizeForecastBuild: fake.finalize, verifyBuildReceipts: fake.verifyReceipts }));
 vi.mock('../apps/batch/src/providers.js', async () => {
   const { sourceCycle } = await import('../apps/batch/src/source.js');
@@ -40,6 +40,7 @@ const revision = 'a'.repeat(40);
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
 let manifest: ManifestV5;
 beforeEach(() => {
+  fake.reader.mockReset().mockImplementation(async (_url: URL, model: string) => readerDigest(getProduct(model)!));
   vi.clearAllMocks();
   for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
   ({ manifest } = v5ResumeFixture());
@@ -117,27 +118,15 @@ it.each([
   expect(fake.capability).toHaveBeenCalledTimes(probed ? 1 : 0);
   if (probed) expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), 'artifact-max-zoom', { signal: expect.any(AbortSignal) });
 });
-it.each([2, 3])('refuses to publish convergence method version %i to an API that does not accept it', async version => {
-  const built = { ...manifest, method: { ...manifest.method, id: `${manifest.method.id}+native-convergence-v${version}` } };
-  const validate = () => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: built, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
-  validate(); fake.capability.mockReset().mockResolvedValue(false);
-  await expect(finalizeAndPublish()).rejects.toThrow(`does not accept this build's convergence method (convergence-v${version})`);
-  expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), `convergence-v${version}`, { signal: expect.any(AbortSignal) });
+it.each([[undefined, 'unreachable or reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
+  const validate = () => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
+  validate(); fake.reader.mockReset().mockResolvedValue(digest);
+  await expect(finalizeAndPublish()).rejects.toThrow(message);
+  expect(fake.reader).toHaveBeenCalledWith(new URL('https://api.example'), 'gfs', { signal: expect.any(AbortSignal) });
   expect(fake.publish).not.toHaveBeenCalled();
-  validate(); fake.capability.mockResolvedValue(true);
+  validate(); fake.reader.mockResolvedValue(await readerDigest(getProduct('gfs')!));
   await finalizeAndPublish();
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', built, expect.anything());
-});
-it('refuses to publish a build with bl-w to an API that does not admit the layer', async () => {
-  const built = { ...manifest, layers: [...manifest.layers, 'bl-w'] };
-  const validate = () => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: built, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
-  validate(); fake.capability.mockReset().mockResolvedValue(false);
-  await expect(finalizeAndPublish()).rejects.toThrow('does not admit the bl-w layer');
-  expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), 'layer-bl-w', { signal: expect.any(AbortSignal) });
-  expect(fake.publish).not.toHaveBeenCalled();
-  validate(); fake.capability.mockResolvedValue(true);
-  await finalizeAndPublish();
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', built, expect.anything());
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
 });
 it('refuses to publish coarse raster archives to an API that does not serve them', async () => {
   const coarse = { ...manifest, artifacts: manifest.artifacts.map(artifact => ({ ...artifact, maxZoom: 0 })) };

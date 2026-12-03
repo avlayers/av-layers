@@ -20,7 +20,7 @@ it.each(['gfs', 'icon-eu'].flatMap(modelId => (['v2', 'v1', 'pre-upfit'] as cons
 it('describes today\'s method apart from every earlier generation', () => {
   const descriptors = createWholeDomainDescriptors(PRODUCTS.find(product => product.modelId === 'gfs')!);
   const method = descriptors.methods[descriptors.layers['bl-convergence']!.methodId]!;
-  expect(method.id).toBe('native-convergence-v3');
+  expect(method.id).toBe('native-convergence-v4');
   expect(method.parameters).toMatchObject({ minimumFilterSigmaM: 1500, windConvergenceFilterSigmaM: 6000, aloftReachCells: 1 });
   expect(method.requiredInputs.length).toBeLessThanOrEqual(16);
 });

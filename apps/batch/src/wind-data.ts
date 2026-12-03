@@ -131,7 +131,8 @@ const SUPPORT_SCRATCH = new Uint8Array(8);
 
 /**
  * Aggregates up to four inputs of one lift layer. Outside or missing inputs win when they
- * outnumber covered ones; valid wins ties with no-lift, no-lift wins ties with unavailable.
+ * outnumber covered ones, then unavailable when it outnumbers valid and no-lift together;
+ * valid wins ties with no-lift, no-lift wins ties with unavailable.
  */
 export function aggregateLift(inputs: readonly LiftCell[], count = inputs.length): LiftCell {
   let valid = 0, noLift = 0, unavailable = 0, outside = 0, validSum = 0, noLiftSum = 0;
@@ -148,6 +149,8 @@ export function aggregateLift(inputs: readonly LiftCell[], count = inputs.length
   }
   const covered = valid + noLift + unavailable;
   if (covered === 0 || covered < outside) return { value: 0, flags: STATUS_OUTSIDE };
+  // Mostly unknown children say too little to stand for the parent.
+  if (unavailable > valid + noLift) return { value: 0, flags: STATUS_UNAVAILABLE };
   if (valid > 0 && valid >= noLift) {
     let flags = STATUS_VALID;
     for (let bit = 2; bit < 8; bit++) if (support[bit]! >= Math.ceil(valid / 2)) flags |= 1 << bit;

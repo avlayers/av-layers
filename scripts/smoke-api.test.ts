@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5 } from '../tests/forecast-fixture.js';
-import { apiHasCapability, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHasCapability, apiReaderDigest, availableModels, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -226,7 +226,7 @@ describe('deployment publication readiness', () => {
         'cf-cache-status': 'HIT', age: '0', 'x-av-response-cache': 'not-applicable'
       } });
     });
-    return { latest, sample, options: { baseUrl: 'https://api.example', expectedDeploymentId: deploymentId, fetchImpl } };
+    return { latest, sample, options: { baseUrl: 'https://api.example', expectedDeploymentId: deploymentId, availableBefore: new Map<string, string | undefined>(), fetchImpl } };
   }
 
   it.each(['publication-unavailable', 'not-retained', true] as const)('probes published models when the event-driven model status is %s', async state => {
@@ -315,11 +315,27 @@ describe('deployment publication readiness', () => {
     await expect(probeApi({ ...options, model: eventModel })).rejects.toThrow(`Catalog reports no publication for ${eventModel}`);
   });
 
-  it('fails when no registered model has a publication', async () => {
+  it('deploys an environment with no publication yet, and fails a deploy that loses one', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { latest, options } = fixture(catalog().map(entry => ({ model: entry.model, available: false, error: 'publication-invalid' })));
-    await expect(verifyApiDeployment(options)).rejects.toThrow('Catalog reports no publication for any forecast model');
+    await expect(verifyApiDeployment(options)).resolves.toBeUndefined();
     expect(latest).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('no model has a publication yet'));
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    for (const expiresAt of [undefined, future]) {
+      await expect(verifyApiDeployment({ ...options, availableBefore: new Map([[scheduledModel, expiresAt]]) })).rejects.toThrow(`lost the publication of ${scheduledModel}`);
+    }
+    // A build that expired while the deploy ran was not lost by it.
+    await expect(verifyApiDeployment({ ...options, availableBefore: new Map([[scheduledModel, new Date(Date.now() - 1000).toISOString()]]) })).resolves.toBeUndefined();
+  });
+
+  it('takes the models available before a deploy from the catalog, or none when it cannot answer', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const expiresAt = '2026-12-04T00:00:00Z';
+    const { options } = fixture(catalog().map(entry => entry.model === eventModel ? { ...entry, available: false, error: 'not-retained' } : { ...entry, expiresAt }));
+    await expect(availableModels(options)).resolves.toEqual(new Map(catalog().map(entry => entry.model).filter(model => model !== eventModel).map(model => [model, expiresAt])));
+    await expect(availableModels({ ...options, fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toEqual(new Map());
   });
 
   it.each([
@@ -517,6 +533,13 @@ describe('API capability probe', () => {
     await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({ ok: true, capabilities: ['x'] }) as unknown as typeof fetch })).resolves.toBe(false);
     await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({}, 503) as unknown as typeof fetch })).resolves.toBe(false);
     await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toBe(false);
+  });
+  it('reads a model\'s reader digest from /healthz and treats anything else as absent', async () => {
+    const respond = (body: unknown) => vi.fn(async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
+    await expect(apiReaderDigest(base, 'gfs', { fetchImpl: respond({ ok: true, readers: { gfs: 'a'.repeat(64) } }) })).resolves.toBe('a'.repeat(64));
+    for (const body of [{ ok: true }, { readers: { icon: 'b' } }, { readers: { gfs: 1 } }, { readers: [] }]) {
+      await expect(apiReaderDigest(base, 'gfs', { fetchImpl: respond(body) })).resolves.toBeUndefined();
+    }
   });
   it('propagates the caller abort', async () => {
     const controller = new AbortController(); controller.abort(new Error('stop'));

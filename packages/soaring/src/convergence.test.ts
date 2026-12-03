@@ -26,6 +26,20 @@ describe('boundaryLayerW', () => {
     expect(value).toBeGreaterThan(0.9);
   });
 
+  it('integrates a linear ramp exactly, on dense and sparse profiles', () => {
+    // Mass-weighted mean height of [l, h] AGL under p ∝ exp(−z/H), for w = z / 1000.
+    const l = 375, h = 1500, H = scaleHeightM;
+    const exact = ((l + H) * Math.exp(-l / H) - (h + H) * Math.exp(-h / H)) / (Math.exp(-l / H) - Math.exp(-h / H)) / 1000;
+    expect(mean(column(z => (z - terrainM) / 1000), 1500)).toBeCloseTo(exact, 9);
+    expect(mean(column(z => (z - terrainM) / 1000, [2000, 2500]), 1500)).toBeCloseTo(exact, 9);
+  });
+
+  it('is unavailable where pressure does not fall with height', () => {
+    const levels = column(() => 1);
+    levels[2] = { ...levels[2]!, pressureHpa: levels[1]!.pressureHpa! + 1 };
+    expect(mean(levels, 1500)).toBeNull();
+  });
+
   it('uses the terrain-following ground w below the first level', () => {
     // Depth 600 m spans 650–1100 m; with no level below 1000 m, ground w carries the lower part.
     const calm = mean(column(() => 0), 600, 0)!, forced = mean(column(() => 0, [1000, 1200, 1500]), 600, 1)!;

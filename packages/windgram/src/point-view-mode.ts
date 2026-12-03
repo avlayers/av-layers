@@ -110,7 +110,8 @@ export function resolveInitialWindowStartKey(
 /**
  * Identifies the day with the highest peak thermal score among candidate `dayKeys` (only when >= 2 days
  * exist and at least one day has positive usable lift or convective velocity w* >= 0.4 m/s). The score is
- * the best hour's (usable depth + 320 × w*) × surface-wind factor; missing terrain or wind never raises it.
+ * the best hour's (usable depth + 320 × w*) × surface-wind factor; missing terrain or wind never raises it, and a
+ * star-rating hazard hour (storm, showers, rain, gusts, gale) scores nothing.
  */
 export function findBestSoaringDayKey(
   dayKeys: readonly string[],
@@ -122,6 +123,7 @@ export function findBestSoaringDayKey(
       terrainM: number | null;
       thermalVelocityMps: number | null;
       surfaceWindMps?: number | null;
+      hazard?: boolean;
     }
   >,
 ): string | null {
@@ -136,7 +138,7 @@ export function findBestSoaringDayKey(
     let rawMaxWStar = 0;
     for (const h of hours) {
       const fh = forecastHourByValidAt.get(h.validAt);
-      if (!fh) continue;
+      if (!fh || fh.hazard) continue;
       // Missing inputs never help a day: unknown terrain adds no depth, unknown wind takes the strong-wind factor.
       const agl = fh.usableLiftTopM !== null && fh.terrainM !== null ? Math.max(0, fh.usableLiftTopM - fh.terrainM) : 0;
       const wStar = fh.thermalVelocityMps !== null ? Math.max(0, fh.thermalVelocityMps) : 0;

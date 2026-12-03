@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gridVectorToEarth, LAYERS, prepareGridGeometry, setBit, validateSampleCell, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid } from '@av/contracts';
+import { CONVERGENCE_PARAMETERS } from '@av/soaring';
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
@@ -15,9 +16,10 @@ const metresPerCell = 0.02 * Math.PI / 180 * 6371229;
 const layers = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const;
 
 /** `w` and `wind` may vary by level height `z` (m MSL); the 10 m wind is `wind` without one. */
-function fixture(w: (x: number, y: number, z: number) => number = () => 0.5, wind: (x: number, y: number, z?: number) => [number, number] = () => [0, 0], hour = 12, profile = SHALLOW, grid: Grid = LATLON) {
+function fixture(w: (x: number, y: number, z: number) => number = () => 0.5, wind: (x: number, y: number, z?: number) => [number, number] = () => [0, 0], hour = 12, profile = SHALLOW, grid: Grid = LATLON,
+  acquired: (x: number, y: number) => boolean = () => true) {
   const levels = profile.hpa;
-  const active = Uint32Array.from({ length: size * size }, (_, i) => i), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, 1);
+  const active = Uint32Array.from({ length: size * size }, (_, i) => i).filter(i => acquired(i % size, Math.floor(i / size))), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, 1);
   const each = (f: (x: number, y: number) => number) => Float32Array.from(active, i => f(i % size, Math.floor(i / size)));
   const aux = (f: (x: number, y: number) => number): AuxField => ({ values: each(f), missing: new Uint8Array(active.length) });
   frame.precipitationMmPerHour!.fill(0);
@@ -254,6 +256,27 @@ describe('boundary-layer convergence', () => {
     expect(wind[centre - 2]).toBeLessThan(0.35e-4);
   });
 
+  it('filters like a direct masked 2-D Gaussian where a row centre is not acquired', () => {
+    // (7, 8) is outside the acquired mask; (8, 8) beside it still sits in the centre's kernel.
+    const hole = (x: number, y: number) => !(x === 7 && y === 8), impulse = (x: number, y: number) => x === 8 && y === 8 ? 1 : 0;
+    const column = derive(fixture(() => 1))['bl-convergence']!.values[centre]!;
+    const index = (x: number, y: number) => Uint32Array.from({ length: size * size }, (_, i) => i).filter(i => hole(i % size, Math.floor(i / size))).indexOf(y * size + x);
+    const fields = derive(fixture(impulse, undefined, 12, SHALLOW, LATLON, hole));
+    const { filterWidthCells, minimumFilterSigmaM, filterTruncationSigmas } = CONVERGENCE_PARAMETERS;
+    const sigma = Math.max(filterWidthCells * metresPerCell, minimumFilterSigmaM), step = Math.round(metresPerCell / sigma * 256) / 256;
+    const radius = Math.min(12, Math.ceil(filterTruncationSigmas / step));
+    let total = 0, weight = 0;
+    for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+      const x = 7 + dx, y = 7 + dy;
+      if (x < 0 || y < 0 || x >= size || y >= size || !hole(x, y)) continue;
+      const tap = Math.exp(-((dx * step) ** 2 + (dy * step) ** 2) / 2);
+      total += tap * impulse(x, y) * column; weight += tap;
+    }
+    expect(fields['bl-convergence']!.flags[index(7, 7)]).toBe(STATUS_VALID);
+    expect(fields['bl-convergence']!.values[index(7, 7)]).toBeCloseTo(total / weight, 4);
+    expect(total / weight).toBeGreaterThan(0.05);
+  });
+
   it('smooths a one-cell spike and keeps the filter centred', () => {
     const fields = derive(fixture((x, y) => x === 7 && y === 7 ? 1 : 0));
     const peak = fields['bl-convergence']!.values[centre]!, beside = fields['bl-convergence']!.values[centre + 1]!;
@@ -288,8 +311,23 @@ describe('boundary-layer convergence', () => {
     // Unknown flux or rain is unavailable, not a stable or dry answer.
     const noFlux = fixture(); noFlux.frame.missing.sensibleHeatFlux.fill(1);
     expect(derive(noFlux)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+    // Unknown flux beside a daylight 3×3 that is otherwise stable may hide the heating; after dark it cannot.
+    for (const [hour, status] of [[12, STATUS_UNAVAILABLE], [24, STATUS_NO_LIFT]] as const) {
+      const besideFlux = fixture(undefined, undefined, hour); besideFlux.frame.sensibleHeatFluxWm2.fill(-5); besideFlux.frame.missing.sensibleHeatFlux[centre + 1] = 1;
+      expect(derive(besideFlux)['bl-convergence']!.flags[centre]).toBe(status);
+    }
     const noRain = fixture(); noRain.frame.missing.precipitation![centre] = 1;
     expect(derive(noRain)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+    // Its own unknown rain still yields to a known shower beside it, and to a 3×3 with no convection.
+    noRain.frame.precipitationMmPerHour![centre - 1] = 2;
+    expect(derive(noRain)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
+    const darkNoRain = fixture(undefined, undefined, 24); darkNoRain.frame.missing.precipitation![centre] = 1;
+    expect(derive(darkNoRain)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
+    // So is unknown rain beside the cell, unless a known shower there already excludes it.
+    const besideRain = fixture(); besideRain.frame.missing.precipitation![centre + 1] = 1;
+    expect(derive(besideRain)['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
+    besideRain.frame.precipitationMmPerHour![centre - 1] = 2;
+    expect(derive(besideRain)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
   });
 
   it('gates on darkness whichever other layers are requested', () => {

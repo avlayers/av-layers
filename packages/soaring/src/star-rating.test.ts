@@ -9,8 +9,8 @@ const GROUND = 500;
 const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0 };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
-interface Case { w: number; h: number; cuPot: number; odPot?: number; rhTop?: number; wair?: number; w10?: number; g10?: number;
-  wlow?: number; crest?: number; relief?: number; cape?: number | null; low?: number; daylight?: boolean }
+interface Case { w: number; h: number; cuPot: number; odPot?: number; rhTop?: number; wair?: number; w10?: number; g10?: number | null;
+  wlow?: number; climb?: number; crest?: number; relief?: number; cape?: number | null; low?: number; daylight?: boolean }
 /** A column whose usable height is `h` above model ground: the cloud limit sits there under a deep dry top. */
 function input(c: Case): StarRatingInput {
   const top = GROUND + 3000;
@@ -19,8 +19,8 @@ function input(c: Case): StarRatingInput {
     thermalTopM: top, thermalVelocityMps: c.w, effectiveCloudLimitM: GROUND + c.h,
     surfaceLclM: top - c.cuPot, mixedLayerLclM: top - (c.odPot ?? -300), saturatedLayerM: null,
     thermalTopRhPercent: c.rhTop ?? 60, surfacePressureHpa: 950,
-    wind10mMps: kmh(c.w10 ?? 10), gust10mMps: kmh(c.g10 ?? 18), blMeanWindMps: kmh(c.wair ?? 12), cloudBaseWindMps: kmh(c.wair ?? 12),
-    crestWindMps: kmh(c.crest ?? 0), lowWindMps: kmh(c.wlow ?? 0), capeJkg: c.cape === undefined ? 150 : c.cape, lowCloudPercent: c.low ?? 10
+    wind10mMps: kmh(c.w10 ?? 10), gust10mMps: c.g10 === null ? null : kmh(c.g10 ?? 18), blMeanWindMps: kmh(c.wair ?? 12), cloudBaseWindMps: kmh(c.wair ?? 12),
+    crestWindMps: kmh(c.crest ?? 0), lowWindMps: kmh(c.wlow ?? 0), climbWindMps: c.climb === undefined ? null : kmh(c.climb), capeJkg: c.cape === undefined ? 150 : c.cape, lowCloudPercent: c.low ?? 10
   };
 }
 const rate = (c: Case, rain: number | null = 0, model = PARAMETERISED, near: 0 | 1 | 2 = 0) =>
@@ -65,6 +65,18 @@ describe('star rating worked examples', () => {
   });
   it('holds back very strong thermals', () => {
     expect(rate({ w: 4.6, h: 3000, cuPot: -400, wair: 15 })).toMatchObject({ stars: 3.5, factor: 'strong-thermals' });
+  });
+  it('never rates a column higher for a missing gust', () => {
+    const day = { w: 3, h: 2200, cuPot: 300 };
+    expect(rate({ ...day, g10: 50 })).toMatchObject({ status: 'hazard', factor: 'gusts' });
+    expect(rate({ ...day, g10: null })).toMatchObject({ status: 'valid', stars: 3, factor: 'hazard-data-missing' });
+    expect(rate(day).stars).toBeGreaterThan(3);
+  });
+  it('counts a jet inside the climb as wind through it', () => {
+    const day = { w: 3, h: 2200, cuPot: 300 };
+    expect(rate({ ...day, climb: 30 })).toMatchObject({ factor: 'wind-aloft' });
+    expect(rate({ ...day, climb: 30 }).stars).toBeLessThan(rate(day).stars!);
+    expect(rate({ ...day, climb: 72 })).toMatchObject({ status: 'hazard', factor: 'wind-aloft' });
   });
   it('makes interval-maximum gusts a hazard after the window support', () => {
     const icon = { ...PARAMETERISED, gustWindowH: 1 };
