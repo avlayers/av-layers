@@ -33,8 +33,14 @@ export default tseslint.config(
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': ['error',
-        { selector: 'AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]', message: 'Only the imperative islands set innerHTML.' },
-        { selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal', message: 'JSX style sets custom properties (--name) only.' },
+        {
+          selector: 'AssignmentExpression > MemberExpression.left:matches([property.name=/^(innerHTML|outerHTML)$/], [property.value=/^(innerHTML|outerHTML)$/]), CallExpression[callee.property.name="insertAdjacentHTML"], JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+          message: 'Only the imperative islands write HTML.'
+        },
+        {
+          selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
+          message: 'JSX style is an object literal of custom properties (--name).'
+        },
         { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
         { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' }
       ]

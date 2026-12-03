@@ -110,9 +110,9 @@
     position: relative; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
     border: 0; border-radius: 8px; background: var(--av-surface-hover); color: var(--av-text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
   }
-  /* Stacked 6 px apart: neighbours split the gap, the ends pad outward. */
+  /* Stacked 6 px apart: neighbours split the gap. The first sits 1 px under the head tools and leaves them their pad; the last pads outward. */
   .point-action::before { top: -3px; bottom: -3px; }
-  .point-action:first-child::before { top: -8px; }
+  .point-action:first-child::before { top: 0; }
   .point-action:last-child::before { bottom: -8px; }
   .point-action[aria-disabled="true"], .point-close[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
   .point-body {

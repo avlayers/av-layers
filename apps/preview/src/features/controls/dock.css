@@ -125,7 +125,7 @@
   .capsule-ref-option:disabled { cursor: default; }
   @media (max-width: 400px) { .capsule-ref-option { min-width: 32px; padding: 0 6px; } }
 
-  @media (max-height: 560px) {
+  @media (max-height: 560px) and (orientation: landscape) {
     .map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }
     /* Readout and controls beside the rail and days, as on desktop: two rows instead of three. */
     .map-dock { grid-template-columns: 228px minmax(0, 1fr); grid-template-areas: "readout rail" "key days"; column-gap: 14px; }

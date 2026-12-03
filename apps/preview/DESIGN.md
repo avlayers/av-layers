@@ -71,8 +71,8 @@ more than the class.
   motion; a busy control keeps a static cue.
 - Hit areas: `base.css` pads every button and summary to `--av-hit` (44 px)
   with `::before`. Where neighbours touch, a view trims the pad so they split
-  the gap. Keep `overflow` visible on a control's ancestors so the pad stays
-  whole.
+  the gap. Windgram hour bars, 3 px apart, keep their box. Keep `overflow`
+  visible on a control's ancestors so the pad stays whole.
 
 ## Breakpoints
 
@@ -82,6 +82,7 @@ more than the class.
 | wide | `(min-width: 761px)` |
 | narrow | `(max-width: 400px)` |
 | short | `(max-height: 560px)` |
+| landscape | `(max-height: 560px) and (orientation: landscape)` |
 | hover | `(hover: hover)` |
 | touch | `(hover: none) and (pointer: coarse)` |
 
@@ -124,11 +125,18 @@ planner its undo and delete keys.
 
 `pnpm lint` runs [stylelint](../../stylelint.config.mjs) on these sheets
 (colours through `var(`, no ID selectors or `.is-*` classes, `data-chrome` and
-raw colours only in `tokens.css`, `!important` only in `base.css`, breakpoints
-from the table) and [ESLint](../../eslint.config.mjs) on the views (`innerHTML`
-only in the islands, JSX `style` sets custom properties, JSX text up to eight
-words, titles up to 40 characters). `pnpm preview:screens` probes every control
-for a 44 px target.
+raw colours, custom properties included, only in `tokens.css`, `!important`
+only in `base.css`, breakpoints from the table) and
+[ESLint](../../eslint.config.mjs) on the views (HTML written only in the
+islands, JSX `style` an object literal of custom properties, JSX text up to
+eight words, titles up to 40 characters).
+
+`pnpm preview:screens` probes every button, summary and link button for a
+44 px target: 21.5 px from its centre on each axis it reaches itself or a
+neighbour in a `[role=group]`, `aside` or `section` holding both, and no other
+control's pad covers its centre. Exempt: MapLibre's controls, inline
+disclosures and text links, `.sr-only`, and the Windgram key at the foot of its
+scroll box.
 
 ## Copy
 
@@ -138,3 +146,5 @@ characters, without em-dash clauses; keys named with `aria-keyshortcuts`.
 ## Targets
 
 - Selector specificity at most `0,2,0`.
+- `font-size` (87 declarations), `border-radius` (76), `z-index` (45) and
+  transition durations (14) through `var(`; most values have one reader.

@@ -137,6 +137,11 @@
     height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;
     color: var(--av-text); font-size: 12px; font-weight: 650; cursor: pointer;
   }
+  /* Touching choices and swatches 4 px apart split the gap; the ends pad outward. */
+  .more-choices > :not(:first-child)::before { left: 0; }
+  .more-choices > :not(:last-child)::before { right: 0; }
+  .more-swatch:not(:first-child)::before { left: -3px; }
+  .more-swatch:not(:last-child)::before { right: -3px; }
   .more-choices button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .more-pause { display: grid; place-items: center; width: 28px; padding: 0; background: var(--av-surface-subtle); }
   .more-swatches { display: inline-flex; flex: none; gap: 4px; }
