@@ -12,27 +12,28 @@ export interface PackedSamplePlan {
 
 /** Decode one channel in the original contributor order; repeated wrap contributors remain repeated. */
 export function packedCellsFromRange(plan: PackedSamplePlan, bytes: Uint8Array, channel: number): Cell[] {
-  if (plan.recordBytes !== CELL_BYTES) throw new RangeError('Scalar decoding requires five-byte records');
   if (!plan.channels.includes(channel)) throw new RangeError('Channel was not requested by pack plan');
-  if (bytes.byteLength !== plan.byteRange.length) throw new RangeError('Unexpected packed range byte count');
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return plan.contributorRanks.map(rank => {
-    const offset = (rank * plan.channelCount + channel) * CELL_BYTES - plan.byteRange.offset;
-    if (offset < 0 || offset + CELL_BYTES > bytes.byteLength) throw new RangeError('Cell outside packed range');
-    return { value: view.getFloat32(offset, true), flags: view.getUint8(offset + 4) };
-  });
+  return channelCells(plan, scalarView(plan, bytes), channel);
 }
 
 /** Decode every selected channel, in `plan.channels` order, as `packedCellsFromRange` decodes one. */
 export function packedChannelCellsFromRange(plan: PackedSamplePlan, bytes: Uint8Array): Cell[][] {
+  const view = scalarView(plan, bytes);
+  return plan.channels.map(channel => channelCells(plan, view, channel));
+}
+
+function scalarView(plan: PackedSamplePlan, bytes: Uint8Array): DataView {
   if (plan.recordBytes !== CELL_BYTES) throw new RangeError('Scalar decoding requires five-byte records');
   if (bytes.byteLength !== plan.byteRange.length) throw new RangeError('Unexpected packed range byte count');
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return plan.channels.map(channel => plan.contributorRanks.map(rank => {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+function channelCells(plan: PackedSamplePlan, view: DataView, channel: number): Cell[] {
+  return plan.contributorRanks.map(rank => {
     const offset = (rank * plan.channelCount + channel) * CELL_BYTES - plan.byteRange.offset;
-    if (offset < 0 || offset + CELL_BYTES > bytes.byteLength) throw new RangeError('Cell outside packed range');
+    if (offset < 0 || offset + CELL_BYTES > view.byteLength) throw new RangeError('Cell outside packed range');
     return { value: view.getFloat32(offset, true), flags: view.getUint8(offset + 4) };
-  }));
+  });
 }
 
 /** Borrow one record per contributor in the original sample order. */

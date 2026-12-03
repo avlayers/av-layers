@@ -181,8 +181,8 @@ fine grid, else the native one) × one local day of frames (24 at most) × the
 route layers with the `/samples` reader. Ranges within 64 KiB join, so a pack
 reads one range per shard under a 4 MiB budget. A day can span two 24-frame
 shard groups: a WRF-NZ Alps pack reads about 0.8 MB from each. Samples stream
-into typed arrays: a fully covered 24-frame fixture pack takes about 70 ms in
-Node. Clients
+into typed arrays: a fully covered 24-frame fixture pack across two groups
+takes about 70 ms and under 20 MB of heap in Node. Clients
 reduce the cells around a point as `/samples` does and reject packs over
 [`MAX_ROUTE_PACK_BYTES`](../packages/contracts/src/route-pack.ts). Packs are
 immutable per build, so the edge and the browser serve repeats.

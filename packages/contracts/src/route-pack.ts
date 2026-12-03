@@ -19,7 +19,7 @@ export const ROUTE_LAYERS = [
 /** Grid cells along each side of a pack: one sample block, so a pack reads one stored block per shard. */
 export const ROUTE_PACK_SIDE = SAMPLE_BLOCK_SIZE;
 /** Most frames in a pack. */
-export const ROUTE_PACK_FRAMES = 24;
+const ROUTE_PACK_FRAMES = 24;
 /** Packs change over at this local solar hour, when nobody flies. */
 const ROUTE_PACK_DAY_START_HOUR = 3;
 /** A pack's bytes before compression stay under this. */

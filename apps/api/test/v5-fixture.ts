@@ -64,28 +64,32 @@ function denseMask(grid: Grid, maxZoom: number, active: (x: number, y: number) =
 
 interface SurfaceFixture { surface: ForecastSurfaceV5; mask: SparseCoverageMask; layout: ShardedSamplePackLayout; bytes: Uint8Array; objects: Map<string, Uint8Array>; shardSha: Map<string, string> }
 
-function buildSurface(product: ProductDefinition, grid: Grid, id: string, kind: 'native' | 'fine', layers: LayerId[], frameCount: number, active: (x: number, y: number) => boolean, value: (channel: number, x: number, y: number) => { value: number; flags: number }, prefix: string, masterZoom: number, coveredTile: boolean): SurfaceFixture {
+function buildSurface(product: ProductDefinition, grid: Grid, id: string, kind: 'native' | 'fine', layers: LayerId[], frameCount: number, active: (x: number, y: number) => boolean, value: (channel: number, x: number, y: number) => { value: number; flags: number }, prefix: string, masterZoom: number, coveredTile: boolean, groupFrames = frameCount): SurfaceFixture {
   const mask = denseMask(grid, masterZoom, active, product.bounds);
   if (coveredTile) mask.tiles[0] = 1;
   const description = describeSparseCoverage(mask, product);
   const coveragePrefix = `coverage/${description.hash}`;
-  const channelCount = frameCount * layers.length;
-  const layout = prepareShardedSamplePackLayout(grid, mask.coverage.blockIds, channelCount);
-  if (layout.shards.length !== 1) throw new Error('Compact fixture expects one shard');
-  const bytes = new Uint8Array(layout.byteLength), view = new DataView(bytes.buffer);
-  for (let i = 0; i < layout.blockCount; i++) {
-    const block = layout.block(i);
-    for (let y = 0; y < block.height; y++) for (let x = 0; x < block.width; x++) {
-      const gx = grid.wrapLongitude ? (block.column + x) % grid.width : block.column + x, gy = block.row + y;
-      for (let channel = 0; channel < channelCount; channel++) {
-        const cell = value(channel, gx, gy);
-        const offset = block.byteOffset + ((y * block.width + x) * channelCount + channel) * CELL_BYTES;
-        view.setFloat32(offset, cell.value, true);
-        view.setUint8(offset + 4, cell.flags);
+  const channelCount = frameCount * layers.length, groups: { key: string; sha: string; bytes: Uint8Array; layout: ShardedSamplePackLayout; firstFrame: number; frames: number }[] = [];
+  for (let firstFrame = 0; firstFrame < frameCount; firstFrame += groupFrames) {
+    const frames = Math.min(groupFrames, frameCount - firstFrame), channels = frames * layers.length;
+    const layout = prepareShardedSamplePackLayout(grid, mask.coverage.blockIds, channels);
+    if (layout.shards.length !== 1) throw new Error('Compact fixture expects one shard');
+    const bytes = new Uint8Array(layout.byteLength), view = new DataView(bytes.buffer);
+    for (let i = 0; i < layout.blockCount; i++) {
+      const block = layout.block(i);
+      for (let y = 0; y < block.height; y++) for (let x = 0; x < block.width; x++) {
+        const gx = grid.wrapLongitude ? (block.column + x) % grid.width : block.column + x, gy = block.row + y;
+        for (let channel = 0; channel < channels; channel++) {
+          const cell = value(firstFrame * layers.length + channel, gx, gy);
+          const offset = block.byteOffset + ((y * block.width + x) * channels + channel) * CELL_BYTES;
+          view.setFloat32(offset, cell.value, true);
+          view.setUint8(offset + 4, cell.flags);
+        }
       }
     }
+    groups.push({ key: `${prefix}/surfaces/${id}/samples/g${groups.length}-b0.bin`, sha: hash(bytes), bytes, layout, firstFrame, frames });
   }
-  const shardKey = `${prefix}/surfaces/${id}/samples/g0-b0.bin`, shardSha = hash(bytes);
+  const { layout, bytes } = groups[0]!;
   const gridHash = hash(new TextEncoder().encode(canonicalGridJson(grid)));
   const surface: ForecastSurfaceV5 = {
     id, kind, grid, gridHash,
@@ -94,7 +98,7 @@ function buildSurface(product: ProductDefinition, grid: Grid, id: string, kind: 
     samples: {
       format: 'frame-group-block-shards-v1', blockSize: SAMPLE_BLOCK_SIZE, channelOrder: 'frame-then-layer', channelCount,
       coverageHash: description.hash, blockCount: layout.blockCount, storedCells: layout.storedCells,
-      shards: [{ group: 0, firstFrame: 0, frameCount, blockShard: 0, firstBlock: 0, blockCount: layout.blockCount, storedCells: layout.storedCells, bytes: bytes.length, key: shardKey, sha256: shardSha }]
+      shards: groups.map((group, index) => ({ group: index, firstFrame: group.firstFrame, frameCount: group.frames, blockShard: 0, firstBlock: 0, blockCount: layout.blockCount, storedCells: layout.storedCells, bytes: group.bytes.length, key: group.key, sha256: group.sha }))
     },
     ...(kind === 'fine' ? { terrain: { dataId: 'd'.repeat(64), key: `terrain/prepared/${'d'.repeat(64)}/manifest.json`, sha256: 'd'.repeat(64), verticalDatum: 'EGM2008', surface: 'DSM', gridHash, coverageHash: description.hash, layoutVersion: 1 as const } } : {})
   };
@@ -102,9 +106,9 @@ function buildSurface(product: ProductDefinition, grid: Grid, id: string, kind: 
     [`${coveragePrefix}/manifest.json`, description.bytes],
     [`${coveragePrefix}/sparse.bin`, description.sparseBytes],
     [`${coveragePrefix}/tiles.bin`, mask.tiles],
-    [shardKey, bytes]
+    ...groups.map(group => [group.key, group.bytes] as [string, Uint8Array])
   ]);
-  return { surface, mask, layout, bytes, objects, shardSha: new Map([[shardKey, shardSha]]) };
+  return { surface, mask, layout, bytes, objects, shardSha: new Map(groups.map(group => [group.key, group.sha])) };
 }
 
 interface FixtureOptions {
@@ -115,11 +119,13 @@ interface FixtureOptions {
   coveredTile?: boolean;
   nativeLayers?: readonly LayerId[];
   nativeValue?: (layer: LayerId, frame: number, x: number, y: number) => number | null;
+  /** Frames per sample shard group; one group holds the run when absent. */
+  sampleGroupFrames?: number;
   /** Publish precip-rate tiles as builds did before it became samples-only. */
   legacyRainTiles?: boolean;
 }
 
-export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, legacyRainTiles = false }: FixtureOptions = {}) {
+export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, sampleGroupFrames, legacyRainTiles = false }: FixtureOptions = {}) {
   const configuredNative = base.layers.filter(layer => layerSurface(layer) === 'native');
   const nativeChannels = nativeLayers ?? (configuredNative.length ? configuredNative : NATIVE_LAYERS);
   const product: ProductDefinition = { ...base, ...(nativeLayers ? { layers: [...FINE_LAYERS, ...nativeLayers] } : {}), grid, coverageId: 'native-mask', coverageDescription: 'Synthetic native surface', bounds, maxNativeZoom: renderZoom, supportHaloCells: 1, terrainSubdivisionFactor: 2 };
@@ -130,11 +136,11 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
     const layer = channel % 2, frame = Math.floor(channel / 2);
     if (layer === 0) return x === 4 && y === 17 ? { value: 0, flags: 1 } : { value: 310.25 + frame * 10 + (y === 17 ? 10 : 0), flags: 4 };
     return x === 5 && y === 17 ? { value: 0, flags: 2 } : { value: 610.25 + frame * 10, flags: 8 };
-  }, prefix, maxZoom, coveredTile);
+  }, prefix, maxZoom, coveredTile, sampleGroupFrames);
   const native = buildSurface(product, grid, 'native', 'native', [...nativeChannels], frames.length, (_x, y) => y >= 8 && y <= 10, (channel, x, y) => {
     const value = nativeValue ? nativeValue(nativeChannels[channel % nativeChannels.length]!, Math.floor(channel / nativeChannels.length), x, y) : 7 + channel;
     return { value: value ?? NaN, flags: value === null ? 2 : 0 };
-  }, prefix, maxZoom, coveredTile);
+  }, prefix, maxZoom, coveredTile, sampleGroupFrames);
   const layers = [...product.layers], surfaces = nativeLayers || configuredNative.length ? [fine.surface, native.surface] : [fine.surface];
   const provenance = json({
     version: 2, model, buildId, cycle,

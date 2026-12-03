@@ -70,6 +70,7 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 export type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
+const dayPlans = new WeakMap<object, ReturnType<typeof routePackDays>>();
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
@@ -77,7 +78,9 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
   if (!grid) return { reads: points.map(() => null), packs: [] };
   let geometry = geometries.get(grid);
   if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
-  const { width, height } = grid, frameIds = build.manifest.frames.map(frame => frame.id), days = routePackDays(build.manifest.frames, grid);
+  const { width, height } = grid, frameIds = build.manifest.frames.map(frame => frame.id);
+  let days = dayPlans.get(build.manifest);
+  if (!days) dayPlans.set(build.manifest, days = routePackDays(build.manifest.frames, grid));
   const reads = points.map(point => {
     const frameIndex = point.frame === null ? -1 : frameIds.indexOf(point.frame), at = frameIndex < 0 ? null : geometry?.geographicToGrid(point.lat, point.lon);
     if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;

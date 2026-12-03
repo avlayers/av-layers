@@ -63,7 +63,22 @@ describe('route packs', () => {
     packed.forEach((value, i) => expectSame(value, served[i]!));
   });
 
-  it('match /samples in the second day of hours, past the fine surface\'s frames', async () => {
+  it('match /samples in a day that spans two shard groups', async () => {
+    const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), sampleGroupFrames: 24 });
+    const points = at(f, CELLS), pinned = build(f);
+    // UTC days split the run at 03:00: the second holds frames 2 to 25, and the groups split at frame 24.
+    const days = new Set<number>();
+    for (const index of [5, 25]) {
+      const frame = f.manifest.frames[index]!.id;
+      for (const { day } of routePackReads(pinned, points.map(point => ({ ...point, frame }))).packs) days.add(day);
+      const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
+      expect(served.some(value => value.liftMslM !== null)).toBe(true);
+      packed.forEach((value, i) => expectSame(value, served[i]!));
+    }
+    expect([...days]).toEqual([1]);
+  });
+
+  it('match /samples in a later day, past the fine surface\'s frames', async () => {
     const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), mapFrameCount: 24 });
     const frame = f.manifest.frames[25]!.id, points = at(f, CELLS);
     const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
