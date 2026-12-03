@@ -206,7 +206,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         <PeekButton peeking={intent.peeking} disabled={controlsDisabled} onPeek={commands.setPeeking} />
         <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
         <button
-          id="route-button" type="button" class={`rail-button${routeOpen.value ? ' is-on' : ''}`} aria-pressed={routeOpen.value}
+          id="route-button" type="button" class={`rail-button glass${routeOpen.value ? ' is-on' : ''}`} aria-pressed={routeOpen.value}
           aria-label="Route planner" title="Plan a route (X)" aria-keyshortcuts="X" disabled={forecast.mapFailed} onClick={commands.toggleRoute}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

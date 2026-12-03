@@ -7,7 +7,7 @@
   width: min(820px, calc(100% - 16px));
   padding: 4px 8px 0;
   border: 1px solid var(--av-border); border-radius: 13px;
-  background: var(--av-surface-glass); backdrop-filter: var(--av-blur-glass); box-shadow: var(--av-shadow-card);
+  background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
   color: var(--av-text); font-size: 12px;
   --route-ground: #8d969f;
   --route-ink: #16324f;
