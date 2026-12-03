@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { createNormalizedFrameTarget } from '../provider.js';
 import { createSplitGribAcquisitionSession } from './acquire.js';
@@ -10,6 +9,8 @@ import { splitGribRunSentinelUrls } from './discover.js';
 import { omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import { splitGribFieldUrl } from './fields.js';
 import { splitSource, type SplitSource } from './source.js';
+import { gribMessage, gribSection, gribSurface, signed16, type GribField } from '../../../../tests/sources-grib.js';
+import { useTempDirs } from '../../../../tests/sources-temp.js';
 
 const cycle = '2026-11-13T06:00:00.000Z';
 const product = getProduct('icon-eu')!;
@@ -23,11 +24,7 @@ const source = splitSource({ ...product,
     auxLevels: { uWindMps: configured.upstream.auxLevels!.uWindMps!, vWindMps: configured.upstream.auxLevels!.vWindMps!, omegaPaS: configured.upstream.auxLevels!.omegaPaS! } }
 });
 const activeIndices = Uint32Array.of(0, 1, 2, 3);
-const directories: string[] = [];
-afterEach(async () => { await Promise.all(directories.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
-async function cacheDirectory() {
-  const path = await mkdtemp(join(tmpdir(), 'native-acquire-')); directories.push(path); return path;
-}
+const temp = useTempDirs(), cacheDirectory = () => temp.dir('native-acquire-');
 function coordinateCachePath(cacheDir: string, field: string) {
   const url = splitGribFieldUrl(source, field, cycle), hash = createHash('sha256').update(url).digest('hex').slice(0, 16);
   return join(cacheDir, 'objects', `${hash}-PT000H00M.grib2`);
@@ -57,31 +54,23 @@ function values({ field, hour, level }: Request): readonly number[] {
 
 // Four native cells in SE, NW, SW, NE order exercise the adapter's spatial join.
 function fieldBytes(spec: SplitSource['specs'][string], selected: Request, data: readonly (number | null)[]): Buffer {
-  const section = (id: number, length: number) => { const bytes = Buffer.alloc(length); bytes.writeUInt32BE(length); bytes[4] = id; return bytes; };
-  const s1 = section(1, 21); s1.writeUInt16BE(78, 5); s1.writeUInt16BE(2026, 12); s1[14] = 11; s1[15] = 13; s1[16] = 6;
-  const s3 = section(3, 35); s3.writeUInt32BE(4, 6); s3.writeUInt16BE(101, 12); s3[14] = 6; s3[17] = 62; s3[18] = 1;
-  s3.set(Buffer.from(configured.upstream.nativeGrid!.uuid, 'hex'), 19);
-  const s4 = section(4, spec.templateNumber === 8 ? 58 : 34);
-  s4.writeUInt16BE(spec.templateNumber, 7); s4[9] = spec.parameterCategory; s4[10] = spec.parameterNumber; s4[11] = 2; s4[17] = 1;
-  s4.writeUInt32BE(spec.templateNumber === 8 ? 0 : selected.hour, 18);
-  s4[22] = spec.firstFixedSurfaceType; s4.writeUInt32BE(selected.level ?? spec.firstFixedSurfaceValue ?? 0, 24);
-  s4[28] = spec.secondFixedSurfaceType;
-  if (spec.secondFixedSurfaceType === 255) s4.fill(255, 29, 34);
-  else s4.writeUInt32BE(spec.kind === 'model-level' ? selected.level! + 1 : spec.secondFixedSurfaceValue ?? 0, 30);
-  if (spec.templateNumber === 8) {
-    s4.writeUInt16BE(2026, 34); s4[36] = 11; s4[37] = 13; s4[38] = 6 + selected.hour; s4[41] = 1;
-    s4[46] = spec.statisticalProcessCode!; s4[47] = 2; s4[48] = 1; s4.writeUInt32BE(selected.hour, 49); s4[53] = 255;
-  }
-  const coded = data.filter((value): value is number => value !== null), reference = Math.min(...coded);
-  const scale = selected.field === 'CLAT' || selected.field === 'CLON' ? -4 : 0;
-  const s5 = section(5, 21); s5.writeUInt32BE(coded.length, 5); s5.writeFloatBE(reference, 11);
-  s5.writeUInt16BE(scale < 0 ? 0x8000 | -scale : scale, 15); s5[19] = 8;
-  const s6 = section(6, coded.length === data.length ? 6 : 7); s6[5] = coded.length === data.length ? 255 : 0;
-  if (s6.length === 7) data.forEach((value, index) => { if (value !== null) s6[6]! |= 0x80 >> index; });
-  const s7 = section(7, 5 + coded.length); coded.forEach((value, index) => { s7[5 + index] = (value - reference) / 2 ** scale; });
-  const header = Buffer.alloc(16); header.write('GRIB'); header[7] = 2;
-  const bytes = Buffer.concat([header, s1, s3, s4, s5, s6, s7, Buffer.from('7777')]); bytes.writeBigUInt64BE(BigInt(bytes.length), 8);
-  return bytes;
+  const template = spec.templateNumber, coded = data.filter((value): value is number => value !== null), reference = Math.min(...coded);
+  const scale = selected.field === 'CLAT' || selected.field === 'CLON' ? -4 : 0, complete = coded.length === data.length;
+  const s3 = gribSection(3, 35, [[6, 4, 4], [12, 2, 101], [14, 1, 6], [17, 1, 62], [18, 1, 1]]);
+  s3.bytes.set(Buffer.from(configured.upstream.nativeGrid!.uuid, 'hex'), 19);
+  const s4 = gribSection(4, template === 8 ? 58 : 34, [[7, 2, template], [9, 1, spec.parameterCategory], [10, 1, spec.parameterNumber], [11, 1, 2], [17, 1, 1],
+    [18, 4, template === 8 ? 0 : selected.hour], [22, 1, spec.firstFixedSurfaceType], [24, 4, selected.level ?? spec.firstFixedSurfaceValue ?? 0],
+    ...gribSurface(28, spec.secondFixedSurfaceType, spec.secondFixedSurfaceType === 255 ? null
+      : spec.kind === 'model-level' ? selected.level! + 1 : spec.secondFixedSurfaceValue ?? 0),
+    ...(template === 8 ? [[34, 2, 2026], [36, 1, 11], [37, 1, 13], [38, 1, 6 + selected.hour], [41, 1, 1], [46, 1, spec.statisticalProcessCode!], [47, 1, 2],
+      [48, 1, 1], [49, 4, selected.hour], [53, 1, 255]] as GribField[] : [])]);
+  const s5 = gribSection(5, 21, [[5, 4, coded.length], [15, 2, signed16(scale)], [19, 1, 8]]);
+  s5.view.setFloat32(11, reference);
+  const s6 = gribSection(6, complete ? 6 : 7, [[5, 1, complete ? 255 : 0]]);
+  if (!complete) data.forEach((value, index) => { if (value !== null) s6.bytes[6]! |= 0x80 >> index; });
+  const s7 = gribSection(7, 5 + coded.length);
+  coded.forEach((value, index) => { s7.bytes[5 + index] = (value - reference) / 2 ** scale; });
+  return Buffer.from(gribMessage([gribSection(1, 21, [[5, 2, 78], [12, 2, 2026], [14, 1, 11], [15, 1, 13], [16, 1, 6]]), s3, s4, s5, s6, s7]));
 }
 
 function transport(change?: (selected: Request, bytes: Buffer) => Buffer, from: SplitSource = source) {
@@ -133,11 +122,9 @@ it('maps whole columns and statistical companions into shared targets and replay
     for (const field of ['ASHFL_S', 'ALHFL_S', 'TOT_PREC']) expect(requests.filter(item => item.field === field && item.hour === 3)).toHaveLength(1);
   } finally { await session.close(); }
   const offlineFetch = vi.fn<typeof fetch>();
-  const offline = await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl: offlineFetch, offline: true });
-  try {
-    expect([...(await offline.acquire(3)).tempK[0]!]).toEqual([271, 273, 272, 270]);
-    expect(offline.stats.downloads).toBe(0); expect(offline.stats.cacheHits).toBeGreaterThan(0); expect(offlineFetch).not.toHaveBeenCalled();
-  } finally { await offline.close(); }
+  const offline = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl: offlineFetch, offline: true }));
+  expect([...(await offline.acquire(3)).tempK[0]!]).toEqual([271, 273, 272, 270]);
+  expect(offline.stats.downloads).toBe(0); expect(offline.stats.cacheHits).toBeGreaterThan(0); expect(offlineFetch).not.toHaveBeenCalled();
 });
 
 it.each(['coordinate parameter', 'weather grid UUID'] as const)('rejects inconsistent %s before returning a frame', async failure => {
@@ -161,28 +148,25 @@ it.each([
   let invalid = true;
   const fetchImpl = transport((selected, bytes) => invalid && selected.field === field
     ? fieldBytes(source.specs[field]!, selected, data) : bytes);
-  const session = await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl });
-  try {
-    await expect(session.acquire(3)).rejects.toThrow(/Invalid native coordinate/);
-    await expect(readFile(coordinateCachePath(cacheDir, field))).rejects.toMatchObject({ code: 'ENOENT' });
-    invalid = false;
-    expect([...(await session.acquire(3)).terrainM]).toEqual([110, 130, 120, 100]);
-    expect(fetchImpl.mock.calls.filter(([url]) => request(String(url)).field === field)).toHaveLength(2);
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl }));
+  await expect(session.acquire(3)).rejects.toThrow(/Invalid native coordinate/);
+  await expect(readFile(coordinateCachePath(cacheDir, field))).rejects.toMatchObject({ code: 'ENOENT' });
+  invalid = false;
+  expect([...(await session.acquire(3)).terrainM]).toEqual([110, 130, 120, 100]);
+  expect(fetchImpl.mock.calls.filter(([url]) => request(String(url)).field === field)).toHaveLength(2);
 });
 
 it('carries a native bitmap through the donor map and pairs missing wind components', async () => {
   const cacheDir = await cacheDirectory();
   const fetchImpl = transport((selected, bytes) => selected.field === 'T' || selected.field === 'V'
     ? fieldBytes(source.specs[selected.field]!, selected, [null, ...values(selected).slice(1)]) : bytes);
-  const session = await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl });
-  try {
-    const frame = await session.acquire(3, createNormalizedFrameTarget(4, 1, true, true));
-    expect([...frame.tempK[0]!]).toEqual([271, 273, 272, NaN]); expect([...frame.missing.temp[0]!]).toEqual([0, 0, 0, 1]);
-    expect([...frame.auxLevels!.uWindMps![0]!.values]).toEqual([-1, 1, 0, NaN]);
-    expect([...frame.auxLevels!.uWindMps![0]!.missing]).toEqual([0, 0, 0, 1]);
-    expect([...frame.auxLevels!.vWindMps![0]!.missing]).toEqual([0, 0, 0, 1]);
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl }));
+  const frame = await session.acquire(3, createNormalizedFrameTarget(4, 1, true, true));
+  expect([...frame.tempK[0]!]).toEqual([271, 273, 272, NaN]); expect([...frame.missing.temp[0]!]).toEqual([0, 0, 0, 1]);
+  expect([...frame.auxLevels!.uWindMps![0]!.values]).toEqual([-1, 1, 0, NaN]);
+  expect([...frame.auxLevels!.uWindMps![0]!.missing]).toEqual([0, 0, 0, 1]);
+  expect([...frame.auxLevels!.vWindMps![0]!.missing]).toEqual([0, 0, 0, 1]);
+  await session.close();
 });
 
 it.each(['UUID', 'missingness', 'range'] as const)('rejects cached coordinate %s offline and repairs it through the normal loader', async failure => {
@@ -230,15 +214,14 @@ it('converts 2 m dewpoint to specific humidity and derives boundary-layer height
   const cacheDir = await cacheDirectory(), fetchImpl = transport((selected, bytes) =>
     selected.field === 'TD_2M' ? fieldBytes(derived.specs.TD_2M!, selected, values(selected).map(value => value - 5))
       : selected.field === 'PS' || selected.field === 'QV' ? fieldBytes(derived.specs[selected.field]!, selected, [null, ...values(selected).slice(1)]) : bytes, derived);
-  const session = await createSplitGribAcquisitionSession(derived, { cycle, activeIndices, cacheDir, fetchImpl });
-  try {
-    const frame = await session.acquire(3, createNormalizedFrameTarget(4, 1, true, true));
-    const dewPoint = [271, 273, 272], pressure = [100001, 100003, 100002], pbl = frame.auxSurface!.pblHeightM!;
-    dewPoint.forEach((kelvin, i) => expect(frame.specificHumidity2mKgKg[i]).toBeCloseTo(specificHumidityFromDewPointKgKg(kelvin - 273.15, pressure[i]! / 100), 9));
-    expect([...frame.missing.humidity2m]).toEqual([0, 0, 0, 1]);
-    // One level, 10 m above terrain: the column never reaches the critical Richardson number and reports its top.
-    expect([...pbl.values]).toEqual([10, 10, 10, NaN]);
-    expect([...pbl.missing]).toEqual([0, 0, 0, 1]);
-    expect(frame.receipt.derivedSurface).toEqual({ pblHeightM: 'bulk-richardson' });
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(derived, { cycle, activeIndices, cacheDir, fetchImpl }));
+  const frame = await session.acquire(3, createNormalizedFrameTarget(4, 1, true, true));
+  const dewPoint = [271, 273, 272], pressure = [100001, 100003, 100002], pbl = frame.auxSurface!.pblHeightM!;
+  dewPoint.forEach((kelvin, i) => expect(frame.specificHumidity2mKgKg[i]).toBeCloseTo(specificHumidityFromDewPointKgKg(kelvin - 273.15,
+    pressure[i]! / 100), 9));
+  expect([...frame.missing.humidity2m]).toEqual([0, 0, 0, 1]);
+  // One level, 10 m above terrain: the column never reaches the critical Richardson number and reports its top.
+  expect([...pbl.values]).toEqual([10, 10, 10, NaN]);
+  expect([...pbl.missing]).toEqual([0, 0, 0, 1]);
+  expect(frame.receipt.derivedSurface).toEqual({ pblHeightM: 'bulk-richardson' });
 });

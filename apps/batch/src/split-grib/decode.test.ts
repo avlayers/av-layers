@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { recoverSplitGribFlux } from './acquire.js';
 import { decodeCcsdsSamples } from './codec/ccsds.js';
 import { decodeSplitGribField } from './grib.js';
+import { gribMessage, gribSection, signed16, type GribField } from '../../../../tests/sources-grib.js';
 
 // Exercise packing and donor extraction on a four-cell native mesh without allocating a full forecast.
 
@@ -23,15 +24,9 @@ it('reads full-width unsigned samples across bytes and padded intervals', () => 
 });
 
 it('rejects exhausted fixed-width and unary payloads within a bounded subprocess', () => {
-  // A Vitest timeout cannot interrupt a synchronous infinite loop in the decoder.
-  const source = `
-    import assert from 'node:assert/strict';
-    import { decodeCcsdsSamples } from ${JSON.stringify(new URL('./codec/ccsds.ts', import.meta.url).href)};
-    for (const payload of [[], [0], [0xf0], ${JSON.stringify([...ccsdsPayload.subarray(0, -1)])}]) {
-      assert.throws(() => decodeCcsdsSamples(Uint8Array.from(payload), ${JSON.stringify(ccsdsOptions)}), /Truncated CCSDS payload/);
-    }
-  `;
-  expect(() => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { timeout: 5000, stdio: 'pipe' })).not.toThrow();
+  expect(isolated(`for (const payload of [[], [0], [0xf0], ${JSON.stringify([...ccsdsPayload.subarray(0, -1)])}]) {
+    assert.throws(() => decodeCcsdsSamples(Uint8Array.from(payload), ${JSON.stringify(ccsdsOptions)}), /Truncated CCSDS payload/);
+  }`)).not.toThrow();
 });
 
 const nativeGrid = { ...splitSource(SPLIT_PRODUCT).upstream.nativeGrid!, pointCount: 4 };
@@ -40,42 +35,36 @@ const profile = splitSource({ ...SPLIT_PRODUCT, grid: { ...SPLIT_PRODUCT.grid, w
 const SECTION_3 = 16 + 21, SECTION_4 = SECTION_3 + 35, SECTION_5 = SECTION_4 + 34;
 
 function simpleField(bits: 0 | 8 | 16, values: readonly (number | null)[], options: { drt?: 0 | 42; codedCount?: number; decimalScale?: number; gridLength?: number } = {}): Uint8Array {
-  const section = (number: number, length: number) => {
-    const bytes = new Uint8Array(length), view = new DataView(bytes.buffer);
-    view.setUint32(0, length); bytes[4] = number;
-    return { bytes, view };
-  };
-  const s1 = section(1, 21);
-  s1.view.setUint16(5, 78); s1.view.setUint16(12, 2026); s1.bytes[14] = 1; s1.bytes[15] = 1;
-  const s3 = section(3, options.gridLength ?? 35);
-  s3.view.setUint32(6, values.length); s3.view.setUint16(12, 101); s3.bytes[14] = 6;
-  s3.bytes[17] = nativeGrid.number; s3.bytes[18] = 1;
+  const coded = values.filter((value): value is number => value !== null), complete = coded.length === values.length;
+  const s3 = gribSection(3, options.gridLength ?? 35, [[6, 4, values.length], [12, 2, 101], [14, 1, 6], [17, 1, nativeGrid.number], [18, 1, 1]]);
   s3.bytes.set(Buffer.from(nativeGrid.uuid, 'hex').subarray(0, Math.max(0, s3.bytes.length - 19)), 19);
-  const s4 = section(4, 34);
-  s4.bytes[11] = 2; s4.bytes[17] = 1; s4.bytes[22] = 1; s4.bytes[28] = 255;
-  const coded = values.filter((value): value is number => value !== null);
-  const s5 = section(5, options.drt === 42 ? 25 : 21);
-  s5.view.setUint32(5, options.codedCount ?? coded.length); s5.view.setUint16(9, options.drt ?? 0);
+  const s5 = gribSection(5, options.drt === 42 ? 25 : 21, [[5, 4, options.codedCount ?? coded.length], [9, 2, options.drt ?? 0],
+    [17, 2, signed16(options.decimalScale ?? 0)], [19, 1, bits], ...(options.drt === 42 ? [[21, 1, 14], [22, 1, 32], [23, 2, 128]] as GribField[] : [])]);
   s5.view.setFloat32(11, 250);
-  const decimalScale = options.decimalScale ?? 0;
-  s5.view.setUint16(17, Math.abs(decimalScale) | (decimalScale < 0 ? 0x8000 : 0)); s5.bytes[19] = bits;
-  if (options.drt === 42) { s5.bytes[21] = 14; s5.bytes[22] = 32; s5.view.setUint16(23, 128); }
-  const s6 = section(6, coded.length === values.length ? 6 : 6 + Math.ceil(values.length / 8));
-  s6.bytes[5] = coded.length === values.length ? 255 : 0;
-  if (s6.bytes.length > 6) values.forEach((value, index) => { if (value !== null) s6.bytes[6 + (index >> 3)] |= 0x80 >> (index & 7); });
-  const s7 = section(7, 5 + coded.length * bits / 8);
+  const s6 = gribSection(6, complete ? 6 : 6 + Math.ceil(values.length / 8), [[5, 1, complete ? 255 : 0]]);
+  if (!complete) values.forEach((value, index) => { if (value !== null) s6.bytes[6 + (index >> 3)] |= 0x80 >> (index & 7); });
+  const s7 = gribSection(7, 5 + coded.length * bits / 8);
   coded.forEach((value, index) => {
     if (bits === 8) s7.bytes[5 + index] = value - 250;
     else if (bits === 16) s7.view.setUint16(5 + index * 2, value - 250);
   });
-  const sections = [s1, s3, s4, s5, s6, s7], length = 20 + sections.reduce((sum, value) => sum + value.bytes.length, 0);
-  const message = new Uint8Array(length);
-  message.set(Buffer.from('GRIB')); message[7] = 2; new DataView(message.buffer).setBigUint64(8, BigInt(length));
-  let offset = 16;
-  for (const value of sections) { message.set(value.bytes, offset); offset += value.bytes.length; }
-  message.set(Buffer.from('7777'), offset);
-  return message;
+  return gribMessage([gribSection(1, 21, [[5, 2, 78], [12, 2, 2026], [14, 1, 1], [15, 1, 1]]), s3,
+    gribSection(4, 34, [[11, 1, 2], [17, 1, 1], [22, 1, 1], [28, 1, 255]]), s5, s6, s7]);
 }
+/** Runs `body` in a separate Node process with a 5 s bound: a Vitest timeout cannot interrupt a synchronous decoder loop. */
+function isolated(body: string) {
+  const imports = [['decodeSplitGribField', './grib.ts'], ['decodeCcsdsSamples', './codec/ccsds.ts'], ['SPLIT_PRODUCT', '../../../../tests/model-fixtures.ts'],
+    ['splitSource', './source.ts']].filter(([name]) => body.includes(name)).map(([name,
+      path]) => `import { ${name} } from ${JSON.stringify(new URL(path!, import.meta.url).href)};`);
+  const source = ["import assert from 'node:assert/strict';", ...imports, body].join('\n');
+  return () => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { timeout: 5000, stdio: 'pipe' });
+}
+/** Replaces the typed-array constructors so that any value allocation before validation throws. */
+const noAllocation = (stage: string) => `for (const name of ['Float32Array', 'Float64Array']) globalThis[name] = new Proxy(globalThis[name], {
+  construct() { throw new Error('unexpected value allocation before ${stage} validation'); } });`;
+const nativeProfile = (message: Uint8Array) => `const profile = splitSource(SPLIT_PRODUCT);
+  profile.upstream.nativeGrid = ${JSON.stringify(nativeGrid)};
+  const bytes = Buffer.from(${JSON.stringify([...message])});`;
 
 it.each([8, 16] as const)('extracts %s-bit native cells in repeated donor order with bitmap missingness', bits => {
   const bytes = simpleField(bits, [300, null, 280, 281]);
@@ -136,20 +125,9 @@ it('validates native mesh identity and layout before decoding values', () => {
 it('rejects oversized native point counts before allocation', () => {
   const message = simpleField(8, [300, 301, 280, 281], { drt: 42, codedCount: 0xffffffff });
   new DataView(message.buffer).setUint32(SECTION_3 + 6, 0xffffffff);
-  const source = `
-    import assert from 'node:assert/strict';
-    import { decodeSplitGribField } from ${JSON.stringify(new URL('./grib.ts', import.meta.url).href)};
-    import { SPLIT_PRODUCT } from ${JSON.stringify(new URL('../../../../tests/model-fixtures.ts', import.meta.url).href)};
-    import { splitSource } from ${JSON.stringify(new URL('./source.ts', import.meta.url).href)};
-    const profile = splitSource(SPLIT_PRODUCT);
-    profile.upstream.nativeGrid = ${JSON.stringify(nativeGrid)};
-    const bytes = Buffer.from(${JSON.stringify([...message])});
-    for (const name of ['Float32Array', 'Float64Array']) globalThis[name] = new Proxy(globalThis[name], {
-      construct() { throw new Error('unexpected value allocation before native grid validation'); }
-    });
-    assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)), /native grid identity mismatch/);
-  `;
-  expect(() => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { timeout: 5000, stdio: 'pipe' })).not.toThrow();
+  expect(isolated(`${nativeProfile(message)}
+    ${noAllocation('native grid')}
+    assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)), /native grid identity mismatch/);`)).not.toThrow();
 });
 
 it('rejects unsupported native packing before allocating or entering complex group loops', () => {
@@ -162,24 +140,12 @@ it('rejects unsupported native packing before allocating or entering complex gro
   message.set(base.subarray(SECTION_5 + 21), SECTION_5 + section5.length);
   new DataView(message.buffer).setBigUint64(8, BigInt(message.length));
   // Zero-length groups consume no payload, so an unguarded decoder loops billions of times.
-  const source = `
-    import assert from 'node:assert/strict';
-    import { decodeSplitGribField } from ${JSON.stringify(new URL('./grib.ts', import.meta.url).href)};
-    import { SPLIT_PRODUCT } from ${JSON.stringify(new URL('../../../../tests/model-fixtures.ts', import.meta.url).href)};
-    import { splitSource } from ${JSON.stringify(new URL('./source.ts', import.meta.url).href)};
-    const profile = splitSource(SPLIT_PRODUCT);
-    profile.upstream.nativeGrid = ${JSON.stringify(nativeGrid)};
-    const bytes = Buffer.from(${JSON.stringify([...message])});
-    for (const name of ['Float32Array', 'Float64Array']) globalThis[name] = new Proxy(globalThis[name], {
-      construct() { throw new Error('unexpected value allocation before packing validation'); }
-    });
+  expect(isolated(`${nativeProfile(message)}
+    ${noAllocation('packing')}
     for (const drt of [2, 3, 40]) {
       bytes.writeUInt16BE(drt, ${SECTION_5 + 9});
-      assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)),
-        { message: 'Unsupported Split GRIB data representation template 5.' + drt });
-    }
-  `;
-  expect(() => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { timeout: 5000, stdio: 'pipe' })).not.toThrow();
+      assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)), { message: 'Unsupported Split GRIB data representation template 5.' + drt });
+    }`)).not.toThrow();
 });
 
 it('scatters ICON values and missing flags into reusable shared views', () => {
@@ -232,23 +198,14 @@ it('applies bitmap and active-index order, preserving a valid sentinel-like valu
 
 it('rejects huge CCSDS counts before allocating their advertised output', () => {
   const message = simpleField(8, [300, 301, 280, 281], { drt: 42, codedCount: 0xffffffff });
-  const source = `
-    import assert from 'node:assert/strict';
-    import { decodeSplitGribField } from ${JSON.stringify(new URL('./grib.ts', import.meta.url).href)};
-    import { SPLIT_PRODUCT } from ${JSON.stringify(new URL('../../../../tests/model-fixtures.ts', import.meta.url).href)};
-    import { splitSource } from ${JSON.stringify(new URL('./source.ts', import.meta.url).href)};
-    const profile = splitSource(SPLIT_PRODUCT), pointCount = profile.upstream.nativeGrid.pointCount;
-    const bytes = Buffer.from(${JSON.stringify(message.toString())}.split(',').map(Number));
+  expect(isolated(`const profile = splitSource(SPLIT_PRODUCT), pointCount = profile.upstream.nativeGrid.pointCount;
+    const bytes = Buffer.from(${JSON.stringify([...message])});
     new DataView(bytes.buffer, bytes.byteOffset + ${SECTION_3}, 35).setUint32(6, pointCount);
-    globalThis.Float32Array = new Proxy(Float32Array, {
-      construct(target, args) {
-        assert.ok(typeof args[0] !== 'number' || args[0] <= pointCount, 'unexpected oversized allocation');
-        return Reflect.construct(target, args);
-      }
-    });
-    assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)), /coded value count exceeds grid point count/);
-  `;
-  expect(() => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { timeout: 5000, stdio: 'pipe' })).not.toThrow();
+    globalThis.Float32Array = new Proxy(Float32Array, { construct(target, args) {
+      assert.ok(typeof args[0] !== 'number' || args[0] <= pointCount, 'unexpected oversized allocation');
+      return Reflect.construct(target, args);
+    } });
+    assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)), /coded value count exceeds grid point count/);`)).not.toThrow();
 });
 
 it.each([0, 42] as const)('requires coded counts to match grid or bitmap coverage for template %s', drt => {
@@ -269,13 +226,9 @@ it('ignores unused bitmap padding bits when validating coverage', () => {
 it('recovers late-lead native statistical windows from one Float64 array per field', () => {
   const makeStat = (endHour: number, reference: number, delta: number): Uint8Array => {
     const base = simpleField(8, [250 + delta, 250, 250, 250]);
-    const s4 = new Uint8Array(58), v4 = new DataView(s4.buffer);
-    v4.setUint32(0, 58); s4[4] = 4; v4.setUint16(7, 8);
-    s4[11] = 2; s4[17] = 1; v4.setUint32(18, 0); s4[22] = 1; s4[28] = 255;
     const end = new Date(Date.UTC(2026, 0, 1) + endHour * 3_600_000);
-    v4.setUint16(34, end.getUTCFullYear()); s4[36] = end.getUTCMonth() + 1; s4[37] = end.getUTCDate();
-    s4[38] = end.getUTCHours(); s4[41] = 1; s4[46] = 0; s4[47] = 2; s4[48] = 1;
-    v4.setUint32(49, endHour); s4[53] = 255;
+    const s4 = gribSection(4, 58, [[7, 2, 8], [11, 1, 2], [17, 1, 1], [22, 1, 1], [28, 1, 255], [34, 2, end.getUTCFullYear()], [36, 1, end.getUTCMonth() + 1],
+      [37, 1, end.getUTCDate()], [38, 1, end.getUTCHours()], [41, 1, 1], [47, 1, 2], [48, 1, 1], [49, 4, endHour], [53, 1, 255]]).bytes;
     const out = new Uint8Array(base.length + 24);
     out.set(base.subarray(0, SECTION_4), 0);
     out.set(s4, SECTION_4);

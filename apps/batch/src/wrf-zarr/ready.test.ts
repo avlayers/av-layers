@@ -9,6 +9,9 @@ import oracle from '../../../../scripts/fixtures/wrf-zarr/oracle.json' with { ty
 import type { ForecastSourceStore } from '../provider.js';
 import { createWrfZarrProvider } from './provider.js';
 import { readRun } from './ready.js';
+import { useTempDirs } from '../../../../tests/sources-temp.js';
+
+const temp = useTempDirs();
 
 it('discovers the configured producer model independently of its public catalog identity', async () => {
   const model = { ...WRF_ZARR_FIXTURE, modelId: 'public-forecast',
@@ -69,19 +72,17 @@ it('serves independently pinned northern and southern domains through the same p
     const provider = createWrfZarrProvider(model), resolved = await provider.resolveRun!({ store, cacheDir: 'unused' });
     pins.add(resolved.sourcePin.key);
     const sample = oracle.samples[0]!, activeIndices = Uint32Array.of(sample.y * grid.width + sample.x);
-    const session = await provider.open({ ...resolved, store, cacheDir: 'unused', activeIndices });
-    try {
-      const frame = await session.acquire(1);
-      validateNormalizedFrame(frame, activeIndices, grid, 3, model.layers, 'model-levels');
-      expect(frame.grid).toEqual(grid);
-      expect(Math.sign(gridToGeographic(frame.grid, sample.x, sample.y)!.lat)).toBe(sign);
-      expect(frame.receipt.sourcePin).toEqual(resolved.sourcePin);
-      expect(provider.id).toBe(`configured-${domain}`);
-      expect(frame.temp2mK[0]).toBe(values.temp_2m_k);
-      expect(frame.pressurePa!.map(level => level[0])).toEqual(values.pressure_pa);
-      expect(frame.auxLevels!.uWindMps!.map(level => level!.values[0])).toEqual(values.u_earth_mps);
-      expect(frame.auxLevels!.omegaPaS!.map(level => level!.values[0])).toEqual(values.omega_pas);
-    } finally { await session.close(); }
+    const session = temp.closeLater(await provider.open({ ...resolved, store, cacheDir: 'unused', activeIndices }));
+    const frame = await session.acquire(1);
+    validateNormalizedFrame(frame, activeIndices, grid, 3, model.layers, 'model-levels');
+    expect(frame.grid).toEqual(grid);
+    expect(Math.sign(gridToGeographic(frame.grid, sample.x, sample.y)!.lat)).toBe(sign);
+    expect(frame.receipt.sourcePin).toEqual(resolved.sourcePin);
+    expect(provider.id).toBe(`configured-${domain}`);
+    expect(frame.temp2mK[0]).toBe(values.temp_2m_k);
+    expect(frame.pressurePa!.map(level => level[0])).toEqual(values.pressure_pa);
+    expect(frame.auxLevels!.uWindMps!.map(level => level!.values[0])).toEqual(values.u_earth_mps);
+    expect(frame.auxLevels!.omegaPaS!.map(level => level!.values[0])).toEqual(values.omega_pas);
   }
   expect(pins.size).toBe(2);
 });

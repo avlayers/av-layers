@@ -9,6 +9,9 @@ import { createWrfFixtureStore } from '../../../../scripts/fixtures/wrf-zarr-sto
 import ready from '../../../../scripts/fixtures/wrf-zarr/_ready.json' with { type: 'json' };
 import oracle from '../../../../scripts/fixtures/wrf-zarr/oracle.json' with { type: 'json' };
 import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
+import { useTempDirs } from '../../../../tests/sources-temp.js';
+
+const temp = useTempDirs();
 
 const prefix = `upstream/${ready.model_id}/${ready.cycle_partition}/`, readyKey = `${prefix}_ready.json`;
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -125,13 +128,11 @@ it('reads an immutable hosted payload under its admitted attempt and manifest di
     requests.push(key);
     return get(key.replace(hosted, `${prefix}forecast.zarr/`), ...args);
   };
-  const session = await provider.open({ ...options, store });
-  try {
-    const frame = await session.acquire(1);
-    expect(frame.temp2mK[0]).toBe(294.75);
-    expect(requests.some(key => key.startsWith(hosted))).toBe(true);
-    expect(requests.every(key => key === readyKey || key.startsWith(hosted))).toBe(true);
-  } finally { await session.close(); }
+  const session = temp.closeLater(await provider.open({ ...options, store }));
+  const frame = await session.acquire(1);
+  expect(frame.temp2mK[0]).toBe(294.75);
+  expect(requests.some(key => key.startsWith(hosted))).toBe(true);
+  expect(requests.every(key => key === readyKey || key.startsWith(hosted))).toBe(true);
 });
 
 it.each([
