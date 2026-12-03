@@ -103,7 +103,11 @@ combined work across all grids selected by a request.
   one included, for the current build and view, plus up to 16 coarse day-preview
   mosaics; it loads 3 horizon frames as mosaics and only warms the rest. Under
   memory pressure it frees preview mosaics, then those of an earlier view, then
-  retained ones, never the one on screen. Chunks share the numeric wind cache.
+  retained ones, never the one on screen. The two views before the current one
+  stay parked, each with up to the same counts of mosaics, and are freed first.
+  The horizon warms 4 hours at a time. Chunks have their own 16 MiB, 4,096-entry
+  cache (`MAP_CACHE_CAPACITY_BYTES`) beside the numeric wind cache, leased from
+  the same preparation budget.
 - **Numeric wind metadata & rate limits:** verified root/frame descriptors and digest indexes
   share a 128-entry, 4 MiB cache in
   [wind-data.ts](../apps/api/src/wind-data.ts). Cold metadata and chunk reads use

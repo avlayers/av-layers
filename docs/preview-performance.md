@@ -7,6 +7,46 @@ painted for the hour selected. Every `av:uploaded` mark is followed by
 `av:painted` two animation frames later, about when it reaches the screen (later
 in a background tab).
 
+With `--gestures` it then drags the map away, zooms in, zooms out and drags
+back, and reports per gesture the forecast requests by chunk kind, the hours
+they covered, the time until each layer painted after the camera stopped
+(`av:settled`), and any layer that went blank (`av:cleared`). `?perf=1` shows
+the same counts on the page for a real device.
+
+## 3 December 2026 pan and zoom
+
+A pan past the loaded box, or any zoom past a 25% scale change, dropped all 40
+hours' mosaics and warmed them again one at a time. Wind cleared on leaving its
+box, lines hid and reloaded in the background, and nothing loaded until
+`moveend`. Now:
+
+- A view is the camera padded 20% and snapped outward to a lattice, at a scale
+  rounded to a quarter zoom level, so small moves reuse it.
+- The two views before the current one stay parked with their mosaics. An hour
+  with no mosaic for the current view shows a parked one as a stand-in.
+- Wind and convergence lines stay until the same hour is ready for the new view.
+- The horizon warms four hours at a time, with the coarse day beside it.
+- Loads start when a pan pauses (`onSettle`), before inertia ends.
+- Map chunks have their own 16 MiB cache; wind's horizon filled the shared one
+  and evicted them.
+
+`bench:scrub --gestures`, headless SwiftShader, GFS over Virginia with barbs and
+lines, the same production data. Requests are forecast data requests.
+
+| Gesture | Before | After |
+| --- | --- | --- |
+| Pan away | 94 requests, all 40 hours | 20, 10 hours |
+| Zoom in one level | 103 | 98 (a new scale, all 40 hours) |
+| Zoom back out | 0 | 0 |
+| Pan back | 0 | 0 |
+
+Before, the last two cost no requests because the chunks were still cached, but
+every hour's mosaic was assembled again and wind and lines went blank; the
+build before this one has no `av:settled` or `av:cleared` marks to time that.
+After, no gesture reports a cleared layer.
+
+Headless times are dominated by software GL and are not comparable to a device.
+
 ## 2 December 2026 sky warming
 
 Clouds and isobars read `/samples`, about 80 R2 ranges for one hour of the

@@ -7,7 +7,7 @@ import type { MapBoundsPort, Bounds } from '../map/viewport-policy';
 import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField } from './wind-overlay';
 import type { WindHeight, WindStatus } from './wind-model';
-import { SelectionTrace } from '../../platform/trace';
+import { SelectionTrace, traceMark } from '../../platform/trace';
 
 interface WindSchedulerPort {
   fetch: typeof fetch;
@@ -157,10 +157,13 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   };
   const selected = () => { const s = state(); return s.selectedFrame ? jobs.get(s.selectedFrame) : undefined; };
   const readyAt = (job: WindJob | undefined, height: WindHeight) => !!job && job.status === 'ready' && job.heights.has(height) && (typeof job.source.hasPrepared !== 'function' || job.source.hasPrepared(height)) && (typeof job.source.hasField !== 'function' || job.source.hasField(height));
-  const usableAt = (job: WindJob | undefined, height?: WindHeight): boolean => {
+  /** A job of the live build. One that no longer covers the camera stays installed until its replacement is ready. */
+  const live = (job: WindJob | undefined): job is WindJob => {
     const s = state();
-    return !!job && !!s.build && !s.expired && job.build === s.build && s.build.expiresAtMs > Date.now()
-      && (height === undefined || readyAt(job, height)) && coversBounds(job.bounds, cameraBounds(map));
+    return !!job && !!s.build && !s.expired && job.build === s.build && s.build.expiresAtMs > Date.now();
+  };
+  const usableAt = (job: WindJob | undefined, height?: WindHeight): boolean => {
+    return live(job) && (height === undefined || readyAt(job, height)) && coversBounds(job.bounds, cameraBounds(map));
   };
   function setPending(value: boolean): void {
     if (pending === value) return;
@@ -191,7 +194,10 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     upgradeKey = ''; upgradeBlocked = null;
   }
   function clearField(): void {
+    const cleared = installed;
     installed = null;
+    // A field replaced in the same task never left the screen.
+    if (cleared) queueMicrotask(() => { if (!installed) traceMark('av:cleared', { frame: cleared.frame, layer: 'wind', buildId: cleared.build.manifest.buildId }); });
     try { field.clear(); }
     finally { publish.displayed(false); publish.quality(false); publish.pointWind(); }
   }
@@ -296,7 +302,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!current()) return false;
       installed = job; installedHeight = height;
       displayFailure = null;
-      trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame });
+      trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame }, job.bounds.join());
       publish.displayed(true); publish.quality(job.source.isOverview === true); publish.pointWind();
       return true;
     } catch (error) {
@@ -312,7 +318,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function reconcile(): void {
     if (destroyed) return;
     const s = state(), shown = options.shownHour(), job = selected();
-    if (installed && (installedHeight !== s.height || !usableAt(installed))) clearPresentation(job, s.height);
+    if (installed && (installedHeight !== s.height || !live(installed))) clearPresentation(job, s.height);
     const matches = !!shown && shown.build === s.build && shown.frame === s.selectedFrame;
     if (matches && usableAt(job, s.height) && job && (installed !== job || installedHeight !== s.height)) {
       if (installed) clearPresentation(job, s.height);
@@ -487,12 +493,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const covers = (job: WindJob) => coversJob(job, camera);
     const restored = new Map<string, WindJob>();
     for (const [frame, job] of parked) if (covers(job)) restored.set(frame, job);
-    for (const [frame, job] of [...parked]) if (!restored.has(frame) && !covers(job) && [...jobs.values()].some(item => !covers(item))) { parked.delete(frame); dispose(job); }
+    for (const [frame, job] of [...parked]) if (job !== installed && !restored.has(frame) && !covers(job) && [...jobs.values()].some(item => !covers(item))) { parked.delete(frame); dispose(job); }
     for (const [frame, job] of [...jobs]) {
       if (covers(job)) continue;
       jobs.delete(frame);
       if (preparing?.job === job) cancelPreparation();
-      if (installed === job) clearPresentation(job, installedHeight);
       if (job.status === 'ready' && job.build === s.build && !restored.has(frame)) {
         const previous = parked.get(frame);
         if (previous && previous !== job) dispose(previous);
@@ -565,11 +570,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     },
     showHour(target) {
       if (destroyed) return;
-      const s = state(), camera = cameraBounds(map);
-      if (installed && installed.build === target.build && installed.frame === target.frame && installedHeight === s.height && coversBounds(installed.bounds, camera)) return;
-      const job = selected();
+      const s = state(), job = selected();
+      const fresh = active() && target.build === s.build && target.frame === s.selectedFrame && !!job && usableAt(job, s.height);
+      // This hour's field from the previous view stays until the current view's is ready.
+      if (installed && installed.build === target.build && installed.frame === target.frame && installedHeight === s.height && (!fresh || installed === job)) return;
       clearPresentation(job, s.height);
-      if (active() && target.build === s.build && target.frame === s.selectedFrame && job && coversBounds(job.bounds, camera) && usableAt(job, s.height)) install(job, s.height);
+      if (fresh) install(job!, s.height);
     },
     preferFrames(frames) {
       if (destroyed || frames.join() === preferred.join()) return;

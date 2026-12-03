@@ -122,6 +122,8 @@ describe('wind session acquisition and presentation status', () => {
     wind.status = 'unavailable';
     test.session.update();
     await vi.waitFor(() => expect(test.statuses.at(-1)).toBe('unavailable'));
+    // The previous hour's field stays until the clock moves to the failed hour.
+    test.session.showHour({ build: test.buildA, frame: test.framesA[1]!.id });
     expect(test.clear).toHaveBeenCalled();
     expect(test.displayed.at(-1)).toBe(false);
   });

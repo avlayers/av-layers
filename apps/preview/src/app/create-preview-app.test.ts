@@ -84,6 +84,7 @@ let timelineOptions: CompactTimelineOptions;
 let cancelled: { changed: boolean; delivered: boolean } | null;
 let map: {
   on(type: string, handler: (...args: never[]) => void): void;
+  off(): void;
   once(type: string, handler: (...args: never[]) => void): void;
   getCenter(): { lat: number; lng: number };
   getZoom(): number;
@@ -101,7 +102,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   const handlers = new Map<string, (...args: never[]) => void>();
   map = {
     center: { lat: 40, lng: -100 }, zoom: 6,
-    on(type, handler) { handlers.set(type, handler); }, once(type, handler) { handlers.set(type, handler); },
+    on(type, handler) { handlers.set(type, handler); }, once(type, handler) { handlers.set(type, handler); }, off() {},
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
     getContainer: () => ({}), getLayer: () => undefined, remove: vi.fn(),
@@ -227,11 +228,11 @@ it('checks raster admission without collecting whole-horizon wind diagnostics', 
   test.app.dispose();
 });
 
-it('reconciles wind coverage during camera movement before move end', async () => {
+it('leaves wind alone while the camera moves', async () => {
   const test = await harness();
   mocks.reconcileWind.mockClear();
   map.fire('move');
-  expect(mocks.reconcileWind).toHaveBeenCalledTimes(1);
+  expect(mocks.reconcileWind).not.toHaveBeenCalled();
   test.app.dispose();
 });
 
