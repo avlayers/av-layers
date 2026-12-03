@@ -58,7 +58,7 @@ function preloadFirstForecast(): Plugin {
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 736_000, lazy: 120_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/ }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 736_000, lazy: 120_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 10_380, firstForecast: 23_440, lazy: 2_390 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

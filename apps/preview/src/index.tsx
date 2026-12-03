@@ -13,7 +13,7 @@ let activeApp: PreviewApp | null = null;
 
 function showError(error: unknown): void {
   const box = document.createElement('p');
-  box.className = 'toast is-error';
+  box.className = 'toast glass is-error';
   box.setAttribute('role', 'alert');
   box.textContent = error instanceof Error ? error.message : String(error);
   root!.append(box);

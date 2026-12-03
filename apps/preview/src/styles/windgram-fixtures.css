@@ -1,5 +1,5 @@
 @layer features {
-  body { margin: 0; padding: 16px; font-family: var(--av-font-sans); background: var(--av-canvas-bg); color: var(--av-text); }
+  body { margin: 0; padding: 16px; font-family: var(--av-font-sans); background: var(--av-surface-sunken); color: var(--av-text); }
   h1 { margin: 0 0 4px; font-size: 20px; }
   body > p { margin: 0 0 12px; color: var(--av-text-muted); }
   .wg-fixtures-bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; font-size: 13px; }

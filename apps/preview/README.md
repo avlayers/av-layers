@@ -94,7 +94,7 @@ replace a complete overview.
 
 The startup bundle includes MapLibre and triggers Vite’s large-chunk warning.
 The Windgram loads in a separate chunk while the first point card is up.
-[Build checks](vite.config.ts) bound startup and lazy JavaScript transfer (see
+[Build checks](vite.config.ts) bound startup and lazy JavaScript and CSS transfer (see
 [preview performance](../../docs/preview-performance.md)) and reject server modules in the browser output.
 
 Click the map to open a point card beside the point (on a phone, above the

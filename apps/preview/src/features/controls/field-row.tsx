@@ -105,7 +105,7 @@ export function FieldRow(props: FieldRowProps) {
     return (
       <button
         key={key} id={channel.id} type="button"
-        class={`row-toggle${shown ? ' is-on' : ''}${state === 'loading' ? ' is-loading' : ''}${blocked ? ' is-blocked' : ''}`}
+        class={`row-toggle glass${shown ? ' is-on' : ''}${state === 'loading' ? ' is-loading' : ''}${blocked ? ' is-blocked' : ''}`}
         aria-pressed={shown} aria-disabled={blocked ? 'true' : undefined} aria-busy={state === 'loading' || undefined}
         aria-label={`${channel.title}${blocked ? `: ${blocked}` : ''}`} title={blocked ?? `${channel.title} (${channel.shortcut})`}
         aria-keyshortcuts={channel.shortcut} disabled={props.disabled}
@@ -129,7 +129,7 @@ export function FieldRow(props: FieldRowProps) {
 
   return (
     <div id="field-row" role="group" aria-label="Forecast field and overlays">
-      <div id="layer-picker" role="group" aria-label="Forecast field">
+      <div id="layer-picker" class="glass" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shownField, away = selected && !has;
           const legend = has && props.build ? legendModel(props.build, field === 'lift' ? liftLayerFor(props.reference) : field, props.units, props.theme) : null;
@@ -172,10 +172,10 @@ export function FieldRow(props: FieldRowProps) {
       {toggle('clouds', props.cloudsVisible)}
       {toggle('rain', props.rainVisible)}
       <details id="more-menu">
-        <summary class="row-toggle row-more" aria-label="More overlays and settings" title="More">
+        <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
           <svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="2" /><circle cx="9" cy="2" r="2" /><circle cx="16" cy="2" r="2" /></svg>
         </summary>
-        <div class="more-pop" role="group" aria-label="More overlays and settings">
+        <div class="more-pop glass" role="group" aria-label="More overlays and settings">
           {switchRow('toggle-isobars', weatherChannel('isobars').shortLabel, weatherChannel('isobars').glyph, props.isobarsVisible, null, () => props.onToggle('isobars'))}
           {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, props.convergenceLinesVisible, null, () => props.onToggle('convergenceLines'), linesHere)}
           {switchRow('toggle-all-motion', 'Terrain and wave', [{ tag: 'path', attrs: { d: 'M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8' } }], allMotion, allMotionReason, () => props.onSelect(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER), available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION)}
@@ -213,7 +213,7 @@ export function FieldRow(props: FieldRowProps) {
         </div>
       </details>
       {card && inspected ? (
-        <div class="topbar-hover-card field-row-card" role="status" aria-live="polite">
+        <div class="topbar-hover-card glass field-row-card" role="status" aria-live="polite">
           <div class="hover-card-head">
             <span class="hover-card-title">{card.title}</span>
             {inspected === 'star-rating' ? <kbd class="hover-card-kbd">K</kbd> : card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
@@ -231,7 +231,7 @@ export function PeekButton({ peeking, disabled, onPeek }: { peeking: boolean; di
   const down = useRef<{ at: number; was: boolean } | null>(null), handled = useRef(false);
   return (
     <button
-      id="peek-toggle" type="button" class={`rail-button${peeking ? ' is-on' : ''}`}
+      id="peek-toggle" type="button" class={`rail-button glass${peeking ? ' is-on' : ''}`}
       aria-label={peeking ? 'Restore weather overlays' : 'Peek at bare terrain'} title="Peek at bare terrain (P, or hold Space)"
       aria-pressed={peeking} aria-keyshortcuts="P" disabled={disabled}
       onPointerDown={event => {
@@ -263,7 +263,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
     <details id="wind-height" class={active && supported ? undefined : 'is-dimmed'}>
-      <summary class="rail-button wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${label} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
+      <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${label} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
         <svg width="17" height="13" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">

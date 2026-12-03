@@ -31,7 +31,7 @@ const TOAST_GLYPHS = {
 function Toast({ id, kind, text, title, children }: { id?: string; kind: keyof typeof TOAST_GLYPHS; text?: string; title?: string; children?: ComponentChildren }) {
   const error = kind === 'error';
   return (
-    <p id={id} class={`toast is-${kind}`} role={error ? 'alert' : 'status'} hidden={text !== undefined && !text} title={title || undefined}>
+    <p id={id} class={`toast glass is-${kind}`} role={error ? 'alert' : 'status'} hidden={text !== undefined && !text} title={title || undefined}>
       <svg class="toast-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{TOAST_GLYPHS[kind]}</svg>
       <span class="toast-text">{children ?? text}</span>
     </p>
@@ -122,6 +122,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           <details id="model-picker">
             <summary
               id="model-selected"
+              class="glass"
               data-model={emblem}
               data-auto={isAutoModel ? 'true' : 'false'}
               title={activeModelKm ? `${name} · ${activeModelKm}` : name}
@@ -134,7 +135,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
               {activeModelKm ? <span class="model-res-badge" aria-label={`Approximate resolution ${activeModelKm}`}>{activeModelKm}</span> : null}
               <span class="model-caret" aria-hidden="true">▾</span>
             </summary>
-            <div id="models" role="toolbar" aria-label="Forecast model">
+            <div id="models" class="glass" role="toolbar" aria-label="Forecast model">
               {modelChoices.map(choice => {
                 const isSelected = offline || choice.modelId === intent.model;
                 return (
@@ -203,7 +204,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       <aside id="right-rail" aria-label="Map instruments">
         {offline ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
         <button
-          id="locate" type="button" aria-label="Go to current location"
+          id="locate" class="glass" type="button" aria-label="Go to current location"
           aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}
         >
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
@@ -280,6 +281,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       />
       <section
         id="point-card"
+        class="glass"
         aria-label="Point forecast"
         hidden={!point.open}
         data-collapsed={point.expanded ? undefined : 'true'}

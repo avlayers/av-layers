@@ -69,7 +69,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
   return (
     <div id="site-search" ref={box}>
       <button
-        id="site-search-open" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
+        id="site-search-open" class="glass" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
         onPointerEnter={prepare} onFocus={prepare} onClick={() => { prepare(); if (open) close(false); else setOpen(true); }}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
@@ -77,7 +77,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
         </svg>
       </button>
       {open ? (
-        <div id="site-search-panel">
+        <div id="site-search-panel" class="glass">
           <input
             ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
