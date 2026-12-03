@@ -1,0 +1,3 @@
+/* <span class="pill">: a short label on the theme's surface, readable over imagery. */
+.pill { padding: 0 4px; border-radius: var(--av-radius-pill); background: var(--av-surface-glass); box-shadow: inset 0 0 0 1px var(--av-border); color: var(--av-text); font-weight: var(--av-weight-strong); font-variant-numeric: tabular-nums; }
+.pill[hidden] { display: none; }

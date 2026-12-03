@@ -2,7 +2,7 @@ import { h, type VNode } from 'preact';
 
 /**
  * Every chrome glyph the preview draws, by id: `<Glyph id="close" width={12} height={12} />` in TSX,
- * `glyphHtml('eye', { width: 14, height: 11 })` in imperative islands. Attributes override the glyph's
+ * `glyphHtml('tol', { width: 11, height: 11 })` in imperative islands. Attributes override the glyph's
  * paint; both add `class="glyph"` and `aria-hidden`. Windgram chart glyphs live in `@av/windgram`.
  */
 interface Shape { readonly tag: 'circle' | 'g' | 'path' | 'polygon' | 'rect'; readonly attrs: Readonly<Record<string, string>>; readonly children?: readonly Shape[] }
@@ -15,8 +15,6 @@ const stroke = (width: string, linejoin = true) => ({ fill: 'none', stroke: 'cur
 const glyph = (viewBox: string, paint: Record<string, string>, ...shapes: Shape[]): GlyphRecord => ({ viewBox, paint, shapes });
 /** A 24×24 row glyph: Field and overlay buttons, the point card, the readout. */
 const row = (...shapes: Shape[]) => glyph('0 0 24 24', stroke('1.9'), ...shapes);
-const wind = (...shapes: Shape[]) => glyph('0 0 20 16', stroke('1.65'), ...shapes);
-const eye = [path('M1.5 6s2.6-4.2 6.5-4.2S14.5 6 14.5 6s-2.6 4.2-6.5 4.2S1.5 6 1.5 6Z'), circle('8', '6', '1.8')];
 const convergence = row(path('M2.5 15h5.5M5.8 12.8 8 15l-2.2 2.2M21.5 15H16m2.2-2.2L16 15l2.2 2.2'), path('M12 18V4.5M8.8 7.7 12 4.5l3.2 3.2'));
 /** The Stars Field's filled star; the readout draws it too. */
 const STAR_POINTS = '12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07';
@@ -56,11 +54,17 @@ const GLYPHS = {
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
   route: glyph('0 0 24 24', stroke('2.2', false), path('M5 19l5-9 5 5 4-10M5 19h.01M19 5h.01')),
+  // Route strip tools.
+  undo: glyph('0 0 24 24', stroke('2'), path('M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11')),
+  draw: glyph('0 0 24 24', stroke('2'), path('M4 20c3-1 4-5 7-6s5 2 9-3M15 5l4 4')),
+  ellipsis: glyph('0 0 24 24', stroke('2'), path('M5 12h.01M12 12h.01M19 12h.01')),
+  qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),
   close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
   // Right rail and row.
   locate: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7' }, circle('12', '12', '6.8'), circle('12', '12', '2.2'), path('M12 2v3.5m0 13V22M2 12h3.5m13 0H22')),
   search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
+  'route-planner': glyph('0 0 24 24', stroke('1.8'), circle('5', '18', '2.2'), circle('19', '6', '2.2'), path('M7 16.5 11 12l3 2.5 3.6-6.6')),
   more: glyph('0 0 18 4', { fill: 'currentColor' }, circle('2', '2', '2'), circle('9', '2', '2'), circle('16', '2', '2')),
   'pause-bars': glyph('0 0 10 12', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '1', width: '3', height: '12', rx: '1' } }, { tag: 'rect', attrs: { x: '6', width: '3', height: '12', rx: '1' } }),
   terrain: glyph('0 0 16 9', stroke('1.6', false), path('M1 7.5 5.5 2l3 3.5L11 3l4 4.5')),
@@ -82,15 +86,9 @@ const GLYPHS = {
     children: [path('M22 33V12m-5 5 5-5 5 5', { class: 'reticle-arrow-edge' }), path('M22 33V12m-5 5 5-5 5 5', { class: 'reticle-arrow-fill' })]
   }),
   // Wind controls.
-  'style-trails': wind(path('M2 4.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 8.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 12.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4')),
-  'style-barbs': wind(circle('4.5', '13', '1.4'), path('M5.5 11.8 14.8 2.5m0 0 3.2 2.6m-5.8 0 2.6 2.1')),
-  'style-hybrid': wind(path('M1.8 5c2.8-2.2 5.2 2.2 8.2 0s4.4-1.6 6.5.3M1.8 10.2c2.4-1.8 4.4 1.6 7 0'), path('M11.2 13.8 17 5.6m0 0 2.2 2')),
   'wind-mini': glyph('0 0 16 12', stroke('1.65'), path('M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2')),
   tol: glyph('0 0 16 16', stroke('1.65'), path('M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10')),
   ground: glyph('0 0 16 15', stroke('1.65'), path('M2 6.5c2.2-1.8 4.2 1.8 6.4 0s3.4-1.4 5.6.3'), path('M1.5 11h13M4.5 11l-1.5 2.4M8.8 11l-1.5 2.4M13.1 11l-1.5 2.4')),
-  eye: glyph('0 0 16 12', stroke('1.5', false), ...eye),
-  'eye-off': glyph('0 0 16 12', stroke('1.5', false), ...eye, path('m2 1.2 12 9.6')),
-  pause: glyph('0 0 10 12', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '1', y: '1', width: '3', height: '10', rx: '0.8' } }, { tag: 'rect', attrs: { x: '6', y: '1', width: '3', height: '10', rx: '0.8' } }),
   play: glyph('0 0 10 12', { fill: 'currentColor' }, path('M1.5 1.2v9.6L9.2 6z'))
 } satisfies Record<string, GlyphRecord>;
 

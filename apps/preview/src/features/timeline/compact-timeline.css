@@ -1,5 +1,5 @@
 @layer features {
-  /* The root, readout, rail and day row are grid items of #map-dock (see app.css); the root only scopes. */
+  /* The root, readout, rail and day row are grid items of .map-dock (see ../controls/dock.css); the root only scopes. */
   .compact-timeline {
     display: contents;
     color: var(--av-text);
@@ -9,7 +9,7 @@
 
   .compact-timeline button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; touch-action: manipulation; }
   .compact-timeline button:disabled { cursor: default; }
-  .compact-timeline .ct-day:disabled:not(.is-unavailable) { opacity: 0.42; }
+  .compact-timeline .ct-day:disabled:not([data-unavailable]) { opacity: var(--av-disabled); }
 
   .ct-readout {
     grid-area: readout;
@@ -21,17 +21,17 @@
     column-gap: 8px;
     row-gap: 0;
     min-width: 0;
-    color: #1c2430;
+    color: var(--av-text);
   }
   .ct-date { flex: none; font-size: 13px; font-weight: 650; white-space: nowrap; }
   .ct-time { flex: 0 1 auto; overflow: hidden; display: flex; align-items: baseline; column-gap: 6px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .ct-time-local { flex: none; font-size: 19px; font-weight: 750; letter-spacing: -0.01em; }
-  .ct-time-utc { min-width: 0; overflow: hidden; color: #526170; font-size: 12px; font-weight: 550; text-overflow: ellipsis; }
-  .ct-note { min-width: 0; overflow: hidden; color: #9a4b00; font-size: 12.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .ct-time-utc { min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 12px; font-weight: 550; text-overflow: ellipsis; }
+  .ct-note { min-width: 0; overflow: hidden; color: var(--av-text-warn); font-size: 12.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
   /* The note takes the UTC time's place rather than adding a line, so the dock never changes height. */
   .ct-readout:has(.ct-note:not([hidden])) .ct-time-utc { display: none; }
   .ct-note[hidden] { display: none; }
-  .ct-note.is-showing { color: #526170; font-weight: 600; }
+  .ct-note[data-showing] { color: var(--av-text-muted); font-weight: 600; }
 
   .ct-days[hidden] { display: none; }
   .ct-days {
@@ -57,9 +57,9 @@
     padding: 0;
     overflow: hidden;
     border-radius: 8px;
-    background: #eef3f7;
-    box-shadow: inset 0 0 0 1px #d5e0ea;
-    color: #526170;
+    background: var(--av-surface-subtle);
+    box-shadow: inset 0 0 0 1px var(--av-border);
+    color: var(--av-text-muted);
     transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
   }
   .ct-day-label {
@@ -75,28 +75,15 @@
   }
   .compact-timeline .ct-day:not(.has-thumb) .ct-day-label { line-height: 44px; }
   /* Preview image above an opaque date footer; the date never sits on forecast pixels. */
-  .ct-day-thumb { display: none; position: relative; height: 36px; margin: 2px 2px 0; overflow: hidden; border-radius: 6px 6px 3px 3px; background: #dfe7ee; }
+  .ct-day-thumb { display: none; position: relative; height: 36px; margin: 2px 2px 0; overflow: hidden; border-radius: 6px 6px 3px 3px; background: var(--av-surface-hover); }
   .ct-day.has-thumb .ct-day-thumb,
   .ct-days.has-thumbs .ct-day-thumb { display: block; }
   .compact-timeline .ct-days.has-thumbs .ct-day:not(.has-thumb) .ct-day-label { line-height: 22px; }
   /* The hour a card shows when its day has no frame near the compared hour. */
-  .ct-day-thumb-time {
-    position: absolute;
-    right: 2px;
-    bottom: 2px;
-    padding: 0 3px;
-    border-radius: 3px;
-    background: #0b1b28cc;
-    color: #fff;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 13px;
-    font-variant-numeric: tabular-nums;
-  }
-  .ct-day-thumb-time[hidden] { display: none; }
+  .ct-day-thumb-time { position: absolute; right: 2px; bottom: 2px; font-size: 10px; line-height: 13px; }
   .ct-day-canvas { display: block; width: 100%; height: 100%; }
   /* Opacity only, so the wait pulse stays on the compositor. */
-  .ct-day.is-pending .ct-day-canvas { animation: ct-thumb-wait 1.2s ease-in-out infinite alternate; }
+  .ct-day[aria-busy="true"] .ct-day-canvas { animation: ct-thumb-wait 1.2s ease-in-out infinite alternate; }
   @keyframes ct-thumb-wait { from { opacity: 1; } to { opacity: 0.45; } }
   @media (min-width: 761px) { .ct-day-thumb { height: 40px; } }
   /* Short screens keep the day cards to a strip so the map keeps its height. */
@@ -123,30 +110,25 @@
     transform: translateX(-50%);
     overflow: hidden;
     border-radius: 12px;
-    border: 1px solid #d5dfe8;
-    background: #ffffff;
-    box-shadow: 0 12px 32px #0b1b2840;
+    border: 1px solid var(--av-border);
+    background: var(--av-surface-popover);
+    box-shadow: var(--av-shadow-popover);
   }
   .ct-day-loupe[hidden] { display: none; }
-  .ct-day-loupe-canvas { display: block; width: 100%; aspect-ratio: 16 / 10; background: #dfe7ee; }
+  .ct-day-loupe-canvas { display: block; width: 100%; aspect-ratio: 16 / 10; background: var(--av-surface-hover); }
   .ct-day-loupe-title { display: block; padding: 6px 10px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
-  .compact-timeline .ct-day:hover:not(:disabled) { background: #e3ecf5; color: #16324f; }
-  .compact-timeline .ct-day.is-in-window:not(.is-selected) { color: #1d4ed8; box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.45); }
-  .compact-timeline .ct-day.is-selected { color: #16324f; background: #e6f0fa; box-shadow: inset 0 0 0 1.5px #2563eb; }
-  .compact-timeline .ct-day.is-selected .ct-day-label { font-weight: 750; }
-  .compact-timeline .ct-day.is-selected::after {
-    content: '';
-    position: absolute;
-    left: 22%;
-    right: 22%;
-    bottom: 2px;
-    height: 2.5px;
-    border-radius: 2px;
-    background: #f97316;
+  .compact-timeline .ct-day:hover:not(:disabled) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  /* Days the compared window covers. */
+  .compact-timeline .ct-day[data-in-window]:not([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--av-highlight) 11%, var(--av-surface-subtle));
+    color: color-mix(in srgb, var(--av-highlight) 70%, var(--av-text-strong));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-highlight) 40%, transparent);
   }
-  .compact-timeline .ct-day.is-unavailable {
-    color: #8b98a5;
-    background: repeating-linear-gradient(-45deg, #e8edf1, #e8edf1 3px, #c5ced6 3px, #c5ced6 4px);
+  .compact-timeline .ct-day[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); box-shadow: inset 0 0 0 1px var(--av-accent-border); }
+  .compact-timeline .ct-day[aria-pressed="true"] .ct-day-label { font-weight: 750; }
+  .compact-timeline .ct-day[data-unavailable] {
+    color: color-mix(in srgb, var(--av-text-muted) 60%, var(--av-surface-subtle));
+    background: repeating-linear-gradient(-45deg, var(--av-surface-subtle) 0 3px, var(--av-border) 3px 4px);
     opacity: 1;
   }
 
@@ -158,47 +140,51 @@
     min-width: 0;
     overflow: visible;
     border-radius: 7px;
-    background: #e7edf2;
+    background: var(--av-surface-sunken);
     cursor: pointer;
     touch-action: none;
   }
   .ct-track[aria-disabled="true"] { cursor: default; }
   .ct-ribbon, .ct-hatches, .ct-marks, .ct-moons, .ct-ticks, .ct-snap-ghost, .ct-playhead, .ct-progress, .ct-loupe { position: absolute; pointer-events: none; }
-  .ct-ribbon { inset: 0; z-index: 0; border-radius: inherit; overflow: hidden; }
+  .ct-ribbon { inset: 0; z-index: 0; border-radius: inherit; overflow: hidden; background: var(--av-surface-sunken); }
   .ct-hatches, .ct-marks, .ct-moons { inset: 0; z-index: 1; border-radius: inherit; overflow: hidden; }
-  .ct-moon { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
+  /* Night folds to a moon; its gap keeps it clear of the hour label after it. */
+  .ct-moon { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; padding-right: var(--av-space-1); }
   .ct-moon-icon { display: block; width: 13px; height: 13px; }
-  .ct-coarse { position: absolute; top: 0; bottom: 0; background: rgba(22, 50, 79, 0.14); }
-  .ct-coarse-bar { position: absolute; top: 0; bottom: 0; width: 1.5px; margin-left: -0.75px; background: rgba(22, 50, 79, 0.45); }
+  .ct-coarse { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--av-ink) 14%, transparent); }
+  .ct-coarse-bar { position: absolute; top: 0; bottom: 0; width: 1.5px; margin-left: -0.75px; background: color-mix(in srgb, var(--av-ink) 45%, transparent); }
   .ct-hatch {
     position: absolute;
     z-index: 1;
     top: 0;
     bottom: 0;
-    background: repeating-linear-gradient(-45deg, #d5dde3, #d5dde3 3px, #eef2f5 3px, #eef2f5 6px);
+    background: repeating-linear-gradient(-45deg, var(--av-border) 0 3px, var(--av-surface-subtle) 3px 6px);
   }
   .ct-ticks { z-index: 2; inset: 1px 2px auto; height: 12px; pointer-events: none; }
   .ct-tick {
     position: absolute;
     top: 0;
     transform: translateX(-50%);
-    color: #16324f;
+    --halo: var(--av-halo);
+    color: var(--av-ink);
     font-size: 11px;
     font-weight: 700;
     line-height: 12px;
     font-variant-numeric: tabular-nums;
-    text-shadow: 0 0 2px #fff, 0 0 2px #fff, 1px 0 0 #fff, -1px 0 0 #fff, 0 1px 0 #fff, 0 -1px 0 #fff;
+    text-shadow: 0 0 2px var(--halo), 0 0 2px var(--halo), 1px 0 0 var(--halo), -1px 0 0 var(--halo), 0 1px 0 var(--halo), 0 -1px 0 var(--halo);
   }
-  .ct-tick.is-start { transform: none; }
-  .ct-tick.is-end { transform: translateX(-100%); }
-  .ct-ticks:not(.is-folded) .ct-tick:first-child { transform: none; }
-  .ct-ticks:not(.is-folded) .ct-tick:last-child { transform: translateX(-100%); }
+  /* No forecast for the day: the bare track reads like a sunken well. */
+  .ct-track[data-empty] .ct-tick { color: var(--av-text-muted); text-shadow: none; }
+  .ct-tick[data-edge="start"] { transform: none; }
+  .ct-tick[data-edge="end"] { transform: translateX(-100%); }
+  .ct-ticks:not([data-folded]) .ct-tick:first-child { transform: none; }
+  .ct-ticks:not([data-folded]) .ct-tick:last-child { transform: translateX(-100%); }
   @container (max-width: 220px) {
-    .ct-ticks:not(.is-folded) .ct-tick:nth-child(even) { display: none; }
+    .ct-ticks:not([data-folded]) .ct-tick:nth-child(even) { display: none; }
   }
   @container (max-width: 140px) {
-    .ct-ticks:not(.is-folded) .ct-tick:nth-child(3),
-    .ct-ticks:not(.is-folded) .ct-tick:nth-child(7) { display: none; }
+    .ct-ticks:not([data-folded]) .ct-tick:nth-child(3),
+    .ct-ticks:not([data-folded]) .ct-tick:nth-child(7) { display: none; }
   }
 
   /* Target frame magnetic anchor shown during continuous arbitrary scrubbing over sparse intervals */
@@ -208,7 +194,7 @@
     bottom: 1px;
     width: 2px;
     margin-left: -1px;
-    background: rgba(22, 50, 79, 0.45);
+    background: color-mix(in srgb, var(--av-ink) 45%, transparent);
   }
   .ct-snap-ghost[hidden] { display: none; }
   .ct-snap-ghost::after {
@@ -218,9 +204,9 @@
     top: 64%;
     width: 9px;
     height: 9px;
-    border: 1.5px dashed #16324f;
+    border: 1.5px dashed var(--av-ink);
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.45);
+    background: color-mix(in srgb, var(--av-halo) 45%, transparent);
     transform: translate(-50%, -50%);
   }
 
@@ -230,11 +216,11 @@
     bottom: 0;
     width: 2px;
     margin-left: -1px;
-    background: #16324f;
+    background: var(--av-ink);
     transition: left 0.13s cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: none;
   }
-  .compact-timeline.is-scrubbing .ct-playhead {
+  .compact-timeline[data-scrubbing] .ct-playhead {
     transition: none;
   }
   .ct-playhead[hidden] { display: none; }
@@ -245,14 +231,14 @@
     top: 64%;
     width: 9px;
     height: 9px;
-    border: 1.5px solid #16324f;
+    border: 1.5px solid var(--av-ink);
     border-radius: 50%;
     background: #f97316;
-    box-shadow: 0 1px 3px rgba(11, 27, 40, 0.32);
+    box-shadow: var(--av-shadow-raised);
     transform: translate(-50%, -50%);
     transition: transform 0.1s ease;
   }
-  .compact-timeline.is-scrubbing .ct-playhead::after {
+  .compact-timeline[data-scrubbing] .ct-playhead::after {
     transform: translate(-50%, -50%) scale(1.22);
   }
 
@@ -262,14 +248,14 @@
     bottom: calc(100% + 26px);
     transform: translateX(-50%);
     padding: 4px 8px;
-    border-radius: 999px;
-    background: #162434f2;
-    color: #f8fafc;
+    border-radius: var(--av-radius-pill);
+    background: color-mix(in srgb, var(--av-text-strong) 95%, transparent);
+    color: var(--av-surface-popover);
     font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    box-shadow: 0 4px 14px rgba(11, 27, 40, 0.35);
+    box-shadow: var(--av-shadow-popover);
   }
   .ct-loupe[hidden] { display: none; }
   .ct-loupe::after {
@@ -280,7 +266,7 @@
     transform: translateX(-50%);
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
-    border-top: 4px solid #162434f2;
+    border-top: 4px solid color-mix(in srgb, var(--av-text-strong) 95%, transparent);
   }
 
   /* Subtle bottom readiness hairline inside track */
@@ -292,65 +278,20 @@
     height: 2px;
     border-radius: 0 0 7px 7px;
     overflow: hidden;
-    background: rgba(22, 50, 79, 0.14);
+    background: color-mix(in srgb, var(--av-ink) 14%, transparent);
   }
   .ct-progress[hidden] { display: none; }
   .ct-progress-bar {
     width: 100%;
     height: 100%;
     transform-origin: left center;
-    background: #2563eb;
+    background: var(--av-highlight);
     transition: transform 0.18s ease;
   }
-  .ct-progress.is-loading .ct-progress-bar {
+  .ct-progress[aria-busy="true"] .ct-progress-bar {
     opacity: 0.72;
   }
 
-
-  /* Dark chrome parity (Slate) */
-  #app[data-chrome="dark"] .compact-timeline {
-    color: #e2e8f0;
-  }
-  #app[data-chrome="dark"] .compact-timeline .ct-day { color: #94a3b8; }
-  #app[data-chrome="dark"] .compact-timeline .ct-day:hover:not(:disabled) {
-    background: #1e2e42;
-    color: #f8fafc;
-  }
-  #app[data-chrome="dark"] .compact-timeline .ct-day.is-in-window:not(.is-selected) {
-    background: rgba(245, 158, 11, 0.11);
-    color: #fcd34d;
-    box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.36);
-  }
-  #app[data-chrome="dark"] .compact-timeline .ct-day.is-selected {
-    background: #f59e0b26;
-    color: #fbbf24;
-    box-shadow: inset 0 0 0 1.5px #f59e0b;
-  }
-  #app[data-chrome="dark"] .compact-timeline .ct-day.is-unavailable {
-    color: #64748b;
-    background: repeating-linear-gradient(-45deg, #162231, #162231 3px, #243447 3px, #243447 4px);
-  }
-  #app[data-chrome="dark"] .ct-readout { color: #f1f5f9; }
-  #app[data-chrome="dark"] .ct-time-utc { color: #94a3b8; }
-  #app[data-chrome="dark"] .ct-note { color: #fbbf24; }
-  #app[data-chrome="dark"] .ct-note.is-showing { color: #94a3b8; }
-  #app[data-chrome="dark"] .compact-timeline .ct-day { background: #162231; box-shadow: inset 0 0 0 1px #29384c; }
-  #app[data-chrome="dark"] .compact-timeline .ct-day.is-selected::after { background: #f59e0b; }
-  #app[data-chrome="dark"] .ct-day-thumb, #app[data-chrome="dark"] .ct-day-loupe-canvas { background: #1e2e42; }
-  #app[data-chrome="dark"] .ct-day-loupe { background: #111b27; border-color: #29384c; }
-  #app[data-chrome="dark"] .ct-hatch {
-    background: repeating-linear-gradient(-45deg, #1b2838, #1b2838 3px, #243447 3px, #243447 6px);
-  }
-  #app[data-chrome="dark"] .ct-loupe {
-    background: #f8fafcf2;
-    color: #0f172a;
-  }
-  #app[data-chrome="dark"] .ct-loupe::after {
-    border-top-color: #f8fafcf2;
-  }
-  #app[data-chrome="dark"] .ct-progress-bar {
-    background: #f59e0b;
-  }
 
   .compact-timeline button:focus-visible,
   .ct-track:focus-visible { outline-offset: var(--av-focus-inset); }

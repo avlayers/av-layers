@@ -112,7 +112,7 @@ export function RouteProfileChart({ profile, units, reference, timeZone, onScrub
         {samples.map((sample, i) => {
           const value = values[i], [a, b] = span(i);
           const state = isHazard(value) ? 'hazard' : !value?.covered || value.hazard ? 'none' : value.noLift ? 'nolift' : null;
-          return state ? <rect key={`s${i}`} x={x(a)} y={plotBottom + 2} width={Math.max(1, x(b) - x(a))} height={STATUS} class={`route-status is-${state}`} /> : null;
+          return state ? <rect key={`s${i}`} x={x(a)} y={plotBottom + 2} width={Math.max(1, x(b) - x(a))} height={STATUS} class="route-status" data-status={state} /> : null;
         })}
         {hourTicks.map(tick => (
           <g key={`h${tick.atM}`} class="route-hour">
@@ -132,7 +132,7 @@ export function RouteProfileChart({ profile, units, reference, timeZone, onScrub
         {legs.map((leg, i) => leg.along === null || leg.wide < 86 ? null : (
           <g key={`w${i}`} class="route-leg" transform={`translate(${x(leg.mid).toFixed(1)},11)`}>
             <g transform={`rotate(${leg.toward!.toFixed(0)})`}><path d="M0,-5.5 L3.6,3.5 L0,1.6 L-3.6,3.5 Z" fill={windBarbSpeedColor((leg.mean ?? 0) * KNOTS_PER_MPS)} class="route-leg-arrow" /></g>
-            <text x="8" y="4" class={leg.along < 0 ? 'is-head' : undefined}>{`${signed(leg.along, units)} ${windSpeedUnitLabel(units)}`}<title>{leg.along < 0 ? 'Headwind along the leg' : 'Tailwind along the leg'}</title></text>
+            <text x="8" y="4" data-head={leg.along < 0 ? '' : undefined}>{`${signed(leg.along, units)} ${windSpeedUnitLabel(units)}`}<title>{leg.along < 0 ? 'Headwind along the leg' : 'Tailwind along the leg'}</title></text>
           </g>
         ))}
         <text x={LEFT + 5} y={plotBottom - 3} class="route-axis">{`${formatAltitude(roundShown(low, units), units)} MSL`}</text>

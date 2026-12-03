@@ -63,7 +63,7 @@ export interface MapReadout extends MapChannel { refresh(): void }
  */
 export function installMapReadout(map: Map, options: MapReadoutOptions): MapReadout {
   const container = map.getContainer(), element = document.createElement('div');
-  element.id = 'map-readout';
+  element.className = 'map-readout';
   element.setAttribute('aria-hidden', 'true');
   element.hidden = true;
   container.append(element);

@@ -59,7 +59,7 @@ export function reticleParts(readout: NumericReadout | null, sample: { u: number
 export function installMapReticle(map: Map, options: ReticleOptions): MapReticle {
   const container = map.getContainer(), doc = container.ownerDocument;
   const root = doc.createElement('div');
-  root.id = 'map-reticle';
+  root.className = 'map-reticle';
   root.setAttribute('aria-hidden', 'true');
   root.hidden = true;
   root.innerHTML = glyphHtml('reticle', { class: 'reticle-ring', width: 44, height: 44 });
@@ -99,7 +99,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     // Downwind: the arrow points where the wind goes, 180° from where it comes, in the wind's barb colour.
     if (parts.fromDeg !== null) {
       arrow.style.display = ''; arrow.setAttribute('transform', `rotate(${(parts.fromDeg + 180) % 360} 22 22)`);
-      arrowFill.style.stroke = parts.arrow ?? '';
+      arrowFill.style.setProperty('--swatch-bg', parts.arrow ?? '');
     } else arrow.style.display = 'none';
   };
   const schedule = () => { frame ||= requestAnimationFrame(paint); };

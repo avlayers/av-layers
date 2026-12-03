@@ -44,4 +44,3 @@ export function cleanModelDisplayLabel(label: string): string {
     .replace(/\s*\([^)]*\)\s*$/, '')
     .trim();
 }
-

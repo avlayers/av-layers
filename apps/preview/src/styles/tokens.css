@@ -2,6 +2,7 @@
 :root,
 #app {
   --av-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --av-surface: #ffffff;
   --av-surface-sunken: #dfd9ce;
   --av-surface-inverse: #0f172ae8;
   --av-surface-glass: #fffffff2;
@@ -14,29 +15,98 @@
   --av-text: #1c2430;
   --av-text-strong: #162434;
   --av-text-muted: #526170;
+  --av-text-soft: #334155;
+  --av-text-control: #526170;
+  --av-text-warn: #9a4b00;
   --av-text-inverse: #f1f5f9;
+  --av-border-inverse: #334155;
+  --av-accent-inverse: #f59e0b;
+  /* Model chip, by family; the same in both themes. */
+  --av-model-auto: #2b547e;
+  --av-model-global: #245f86;
+  --av-model-wrf: #1f7668;
+  --av-model-icon: #624d89;
+  --av-model-rrfs: #965e39;
+  --av-model-shade: #162c3f;
+  /* A <kbd> keycap stays light in both themes. */
+  --av-keycap: #f8fafc;
+  --av-keycap-edge: #cbd5e1;
+  --av-keycap-ink: #1c2a38;
   --av-accent: #16324f;
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
+  --av-ramp-edge: transparent;
   --av-focus: #2563eb;
+  --av-highlight: #2563eb;
+  --av-ink: #16324f;
+  --av-halo: #ffffff;
+  --av-scrim: #0b1b2880;
+  --av-text-faint: #a5b0be;
+  --av-link: #1c6b8a;
+  --av-location: #287bd2;
+  --av-marker: #f97316;
+  --av-ground: #8d969f;
+  --av-alt: #60a5fa;
+  --av-text-best: #16324f;
   --av-focus-inset: -2px;
   --av-hazard: #d03a2f;
   --av-info: #7dd3fc;
   --av-warn: #fbbf24;
   --av-error: #f87171;
   --av-elsewhere: color-mix(in srgb, var(--av-accent-on) 30%, transparent);
+  --av-swatch-edge: #0000002a;
+  --av-shadow-raised: 0 1px 3px #0b1b2838;
   --av-shadow-card: 0 8px 24px #0b1b282e;
   --av-shadow-popover: 0 10px 28px #0b1b2840;
+  --av-shadow-marker: 0 0 0 1.5px #0f172a, 0 0 0 6px #f9731640, 0 2px 6px #00000055;
 
+  --av-space-1: 2px;
   --av-space-3: 8px;
   --av-space-4: 12px;
   --av-radius-pill: 999px;
   --av-text-lg: 13px;
   --av-weight-strong: 700;
   --av-disabled: 0.45;
+
+  /* @av/windgram chrome, mapped onto the tokens above. */
+  --av-wg-seg-bg: var(--av-surface-subtle);
+  --av-wg-seg-border: var(--av-border);
+  --av-wg-seg-text: var(--av-text-muted);
+  --av-wg-seg-hover-bg: var(--av-surface-hover);
+  --av-wg-seg-hover-fg: var(--av-text-strong);
+  --av-wg-seg-active-bg: var(--av-accent);
+  --av-wg-seg-active-fg: var(--av-accent-on);
+  --av-wg-step-bg: var(--av-surface-subtle);
+  --av-wg-step-border: var(--av-border);
+  --av-wg-step-btn-fg: var(--av-text-soft);
+  --av-wg-step-hover-bg: var(--av-surface-hover);
+  --av-wg-step-hover-fg: var(--av-text-strong);
+  --av-wg-step-label-fg: var(--av-text);
+  --av-wg-step-best-fg: var(--av-text-best);
+  --av-wg-chip-bg: var(--av-surface-subtle);
+  --av-wg-chip-border: var(--av-border);
+  --av-wg-chip-fg: var(--av-text);
+  --av-wg-alt-bg: color-mix(in srgb, var(--av-alt) 15%, var(--av-surface-subtle));
+  --av-wg-alt-hover-bg: color-mix(in srgb, var(--av-alt) 25%, var(--av-surface-subtle));
+  --av-wg-alt-border: var(--av-alt);
+  --av-wg-alt-fg: color-mix(in srgb, var(--av-alt) 30%, var(--av-text-strong));
+  --av-wg-key-btn-bg: var(--av-surface-subtle);
+  --av-wg-key-btn-border: var(--av-border);
+  --av-wg-key-btn-fg: var(--av-text);
+  --av-wg-warn-fg: var(--av-text-warn);
+  --av-wg-raised: var(--av-shadow-raised);
+  --av-wg-key-bg: var(--av-surface-inverse);
+  --av-wg-key-border: var(--av-border-inverse);
+  --av-wg-key-rule: var(--av-border-inverse);
+  --av-wg-key-fg: var(--av-text-inverse);
+  --av-wg-key-muted: color-mix(in srgb, var(--av-text-inverse) 80%, transparent);
+  --av-wg-key-link: var(--av-info);
+  --av-wg-key-shadow: var(--av-shadow-popover);
+  --av-wg-key-edge: color-mix(in srgb, var(--av-halo) 20%, transparent);
 }
 
 #app[data-chrome="dark"] {
+  --av-surface: #111b27;
   --av-surface-sunken: #141c26;
   --av-surface-glass: #111b27eb;
   --av-surface-popover: #111b27f2;
@@ -48,37 +118,22 @@
   --av-text: #e2e8f0;
   --av-text-strong: #f8fafc;
   --av-text-muted: #94a3b8;
+  --av-text-soft: #cbd5e1;
+  --av-text-control: #dce6f2;
+  --av-text-warn: #fbbf24;
   --av-accent: #f59e0b;
   --av-accent-border: #d97706;
   --av-accent-on: #0f172a;
+  --av-ramp-edge: #0f172a;
   --av-focus: #60a5fa;
+  --av-highlight: #f59e0b;
+  --av-marker: #fbbf24;
+  --av-ground: #4b5868;
+  --av-alt: #38bdf8;
+  --av-text-best: #fde68a;
   --av-hazard: #ef4444;
   --av-shadow-card: 0 8px 24px #00000070;
   --av-shadow-popover: 0 10px 28px #00000080;
+  --av-shadow-marker: 0 0 0 1.5px #f8fafc, 0 0 0 6px #fbbf2440, 0 2px 6px #00000080;
 
-  /* Bridge dark-chrome tokens to @av/windgram without coupling packages/windgram to #app */
-  --av-wg-seg-bg: #162231;
-  --av-wg-seg-border: #2b3c52;
-  --av-wg-seg-text: #94a3b8;
-  --av-wg-seg-hover-bg: #1f3044;
-  --av-wg-seg-hover-fg: #f8fafc;
-  --av-wg-seg-active-bg: #f59e0b;
-  --av-wg-seg-active-fg: #0f172a;
-  --av-wg-step-bg: #182636;
-  --av-wg-step-border: #2b3c52;
-  --av-wg-step-btn-fg: #cbd5e1;
-  --av-wg-step-hover-bg: #223449;
-  --av-wg-step-hover-fg: #ffffff;
-  --av-wg-step-label-fg: #e2e8f0;
-  --av-wg-step-best-fg: #fde68a;
-  --av-wg-chip-bg: #192738;
-  --av-wg-chip-border: #2b3c52;
-  --av-wg-chip-fg: #dce6f2;
-  --av-wg-alt-bg: #1e3a5f;
-  --av-wg-alt-hover-bg: #264873;
-  --av-wg-alt-border: #38bdf8;
-  --av-wg-alt-fg: #e0f2fe;
-  --av-wg-key-btn-bg: #1a2838;
-  --av-wg-key-btn-border: #2d4057;
-  --av-wg-key-btn-fg: #e2e8f0;
 }

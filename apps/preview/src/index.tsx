@@ -4,7 +4,16 @@ import { startDiscovery } from './app/discovery-handoff';
 import { createServices, fixtureModel, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
 import './styles/index.css';
-import './styles/app.css';
+import './app-layout.css';
+import './features/controls/model-picker.css';
+import './features/controls/field-row.css';
+import './features/controls/right-rail.css';
+import './features/sites/site-search.css';
+import './features/location/location.css';
+import './features/controls/dock.css';
+import './features/controls/key.css';
+import './features/point/point-card.css';
+import './features/lift-map/reticle.css';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing element #app');

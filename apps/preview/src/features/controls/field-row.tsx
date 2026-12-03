@@ -87,7 +87,7 @@ export function FieldRow(props: FieldRowProps) {
     return (
       <button
         key={key} id={channel.id} type="button"
-        class={`row-toggle glass${shown ? ' is-on' : ''}${state === 'loading' ? ' is-loading' : ''}${blocked ? ' is-blocked' : ''}`}
+        class="row-toggle glass"
         aria-pressed={shown} aria-disabled={blocked ? 'true' : undefined} aria-busy={state === 'loading' || undefined}
         aria-label={`${channel.title}${blocked ? `: ${blocked}` : ''}`} title={blocked ?? `${channel.title} (${channel.shortcut})`}
         aria-keyshortcuts={channel.shortcut} disabled={props.disabled}
@@ -105,13 +105,13 @@ export function FieldRow(props: FieldRowProps) {
       onClick={() => { if (reason) props.onHint(reason); else act(); }}>
       <Glyph id={glyph} width={18} height={18} /><span class="more-row-label">{label}</span>
       {on && elsewhere ? <span class="more-row-note" aria-hidden="true">Not here</span> : null}
-      <span class="more-switch" aria-hidden="true" />
+      <span class="switch" aria-hidden="true" />
     </button>
   );
 
   return (
-    <div id="field-row" role="group" aria-label="Forecast field and overlays">
-      <div id="layer-picker" class="glass" role="group" aria-label="Forecast field">
+    <div id="field-row" class="field-row" role="group" aria-label="Forecast field and overlays">
+      <div id="layer-picker" class="layer-picker glass" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shownField, away = selected && !has;
           const legend = has && props.build ? legendModel(props.build, field === 'lift' ? liftLayerFor(props.reference) : field, props.units, props.theme) : null;
@@ -119,7 +119,7 @@ export function FieldRow(props: FieldRowProps) {
           return (
             <button
               key={field} type="button" data-field={field}
-              class={`layer-button${selected ? ' is-selected' : ''}${has ? '' : ' is-elsewhere'}`}
+              class="layer-button" data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-label={record.title}
               aria-description={away ? props.elsewhere : undefined}
               aria-keyshortcuts={field === 'star-rating' ? 'K' : record.shortcut} disabled={props.disabled}
@@ -145,7 +145,7 @@ export function FieldRow(props: FieldRowProps) {
               }}
             >
               {field === 'star-rating' ? <Glyph id="star" class="star-glyph" width={20} height={20} /> : record.glyph && <Glyph id={record.glyph} width={20} height={20} />}
-              {legend ? <span class="field-ramp" style={{ background: spectrumGradientCss(legend.stops) }} aria-hidden="true" /> : null}
+              {legend ? <span class="field-ramp" style={{ '--swatch-bg': spectrumGradientCss(legend.stops) }} aria-hidden="true" /> : null}
             </button>
           );
         })}
@@ -153,7 +153,7 @@ export function FieldRow(props: FieldRowProps) {
       {toggle('wind', props.windVisible)}
       {toggle('clouds', props.cloudsVisible)}
       {toggle('rain', props.rainVisible)}
-      <details id="more-menu">
+      <details id="more-menu" class="more-menu pop">
         <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
           <Glyph id="more" width={18} height={4} />
         </summary>
@@ -181,7 +181,7 @@ export function FieldRow(props: FieldRowProps) {
             <span class="more-swatches">
               {THEME_OPTIONS.map(option => (
                 <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === props.theme} aria-label={option.label} title={option.label}
-                  style={{ background: option.swatch }} onClick={() => props.onTheme(option.id)} />
+                  style={{ '--swatch-bg': option.swatch }} onClick={() => props.onTheme(option.id)} />
               ))}
             </span>
           </div>
@@ -213,7 +213,7 @@ export function PeekButton({ peeking, disabled, onPeek }: { peeking: boolean; di
   const down = useRef<{ at: number; was: boolean } | null>(null), handled = useRef(false);
   return (
     <button
-      id="peek-toggle" type="button" class={`rail-button glass${peeking ? ' is-on' : ''}`}
+      id="peek-toggle" type="button" class="rail-button glass"
       aria-label={peeking ? 'Restore weather overlays' : 'Peek at bare terrain'} title="Peek at bare terrain (P, or hold Space)"
       aria-pressed={peeking} aria-keyshortcuts="P" disabled={disabled}
       onPointerDown={event => {
@@ -242,7 +242,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
   const label = compactWindHeight(height, units);
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
-    <details id="wind-height" class={active && supported ? undefined : 'is-dimmed'}>
+    <details id="wind-height" class="wind-height pop" data-dimmed={active && supported ? undefined : ''}>
       <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${label} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
@@ -251,7 +251,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
           ? <Glyph id="terrain" class="wind-chip-ground" width={16} height={9} />
           : <span class="wind-chip-height">{label}</span>}
       </summary>
-      <div class="wind-pop"><div id="wind-controls" /></div>
+      <div class="wind-pop"><div id="wind-controls" class="wind-controls-host" /></div>
     </details>
   );
 }

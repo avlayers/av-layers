@@ -1,0 +1,169 @@
+@layer features {
+  .layer-picker {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    overflow: hidden;
+    border: 1px solid var(--av-border);
+    border-radius: 7px;
+    background: var(--av-surface-subtle);
+    box-shadow: var(--av-shadow-card);
+  }
+  .layer-picker :focus-visible { outline-offset: var(--av-focus-inset); }
+  .layer-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--av-text-control);
+    min-height: 28px;
+    padding: 4px 7px 6px;
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .field-ramp {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 2px;
+    height: 2.5px;
+    border-radius: var(--av-radius-pill);
+    background: var(--swatch-bg);
+    opacity: 0.55;
+  }
+  .layer-button:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .layer-button[aria-pressed="true"] {
+    background: var(--av-accent);
+    border-color: var(--av-accent-border);
+    color: var(--av-accent-on);
+    box-shadow: var(--av-shadow-raised);
+  }
+  .layer-button[aria-pressed="true"] .field-ramp { opacity: 1; box-shadow: 0 0 0 1px var(--av-ramp-edge); }
+  /* A Field the model in view lacks: dimmed, still choosable; chosen, it keeps the accent fill, hatched. */
+  .layer-button[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
+  .layer-button[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+
+  /* Hover / long-press card for a Field */
+  .topbar-hover-card {
+    position: absolute;
+    z-index: 10;
+    top: calc(100% + 6px);
+    left: 0;
+    width: max-content;
+    max-width: min(282px, calc(100vw - 24px));
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--av-border);
+    background: var(--av-surface-glass);
+    box-shadow: var(--av-shadow-card);
+    color: var(--av-text);
+    pointer-events: none;
+  }
+  .hover-card-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hover-card-title {
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .hover-card-kbd {
+    margin-left: auto;
+    padding: 1px 4px;
+    border-radius: 3px;
+    color: var(--av-text-soft);
+    font: 9.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .hover-card-detail {
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 1.32;
+    color: var(--av-text-muted);
+  }
+  .hover-card-blocked { font-style: italic; }
+  /*
+   * The Field row: four Field segments, the wind, cloud and rain toggles, and ⋯. Every slot keeps its place and
+   * size in every state, so nothing beside it moves. Desktop: in the top bar. Phone: one row above the dock.
+   */
+  .field-row { position: relative; display: flex; align-items: center; gap: 6px; }
+  .field-row .layer-picker { height: 40px; padding: 3px; gap: 2px; border-radius: 9px; background: var(--av-surface-glass); }
+  .field-row .layer-button { justify-content: center; min-width: 44px; height: 32px; min-height: 32px; padding: 0 8px 3px; }
+  .field-row .field-ramp { left: 9px; right: 9px; bottom: 3px; }
+  .row-toggle {
+    display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0;
+    border: 1px solid var(--av-border); border-radius: 9px; list-style: none;
+    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
+    color: var(--av-text-muted); cursor: pointer;
+  }
+  /* On reads the same everywhere: the accent fill a selected Field has. */
+  .row-toggle:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .row-toggle[aria-pressed="true"] { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
+  .row-toggle[aria-busy="true"] svg { opacity: 0.6; animation: row-loading 0.9s ease-in-out infinite alternate; }
+  .row-toggle[aria-disabled="true"], .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
+  @keyframes row-loading { from { opacity: 0.35; } to { opacity: 1; } }
+  .more-menu { position: relative; }
+  .more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
+  .field-row-card { top: calc(100% + 6px); }
+
+  /* ⋯ drops down under itself; on a phone it opens upward from the row. */
+  .more-pop {
+    position: absolute; z-index: 9; top: calc(100% + 6px); left: 0; width: 264px; padding: 4px 10px;
+    border: 1px solid var(--av-border); border-radius: 12px;
+    background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
+    color: var(--av-text);
+  }
+  .more-row {
+    display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 0;
+    border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
+    color: var(--av-text-strong); font-size: 13px; font-weight: 650; text-align: left; cursor: pointer;
+  }
+  .more-row:last-child { border-bottom: 0; }
+  div.more-row { cursor: default; }
+  .more-row[aria-disabled="true"] { color: var(--av-text-muted); cursor: not-allowed; }
+  .more-row-label { flex: 1; white-space: nowrap; }
+  .more-row-note { flex: none; padding: 1px 6px; border-radius: var(--av-radius-pill); background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10.5px; font-weight: 700; }
+  .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }
+  .more-choices button, .more-pause {
+    height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;
+    color: var(--av-text); font-size: 12px; font-weight: 650; cursor: pointer;
+  }
+  .more-choices button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .more-pause { display: grid; place-items: center; width: 28px; padding: 0; background: var(--av-surface-subtle); }
+  .more-swatches { display: inline-flex; flex: none; gap: 4px; }
+  .more-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--av-border); border-radius: 6px; background: var(--swatch-bg); cursor: pointer; }
+  .more-swatch[aria-pressed="true"]:not(:focus-visible) { outline: 2.5px solid var(--av-accent); outline-offset: 1.5px; }
+  .more-swatch[aria-pressed="true"]::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--av-halo); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); filter: drop-shadow(0 0 1.5px var(--av-scrim)); }
+  /* ⋯ opens toward the map from its right edge, so it never runs off a narrow window. */
+  .more-pop { left: auto; right: 0; }
+  @media (max-width: 760px) {
+    /* The row sits above the dock; the card, the Windgram and the map's corner controls sit above the row. */
+    .app { --row-clearance: calc(var(--dock-clearance, 200px) + 54px); }
+    .field-row {
+      position: fixed; z-index: 3;
+      left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+      bottom: calc(var(--dock-clearance, 200px) + 6px);
+      gap: 4px;
+    }
+    .field-row .layer-picker { flex: 1 1 auto; min-width: 0; height: 44px; }
+    .field-row .layer-button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0 4px 3px; }
+    .field-row .layer-button[data-field="star-rating"] { flex: 0.8 1 0; min-width: 0; }
+    .field-row .row-toggle { width: 40px; height: 44px; }
+    .more-pop { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
+    .field-row-card { top: auto; bottom: calc(100% + 6px); }
+    .topbar:has(.more-menu[open]), .topbar:has(.field-row-card) { z-index: 7; }
+  }
+  @media (max-width: 360px) {
+    .field-row .row-toggle { width: 36px; }
+  }
+}

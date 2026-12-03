@@ -103,40 +103,40 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
 
   const selectedIndex = Math.max(0, frames.findIndex(frame => frame.id === forecast.selectedFrame));
   const selected = frames.find(frame => frame.id === forecast.selectedFrame);
-  const timestamp = !build || !selected ? (forecast.expired ? 'Build expired — overlay removed' : 'No frame selected')
+  const timestamp = !build || !selected ? (forecast.expired ? 'Build expired; overlay removed' : 'No frame selected')
     : `Selected · ${formatZoneTime(Date.parse(selected.validTime), forecast.timeZone, 'stamp')}`;
   const controlsDisabled = !build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
 
   return (
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map center</button>
-      <div id="map" />
-      <header id="topbar">
+      <div id="map" class="map" />
+      <header id="topbar" class="topbar">
         <div class="topbar-row">
-          <details id="model-picker">
+          <details id="model-picker" class="model-picker pop">
             <summary
-              id="model-selected"
-              class="glass"
+              class="model-selected glass"
               data-model={emblem}
-              data-auto={isAutoModel ? 'true' : 'false'}
+              data-auto={isAutoModel ? '' : undefined}
               title={activeModelKm ? `${name} · ${activeModelKm}` : name}
             >
               {isAutoModel ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
               <span class="model-copy">
-                <span id="model-name">{name}</span>
-                {notices.runAge ? <span id="model-run">{notices.runAge}</span> : null}
+                <span class="model-name">{name}</span>
+                {notices.runAge ? <span class="model-run">{notices.runAge}</span> : null}
               </span>
               {activeModelKm ? <span class="model-res-badge" aria-label={`Approximate resolution ${activeModelKm}`}>{activeModelKm}</span> : null}
               <span class="model-caret" aria-hidden="true">▾</span>
             </summary>
-            <div id="models" class="glass" role="toolbar" aria-label="Forecast model">
+            <div id="models" class="models glass" role="toolbar" aria-label="Forecast model">
               {modelChoices.map(choice => {
                 const isSelected = offline || choice.modelId === intent.model;
                 return (
                   <button
                     key={choice.modelId}
                     type="button"
-                    class={isSelected ? 'model-button is-selected' : 'model-button'}
+                    class="model-button"
+                    aria-pressed={isSelected}
                     value={choice.modelId}
                     disabled={forecast.mapFailed || forecast.pendingModel !== null}
                     onClick={event => {
@@ -195,10 +195,9 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           />
         </div>
       </header>
-      <aside id="right-rail" aria-label="Map instruments">
+      <aside id="right-rail" class="right-rail" aria-label="Map instruments">
         {offline ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
-        <button
-          id="locate" class="glass" type="button" aria-label="Go to current location"
+        <button class="locate rail-button glass" type="button" aria-label="Go to current location"
           aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}
         >
           <Glyph id="locate" width={19} height={19} />
@@ -206,12 +205,10 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         <PeekButton peeking={intent.peeking} disabled={controlsDisabled} onPeek={commands.setPeeking} />
         <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
         <button
-          id="route-button" type="button" class={`rail-button glass${routeOpen.value ? ' is-on' : ''}`} aria-pressed={routeOpen.value}
+          id="route-button" type="button" class="rail-button glass" aria-pressed={routeOpen.value}
           aria-label="Route planner" title="Plan a route (X)" aria-keyshortcuts="X" disabled={forecast.mapFailed} onClick={commands.toggleRoute}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="5" cy="18" r="2.2" /><circle cx="19" cy="6" r="2.2" /><path d="M7 16.5 11 12l3 2.5 3.6-6.6" />
-          </svg>
+          <Glyph id="route-planner" width={20} height={20} />
         </button>
         <ShortcutHelp />
       </aside>
@@ -252,8 +249,8 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         onOpacityReset={commands.resetOpacityGesture}
         onAscentOnly={commands.setAscentOnly}
       />
-      <div id="toasts">
-        {offline ? <Toast kind="warn">SYNTHETIC FIXTURE — development data</Toast> : null}
+      <div id="toasts" class="toasts">
+        {offline ? <Toast kind="warn">Synthetic fixture data</Toast> : null}
         <Toast id="horizon-notice" kind="info" text={notices.horizon} />
         <Toast id="shortcut-hint" kind="info" text={notices.hint} />
         <Toast id="location-status" kind={location.busy ? 'busy' : 'info'} text={location.message} title={location.detail} />
@@ -282,22 +279,22 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       />
       <section
         id="point-card"
-        class="glass"
+        class="point-card glass"
         aria-label="Point forecast"
         hidden={!point.open}
-        data-collapsed={point.expanded ? undefined : 'true'}
+        data-collapsed={point.expanded ? undefined : ''}
         aria-hidden={point.expanded ? undefined : 'true'}
         inert={!point.expanded}
         aria-busy={point.busy}
       >
-        <button type="button" id="point-card-close" class="point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
+        <button type="button" id="point-card-close" class="point-card-close point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
           <Glyph id="close" width={12} height={12} />
         </button>
-        <div id="point-body" tabindex={-1} />
-        <p id="point-status" role="status" hidden={!point.status}>{point.status}</p>
+        <div id="point-body" class="point-body" tabindex={-1} />
+        <p class="point-status" role="status" hidden={!point.status}>{point.status}</p>
         <details
           id="point-settings"
-          class="point-info-tip"
+          class="point-settings pop point-info-tip"
           onToggle={event => {
             const target = event.currentTarget as HTMLDetailsElement;
             if (!target.open) return;
@@ -305,23 +302,23 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             if (keyPop) keyPop.open = false;
           }}
         >
-          <summary id="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
+          <summary id="point-info-trigger" class="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
             <span class="point-info-coords">{point.location}</span>
             <span class="point-info-glyph" aria-hidden="true">ⓘ</span>
           </summary>
           <div class="point-settings-body">
-            <p id="point-location">{point.detailLocation ?? point.location}</p>
-            <p id="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
+            <p class="point-location">{point.detailLocation ?? point.location}</p>
+            <p id="point-wind" class="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
             {point.site ? (
-              <p id="point-site">
+              <p class="point-site">
                 {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
                 {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
-                <button id="point-favorite" type="button" onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
+                <button class="point-favorite" type="button" onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
               </p>
             ) : null}
             <details id="point-build-details" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) commands.refreshPointDiagnostics(); }}>
               <summary>Build details</summary>
-              <dl id="meta" />
+              <dl id="meta" class="meta" />
             </details>
           </div>
         </details>

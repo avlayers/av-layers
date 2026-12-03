@@ -65,7 +65,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const td = element('td', undefined, 'model-compare-day');
     if (!peak) { td.textContent = NO_VALUE; td.title = 'Not in this run'; return td; }
     const climb = element('span', formatClimbRate(peak.climbMps, units), 'model-compare-climb');
-    if (peak.climbMps !== null && best !== null && peak.climbMps >= best && best >= MARKED_CLIMB_MPS) td.classList.add('is-best');
+    if (peak.climbMps !== null && best !== null && peak.climbMps >= best && best >= MARKED_CLIMB_MPS) td.dataset.best = '';
     const at = peak.climbAt ? clock.format(new Date(peak.climbAt)) : null;
     const lines = [
       peak.noLift ? 'no usable lift' : peak.liftTopMslM === null ? null : `top ${formatAltitude(peak.liftTopMslM, units)}`,
