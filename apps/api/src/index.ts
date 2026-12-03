@@ -450,16 +450,16 @@ app.openAPIRegistry.registerPath(
   createRoute({
     method: 'get',
     path: '/v1/models/{model}/runs/{buildId}/route-pack',
-    request: { params: z.object({ model: param, buildId: param }), query: z.object({ block: z.string(), frames: z.string() }) },
+    request: { params: z.object({ model: param, buildId: param }), query: z.object({ block: z.string(), day: z.string() }) },
     responses: {
-      200: { description: 'Route layers for one 16 × 16 block of route grid cells over 24 frames; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
+      200: { description: 'Route layers for one 16 × 16 block of route grid cells over one local day of frames; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
       ...problemResponses
     }
   })
 );
 app.get('/v1/models/:model/runs/:buildId/route-pack', async c => {
   const url = new URL(c.req.url);
-  query(url, ['block', 'frames']);
+  query(url, ['block', 'day']);
   return serveRoutePack(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
 });
 

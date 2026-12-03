@@ -9,8 +9,8 @@ const CACHE_SIZE = 48;
 const PER_FRAME = 32;
 
 /**
- * Route values from route packs: each pack holds a block of the build's grid over a day of hours, so an edit, a
- * new start hour or the ground-speed pass reads from memory once its blocks are in. Packs load once per build.
+ * Route values from route packs: each pack holds a block of the build's grid over one local day, so an edit, a
+ * new start hour, the ground-speed pass and the hour row read from memory once its blocks are in. Packs load once per build.
  */
 export class RouteForecast {
   private readonly packs = new Map<string, Promise<RoutePack | null>>();
@@ -41,8 +41,8 @@ export class RouteForecast {
     for (const key of keys) { const cached = this.packs.get(key); if (cached && this.loaded.has(key)) { this.packs.delete(key); this.packs.set(key, cached); } }
     for (const key of keys) this.needed.set(key, (this.needed.get(key) ?? 0) + 1);
     try {
-      const waits = packs.filter(({ key }) => !settled.has(key)).map(async ({ key, block, chunk }) => {
-        await this.pack(build, `${id}|${key}`, block, chunk, priority);
+      const waits = packs.filter(({ key }) => !settled.has(key)).map(async ({ key, block, day }) => {
+        await this.pack(build, `${id}|${key}`, block, day, priority);
         settled.add(key);
         if (!onPart || signal.aborted) return;
         const byKey = this.inMemory(build, packs);
@@ -70,10 +70,10 @@ export class RouteForecast {
   }
 
   // A pack outlives the read that asked for it: the next edit or hour needs it too.
-  private pack(build: PinnedBuild, key: string, block: readonly [number, number], chunk: number, priority: 'foreground' | 'background'): Promise<RoutePack | null> {
+  private pack(build: PinnedBuild, key: string, block: readonly [number, number], day: number, priority: 'foreground' | 'background'): Promise<RoutePack | null> {
     const cached = this.packs.get(key);
     if (cached) { this.packs.delete(key); this.packs.set(key, cached); return cached; }
-    const load = this.api.routePack(build, block, chunk, this.controller.signal, priority).then(pack => {
+    const load = this.api.routePack(build, block, day, this.controller.signal, priority).then(pack => {
       if (this.packs.get(key) === load) this.loaded.set(key, pack);
       return pack;
     }, () => { this.packs.delete(key); return null; });

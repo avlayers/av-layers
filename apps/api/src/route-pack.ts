@@ -1,30 +1,30 @@
 import type { LayerId, ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { encodeRoutePack, routePackBlocks, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_FRAMES, ROUTE_PACK_NULL, ROUTE_PACK_SIDE } from '@av/contracts/route-pack';
+import { encodeRoutePack, routePackBlocks, routePackDays, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE } from '@av/contracts/route-pack';
 import { cached, fail, gzipOnSend, response } from './http';
 import type { WaitContext } from './resources';
 import { readSampleValues } from './sample';
 
 /**
  * R2 bytes one pack may read. A pack's cells sit in one stored block per shard and ranges closer than
- * `ROUTE_PACK_GAP_BYTES` join, so a 24-frame WRF-NZ Alps pack reads 16 × 16 cells × 3,120 B ≈ 0.8 MB in one
- * range per shard.
+ * `ROUTE_PACK_GAP_BYTES` join. A day of frames can span two 24-frame shard groups, so a WRF-NZ Alps pack reads
+ * 16 × 16 cells × 3,120 B ≈ 0.8 MB from each: 1.6 MB at most.
  */
 const MAX_ROUTE_PACK_READ_BYTES = 4 << 20;
 /** Joins ranges a few records apart: one WRF-NZ native record is 2,880 B. */
 const ROUTE_PACK_GAP_BYTES = 64 << 10;
 
 /**
- * `GET …/route-pack?block=x,y&frames=n`: the route layers at the centres of one 16 × 16 block of `routePackSurface`'s cells for
- * frames `n * ROUTE_PACK_FRAMES` onward, sampled as `/samples` samples them. Immutable per build.
+ * `GET …/route-pack?block=x,y&day=n`: the route layers at the centres of one 16 × 16 block of `routePackSurface`'s cells for
+ * the frames of `routePackDays`' day `n`, sampled as `/samples` samples them. Immutable per build.
  */
 export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, url: URL): Promise<Response> {
-  const block = /^(0|[1-9][0-9]{0,4}),(0|[1-9][0-9]{0,4})$/.exec(url.searchParams.get('block') ?? ''), chunk = /^(0|[1-9][0-9]{0,3})$/.exec(url.searchParams.get('frames') ?? '');
+  const block = /^(0|[1-9][0-9]{0,4}),(0|[1-9][0-9]{0,4})$/.exec(url.searchParams.get('block') ?? ''), chosen = /^(0|[1-9][0-9]{0,3})$/.exec(url.searchParams.get('day') ?? '');
   const grid = routePackSurface(m.surfaces)?.grid;
   if (!grid) fail(404, 'not-found', 'Build has no sample grid');
-  const blocks = routePackBlocks(grid), bx = Number(block?.[1]), by = Number(block?.[2]), first = Number(chunk?.[1]) * ROUTE_PACK_FRAMES;
-  if (!block || !chunk || bx >= blocks[0] || by >= blocks[1] || first >= m.frames.length) fail(400, 'invalid-parameter', 'Invalid route pack');
-  const layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer)), frames = m.frames.slice(first, first + ROUTE_PACK_FRAMES);
+  const blocks = routePackBlocks(grid), bx = Number(block?.[1]), by = Number(block?.[2]), day = Number(chosen?.[1]), span = routePackDays(m.frames, grid)[day];
+  if (!block || !chosen || bx >= blocks[0] || by >= blocks[1] || !span) fail(400, 'invalid-parameter', 'Invalid route pack');
+  const layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer)), frames = m.frames.slice(span[0], span[0] + span[1]);
   const columns = Math.min(ROUTE_PACK_SIDE, grid.width - bx * ROUTE_PACK_SIDE), rows = Math.min(ROUTE_PACK_SIDE, grid.height - by * ROUTE_PACK_SIDE);
   const result = await cached(request, m.expiresAt, ctx, async () => {
     const geometry = prepareGridGeometry(grid), points: { lat: number; lon: number }[] = [], at: number[] = [];
@@ -50,8 +50,8 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
       if (Number.isFinite(value)) values[index] = Math.max(-32767, Math.min(32767, Math.round(value * scales[Math.floor(index / (frames.length * count))]!)));
     });
     const bytes = encodeRoutePack({ version: 1, buildId: m.buildId, block: [bx, by], columns, rows, frames: frames.map(frame => frame.id), layers, scales, values, flags });
-    return response(bytes as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, `route-pack-v2-${m.buildId}-${bx}-${by}-${first}`);
-  }, 'route-pack-v2');
+    return response(bytes as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, `route-pack-v3-${m.buildId}-${bx}-${by}-${day}`);
+  }, 'route-pack-v3');
   result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
   return gzipOnSend(result);
 }

@@ -238,10 +238,13 @@ export function cellsFromRange(plan: SamplePlan, bytes: Uint8Array): Cell[] {
   });
 }
 
+/** `sampleCells` reduces in one synchronous step, so samples of up to four cells share this buffer. */
+const quadScratch = reductionBuffer(4);
+
 /** The sample `plan` reads from `cells`; `retainNoLiftValue` keeps a no-lift sample's own value. */
 export function sampleCells(plan: { readonly contributors: readonly Contributor[] }, cells: readonly Cell[], layer: LayerId | ReductionSpec, retainNoLiftValue = false): Sample {
   if (!plan.contributors.length || cells.length !== plan.contributors.length) throw new RangeError('cell count does not match sample plan');
-  const scratch = reductionBuffer(cells.length);
+  const scratch = cells.length <= 4 ? quadScratch : reductionBuffer(cells.length);
   for (let i = 0; i < cells.length; i++) {
     scratch.values[i] = typeof cells[i].value === 'number' ? cells[i].value : NaN;
     scratch.flags[i] = cells[i].flags;
