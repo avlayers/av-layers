@@ -12,7 +12,7 @@ const WING = 'av-site-wing', WING_ON = 'av-site-wing-on';
 /** The point card rose's good-sector green: a launch that suits the wind. */
 const ON_GREEN = '#2f9e57';
 /** Opacity of a launch the wind does not suit. */
-const OFF_OPACITY = 0.35;
+const OFF_OPACITY = 0.4;
 const FIT = ['coalesce', ['feature-state', 'fit'], FIT_PLAIN] as ExpressionSpecification;
 const byFit = (on: unknown, cross: unknown, off: unknown, plain: unknown) => ['match', FIT, FIT_ON, on, FIT_CROSS, cross, FIT_OFF, off, plain] as ExpressionSpecification;
 /** Dots draw, and clicks snap to them, from z8; wing icons replace the dots at z10. Tiles load from z5 so they are ready on the way in. */
@@ -30,7 +30,7 @@ export function snapRadius(lat: number, zoom: number, px: number): number {
   return Math.min(px * 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (512 * 2 ** zoom), SNAP_MAX_M);
 }
 
-const dotColour = (marker: string, halo: string) => byFit(ON_GREEN, halo, marker, marker);
+const dotColour = (marker: string) => byFit(ON_GREEN, marker, marker, marker);
 /** Stroke of dots and discs: a green ring on cross launches. */
 const ringColour = (halo: string) => byFit(halo, ON_GREEN, halo, halo);
 const discColour = (halo: string) => byFit(ON_GREEN, halo, halo, halo);
@@ -55,9 +55,13 @@ export class SitesChannel implements MapChannel {
   /** Fits drawn for `fitFor`'s hour, by feature id. */
   private fits = new Map<number, LaunchFit>();
   private fitFor: { key: object; frame: string } | null = null;
+  /** Launches in `fits` classified without the wind aloft. */
+  private readonly partial = new Set<number>();
 
-  /** `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. */
-  /** `wind` is the map's wind for the hour on screen, or null; launches show how they suit it while the wind layer is on. */
+  /**
+   * `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. `wind` is
+   * the map's wind for the hour on screen, or null; launches show how they suit it while the wind layer is on.
+   */
   constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
     private readonly wind: () => LaunchWind | null = () => null) {
     this.theme = view.theme;
@@ -81,22 +85,21 @@ export class SitesChannel implements MapChannel {
 
   update(view: ChannelView): void {
     this.windVisible = view.windVisible;
-    this.refit();
-    if (view.theme === this.theme && view.peeking === this.peeking) return;
+    if (view.theme === this.theme && view.peeking === this.peeking) { this.refit(); return; }
     const repaint = view.theme !== this.theme;
     this.theme = view.theme; this.peeking = view.peeking;
+    this.refit();
     if (!this.map.getLayer(DOT)) return;
     if (repaint) {
       const { marker, text, halo } = colours(this.theme);
-      this.map.setPaintProperty(DOT, 'circle-color', dotColour(marker, halo));
-      this.map.setPaintProperty(DOT, 'circle-stroke-color', ringColour(halo));
+      this.map.setPaintProperty(DOT, 'circle-color', dotColour(marker));
+      this.map.setPaintProperty(DOT, 'circle-stroke-color', halo);
       this.map.setPaintProperty(DISC, 'circle-color', discColour(halo));
       this.map.setPaintProperty(DISC, 'circle-stroke-color', ringColour(halo));
       this.map.setPaintProperty(LABEL, 'text-color', text);
       this.map.setPaintProperty(LABEL, 'text-halo-color', halo);
       this.map.updateImage(WING, wingIcon(marker, halo));
     }
-    this.refit();
     for (const id of LAYERS) this.map.setLayoutProperty(id, 'visibility', this.peeking ? 'none' : 'visible');
   }
 
@@ -125,10 +128,21 @@ export class SitesChannel implements MapChannel {
     return id;
   }
 
-  private feature(site: Site) {
+  /** Features for `sites`, one per launch position; with `fresh`, only positions not drawn yet. */
+  private features(sites: Iterable<Site>, fresh: boolean) {
+    const out = [], seen = new Set<number>();
+    for (const site of sites) {
+      const known = this.placed.length, id = this.idOf(site);
+      if (seen.has(id) || fresh && id < known) continue;
+      seen.add(id); out.push(this.feature(site, id));
+    }
+    return out;
+  }
+
+  private feature(site: Site, id: number) {
     const { name } = site;
     return {
-      type: 'Feature' as const, id: this.idOf(site),
+      type: 'Feature' as const, id,
       properties: name ? { n: name.length > LABEL_CHARS ? `${name.slice(0, LABEL_CHARS - 1).trimEnd()}…` : name } : {},
       geometry: { type: 'Point' as const, coordinates: [site.lon, site.lat] }
     };
@@ -149,7 +163,7 @@ export class SitesChannel implements MapChannel {
     this.catalog.want(keys, sites => {
       if (this.destroyed) return;
       const source = this.map.getSource<GeoJSONSource>(SOURCE);
-      if (source) source.updateData({ add: sites.map(site => this.feature(site)) });
+      if (source) source.updateData({ add: this.features(sites, true) });
       else this.install();
       this.refit();
       this.onSites();
@@ -158,7 +172,7 @@ export class SitesChannel implements MapChannel {
 
   private readonly install = (): void => {
     if (this.map.getLayer(DOT)) return;
-    const features = [...this.catalog.sites()].map(site => this.feature(site));
+    const features = this.features(this.catalog.sites(), false);
     if (!features.length) return;
     const before = sitesBeforeId(this.map), { marker, text, halo } = colours(this.theme), visibility = this.peeking ? 'none' : 'visible';
     // Before the style has loaded this throws; `style.load` installs then.
@@ -169,7 +183,7 @@ export class SitesChannel implements MapChannel {
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },
       paint: {
-        'circle-color': dotColour(marker, halo), 'circle-stroke-color': ringColour(halo),
+        'circle-color': dotColour(marker), 'circle-stroke-color': halo,
         'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2.5, ICON_MIN_ZOOM, 3.5],
         'circle-stroke-width': 1.25,
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0],
@@ -182,7 +196,7 @@ export class SitesChannel implements MapChannel {
       paint: {
         'circle-radius': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 10.5, 13, 15.5],
         'circle-color': discColour(halo), 'circle-opacity': byFit(1, 1, 0, 0),
-        'circle-stroke-color': ringColour(halo), 'circle-stroke-width': byFit(1.5, 3, 0, 0), 'circle-stroke-opacity': byFit(1, 1, 0, 0)
+        'circle-stroke-color': ringColour(halo), 'circle-stroke-width': byFit(1.5, 2.5, 0, 0), 'circle-stroke-opacity': byFit(1, 1, 0, 0)
       }
     }, before);
     const iconSize = ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1.15, 13, 1.6] as ExpressionSpecification;
@@ -209,23 +223,31 @@ export class SitesChannel implements MapChannel {
   };
 
   /**
-   * Classifies the loaded launches inside the map's wind against the map's wind for the hour on screen, writing each change
-   * as feature-state; with the wind layer off, while peeking or below z8, every launch returns to plain.
+   * Classifies the launches in view against the map's wind for the hour on screen, writing each change as feature-state.
+   * A new hour keeps the previous marks until its wind gives a verdict; with the wind layer off, while peeking or below
+   * z8, every launch returns to plain.
    */
   readonly refit = (): void => {
     const wind = this.windVisible && !this.peeking && this.map.getZoom() >= SITES_MIN_ZOOM ? this.wind() : null;
-    const drawn = this.map.getSource(SOURCE) !== undefined;
-    if (!wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame) {
-      this.fits = new Map(); this.fitFor = wind && { key: wind.key, frame: wind.frame };
-      if (drawn) this.map.removeFeatureState({ source: SOURCE });
-    }
-    // A launch outside the loaded wind samples null and is tried again on the next refit.
+    const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
+    const bounds = this.map.getBounds();
     for (let id = 0; wind && id < this.placed.length; id++) {
-      const site = this.placed[id]!, ground = !this.fits.has(id) && site.wind && wind.sample(site.lat, site.lon, 'surface');
-      if (!ground) continue;
-      const fit = launchFit(site, ground, wind.sample(site.lat, site.lon, ALOFT_M));
-      this.fits.set(id, fit);
-      if (drawn && fit) this.map.setFeatureState({ source: SOURCE, id }, { fit });
+      const site = this.placed[id]!;
+      if (fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat])) continue;
+      const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M);
+      // Unsampled launches, and those without the wind aloft, are tried again on the next refit.
+      if (ground) fits.set(id, launchFit(site, ground, aloft));
+      if (ground && !aloft) this.partial.add(id); else this.partial.delete(id);
     }
+    if (fresh && wind && !fits.size) return;
+    if (fresh) {
+      for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
+      this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame };
+    }
+    for (const [id, fit] of fits) this.write(id, fit);
   };
+
+  private write(id: number, fit: LaunchFit): void {
+    if (this.map.getSource(SOURCE) && this.map.getFeatureState({ source: SOURCE, id }).fit !== fit) this.map.setFeatureState({ source: SOURCE, id }, { fit });
+  }
 }

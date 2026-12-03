@@ -25,13 +25,13 @@ function fakeMap() {
     fire: (event: string) => [...handlers[event] ?? []].forEach(handler => handler()),
     getZoom: () => map.zoom, styled: true,
     getCenter: () => ({ lat: 46, lng: map.lon }),
-    getBounds: () => ({ getWest: () => map.lon - 0.5, getEast: () => map.lon + 0.5, getSouth: () => 45.8, getNorth: () => 46.2 }),
+    getBounds: () => ({ getWest: () => map.lon - 0.5, getEast: () => map.lon + 0.5, getSouth: () => 45.8, getNorth: () => 46.2, contains: ([lon, lat]: [number, number]) => Math.abs(lon - map.lon) <= 0.5 && lat >= 45.8 && lat <= 46.2 }),
     getLayer: (id: string) => layers[id], getSource: (id: string) => sources[id],
     addSource: vi.fn((id: string, spec: Spec) => { if (!map.styled) throw new Error('Style is not done loading'); sources[id] = { ...spec, updateData: vi.fn() }; }),
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
     removeLayer: vi.fn((id: string) => { delete layers[id]; }), removeSource: vi.fn((id: string) => { delete sources[id]; }),
     setPaintProperty: vi.fn(), setLayoutProperty: vi.fn(),
-    states: {} as Record<number, unknown>, removeFeatureState: vi.fn(() => { map.states = {}; }), setFeatureState: vi.fn(({ id }: { id: number }, state: { fit: number }) => { map.states[id] = state.fit; }),
+    states: {} as Record<number, unknown>, getFeatureState: ({ id }: { id: number }) => ({ fit: map.states[id] }), setFeatureState: vi.fn(({ id }: { id: number }, state: { fit: number }) => { map.states[id] = state.fit; }),
     images: {} as Record<string, unknown>, addImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }), updateImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }),
     hasImage: (id: string) => id in map.images, removeImage: (id: string) => { delete map.images[id]; },
     getCanvas: () => map.canvas
@@ -151,7 +151,7 @@ describe('SitesChannel', () => {
     channel.refit();
     expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_ON });
     channel.update(view({ windVisible: false }));
-    expect(map.states).toEqual({});
+    expect(map.states).toEqual({ 0: 0, 1: 0 });
   });
 
   it('stays through clear and leaves the map on destroy', async () => {
