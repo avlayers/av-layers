@@ -13,12 +13,7 @@ function harness() {
   const build = fixtureBuild(), point: GeoPoint = { lat: 40, lon: -100 };
   const context: PointSeriesContext = { build, point };
   const series = {
-    current: context as PointSeriesContext | null,
-    frameId: 'f024',
-    pending: false,
-    open: vi.fn(),
-    close: vi.fn(),
-    followMapFrame: vi.fn(),
+    current: context as PointSeriesContext | null, frameId: 'f024', pending: false, open: vi.fn(), close: vi.fn(), followMapFrame: vi.fn(),
     selectFrame: vi.fn((_context: PointSeriesContext, id: string) => { series.frameId = id; return true; }),
     async load(_horizon: unknown, _frame: string | null, view: { prepare?: () => Promise<void>; onProgress(payload: unknown, total: number, loading: boolean): void }) {
       await view.prepare?.();
@@ -31,9 +26,7 @@ function harness() {
     getBuild: () => build, getSelectedFrame: () => 'f024', getUnits: () => 'metric', getHorizon: () => 'day',
     getMapOffset: () => 0, getDisplayedFrame: () => 'f024', ensureLive: () => true,
     selectFrameById: vi.fn(),
-    publish: {
-      open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), horizon: vi.fn(), wind: vi.fn(), changed: vi.fn()
-    }
+    publish: { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), horizon: vi.fn(), wind: vi.fn(), changed: vi.fn() }
   };
   return { session: createPointSession(options), series, updates: [] as Array<string | null>, options };
 }
@@ -56,52 +49,17 @@ describe('point session selection beyond the map horizon', () => {
 
   it('publishes independent site elevation, falls back to model ground instead of weather donor, honors outside-domain, and upgrades on late terrain arrival', async () => {
     const elevations: Array<[number | null, 'terrain' | 'model' | null]> = [];
-    const build = fixtureBuild();
-    const point: GeoPoint = { lat: 40.4186, lon: 44.4547 };
+    const test = harness(), { build } = test.series.current!, point: GeoPoint = { lat: 40.4186, lon: 44.4547 };
     let emitProgress!: (payload: unknown, total: number, loading: boolean) => void;
-    const series = {
-      current: { build, point } as PointSeriesContext | null,
-      frameId: 'f024',
-      pending: false,
-      open: vi.fn(),
-      close: vi.fn(),
-      followMapFrame: vi.fn(),
-      selectFrame: vi.fn(() => true),
-      async load(_h: unknown, _f: string | null, view: { prepare?: () => Promise<void>; onProgress(payload: unknown, total: number, loading: boolean): void }) {
-        await view.prepare?.();
-        emitProgress = view.onProgress;
-      },
-    };
-    const session = createPointSession({
-      series: series as never,
-      body: () => ({ replaceChildren: vi.fn(), tabIndex: 0 }) as unknown as HTMLElement,
-      getBuild: () => build,
-      getSelectedFrame: () => 'f024',
-      getUnits: () => 'metric',
-      getHorizon: () => 'day',
-      getMapOffset: () => 0,
-      getDisplayedFrame: () => 'f024',
-      ensureLive: () => true,
-      selectFrameById: vi.fn(),
-      publish: {
-        open: vi.fn(),
-        close: vi.fn(),
-        status: vi.fn(),
-        busy: vi.fn(),
-        horizon: vi.fn(),
-        wind: vi.fn(),
-        elevation: (m, ref) => { elevations.push([m, ref]); },
-        changed: vi.fn(),
-      },
-    });
+    test.series.current = { build, point };
+    test.series.load = async (_h, _f, view) => { await view.prepare?.(); emitProgress = view.onProgress; };
+    const session = createPointSession({ ...test.options, publish: { ...test.options.publish, elevation: (m, ref) => { elevations.push([m, ref]); } } });
     render.mockReturnValue(vi.fn() as never);
     await session.open(point);
 
+    const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
     const donorFrame = {
-      id: 'f024',
-      validTime: build.manifest.frames[0]!.validTime,
-      intervalStart: build.manifest.frames[0]!.intervalStart,
-      intervalEnd: build.manifest.frames[0]!.intervalEnd,
+      id: 'f024', validTime, intervalStart, intervalEnd,
       layers: {
         'usable-lift-msl': { value: 2770.101, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-fine' },
         'usable-lift-agl': { value: 300, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-fine' },
@@ -154,6 +112,6 @@ describe('point card values', () => {
     // One idle render for the whole series, none per chunk.
     expect(idle).toHaveLength(1);
     idle[0]!();
-    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1), { interval: 1 });
   });
 });

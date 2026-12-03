@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 const deck = vi.hoisted(() => ({ overlays: 0 }));
 vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor() { deck.overlays++; } setProps() {} finalize() {} } }));
@@ -8,10 +8,18 @@ vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, CALM_BARB_KEY: 'calm',
 import { createPreparationBudget } from '@av/client';
 import { WindDeck } from './wind-deck';
 
-it('mounts the wind display only once its lease is held', async () => {
+beforeEach(() => { deck.overlays = 0; });
+
+/** A 10 MiB budget with 4 MiB held by another owner, so the wind display's lease is refused until it is released. */
+function crowded(owner: string) {
   const budget = createPreparationBudget(10 * 1024 * 1024, { foregroundReserveBytes: 0 });
-  const held = budget.reserve('other', 4 * 1024 * 1024, 'foreground')!;
+  const held = budget.reserve(owner, 4 * 1024 * 1024, 'foreground')!;
   const map = { on: vi.fn(), off: vi.fn(), addControl: vi.fn(), hasControl: () => true, removeControl: vi.fn() };
+  return { budget, held, map };
+}
+
+it('mounts the wind display only once its lease is held', async () => {
+  const { budget, held, map } = crowded('other');
   const view = new WindDeck(map as never, budget);
   expect(deck.overlays).toBe(0);
   expect(view.memory.limited).toBe(true);
@@ -23,10 +31,7 @@ it('mounts the wind display only once its lease is held', async () => {
 });
 
 it('asks for display memory when its lease is refused and mounts once it is freed', async () => {
-  deck.overlays = 0;
-  const budget = createPreparationBudget(10 * 1024 * 1024, { foregroundReserveBytes: 0 });
-  const held = budget.reserve('raster', 4 * 1024 * 1024, 'foreground')!;
-  const map = { on: vi.fn(), off: vi.fn(), addControl: vi.fn(), hasControl: () => true, removeControl: vi.fn() };
+  const { budget, held, map } = crowded('raster');
   const relieve = vi.fn(() => { held.release(); });
   const view = new WindDeck(map as never, budget, relieve);
   expect(relieve).toHaveBeenCalledWith(8 * 1024 * 1024);
@@ -36,9 +41,7 @@ it('asks for display memory when its lease is refused and mounts once it is free
 });
 
 it('asks again with each field while its lease is still refused', () => {
-  const budget = createPreparationBudget(10 * 1024 * 1024, { foregroundReserveBytes: 0 });
-  const held = budget.reserve('raster', 4 * 1024 * 1024, 'foreground')!;
-  const map = { on: vi.fn(), off: vi.fn(), addControl: vi.fn(), hasControl: () => true, removeControl: vi.fn() };
+  const { budget, held, map } = crowded('raster');
   const relieve = vi.fn();
   const view = new WindDeck(map as never, budget, relieve);
   try { view.setData({} as never, null, 'f1', {} as never); } catch { /* rendering needs a real map */ }

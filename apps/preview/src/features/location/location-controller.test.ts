@@ -2,12 +2,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Map } from 'maplibre-gl';
 import { createLocationController } from './location-controller';
 
+type Locate = (success: PositionCallback, error: PositionErrorCallback, options?: PositionOptions) => void;
+const at = (longitude: number, latitude: number) => ({ coords: { longitude, latitude } }) as GeolocationPosition;
+const failure = (code: number, message: string) => ({ code, message }) as GeolocationPositionError;
+
+function geolocate(getCurrentPosition: Locate) {
+  vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } });
+}
+
 function createHarness(initialNow = 1_000_000) {
   let nowMs = initialNow;
   let zoom = 6;
   let center = { lng: 0, lat: 20 };
   const moveHandlers = new Set<() => void>();
-  const appended: HTMLElement[] = [];
   const map = {
     getZoom: () => zoom,
     getCenter: () => center,
@@ -18,32 +25,19 @@ function createHarness(initialNow = 1_000_000) {
     project: ([lng, lat]: [number, number]) => ({ x: lng * 2, y: lat * 2 }),
     on: (_event: string, fn: () => void) => { moveHandlers.add(fn); },
     off: (_event: string, fn: () => void) => { moveHandlers.delete(fn); },
-    getContainer: () => ({ append: (el: HTMLElement) => { appended.push(el); } })
+    getContainer: () => ({ append: () => {} })
   } as unknown as Map;
-
-  const messages: string[] = [];
-  const details: string[] = [];
-  const busyStates: boolean[] = [];
-
+  vi.stubGlobal('document', { createElement: () => ({ style: {}, setAttribute() {}, remove: vi.fn() }) });
+  const messages: string[] = [], busyStates: boolean[] = [];
   const controller = createLocationController({
     map,
-    publish: {
-      message: msg => messages.push(msg),
-      detail: d => details.push(d),
-      busy: b => busyStates.push(b)
-    },
+    publish: { message: msg => messages.push(msg), detail: () => {}, busy: b => busyStates.push(b) },
     isAborted: () => false,
     isMapFailed: () => false,
     now: () => nowMs
   });
-
   return {
-    controller,
-    map,
-    messages,
-    details,
-    busyStates,
-    appended,
+    controller, map, messages, busyStates,
     setNow(next: number) { nowMs = next; },
     setCenter(lng: number, lat: number) { center = { lng, lat }; }
   };
@@ -56,20 +50,8 @@ describe('location controller', () => {
   });
 
   it('requests a fast coarse fix first and jumps the map to at least zoom 10', () => {
-    const h = createHarness();
-    const calls: PositionOptions[] = [];
-    vi.stubGlobal('document', {
-      createElement: () => ({ style: {}, setAttribute() {}, remove: vi.fn() })
-    });
-    vi.stubGlobal('navigator', {
-      geolocation: {
-        getCurrentPosition: (success: PositionCallback, _error?: PositionErrorCallback, options?: PositionOptions) => {
-          calls.push(options ?? {});
-          success({ coords: { longitude: -78.5, latitude: 38.7 } } as GeolocationPosition);
-        }
-      }
-    });
-
+    const h = createHarness(), calls: PositionOptions[] = [];
+    geolocate((success, _error, options) => { calls.push(options ?? {}); success(at(-78.5, 38.7)); });
     h.controller.locate();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ enableHighAccuracy: false, timeout: 3_000 });
@@ -79,28 +61,13 @@ describe('location controller', () => {
   });
 
   it('retries across position-unavailable and timeout errors but stops immediately on permission denied', () => {
-    const h = createHarness();
-    const calls: PositionOptions[] = [];
-    vi.stubGlobal('document', {
-      createElement: () => ({ style: {}, setAttribute() {}, remove: vi.fn() })
+    const h = createHarness(), calls: PositionOptions[] = [];
+    geolocate((success, error, options) => {
+      calls.push(options ?? {});
+      if (calls.length === 1) error(failure(3, 'Timed out'));
+      else if (calls.length === 2) error(failure(2, 'Unavailable'));
+      else success(at(-105.27, 40.015));
     });
-    vi.stubGlobal('navigator', {
-      geolocation: {
-        getCurrentPosition: (success: PositionCallback, error?: PositionErrorCallback, options?: PositionOptions) => {
-          calls.push(options ?? {});
-          if (calls.length === 1) {
-            error?.({ code: 3, message: 'Timed out' } as GeolocationPositionError);
-            return;
-          }
-          if (calls.length === 2) {
-            error?.({ code: 2, message: 'Unavailable' } as GeolocationPositionError);
-            return;
-          }
-          success({ coords: { longitude: -105.27, latitude: 40.015 } } as GeolocationPosition);
-        }
-      }
-    });
-
     h.controller.locate();
     expect(calls).toHaveLength(3);
     expect(calls.map(c => c.enableHighAccuracy)).toEqual([false, true, false]);
@@ -109,14 +76,7 @@ describe('location controller', () => {
     // Permission denied stops immediately without retrying.
     calls.length = 0;
     h.controller.reset();
-    vi.stubGlobal('navigator', {
-      geolocation: {
-        getCurrentPosition: (_success: PositionCallback, error?: PositionErrorCallback, options?: PositionOptions) => {
-          calls.push(options ?? {});
-          error?.({ code: 1, message: 'Denied' } as GeolocationPositionError);
-        }
-      }
-    });
+    geolocate((_success, error, options) => { calls.push(options ?? {}); error(failure(1, 'Denied')); });
     h.controller.locate();
     expect(calls).toHaveLength(1);
     expect(h.messages.at(-1)).toBe('Location permission denied');
@@ -126,21 +86,7 @@ describe('location controller', () => {
     const h = createHarness();
     let calls = 0;
     let pendingSuccess: PositionCallback = () => {};
-    vi.stubGlobal('document', {
-      createElement: () => ({ style: {}, setAttribute() {}, remove: vi.fn() })
-    });
-    vi.stubGlobal('navigator', {
-      geolocation: {
-        getCurrentPosition: (success: PositionCallback) => {
-          calls += 1;
-          if (calls === 1) {
-            success({ coords: { longitude: -78.5, latitude: 38.7 } } as GeolocationPosition);
-          } else {
-            pendingSuccess = success;
-          }
-        }
-      }
-    });
+    geolocate(success => { if (++calls === 1) success(at(-78.5, 38.7)); else pendingSuccess = success; });
 
     // Cold click populates the cache.
     h.controller.locate();
@@ -155,7 +101,7 @@ describe('location controller', () => {
 
     // User pans away while background refresh is in flight; resolving refresh updates cache without hijacking camera.
     h.setCenter(-79.0, 39.0);
-    pendingSuccess({ coords: { longitude: -78.52, latitude: 38.72 } } as GeolocationPosition);
+    pendingSuccess(at(-78.52, 38.72));
     expect(h.map.jumpTo).toHaveBeenCalledTimes(2);
   });
 });

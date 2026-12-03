@@ -11,8 +11,8 @@ vi.mock('@av/client', async importOriginal => {
   return { ...actual, resolveAutoBuild: mocks.resolveAutoBuild };
 });
 
-function build() {
-  return fixtureBuild({ expiresAt: new Date(Date.now() + 86_400_000).toISOString(), createdAt: new Date().toISOString() });
+function build(buildId?: string) {
+  return fixtureBuild({ expiresAt: new Date(Date.now() + 86_400_000).toISOString(), createdAt: new Date().toISOString(), ...buildId ? { buildId } : {} });
 }
 
 function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'] & { model: string }) {
@@ -67,10 +67,8 @@ describe('forecast session', () => {
     const test = harness();
     await test.session.load('gfs');
     const frame = renderedFrames(test.builds[0]!.manifest).at(-1)!;
-    expect(test.session.build).toBe(test.builds[0]);
-    expect(test.session.selectedFrame).toBe(frame.id);
-    expect(test.current().requestedTime).toBe(frame.validTime);
-    expect(test.session.pendingModel).toBeNull();
+    expect([test.session.build, test.session.selectedFrame, test.current().requestedTime, test.session.pendingModel])
+      .toEqual([test.builds[0], frame.id, frame.validTime, null]);
     expect(test.calls.some(call => call.startsWith('build:'))).toBe(true);
     expect(test.calls).toContain('url:replace');
   });
@@ -107,10 +105,8 @@ describe('forecast session', () => {
     expect(mocks.resolveAutoBuild).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ lat: 40, lon: -100, globe: true }));
     test.setCenter({ lat: Number.NaN, lon: -100 });
     await test.session.loadAuto();
-    const unlocated = mocks.resolveAutoBuild.mock.calls.at(-1)?.[1] as { lat?: number; lon?: number; globe?: boolean };
-    expect(unlocated.lat).toBeUndefined();
-    expect(unlocated.lon).toBeUndefined();
-    expect(unlocated.globe).toBe(true);
+    const { lat, lon, globe } = mocks.resolveAutoBuild.mock.calls.at(-1)?.[1] as { lat?: number; lon?: number; globe?: boolean };
+    expect([lat, lon, globe]).toEqual([undefined, undefined, true]);
     test.setCenter({ lat: 40, lon: -100 });
     test.setGlobe(false);
     await test.session.loadAuto();
@@ -120,11 +116,7 @@ describe('forecast session', () => {
   it('retains an active build when auto resolution returns null and commits resolved auto switches without clearing build', async () => {
     const test = harness();
     const first = test.builds[0]!;
-    const second = fixtureBuild({
-      buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001',
-      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-      createdAt: new Date().toISOString()
-    });
+    const second = build('20261030T000000Z-00000000-0000-4000-8000-000000000001');
     mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: first, frame: first.manifest.frames[0]! });
     await test.session.load('auto');
     expect(test.session.build).toBe(first);
@@ -157,8 +149,7 @@ describe('forecast session', () => {
     try {
       const test = harness(), later = () => vi.setSystemTime(Date.now() + 5 * 60_000);
       await test.session.load('gfs');
-      const pinned = test.builds[0]!, newer = fixtureBuild({ buildId: '20261030T060000Z-00000000-0000-4000-8000-000000000009',
-        expiresAt: new Date(Date.now() + 86_400_000).toISOString(), createdAt: new Date().toISOString() });
+      const pinned = test.builds[0]!, newer = build('20261030T060000Z-00000000-0000-4000-8000-000000000009');
       (newer.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
       test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId }]);
       await test.session.checkNewRun();

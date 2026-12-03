@@ -124,7 +124,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {});
   const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null, querySelectorAll: () => [] } as unknown as HTMLElement;
-  const build = fixtureBuild({ ...legacyRainTileDescriptors(), mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+  const build = liveBuild(legacyRainTileDescriptors());
   if (wind) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const frames = build.manifest.frames;
   const requests: { resolve: (result: unknown) => void; signal: AbortSignal }[] = [];
@@ -134,14 +134,15 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset(); mocks.windControls = null;
   mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.locationReset.mockReset(); mocks.lifecycle = null;
   const app = createPreviewApp();
+  started = app;
   app.start(root);
   map.fire('style.load');
   if (!settle) return { app, build, frames, requests, writes, location };
   requests[0]!.resolve({ build, frame: frames[0] });
-  await vi.waitFor(() => expect(app.store.view.forecast.value.selectedFrame).toBe(frames[0]!.id));
+  await until(() => expect(app.store.view.forecast.value.selectedFrame).toBe(frames[0]!.id));
   map.fire('click', { lngLat: { lat: 40, lng: -100 } });
-  await vi.waitFor(() => expect(mocks.point?.current).toBeTruthy());
-  if (wind) await vi.waitFor(() => expect(mocks.windControls).not.toBeNull());
+  await until(() => expect(mocks.point?.current).toBeTruthy());
+  if (wind) await until(() => expect(mocks.windControls).not.toBeNull());
   writes.length = 0;
   return { app, build, frames, requests, writes, location };
 }
@@ -151,7 +152,14 @@ function pointSelect(id: string): void {
   mocks.pointOptions!.selectFrameById(id);
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
+let started: ReturnType<typeof createPreviewApp> | null = null;
+afterEach(() => { started?.dispose(); started = null; vi.unstubAllGlobals(); });
+
+/** Polls every millisecond: the default 50 ms interval dominated this file's run time. */
+const until = (check: () => void) => vi.waitFor(check, { interval: 1 });
+const liveBuild = (overrides: Parameters<typeof fixtureBuild>[0]) => fixtureBuild({
+  mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString(), ...overrides
+});
 
 it('keeps wind gesture URL writes on the final control commit', async () => {
   const test = await harness(true);
@@ -163,7 +171,6 @@ it('keeps wind gesture URL writes on the final control commit', async () => {
   control.onCommit!();
   expect(test.writes).toHaveLength(1);
   expect(new URLSearchParams(test.location.search).get('wheight')).toBe('2000');
-  test.app.dispose();
 });
 
 it('finishes application cleanup when wind destruction fails', async () => {
@@ -226,23 +233,20 @@ it('checks raster admission without collecting whole-horizon wind diagnostics', 
   for (let index = 0; index < 120; index++) expect(mocks.rasterOptions!.protectedBytes!()).toBeGreaterThan(4096);
   expect(mocks.windHorizonRemaining).toHaveBeenCalledTimes(120);
   expect(mocks.windMemory).not.toHaveBeenCalled();
-  test.app.dispose();
 });
 
 it('leaves wind alone while the camera moves', async () => {
-  const test = await harness();
+  await harness();
   mocks.reconcileWind.mockClear();
   map.fire('move');
   expect(mocks.reconcileWind).not.toHaveBeenCalled();
-  test.app.dispose();
 });
 
 it('leaves wind to Auto\'s resolve when the camera stops', async () => {
-  const test = await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6');
+  await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6');
   mocks.updateWind.mockClear();
   map.fire('moveend');
   expect(mocks.updateWind).not.toHaveBeenCalled();
-  test.app.dispose();
 });
 
 it('keeps the hours\' warm-up order when Auto resolves the same build after a pan', async () => {
@@ -254,7 +258,6 @@ it('keeps the hours\' warm-up order when Auto resolves the same build after a pa
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(mocks.windPrefer).not.toHaveBeenCalledWith([]);
-  test.app.dispose();
 });
 
 it.each([1, 0])('preserves a point-only selection when same-build Auto resolves map frame %s', async resultIndex => {
@@ -268,10 +271,9 @@ it.each([1, 0])('preserves a point-only selection when same-build Auto resolves 
   const request = test.requests.at(-1)!;
   request.resolve({ build: test.build, frame: test.frames[resultIndex] });
   await new Promise(resolve => setTimeout(resolve, 0));
-  await vi.waitFor(() => expect(test.app.store.view.forecast.value.selectedFrame).toBe(test.frames[resultIndex]!.id));
+  await until(() => expect(test.app.store.view.forecast.value.selectedFrame).toBe(test.frames[resultIndex]!.id));
   expect(mocks.point!.frameId).toBe(test.frames[2]!.id);
   expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(1);
-  test.app.dispose();
 });
 
 it('repairs the current URL after an intervening camera write and a drag returned to start', async () => {
@@ -296,34 +298,28 @@ it('repairs the current URL after an intervening camera write and a drag returne
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(test.app.store.view.forecast.value.selectedFrame).toBe(test.frames[0]!.id);
-  await vi.waitFor(() => expect(mocks.point!.frameId).toBe(test.frames[2]!.id));
-  test.app.dispose();
+  await until(() => expect(mocks.point!.frameId).toBe(test.frames[2]!.id));
 });
 
 it('continues following automatic and explicit map selections', async () => {
   const test = await harness();
   map.fire('moveend');
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[1] });
-  await vi.waitFor(() => expect(test.app.store.view.forecast.value.selectedFrame).toBe(test.frames[1]!.id));
+  await until(() => expect(test.app.store.view.forecast.value.selectedFrame).toBe(test.frames[1]!.id));
   expect(mocks.point!.frameId).toBe(test.frames[1]!.id);
   pointSelect(test.frames[2]!.id);
   test.app.commands.selectFrame(0, 'push');
   expect(mocks.point!.frameId).toBe(test.frames[0]!.id);
-  test.app.dispose();
 });
 
 it('closes the point when Auto resolves a new build', async () => {
   const test = await harness();
   pointSelect(test.frames[2]!.id);
-  const next = fixtureBuild({
-    buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001', mapFrameCount: 2,
-    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString()
-  });
+  const next = liveBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
   map.fire('moveend');
   test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
-  await vi.waitFor(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+  await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
   expect(mocks.point!.current).toBeNull();
-  test.app.dispose();
 });
 
 it('withholds map wind until the displayed raster matches the installed wind frame', async () => {
@@ -339,25 +335,20 @@ it('withholds map wind until the displayed raster matches the installed wind fra
   mocks.overlayState!({ ...emptyOverlay, requested: { build: test.build, layer, frame: selected.id }, displayed: { build: test.build, layer, frame: selected.id } });
   expect(test.app.store.view.point.value.wind).toContain('Map wind');
   expect(sample).toHaveBeenCalledTimes(1);
-  const other = fixtureBuild({
-    buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001', mapFrameCount: 2,
-    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString()
-  });
+  const other = liveBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
   mocks.windInstalled = { build: other, frame: selected.id, isOverview: false, height: 'surface', source: { sample } };
   mocks.pointOptions!.publish.changed();
   expect(test.app.store.view.point.value.wind).toBe('');
   expect(sample).toHaveBeenCalledTimes(1);
-  test.app.dispose();
 });
 
 it('marks the default world zoom as a globe and a tight view as local', async () => {
-  const test = await harness();
+  await harness();
   expect(mocks.resolveAutoBuild.mock.calls[0]?.[1]).toMatchObject({ globe: false, lat: 40, lon: -100 });
   map.zoom = 2;
   map.fire('moveend');
-  await vi.waitFor(() => expect(mocks.resolveAutoBuild).toHaveBeenCalledTimes(2));
+  await until(() => expect(mocks.resolveAutoBuild).toHaveBeenCalledTimes(2));
   expect(mocks.resolveAutoBuild.mock.calls[1]?.[1]).toMatchObject({ globe: true, lat: 40, lon: -100 });
-  test.app.dispose();
 });
 
 it('moves the card on a map tap, takes an expanded Windgram back to the card, and ignores a tap that stops the map', async () => {
@@ -367,7 +358,7 @@ it('moves the card on a map tap, takes an expanded Windgram back to the card, an
 
   // A tap elsewhere moves the card there.
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
-  await vi.waitFor(() => expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } }));
+  await until(() => expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } }));
   mocks.pointOptions!.publish.open({ lat: 42.5, lon: -98.25 });
   expect(test.app.store.view.point.value.expanded).toBe(false);
 
@@ -384,16 +375,15 @@ it('moves the card on a map tap, takes an expanded Windgram back to the card, an
   map.fire('moveend', {});
   map.fire('click', { lngLat: { lat: 41, lng: -99 } });
   expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } });
-  test.app.dispose();
 });
 
 it('opens a click near a launch at the launch and names it, and keeps the clicked point on Alt-click or below z8', async () => {
   const test = await harness();
   const reopen = async (event: object) => {
     test.app.commands.closePoint();
-    await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
+    await until(() => expect(mocks.point?.current).toBeNull());
     map.fire('click', event);
-    await vi.waitFor(() => expect(mocks.point?.current).toBeTruthy());
+    await until(() => expect(mocks.point?.current).toBeTruthy());
     const { point } = mocks.point!.current as { point: { lat: number; lon: number } };
     // The real session publishes the open once it starts loading.
     mocks.pointOptions!.publish.open(point);
@@ -407,19 +397,18 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
   map.zoom = 7;
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5, lon: -98.25 });
-  test.app.dispose();
 });
 
 it('opens a searched site once Auto has settled on the new view, links it in the URL and drops the link when the point closes', async () => {
   const test = await harness();
   test.app.commands.closePoint();
-  await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
+  await until(() => expect(mocks.point?.current).toBeNull());
   test.app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502, distanceM: 0, bearing: 0 } as never);
   expect(map.center).toEqual({ lat: 42.5001, lng: -98.2502 });
   expect(map.zoom).toBe(11);
   expect(mocks.point?.current).toBeNull();
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
-  await vi.waitFor(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
   mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', site: { wind: 6, ref: 77, favorite: false } });
   expect(test.location.search).toContain('site=42.50010,-98.25020');
@@ -434,7 +423,6 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   mocks.pointOptions!.publish.close();
   expect(test.app.store.view.point.value.site).toBeNull();
   expect(test.location.search).not.toContain('site=');
-  test.app.dispose();
 });
 
 it('opens a linked site on the first build, even when the map moved while Auto was resolving', async () => {
@@ -444,24 +432,22 @@ it('opens a linked site on the first build, even when the map moved while Auto w
   map.fire('moveend', {});
   expect(test.requests[0]!.signal.aborted).toBe(true);
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
-  await vi.waitFor(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
-  test.app.dispose();
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
 });
 
 it('follows the flying site of a history entry: closes the one shown and opens the entry\'s', async () => {
   const test = await harness();
   test.app.commands.closePoint();
-  await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
+  await until(() => expect(mocks.point?.current).toBeNull());
   test.location.search = '?model=auto&lat=42.5&lon=-98.25&z=11&site=42.50010,-98.25020';
   window.dispatchEvent(new Event('popstate'));
-  await vi.waitFor(() => expect(test.requests.length).toBeGreaterThan(1));
+  await until(() => expect(test.requests.length).toBeGreaterThan(1));
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
-  await vi.waitFor(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
   mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
   test.location.search = '?model=auto&lat=40&lon=-100&z=6';
   window.dispatchEvent(new Event('popstate'));
-  await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
-  test.app.dispose();
+  await until(() => expect(mocks.point?.current).toBeNull());
 });
 
 it('keeps sky on the hour the raster shows, including a reveal inside select, and follows the selection with lift hidden', async () => {
@@ -505,7 +491,6 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
     expect(mocks.windShow).toHaveBeenLastCalledWith(expect.objectContaining({ build: test.build, frame: f0.id }));
     expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
   }
-  test.app.dispose();
 });
 
 it('draws lift layers of map-data builds on the lift map and rain on the raster', async () => {
@@ -527,7 +512,6 @@ it('draws lift layers of map-data builds on the lift map and rain on the raster'
   expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'classic', opacity: 0.5 }));
   test.app.commands.setTheme('slate');
   expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
-  test.app.dispose();
 });
 
 it('keeps a Field the model in view lacks chosen: Lift draws, the link and the overlays follow the choice', async () => {
@@ -547,7 +531,6 @@ it('keeps a Field the model in view lacks chosen: Lift draws, the link and the o
   expect(test.location.search).not.toContain('opacity=');
   test.app.commands.selectLayer('lift');
   expect(intent()).toMatchObject({ customLayer: null, requestedLayer: null, cloudsVisible: true });
-  test.app.dispose();
 });
 
 it('falls back to the raster within one selection when the build has no readable map-data', async () => {
@@ -558,5 +541,4 @@ it('falls back to the raster within one selection when the build has no readable
   mocks.liftState!({ ...emptyOverlay, requested: { build: test.build, layer: layer as never, frame }, replacementFailed: true });
   expect(mocks.rasterSelect).toHaveBeenCalledWith(test.build, layer, frame);
   expect(test.app.store.view.overlay.value.replacementFailed).toBe(false);
-  test.app.dispose();
 });

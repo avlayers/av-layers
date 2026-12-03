@@ -21,25 +21,17 @@ async function harness(initialFrames?: PinnedBuild['manifest']['frames']) {
   let activePoint: GeoPoint = point;
   const session = {
     get current(): PointSeriesContext | null { return { build, point: activePoint }; },
-    frameId: build.manifest.frames[0]!.id as string | null,
-    pending: false,
+    frameId: build.manifest.frames[0]!.id as string | null, pending: false,
     open: vi.fn(async (next: GeoPoint) => { activePoint = next; }),
-    close: vi.fn(),
-    updateSelection: vi.fn(),
     followMapFrame: vi.fn((id: string | null) => { if (id) session.frameId = id; }),
     formatWindTime: vi.fn((validMs: number) => formatSitePlaceTime(validMs, activePoint, 'stamp')),
-    renderBuildDetails: vi.fn(),
-    loadRange: vi.fn(async () => {}),
-    suspend: vi.fn(),
-    dispose: vi.fn()
+    close: vi.fn(), updateSelection: vi.fn(), renderBuildDetails: vi.fn(), loadRange: vi.fn(async () => {}), suspend: vi.fn(), dispose: vi.fn()
   };
   lazy.createPointSession.mockReturnValue(session);
   const sample = vi.fn(() => ({ u: 3, v: 4, status: 'valid' }));
   let selectedFrame = build.manifest.frames[0]!.id;
   let wind: PointWind | null = { build, frame: selectedFrame, sample };
-  const publish = {
-    open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), horizon: vi.fn(), wind: vi.fn()
-  };
+  const publish = { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), horizon: vi.fn(), wind: vi.fn() };
   let rootElement: HTMLElement | null = null;
   const feature = createPointFeature({
     root: () => rootElement,
@@ -118,13 +110,10 @@ describe('point map wind readout', () => {
   });
 
   it('resolves civil site time across Yerevan, Virginia, Madrid, Boise, DST transitions, half-hour zones, point switches, and offshore UTC fallback', async () => {
-    const frames = [
-      { id: 'f001', validTime: '2026-07-15T12:00:00.000Z', intervalStart: '2026-07-15T11:00:00.000Z', intervalEnd: '2026-07-15T12:00:00.000Z' },
-      { id: 'f002', validTime: '2026-11-01T05:00:00.000Z', intervalStart: '2026-11-01T04:00:00.000Z', intervalEnd: '2026-11-01T05:00:00.000Z' },
-      { id: 'f003', validTime: '2026-11-01T06:00:00.000Z', intervalStart: '2026-11-01T05:00:00.000Z', intervalEnd: '2026-11-01T06:00:00.000Z' },
-      { id: 'f004', validTime: '2026-03-08T06:00:00.000Z', intervalStart: '2026-03-08T05:00:00.000Z', intervalEnd: '2026-03-08T06:00:00.000Z' },
-      { id: 'f005', validTime: '2026-03-08T07:00:00.000Z', intervalStart: '2026-03-08T06:00:00.000Z', intervalEnd: '2026-03-08T07:00:00.000Z' },
-    ];
+    const frames = ['2026-07-15T12', '2026-11-01T05', '2026-11-01T06', '2026-03-08T06', '2026-03-08T07'].map((hour, index) => {
+      const end = Date.parse(`${hour}:00:00.000Z`);
+      return { id: `f00${index + 1}`, validTime: new Date(end).toISOString(), intervalStart: new Date(end - 3_600_000).toISOString(), intervalEnd: new Date(end).toISOString() };
+    });
     const test = await harness(frames);
     const sites: ReadonlyArray<readonly [GeoPoint, string]> = [
       [{ lat: 40.179, lon: 44.499 }, 'Jul 15, 16:00 (12:00 UTC)'],
@@ -143,18 +132,13 @@ describe('point map wind readout', () => {
 
     // US fall-back (Nov 1, 2026) and spring jump (Mar 8, 2026) at New York / Virginia
     await test.feature.open({ lat: 38.8473, lon: -78.4121 });
-    test.setFrame('f002');
-    test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith('Map wind · Nov 1, 01:00 (05:00 UTC) · 18 km/h');
-    test.setFrame('f003');
-    test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith('Map wind · Nov 1, 01:00 (06:00 UTC) · 18 km/h');
-    test.setFrame('f004');
-    test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith('Map wind · Mar 8, 01:00 (06:00 UTC) · 18 km/h');
-    test.setFrame('f005');
-    test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith('Map wind · Mar 8, 03:00 (07:00 UTC) · 18 km/h');
+    for (const [frame, expected] of [
+      ['f002', 'Nov 1, 01:00 (05:00 UTC)'], ['f003', 'Nov 1, 01:00 (06:00 UTC)'], ['f004', 'Mar 8, 01:00 (06:00 UTC)'], ['f005', 'Mar 8, 03:00 (07:00 UTC)']
+    ]) {
+      test.setFrame(frame!);
+      test.feature.syncWind();
+      expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${expected} · 18 km/h`);
+    }
     test.feature.dispose();
   });
 
@@ -163,18 +147,12 @@ describe('point map wind readout', () => {
     await test.feature.open(point);
     test.sample.mockClear();
 
-    test.setWind({ build: test.build, frame: 'f006', sample: test.sample });
-    test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith('');
-
-    test.setWind({ build: fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' }), frame: 'f003', sample: test.sample });
-    test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith('');
-
-    test.setWind(null);
-    test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith('');
-
+    const other = fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
+    for (const wind of [{ build: test.build, frame: 'f006', sample: test.sample }, { build: other, frame: 'f003', sample: test.sample }, null]) {
+      test.setWind(wind);
+      test.feature.syncWind();
+      expect(test.publish.wind).toHaveBeenLastCalledWith('');
+    }
     expect(test.sample).not.toHaveBeenCalled();
   });
 });
