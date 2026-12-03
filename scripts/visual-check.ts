@@ -10,8 +10,8 @@
  * takes a checkout or a git ref (screens default: the merge base with origin/main); a ref gets a
  * temporary worktree under `output/screens/`. Map cases cover theme × layer × viewport.
  * `--screens` cases cover chrome × state × viewport over a hidden map canvas, with
- * `--max-diff 0`. Exits non-zero when any case differs by more than `--max-diff` (fraction of
- * pixels, default 0.002).
+ * `--max-diff 0`, and fail where a control's target misses 44 px (`missedTargets`). Exits non-zero
+ * when any case fails or differs by more than `--max-diff` (fraction of pixels, default 0.002).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -41,6 +41,10 @@ const SCREEN_VIEWPORTS: Readonly<Record<string, Viewport>> = {
   desktop: { width: 1400, height: 860 },
   phone: { width: 390, height: 844, touch: true },
   narrow: { width: 360, height: 780, touch: true },
+  // An upright phone under browser toolbars: short, yet portrait.
+  short: { width: 375, height: 548, touch: true },
+  // Between the narrow-card and wide layouts.
+  tablet: { width: 700, height: 844, touch: true },
   landscape: { width: 844, height: 390, touch: true }
 };
 const CHROME_THEMES = { light: 'stone', dark: 'slate' } as const;
@@ -81,6 +85,49 @@ const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
     }
   }
 };
+/**
+ * Controls whose 44 px target misses: `elementFromPoint` 21.5 px from the centre on each axis must hit the
+ * control (its `::before` counts) or a neighbour in a `[role=group]`, `aside` or `section` holding both, and the
+ * centre must not fall to another control's pad. Probes off screen or on an open popover, and controls under another layer, pass.
+ * Exempt: MapLibre's controls, inline disclosures and text links, and the Windgram key at the foot of its scroll box.
+ */
+function missedTargets(): string[] {
+  const CONTROL = 'button, summary, [role="button"], a[href]';
+  const EXEMPT = '.maplibregl-ctrl, .sr-only, details:not(.pop) > summary, .av-windgram-key-btn';
+  const controls = [...document.querySelectorAll<HTMLElement>(CONTROL)].filter(control => {
+    const box = control.getBoundingClientRect();
+    return box.width > 2 && box.height > 2 && control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !control.closest(EXEMPT)
+      && !(control.tagName === 'A' && getComputedStyle(control).display === 'inline');
+  });
+  const name = (control: Element) => control.id ? `#${control.id}` : `${control.tagName.toLowerCase()}.${[...control.classList].join('.')}[${control.getAttribute('aria-label') ?? control.textContent?.trim().slice(0, 20)}]`;
+  // A neighbour counts when one set holds both.
+  const GROUP = '[role="group"], aside, section';
+  return controls.flatMap(control => {
+    const box = control.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+    const top = document.elementFromPoint(x, y);
+    if (!control.contains(top)) {
+      // A control whose pad alone reaches the centre takes its taps; a control or layer over the box covers it.
+      const other = top?.closest(CONTROL), at = other?.getBoundingClientRect();
+      const apart = at && (at.right <= box.left || at.left >= box.right || at.bottom <= box.top || at.top >= box.bottom);
+      return other && apart ? [`${name(control)} centre taken by ${name(other)}`] : [];
+    }
+    const misses = [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].filter(([dx, dy]) => {
+      const px = x + dx!, py = y + dy!;
+      if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) return false;
+      const hit = document.elementFromPoint(px, py);
+      if (!hit || control.contains(hit)) return false;
+      // An open popover over the probe covers it, and a summary's own popover sits beside it.
+      const pop = hit.closest('details[open]');
+      if (pop && (!pop.contains(control) || control.parentElement === pop)) return false;
+      const other = hit.closest(CONTROL);
+      for (let set = control.closest(GROUP); other && set; set = set.parentElement?.closest(GROUP) ?? null) if (set.contains(other)) return false;
+      return true;
+    });
+    return misses.length ? [`${name(control)} ${Math.round(box.width)}×${Math.round(box.height)} ${misses.map(([dx, dy]) => dx ? (dx < 0 ? 'left' : 'right') : dy! < 0 ? 'up' : 'down').join(' ')}`] : [];
+  });
+}
+/** `missedTargets` as page source; tsx wraps inner functions in `__name`, which the page lacks. */
+const MISSED_TARGETS = `(() => { const __name = f => f; return (${missedTargets})(); })()`;
 const HIDE_MAP = '#map canvas { opacity: 0 !important; }';
 
 interface Case { name: string; query: string; viewport: Viewport; theme: string; state?: ScreenState; hideMap?: boolean }
@@ -96,7 +143,8 @@ function screenCases(): Case[] {
       ({ name: `${chrome}-${size}-${name}`, query: CAMERA, viewport, theme, state, hideMap: true }))));
 }
 
-async function capture(browser: Browser, baseUrl: string, cases: readonly Case[], now: number, themeParam: (theme: string) => string, jobs: number): Promise<Map<string, Buffer>> {
+/** Screenshots of `cases`; with `misses`, also each case's `missedTargets`. */
+async function capture(browser: Browser, baseUrl: string, cases: readonly Case[], now: number, themeParam: (theme: string) => string, jobs: number, misses?: Map<string, string[]>): Promise<Map<string, Buffer>> {
   const shots = new Map<string, Buffer>(), queue = [...cases];
   const settle = async (page: Page, ms: number) => {
     await page.waitForLoadState('networkidle');
@@ -129,6 +177,7 @@ async function capture(browser: Browser, baseUrl: string, cases: readonly Case[]
         shot = next;
       }
       shots.set(c.name, shot);
+      if (misses) misses.set(c.name, await page.evaluate<string[]>(MISSED_TARGETS));
       await context.close();
     }
   };
@@ -187,19 +236,21 @@ async function main(): Promise<void> {
   try {
     baseline = baselineCheckout(baselineTarget);
     const baselineDir = baseline.dir;
-    const run = async (root: string | undefined, param: (theme: string) => string) => {
+    const misses = screens ? new Map<string, string[]>() : undefined;
+    const run = async (root: string | undefined, param: (theme: string) => string, probe?: Map<string, string[]>) => {
       const stack = await startFixtureStack(data, root);
-      try { return await capture(browser, stack.baseUrl, cases, data.now, param, jobs); }
+      try { return await capture(browser, stack.baseUrl, cases, data.now, param, jobs, probe); }
       finally { await stack.close(); }
     };
     const before = await run(baselineDir, theme => [...aliases].find(([, next]) => next === theme)?.[0] ?? theme);
-    const after = await run(undefined, theme => theme);
-    const report: { case: string; pixels: number; fraction: number; ok: boolean }[] = [];
+    const after = await run(undefined, theme => theme, misses);
+    const report: { case: string; pixels: number; fraction: number; ok: boolean; missed?: string[] }[] = [];
     for (const { name } of cases) {
       const a = before.get(name)!, b = after.get(name)!;
       const { pixels, fraction, diff } = diffPixels(a, b);
-      const ok = fraction <= maxDiff;
-      report.push({ case: name, pixels, fraction: Number(fraction.toFixed(5)), ok });
+      const missed = misses?.get(name) ?? [];
+      const ok = fraction <= maxDiff && !missed.length;
+      report.push({ case: name, pixels, fraction: Number(fraction.toFixed(5)), ok, ...missed.length ? { missed } : {} });
       if (!ok || values.keep) {
         await writeFile(join(out, `${name}.baseline.png`), a);
         await writeFile(join(out, `${name}.candidate.png`), b);
@@ -209,7 +260,7 @@ async function main(): Promise<void> {
     await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2));
     const failed = report.filter(r => !r.ok);
     console.log(`${report.length - failed.length}/${report.length} cases within ${maxDiff}`);
-    for (const r of failed) console.log(`DIFF ${r.case} ${r.pixels} px (${r.fraction})`);
+    for (const r of failed) console.log(`DIFF ${r.case} ${r.pixels} px (${r.fraction})${r.missed ? `; under 44 px: ${r.missed.join(', ')}` : ''}`);
     process.exitCode = failed.length ? 1 : 0;
   } finally {
     await browser.close();

@@ -33,6 +33,8 @@ export interface RoutePlanner extends MapChannel {
   consumes(point: { x: number; y: number }): boolean;
   /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
   escape(): boolean;
+  /** Ctrl+Z (Cmd+Z) undoes; Delete or Backspace removes the selected turnpoint. False when the key is not the planner's. */
+  key(event: KeyboardEvent): boolean;
 }
 
 type At = { readonly lat: number; readonly lon: number; readonly name?: string };
@@ -47,6 +49,8 @@ export interface RouteWiring {
   consumes(point: { x: number; y: number }): boolean;
   /** Escape: cancels a drag or stroke, then clears the selected turnpoint; false when neither applied. */
   escape(): boolean;
+  /** The open planner's undo and delete keys (`RoutePlanner.key`); false while closed. */
+  key(event: KeyboardEvent): boolean;
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
   /** Follows a link or Back: opens `encoded` (fitting the map to it when `fit`), or closes the planner on null. */

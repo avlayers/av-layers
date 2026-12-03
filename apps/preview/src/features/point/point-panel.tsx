@@ -1,0 +1,48 @@
+import type { PreviewCommands } from '../../app/preview-commands';
+import type { PreviewStore } from '../../stores/app-store';
+import { Glyph } from '../../ui/glyphs';
+import { formatWind } from '../sites/site-search';
+
+/** The open point's Windgram host (`#point-body`), its status and its details popover. */
+export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const point = store.view.point.value;
+  return (
+    <section
+      id="point-card"
+      class="point-card glass"
+      aria-label="Point forecast"
+      hidden={!point.open}
+      data-collapsed={point.expanded ? undefined : ''}
+      aria-hidden={point.expanded ? undefined : 'true'}
+      inert={!point.expanded}
+      aria-busy={point.busy}
+    >
+      <button type="button" id="point-card-close" class="point-card-close point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
+        <Glyph id="close" width={12} height={12} />
+      </button>
+      <div id="point-body" class="point-body" tabindex={-1} />
+      <p class="point-status" role="status" hidden={!point.status}>{point.status}</p>
+      <details id="point-settings" class="point-settings pop point-info-tip">
+        <summary id="point-info-trigger" class="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
+          <span class="point-info-coords">{point.location}</span>
+          <span class="point-info-glyph" aria-hidden="true">ⓘ</span>
+        </summary>
+        <div class="point-settings-body">
+          <p class="point-location">{point.detailLocation ?? point.location}</p>
+          <p id="point-wind" class="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
+          {point.site ? (
+            <p class="point-site">
+              {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
+              {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
+              <button class="point-favorite" type="button" onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
+            </p>
+          ) : null}
+          <details id="point-build-details" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) commands.refreshPointDiagnostics(); }}>
+            <summary>Build details</summary>
+            <dl id="meta" class="meta" />
+          </details>
+        </div>
+      </details>
+    </section>
+  );
+}

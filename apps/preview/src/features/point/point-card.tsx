@@ -1,6 +1,8 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { weatherChannel } from '../../layers/channels';
+import type { PreviewCommands } from '../../app/preview-commands';
+import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
@@ -87,7 +89,7 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
 }
 
 /** The point card: place, a small ground-wind rose, wind, lift and climb in the Windgram's colours, and the Windgram and Models actions. */
-export function PointCard(props: PointCardProps) {
+function Card(props: PointCardProps) {
   const { values, units } = props;
   const lift = props.reference === 'msl' ? values?.liftMslM ?? null : values?.liftAglM ?? null;
   const hazard = pointHazard(values?.stars);
@@ -153,5 +155,27 @@ export function PointCard(props: PointCardProps) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** The card for the store's point while its Windgram is closed. */
+export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+  return (
+    <Card
+      open={point.open && !point.expanded}
+      place={point.site ? point.location : ''}
+      sectors={point.site?.wind}
+      elevationM={point.elevationM ?? null}
+      hour={point.validMs == null ? '' : cardHour(point.validMs, forecast.timeZone)}
+      values={point.card ?? null}
+      failed={point.failed ?? false}
+      units={intent.units}
+      reference={intent.reference}
+      actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
+      onClose={commands.closePoint}
+      onAction={commands.pointAction}
+      onCopy={commands.copyPointCoords}
+    />
   );
 }

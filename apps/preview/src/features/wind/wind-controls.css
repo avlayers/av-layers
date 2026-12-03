@@ -64,6 +64,8 @@
   }
 
   .wind-controls-lift {
+    /* Its target reaches over the scale below. */
+    z-index: 1;
     display: flex;
     flex: none;
     flex-direction: column;

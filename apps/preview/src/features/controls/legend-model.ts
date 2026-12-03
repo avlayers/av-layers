@@ -1,7 +1,14 @@
 import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
-import { shortLayerName } from '../forecast/forecast-model';
+import type { ModelId } from '@av/contracts/publication';
+import { drawable, shortLayerName } from '../forecast/forecast-model';
+import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
+import type { RasterSelection } from '../raster/raster-slots';
+import { fieldName } from '../../layers/channels';
+import type { PreviewIntent } from '../../stores/app-store';
+import { rowField } from './field-overlays';
+import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { canHideSink, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
@@ -152,4 +159,36 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     ...hidesSink ? { ascentOnly } : {},
     ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };
+}
+
+/** What the Field row and the key say about the chosen Field and convergence on this build. */
+interface FieldNotes {
+  /** The build draws the Convergence field. */
+  readonly convergence: boolean;
+  /** Why convergence lines cannot draw on this build. */
+  readonly linesBlocked?: string;
+  /** Why the chosen Field is not drawn here ("Not in GFS; showing Lift"), or empty. */
+  readonly field: string;
+}
+
+/**
+ * Notes for the pinned `build`. A Field the build lacks stays chosen; lines on a grid too coarse stay on
+ * and say why nothing draws. `fixture` names the offline fixture's model, or null.
+ */
+export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fixture: ModelId | null): FieldNotes {
+  const convergence = !!build && drawable(build, 'bl-convergence');
+  const label = fixture ? 'This fixture' : build ? modelLabel(build.manifest.model) : '';
+  const km = build && !fixture ? formatModelResolutionKm(build.manifest.model) : null;
+  const missing = !!build && !!intent.requestedLayer && rowField(intent.requestedLayer) !== rowField(intent.customLayer);
+  return {
+    convergence,
+    linesBlocked: convergence && !convergenceLinesTraceable(build) ? `${label} grid${km ? ` (${km})` : ''} too coarse here` : undefined,
+    field: missing ? `Not in ${label}; showing ${fieldName(intent.customLayer ?? 'lift')}` : ''
+  };
+}
+
+/** What convergence lines over the `displayed` Field show, or why they cannot draw; null without lines. */
+export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null): string | null {
+  if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence') return null;
+  return !notes.convergence ? 'None on this model' : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
 }

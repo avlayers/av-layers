@@ -31,7 +31,7 @@ import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, type MapReadout } from '../features/lift-map/map-readout';
 import { installMapReticle, type MapReticle } from '../features/lift-map/map-reticle';
-import { isPhoneLayout } from '../platform/layout';
+import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
@@ -178,7 +178,7 @@ export function createPreviewApp(options: {
       return response.json();
     }));
     // A point opened before its site's tile arrived takes the site's name once it does.
-    const sites = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.('(pointer: coarse)').matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units));
+    const sites = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units));
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
@@ -307,7 +307,7 @@ export function createPreviewApp(options: {
       },
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
-      route: { escape: () => live.route?.escape() ?? false }
+      route: { escape: () => live.route?.escape() ?? false, key: event => live.route?.key(event) ?? false }
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
     if (timeInput) {

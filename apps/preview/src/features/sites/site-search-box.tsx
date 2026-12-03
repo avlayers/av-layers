@@ -1,5 +1,6 @@
 import type { GeoPoint, UnitSystem } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
 import { formatAway, formatPlace, type SiteHit, type SiteResultGroup } from './site-search';
 
@@ -46,9 +47,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
     if (!open) return;
     input.current?.focus();
     input.current?.select();
-    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !box.current?.contains(event.target)) close(false); };
-    document.addEventListener('pointerdown', outside, true);
-    return () => document.removeEventListener('pointerdown', outside, true);
+    return box.current ? register(box.current, () => close(false)) : undefined;
   }, [open]);
 
   // Searched again per keystroke and when more launches have loaded; other renders reuse the results.

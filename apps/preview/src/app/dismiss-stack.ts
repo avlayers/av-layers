@@ -1,29 +1,45 @@
 /**
- * One stack of open popovers (the `<details>` in `POPOVERS`), most recently opened on top.
- * Escape and a press outside close only the top one; the click of a press that closed something is
- * swallowed, so a map tap that closes a popover neither moves nor opens the point.
+ * One stack of open layers, most recently opened on top: the popovers (`<details>` in `POPOVERS`) and the
+ * layers views `register` (the Field hover card, the launch search). Escape closes the top one. A press
+ * outside closes every registered layer it misses and the top popover; the click of a press that closed a
+ * popover is swallowed, so a map tap that closes one neither moves nor opens the point. Opening a popover
+ * closes the popovers outside it, and a click on a `[data-dismiss]` control closes the popover holding it.
  */
 export interface DismissStack {
-  /** Closes the top popover; false when none is open. `target` inside it returns focus to its summary. */
+  /** Closes the top layer; false when none is open. `target` inside a popover returns focus to its summary. */
   closeTop(target?: EventTarget | null): boolean;
-  /** Closes the top popover unless `target` is inside it; true when it closed one. */
+  /** Closes the registered layers outside `target`, and the top popover unless `target` is inside it; true when it closed a popover. */
   pressOutside(target: EventTarget | null): boolean;
+  /** Puts `el` on the stack until the returned call takes it off; `close` hides it. */
+  register(el: Element, close: () => void): () => void;
   readonly open: readonly HTMLDetailsElement[];
 }
 
 /** The app's popovers (`details.pop`, and the Windgram's key); inline `<details>` stay out. */
 const POPOVERS = '.pop, .av-windgram-key-pop';
 
+interface Layer { readonly el: Element; close(): void; readonly popover?: HTMLDetailsElement }
+
 const isNode = (target: EventTarget | null): target is Node => !!target && typeof (target as Node).nodeType === 'number';
+const inside = (layer: Layer, target: EventTarget | null | undefined) => isNode(target ?? null) && layer.el.contains(target as Node);
+
+let current: DismissStack | null = null;
+
+/** Registers a layer on the app's stack (see `DismissStack.register`); a no-op without one. */
+export const register = (el: Element, close: () => void): (() => void) => current?.register(el, close) ?? (() => {});
 
 export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal): DismissStack {
-  let stack: HTMLDetailsElement[] = [];
+  let stack: Layer[] = [];
   let closedAt = -Infinity;
+  const live = (layer: Layer) => !layer.popover || (layer.popover.open && layer.popover.isConnected);
   doc.addEventListener('toggle', event => {
     const details = event.target as HTMLDetailsElement | null;
     if (details?.tagName !== 'DETAILS' || !details.matches(POPOVERS)) return;
-    stack = stack.filter(item => item !== details && item.open && item.isConnected);
-    if (details.open) stack.push(details);
+    stack = stack.filter(layer => layer.el !== details && live(layer));
+    if (!details.open) return;
+    for (const layer of stack) if (layer.popover && !layer.el.contains(details)) layer.close();
+    stack = stack.filter(live);
+    stack.push({ el: details, popover: details, close: () => { details.open = false; } });
   }, { capture: true, signal });
   // The click after a closing press would press whatever lay under the popover; another popover's summary still opens.
   doc.addEventListener('click', event => {
@@ -31,33 +47,42 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
+  doc.addEventListener('click', event => {
+    const popover = isNode(event.target) ? (event.target as Element).closest?.('[data-dismiss]')?.closest<HTMLDetailsElement>(POPOVERS) : null;
+    if (popover) popover.open = false;
+  }, { signal });
   const consume = (): boolean => {
     const recent = performance.now() - closedAt < 800;
     closedAt = -Infinity;
     return recent;
   };
-  const top = (): HTMLDetailsElement | null => {
-    stack = stack.filter(item => item.open && item.isConnected);
-    return stack.at(-1) ?? null;
-  };
-  return {
+  const take = (layer: Layer) => { stack = stack.filter(item => item !== layer); layer.close(); };
+  const stackApi: DismissStack = {
     closeTop(target) {
-      const open = top();
-      if (!open) return false;
-      const inside = isNode(target ?? null) && open.contains(target as Node);
-      open.open = false;
-      stack = stack.filter(item => item !== open);
-      if (inside) open.querySelector<HTMLElement>('summary')?.focus();
+      stack = stack.filter(live);
+      const top = stack.at(-1);
+      if (!top) return false;
+      take(top);
+      if (top.popover && inside(top, target)) top.el.querySelector<HTMLElement>('summary')?.focus();
       return true;
     },
     pressOutside(target) {
-      const open = top();
-      if (!open || (isNode(target) && open.contains(target))) { closedAt = -Infinity; return false; }
-      open.open = false;
-      stack = stack.filter(item => item !== open);
+      for (const layer of stack) if (!layer.popover && !inside(layer, target)) take(layer);
+      stack = stack.filter(live);
+      const open = stack.findLast(layer => layer.popover);
+      if (!open || inside(open, target)) { closedAt = -Infinity; return false; }
+      take(open);
       closedAt = performance.now();
       return true;
     },
-    get open() { return stack.filter(item => item.open); }
+    register(el, close) {
+      const layer: Layer = { el, close };
+      stack.push(layer);
+      return () => { stack = stack.filter(item => item !== layer); };
+    },
+    get open() { return stack.flatMap(layer => layer.popover?.open ? [layer.popover] : []); }
   };
+  current = stackApi;
+  signal.addEventListener('abort', () => { if (current === stackApi) current = null; }, { once: true });
+  return stackApi;
 }

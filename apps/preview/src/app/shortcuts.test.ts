@@ -28,7 +28,8 @@ it('opens the point forecast at the map center with F or the button, and Escape 
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,
     popovers: { closeTop: () => false, pressOutside: () => false },
     point: { isOpen: () => open, back: () => { open = false; } },
-    stepFrame: () => false
+    stepFrame: () => false,
+    route: { escape: () => false, key: event => event.key === 'Delete' }
   });
   const key = (value: string, target: unknown = doc.activeElement, repeat = false) => {
     const event = Object.assign(new Event('keydown', { cancelable: true }), { key: value, code: '', repeat });
@@ -36,6 +37,9 @@ it('opens the point forecast at the map center with F or the button, and Escape 
     doc.dispatchEvent(event);
     return event;
   };
+  // The open route planner takes its own keys.
+  expect(key('Delete').defaultPrevented).toBe(true);
+  expect(key('Backspace').defaultPrevented).toBe(false);
   expect(key('/').defaultPrevented).toBe(true);
   expect(search.click).toHaveBeenCalledOnce();
   expect(key('f').defaultPrevented).toBe(true);

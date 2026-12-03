@@ -39,7 +39,7 @@
    * Short, wide screens (a phone in landscape): the wind rail on the right runs down to the dock, so the dock
    * stops short of it and the attribution button drops to the free corner under the rail.
    */
-  @media (max-height: 560px) and (min-width: 600px) {
+  @media (max-height: 560px) and (orientation: landscape) {
     .map .maplibregl-ctrl-bottom-right { bottom: env(safe-area-inset-bottom, 0px); }
     /* Opened credits sit over the dock rather than behind it. */
     .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: 3; }

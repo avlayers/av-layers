@@ -3,6 +3,7 @@ import { classifyParagliderWind, compassPoint, displayedWindSpeed, windSpeedUnit
 import type { Map } from 'maplibre-gl';
 import { compactWindHeight, type WindHeight } from '../wind/wind-model';
 import { swatchHtml, windSwatch } from '../point/tier-colours';
+import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import { readoutHtml } from './map-readout';
 import type { NumericReadout } from './lift-map-overlay';
@@ -74,7 +75,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   container.append(root);
   const arrow = root.querySelector<SVGGElement>('.reticle-arrow')!, arrowFill = root.querySelector<SVGPathElement>('.reticle-arrow-fill')!;
 
-  const coarse = container.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)');
+  const coarse = container.ownerDocument.defaultView?.matchMedia?.(COARSE_MEDIA);
   let frame = 0, timer: ReturnType<typeof setTimeout> | 0 = 0, at: { lat: number; lon: number } | null = null;
   const hide = () => {
     root.hidden = true; at = null;

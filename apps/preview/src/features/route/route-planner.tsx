@@ -126,13 +126,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     />
   );
   render(<Strip />, host.root);
-  const keys = (event: KeyboardEvent) => {
-    const target = event.target as HTMLElement | null;
-    if (event.defaultPrevented || target?.matches?.('input, select, textarea, [contenteditable]')) return;
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') { event.preventDefault(); actions.undo(); }
-    else if ((event.key === 'Delete' || event.key === 'Backspace') && selected.value !== null) { event.preventDefault(); editor.remove(selected.value); }
-  };
-  document.addEventListener('keydown', keys);
 
   return {
     points: () => points.value,
@@ -153,12 +146,17 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
       if (selected.value !== null) { editor.select(null); return true; }
       return false;
     },
+    key(event) {
+      if ((event.target as HTMLElement | null)?.matches?.('input, select, textarea, [contenteditable]')) return false;
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') { actions.undo(); return true; }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selected.value !== null) { editor.remove(selected.value); return true; }
+      return false;
+    },
     update: viewState => editor.update(viewState),
     clear() {},
     destroy() {
       clearTimeout(timer); controller?.abort();
       stopEditor(); stopProfile();
-      document.removeEventListener('keydown', keys);
       render(null, host.root);
       editor.destroy();
       releaseGround();
@@ -247,6 +245,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     },
     consumes: point => planner?.consumes(point) ?? false,
     escape: () => planner?.escape() ?? false,
+    key: event => planner?.key(event) ?? false,
     encoded: () => encodedNow,
     restore(encoded, fit) {
       if (encoded === encodedNow) return;

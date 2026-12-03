@@ -20,6 +20,7 @@ both pages:
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
 `@layer features { … }`; `@av/windgram` wraps its adopted sheets the same way.
+`!important` appears only in `base.css`.
 
 ## Tokens
 
@@ -68,6 +69,10 @@ more than the class.
   `outline-offset: var(--av-focus-inset)`; nothing else restyles the ring.
 - Motion: `base.css` stops every animation and transition under reduced
   motion; a busy control keeps a static cue.
+- Hit areas: `base.css` pads every button and summary to `--av-hit` (44 px)
+  with `::before`. Where neighbours touch, a view trims the pad so they split
+  the gap. Windgram hour bars, 3 px apart, keep their box. Keep `overflow`
+  visible on a control's ancestors so the pad stays whole.
 
 ## Breakpoints
 
@@ -75,20 +80,33 @@ more than the class.
 |---|---|
 | phone | `(max-width: 760px)` |
 | wide | `(min-width: 761px)` |
+| compact | `(max-width: 520px)` |
 | narrow | `(max-width: 400px)` |
 | short | `(max-height: 560px)` |
+| landscape | `(max-height: 560px) and (orientation: landscape)` |
 | hover | `(hover: hover)` |
 | touch | `(hover: none) and (pointer: coarse)` |
+
+Scripts read their queries from [`platform/layout.ts`](src/platform/layout.ts).
 
 ## Popovers and dismissal
 
 [`app/dismiss-stack.ts`](src/app/dismiss-stack.ts) keeps one stack: Escape or
 a press outside closes the top popover (`details.pop`) and returns focus.
+Opening a popover closes the others outside it, and a control marked
+`data-dismiss` closes the popover holding it. A layer that is no `<details>`
+(the Field hover card, the launch search) joins with `register(el, close)`.
+Document `keydown` and `pointerdown` listeners live only there and in
+[`app/shortcuts.ts`](src/app/shortcuts.ts), which also hands the open route
+planner its undo and delete keys.
 
 ## Models, views, commands
 
 - A model (`*-model.ts`) is pure and tested in Node: labels, lists, notes.
-- A view (TSX) reads its store slice, formats, and calls `PreviewCommands`.
+- A view (TSX) takes `{ store, commands }`, reads its store slice, formats,
+  and calls `PreviewCommands`. `app.tsx` only lays the views out.
+- DOM side effects of a choice (closing its popover) belong to the dismiss
+  stack.
 - Imperative islands (`timeline-view.ts`, `wind-controls.ts`,
   `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`) stay imperative where
   per-frame cost matters. Only they set `innerHTML`.
@@ -104,18 +122,30 @@ a press outside closes the top popover (`details.pop`) and returns focus.
 - Do check `pnpm preview:screens` and the [CSS budget](vite.config.ts); don't
   raise a budget without a measurement.
 
+## Checks
+
+`pnpm lint` runs [stylelint](../../stylelint.config.mjs) on these sheets
+(colours through `var(`, no ID selectors or `.is-*` classes, `data-chrome` and
+raw colours, custom properties included, only in `tokens.css`, `!important`
+only in `base.css`, breakpoints from the table) and
+[ESLint](../../eslint.config.mjs) on the views (HTML written only in the
+islands, JSX `style` an object literal of custom properties, JSX text up to
+eight words, titles up to 40 characters).
+
+`pnpm preview:screens` probes every button, summary and link button for a
+44 px target: 21.5 px from its centre on each axis it reaches itself or a
+neighbour in a `[role=group]`, `aside` or `section` holding both, and no other
+control's pad covers its centre. Exempt: MapLibre's controls, inline
+disclosures and text links, `.sr-only`, and the Windgram key at the foot of its
+scroll box.
+
 ## Copy
 
 Sentence case; labels up to three words; titles and toasts up to 40
 characters, without em-dash clauses; keys named with `aria-keyshortcuts`.
 
-## Targets (PR C)
+## Targets
 
-- Selector specificity at most `0,2,0`; `!important` only in `base.css` (the
-  phone point-card transform still uses one).
-- Every control's hit area at least 44 px, padded by `::before`.
-- Document `keydown` and `pointerdown` listeners live only in the dismiss stack
-  and [`app/shortcuts.ts`](src/app/shortcuts.ts) (the field hover card, site
-  search and route planner keep their own). Commands leave DOM side effects
-  to primitives.
-- Scripts read media queries from [`platform/layout.ts`](src/platform/layout.ts).
+- Selector specificity at most `0,2,0`.
+- `font-size` (87 declarations), `border-radius` (76), `z-index` (45) and
+  transition durations (14) through `var(`; most values have one reader.

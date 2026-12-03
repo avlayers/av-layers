@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { legendModel } from './legend-model';
+import type { LayerId } from '@av/contracts/layers';
+import { NORTHERN_LAMBERT } from '../../../../../tests/lambert-fixtures';
+import { createStartup } from '../../app/startup';
+import { createPreviewStore } from '../../stores/app-store';
+import { convergenceLinesNote, fieldNotes, legendModel, linesNote } from './legend-model';
 
 it('keys a scalar field layer from its record: ramp steps over the range and its help text', () => {
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] });
@@ -57,4 +61,24 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
     expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
     expect(model).toMatchObject({ noLift: '', cutoff: '' });
   }
+});
+
+it('notes a chosen Field the build lacks and convergence lines too coarse to trace', () => {
+  const lift = fixtureBuild(), intent = { ...createPreviewStore(createStartup('', null, false).initial).view.intent.value };
+  expect(fieldNotes({ ...intent, requestedLayer: 'bl-convergence' }, lift, null)).toMatchObject({ convergence: false, field: 'Not in GFS; showing Lift' });
+  expect(fieldNotes({ ...intent, requestedLayer: 'bl-convergence' }, lift, 'gfs').field).toBe('Not in This fixture; showing Lift');
+  const convergence = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+  convergence.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const coarse = fieldNotes(intent, convergence, null), lines = { ...intent, convergenceLinesVisible: true };
+  expect(coarse).toEqual({ convergence: true, linesBlocked: 'GFS grid (28 km) too coarse here', field: '' });
+  const displayed = (layer: LayerId) => ({ build: convergence, layer, frame: convergence.manifest.frames[0]!.id! });
+  expect(linesNote(lines, coarse, displayed('usable-lift-agl'))).toBe(coarse.linesBlocked);
+  expect(linesNote(lines, coarse, displayed('bl-convergence'))).toBeNull();
+  expect(linesNote({ ...lines, peeking: true }, coarse, displayed('usable-lift-agl'))).toBeNull();
+  expect(linesNote(lines, fieldNotes(intent, lift, null), displayed('usable-lift-agl'))).toBe('None on this model');
+  const native = convergence.manifest.surfaces.find(surface => surface.kind === 'native')!;
+  Object.assign(native, { grid: { ...NORTHERN_LAMBERT, dxM: 3000, dyM: 3000 } });
+  const fine = fieldNotes(intent, convergence, null);
+  expect(fine.linesBlocked).toBeUndefined();
+  expect(linesNote(lines, fine, displayed('usable-lift-agl'))).toBe(convergenceLinesNote(convergence, 'metric'));
 });

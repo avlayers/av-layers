@@ -4,6 +4,7 @@ import { createFrameWindow } from './timeline-frame-window';
 import { clearGesture, createGesture, dayAtX, pointerTravelled, releaseSeeks } from './timeline-gesture';
 import type { TimelineFrame } from './timeline-model';
 import { createTimelineView } from './timeline-view';
+import { LOUPE_HIDDEN_MEDIA } from '../../platform/layout';
 
 
 export interface CompactTimelineOptions {
@@ -45,8 +46,6 @@ const RAIL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'E
  */
 const RAIL_TOUCH_PX = 4;
 const PREFER_REST_MS = 150;
-/** Phones, upright or in landscape, skip the enlarged preview: it would cover most of the map being compared. */
-const LOUPE_HIDDEN_MEDIA = '(max-width: 760px), (max-height: 560px)';
 
 export function createCompactTimeline(host: HTMLElement, options: CompactTimelineOptions): CompactTimeline {
   const doc = host.ownerDocument;

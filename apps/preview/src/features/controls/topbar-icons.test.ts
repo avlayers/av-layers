@@ -4,10 +4,13 @@ import {
   cleanModelDisplayLabel,
   formatModelResolutionKm,
   modelApproxKm,
+  modelChip,
+  modelChoices,
   modelRegionSubtitle,
   WIND_ENCODING_OPTIONS
 } from './topbar-model';
 import { LAYER_IDS } from '@av/contracts/layers';
+import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { WEATHER_CHANNELS, fieldButton, formatWindLevelLabel } from '../../layers/channels';
 import { layerRecord, scalarLayer } from '../../layers/registry';
 import { resolveChannelStyles } from '../map/channel-styles';
@@ -70,4 +73,20 @@ it('gives Lift and every field layer a Field button glyph and hover copy', () =>
     expect(record?.glyph, field).toBeDefined();
     expect(record?.detail('classic').length, field).toBeGreaterThan(10);
   }
+});
+
+it('names the model chip by the chosen model, Auto by the model it resolved to', () => {
+  const build = fixtureBuild();
+  expect(modelChip('auto', null, null)).toEqual({ name: 'Auto', km: null, emblem: 'auto', auto: true });
+  expect(modelChip('auto', build, null)).toEqual({ name: 'Auto · GFS', km: formatModelResolutionKm('gfs'), emblem: 'gfs', auto: true });
+  expect(modelChip('icon-eu', build, null)).toMatchObject({ name: 'ICON-EU', emblem: 'icon-eu', auto: false });
+  expect(modelChip('auto', build, 'gfs')).toEqual({ name: 'Synthetic fixture', km: null, emblem: 'gfs', auto: false });
+});
+
+it('lists Auto first, badged with its resolved grid, then every model', () => {
+  const choices = modelChoices(modelChip('auto', fixtureBuild(), null), null);
+  expect(choices[0]).toMatchObject({ modelId: 'auto', km: formatModelResolutionKm('gfs'), auto: true });
+  expect(modelChoices(modelChip('gfs', null, null), null)[0]!.km).toBe('Finest');
+  expect(choices.slice(1).map(choice => choice.modelId)).toContain('icon-eu');
+  expect(modelChoices(modelChip('auto', null, 'gfs'), 'gfs')).toEqual([{ modelId: 'gfs', label: 'Synthetic fixture', km: null }]);
 });

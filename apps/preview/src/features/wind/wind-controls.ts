@@ -1,5 +1,5 @@
 import './wind-controls.css';
-import { prefersReducedMotion } from '../../platform/motion';
+import { prefersReducedMotion } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,

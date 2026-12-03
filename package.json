@@ -18,7 +18,7 @@
   },
   "scripts": {
     "terrain": "node --import tsx apps/batch/src/terrain/cli.ts",
-    "lint": "eslint .",
+    "lint": "eslint . && stylelint \"apps/preview/src/**/*.css\"",
     "knip": "knip --no-progress",
     "typecheck": "pnpm run \"/^typecheck:(root|preview|api)$/\"",
     "typecheck:root": "tsc --noEmit",
@@ -69,6 +69,7 @@
     "pixelmatch": "7.1.0",
     "playwright": "1.64.0",
     "pngjs": "7.0.0",
+    "stylelint": "18.2.0",
     "tsx": "4.23.15",
     "typescript": "catalog:",
     "typescript-eslint": "8.72.1",
