@@ -49,15 +49,19 @@ export class RouteWinds {
         const ground = groundM(sample.atM);
         return Number.isFinite(ground) ? heightsM.filter(heightM => heightM - ground >= MIN_AGL_M).map(heightM => ({ sample, heightM, ...bracket(heightM - ground) })) : [];
       });
-      const needed = new Set(reads.flatMap(read => [read.low, read.high]).filter(height => !source.hasHeight(height)));
-      // One height at a time: a source frees older heights for the newest one only.
-      for (const height of needed) await source.loadHeight(height, signal).catch(() => undefined);
+      // One pair of heights at a time, sampled as soon as both are in: a source frees older heights for the newest.
+      const pairs = new Map<string, typeof reads>();
+      for (const read of reads) { const key = `${read.low}/${read.high}`; pairs.set(key, [...(pairs.get(key) ?? []), read]); }
       const out: RouteWind[] = [];
-      for (const { sample, heightM, low, high, t } of reads) {
-        const a = source.sample(sample.lat, sample.lon, low), b = source.sample(sample.lat, sample.lon, high);
-        if (a.status !== 'valid' || a.u === null || a.v === null) continue;
-        const [u, v] = b.status === 'valid' && b.u !== null && b.v !== null ? [a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t] : [a.u, a.v];
-        out.push({ atM: sample.atM, heightM, mps: Math.hypot(u, v), fromDeg: (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360 });
+      for (const pair of pairs.values()) {
+        const { low, high } = pair[0]!;
+        for (const height of new Set([low, high])) if (!source.hasHeight(height)) await source.loadHeight(height, signal).catch(() => undefined);
+        for (const { sample, heightM, t } of pair) {
+          const a = source.sample(sample.lat, sample.lon, low), b = source.sample(sample.lat, sample.lon, high);
+          if (a.status !== 'valid' || a.u === null || a.v === null || b.status !== 'valid' || b.u === null || b.v === null) continue;
+          const u = a.u + (b.u - a.u) * t, v = a.v + (b.v - a.v) * t;
+          out.push({ atM: sample.atM, heightM, mps: Math.hypot(u, v), fromDeg: (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360 });
+        }
       }
       return out;
     } finally {

@@ -3,8 +3,8 @@ import { gridSpacingM } from '@av/contracts/geometry';
 import type { RoutePack } from '@av/contracts/route-pack';
 import type { RouteSample } from './route-model';
 
-/** Settled packs kept between edits and hours, beyond those a read in flight needs; each is about 170 KB decoded. */
-const CACHE_SIZE = 64;
+/** Settled packs kept between edits and hours, beyond those a read in flight needs; each is about 260 KB decoded. */
+const CACHE_SIZE = 48;
 /** Columns read per hour the route crosses. */
 const PER_FRAME = 32;
 
@@ -37,6 +37,8 @@ export class RouteForecast {
   async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground', onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void): Promise<(RouteSampleValues | null)[]> {
     const { reads, packs } = routePackReads(build, samples), id = build.manifest.buildId, keys = packs.map(({ key }) => `${id}|${key}`);
     const settled = new Set(packs.flatMap(({ key }, i) => this.loaded.has(keys[i]!) ? [key] : []));
+    // The packs this read uses become the most recently used.
+    for (const key of keys) { const cached = this.packs.get(key); if (cached && this.loaded.has(key)) { this.packs.delete(key); this.packs.set(key, cached); } }
     for (const key of keys) this.needed.set(key, (this.needed.get(key) ?? 0) + 1);
     try {
       const waits = packs.filter(({ key }) => !settled.has(key)).map(async ({ key, block, chunk }) => {
@@ -44,12 +46,12 @@ export class RouteForecast {
         settled.add(key);
         if (!onPart || signal.aborted) return;
         const byKey = this.inMemory(build, packs);
-        onPart(reads.map(read => routePackValues(read, byKey)), new Set(reads.flatMap((read, i) => !read || read.neighbours.every(n => settled.has(n.pack)) ? [i] : [])));
+        onPart(reads.map(read => routePackValues(build, read, byKey)), new Set(reads.flatMap((read, i) => !read || read.neighbours.every(n => settled.has(n.pack)) ? [i] : [])));
       });
       if (waits.length) await Promise.race([Promise.all(waits), aborted(signal)]);
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       const byKey = this.inMemory(build, packs);
-      return reads.map(read => routePackValues(read, byKey));
+      return reads.map(read => routePackValues(build, read, byKey));
     } finally {
       for (const key of keys) { const count = this.needed.get(key)! - 1; if (count) this.needed.set(key, count); else this.needed.delete(key); }
       this.evict();
