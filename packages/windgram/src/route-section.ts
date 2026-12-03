@@ -171,7 +171,7 @@ export function routeSectionSvg(input: RouteSectionInput): string {
   input.turnpoints.forEach((turnpoint, i) => {
     const at = x(turnpoint.atM), last = input.turnpoints.length - 1, anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
     parts.push(text(at, 12, turnpoint.time, `text-anchor="${anchor}" class="wg-hour"`));
-    const mark = i === 0 ? `<circle r="6.5" class="route-section-end"/><path d="M-2.2-3.4L3.6 0-2.2 3.4Z" fill="#fff"/>`
+    const mark = i === 0 ? `<circle r="6.5" class="route-section-end"/><path d="M-2.4-4.3L4.6 0-2.4 4.3Z" fill="#fff" stroke="#fff" stroke-width=".8" stroke-linejoin="round"/>`
       : i === last ? `<circle r="6.5" class="route-section-end"/>${GOAL_FLAG}`
         : `<circle r="6.5" class="route-section-tp"/>${text(0, 3.2, String(i), 'text-anchor="middle" class="route-section-tp-label"')}`;
     parts.push(`<g transform="translate(${fmt(Math.min(plotRight - 7, Math.max(left + 7, at)))} ${scale.top + 7})">${mark}</g>`);

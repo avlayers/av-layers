@@ -590,12 +590,13 @@ export function windMarkPlacement(a: Turnpoint, b: Turnpoint, towardDeg: number)
 /** The selected turnpoint's ring. */
 const SELECTED = '#ffb020';
 
-/** The start mark: a white play triangle, drawn at 2× to sit on a dark turnpoint. */
+/** The start mark: a white play triangle, drawn at 2× to fill a dark turnpoint. */
 function startMark(): ImageData {
-  const context = iconContext(24);
-  context.fillStyle = '#ffffff';
-  context.beginPath(); context.moveTo(8.5, 5.5); context.lineTo(18.5, 12); context.lineTo(8.5, 18.5); context.closePath(); context.fill();
-  return context.getImageData(0, 0, 24, 24);
+  // As big as the goal's flag, nudged right of centre so it sits optically centred.
+  const context = iconContext(52);
+  context.fillStyle = '#ffffff'; context.strokeStyle = '#ffffff'; context.lineWidth = 3; context.lineJoin = 'round';
+  context.beginPath(); context.moveTo(18, 13); context.lineTo(40, 26); context.lineTo(18, 39); context.closePath(); context.fill(); context.stroke();
+  return context.getImageData(0, 0, 52, 52);
 }
 
 /** The goal mark: a chequered flag waving from its pole, drawn at 2× to fill a dark turnpoint. */

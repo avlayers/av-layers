@@ -48,7 +48,7 @@ export function groundNear(groundAt: readonly number[], ground: ArrayLike<number
 }
 
 /** One leg's boundary-layer wind: the mean along-track part (positive tailwind) and the mean vector, or nulls without data. */
-export interface LegWind {
+interface LegWind {
   readonly along: number | null;
   readonly towardDeg: number | null;
   readonly speedMps: number | null;

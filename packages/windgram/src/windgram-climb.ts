@@ -32,7 +32,7 @@ export function climbBandRange(index: number, system: UnitSystem): string {
   return `${fmt(band.minMps)}–${fmt(band.maxMps)}`;
 }
 
-export interface ConvectiveColumnEnvelope {
+interface ConvectiveColumnEnvelope {
   readonly groundM: number;
   readonly floorM: number;
   readonly usableTopM: number;
