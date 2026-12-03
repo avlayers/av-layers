@@ -23,7 +23,7 @@ A later layer wins regardless of specificity. A view sheet wraps itself in
 
 ## Tokens
 
-[`tokens.css`](src/styles/tokens.css) owns every value. Light sits on `:root`
+New values come from [`tokens.css`](src/styles/tokens.css). Light sits on `:root`
 and `#app`; `#app[data-chrome="dark"]` overrides colours only. The Windgram
 package reads `--av-wg-*` only; `tokens.css` maps them.
 
@@ -97,6 +97,7 @@ a press outside closes the top popover and returns focus.
 - Selectors: class and attribute only, at most `0,2,0`; no IDs; `.is-*`
   classes become ARIA or data attributes.
 - `!important` only in `base.css`.
+- Every literal in existing sheets, `ui/toast.css` included, reads a token.
 - Disabled opacity everywhere from `--av-disabled` (timeline, wind controls,
   AGL/MSL and the Ascent switch still use their own).
 - Every control's hit area at least 44 px, padded by `::before`.

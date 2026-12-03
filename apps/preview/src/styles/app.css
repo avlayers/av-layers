@@ -1122,7 +1122,7 @@
   .more-pause { display: grid; place-items: center; width: 28px; padding: 0; background: var(--av-surface-subtle); }
   .more-swatches { display: inline-flex; flex: none; gap: 4px; }
   .more-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--av-border); border-radius: 6px; cursor: pointer; }
-  .more-swatch[aria-pressed="true"] { outline: 2.5px solid var(--av-accent); outline-offset: 1.5px; }
+  .more-swatch[aria-pressed="true"]:not(:focus-visible) { outline: 2.5px solid var(--av-accent); outline-offset: 1.5px; }
   .more-swatch[aria-pressed="true"]::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); filter: drop-shadow(0 0 1.5px #000a); }
 
   /* The right column's buttons share one size; the wind chip is a little taller for its height label. */
