@@ -45,6 +45,7 @@
     "health": "node --import tsx scripts/monitor-health.ts",
     "sites:build": "node --import tsx scripts/sites.ts",
     "verify": "node scripts/setup-pmtiles.mjs --check && pnpm run \"/^(lint|typecheck|knip|docs:check|build)$/\" && vitest run && git diff --check",
+    "verify:ci": "node scripts/setup-pmtiles.mjs --check && pnpm run \"/^(lint|typecheck|knip|docs:check|build)$/\" && vitest run --project unit && git diff --check",
     "test:frontend": "vitest run --project unit apps/preview packages/client packages/windgram",
     "check:frontend": "pnpm lint && pnpm typecheck && pnpm test:frontend && pnpm --filter @av/preview build",
     "visual-check": "node --import tsx scripts/visual-check.ts",
