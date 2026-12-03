@@ -1,6 +1,6 @@
 @layer features {
   /* The right column: search, locate, peek, wind height, route, `?`. */
-  #right-rail {
+  .right-rail {
     position: absolute;
     z-index: 3;
     top: 12px;
@@ -12,8 +12,8 @@
     gap: 6px;
     pointer-events: none;
   }
-  #right-rail > * { pointer-events: auto; }
-  #wind-controls[hidden] { display: none; }
+  .right-rail > * { pointer-events: auto; }
+  .wind-controls-host[hidden] { display: none; }
 
   /* The column's buttons share one size; the wind chip is a little taller for its height label. */
   .rail-button {
@@ -27,23 +27,23 @@
   .rail-button::-webkit-details-marker { display: none; }
   @media (hover: hover) { .rail-button:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
   .rail-button[aria-pressed="true"], [open] > .rail-button:not(.wind-chip) { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
-  #locate[aria-busy="true"] svg { animation: location-search 1.2s linear infinite; }
+  .locate[aria-busy="true"] svg { animation: location-search 1.2s linear infinite; }
   @keyframes location-search { to { transform: rotate(360deg); } }
 
   .wind-chip { height: 46px; align-content: center; gap: 2px; }
   .wind-chip-height { font-size: 10.5px; font-weight: 750; letter-spacing: 0.02em; line-height: 1; }
-  #wind-height { position: relative; }
-  #wind-height[hidden] { display: none; }
-  #wind-height[data-dimmed] > .wind-chip { color: var(--av-text-muted); }
-  #wind-height[open] > .wind-chip { border-color: var(--av-accent); box-shadow: 0 0 0 1px var(--av-accent), var(--av-shadow-card); }
+  .wind-height { position: relative; }
+  .wind-height[hidden] { display: none; }
+  .wind-height[data-dimmed] > .wind-chip { color: var(--av-text-muted); }
+  .wind-height[open] > .wind-chip { border-color: var(--av-accent); box-shadow: 0 0 0 1px var(--av-accent), var(--av-shadow-card); }
   /* The height slider drops down under the chip, over the map: nothing in the column moves. */
   .wind-pop { position: absolute; z-index: 9; top: calc(100% + 6px); right: 0; }
-  #right-rail:has(#wind-height[open]) { z-index: 8; }
+  .right-rail:has(.wind-height[open]) { z-index: 8; }
 
   /* The `?` shortcut list at the foot of the column, opening leftwards. Touch-only screens have no keys. */
-  #shortcut-help { position: relative; }
-  #shortcut-help-toggle { font-size: var(--av-text-lg); font-weight: var(--av-weight-strong); }
-  @media (hover: none) and (pointer: coarse) { #shortcut-help { display: none; } }
+  .shortcut-help { position: relative; }
+  .shortcut-help-toggle { font-size: var(--av-text-lg); font-weight: var(--av-weight-strong); }
+  @media (hover: none) and (pointer: coarse) { .shortcut-help { display: none; } }
   .shortcut-help-body {
     position: absolute; right: calc(100% + 8px); top: 0; z-index: 9; width: min(300px, calc(100vw - 80px));
     max-height: min(70vh, 520px); overflow: auto; padding: 10px 12px; border: 1px solid var(--av-border);

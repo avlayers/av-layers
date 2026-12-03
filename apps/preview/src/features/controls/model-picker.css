@@ -1,7 +1,7 @@
 @layer features {
   /* The model chip, coloured by `--model-color` (topbar-model.ts), and its list of models. */
-  #model-picker { position: relative; z-index: 7; }
-  #model-selected {
+  .model-picker { position: relative; z-index: 7; }
+  .model-selected {
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -31,13 +31,13 @@
     opacity: 0.92;
   }
   .model-emblem-auto { opacity: 0.98; }
-  #model-name { white-space: nowrap; }
+  .model-name { white-space: nowrap; }
   .model-copy {
     display: inline-flex;
     flex-direction: column;
     line-height: 1.1;
   }
-  #model-run {
+  .model-run {
     font-size: 9.5px;
     font-weight: 550;
     opacity: 0.82;
@@ -60,7 +60,7 @@
     opacity: 0.78;
     margin-left: -1px;
   }
-  #models {
+  .models {
     position: absolute;
     z-index: 8;
     top: calc(100% + 6px);
@@ -77,8 +77,8 @@
     box-shadow: var(--av-shadow-card);
     color: var(--av-text);
   }
-  #model-picker:not([open]) #models { display: none; }
-  #models :focus-visible { outline-offset: var(--av-focus-inset); }
+  .model-picker:not([open]) .models { display: none; }
+  .models :focus-visible { outline-offset: var(--av-focus-inset); }
   .model-button {
     display: flex;
     align-items: center;
@@ -146,8 +146,8 @@
 
   /* Desktop: the model chip keeps one width, so Auto switching models never moves the Field row beside it. */
   @media (min-width: 761px) {
-    #model-selected { width: 200px; }
+    .model-selected { width: 200px; }
     .model-copy { flex: 1; min-width: 0; }
-    #model-name, #model-run { overflow: hidden; text-overflow: ellipsis; }
+    .model-name, .model-run { overflow: hidden; text-overflow: ellipsis; }
   }
 }

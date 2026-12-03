@@ -1,5 +1,5 @@
 @layer features {
-  #layer-picker {
+  .layer-picker {
     display: flex;
     align-items: center;
     gap: 3px;
@@ -10,7 +10,7 @@
     background: var(--av-surface-subtle);
     box-shadow: var(--av-shadow-card);
   }
-  #layer-picker :focus-visible { outline-offset: var(--av-focus-inset); }
+  .layer-picker :focus-visible { outline-offset: var(--av-focus-inset); }
   .layer-button {
     position: relative;
     display: inline-flex;
@@ -96,10 +96,10 @@
    * The Field row: four Field segments, the wind, cloud and rain toggles, and ⋯. Every slot keeps its place and
    * size in every state, so nothing beside it moves. Desktop: in the top bar. Phone: one row above the dock.
    */
-  #field-row { position: relative; display: flex; align-items: center; gap: 6px; }
-  #field-row #layer-picker { height: 40px; padding: 3px; gap: 2px; border-radius: 9px; background: var(--av-surface-glass); }
-  #field-row .layer-button { justify-content: center; min-width: 44px; height: 32px; min-height: 32px; padding: 0 8px 3px; }
-  #field-row .field-ramp { left: 9px; right: 9px; bottom: 3px; }
+  .field-row { position: relative; display: flex; align-items: center; gap: 6px; }
+  .field-row .layer-picker { height: 40px; padding: 3px; gap: 2px; border-radius: 9px; background: var(--av-surface-glass); }
+  .field-row .layer-button { justify-content: center; min-width: 44px; height: 32px; min-height: 32px; padding: 0 8px 3px; }
+  .field-row .field-ramp { left: 9px; right: 9px; bottom: 3px; }
   .row-toggle {
     display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0;
     border: 1px solid var(--av-border); border-radius: 9px; list-style: none;
@@ -112,8 +112,8 @@
   .row-toggle[aria-busy="true"] svg { opacity: 0.6; animation: row-loading 0.9s ease-in-out infinite alternate; }
   .row-toggle[aria-disabled="true"], .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
   @keyframes row-loading { from { opacity: 0.35; } to { opacity: 1; } }
-  #more-menu { position: relative; }
-  #more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
+  .more-menu { position: relative; }
+  .more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
   .field-row-card { top: calc(100% + 6px); }
 
   /* ⋯ drops down under itself; on a phone it opens upward from the row. */
@@ -148,22 +148,22 @@
   .more-pop { left: auto; right: 0; }
   @media (max-width: 760px) {
     /* The row sits above the dock; the card, the Windgram and the map's corner controls sit above the row. */
-    #app { --row-clearance: calc(var(--dock-clearance, 200px) + 54px); }
-    #field-row {
+    .app { --row-clearance: calc(var(--dock-clearance, 200px) + 54px); }
+    .field-row {
       position: fixed; z-index: 3;
       left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
       bottom: calc(var(--dock-clearance, 200px) + 6px);
       gap: 4px;
     }
-    #field-row #layer-picker { flex: 1 1 auto; min-width: 0; height: 44px; }
-    #field-row .layer-button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0 4px 3px; }
-    #field-row .layer-button[data-field="star-rating"] { flex: 0.8 1 0; min-width: 0; }
-    #field-row .row-toggle { width: 40px; height: 44px; }
+    .field-row .layer-picker { flex: 1 1 auto; min-width: 0; height: 44px; }
+    .field-row .layer-button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0 4px 3px; }
+    .field-row .layer-button[data-field="star-rating"] { flex: 0.8 1 0; min-width: 0; }
+    .field-row .row-toggle { width: 40px; height: 44px; }
     .more-pop { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
     .field-row-card { top: auto; bottom: calc(100% + 6px); }
-    #topbar:has(#more-menu[open]), #topbar:has(.field-row-card) { z-index: 7; }
+    .topbar:has(.more-menu[open]), .topbar:has(.field-row-card) { z-index: 7; }
   }
   @media (max-width: 360px) {
-    #field-row .row-toggle { width: 36px; }
+    .field-row .row-toggle { width: 36px; }
   }
 }

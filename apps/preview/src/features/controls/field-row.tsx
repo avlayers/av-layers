@@ -110,8 +110,8 @@ export function FieldRow(props: FieldRowProps) {
   );
 
   return (
-    <div id="field-row" role="group" aria-label="Forecast field and overlays">
-      <div id="layer-picker" class="glass" role="group" aria-label="Forecast field">
+    <div id="field-row" class="field-row" role="group" aria-label="Forecast field and overlays">
+      <div id="layer-picker" class="layer-picker glass" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shownField, away = selected && !has;
           const legend = has && props.build ? legendModel(props.build, field === 'lift' ? liftLayerFor(props.reference) : field, props.units, props.theme) : null;
@@ -153,7 +153,7 @@ export function FieldRow(props: FieldRowProps) {
       {toggle('wind', props.windVisible)}
       {toggle('clouds', props.cloudsVisible)}
       {toggle('rain', props.rainVisible)}
-      <details id="more-menu" class="pop">
+      <details id="more-menu" class="more-menu pop">
         <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
           <Glyph id="more" width={18} height={4} />
         </summary>
@@ -242,7 +242,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
   const label = compactWindHeight(height, units);
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
-    <details id="wind-height" class="pop" data-dimmed={active && supported ? undefined : ''}>
+    <details id="wind-height" class="wind-height pop" data-dimmed={active && supported ? undefined : ''}>
       <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${label} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
@@ -251,7 +251,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
           ? <Glyph id="terrain" class="wind-chip-ground" width={16} height={9} />
           : <span class="wind-chip-height">{label}</span>}
       </summary>
-      <div class="wind-pop"><div id="wind-controls" /></div>
+      <div class="wind-pop"><div id="wind-controls" class="wind-controls-host" /></div>
     </details>
   );
 }

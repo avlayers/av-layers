@@ -5,12 +5,12 @@
     color: var(--av-text);
   }
 
-  html, body, #app { margin: 0; height: 100%; }
-  #app { position: relative; background: var(--av-surface-sunken); color: var(--av-text); }
-  #map { position: absolute; inset: 0; }
+  html, body, .app { margin: 0; height: 100%; }
+  .app { position: relative; background: var(--av-surface-sunken); color: var(--av-text); }
+  .map { position: absolute; inset: 0; }
   .av-rain-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 
-  #topbar {
+  .topbar {
     position: absolute;
     z-index: 2;
     top: 12px;
@@ -22,28 +22,28 @@
     gap: 5px;
     pointer-events: none;
   }
-  #topbar:has([open]), #topbar:has(.topbar-hover-card) { z-index: 7; }
-  #topbar > *, .topbar-row > * { pointer-events: auto; }
-  .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
-  #timebar, #compact-timeline { display: contents; }
+  .topbar:has([open]), .topbar:has(.topbar-hover-card) { z-index: 7; }
+  .topbar > * { pointer-events: auto; }
+  .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .timebar, .compact-timeline-host { display: contents; }
   /* Toasts (ui/toast.css): top centre under the top bar. */
-  #toasts {
+  .toasts {
     position: absolute; z-index: 3; top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
     display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
   }
   /* Phone: under the model chip, clear of the right column and of the reticle at the map's centre. */
-  @media (max-width: 760px) { #toasts { left: 12px; transform: none; width: calc(100% - 84px); align-items: flex-start; } }
+  @media (max-width: 760px) { .toasts { left: 12px; transform: none; width: calc(100% - 84px); align-items: flex-start; } }
   /* Above the dock, and on a phone above the Field row. */
-  #map .maplibregl-ctrl-bottom-left, #map .maplibregl-ctrl-bottom-right { bottom: var(--row-clearance, var(--dock-clearance, 0px)); }
+  .map .maplibregl-ctrl-bottom-left, .map .maplibregl-ctrl-bottom-right { bottom: var(--row-clearance, var(--dock-clearance, 0px)); }
   /*
    * Short, wide screens (a phone in landscape): the wind rail on the right runs down to the dock, so the dock
    * stops short of it and the attribution button drops to the free corner under the rail.
    */
   @media (max-height: 560px) and (min-width: 600px) {
-    #map .maplibregl-ctrl-bottom-right { bottom: env(safe-area-inset-bottom, 0px); }
+    .map .maplibregl-ctrl-bottom-right { bottom: env(safe-area-inset-bottom, 0px); }
     /* Opened credits sit over the dock rather than behind it. */
     .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: 3; }
   }
   /* A wide Windgram readout laid out unseen must not widen the page. */
-  #app { overflow: hidden; }
+  .app { overflow: hidden; }
 }

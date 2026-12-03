@@ -1,8 +1,8 @@
 @layer features {
-  #right-rail:has(#site-search-panel) { z-index: 8; }
-  #site-search { position: relative; height: 34px; }
-  #site-search-open[aria-expanded="true"] { background: var(--av-surface-hover); }
-  #site-search-panel {
+  .right-rail:has(.site-search-panel) { z-index: 8; }
+  .site-search { position: relative; height: 34px; }
+  .site-search-open[aria-expanded="true"] { background: var(--av-surface-hover); }
+  .site-search-panel {
     position: absolute;
     top: 0;
     right: 54px;
@@ -14,7 +14,7 @@
     color: var(--av-text);
     overflow: hidden;
   }
-  #site-search-panel input {
+  .site-search-panel input {
     display: block;
     width: 100%;
     height: 40px;
@@ -25,9 +25,9 @@
     font: inherit;
     font-size: 16px;
   }
-  #site-search-panel input::-webkit-search-cancel-button { display: none; }
-  #site-search-results { max-height: min(420px, calc(100dvh - 140px)); overflow-y: auto; }
-  #site-search-results:has(*) { border-top: 1px solid var(--av-border-subtle); padding-bottom: 4px; }
+  .site-search-panel input::-webkit-search-cancel-button { display: none; }
+  .site-search-results { max-height: min(420px, calc(100dvh - 140px)); overflow-y: auto; }
+  .site-search-results:has(*) { border-top: 1px solid var(--av-border-subtle); padding-bottom: 4px; }
   .site-search-title { margin: 0; padding: 8px 12px 2px; color: var(--av-text-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .site-search-none[hidden] { display: none; }
   .site-search-none { margin: 0; border-top: 1px solid var(--av-border-subtle); padding: 10px 12px; color: var(--av-text-muted); font-size: 13px; }
@@ -51,6 +51,6 @@
   .site-result-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .site-result-name small { display: block; color: var(--av-text-muted); font-size: 11.5px; font-weight: 400; }
   .site-result-away { flex: none; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  :is(#site-search-panel) :focus-visible { outline-offset: var(--av-focus-inset); }
+  .site-search-panel :focus-visible { outline-offset: var(--av-focus-inset); }
   .site-search-retry { margin-left: 8px; padding: 2px 10px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font: inherit; font-weight: 700; cursor: pointer; }
 }

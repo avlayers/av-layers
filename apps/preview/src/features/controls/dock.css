@@ -1,6 +1,6 @@
 @layer features {
   /* Bottom dock: readout + Key and AGL/MSL, hour rail, day buttons. Height follows content; --dock-clearance publishes it. */
-  #map-controls {
+  .map-controls {
     position: absolute;
     z-index: 2;
     left: max(8px, env(safe-area-inset-left));
@@ -11,7 +11,7 @@
     justify-content: center;
     pointer-events: none;
   }
-  #map-dock {
+  .map-dock {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -31,13 +31,13 @@
     pointer-events: auto;
   }
   @media (min-width: 761px) {
-    #map-dock {
+    .map-dock {
       grid-template-columns: 228px minmax(0, 1fr);
       grid-template-areas: "readout rail" "key days";
       column-gap: 14px;
     }
   }
-  #distance-scale {
+  .distance-scale {
     position: absolute;
     z-index: 1;
     left: 0;
@@ -126,13 +126,13 @@
   @media (max-width: 400px) { .capsule-ref-option { min-width: 32px; padding: 0 6px; } }
 
   @media (max-height: 560px) and (min-width: 600px) {
-    #map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }
+    .map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }
     /* Readout and controls beside the rail and days, as on desktop: two rows instead of three. */
-    #map-dock { grid-template-columns: 228px minmax(0, 1fr); grid-template-areas: "readout rail" "key days"; column-gap: 14px; }
+    .map-dock { grid-template-columns: 228px minmax(0, 1fr); grid-template-areas: "readout rail" "key days"; column-gap: 14px; }
     .capsule-legend:not([hidden]) { justify-self: start; }
   }
   @media (max-width: 760px) {
-    #distance-scale { bottom: calc(100% + 56px); }
-    #app:has(#point-summary:not([hidden])) #distance-scale { visibility: hidden; }
+    .distance-scale { bottom: calc(100% + 56px); }
+    .app:has(.point-summary:not([hidden])) .distance-scale { visibility: hidden; }
   }
 }

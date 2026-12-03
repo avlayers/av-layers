@@ -59,7 +59,7 @@ export function reticleParts(readout: NumericReadout | null, sample: { u: number
 export function installMapReticle(map: Map, options: ReticleOptions): MapReticle {
   const container = map.getContainer(), doc = container.ownerDocument;
   const root = doc.createElement('div');
-  root.id = 'map-reticle';
+  root.className = 'map-reticle';
   root.setAttribute('aria-hidden', 'true');
   root.hidden = true;
   root.innerHTML = glyphHtml('reticle', { class: 'reticle-ring', width: 44, height: 44 });

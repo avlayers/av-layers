@@ -1,6 +1,6 @@
 @layer features {
 /* The route strip: above the dock on a desktop, above the Field row on a phone; nothing under it moves. */
-#route-strip {
+.route-strip {
   position: absolute; z-index: 3;
   left: 50%; transform: translateX(-50%);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
@@ -11,7 +11,7 @@
   color: var(--av-text); font-size: 12px;
 }
 @media (max-width: 760px) {
-  #route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); width: calc(100% - 16px); border-radius: 11px; }
+  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); width: calc(100% - 16px); border-radius: 11px; }
 }
 .route-head { display: flex; align-items: center; gap: 4px; height: 44px; }
 .route-summary {
@@ -76,7 +76,7 @@
 
 .route-profile { position: relative; height: 112px; touch-action: none; user-select: none; }
 .route-profile[data-empty] { background: linear-gradient(90deg, transparent, var(--av-surface-subtle), transparent); opacity: 0.6; }
-#route-strip[data-loading] .route-profile svg { opacity: 0.65; transition: opacity 0.2s 0.15s; }
+.route-strip[data-loading] .route-profile svg { opacity: 0.65; transition: opacity 0.2s 0.15s; }
 .route-profile svg { display: block; overflow: visible; }
 .route-ground { fill: var(--av-ground); }
 .route-cloud { stroke: var(--av-text-strong); stroke-width: 1.6; stroke-dasharray: 4 3; }
@@ -107,5 +107,5 @@
   position: absolute; z-index: 2; left: 0; top: 0; min-height: 34px; padding: 0 12px;
   border: 0; border-radius: 8px; background: var(--av-hazard); color: var(--av-text-inverse); font: 700 13px/1 var(--av-font-sans); box-shadow: var(--av-shadow-card); cursor: pointer;
 }
-#map { -webkit-touch-callout: none; }
+.map { -webkit-touch-callout: none; }
 }

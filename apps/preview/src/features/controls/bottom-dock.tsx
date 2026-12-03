@@ -61,7 +61,7 @@ function ReferenceToggle(props: {
   onPrepareLayer: (layer: 'lift' | LayerId) => void;
 }) {
   return (
-    <div id="reference" role="group" aria-label="Lift reference" hidden={props.referenceOff !== null}>
+    <div id="reference" class="reference" role="group" aria-label="Lift reference" hidden={props.referenceOff !== null}>
       {(['agl', 'msl'] as const).map(reference => (
         <button
           key={reference}
@@ -108,7 +108,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
     <div class="ribbon-key-body">
       <div class="capsule-popover-controls">
         <div class="capsule-popover-row">
-          <span id="lift-units">{props.unitLabel}</span>
+          <span class="lift-units">{props.unitLabel}</span>
           <ReferenceToggle
             reference={props.reference}
             referenceOff={props.referenceOff}
@@ -117,10 +117,10 @@ function LayerKeyBody(props: ResolvedDockProps) {
             onPrepareLayer={props.onPrepareLayer}
           />
         </div>
-        <label id="opacity-label" class="capsule-opacity-row" aria-label="Layer opacity">
+        <label class="opacity-label capsule-opacity-row" aria-label="Layer opacity">
           <span class="capsule-opacity-title">Opacity</span>
           <input
-            id="opacity"
+            id="opacity" class="opacity"
             aria-label="Layer opacity"
             type="range" min="0" max="1" step="0.05"
             value={props.opacity}
@@ -129,7 +129,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
             onInput={event => props.onOpacity(Number((event.currentTarget as HTMLInputElement).value))}
             onChange={props.onOpacityReset}
           />
-          <span id="opacity-readout">{opacityPct}</span>
+          <span class="opacity-readout">{opacityPct}</span>
         </label>
         {props.model ? (
           <div class="capsule-popover-scale">
@@ -281,12 +281,12 @@ export function BottomDock(props: BottomDockProps) {
   const resolved: ResolvedDockProps = { ...props, model, unitLabel };
 
   return (
-    <div id="map-controls">
-      <div id="map-dock" data-has-legend={model ? 'true' : 'false'}>
-        <p id="distance-scale" aria-label="Map scale" style={{ width: `${props.scaleWidth}px` }}>{props.scaleText}</p>
+    <div id="map-controls" class="map-controls">
+      <div id="map-dock" class="map-dock" data-has-legend={model ? 'true' : 'false'}>
+        <p class="distance-scale" aria-label="Map scale" style={{ width: `${props.scaleWidth}px` }}>{props.scaleText}</p>
         <CapsuleLegendChrome {...resolved} />
-        <footer id="timebar">
-          <div id="compact-timeline" />
+        <footer class="timebar">
+          <div id="compact-timeline" class="compact-timeline-host" />
           <input
             id="time" class="sr-only" aria-hidden="true" type="range" min="0" max={Math.max(0, props.frameCount - 1)} step="1"
             value={props.selectedIndex} aria-label="Forecast time" tabindex={-1}

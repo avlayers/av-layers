@@ -15,7 +15,7 @@
     pointer-events: none;
   }
   /* Zero-Header-Row Point Windgram Card + Compact Bottom-Right Info Tooltip */
-  #point-card {
+  .point-card {
     --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 176px)));
     --av-wg-bar-reserve-right: 146px;
     position: absolute;
@@ -32,12 +32,11 @@
     box-shadow: var(--av-shadow-card);
     color: var(--av-text);
   }
-  #point-card:not([hidden]) { display: flex; flex-direction: column; }
+  .point-card:not([hidden]) { display: flex; flex-direction: column; }
   /* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
-  #point-card[data-collapsed] { visibility: hidden; opacity: 0; pointer-events: none; }
+  .point-card[data-collapsed] { visibility: hidden; opacity: 0; pointer-events: none; }
 
   /* ✕ on the Windgram, on its corner so it covers no chart. */
-  #point-card-close { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
 
   /* The point card: a fixed height in every state (loading, values, hazard, error). */
   .point-summary {
@@ -82,6 +81,7 @@
   }
   /* A 44 px target around the 30 px button. */
   .point-close::before { content: ''; position: absolute; inset: -7px -2px; }
+  .point-card-close { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
   .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
   .point-rose { flex: none; overflow: visible; }
@@ -108,13 +108,13 @@
   }
   .point-action::before { content: ''; position: absolute; inset: -3px -2px; }
   .point-action[aria-disabled="true"], .point-close[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
-  #point-body {
+  .point-body {
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
     overflow: auto;
   }
-  #point-status {
+  .point-status {
     flex: none;
     margin: 4px 2px 0;
     padding-right: var(--av-wg-bar-reserve-right, 146px);
@@ -123,10 +123,10 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  #point-status:empty {
+  .point-status:empty {
     display: none;
   }
-  #point-body:empty + #point-status:not(:empty) {
+  .point-body:empty + .point-status:not(:empty) {
     margin: 0;
     min-height: 20px;
     line-height: 20px;
@@ -148,18 +148,18 @@
   .model-compare-status { color: var(--av-text-muted); }
   .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 10.5px; line-height: 1.35; }
   /* Zero-row inline tooltip trigger sharing the right side of the telemetry bar */
-  #point-settings.point-info-tip {
+  .point-settings.point-info-tip {
     position: absolute;
     z-index: 4;
     bottom: 7px;
     right: 7px;
   }
-  #point-card:has(.av-point-chart ~ details[open]) #point-settings.point-info-tip {
+  .point-card:has(.av-point-chart ~ details[open]) .point-settings.point-info-tip {
     position: static;
     align-self: flex-end;
     margin-top: 2px;
   }
-  #point-info-trigger {
+  .point-info-trigger {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -176,8 +176,8 @@
     user-select: none;
     transition: background 0.12s ease, color 0.12s ease;
   }
-  #point-info-trigger:hover,
-  #point-settings[open] > #point-info-trigger {
+  .point-info-trigger:hover,
+  .point-settings[open] > .point-info-trigger {
     background: var(--av-surface-hover);
     color: var(--av-text-strong);
   }
@@ -204,19 +204,19 @@
   }
   .point-settings-body > details > summary { cursor: pointer; font-weight: 600; }
 
-  #point-location { margin: 0 0 5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--av-text-muted); }
-  #point-wind { margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
-  #point-wind[hidden], #point-wind:empty { display: none; }
-  #point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
-  #point-site a { color: inherit; }
-  #point-favorite { margin-left: auto; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--av-radius-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  .point-location { margin: 0 0 5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--av-text-muted); }
+  .point-wind { margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
+  .point-wind[hidden], .point-wind:empty { display: none; }
+  .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
+  .point-site a { color: inherit; }
+  .point-favorite { margin-left: auto; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--av-radius-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 
-  #meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 10.5px; }
-  #meta dt { color: var(--av-text-muted); }
-  #meta dd { margin: 0; word-break: break-word; }
+  .meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 10.5px; }
+  .meta dt { color: var(--av-text-muted); }
+  .meta dd { margin: 0; word-break: break-word; }
 
-  #point-body :focus-visible,
-  #point-body:focus-visible { outline-offset: var(--av-focus-inset); }
+  .point-body :focus-visible,
+  .point-body:focus-visible { outline-offset: var(--av-focus-inset); }
   @media (max-width: 760px) {
     .point-summary {
       left: max(8px, env(safe-area-inset-left));
@@ -229,7 +229,7 @@
       transform: none !important;
     }
     .point-summary .point-summary-tail { display: none; }
-    #point-card {
+    .point-card {
       --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - 128px) - 38px)));
       top: auto;
       left: max(8px, env(safe-area-inset-left));
@@ -241,26 +241,26 @@
   }
 
   @media (max-width: 520px) {
-    #point-card {
+    .point-card {
       --av-wg-bar-reserve-right: 26px;
     }
-    #point-status {
+    .point-status {
       padding-right: 28px;
     }
-    #point-info-trigger {
+    .point-info-trigger {
       padding: 0 5px;
       gap: 0;
     }
-    #point-info-trigger .point-info-coords {
+    .point-info-trigger .point-info-coords {
       display: none;
     }
   }
   /* The ⓘ would sit on the open point card; it returns when the card closes. */
-  #app:has(#point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
-  @media (max-width: 760px) { #app:has(#point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
+  .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
+  @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
   @media (max-width: 760px) {
     /* The expanded Windgram stops below the top bar on short phones. */
-    #point-card {
+    .point-card {
       --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - var(--row-clearance) - 64px) - 38px)));
       max-height: min(56dvh, calc(100dvh - var(--row-clearance) - 64px));
     }

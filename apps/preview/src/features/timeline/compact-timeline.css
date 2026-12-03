@@ -1,5 +1,5 @@
 @layer features {
-  /* The root, readout, rail and day row are grid items of #map-dock (see ../controls/dock.css); the root only scopes. */
+  /* The root, readout, rail and day row are grid items of .map-dock (see ../controls/dock.css); the root only scopes. */
   .compact-timeline {
     display: contents;
     color: var(--av-text);
