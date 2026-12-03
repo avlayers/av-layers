@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
-import type { PinnedBuild, UnitSystem } from '@av/client';
+import type { UnitSystem } from '@av/client';
 import { fieldButton, weatherChannel, type WeatherChannelKey } from '../../layers/channels';
-import { liftLayerFor, type AltitudeReference } from '../../layers/registry';
-import { THEME_OPTIONS, type MapTheme } from '../../themes/registry';
-import type { LayerOption } from '../forecast/forecast-model';
-import { compactWindHeight, type WindHeight, type WindStatus, type WindStyle } from '../wind/wind-model';
+import { liftLayerFor } from '../../layers/registry';
+import { THEME_OPTIONS } from '../../themes/registry';
+import { controlsDisabled } from '../forecast/forecast-model';
+import type { PreviewCommands } from '../../app/preview-commands';
+import { fixture } from '../../app/services';
+import type { PreviewStore } from '../../stores/app-store';
+import { compactWindHeight, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
-import { legendModel } from './legend-model';
+import { fieldNotes, legendModel } from './legend-model';
 import { ALL_MOTION_LAYER, ALL_MOTION_OFF, ASCENT_OFF, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
@@ -16,49 +19,16 @@ type Field = 'lift' | LayerId;
 /** A press this long on a Field shows what it is instead of choosing it. */
 const PRESS_MS = 400;
 
-interface FieldRowProps {
-  readonly build: PinnedBuild | null;
-  readonly options: readonly LayerOption[];
-  /** The Field the pilot chose; it stays chosen where this view's model lacks it. */
-  readonly selected: Field;
-  /** Why the chosen Field is not drawn here ("Not in GFS; showing Lift"), or empty. */
-  readonly elsewhere: string;
-  readonly theme: MapTheme;
-  readonly units: UnitSystem;
-  readonly reference: AltitudeReference;
-  readonly disabled: boolean;
-  readonly windSupported: boolean;
-  readonly convergenceSupported: boolean;
-  /** Why convergence lines cannot draw on this build. */
-  readonly linesBlocked?: string;
-  readonly windVisible: boolean;
-  readonly windStyle: WindStyle;
-  readonly windPaused: boolean;
-  readonly cloudsVisible: boolean;
-  readonly rainVisible: boolean;
-  readonly isobarsVisible: boolean;
-  readonly convergenceLinesVisible: boolean;
-  readonly ascentOnly: boolean;
-  readonly peeking: boolean;
-  readonly channelStatus: Partial<Record<WeatherChannelKey, WindStatus>>;
-  readonly onPrepare: (field: Field) => void;
-  readonly onSelect: (field: Field) => void;
-  /** A control that does nothing was pressed: says why. */
-  readonly onHint: (text: string) => void;
-  readonly onToggle: (channel: WeatherChannelKey) => void;
-  readonly onPrepareChannel: (channel: WeatherChannelKey) => void;
-  readonly onAscentOnly: (on: boolean) => void;
-  readonly onWindStyle: (style: WindStyle) => void;
-  readonly onWindPaused: (paused: boolean) => void;
-  readonly onTheme: (theme: MapTheme) => void;
-  readonly onUnits: (units: UnitSystem) => void;
-}
-
 /**
  * One row: the Field (Lift, Climb, Convergence, Stars as glyphs; one draws at a time), the wind, cloud and rain toggles,
  * and ⋯ for the rest. A Field or overlay the model in view lacks stays chosen, marked, and draws where a model has it.
  */
-export function FieldRow(props: FieldRowProps) {
+export function FieldRow({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value;
+  const channelStatus: Partial<Record<WeatherChannelKey, WindStatus>> = { ...store.view.notices.value.skyStatus, wind: wind.status };
+  const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
+  // The Field the pilot chose stays chosen where this view's model lacks it.
+  const chosen: Field = intent.requestedLayer ?? 'lift';
   const [inspected, setInspected] = useState<Field | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Field; shown: boolean } | null>(null);
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,27 +44,27 @@ export function FieldRow(props: FieldRowProps) {
     return () => { document.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', onKey, true); };
   }, [inspected]);
 
-  const available = (field: Field) => props.options.some(option => option.id === field);
+  const available = (field: Field) => forecast.layers.some(option => option.id === field);
   const card = inspected ? fieldButton(inspected) : null;
-  const shownField = rowField(props.selected === 'lift' ? null : props.selected), allMotion = props.selected === ALL_MOTION_LAYER;
+  const shownField = rowField(chosen === 'lift' ? null : chosen), allMotion = chosen === ALL_MOTION_LAYER;
   const ascentReason = shownField === 'bl-convergence' ? null : ASCENT_OFF;
   const allMotionReason = shownField === 'bl-convergence' ? null : ALL_MOTION_OFF;
-  const linesHere = !props.convergenceSupported ? 'No lines on this model' : props.linesBlocked ?? null;
+  const linesHere = !notes.convergence ? 'No lines on this model' : notes.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
-    const channel = weatherChannel(key), blocked = key === 'wind' && !props.windSupported ? NO_WIND : null;
-    const shown = on && !props.peeking && !blocked && !props.disabled, state = shown ? props.channelStatus[key] : undefined;
+    const channel = weatherChannel(key), blocked = key === 'wind' && !wind.supported ? NO_WIND : null;
+    const shown = on && !intent.peeking && !blocked && !disabled, state = shown ? channelStatus[key] : undefined;
     return (
       <button
         key={key} id={channel.id} type="button"
         class="row-toggle glass"
         aria-pressed={shown} aria-disabled={blocked ? 'true' : undefined} aria-busy={state === 'loading' || undefined}
         aria-label={`${channel.title}${blocked ? `: ${blocked}` : ''}`} title={blocked ?? `${channel.title} (${channel.shortcut})`}
-        aria-keyshortcuts={channel.shortcut} disabled={props.disabled}
-        onPointerEnter={event => { if (event.pointerType !== 'touch' && !on) props.onPrepareChannel(key); }}
-        onClick={() => { if (blocked) props.onHint(blocked); else props.onToggle(key); }}
+        aria-keyshortcuts={channel.shortcut} disabled={disabled}
+        onPointerEnter={event => { if (event.pointerType !== 'touch' && !on) commands.prepareWeatherChannel(key); }}
+        onClick={() => { if (blocked) commands.hint(blocked); else commands.toggleWeatherLayer(key); }}
       >
-        <Glyph id={(key === 'wind' ? channel.styleGlyphs?.[props.windStyle] : undefined) ?? channel.glyph} width={18} height={18} />
+        <Glyph id={(key === 'wind' ? channel.styleGlyphs?.[intent.windStyle] : undefined) ?? channel.glyph} width={18} height={18} />
       </button>
     );
   };
@@ -102,7 +72,7 @@ export function FieldRow(props: FieldRowProps) {
   const switchRow = (id: string, label: string, glyph: GlyphId, on: boolean, reason: string | null, act: () => void, elsewhere: string | null = null) => (
     <button id={id} type="button" role="switch" class="more-row" aria-checked={on && !reason} aria-disabled={reason ? 'true' : undefined}
       title={reason ?? (on && elsewhere ? elsewhere : undefined)} aria-description={on && elsewhere ? elsewhere : undefined}
-      onClick={() => { if (reason) props.onHint(reason); else act(); }}>
+      onClick={() => { if (reason) commands.hint(reason); else act(); }}>
       <Glyph id={glyph} width={18} height={18} /><span class="more-row-label">{label}</span>
       {on && elsewhere ? <span class="more-row-note" aria-hidden="true">Not here</span> : null}
       <span class="switch" aria-hidden="true" />
@@ -114,22 +84,22 @@ export function FieldRow(props: FieldRowProps) {
       <div id="layer-picker" class="layer-picker glass" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shownField, away = selected && !has;
-          const legend = has && props.build ? legendModel(props.build, field === 'lift' ? liftLayerFor(props.reference) : field, props.units, props.theme) : null;
+          const legend = has && forecast.build ? legendModel(forecast.build, field === 'lift' ? liftLayerFor(intent.reference) : field, intent.units, intent.theme) : null;
           const record = fieldButton(field);
           return (
             <button
               key={field} type="button" data-field={field}
               class="layer-button" data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-label={record.title}
-              aria-description={away ? props.elsewhere : undefined}
-              aria-keyshortcuts={field === 'star-rating' ? 'K' : record.shortcut} disabled={props.disabled}
-              onPointerEnter={event => { if (event.pointerType === 'touch') return; clearLeave(); if (has) props.onPrepare(field); setInspected(field); }}
+              aria-description={away ? notes.field : undefined}
+              aria-keyshortcuts={field === 'star-rating' ? 'K' : record.shortcut} disabled={disabled}
+              onPointerEnter={event => { if (event.pointerType === 'touch') return; clearLeave(); if (has) commands.prepareLayer(field); setInspected(field); }}
               onPointerLeave={event => { if (event.pointerType !== 'touch') { clearLeave(); leave.current = setTimeout(() => setInspected(null), 150); } }}
               onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setInspected(field); }}
               onBlur={() => setInspected(null)}
               onPointerDown={event => {
-                if (props.disabled || event.pointerType !== 'touch') return;
-                if (has) props.onPrepare(field);
+                if (disabled || event.pointerType !== 'touch') return;
+                if (has) commands.prepareLayer(field);
                 const held = { field, shown: false, timer: setTimeout(() => { held.shown = true; setInspected(field); }, PRESS_MS) };
                 press.current = held;
               }}
@@ -141,7 +111,7 @@ export function FieldRow(props: FieldRowProps) {
                 if (held?.shown && held.field === field) return;
                 // The chosen Field stays as it is: Convergence keeps its Terrain and wave switch.
                 if (selected) return;
-                props.onSelect(field);
+                commands.selectLayer(field);
               }}
             >
               {field === 'star-rating' ? <Glyph id="star" class="star-glyph" width={20} height={20} /> : record.glyph && <Glyph id={record.glyph} width={20} height={20} />}
@@ -150,28 +120,28 @@ export function FieldRow(props: FieldRowProps) {
           );
         })}
       </div>
-      {toggle('wind', props.windVisible)}
-      {toggle('clouds', props.cloudsVisible)}
-      {toggle('rain', props.rainVisible)}
+      {toggle('wind', intent.windVisible)}
+      {toggle('clouds', intent.cloudsVisible)}
+      {toggle('rain', intent.rainVisible)}
       <details id="more-menu" class="more-menu pop">
         <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
           <Glyph id="more" width={18} height={4} />
         </summary>
         <div class="more-pop glass" role="group" aria-label="More overlays and settings">
-          {switchRow('toggle-isobars', weatherChannel('isobars').shortLabel, weatherChannel('isobars').glyph, props.isobarsVisible, null, () => props.onToggle('isobars'))}
-          {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, props.convergenceLinesVisible, null, () => props.onToggle('convergenceLines'), linesHere)}
-          {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', allMotion, allMotionReason, () => props.onSelect(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER), available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION)}
-          {switchRow('toggle-ascent', 'Ascent only', 'ascent', props.ascentOnly, ascentReason, () => props.onAscentOnly(!props.ascentOnly))}
+          {switchRow('toggle-isobars', weatherChannel('isobars').shortLabel, weatherChannel('isobars').glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
+          {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, intent.convergenceLinesVisible, null, () => commands.toggleWeatherLayer('convergenceLines'), linesHere)}
+          {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', allMotion, allMotionReason, () => commands.selectLayer(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER), available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION)}
+          {switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, ascentReason, () => commands.setAscentOnly(!intent.ascentOnly))}
           <div class="more-row" role="group" aria-label="Wind style">
             <span class="more-row-label">Wind</span>
             <span class="more-choices">
               {WIND_ENCODING_OPTIONS.map(option => (
-                <button key={option.id} type="button" aria-pressed={props.windStyle === option.id} title={option.summary} onClick={() => props.onWindStyle(option.id)}>{option.label}</button>
+                <button key={option.id} type="button" aria-pressed={intent.windStyle === option.id} title={option.summary} onClick={() => commands.setWind({ style: option.id, visible: true, paused: intent.windPaused, height: intent.windHeight })}>{option.label}</button>
               ))}
             </span>
-            <button type="button" class="more-pause" aria-pressed={props.windPaused} aria-label={props.windPaused ? 'Play wind' : 'Pause wind'}
-              disabled={!props.windVisible || props.windStyle === 'barbs'} onClick={() => props.onWindPaused(!props.windPaused)}>
-              {props.windPaused
+            <button type="button" class="more-pause" aria-pressed={intent.windPaused} aria-label={intent.windPaused ? 'Play wind' : 'Pause wind'}
+              disabled={!intent.windVisible || intent.windStyle === 'barbs'} onClick={() => commands.setWind({ style: intent.windStyle, visible: true, paused: !intent.windPaused, height: intent.windHeight })}>
+              {intent.windPaused
                 ? <Glyph id="play" width={10} height={12} />
                 : <Glyph id="pause-bars" width={10} height={12} />}
             </button>
@@ -180,16 +150,16 @@ export function FieldRow(props: FieldRowProps) {
             <span class="more-row-label">Theme</span>
             <span class="more-swatches">
               {THEME_OPTIONS.map(option => (
-                <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === props.theme} aria-label={option.label} title={option.label}
-                  style={{ '--swatch-bg': option.swatch }} onClick={() => props.onTheme(option.id)} />
+                <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === intent.theme} aria-label={option.label} title={option.label}
+                  style={{ '--swatch-bg': option.swatch }} onClick={() => commands.setTheme(option.id)} />
               ))}
             </span>
           </div>
           <div class="more-row" role="group" aria-label="Units">
             <span class="more-row-label">Units</span>
             <span class="more-choices">
-              <button id="units-metric" type="button" aria-pressed={props.units === 'metric'} onClick={() => props.onUnits('metric')}>km</button>
-              <button id="units-imperial" type="button" aria-pressed={props.units === 'imperial'} onClick={() => props.onUnits('imperial')}>mi</button>
+              <button id="units-metric" type="button" aria-pressed={intent.units === 'metric'} onClick={() => commands.setUnits('metric')}>km</button>
+              <button id="units-imperial" type="button" aria-pressed={intent.units === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi</button>
             </span>
           </div>
         </div>
@@ -200,8 +170,8 @@ export function FieldRow(props: FieldRowProps) {
             <span class="hover-card-title">{card.title}</span>
             {inspected === 'star-rating' ? <kbd class="hover-card-kbd">K</kbd> : card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
           </div>
-          <p class="hover-card-detail">{card.detail(props.theme)}</p>
-          {inspected === shownField && !available(inspected) && props.elsewhere ? <p class="hover-card-detail hover-card-blocked">{props.elsewhere}</p> : null}
+          <p class="hover-card-detail">{card.detail(intent.theme)}</p>
+          {inspected === shownField && !available(inspected) && notes.field ? <p class="hover-card-detail hover-card-blocked">{notes.field}</p> : null}
         </div>
       ) : null}
     </div>

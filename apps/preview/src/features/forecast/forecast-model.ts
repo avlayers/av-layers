@@ -43,6 +43,10 @@ export function markNumericUnavailable(): void { numericDevice = false; }
 export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>
   !!build.templates[layer] || (numericDevice && !!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
 
+/** Whether forecast controls wait: no build, an expired run, a failed map or a model loading. */
+export const controlsDisabled = (forecast: { readonly build: PinnedBuild | null; readonly expired: boolean; readonly mapFailed: boolean; readonly pendingModel: string | null }): boolean =>
+  !forecast.build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
+
 export const shortLayerName = (layer: LayerId, descriptor?: { label: string }): string =>
   layerRecord(layer).shortName ?? (descriptor?.label ?? layer).replace(/\s*\(.*\)$/, '');
 

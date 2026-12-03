@@ -1,6 +1,7 @@
+import { AUTO_MODEL_ID, type PinnedBuild } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import type { ModelId } from '@av/contracts/publication';
 import { WIND_STYLE_LABELS, type WindStyle } from '../wind/wind-model';
-
 
 export const WIND_ENCODING_OPTIONS: ReadonlyArray<{ readonly id: WindStyle; readonly label: string; readonly summary: string }> = [
   { id: 'trails', label: 'Trails', summary: WIND_STYLE_LABELS.trails },
@@ -43,4 +44,52 @@ export function cleanModelDisplayLabel(label: string): string {
     .replace(/\s+\d+(?:\.\d+)?\s*km\b/i, '')
     .replace(/\s*\([^)]*\)\s*$/, '')
     .trim();
+}
+
+/** The display name of `modelId`: its configured label without size or region, or the id itself. */
+export function modelLabel(modelId: string): string {
+  const option = MODEL_OPTIONS.find(item => item.modelId === modelId);
+  return option ? cleanModelDisplayLabel(option.label) : modelId;
+}
+
+interface ModelChip {
+  readonly name: string;
+  /** Approximate grid spacing of the model in view, or null. */
+  readonly km: string | null;
+  /** The model whose emblem colour the chip wears (`auto` before Auto resolves). */
+  readonly emblem: string;
+  /** Auto picks the model. */
+  readonly auto: boolean;
+}
+
+/**
+ * The top bar's model chip for the chosen `model` and the live build (`active`, null when none or expired).
+ * `fixture` is the offline fixture's model, null when the app reads the API.
+ */
+export function modelChip(model: ModelId, active: PinnedBuild | null, fixture: ModelId | null): ModelChip {
+  if (fixture) return { name: 'Synthetic fixture', km: null, emblem: fixture, auto: false };
+  const auto = model === AUTO_MODEL_ID, shown = auto ? active?.manifest.model ?? null : model;
+  return {
+    name: !auto ? modelLabel(model) : active ? `Auto · ${modelLabel(active.manifest.model)}` : 'Auto',
+    km: formatModelResolutionKm(shown),
+    emblem: shown ?? 'auto',
+    auto
+  };
+}
+
+interface ModelChoice {
+  readonly modelId: ModelId;
+  readonly label: string;
+  readonly subtitle?: string;
+  readonly km: string | null;
+  readonly auto?: true;
+}
+
+/** The model picker's choices: Auto first, badged with the model it resolved to, then every configured model. */
+export function modelChoices(chip: ModelChip, fixture: ModelId | null): readonly ModelChoice[] {
+  if (fixture) return [{ modelId: fixture, label: 'Synthetic fixture', km: null }];
+  return [
+    { modelId: AUTO_MODEL_ID as ModelId, label: 'Auto', subtitle: 'Finest grid', km: chip.auto && chip.km ? chip.km : 'Finest', auto: true },
+    ...MODEL_OPTIONS.map(option => ({ modelId: option.modelId, label: cleanModelDisplayLabel(option.label), subtitle: modelRegionSubtitle(option.modelId), km: formatModelResolutionKm(option.modelId) }))
+  ];
 }

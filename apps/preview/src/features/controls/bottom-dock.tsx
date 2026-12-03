@@ -3,10 +3,15 @@ import type { PinnedBuild, UnitSystem } from '@av/client';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
-import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
-import { legendModel, type LegendModel } from './legend-model';
+import type { PreviewCommands } from '../../app/preview-commands';
+import { fixture } from '../../app/services';
+import type { PreviewStore } from '../../stores/app-store';
+import { controlsDisabled } from '../forecast/forecast-model';
+import { legendRangeSummary, spectrumGradientCss, timeReadout } from './bottom-dock-model';
+import { REFERENCE_OFF } from './field-overlays';
+import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
-interface BottomDockProps {
+interface DockProps {
   readonly build: PinnedBuild | null;
   readonly layer: LayerId | null;
   readonly theme: MapTheme;
@@ -48,7 +53,7 @@ interface BottomDockProps {
   readonly onAscentOnly: (ascentOnly: boolean) => void;
 }
 
-interface ResolvedDockProps extends BottomDockProps {
+interface ResolvedDockProps extends DockProps {
   readonly model: LegendModel | null;
   readonly unitLabel: string;
 }
@@ -274,7 +279,26 @@ function cachedLegendModel(
   return model;
 }
 
-export function BottomDock(props: BottomDockProps) {
+/** The map scale, the layer key, AGL/MSL and the timeline host. */
+export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
+  const notices = store.view.notices.value, displayed = overlay.displayed;
+  const notes = fieldNotes(intent, forecast.build, fixture), time = timeReadout(forecast);
+  const props: DockProps = {
+    build: displayed?.build ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
+    liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
+    linesNote: linesNote(intent, notes, displayed),
+    onShowConvergence: notes.linesBlocked ? () => commands.selectLayer('bl-convergence') : undefined,
+    fieldNote: notes.field, ascentOnly: intent.ascentOnly, units: intent.units, reference: intent.reference,
+    referenceOff: intent.customLayer !== null ? REFERENCE_OFF : null,
+    onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,
+    scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: notices.frameStatus, quality: overlay.quality ?? 'none',
+    windActive: intent.windVisible && store.view.wind.value.supported,
+    overviewReady: notices.overviewReady, overviewTotal: notices.overviewTotal, detailReady: notices.detailReady, preparationLimited: notices.preparationLimited,
+    selectedIndex: time.index, frameCount: time.count, timestamp: time.stamp,
+    onReference: commands.selectReference, onPrepareLayer: commands.prepareLayer, onOpacity: commands.setOpacity,
+    onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
+  };
   const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly);
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;

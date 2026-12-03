@@ -137,7 +137,7 @@ scalar chart covers builds that publish no native profiles.
 
 - [src/index.tsx](src/index.tsx): the only production bootstrap.
 - [src/ui/](src/ui/glyphs.ts): primitives (glyphs, toast, popover, switch, pill) ([DESIGN.md](DESIGN.md)).
-- [src/app.tsx](src/app.tsx): Preact composition, layout and controls.
+- [src/app.tsx](src/app.tsx): the page layout; each view reads its own store slice and calls `PreviewCommands`. Labels, notes and toasts come from tested `*-model.ts` modules beside the views.
 - [src/app/create-preview-app.ts](src/app/create-preview-app.ts): composition root. Builds the [context](src/app/context.ts) (store, services, live parts) and the wiring modules, then creates the map channels on `start`. Wiring modules call each other through the shared `PreviewOps` table in [display-ops.ts](src/app/display-ops.ts); views that derive purely from store signals (root chrome, frame status, tile notice) are `effect`s installed by `installDerivedViews`.
 - [display-ops.ts](src/app/display-ops.ts), [forecast-wiring.ts](src/app/forecast-wiring.ts), [url-wiring.ts](src/app/url-wiring.ts), [command-handlers.ts](src/app/command-handlers.ts), [map-wiring.ts](src/app/map-wiring.ts), [page-lifecycle.ts](src/app/page-lifecycle.ts): channel and notice sync, forecast session events, URL write and history restore, UI commands, camera events, and back/forward-cache suspension and disposal.
 - [src/app/presentation-clock.ts](src/app/presentation-clock.ts): the hour on screen, which wind, sky, convergence lines and the point card show. The Field leads while it is shown (peeking included); hidden, it loads nothing, the selected hour leads, and a layer not ready for it keeps its previous hour for up to 300 ms.

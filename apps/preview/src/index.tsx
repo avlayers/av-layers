@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
-import { createServices, fixtureModel, initialModel, offlineFixture } from './app/services';
+import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
 import './styles/index.css';
 import './app-layout.css';
@@ -41,7 +41,7 @@ try {
     routePlanner: () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }))
   });
   activeApp = app;
-  render(<App store={app.store} commands={app.commands} offline={offlineFixture} fixtureModel={fixtureModel} />, root);
+  render(<App store={app.store} commands={app.commands} />, root);
   app.start(root);
   if (new URLSearchParams(search).has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
 } catch (error) { showError(error); }

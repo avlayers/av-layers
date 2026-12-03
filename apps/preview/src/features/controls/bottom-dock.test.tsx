@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentChild, VNode } from 'preact';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
+import type { LayerId } from '@av/contracts/layers';
+import type { PinnedBuild } from '@av/client';
+import type { PreviewCommands } from '../../app/preview-commands';
+import { createStartup } from '../../app/startup';
+import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../../stores/app-store';
+import { legendRangeSummary, spectrumGradientCss, timeReadout } from './bottom-dock-model';
 import { BottomDock } from './bottom-dock';
 
 function serializeVNode(node: ComponentChild): string {
@@ -46,49 +51,29 @@ describe('bottom-dock-model', () => {
   });
 });
 
+describe('timeReadout', () => {
+  it('places the selected frame and stamps it on the map clock', () => {
+    const build = fixtureBuild(), frames = build.manifest.frames.filter(frame => frame.id);
+    const forecast = { build, selectedFrame: frames[1]!.id!, expired: false, timeZone: 'UTC' };
+    expect(timeReadout(forecast)).toMatchObject({ index: 1, count: frames.length, stamp: expect.stringMatching(/^Selected · /) });
+    expect(timeReadout({ ...forecast, build: null, expired: true })).toEqual({ index: 0, count: 0, stamp: 'Build expired; overlay removed' });
+  });
+});
+
 describe('BottomDock capsule view', () => {
-  const build = fixtureBuild();
-  const baseProps = {
-    build,
-    layer: 'usable-lift-agl' as const,
-    theme: 'stone' as const,
-    liftVisible: true,
-    cloudsVisible: true,
-    rainVisible: true,
-    isobarsVisible: true,
-    linesNote: null,
-    fieldNote: '',
-    ascentOnly: false,
-    units: 'metric' as const,
-    reference: 'agl' as const,
-    referenceOff: null,
-    disabled: false,
-    opacity: 0.5,
-    scaleWidth: 48,
-    scaleText: '5 km',
-    frameStatus: 'Selected · Full detail',
-    quality: 'detail',
-    windActive: true,
-    overviewReady: 12,
-    overviewTotal: 40,
-    detailReady: 4,
-    preparationLimited: false,
-    selectedIndex: 2,
-    frameCount: 40,
-    timestamp: 'Selected · Nov 18, 12:00',
-    onReference: () => {},
-    onPrepareLayer: () => {},
-    onOpacity: () => {},
-    onOpacityStart: () => {},
-    onOpacityReset: () => {},
-    onAscentOnly: () => {}
-  };
+  /** The dock for `build` showing `layer`, with `intent` over the startup defaults. */
+  function dock(build: PinnedBuild, layer: LayerId, intent: Partial<PreviewIntent> = {}): string {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id! });
+    store.writer.overlay({ ...emptyOverlay, displayed: { build, layer, frame: build.manifest.frames[0]!.id! } });
+    store.writer.intent(intent);
+    return serializeVNode(<BottomDock store={store} commands={{} as PreviewCommands} />);
+  }
 
   it('renders the capsule dock', () => {
-    const html = serializeVNode(<BottomDock {...baseProps} />);
+    const html = dock(fixtureBuild(), 'usable-lift-agl');
     expect(html).toContain('capsule-spectrum-lip');
     expect(html).toContain('capsule-ref-seg');
-    expect(html).toContain('50%');
     expect(html).toContain('id="compact-timeline"');
     expect(html).toContain('timebar-status sr-only');
     expect(html).not.toContain('Split ribbon');
@@ -99,15 +84,12 @@ describe('BottomDock capsule view', () => {
     const withConvergence = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
     withConvergence.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
     // Ascent only belongs to convergence: the Lift legend never offers it.
-    expect(serializeVNode(<BottomDock {...baseProps} build={withConvergence} />)).not.toContain('id="ascent-only"');
-    const field = serializeVNode(<BottomDock {...baseProps} build={withConvergence} layer="bl-convergence" ascentOnly />);
+    expect(dock(withConvergence, 'usable-lift-agl')).not.toContain('id="ascent-only"');
+    const field = dock(withConvergence, 'bl-convergence', { requestedLayer: 'bl-convergence', customLayer: 'bl-convergence', ascentOnly: true, convergenceLinesVisible: true });
     expect(field).toContain('id="ascent-only"');
     expect(field).toContain('not evaluated');
     expect(field).not.toContain('legend-convergence-lines');
-    const lines = serializeVNode(<BottomDock {...baseProps} build={withConvergence} linesNote="Thin lines: moderate" />);
-    expect(lines).toContain('id="legend-convergence-lines"');
-    expect(lines).not.toContain('show-convergence-field');
-    expect(serializeVNode(<BottomDock {...baseProps} linesNote="On, but too coarse" onShowConvergence={() => {}} />)).toContain('show-convergence-field');
-    expect(serializeVNode(<BottomDock {...baseProps} fieldNote="HRDPS has no Convergence; showing Lift." />)).toContain('HRDPS has no Convergence');
+    expect(dock(withConvergence, 'usable-lift-agl', { convergenceLinesVisible: true })).toContain('id="legend-convergence-lines"');
+    expect(dock(fixtureBuild(), 'usable-lift-agl', { requestedLayer: 'bl-convergence' })).toContain('id="legend-field-note"');
   });
 });

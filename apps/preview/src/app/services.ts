@@ -5,7 +5,9 @@ import { MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes
 
 export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
 export const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
-export const fixtureModel = (import.meta.env.VITE_MODEL ?? 'gfs') as ModelId;
+const fixtureModel = (import.meta.env.VITE_MODEL ?? 'gfs') as ModelId;
+/** The offline fixture's model, or null when the app reads the API. */
+export const fixture: ModelId | null = offlineFixture ? fixtureModel : null;
 
 /** The model a page load opens: the URL's valid `model`, else the offline fixture model or Auto. */
 export const initialModel = (queryModel: ModelId | null, offline = offlineFixture): ModelId => queryModel ?? (offline ? fixtureModel : AUTO_MODEL_ID);
