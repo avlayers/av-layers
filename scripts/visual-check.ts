@@ -176,18 +176,22 @@ async function main(): Promise<void> {
   const out = resolve(values.out ?? (screens ? 'output/screens' : 'output/visual'));
   await mkdir(out, { recursive: true });
   const cases = screens ? screenCases() : mapCases(values.themes?.split(',') ?? [...MAP_THEMES]);
-  const baseline = baselineCheckout(baselineTarget);
-  const data = await prepareFixtureData();
   const jobs = Number(values.jobs ?? '3');
+  if (!Number.isInteger(jobs) || jobs < 1) throw new Error('--jobs must be a positive integer');
+  const data = await prepareFixtureData();
   const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
-  const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
+  const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }))
+    .catch(async (error: unknown) => { await data.dispose(); throw error; });
+  let baseline: ReturnType<typeof baselineCheckout> | undefined;
   try {
+    baseline = baselineCheckout(baselineTarget);
+    const baselineDir = baseline.dir;
     const run = async (root: string | undefined, param: (theme: string) => string) => {
       const stack = await startFixtureStack(data, root);
       try { return await capture(browser, stack.baseUrl, cases, data.now, param, jobs); }
       finally { await stack.close(); }
     };
-    const before = await run(baseline.dir, theme => [...aliases].find(([, next]) => next === theme)?.[0] ?? theme);
+    const before = await run(baselineDir, theme => [...aliases].find(([, next]) => next === theme)?.[0] ?? theme);
     const after = await run(undefined, theme => theme);
     const report: { case: string; pixels: number; fraction: number; ok: boolean }[] = [];
     for (const { name } of cases) {
@@ -209,7 +213,7 @@ async function main(): Promise<void> {
   } finally {
     await browser.close();
     await data.dispose();
-    baseline.remove();
+    baseline?.remove();
   }
 }
 
