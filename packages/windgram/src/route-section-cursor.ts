@@ -37,8 +37,8 @@ export interface RouteCursor {
 
 /** Labels for the snapped levels, in the tile's header. */
 const SNAP_LABEL: Record<Exclude<RouteSnap, 'tol'>, string> = { ground: 'Ground', base: 'Cu base', lcl: 'Cond. level', top: 'Cloud top' };
-/** Dry adiabat and the mixed layer's dew-point fall with height, °C per m. */
-const DRY_LAPSE = 0.0098, DEW_LAPSE = 0.0018;
+/** Dry and cloud (saturated) lapse rates, and the mixed layer's dew-point fall with height, °C per m. */
+const DRY_LAPSE = 0.0098, MOIST_LAPSE = 0.006, DEW_LAPSE = 0.0018;
 const ROUND_M = 2;
 
 /** The levels of one column, lowest first, inside the chart and at or above its ground. */
@@ -77,11 +77,21 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
   // On the ground there is no climb to read; the climb cell then shows the column's peak.
   const climb = agl !== null && agl < 1 ? { estimatedClimbMps: null, peakClimbMps: estimateThermalClimbAtHeight(heightM, ground, column.liftTopM, column.thermalTopM, column.lclM, column.wStarMps).peakClimbMps }
     : estimateThermalClimbAtHeight(heightM, ground, column.liftTopM, column.thermalTopM, column.lclM, column.wStarMps);
-  // In the mixed layer the air follows the dry adiabat and keeps its moisture; above it the route reads nothing.
+  // In the mixed layer the air follows the dry adiabat and keeps its moisture; in the cumulus above its base it is
+  // saturated and cools more slowly; above the thermal top the route reads nothing.
   const mixedTop = column.thermalTopM ?? column.liftTopM;
   const mixed = agl !== null && (agl < 1 || (mixedTop !== null && heightM <= mixedTop));
-  const tempC = mixed && column.surfaceTempC != null ? column.surfaceTempC - DRY_LAPSE * agl! : null;
-  const dewC = mixed && column.dewPointC != null ? Math.min(tempC ?? Infinity, column.dewPointC - DEW_LAPSE * agl!) : null;
+  const base = column.cloudBaseM !== null && ground !== null && column.cloudBaseM > ground ? column.cloudBaseM : null;
+  let tempC: number | null = null, dewC: number | null = null;
+  if (mixed && column.surfaceTempC != null) {
+    if (base !== null && heightM > base) {
+      tempC = column.surfaceTempC - DRY_LAPSE * (base - ground!) - MOIST_LAPSE * (heightM - base);
+      dewC = tempC;
+    } else {
+      tempC = column.surfaceTempC - DRY_LAPSE * agl!;
+      dewC = column.dewPointC == null ? null : Math.min(tempC, column.dewPointC - DEW_LAPSE * agl!);
+    }
+  }
   const wind = windAt(winds, column, heightM);
   const cover = column.cloudCoverPercent ?? null;
   const cu: WindgramCloudLayerSummary | null = column.cloudBaseM === null ? null : {

@@ -38,7 +38,7 @@ describe('route section cursor', () => {
     expect(cursor.step(cursor.near({ atM: 0, heightM: 0, snap: 'tol' })!, 'right')).toMatchObject({ index: 1, snap: 'tol' });
   });
 
-  it('reads the mixed layer: dry adiabat, climb, and the wind at the height', () => {
+  it('reads the time and the climb at a height', () => {
     const { cursor } = setup();
     const text = cursor.describe(cursor.near({ atM: 0, heightM: 1100, snap: null })!);
     expect(text).toContain('13:00');

@@ -54,8 +54,7 @@ const GLYPHS = {
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
   route: glyph('0 0 24 24', stroke('2.2', false), path('M5 19l5-9 5 5 4-10M5 19h.01M19 5h.01')),
-  // Route strip tools.
-  // Route tools: four corners closing in on the route; a route that comes home; the route run the other way.
+  // Route strip tools. Fit: corners closing in on the route; Loop: the route coming home; Reverse: run the other way.
   fit: glyph('0 0 24 24', stroke('2'), path('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), path('M8 15l3-5 2 3 3-4', { 'stroke-width': '1.7' })),
   loop: glyph('0 0 24 24', stroke('2'), path('M19.5 12A7.5 7.5 0 1 1 17 6.4'), path('M18 2.8v4h-4')),
   reverse: glyph('0 0 24 24', stroke('2'), path('M4 8h14m-3.5-3.5L18 8l-3.5 3.5M20 16H6m3.5-3.5L6 16l3.5 3.5')),

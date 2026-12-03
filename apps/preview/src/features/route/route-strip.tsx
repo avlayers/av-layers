@@ -120,6 +120,8 @@ export function RouteStrip(props: StripProps) {
   const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
+  // Recent routes are read and named only while ⋯ is open.
+  const [menuOpen, setMenuOpen] = useState(false);
   if (sheet !== 'peek') opened.current = sheet;
   const clear = <button type="button" class="route-tool route-wide" aria-label="Clear the route" title="Clear" onClick={actions.clear}><Glyph id="trash" width={18} height={18} /></button>;
   return (
@@ -149,19 +151,19 @@ export function RouteStrip(props: StripProps) {
           {clear}
           <Download actions={actions} />
           <SizeButton sheet={sheet} onSheet={actions.sheet} />
-          <details id="route-more" class="pop route-menu">
+          <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop">
               <Speed kmh={props.speedKmh} units={units} onSpeed={actions.speed} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
-                <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 3 || closed(props.points)} onClick={actions.closeLoop} />
+                <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
                 <Tool glyph="reverse" label="Reverse" disabled={props.points.length < 2} onClick={actions.reverse} />
                 <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions)} />
                 <Tool glyph="draw" label="Draw" narrow onClick={actions.draw} />
                 <Tool glyph="trash" label="Clear" narrow danger onClick={actions.clear} />
               </div>
-              <Recent actions={actions} units={units} />
+              {menuOpen ? <Recent actions={actions} units={units} /> : null}
             </div>
           </details>
         </span>

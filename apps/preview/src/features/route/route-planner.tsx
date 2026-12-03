@@ -411,7 +411,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
         if (!route || encoded === encodedNow) return [];
         const savedMs = Number(ms);
-        return [{ points: route, name: route[0]!.name ?? deps.launch(route[0]!, RECENT_NAME_M)?.name ?? null, savedMs: Number.isFinite(savedMs) && ms ? savedMs : null }];
+        return [{ points: route, name: deps.launch(route[0]!, RECENT_NAME_M)?.name ?? null, savedMs: Number.isFinite(savedMs) && ms ? savedMs : null }];
       }),
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); },
       link: () => window.location.href

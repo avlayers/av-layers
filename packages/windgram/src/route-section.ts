@@ -70,7 +70,7 @@ export interface RouteSectionInput {
 }
 
 /** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
-export const ROUTE_SECTION_MARGIN = { left: 54, right: 8, top: 46, bottom: 33 } as const;
+const ROUTE_SECTION_MARGIN = { left: 54, right: 8, top: 46, bottom: 33 } as const;
 /** Barbs at most this close across, and wind rows this close up the chart, px. */
 const BARB_SPACING = 40, ROW_SPACING = 22, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42, LABEL_SPACING = 46;
 /** The goal's chequered flag on its pole, 4 × 3 squares, to sit on the dark end mark. */
@@ -96,18 +96,13 @@ export interface RouteSectionLayout {
   readonly span: (index: number) => readonly [number, number];
 }
 
-/** A mounted section: the chart, and the Windgram's cursor over it. */
-export interface RouteSection extends RouteCursor {
-  readonly layout: RouteSectionLayout;
-}
-
 /** Draws the section into `host`, installing the Windgram's chart and tile sheets, and returns its cursor. */
-export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): RouteSection {
+export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): RouteCursor {
   adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-chart-style', windgramChartCss);
   adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-tile-style', tile2x2Renderer.stylesheet);
   const layout = routeSectionLayout(input);
   host.innerHTML = routeSectionSvg(input, layout);
-  return { layout, ...createRouteCursor(host.querySelector('svg'), input, layout) };
+  return createRouteCursor(host.querySelector('svg'), input, layout);
 }
 
 /** The section's vertical scale: just under the lowest ground to a little above the highest lift or cloud, on round heights. */
@@ -173,7 +168,7 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
 }
 
 /** The ceiling a pilot can use: the top of lift, held under cumulus base. */
-export const columnCeilingM = (column: RouteSectionColumn): number | null =>
+const columnCeilingM = (column: RouteSectionColumn): number | null =>
   column.liftTopM === null ? null : column.cloudBaseM !== null ? Math.min(column.liftTopM, column.cloudBaseM) : column.liftTopM;
 
 /** The Windgram's hourly climb figure: one decimal in m/s only when it is not whole, whole ft/min grouped. */
@@ -214,6 +209,13 @@ function skyCover(input: RouteSectionInput, layout: RouteSectionLayout): SkyCove
     } else spans.push({ x: x0, width: x1 - x0, tier, coverPercent: pct, ...(highLevelOnly ? { highLevelOnly: true } : {}) });
   });
   return spans;
+}
+
+/** The crux's clearance on a dark pill beside its arrow, to the left when `before`. */
+function cruxLabel(x: number, y: number, label: string, before: boolean): string {
+  const width = label.length * 6.2 + 8, left = before ? x - width : x;
+  return `<rect x="${fmt(left)}" y="${fmt(y - 7.5)}" width="${fmt(width)}" height="15" rx="4" class="route-section-crux-back"/>`
+    + text(left + width / 2, y + 3.8, label, 'text-anchor="middle" class="route-section-crux-label"');
 }
 
 /** The section as an SVG document in the Windgram's classes and colours. */
@@ -324,7 +326,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
 
   // The crux: where the usable ceiling comes closest to the ground, marked with its clearance.
   let crux: { column: RouteSectionColumn; gapM: number } | null = null, ceilings = 0;
-  for (const column of columns) {
+  // The final glide lands: the goal's column is no crux.
+  for (const column of columns.slice(0, -1)) {
     const ceiling = columnCeilingM(column);
     if (ceiling === null || column.pending || !Number.isFinite(column.groundM)) continue;
     ceilings += 1;
@@ -334,7 +337,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const at = Math.min(right - 4, Math.max(left + 4, x(crux.column.atM))), y0 = y(crux.column.groundM), y1 = y(crux.column.groundM + crux.gapM);
     if (y0 - y1 >= 12) {
       parts.push(`<g class="route-section-crux"><path d="M${fmt(at)} ${fmt(y0 - 1)}V${fmt(y1 + 1)}M${fmt(at - 3)} ${fmt(y1 + 4)}L${fmt(at)} ${fmt(y1 + 1)}L${fmt(at + 3)} ${fmt(y1 + 4)}M${fmt(at - 3)} ${fmt(y0 - 4)}L${fmt(at)} ${fmt(y0 - 1)}L${fmt(at + 3)} ${fmt(y0 - 4)}"/>`
-        + text(at + (at > right - 50 ? -5 : 5), (y0 + y1) / 2 + 4, formatQuantity(crux.gapM, 'elevation', undefined, system), `text-anchor="${at > right - 50 ? 'end' : 'start'}" class="route-section-crux-label"`) + '</g>');
+        + cruxLabel(at > right - 60 ? at - 6 : at + 6, (y0 + y1) / 2, formatQuantity(crux.gapM, 'elevation', undefined, system), at > right - 60) + '</g>');
     }
   }
   parts.push('</g>');

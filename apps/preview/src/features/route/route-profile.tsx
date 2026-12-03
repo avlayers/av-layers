@@ -59,7 +59,12 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
   const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
   useEffect(() => {
     if (!chart.current || !section) return;
-    if (width < 120 || height < 100) { chart.current.replaceChildren(); mounted.current = null; return; }
+    if (width < 120 || height < 100) {
+      // Folded away: the chart and its cursor go, and the map's mark with them.
+      chart.current.replaceChildren(); mounted.current = null;
+      if (cursor.current) { cursor.current = null; onScrub(null); }
+      return;
+    }
     const groundAt = (atM: number) => groundNear(profile.groundAt, profile.ground, atM);
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
@@ -81,8 +86,10 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
-    if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); }
+    if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); onScrub(again.atM); }
+    else if (held) { cursor.current = null; onScrub(null); }
   }, [section, profile, width, height, units, timeZone]);
+  useEffect(() => () => { if (cursor.current) onScrub(null); }, []);
 
   const show = (pick: Pick | null, touch: boolean, pinned: boolean, announce = false) => {
     const made = mounted.current;
@@ -97,22 +104,37 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
     const box = chart.current?.getBoundingClientRect();
     return box ? mounted.current?.pick(event.clientX - box.left, event.clientY - box.top) ?? null : null;
   };
+  // A finger drags the cursor and leaves it pinned; a tap that does not move clears a pinned one. A click pins the
+  // mouse cursor, and the next click frees it.
+  const pressed = useRef<{ x: number; y: number; pinned: boolean } | null>(null);
   const move = (event: PointerEvent) => {
-    const held = cursor.current, touch = event.pointerType !== 'mouse';
-    // A pinned mouse cursor stays put; a finger on the chart always drags it.
+    const held = cursor.current, touch = event.pointerType === 'touch';
     if (held?.pinned && !touch) return;
-    if (touch && event.buttons === 0) return;
+    if (touch && !pressed.current) return;
     show(at(event), touch, false);
   };
   const down = (event: PointerEvent) => {
-    const touch = event.pointerType !== 'mouse';
-    if (touch) (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-    const held = cursor.current;
-    // A click pins the mouse cursor, and the next click frees it.
-    show(at(event), touch, !touch && !held?.pinned);
+    const touch = event.pointerType === 'touch', held = cursor.current;
+    if (touch) {
+      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+      pressed.current = { x: event.clientX, y: event.clientY, pinned: !!held?.pinned };
+      show(at(event), true, false);
+      return;
+    }
+    if (held?.pinned) { cursor.current = { ...held, pinned: false }; return; }
+    show(at(event), false, true);
   };
-  const up = (event: PointerEvent) => { if (event.pointerType !== 'mouse' && cursor.current) cursor.current = { ...cursor.current, pinned: true }; };
-  const leave = (event: PointerEvent) => { if (event.pointerType === 'mouse' && !cursor.current?.pinned) clear(); };
+  const up = (event: PointerEvent) => {
+    const start = pressed.current;
+    pressed.current = null;
+    if (event.pointerType !== 'touch' || !start || !cursor.current) return;
+    const tapped = Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6;
+    if (tapped && start.pinned) clear(); else cursor.current = { ...cursor.current, pinned: true };
+  };
+  const leave = (event: PointerEvent) => {
+    if (event.type === 'pointercancel') pressed.current = null;
+    if (event.pointerType !== 'touch' && !cursor.current?.pinned) clear();
+  };
   const key = (event: KeyboardEvent) => {
     const made = mounted.current, held = cursor.current;
     if (!made) return;
