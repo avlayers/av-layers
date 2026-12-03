@@ -598,13 +598,25 @@ function startMark(): ImageData {
   return context.getImageData(0, 0, 24, 24);
 }
 
-/** The goal mark: a chequered square, drawn at 2× to sit on a dark turnpoint. */
+/** The goal mark: a chequered flag waving from its pole, drawn at 2× to fill a dark turnpoint. */
 function goalMark(): ImageData {
-  const context = iconContext(24);
-  context.fillStyle = '#ffffff'; context.fillRect(5, 5, 14, 14);
-  context.fillStyle = '#0b1b28';
-  for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) if ((row + col) % 2) context.fillRect(5 + col * 3.5, 5 + row * 3.5, 3.5, 3.5);
-  return context.getImageData(0, 0, 24, 24);
+  const context = iconContext(52), cols = 5, rows = 4, cell = 5.6, left = 15, top = 13;
+  // Each column of the banner rides a wave; the pole stands at its left.
+  const wave = (col: number) => Math.sin(col / cols * Math.PI * 1.6) * 2.2;
+  const quad = (col: number, row: number) => {
+    const x0 = left + col * cell, x1 = x0 + cell, y0 = top + row * cell;
+    context.beginPath(); context.moveTo(x0, y0 + wave(col)); context.lineTo(x1, y0 + wave(col + 1));
+    context.lineTo(x1, y0 + cell + wave(col + 1)); context.lineTo(x0, y0 + cell + wave(col)); context.closePath();
+  };
+  context.lineJoin = 'round';
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) { quad(col, row); context.fillStyle = (row + col) % 2 ? '#0b1b28' : '#ffffff'; context.fill(); }
+  // The banner's edge in white, so its dark squares hold against the dark turnpoint.
+  context.beginPath();
+  for (let col = 0; col <= cols; col++) context.lineTo(left + col * cell, top + wave(col));
+  for (let col = cols; col >= 0; col--) context.lineTo(left + col * cell, top + rows * cell + wave(col));
+  context.closePath(); context.strokeStyle = '#ffffff'; context.lineWidth = 1.6; context.stroke();
+  context.lineCap = 'round'; context.lineWidth = 3; context.beginPath(); context.moveTo(13.5, 10); context.lineTo(13.5, 42); context.stroke();
+  return context.getImageData(0, 0, 52, 52);
 }
 
 /** A `size` square 2D context for a map icon. */

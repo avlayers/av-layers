@@ -49,6 +49,9 @@ export interface RouteSectionInput {
 /** Plot margins: height labels left, turnpoint times above, distance below. */
 export const ROUTE_SECTION_MARGIN = { left: 40, right: 6, top: 17, bottom: 14 } as const;
 const BARB_SPACING = WINDGRAM_PRESENTATION.glyphs.minimumHorizontalSpacing, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42;
+/** The goal's chequered flag on its pole, 4 × 3 squares, to sit on the dark end mark. */
+const GOAL_FLAG = '<path d="M-3.6-4.6V4.8" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/><rect x="-3" y="-4.2" width="7.2" height="5.4" fill="#fff"/>'
+  + '<path d="M-1.2-4.2h1.8v1.8h-1.8ZM2.4-4.2h1.8v1.8h-1.8ZM-3-2.4h1.8v1.8h-1.8ZM0.6-2.4h1.8v1.8h-1.8ZM-1.2-0.6h1.8v1.8h-1.8ZM2.4-0.6h1.8v1.8h-1.8Z" fill="#0b1b28"/>';
 const BARB_STAFF = 16, BARB_INSET = BARB_STAFF + 6, ROOM_ABOVE_M = 500, HAZARD_BAND = 5, HAZARD_TOP = 15;
 
 /** Draws the section into `host`, installing the Windgram's chart sheet that styles it. */
@@ -169,7 +172,7 @@ export function routeSectionSvg(input: RouteSectionInput): string {
     const at = x(turnpoint.atM), last = input.turnpoints.length - 1, anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
     parts.push(text(at, 12, turnpoint.time, `text-anchor="${anchor}" class="wg-hour"`));
     const mark = i === 0 ? `<circle r="6.5" class="route-section-end"/><path d="M-2.2-3.4L3.6 0-2.2 3.4Z" fill="#fff"/>`
-      : i === last ? `<circle r="6.5" class="route-section-end"/><path d="M-3.5-3.5h3.5v3.5h3.5v3.5h-3.5v-3.5h-3.5Z" fill="#fff"/><path d="M0-3.5h3.5v3.5h-3.5ZM-3.5 0h3.5v3.5h-3.5Z" fill="#0b1b28"/>`
+      : i === last ? `<circle r="6.5" class="route-section-end"/>${GOAL_FLAG}`
         : `<circle r="6.5" class="route-section-tp"/>${text(0, 3.2, String(i), 'text-anchor="middle" class="route-section-tp-label"')}`;
     parts.push(`<g transform="translate(${fmt(Math.min(plotRight - 7, Math.max(left + 7, at)))} ${scale.top + 7})">${mark}</g>`);
   });
