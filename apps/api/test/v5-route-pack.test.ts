@@ -16,8 +16,8 @@ const nativeValue = (layer: LayerId, frame: number, x: number, y: number) => lay
 const fixture = () => createV5Fixture({ nativeLayers: native, nativeValue });
 const ctx = { waitUntil() {}, responseCacheEnabled: false };
 
-async function pack(f: ReturnType<typeof fixture>, block: string, frames = 0): Promise<Response> {
-  const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-pack?block=${block}&frames=${frames}`);
+async function pack(f: ReturnType<typeof fixture>, block: string, day = 0): Promise<Response> {
+  const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-pack?block=${block}&day=${day}`);
   return serveRoutePack(new Request(url), f.bucket, ctx, f.manifest, url);
 }
 
@@ -32,8 +32,8 @@ describe('route packs', () => {
   async function fromPacks(f: ReturnType<typeof fixture>, points: readonly { lat: number; lon: number }[], frame: string) {
     const pinned = build(f), { reads, packs } = routePackReads(pinned, points.map(point => ({ ...point, frame })));
     const loaded = new Map<string, RoutePack>();
-    for (const { key, block, chunk } of packs) {
-      const response = await pack(f, block.join(','), chunk);
+    for (const { key, block, day } of packs) {
+      const response = await pack(f, block.join(','), day);
       expect(response.status).toBe(200);
       loaded.set(key, decodeRoutePack(new Uint8Array(await response.arrayBuffer())));
     }

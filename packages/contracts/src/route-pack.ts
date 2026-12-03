@@ -4,7 +4,7 @@
  * the bytes; `routePackBlocks` counts the packs over a grid.
  */
 import { SAMPLE_BLOCK_SIZE } from './format.js';
-import type { Grid } from './geometry.js';
+import { prepareGridGeometry, type Grid } from './geometry.js';
 import type { LayerId } from './layers.js';
 
 /**
@@ -18,8 +18,10 @@ export const ROUTE_LAYERS = [
 
 /** Grid cells along each side of a pack: one sample block, so a pack reads one stored block per shard. */
 export const ROUTE_PACK_SIDE = SAMPLE_BLOCK_SIZE;
-/** Hours per pack: pack `n` holds manifest frames `n * ROUTE_PACK_FRAMES` onward. */
+/** Most frames in a pack. */
 export const ROUTE_PACK_FRAMES = 24;
+/** Packs change over at this local solar hour, when nobody flies. */
+const ROUTE_PACK_DAY_START_HOUR = 3;
 /** A pack's bytes before compression stay under this. */
 export const MAX_ROUTE_PACK_BYTES = 1 << 20;
 /** Value that stands for no value. */
@@ -37,6 +39,25 @@ export function routePackSurface<S extends { readonly kind: string; readonly gri
 /** Packs across and down `grid`. */
 export function routePackBlocks(grid: Grid): [number, number] {
   return [Math.ceil(grid.width / ROUTE_PACK_SIDE), Math.ceil(grid.height / ROUTE_PACK_SIDE)];
+}
+
+/**
+ * The run's frames in packs, as `[first, count]`: a pack ends where solar time at the centre of `grid` passes
+ * 03:00, or at `ROUTE_PACK_FRAMES` frames, so a day's flying reads one pack per block. A grid that wraps the globe
+ * has no local time and takes UTC.
+ */
+export function routePackDays(frames: readonly { readonly validTime: string }[], grid: Grid): (readonly [number, number])[] {
+  let centre: { lon: number } | null = null;
+  if (!grid.wrapLongitude) { try { centre = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2); } catch { /* UTC */ } }
+  const offsetMs = ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * 3_600_000;
+  const days: [number, number][] = [];
+  let last = NaN;
+  frames.forEach((frame, index) => {
+    const day = Math.floor((Date.parse(frame.validTime) + offsetMs) / 86_400_000), open = days.at(-1);
+    if (open && day === last && open[1] < ROUTE_PACK_FRAMES) open[1]++; else days.push([index, 1]);
+    last = day;
+  });
+  return days;
 }
 
 export interface RoutePackHeader {
