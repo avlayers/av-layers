@@ -264,14 +264,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // The pilot flies at ground speed: each leg's wind along it from a still-air read gives the leg times, and the
     // columns are read again at those times. Both reads come from route packs, so the second is in memory unless
     // the flight runs into the next day's pack.
-    const groundSpeed = async (part?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
-      const still = planSamples(p, plan), stillValues = await forecast.read(build, still, signal, 'foreground', part && ((values, done) => part(values, done)));
+    const still = planSamples(p, plan);
+    const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
+      const stillValues = await forecast.read(build, still, signal, 'foreground', part);
       const legSpeedMps = legWinds(p, still, stillValues).map(leg => groundSpeedMps(speedMps, leg.along));
       const samples = planSamples(p, { ...plan, legSpeedMps });
       return { legSpeedMps, samples, values: await forecast.read(build, samples, signal) };
     };
     let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
-    const still = planSamples(p, plan);
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
     const fill = () => {
       const shown = profile.peek();
@@ -402,6 +402,8 @@ function shortened(from: Turnpoint, to: Turnpoint): Turnpoint {
  */
 export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx, ops, deps) => {
   let planner: RoutePlanner | null = null, encodedNow: string | null = null;
+  // Stops refitting a route opened from a link: an edit, another route or closing ends it.
+  let settling = () => {};
 
   /**
    * Opens on `given`, or on the default line when it is null and `orDefault`; otherwise stays closed.
@@ -415,7 +417,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
-      changed: () => { remember(planner?.points() ?? points); ops.writeUrl('replace'); },
+      changed: () => { settling(); remember(planner?.points() ?? points); ops.writeUrl('replace'); },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, closePoint: deps.closePoint,
       recent: () => readRecent().flatMap(item => {
         const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
@@ -442,7 +444,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const launched = atLaunch(map, line, deps.launch, scale);
       if (launched) planner.edit(launched);
     }
-    else if (fit) fitSettled(map, points, host);
+    else if (fit) settling = fitSettled(map, points, host);
   }
 
   /** The route on screen is the one the URL carries and the Route button reopens. */
@@ -452,6 +454,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   }
 
   function close(): void {
+    settling();
     if (!planner) return;
     // The route closing joins the recent ones in ⋯.
     if (encodedNow) try { localStorage.setItem(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now()))); } catch { /* this visit only */ }
@@ -490,7 +493,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       if (encoded === null) { close(); return; }
       const points = decodeRoute(encoded);
       if (!planner) { open(points, fit); return; }
-      if (points) { planner.replace(points); remember(points); }
+      if (points) { settling(); planner.replace(points); remember(points); }
     }
   };
 };
@@ -506,11 +509,11 @@ const SETTLE_MS = 4000;
 
 /**
  * Fits the route now and again each time the strip changes height in the next few seconds (hour chips and the
- * profile arrive after the first fit), until the pilot moves the map.
+ * profile arrive after the first fit), until the pilot moves the map or `stop` runs.
  */
-function fitSettled(map: Map, points: readonly Turnpoint[], host: HTMLElement): void {
+function fitSettled(map: Map, points: readonly Turnpoint[], host: HTMLElement): () => void {
   fitRoute(map, points);
-  if (typeof ResizeObserver !== 'function') return;
+  if (typeof ResizeObserver !== 'function') return () => {};
   let height = host.getBoundingClientRect().height;
   const observer = new ResizeObserver(() => {
     const next = host.getBoundingClientRect().height;
@@ -522,6 +525,7 @@ function fitSettled(map: Map, points: readonly Turnpoint[], host: HTMLElement): 
   const timer = setTimeout(stop, SETTLE_MS);
   observer.observe(host);
   map.on('movestart', moved);
+  return stop;
 }
 
 /** Fits the route between the top bar and the strip. */
