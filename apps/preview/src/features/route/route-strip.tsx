@@ -6,7 +6,7 @@ import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import type { Turnpoint } from './route-model';
-import { RouteProfileChart, type RouteProfile } from './route-profile';
+import { roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
 import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
 
@@ -78,7 +78,7 @@ function verdictText(verdict: Verdict, units: UnitSystem): [string, 'hazard' | '
     case 'low': return ['Low ceiling', 'warn'];
     case 'weak': return ['Weak lift', 'weak'];
     case 'none': return ['No data', 'muted'];
-    case 'ceiling': return [`Top ${formatAltitude(verdict.m, units)}`, 'calm'];
+    case 'ceiling': return [`Top ${formatAltitude(roundShown(verdict.m, units), units)}`, 'calm'];
   }
 }
 
@@ -116,8 +116,7 @@ export function RouteStrip(props: StripProps) {
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           {word ? <span class="route-verdict" data-tone={tone}>{word}</span> : null}
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {/* A narrow phone drops the start, which the hour row shows, and keeps the arrival whole. */}
-          {start ? <span class="route-times"><span class="route-start">{`${start} `}</span>{`→ ${end}`}</span> : null}
+          {start ? <span class="route-times">{`${start} → ${end}`}</span> : null}
         </button>
         <span class="route-tools">
           <button type="button" class="route-tool" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={18} height={18} /></button>

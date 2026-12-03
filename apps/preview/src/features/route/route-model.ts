@@ -42,6 +42,14 @@ export function pointAlong(points: readonly Turnpoint[], cumulative: readonly nu
   return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, leg };
 }
 
+/** The route's line from `startM` to `endM` metres along it, turnpoints included, as `[lon, lat]`. */
+export function pathBetween(points: readonly Turnpoint[], cumulative: readonly number[], startM: number, endM: number): [number, number][] {
+  const a = pointAlong(points, cumulative, startM), b = pointAlong(points, cumulative, endM), out: [number, number][] = [[a.lon, a.lat]];
+  for (let i = 1; i < points.length - 1; i++) if (cumulative[i]! > startM && cumulative[i]! < endM) out.push([points[i]!.lon, points[i]!.lat]);
+  out.push([b.lon, b.lat]);
+  return out;
+}
+
 /** One forecast sample along the route: where, and the hour it is read at. */
 export interface RouteSample {
   readonly atM: number;

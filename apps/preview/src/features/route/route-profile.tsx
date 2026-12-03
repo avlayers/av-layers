@@ -145,7 +145,7 @@ export function RouteProfileChart({ profile, units, reference, timeZone, tall, o
 }
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */
-function roundShown(m: number, units: UnitSystem): number {
+export function roundShown(m: number, units: UnitSystem): number {
   const step = units === 'imperial' ? 500 * 0.3048 : 100;
   return Math.round(m / step) * step;
 }

@@ -6,9 +6,10 @@ import type { Map } from 'maplibre-gl';
 import { RouteEditor } from './route-editor';
 import { RouteForecast } from './route-forecast';
 import { groundAlong, releaseGround } from './route-ground';
-import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, planSamples, pointAlong, type Turnpoint } from './route-model';
+import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, type Turnpoint } from './route-model';
 import { hourConditions, hourSamples, startHours } from './route-hours';
-import { groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
+import { condition, CONDITION_COLOUR, conditionRuns, groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
+import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteProfile, type Sheet } from './route-strip';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
@@ -114,6 +115,23 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
 
   // The map follows the route; the profile follows the route, speed, build and start hour.
   const stopEditor = effect(() => { editor.setPoints(points.value); });
+  // The line wears the forecast once it matches the route on screen: each stretch's condition and each leg's wind.
+  const stopReading = effect(() => {
+    const p = profile.value, units = view.intent.value.units as UnitSystem;
+    if (!p || p.points !== points.value) { editor.setReading([]); return; }
+    const length = p.cumulative.at(-1) ?? 0, ground = p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM));
+    const runs = conditionRuns(p.samples, p.values.map((value, i) => condition(value, ground[i]!)), length);
+    const features: GeoJSON.Feature[] = runs.flatMap(([start, end, kind]) => kind === 'none' ? [] : [{
+      type: 'Feature' as const, properties: { colour: CONDITION_COLOUR[kind] }, geometry: { type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) }
+    }]);
+    legWinds(p.points, p.samples, p.values).forEach((leg, i) => {
+      if (leg.towardDeg === null || leg.speedMps === null) return;
+      // A third of the way along, clear of the leg's insert handle.
+      const at = pointAlong(p.points, p.cumulative, p.cumulative[i]! + (p.cumulative[i + 1]! - p.cumulative[i]!) / 3);
+      features.push({ type: 'Feature', properties: { toward: leg.towardDeg, label: `${displayedWindSpeed(leg.speedMps, units) ?? 0} ${windSpeedUnitLabel(units)}` }, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } });
+    });
+    editor.setReading(features);
+  });
   let timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | null = null;
   const stopProfile = effect(() => {
     const p = points.value, speed = speedKmh.value, pinned = build.value, at = frame.value;
@@ -206,7 +224,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     clear() {},
     destroy() {
       clearTimeout(timer); controller?.abort(); hourController?.abort();
-      stopEditor(); stopProfile(); stopHours();
+      stopEditor(); stopReading(); stopProfile(); stopHours();
       render(null, host.root);
       editor.destroy();
       releaseGround();

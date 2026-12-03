@@ -1,11 +1,12 @@
 import type { FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { COARSE_MEDIA } from '../../platform/layout';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
-const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
-const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron';
-const LAYERS = [CASING, LINE, ARROWS, MID, TP, LABEL, CURSOR];
+const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
+const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow';
+const LAYERS = [CASING, LINE, READING, ARROWS, WIND, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
 /** A leg shorter than this on screen shows no insert handle. */
@@ -41,6 +42,7 @@ export class RouteEditor implements MapChannel {
   private points: Turnpoint[] = [];
   private selectedIndex: number | null = null;
   private cursor: { lat: number; lon: number } | null = null;
+  private reading: GeoJSON.Feature[] = [];
   private gesture: Gesture | null = null;
   private consumedUntil = 0;
   private theme: MapTheme;
@@ -82,6 +84,15 @@ export class RouteEditor implements MapChannel {
     this.cursor = at;
     // Its own one-point source: scrubbing the profile never re-tiles the route.
     (this.options.map.getSource(CURSOR_SOURCE) as GeoJSONSource | undefined)?.setData(this.cursorFeatures());
+  }
+
+  /**
+   * The forecast along the line: stretches (LineStrings with `colour`) drawn over it, and per-leg wind (Points with
+   * `toward` degrees and a `label`); empty while the forecast is loading or stale.
+   */
+  setReading(features: GeoJSON.Feature[]): void {
+    this.reading = features;
+    (this.options.map.getSource(READING_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
   }
 
   private cursorFeatures(): GeoJSON.FeatureCollection {
@@ -192,6 +203,9 @@ export class RouteEditor implements MapChannel {
     map.setPaintProperty(LABEL, 'text-color', ['case', ['get', 'selected'], '#ffffff', c.text]);
     map.setPaintProperty(CURSOR, 'circle-stroke-color', c.line);
     if (map.hasImage(CHEVRON)) map.updateImage(CHEVRON, chevron(c.line));
+    if (map.hasImage(WIND_ARROW)) map.updateImage(WIND_ARROW, windArrow(c.line, c.casing));
+    map.setPaintProperty(WIND, 'text-color', c.text);
+    map.setPaintProperty(WIND, 'text-halo-color', c.casing);
   }
 
   clear(): void {}
@@ -210,8 +224,8 @@ export class RouteEditor implements MapChannel {
     this.container.style.cursor = '';
     try {
       for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
-      for (const id of [SOURCE, CURSOR_SOURCE]) if (map.getSource(id)) map.removeSource(id);
-      if (map.hasImage(CHEVRON)) map.removeImage(CHEVRON);
+      for (const id of [SOURCE, CURSOR_SOURCE, READING_SOURCE]) if (map.getSource(id)) map.removeSource(id);
+      for (const id of [CHEVRON, WIND_ARROW]) if (map.hasImage(id)) map.removeImage(id);
     } catch { /* the style is already gone */ }
   }
 
@@ -219,12 +233,20 @@ export class RouteEditor implements MapChannel {
     const { map } = this.options;
     if (this.destroyed || map.getSource(SOURCE)) return;
     if (!map.isStyleLoaded?.()) { map.once('idle', this.install); return; }
-    const c = colours(this.theme);
+    const c = colours(this.theme), finger = matchMedia(COARSE_MEDIA).matches;
     map.addSource(SOURCE, { type: 'geojson', data: this.features() });
+    map.addSource(READING_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: this.reading } });
     if (!map.hasImage(CHEVRON)) map.addImage(CHEVRON, chevron(c.line), { pixelRatio: 2 });
+    if (!map.hasImage(WIND_ARROW)) map.addImage(WIND_ARROW, windArrow(c.line, c.casing), { pixelRatio: 2 });
     const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
-    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': 6, 'line-opacity': 0.9 } });
-    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': 2.5 } });
+    // Thicker on a phone, to read in sunlight and take a finger.
+    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
+    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
+    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: line, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': finger ? 4 : 3 } });
+    map.addLayer({ id: WIND, type: 'symbol', source: READING_SOURCE, filter: ['==', ['geometry-type'], 'Point'], layout: {
+      'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': [0, 1.4], 'text-allow-overlap': true
+    }, paint: { 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: line, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
     map.addLayer({ id: MID, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'mid'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': c.line } });
     map.addLayer({ id: TP, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], paint: {
@@ -429,6 +451,16 @@ export class RouteEditor implements MapChannel {
     const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
     this.container.style.cursor = hit ? (hit.kind === 'tp' ? 'grab' : 'copy') : '';
   };
+}
+
+/** A wind arrow pointing up (rotated to where the wind blows), drawn at 2× in `colour` on a `halo`. */
+function windArrow(colour: string, halo: string): ImageData {
+  const size = 40, canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  context.beginPath(); context.moveTo(20, 4); context.lineTo(31, 33); context.lineTo(20, 26); context.lineTo(9, 33); context.closePath();
+  context.lineJoin = 'round'; context.lineWidth = 4; context.strokeStyle = halo; context.stroke();
+  context.fillStyle = colour; context.fill();
+  return context.getImageData(0, 0, size, size);
 }
 
 /** The line's direction chevron, drawn at 2× in `colour`. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  planSamples, pointAlong, sampleRequests, simplify
+  pathBetween, planSamples, pointAlong, sampleRequests, simplify
 } from './route-model';
 
 const HOUR = 3_600_000;
@@ -21,6 +21,15 @@ describe('route geometry', () => {
     expect(mid.leg).toBe(0);
     expect(mid.lon).toBeCloseTo(0.5, 3);
     expect(pointAlong(points, cumulative, cumulative[2]! + 1000)).toMatchObject({ lat: 1, lon: 1, leg: 1 });
+  });
+
+  it('cuts the line between two distances, through the turnpoints', () => {
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }, { lat: 1, lon: 1 }], cumulative = cumulativeM(points);
+    const path = pathBetween(points, cumulative, cumulative[1]! / 2, cumulative[1]! + cumulative[1]! / 2);
+    expect(path).toHaveLength(3);
+    expect(path[1]).toEqual([1, 0]);
+    expect(path[0]![0]).toBeCloseTo(0.5, 3);
+    expect(pathBetween(points, cumulative, 0, 1000)).toHaveLength(2);
   });
 
   it('keeps the corners of a drawn stroke', () => {

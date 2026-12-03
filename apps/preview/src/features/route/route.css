@@ -76,7 +76,8 @@
   [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
   [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
 }
-@media (max-width: 520px) { .route-start { display: none; } }
+/* A phone keeps the verdict and distance whole; the hour row and the profile carry the times. */
+@media (max-width: 520px) { .route-times { display: none; } }
 @media (max-width: 400px) {
   .route-distance { font-size: 14px; }
   .route-summary { gap: 6px; }
