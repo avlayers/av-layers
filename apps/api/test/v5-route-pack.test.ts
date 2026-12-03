@@ -74,6 +74,8 @@ describe('route packs', () => {
       const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
       expect(served.some(value => value.liftMslM !== null)).toBe(true);
       packed.forEach((value, i) => expectSame(value, served[i]!));
+      // The fixture's lift top at fine cell (20, 18) rises 10 m a frame from 310.25 m.
+      expect(packed[7]!.liftMslM).toBeCloseTo(310.25 + index * 10, 0);
     }
     expect([...days]).toEqual([1]);
   });
