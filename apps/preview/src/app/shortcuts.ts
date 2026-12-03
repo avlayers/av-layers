@@ -2,7 +2,7 @@ import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
-import { ASCENT_OFF, NO_WIND, REFERENCE_OFF, rowField } from '../features/controls/field-overlays';
+import { ALL_MOTION_LAYER, ASCENT_OFF, NO_WIND, REFERENCE_OFF, rowField } from '../features/controls/field-overlays';
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"],[role="radio"]';
@@ -91,7 +91,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'L': commands.selectLayer('lift'); return true;
       case 'T': commands.selectLayer('thermal-velocity'); return true;
       // Convergence drawn with terrain and wave stays as it is.
-      case 'C': if (cur.requestedLayer !== 'bl-w') commands.selectLayer('bl-convergence'); return true;
+      case 'C': if (cur.requestedLayer !== ALL_MOTION_LAYER) commands.selectLayer('bl-convergence'); return true;
       case 'K': commands.selectLayer('star-rating'); return true;
       case 'V': commands.selectPreviousField(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
