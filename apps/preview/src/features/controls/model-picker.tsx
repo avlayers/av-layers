@@ -1,4 +1,3 @@
-import { FORECAST_DISCLAIMER } from '@av/contracts/safety';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
@@ -38,7 +37,6 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
             {choice.km ? <span class="model-choice-km">{choice.km}</span> : null}
           </button>
         ))}
-        <p class="model-disclaimer">{FORECAST_DISCLAIMER}</p>
       </div>
     </details>
   );

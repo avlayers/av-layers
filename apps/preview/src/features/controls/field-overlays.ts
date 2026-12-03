@@ -28,7 +28,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<RowField, OverlaySet>> = {
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
 /** Why a control does nothing; the row, the keys and the dock say it the same way. */
-export const NO_WIND = 'This model has no wind to draw';
+export const NO_WIND = 'No wind in this model';
 export const ASCENT_OFF = 'Ascent only needs Convergence';
 /** The layer the Convergence Field draws with terrain flow and wave left in. */
 export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;

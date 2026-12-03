@@ -1,5 +1,4 @@
 import type { UnitSystem } from '@av/client';
-import { FORECAST_DISCLAIMER } from '@av/contracts/safety';
 import { useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour } from '../point/point-card';
@@ -63,7 +62,7 @@ export function RouteStrip(props: StripProps) {
           : <div class="route-profile" data-empty aria-busy="true" />}
         {props.drawing ? <p class="route-note" role="status">Draw the route with one stroke</p> : null}
       </div>
-      <p class="route-fine" title={FORECAST_DISCLAIMER}>{`Not a flight plan · model estimate, still air, ${speedText(props.speedKmh, units)}`}</p>
+      <p class="route-fine">{`Still air, ${speedText(props.speedKmh, units)}`}</p>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={!collapsed} aria-controls="route-profile"
           aria-label={`${collapsed ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${times ? `, ${times.replace('→', 'to')}` : ''}`}
