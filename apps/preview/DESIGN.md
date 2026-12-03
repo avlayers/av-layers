@@ -20,6 +20,7 @@ both pages:
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
 `@layer features { … }`; `@av/windgram` wraps its adopted sheets the same way.
+`!important` appears only in `base.css`.
 
 ## Tokens
 
@@ -68,6 +69,10 @@ more than the class.
   `outline-offset: var(--av-focus-inset)`; nothing else restyles the ring.
 - Motion: `base.css` stops every animation and transition under reduced
   motion; a busy control keeps a static cue.
+- Hit areas: `base.css` pads every button and summary to `--av-hit` (44 px)
+  with `::before`. Where neighbours touch, a view trims the pad so they split
+  the gap. Keep `overflow` visible on a control's ancestors so the pad stays
+  whole.
 
 ## Breakpoints
 
@@ -79,6 +84,8 @@ more than the class.
 | short | `(max-height: 560px)` |
 | hover | `(hover: hover)` |
 | touch | `(hover: none) and (pointer: coarse)` |
+
+Scripts read their queries from [`platform/layout.ts`](src/platform/layout.ts).
 
 ## Popovers and dismissal
 
@@ -94,7 +101,10 @@ planner its undo and delete keys.
 ## Models, views, commands
 
 - A model (`*-model.ts`) is pure and tested in Node: labels, lists, notes.
-- A view (TSX) reads its store slice, formats, and calls `PreviewCommands`.
+- A view (TSX) takes `{ store, commands }`, reads its store slice, formats,
+  and calls `PreviewCommands`. `app.tsx` only lays the views out.
+- DOM side effects of a choice (closing its popover) belong to the dismiss
+  stack.
 - Imperative islands (`timeline-view.ts`, `wind-controls.ts`,
   `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`) stay imperative where
   per-frame cost matters. Only they set `innerHTML`.
@@ -125,13 +135,6 @@ for a 44 px target.
 Sentence case; labels up to three words; titles and toasts up to 40
 characters, without em-dash clauses; keys named with `aria-keyshortcuts`.
 
-## Targets (PR C)
+## Targets
 
-- Selector specificity at most `0,2,0`; `!important` only in `base.css` (the
-  phone point-card transform still uses one).
-- Every control's hit area at least 44 px, padded by `::before`.
-- Document `keydown` and `pointerdown` listeners live only in the dismiss stack
-  and [`app/shortcuts.ts`](src/app/shortcuts.ts) (the field hover card, site
-  search and route planner keep their own). Commands leave DOM side effects
-  to primitives.
-- Scripts read media queries from [`platform/layout.ts`](src/platform/layout.ts).
+- Selector specificity at most `0,2,0`.
