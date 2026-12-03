@@ -17,7 +17,7 @@ export interface NumericMapKind {
   readonly source: Pick<FieldMapSource, 'warm' | 'unsupported' | 'dispose'> & { load(request: FieldViewRequest): Promise<MosaicBox | 'unavailable'> };
   grid(build: PinnedBuild): Grid | null;
   /** `mosaic` is one this kind's source loaded, on `grid` (this kind's grid of its build); `ascentOnly` hides sink of up/down layers. */
-  picture(mosaic: MosaicBox, layer: LayerId, grid: Grid | null, ascentOnly?: boolean): NumericPicture;
+  picture(mosaic: MosaicBox, layer: LayerId, grid: Grid | null, theme: MapTheme, ascentOnly?: boolean): NumericPicture;
   /** The 1024-entry RGBA ramp `picture` positions index; the same array for the same layer and theme. */
   ramp(layer: LayerId, theme: MapTheme): Uint8Array;
 }
@@ -39,14 +39,14 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
   const ramps = new Map<string, Uint8Array>();
   return {
     draws: layer => !!scalarLayer(layer), group: layer => layer, source, grid: build => surfaceGrid(build, 'native'),
-    picture(box, layer, grid, ascentOnly = false) {
+    picture(box, layer, grid, theme, ascentOnly = false) {
       const mosaic = box as FieldMosaic, record = scalarLayer(layer)!, [low, high] = record.range, spec = LAYERS[layer];
       const units = mosaic.scale * scalarScale(layer, grid);
       return {
         values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
         offset: mosaic.offset, scale: mosaic.scale, rampLow: low * units, rampSpan: (high - low) * units,
         zeroNoLift: spec.zeroOnNoLiftInterpolation || !!record.veil,
-        hideNonPositive: spec.hideNonPositiveValues || (canHideSink(layer) && (ascentOnly || mosaic.stride > 1)), noLift: record.veil ?? CLEAR, nearest: !!record.nearest, hazardShare: !!record.hazardShare
+        hideNonPositive: spec.hideNonPositiveValues || (canHideSink(layer) && (ascentOnly || mosaic.stride > 1)), noLift: record.veil?.[theme] ?? CLEAR, nearest: !!record.nearest, hazardShare: !!record.hazardShare
       };
     },
     ramp(layer, theme) {

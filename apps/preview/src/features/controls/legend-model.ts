@@ -16,8 +16,8 @@ export interface LegendModel {
   readonly cutoff: string;
   /** Set on up/down layers, which can hide sink: whether they do. */
   readonly ascentOnly?: boolean;
-  /** CSS colour of the veil over cells the layer did not evaluate, when it has one. */
-  readonly notEvaluated?: string;
+  /** CSS background and word for cells the layer did not evaluate or hatched as a hazard, when it has them. */
+  readonly veil?: { readonly color: string; readonly label: string };
 }
 
 const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval') ? 'Mean to this time' : '';
@@ -75,8 +75,8 @@ function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: n
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
 function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
-  if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer);
-  if (bands) return bandLegend(build, layer, bands, help, units, ascentOnly);
+  if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer, theme);
+  if (bands) return bandLegend(build, layer, bands, help, units, theme, ascentOnly);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
   const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
   // Metric keeps one decimal; converted units round to tens.
@@ -94,14 +94,23 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   };
 }
 
-/** A stepped layer with labelled bands (stars): a swatch per visible band, then the veil and its word. */
-function labelledBandLegend(build: PinnedBuild, layer: LayerId): LegendModel {
-  const { bands, bandLabels, veil, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
-  const css = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 255).toFixed(2)})`;
-  const stops = bands!.slice(1).map((band, i) => ({ color: band.color, label: bandLabels![i]! }));
+const rgba = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 255).toFixed(2)})`;
+/** Land each star swatch is blended over, so a faint band looks as it does on the map. */
+const swatchLand = (theme: MapTheme): readonly [number, number, number] => theme === 'slate' ? [44, 50, 58] : [224, 226, 222];
+
+/** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
+function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
+  const { stops, bandLabels, veil, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
+  const land = swatchLand(theme), landCss = rgba([...land, 255]);
+  // `bandStops` writes two stops per band; the first band is clear.
+  const swatches = bandLabels!.map((label, i) => {
+    const { r, g, b, a } = stops[theme][2 * (i + 1)]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
+    return { color: rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]), label };
+  });
+  const line = veil && rgba(veil[theme]);
   return {
-    title: name, unitLabel: name, reference: help, noLift: '', cutoff: '',
-    stops: veil ? [...stops, { color: css(veil), label: veilLabel ?? 'not evaluated' }] : stops
+    title: name, unitLabel: name, reference: help, noLift: '', cutoff: '', stops: swatches,
+    ...line ? { veil: { color: `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}`, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }
 
@@ -119,8 +128,8 @@ export function convergenceLinesNote(build: PinnedBuild, units: UnitSystem): str
 
 const WHOLE_MOTION_CONVERGENCE_HELP = 'Rising and sinking air, upper boundary layer';
 /** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands. */
-function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, help: string, units: UnitSystem, ascentOnly: boolean): LegendModel {
-  const record = scalarLayer(layer), veil = record?.veil;
+function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, help: string, units: UnitSystem, theme: MapTheme, ascentOnly: boolean): LegendModel {
+  const record = scalarLayer(layer), veil = record?.veil?.[theme];
   const hidesSink = canHideSink(layer), bands = hidesSink && ascentOnly ? all.filter((_, i) => (all[i + 1]?.from ?? 1) > 0) : all, descriptor = build.manifest.descriptors.layers[layer], shown = displayUnit(descriptor.units, units), name = shortLayerName(layer, descriptor);
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null, scale = scalarScale(layer, grid);
   // Whole-unit labels (ft/min) round to at most half the narrowest band, so each edge keeps its own label and stays near its value.
@@ -141,6 +150,6 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     noLift: lines,
     cutoff: km ? `Scaled to ${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
-    ...veil ? { notEvaluated: `rgb(${veil[0]} ${veil[1]} ${veil[2]} / ${(veil[3] / 255).toFixed(2)})` } : {}
+    ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };
 }

@@ -859,8 +859,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 .point-stars-glyphs { display: inline-flex; gap: 4px; margin-left: 6px; }
 .point-glyph { flex: none; }
 .point-glyph.is-cap { color: var(--point-cap); }
-.point-glyph.is-hazard { color: #d03a2f; }
-.point-hazard { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: #d03a2f; font-size: 15px; font-weight: 800; }
+.point-glyph.is-hazard { color: #8e2633; }
+.point-hazard { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: #8e2633; font-size: 15px; font-weight: 800; }
 .point-line { height: 22px; overflow: hidden; color: #2a3648; font-size: 13.5px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
 .point-value.is-cap { color: var(--point-cap); font-weight: 750; text-decoration: underline 2px; text-underline-offset: 3px; }
 .point-ref { color: #5b687a; font-size: 10.5px; font-weight: 650; }
@@ -1101,6 +1101,7 @@ a { color: #1c6b8a; }
 @media (hover: none) and (pointer: coarse) { #shortcut-help { display: none; } }
 #app[data-chrome="dark"] #shortcut-help > summary, #app[data-chrome="dark"] .shortcut-help-body { background: #0f172a; border-color: #334155; color: #cbd5e1; }
 .ribbon-veil { margin: 4px 0 0; }
+.ribbon-veil .mini-chip i { width: 18px; height: 10px; }
 
 /*
  * The Field row: four Field segments, the wind, cloud and rain toggles, and ⋯. Every slot keeps its place and
