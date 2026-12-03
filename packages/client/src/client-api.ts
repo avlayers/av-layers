@@ -400,6 +400,8 @@ export class ApiClient {
   async routePack(build: PinnedBuild, block: readonly [number, number], chunk: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
     const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&frames=${chunk}`, signal, 'application/octet-stream', async response => {
+      // The sent length is the compressed one, so it only bounds the pack from below.
+      if (Number(response.headers.get('content-length')) > MAX_ROUTE_PACK_BYTES) throw new InvalidApiResponseError('route pack is too large');
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (bytes.byteLength > MAX_ROUTE_PACK_BYTES) throw new InvalidApiResponseError('route pack is too large');
       return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');

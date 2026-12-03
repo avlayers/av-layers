@@ -238,7 +238,8 @@ export function cellsFromRange(plan: SamplePlan, bytes: Uint8Array): Cell[] {
   });
 }
 
-export function sampleCells(plan: SamplePlan, cells: readonly Cell[], layer: LayerId | ReductionSpec): Sample {
+/** The sample `plan` reads from `cells`; `retainNoLiftValue` keeps a no-lift sample's own value. */
+export function sampleCells(plan: { readonly contributors: readonly Contributor[] }, cells: readonly Cell[], layer: LayerId | ReductionSpec, retainNoLiftValue = false): Sample {
   if (!plan.contributors.length || cells.length !== plan.contributors.length) throw new RangeError('cell count does not match sample plan');
   const scratch = reductionBuffer(cells.length);
   for (let i = 0; i < cells.length; i++) {
@@ -248,7 +249,7 @@ export function sampleCells(plan: SamplePlan, cells: readonly Cell[], layer: Lay
     scratch.weights[i] = contributor.weight; scratch.rows[i] = contributor.row; scratch.columns[i] = contributor.column;
   }
   const result: Sample = { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
-  reduceCells(scratch, cells.length, reductionSpec(layer), result);
+  reduceCells(scratch, cells.length, reductionSpec(layer), result, retainNoLiftValue);
   return result;
 }
 

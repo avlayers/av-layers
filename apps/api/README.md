@@ -33,7 +33,7 @@ pnpm --filter @av/api build
 
 `/samples?points=lat,lon;lat,lon` batches coordinates in request order.
 `/route-pack?block=x,y&frames=n` returns the route planner's layers for one
-16 × 16 block of native grid cells over 24 frames; the layout lives in
+16 × 16 block of route grid cells over 24 frames; the grid and layout live in
 [route-pack.ts](../../packages/contracts/src/route-pack.ts).
 `/profile?lat=...&lon=...` returns scalars, vertical levels, and derived
 diagnostics for the native grid cell identified by `cell`. `frame` selects

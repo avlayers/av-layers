@@ -97,7 +97,7 @@ function sampleParts(plan: PointPlan, mode: 'span' | 'rows' | 'records'): Sample
   }));
 }
 
-function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 'span'): SampleRange[] {
+function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 'span', gapBytes = 0): SampleRange[] {
   const byShard = new Map<string, SamplePart[]>();
   for (const plan of plans) {
     if (!plan.packed || !plan.shard) continue;
@@ -111,7 +111,7 @@ function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 's
     let previous: SampleRange | undefined;
     for (const part of group) {
       const range = part.packed.byteRange;
-      if (previous && range.offset <= previous.offset + previous.length) {
+      if (previous && range.offset <= previous.offset + previous.length + gapBytes) {
         previous.length = Math.max(previous.length, range.offset + range.length - previous.offset);
         previous.parts.push(part);
       } else { previous = { shard: part.plan.shard!, ...range, parts: [part] }; ranges.push(previous); }
@@ -134,10 +134,11 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
 
 /**
  * Each point's samples keyed `frame/layer`, with raw status codes; every selected frame and layer is present.
- * `maxBytes` caps the bytes read from R2.
+ * `read.maxBytes` caps the bytes read from R2, `read.gapBytes` joins ranges this close into one read, and
+ * `read.retainNoLiftValue` keeps no-lift samples' own values.
  * A layer several surfaces publish takes the sample of the last one in the manifest.
  */
-export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], maxBytes = MAX_SAMPLE_RANGE_BYTES): Promise<Map<string, Sample & { surfaceId: string }>[]> {
+export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], read: { readonly maxBytes: number; readonly gapBytes: number; readonly retainNoLiftValue: boolean } = { maxBytes: MAX_SAMPLE_RANGE_BYTES, gapBytes: 0, retainNoLiftValue: false }): Promise<Map<string, Sample & { surfaceId: string }>[]> {
   const releases: (() => void)[] = [];
   try {
     const plans: PointPlan[] = [];
@@ -179,7 +180,8 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
       }
     }
     const rangeBytes = (ranges: SampleRange[]) => ranges.reduce((total, range) => total + range.length, 0);
-    let ranges = sampleRanges(plans);
+    const { maxBytes } = read;
+    let ranges = sampleRanges(plans, 'span', read.gapBytes);
     // Keep one-wave reads narrow; scattered queries split further to retain the byte budget.
     if (ranges.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST || rangeBytes(ranges) > maxBytes) {
       const rows = sampleRanges(plans, 'rows');
@@ -202,7 +204,7 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
     for (const { point, surface, jobs, plan, packed, cells } of plans) for (const job of jobs) {
       const contributors = cells.get(job.channel);
       if (packed && (!contributors || packed.contributorRanks.some((_, index) => !contributors[index]))) fail(503, 'publication-invalid', 'Sample range lacks a contributor');
-      const value = plan && contributors ? sampleCells(plan, contributors, publishedReduction(job.layer, m.descriptors.layers[job.layer]))
+      const value = plan && contributors ? sampleCells(plan, contributors, publishedReduction(job.layer, m.descriptors.layers[job.layer]), read.retainNoLiftValue)
         : { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
       values[point]!.set(`${job.frameId}/${job.layer}`, { ...value, surfaceId: surface.id });
     }

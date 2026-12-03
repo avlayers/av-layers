@@ -5603,7 +5603,7 @@
                 }
               }
             },
-            "description": "Route layers for one 16 × 16 block of native grid cells over 24 frames; layout in `@av/contracts/route-pack`"
+            "description": "Route layers for one 16 × 16 block of route grid cells over 24 frames; layout in `@av/contracts/route-pack`"
           },
           "400": {
             "content": {

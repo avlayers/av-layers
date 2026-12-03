@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { multiPointSampleResponseSchema, type LayerId } from '@av/contracts';
-import { decodeRoutePack, ROUTE_LAYERS, type RoutePack } from '@av/contracts/route-pack';
-import { routePackReads, routePackValues, routeSampleValues, type PinnedBuild } from '@av/client';
+import { prepareGridGeometry } from '@av/contracts/geometry';
+import { decodeRoutePack, ROUTE_LAYERS, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
+import { routePackReads, routePackValues, routeSampleValues, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { serveSamples } from '../src/sample';
 import { serveRoutePack } from '../src/route-pack';
 import { NOW, createV5Fixture } from './v5-fixture';
@@ -27,38 +28,55 @@ async function samples(f: ReturnType<typeof fixture>, points: readonly { lat: nu
 }
 
 describe('route packs', () => {
-  it('match /samples at lattice points and interpolate smooth layers between them', async () => {
-    const f = fixture(), build: PinnedBuild = { manifest: f.manifest, templates: {}, expiresAtMs: Date.parse(f.manifest.expiresAt) };
-    const frame = f.manifest.frames[1]!.id;
-    // Lattice points (11.25° apart) and points between them, inside the fine surface's band and outside it.
-    const points = [{ lat: 9, lon: -168.75 }, { lat: 1, lon: 22.5 }, { lat: 8.5, lon: -160 }, { lat: 4.25, lon: 30.1 }, { lat: 0.4, lon: 100.3 }];
-    const { reads, packs } = routePackReads(build, points.map(point => ({ ...point, frame })));
+  const build = (f: ReturnType<typeof fixture>): PinnedBuild => ({ manifest: f.manifest, templates: {}, expiresAtMs: Date.parse(f.manifest.expiresAt) });
+  async function fromPacks(f: ReturnType<typeof fixture>, points: readonly { lat: number; lon: number }[], frame: string) {
+    const pinned = build(f), { reads, packs } = routePackReads(pinned, points.map(point => ({ ...point, frame })));
     const loaded = new Map<string, RoutePack>();
     for (const { key, block, chunk } of packs) {
       const response = await pack(f, block.join(','), chunk);
       expect(response.status).toBe(200);
       loaded.set(key, decodeRoutePack(new Uint8Array(await response.arrayBuffer())));
     }
-    const fromPacks = reads.map(read => routePackValues(read, loaded)), served = await samples(f, points, frame);
-    fromPacks.forEach((value, i) => {
-      const truth = served[i]!;
-      expect(value).not.toBeNull();
-      expect(value!.covered).toBe(truth.covered);
-      expect(value!.hazard).toBe(truth.hazard);
-      expect(value!.windMps).toBeCloseTo(truth.windMps!, 1);
-      expect(value!.lclM).toBeCloseTo(truth.lclM!, 1);
-      if (i < 2) expect(value).toEqual({ ...truth, windMps: value!.windMps, windFromDeg: value!.windFromDeg, liftMslM: value!.liftMslM, liftAglM: value!.liftAglM, lclM: value!.lclM, wStarMps: value!.wStarMps, climbMps: value!.climbMps, thermalTopM: value!.thermalTopM, cloudBaseM: value!.cloudBaseM });
-    });
+    return reads.map(read => routePackValues(pinned, read, loaded));
+  }
+  // Packs keep values to a hundredth, or a tenth past ±327.
+  const expectSame = (value: RouteSampleValues | null, truth: RouteSampleValues) => {
+    expect(value).not.toBeNull();
+    for (const [key, expected] of Object.entries(truth)) {
+      const actual = (value as unknown as Record<string, unknown>)[key];
+      if (typeof expected === 'number') expect(Math.abs((actual as number) - expected), key).toBeLessThanOrEqual(key === 'windFromDeg' ? 0.5 : 0.051);
+      else expect(actual, key).toEqual(expected);
+    }
+  };
+  // Fine grid cell coordinates (the packs' grid) to points, around the fine band's no-lift and unavailable cells and across the seam.
+  const at = (f: ReturnType<typeof fixture>, cells: readonly [number, number][]) => {
+    const geometry = prepareGridGeometry(routePackSurface(f.manifest.surfaces)!.grid);
+    return cells.map(([x, y]) => geometry.gridToGeographic(x, y)!);
+  };
+  const CELLS: [number, number][] = [[4, 17], [3.5, 17], [4.4, 16.5], [4.6, 17.3], [5.5, 17.5], [5.2, 16.8], [10.3, 17.7], [20, 18], [63.4, 17.2], [0.25, 18.5], [30.1, 16.2], [12, 3], [12.5, 30.5]];
+
+  it('match /samples at cells and between them, at no-lift edges and across the seam', async () => {
+    const f = fixture(), frame = f.manifest.frames[1]!.id, points = at(f, CELLS);
+    const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
+    expect(served.some(value => value.noLift)).toBe(true);
+    expect(served.some(value => value.liftMslM !== null)).toBe(true);
+    packed.forEach((value, i) => expectSame(value, served[i]!));
+  });
+
+  it('match /samples in the second day of hours', async () => {
+    const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1) });
+    const frame = f.manifest.frames[25]!.id, points = at(f, CELLS);
+    const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
+    packed.forEach((value, i) => expectSame(value, served[i]!));
   });
 
   it('reads nothing for a frame past the run or a point off the grid', () => {
-    const f = fixture(), build: PinnedBuild = { manifest: f.manifest, templates: {}, expiresAtMs: Date.parse(f.manifest.expiresAt) };
-    const { reads, packs } = routePackReads(build, [{ lat: 9, lon: 0, frame: null }, { lat: 60, lon: 0, frame: f.manifest.frames[0]!.id }]);
+    const f = fixture(), { reads, packs } = routePackReads(build(f), [{ lat: 9, lon: 0, frame: null }, { lat: 60, lon: 0, frame: f.manifest.frames[0]!.id }]);
     expect(reads).toEqual([null, null]);
     expect(packs).toEqual([]);
   });
 
-  it('rejects blocks outside the lattice and frames past the run', async () => {
+  it('rejects blocks outside the grid and frames past the run', async () => {
     const f = fixture();
     await expect(pack(f, '9,0')).rejects.toMatchObject({ status: 400 });
     await expect(pack(f, '0,0', 5)).rejects.toMatchObject({ status: 400 });

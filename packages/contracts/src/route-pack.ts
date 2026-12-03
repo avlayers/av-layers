@@ -26,6 +26,14 @@ export const MAX_ROUTE_PACK_BYTES = 1 << 20;
 export const ROUTE_PACK_NULL = -32768;
 const MAGIC = 0x50525641; // "AVRP" little-endian
 
+/**
+ * The surface whose grid packs follow: the fine surface where a build has one, so lift keeps its terrain detail;
+ * layers on a coarser surface are sampled at its cells.
+ */
+export function routePackSurface<S extends { readonly kind: string; readonly grid: Grid }>(surfaces: readonly S[]): S | undefined {
+  return surfaces.find(surface => surface.kind === 'fine') ?? surfaces.find(surface => surface.kind === 'native');
+}
+
 /** Packs across and down `grid`. */
 export function routePackBlocks(grid: Grid): [number, number] {
   return [Math.ceil(grid.width / ROUTE_PACK_SIDE), Math.ceil(grid.height / ROUTE_PACK_SIDE)];
@@ -45,8 +53,9 @@ export interface RoutePackHeader {
 }
 
 /**
- * One pack: `values` and `flags` hold layer-major, then frame, then point (row-major) entries. A flag is the
- * sample's status code in its low two bits and its support bits above, as the sampler reports them.
+ * One pack: `values` and `flags` hold layer-major, then frame, then cell (row-major) entries. Each entry is the
+ * `/samples` sample at the cell's centre, a no-lift sample keeping its own value; a flag is the sample's status
+ * code in its low two bits and its support bits above.
  */
 export interface RoutePack extends RoutePackHeader {
   readonly values: Int16Array;

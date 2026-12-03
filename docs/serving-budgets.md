@@ -176,10 +176,11 @@ combined byte budget. `/profile` charges each scalar or profile group's
 contiguous span from its first selected channel to its last for the nearest
 covered native cell.
 
-`/route-pack` samples the 256 cells of one sample block × 24 frames × the route
-layers with the `/samples` reader. Its points fill one stored block per shard,
-so it reads one range per shard under a 4 MiB budget; a WRF-NZ Alps pack reads
-about 0.9 MB. Clients reject packs over
+`/route-pack` samples the centres of one 16 × 16 block of the route grid (the
+fine grid, else the native one) × 24 frames × the route layers with the
+`/samples` reader. Ranges within 64 KiB join, so a pack reads one range per
+shard under a 4 MiB budget; a WRF-NZ Alps pack reads about 0.9 MB. Clients
+reduce the cells around a point as `/samples` does and reject packs over
 [`MAX_ROUTE_PACK_BYTES`](../packages/contracts/src/route-pack.ts). Packs are
 immutable per build, so the edge and the browser serve repeats.
 
