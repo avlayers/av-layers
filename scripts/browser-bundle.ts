@@ -23,9 +23,11 @@ interface BundleLimits {
   firstForecastModules?: RegExp;
   /** Entry modules of auxiliary pages; chunks only they reach count toward no budget. */
   auxiliaryEntries?: RegExp;
+  /** CSS gzip budgets for the stylesheets the same chunk groups import. */
+  css?: { entry: number; firstForecast: number; lazy: number };
 }
 
-/** gzip budgets for the preview bundle; the entry may not reach MapLibre GL. */
+/** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. */
 export function browserBundleBudget(limits: BundleLimits): Plugin {
   return {
     name: 'browser-bundle-budget',
@@ -49,6 +51,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       const entry = closure(entries);
       const first = closure([...entry, ...chunks.filter(chunk => limits.firstForecastModules && chunk.moduleIds.some(id => limits.firstForecastModules!.test(id.replaceAll('\\', '/')))).map(chunk => chunk.fileName)]);
       let entryBytes = 0, firstBytes = 0, lazyBytes = 0;
+      const css = { entry: new Set<string>(), firstForecast: new Set<string>(), lazy: new Set<string>() };
       for (const output of chunks) {
         for (const [id, module] of Object.entries(output.modules)) {
           if (!module.renderedLength) continue;
@@ -62,6 +65,10 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
           if (isBuiltin(id)) this.error(`Browser chunk ${output.fileName} imports Node module ${id}`);
         }
         if (!counted.has(output.fileName)) continue;
+        for (const file of output.viteMetadata?.importedCss ?? []) {
+          if (entry.has(output.fileName)) css.entry.add(file);
+          (first.has(output.fileName) ? css.firstForecast : css.lazy).add(file);
+        }
         const bytes = gzipSync(output.code).byteLength;
         if (entry.has(output.fileName)) entryBytes += bytes;
         if (first.has(output.fileName)) firstBytes += bytes;
@@ -70,6 +77,16 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       if (limits.firstForecastModules && first.size === entry.size) this.error('No first-forecast chunk matched; the entry must load the app dynamically');
       if (entryBytes > limits.entry || firstBytes > limits.firstForecast || lazyBytes > limits.lazy || (limits.lazy > 0 && lazyBytes === 0)) {
         this.error(`Browser JS budget exceeded or lazy chunk missing: entry ${entryBytes}/${limits.entry}, first-forecast ${firstBytes}/${limits.firstForecast}, lazy ${lazyBytes}/${limits.lazy} B gzip`);
+      }
+      if (limits.css) {
+        const cssBytes = (files: Set<string>) => [...files].reduce((sum, file) => {
+          const asset = bundle[file];
+          return sum + (asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0);
+        }, 0);
+        const sizes = { entry: cssBytes(css.entry), firstForecast: cssBytes(css.firstForecast), lazy: cssBytes(css.lazy) };
+        if (sizes.entry > limits.css.entry || sizes.firstForecast > limits.css.firstForecast || sizes.lazy > limits.css.lazy) {
+          this.error(`Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);
+        }
       }
     }
   };

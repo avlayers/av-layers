@@ -1,3 +1,4 @@
+@layer features {
 /* The route strip: above the dock on a desktop, above the Field row on a phone; nothing under it moves. */
 #route-strip {
   position: absolute; z-index: 3;
@@ -6,7 +7,7 @@
   width: min(820px, calc(100% - 16px));
   padding: 4px 8px 0;
   border: 1px solid var(--av-border); border-radius: 13px;
-  background: var(--av-surface-glass); backdrop-filter: var(--av-blur-glass); box-shadow: var(--av-shadow-card);
+  background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
   color: var(--av-text); font-size: 12px;
   --route-ground: #8d969f;
   --route-ink: #16324f;
@@ -111,3 +112,4 @@
   border: 0; border-radius: 8px; background: #b42318; color: #fff; font: 700 13px/1 var(--av-font-sans); box-shadow: var(--av-shadow-card); cursor: pointer;
 }
 #map { -webkit-touch-callout: none; }
+}

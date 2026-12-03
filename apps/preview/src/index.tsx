@@ -3,7 +3,7 @@ import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import { createServices, fixtureModel, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
-import './styles/tokens.css';
+import './styles/index.css';
 import './styles/app.css';
 
 const root = document.getElementById('app');
@@ -13,7 +13,8 @@ let activeApp: PreviewApp | null = null;
 
 function showError(error: unknown): void {
   const box = document.createElement('p');
-  box.className = 'toast is-error';
+  box.className = 'toast glass';
+  box.dataset.tone = 'error';
   box.setAttribute('role', 'alert');
   box.textContent = error instanceof Error ? error.message : String(error);
   root!.append(box);

@@ -2,7 +2,8 @@ import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
-import { fieldButton, STAR_POINTS } from '../../layers/channels';
+import { fieldButton } from '../../layers/channels';
+import { glyphHtml } from '../../ui/glyphs';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
 import type { NumericReadout } from './lift-map-overlay';
@@ -23,7 +24,7 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
   return `${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
 }
 
-const STAR = `<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="${STAR_POINTS}" fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
+const STAR = glyphHtml('star', { width: 14, height: 14 });
 /** A star rating to the half star below it. */
 const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 
@@ -34,8 +35,8 @@ const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 export function readoutHtml(readout: NumericReadout, units: UnitSystem): string {
   if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ TOL</span>${readout.status === 'no-lift' ? 'No lift' : formatReadout(readout, units)}`;
   if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>`;
-  const glyph = fieldButton(readout.layer).glyph.map(shape => `<${shape.tag} ${Object.entries(shape.attrs).map(([key, value]) => `${key}="${value}"`).join(' ')}/>`).join('');
-  const lead = `<svg class="readout-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>`;
+  const glyph = fieldButton(readout.layer).glyph;
+  const lead = glyph ? glyphHtml(glyph, { class: 'readout-glyph', width: 15, height: 15, 'stroke-width': '2.2' }) : '';
   const text = formatReadout(readout, units);
   return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(readout.value)) : `<span>${text}</span>`);
 }

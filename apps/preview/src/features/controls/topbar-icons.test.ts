@@ -67,7 +67,7 @@ describe('topbar icon controls, model km resolution badges & composable per-chan
 it('gives Lift and every field layer a Field button glyph and hover copy', () => {
   for (const field of ['lift' as const, ...LAYER_IDS.filter(id => scalarLayer(id) && !layerRecord(id).hidden)]) {
     const record = fieldButton(field);
-    expect(record?.glyph.length, field).toBeGreaterThan(0);
+    expect(record?.glyph, field).toBeDefined();
     expect(record?.detail('classic').length, field).toBeGreaterThan(10);
   }
 });

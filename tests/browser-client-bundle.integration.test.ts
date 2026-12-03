@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
 import { browserBundleBudget } from '../scripts/browser-bundle.js';
@@ -31,4 +34,23 @@ it('bundles the validated ApiClient without forecast or server modules', async (
   expect(emitted.some(id => id.endsWith('/contracts/src/publication.ts'))).toBe(true);
   expect(emitted.some(id => id.endsWith('/contracts/src/point-products.ts'))).toBe(true);
   expect(emitted.some(id => id.includes('/packages/forecast/'))).toBe(false);
+});
+
+it('rejects CSS over its gzip budget', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'css-budget-'));
+  try {
+    await writeFile(join(dir, 'entry.css'), '.a { color: red; }');
+    await writeFile(join(dir, 'entry.js'), "import './entry.css';");
+    const bundle = (entry: number) => build({
+      configFile: false,
+      logLevel: 'silent',
+      root: dir,
+      plugins: [browserBundleBudget({ entry: 100_000, firstForecast: 100_000, lazy: 0, css: { entry, firstForecast: 100_000, lazy: 0 } })],
+      build: { write: false, rollupOptions: { input: join(dir, 'entry.js') } }
+    });
+    await expect(bundle(1)).rejects.toThrow(/Browser CSS budget exceeded: entry \d+\/1/);
+    await expect(bundle(1_000)).resolves.toBeDefined();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

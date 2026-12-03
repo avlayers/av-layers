@@ -1,0 +1,15 @@
+/* <p class="toast glass" data-tone="info|warn|error|busy" role="status|alert" hidden> with a leading .toast-glyph. */
+.toast {
+  display: flex; align-items: center; gap: var(--av-space-3); max-width: 100%; margin: 0; padding: var(--av-space-3) var(--av-space-4) var(--av-space-3) 10px;
+  border: 1px solid #334155; border-radius: 10px; background: var(--av-surface-inverse); color: var(--av-text-inverse); box-shadow: 0 6px 18px #0b1b2840;
+  font-size: var(--av-text-lg); line-height: 1.35; pointer-events: auto; animation: toast-in 0.16s ease-out;
+}
+.toast[hidden] { display: none; }
+.toast[data-tone="info"], .toast[data-tone="busy"] { --tone: var(--av-info); }
+.toast[data-tone="warn"] { --tone: var(--av-warn); }
+.toast[data-tone="error"] { --tone: var(--av-error); box-shadow: inset 3px 0 0 var(--av-error), 0 6px 18px #0b1b2840; }
+.toast-glyph { color: var(--tone); }
+.toast[data-tone="busy"] > .toast-glyph { animation: toast-spin 0.9s linear infinite; }
+.toast button { margin-left: 6px; padding: 3px 10px; border: 0; border-radius: var(--av-radius-pill); background: #f59e0b; color: #0f172a; font: inherit; font-weight: var(--av-weight-strong); cursor: pointer; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes toast-spin { to { transform: rotate(360deg); } }

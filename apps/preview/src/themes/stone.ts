@@ -56,9 +56,5 @@ export const stone: ThemeRecord<'stone'> = {
     borderMajor: 'rgba(82, 90, 100, 0.72)', borderMinor: 'rgba(108, 116, 126, 0.50)',
     aeroText: '#144d82', peakText: '#1f5427', waterText: '#2c689e', waterHalo: 'rgba(245, 248, 250, 0.88)',
     placeText: '#1e2730', poiText: '#4f5964', siteMarker: '#c2410c', textHalo: 'rgba(250, 248, 244, 0.90)'
-  },
-  glyph: [
-    { tag: 'circle', attrs: { cx: '17.5', cy: '6.5', r: '2.6' } },
-    { tag: 'path', attrs: { d: 'M2.5 19.5 9.2 9.5l4.1 5.3 3-3.8 5.2 8.5Z' } }
-  ]
+  }
 };

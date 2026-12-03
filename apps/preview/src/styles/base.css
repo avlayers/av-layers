@@ -1,0 +1,10 @@
+/* Element defaults every page shares; `:where(#app)` scopes the app page at element specificity. */
+:focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
+/* deck.gl writes an inline `outline: none` on the map canvas; its ring draws inward. */
+.maplibregl-canvas:focus-visible { outline: 2px solid var(--av-focus) !important; outline-offset: var(--av-focus-inset); }
+:where(#app) button { font: 13px/1 ui-sans-serif, system-ui, sans-serif; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Important reverses layer order, so this beats every later layer. */
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

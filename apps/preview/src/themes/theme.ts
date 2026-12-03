@@ -74,12 +74,6 @@ export interface BasemapTokens {
   readonly textHalo: string;
 }
 
-/** One SVG element of the 24×24 theme glyph shown in the theme picker. */
-interface GlyphShape {
-  readonly tag: 'circle' | 'ellipse' | 'path' | 'rect';
-  readonly attrs: Readonly<Record<string, string>>;
-}
-
 /**
  * Everything that makes a map theme look the way it does. Code outside `themes/`
  * reads these fields.
@@ -107,5 +101,4 @@ export interface ThemeRecord<Id extends string = string> {
   readonly cloudLegend: readonly MiniScaleStop[];
   readonly rainLegend: readonly MiniScaleStop[];
   readonly basemap: BasemapTokens;
-  readonly glyph: readonly GlyphShape[];
 }

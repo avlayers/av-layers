@@ -1,0 +1,2 @@
+/* Single-purpose classes; this layer wins over features. */
+.glass { backdrop-filter: blur(8px); }

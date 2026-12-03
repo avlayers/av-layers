@@ -1,8 +1,9 @@
-/* Shared design tokens for Preview chrome (Light default & Dark Slate) */
+/* Design tokens: light on :root, dark on #app[data-chrome="dark"] (colour only). Rules: ../../DESIGN.md */
 :root,
 #app {
   --av-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --av-canvas-bg: #dfd9ce;
+  --av-surface-sunken: #dfd9ce;
+  --av-surface-inverse: #0f172ae8;
   --av-surface-glass: #fffffff2;
   --av-surface-popover: #fffffff7;
   --av-surface-subtle: #f4f7faf2;
@@ -13,17 +14,30 @@
   --av-text: #1c2430;
   --av-text-strong: #162434;
   --av-text-muted: #526170;
+  --av-text-inverse: #f1f5f9;
   --av-accent: #16324f;
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
-  --av-focus-ring: #2563eb;
+  --av-focus: #2563eb;
+  --av-focus-inset: -2px;
+  --av-hazard: #d03a2f;
+  --av-info: #7dd3fc;
+  --av-warn: #fbbf24;
+  --av-error: #f87171;
+  --av-elsewhere: color-mix(in srgb, var(--av-accent-on) 30%, transparent);
   --av-shadow-card: 0 8px 24px #0b1b282e;
   --av-shadow-popover: 0 10px 28px #0b1b2840;
-  --av-blur-glass: blur(8px);
+
+  --av-space-3: 8px;
+  --av-space-4: 12px;
+  --av-radius-pill: 999px;
+  --av-text-lg: 13px;
+  --av-weight-strong: 700;
+  --av-disabled: 0.45;
 }
 
 #app[data-chrome="dark"] {
-  --av-canvas-bg: #141c26;
+  --av-surface-sunken: #141c26;
   --av-surface-glass: #111b27eb;
   --av-surface-popover: #111b27f2;
   --av-surface-subtle: #182535;
@@ -37,6 +51,8 @@
   --av-accent: #f59e0b;
   --av-accent-border: #d97706;
   --av-accent-on: #0f172a;
+  --av-focus: #60a5fa;
+  --av-hazard: #ef4444;
   --av-shadow-card: 0 8px 24px #00000070;
   --av-shadow-popover: 0 10px 28px #00000080;
 

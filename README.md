@@ -36,7 +36,8 @@ and app builds.
 For a structural change, compare against a checkout of `main`:
 `pnpm api-golden --baseline ../main` checks every API route and
 `pnpm visual-check --baseline ../main --out output/visual` compares map screenshots
-for every theme.
+for every theme, and `pnpm preview:screens` compares preview chrome states
+against `origin/main` pixel for pixel.
 
 [Local development](docs/development.md) covers test data and server options.
 

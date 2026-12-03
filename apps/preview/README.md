@@ -1,6 +1,7 @@
 # Map preview
 
 Standalone MapLibre GL viewer for forecast tiles and point time series.
+Chrome follows the [design system](DESIGN.md).
 
 Start both the local API and preview map with generated test data from the
 repository root:
@@ -94,7 +95,7 @@ replace a complete overview.
 
 The startup bundle includes MapLibre and triggers Vite’s large-chunk warning.
 The Windgram loads in a separate chunk while the first point card is up.
-[Build checks](vite.config.ts) bound startup and lazy JavaScript transfer (see
+[Build checks](vite.config.ts) bound startup and lazy JavaScript and CSS transfer (see
 [preview performance](../../docs/preview-performance.md)) and reject server modules in the browser output.
 
 Click the map to open a point card beside the point (on a phone, above the
@@ -135,6 +136,7 @@ scalar chart covers builds that publish no native profiles.
 ## Source layout
 
 - [src/index.tsx](src/index.tsx): the only production bootstrap.
+- [src/ui/](src/ui/glyphs.ts): primitives (glyphs, toast) ([DESIGN.md](DESIGN.md)).
 - [src/app.tsx](src/app.tsx): Preact composition, layout and controls.
 - [src/app/create-preview-app.ts](src/app/create-preview-app.ts): composition root. Builds the [context](src/app/context.ts) (store, services, live parts) and the wiring modules, then creates the map channels on `start`. Wiring modules call each other through the shared `PreviewOps` table in [display-ops.ts](src/app/display-ops.ts); views that derive purely from store signals (root chrome, frame status, tile notice) are `effect`s installed by `installDerivedViews`.
 - [display-ops.ts](src/app/display-ops.ts), [forecast-wiring.ts](src/app/forecast-wiring.ts), [url-wiring.ts](src/app/url-wiring.ts), [command-handlers.ts](src/app/command-handlers.ts), [map-wiring.ts](src/app/map-wiring.ts), [page-lifecycle.ts](src/app/page-lifecycle.ts): channel and notice sync, forecast session events, URL write and history restore, UI commands, camera events, and back/forward-cache suspension and disposal.

@@ -2,7 +2,8 @@ import type { UnitSystem } from '@av/client';
 import { FORECAST_DISCLAIMER } from '@av/contracts/safety';
 import { useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
-import { cardHour, CloseGlyph } from '../point/point-card';
+import { cardHour } from '../point/point-card';
+import { Glyph } from '../../ui/glyphs';
 import { triangleKind, type Turnpoint } from './route-model';
 import { RouteProfileChart, type RouteProfile } from './route-profile';
 import type { RouteFormat, Waypoint } from './route-export';
@@ -66,7 +67,7 @@ export function RouteStrip(props: StripProps) {
   const triangle = triangleKind(props.points);
   const times = fresh ? `${cardHour(fresh.startMs, props.timeZone)} → ${cardHour(fresh.startMs + (length ?? 0) / fresh.speedMps * 1000, props.timeZone)}` : '';
   return (
-    <section id="route-strip" class={collapsed ? 'is-collapsed' : undefined} aria-label="Route" data-loading={props.loading ? 'true' : undefined}>
+    <section id="route-strip" class={collapsed ? 'glass is-collapsed' : 'glass'} aria-label="Route" data-loading={props.loading ? 'true' : undefined}>
       {/* The head sits at the bottom of a bottom-anchored strip, so collapsing or drawing never moves a control. */}
       <div id="route-profile" class="route-body" hidden={collapsed}>
         {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} onScrub={actions.scrub} />
@@ -115,7 +116,7 @@ export function RouteStrip(props: StripProps) {
               }}>Copy link</button>
             </div>
           </details>
-          <button type="button" class="route-tool" aria-label="Close the route" title="Close" onClick={actions.close}><CloseGlyph /></button>
+          <button type="button" class="route-tool" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
         </span>
       </header>
     </section>
