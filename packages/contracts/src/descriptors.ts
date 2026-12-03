@@ -1,7 +1,7 @@
 import z from 'zod';
 import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
 import { weatherFieldDefinition } from './field-definitions.js';
-import { isConvergenceLayer, isStarRatingLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
+import { isConvergenceLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
 import type { ProductDefinition } from './product.js';
 import { descriptorSchema, recipeIdentitySchema } from './publication.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -46,8 +46,6 @@ export interface DescriptorOptions {
    * Delete each with the API's legacy acceptance once those builds have expired.
    */
   readonly legacyConvergence?: LegacyConvergence;
-  /** Star rating version 1, which differs from today's in its id alone. Delete with the API's legacy acceptance once those builds have expired. */
-  readonly legacyStarRating?: boolean;
 }
 const V1_CONVERGENCE_QUANTITIES: Partial<Record<LayerId, string>> = { 'bl-convergence': 'boundary-layer-mean-upward-air-velocity', 'bl-terrain-w': 'terrain-forced-upward-air-velocity' };
 const V2_CONVERGENCE_INPUTS = ['uWindMps', 'vWindMps'], V2_CONVERGENCE_PARAMETERS = ['terrainDecayCells', 'minimumTerrainDecayM', 'aloftBaseAboveLayerM', 'aloftDepthM', 'minimumAloftSpanM', 'aloftCalmWindMps', 'aloftWaveWindMps', 'aloftReliefBlockM', 'aloftFlatReliefM', 'aloftWaveReliefM', 'maximumAloftRemovalSpacingM'];
@@ -113,14 +111,6 @@ export function createProductDescriptors(product: ProductDefinition, options: De
       const current = layer.methodId, method = methods[current];
       layer.methodId = legacyConvergenceMethodId(current, options.legacyConvergence === 'v2' ? 2 : 1);
       if (method) { delete methods[current]; methods[layer.methodId] = legacyConvergenceMethod(method, options.legacyConvergence); }
-    }
-  }
-  if (options.legacyStarRating) {
-    for (const layer of layers) {
-      if (!isStarRatingLayer(layer.id)) continue;
-      const current = layer.methodId, method = methods[current];
-      layer.methodId = current.replace(/-v\d+$/, '-v1');
-      if (method) { delete methods[current]; methods[layer.methodId] = { ...methodDescriptorSchema.parse(method), id: layer.methodId }; }
     }
   }
   if (instantaneousFluxes(product)) {

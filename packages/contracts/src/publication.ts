@@ -122,7 +122,7 @@ export const RASTER_FALLBACK_ZOOM_DROP = 2;
 /** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; publishers wait for it before writing coarse builds. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 /** The `/healthz` capabilities of an API that accepts each convergence method version a build may carry; publishers wait for theirs before committing. */
-export const CONVERGENCE_CAPABILITIES = ['convergence-v2', 'convergence-v3'] as const;
+export const CONVERGENCE_CAPABILITIES = ['convergence-v2', 'convergence-v3', 'convergence-v4'] as const;
 /** The capability a build's product method id needs from the API: its convergence method version from 2 on, else none. */
 export function convergenceCapability(methodId: string): string | undefined {
   const version = /(?:^|\+)native-convergence(?:-model-levels)?-v(\d+)(?:\+|$)/.exec(methodId)?.[1];

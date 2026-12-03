@@ -219,8 +219,10 @@ layers on GFS, ICON-EU, ICON, RRFS and the WRF runs:
 A 3×3 that is shallow (under 300 m), dark, without upward heat flux, or
 showery (over 1 mm/h) is not evaluated, and so is a cell whose evaluated
 neighbours carry under half the filter's weight on model cells; the domain
-edge does not count against it. Missing heat flux or rain makes a cell
-unavailable.
+edge does not count against it. Missing heat flux at the cell makes it
+unavailable. So does missing rain in a convective 3×3, or missing heat flux
+in a daylight 3×3 with no known convection, unless a known shower there
+already excludes it.
 
 In each column, before any smoothing,
 [`unexplainedW`](../packages/soaring/src/convergence.ts) removes the larger

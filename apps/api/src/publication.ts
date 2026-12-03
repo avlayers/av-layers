@@ -201,13 +201,32 @@ async function validateProduct(m: ManifestV5, product: ProductDefinition | undef
 }
 
 /**
- * Copies the prose a build was published with (layer labels, attribution, coverage description) onto
- * today's expected descriptors, so editing that prose in config keeps retained builds readable.
+ * Copies the prose a build was published with (layer labels, attribution, coverage description) and its earlier method
+ * versions onto today's expected descriptors, so editing that prose in config or bumping a method version keeps
+ * retained builds readable.
  * Every other descriptor field must still match exactly.
  */
 function withPublishedPresentation(expected: ManifestV5['descriptors'], m: ManifestV5): ManifestV5['descriptors'] {
-  const layers = Object.fromEntries(Object.entries(expected.layers).map(([id, layer]) => [id, { ...layer, label: m.descriptors.layers[id as LayerId]?.label }]));
-  return { ...expected, layers, attribution: m.descriptors.attribution, coverageDescription: m.descriptors.coverageDescription };
+  const renamed = earlierMethodIds(expected, m.descriptors);
+  const rename = (id: string) => renamed.get(id) ?? id;
+  const layers = Object.fromEntries(Object.entries(expected.layers).map(([id, layer]) =>
+    [id, { ...layer, methodId: rename(layer.methodId), label: m.descriptors.layers[id as LayerId]?.label }]));
+  const methods = Object.fromEntries(Object.entries(expected.methods).map(([id, method]) => [rename(id), { ...method, id: rename(method.id) }]));
+  return { ...expected, layers, methods, attribution: m.descriptors.attribution, coverageDescription: m.descriptors.coverageDescription };
+}
+
+const methodVersion = /^(.*)-v(\d+)$/;
+/**
+ * Today's method ids that the build published under an earlier version of the same method. A version bump marks a
+ * science change, which the reader does not need to know about: the method's content must still match exactly.
+ */
+function earlierMethodIds(expected: ManifestV5['descriptors'], published: ManifestV5['descriptors']): Map<string, string> {
+  const renamed = new Map<string, string>();
+  for (const [id, layer] of Object.entries(expected.layers)) {
+    const current = methodVersion.exec(layer.methodId), earlier = methodVersion.exec(published.layers[id as LayerId]?.methodId ?? '');
+    if (current && earlier && current[1] === earlier[1] && Number(earlier[2]) < Number(current[2])) renamed.set(layer.methodId, earlier[0]);
+  }
+  return renamed;
 }
 
 async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<void> {
@@ -217,11 +236,9 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     fail(503, 'publication-invalid', 'Publication does not match admitted product');
   }
   const admitted = { ...product, layers: m.layers };
-  const matches = (legacyRainTiles: boolean, legacyConvergence: LegacyConvergence | undefined, legacyStarRating: boolean) =>
-    sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyRainTiles, legacyConvergence, legacyStarRating }), m));
-  // Legacy rain tiles, convergence and star rating: delete each legacy branch once builds published before that change have expired.
-  if (product.terrainSubdivisionFactor === undefined || ![false, true].some(rain => ([undefined, 'v2', 'v1', 'pre-upfit'] as const)
-    .some(convergence => [false, true].some(stars => matches(rain, convergence, stars))))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
+  const matches = (legacyRainTiles: boolean, legacyConvergence?: LegacyConvergence) => sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyRainTiles, legacyConvergence }), m));
+  // Legacy rain tiles and convergence: delete each legacy branch once builds published before that change have expired.
+  if (product.terrainSubdivisionFactor === undefined || ![false, true].some(rain => ([undefined, 'v2', 'v1', 'pre-upfit'] as const).some(convergence => matches(rain, convergence)))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
   let plan: ReturnType<typeof planWholeDomainGrid>;
   try { plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor); }
   catch { return fail(503, 'publication-invalid', 'Invalid product grid'); }
