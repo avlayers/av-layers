@@ -1,11 +1,11 @@
-import type { FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
+import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { COARSE_MEDIA } from '../../platform/layout';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
-const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow';
+const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow', START = 'av-route-start', GOAL = 'av-route-goal';
 const LAYERS = [CASING, LINE, READING, WIND, ARROWS, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
@@ -198,8 +198,8 @@ export class RouteEditor implements MapChannel {
     map.setPaintProperty(CASING, 'line-color', c.casing);
     map.setPaintProperty(LINE, 'line-color', c.line);
     map.setPaintProperty(MID, 'circle-stroke-color', c.line);
-    map.setPaintProperty(TP, 'circle-stroke-color', c.line);
-    map.setPaintProperty(TP, 'circle-color', ['case', ['get', 'selected'], c.fill, '#ffffff']);
+    map.setPaintProperty(TP, 'circle-stroke-color', ['case', ['get', 'selected'], SELECTED, c.line]);
+    map.setPaintProperty(TP, 'circle-color', ['case', ['any', ['get', 'selected'], ['!=', ['get', 'role'], 'tp']], c.fill, '#ffffff']);
     map.setPaintProperty(LABEL, 'text-color', ['case', ['get', 'selected'], '#ffffff', c.text]);
     map.setPaintProperty(CURSOR, 'circle-stroke-color', c.line);
     if (map.hasImage(CHEVRON)) map.updateImage(CHEVRON, chevron(c.line));
@@ -225,7 +225,7 @@ export class RouteEditor implements MapChannel {
     try {
       for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
       for (const id of [SOURCE, CURSOR_SOURCE, READING_SOURCE]) if (map.getSource(id)) map.removeSource(id);
-      for (const id of [CHEVRON, WIND_ARROW]) if (map.hasImage(id)) map.removeImage(id);
+      for (const id of [CHEVRON, WIND_ARROW, START, GOAL]) if (map.hasImage(id)) map.removeImage(id);
     } catch { /* the style is already gone */ }
   }
 
@@ -238,6 +238,8 @@ export class RouteEditor implements MapChannel {
     map.addSource(READING_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: this.reading } });
     if (!map.hasImage(CHEVRON)) map.addImage(CHEVRON, chevron(c.line), { pixelRatio: 2 });
     if (!map.hasImage(WIND_ARROW)) map.addImage(WIND_ARROW, windArrow(c.line, c.casing), { pixelRatio: 2 });
+    if (!map.hasImage(START)) map.addImage(START, startMark(), { pixelRatio: 2 });
+    if (!map.hasImage(GOAL)) map.addImage(GOAL, goalMark(), { pixelRatio: 2 });
     const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
     // Thicker on a phone, to read in sunlight and take a finger.
     map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
@@ -252,12 +254,15 @@ export class RouteEditor implements MapChannel {
     }, paint: { 'icon-translate': [0, -24], 'text-translate': [0, -24], 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: line, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
     map.addLayer({ id: MID, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'mid'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': c.line } });
+    const ends: ExpressionSpecification = ['!=', ['get', 'role'], 'tp'];
     map.addLayer({ id: TP, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], paint: {
-      'circle-radius': 10, 'circle-color': ['case', ['get', 'selected'], c.fill, '#ffffff'], 'circle-stroke-width': 2.5, 'circle-stroke-color': c.line
+      'circle-radius': finger ? 13 : 11, 'circle-color': ['case', ['any', ['get', 'selected'], ends], c.fill, '#ffffff'],
+      'circle-stroke-width': ['case', ['get', 'selected'], 4, 2.5], 'circle-stroke-color': ['case', ['get', 'selected'], SELECTED, c.line]
     } });
     map.addLayer({ id: LABEL, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], layout: {
-      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true
-    }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.text], 'text-halo-color': ['case', ['get', 'selected'], c.fill, '#ffffff'], 'text-halo-width': 0.6 } });
+      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 15 : 13, 'text-allow-overlap': true, 'text-ignore-placement': true,
+      'icon-image': ['match', ['get', 'role'], 'start', START, 'goal', GOAL, ''], 'icon-allow-overlap': true, 'icon-ignore-placement': true
+    }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.text] } });
     map.addSource(CURSOR_SOURCE, { type: 'geojson', data: this.cursorFeatures() });
     map.addLayer({ id: CURSOR, type: 'circle', source: CURSOR_SOURCE, paint: { 'circle-radius': 6, 'circle-color': '#ffb020', 'circle-stroke-width': 2, 'circle-stroke-color': c.line } });
   };
@@ -272,7 +277,9 @@ export class RouteEditor implements MapChannel {
       if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
       features.push({ type: 'Feature', properties: { kind: 'mid' }, geometry: { type: 'Point', coordinates: [(pts[i]!.lon + pts[i + 1]!.lon) / 2, (pts[i]!.lat + pts[i + 1]!.lat) / 2] } });
     }
-    pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', label: String(i + 1), selected: i === this.selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
+    // Start and goal wear their own marks; turnpoints between them their number.
+    const role = (i: number) => i === 0 ? 'start' : i === pts.length - 1 ? 'goal' : 'tp';
+    pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', role: role(i), label: role(i) === 'tp' ? String(i) : '', selected: i === this.selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
     return { type: 'FeatureCollection', features };
   }
 
@@ -455,6 +462,26 @@ export class RouteEditor implements MapChannel {
     const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
     this.container.style.cursor = hit ? (hit.kind === 'tp' ? 'grab' : 'copy') : '';
   };
+}
+
+/** The selected turnpoint's ring. */
+const SELECTED = '#ffb020';
+
+/** The start mark: a white play triangle, drawn at 2× to sit on a dark turnpoint. */
+function startMark(): ImageData {
+  const context = iconContext(24);
+  context.fillStyle = '#ffffff';
+  context.beginPath(); context.moveTo(8.5, 5.5); context.lineTo(18.5, 12); context.lineTo(8.5, 18.5); context.closePath(); context.fill();
+  return context.getImageData(0, 0, 24, 24);
+}
+
+/** The goal mark: a chequered square, drawn at 2× to sit on a dark turnpoint. */
+function goalMark(): ImageData {
+  const context = iconContext(24);
+  context.fillStyle = '#ffffff'; context.fillRect(5, 5, 14, 14);
+  context.fillStyle = '#0b1b28';
+  for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) if ((row + col) % 2) context.fillRect(5 + col * 3.5, 5 + row * 3.5, 3.5, 3.5);
+  return context.getImageData(0, 0, 24, 24);
 }
 
 /** A `size` square 2D context for a map icon. */

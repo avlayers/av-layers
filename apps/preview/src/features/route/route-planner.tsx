@@ -9,8 +9,7 @@ import { groundAlong, releaseGround } from './route-ground';
 import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, type Turnpoint } from './route-model';
 import { hourConditions, hourSamples, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, conditionRuns, groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
-import { windSpeedUnitLabel } from '@av/contracts/units';
-import { signedWind } from './route-profile';
+import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteProfile, type Sheet } from './route-strip';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
@@ -130,10 +129,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
       geometry: { type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) }
     }]);
     legWinds(p.points, p.samples, p.values).forEach((leg, i) => {
-      // Calm legs stay bare; the figure is the wind along the leg, as the profile shows it.
-      if (leg.towardDeg === null || leg.speedMps === null || leg.along === null || leg.speedMps < CALM_MPS) return;
-      const at = pointAlong(p.points, p.cumulative, p.cumulative[i]! + (p.cumulative[i + 1]! - p.cumulative[i]!) / 3);
-      features.push({ type: 'Feature', properties: { toward: leg.towardDeg, label: `${signedWind(leg.along, units)} ${windSpeedUnitLabel(units)}` }, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } });
+      // Calm legs stay bare; the arrow shows where the wind blows, the figure its speed.
+      if (leg.towardDeg === null || leg.speedMps === null || leg.speedMps < CALM_MPS) return;
+      const at = pointAlong(p.points, p.cumulative, p.cumulative[i]! + (p.cumulative[i + 1]! - p.cumulative[i]!) / 4);
+      features.push({ type: 'Feature', properties: { toward: leg.towardDeg, label: `${displayedWindSpeed(leg.speedMps, units) ?? 0} ${windSpeedUnitLabel(units)}` }, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } });
     });
     editor.setReading(features);
   });
