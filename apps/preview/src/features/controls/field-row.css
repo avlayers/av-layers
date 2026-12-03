@@ -1,17 +1,16 @@
 @layer features {
-  #layer-picker, .topbar-hover-card {
-    background: var(--av-surface-glass);
-
-    box-shadow: var(--av-shadow-card);
-  }
-  #layer-picker { display: flex; border-radius: 7px; overflow: hidden; }
   #layer-picker {
+    display: flex;
     align-items: center;
     gap: 3px;
     padding: 3px;
+    overflow: hidden;
     border: 1px solid var(--av-border);
+    border-radius: 7px;
     background: var(--av-surface-subtle);
+    box-shadow: var(--av-shadow-card);
   }
+  #layer-picker :focus-visible { outline-offset: var(--av-focus-inset); }
   .layer-button {
     position: relative;
     display: inline-flex;
@@ -20,7 +19,7 @@
     border: 1px solid transparent;
     border-radius: 5px;
     background: transparent;
-    color: var(--av-text-muted);
+    color: var(--av-text-control);
     min-height: 28px;
     padding: 4px 7px 6px;
     font-size: 11px;
@@ -35,17 +34,20 @@
     right: 6px;
     bottom: 2px;
     height: 2.5px;
-    border-radius: 999px;
+    border-radius: var(--av-radius-pill);
     opacity: 0.55;
   }
-  .layer-button.is-selected .field-ramp { opacity: 1; }
-  .layer-button:hover:not(.is-selected) { background: var(--av-surface-hover); color: var(--av-text-strong); }
-  .layer-button.is-selected {
+  .layer-button:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .layer-button[aria-pressed="true"] {
     background: var(--av-accent);
     border-color: var(--av-accent-border);
     color: var(--av-accent-on);
-    box-shadow: 0 1px 3px #0b1b2838;
+    box-shadow: var(--av-shadow-raised);
   }
+  .layer-button[aria-pressed="true"] .field-ramp { opacity: 1; box-shadow: 0 0 0 1px var(--av-ramp-edge); }
+  /* A Field the model in view lacks: dimmed, still choosable; chosen, it keeps the accent fill, hatched. */
+  .layer-button[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
+  .layer-button[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
 
   /* Hover / long-press card for a Field */
   .topbar-hover-card {
@@ -60,7 +62,10 @@
     gap: 3px;
     padding: 7px 9px;
     border-radius: 7px;
-    border: 1px solid #d8e1ea;
+    border: 1px solid var(--av-border);
+    background: var(--av-surface-glass);
+    box-shadow: var(--av-shadow-card);
+    color: var(--av-text);
     pointer-events: none;
   }
   .hover-card-head {
@@ -71,61 +76,20 @@
   .hover-card-title {
     font-size: 11.5px;
     font-weight: 700;
-    color: #162434;
   }
   .hover-card-kbd {
     margin-left: auto;
     padding: 1px 4px;
     border-radius: 3px;
-    border: 1px solid #cbd5e1;
-    background: #f8fafc;
-    color: #475569;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 9.5px;
+    color: var(--av-text-soft);
+    font: 9.5px ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   .hover-card-detail {
     margin: 0;
     font-size: 10.5px;
     line-height: 1.32;
-    color: #4c5b6a;
+    color: var(--av-text-muted);
   }
-  .hover-encoding-pill {
-    padding: 3px 6px;
-    border: 1px solid #d5dde6;
-    border-radius: 4px;
-    background: #f8fafc;
-    color: #364554;
-    font-size: 10px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .hover-encoding-pill:hover { background: #eaf1f8; color: #16324f; }
-  .hover-encoding-pill.is-selected {
-    background: #16324f;
-    border-color: #16324f;
-    color: #fff;
-  }
-  #app[data-chrome="dark"] #layer-picker,
-  #app[data-chrome="dark"] .topbar-hover-card {
-    background: #111b27eb;
-    border-color: #29384c;
-    color: #e2e8f0;
-    box-shadow: 0 8px 24px #00000070;
-  }
-  #app[data-chrome="dark"] .layer-button,
-  #app[data-chrome="dark"] .hover-card-title { color: #dce6f2; }
-  #app[data-chrome="dark"] .layer-button:hover:not(.is-selected) { background: #1e2e42; }
-  #app[data-chrome="dark"] .layer-button.is-selected .field-ramp { box-shadow: 0 0 0 1px #0f172a; }
-  #app[data-chrome="dark"] .hover-encoding-pill { background: #192534; border-color: #334155; color: #cbd5e1; }
-  #app[data-chrome="dark"] .hover-encoding-pill:hover { background: #243447; color: #f8fafc; }
-  #app[data-chrome="dark"] .layer-button.is-selected,
-  #app[data-chrome="dark"] .hover-encoding-pill.is-selected { background: #f59e0b; color: #0f172a; border-color: #d97706; }
-  #app[data-chrome="dark"] .hover-card-kbd { background: #192534; border-color: #334155; color: #cbd5e1; }
-  #app[data-chrome="dark"] .hover-card-detail { color: #94a3b8; }
-  :is(#layer-picker) :focus-visible { outline-offset: var(--av-focus-inset); }
-  /* A Field the model in view lacks: dimmed, still choosable; chosen, it keeps the accent fill, hatched. */
-  .layer-button.is-elsewhere:not(.is-selected) { opacity: 0.5; }
-  #app .layer-button.is-elsewhere.is-selected { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
   .hover-card-blocked { font-style: italic; }
   /*
    * The Field row: four Field segments, the wind, cloud and rain toggles, and ⋯. Every slot keeps its place and
@@ -141,12 +105,11 @@
     background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     color: var(--av-text-muted); cursor: pointer;
   }
-  .row-toggle::-webkit-details-marker { display: none; }
   /* On reads the same everywhere: the accent fill a selected Field has. */
-  .row-toggle:hover:not(:disabled):not(.is-on) { background: var(--av-surface-hover); color: var(--av-text-strong); }
-  .row-toggle.is-on { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
-  .row-toggle.is-loading svg { opacity: 0.6; animation: row-loading 0.9s ease-in-out infinite alternate; }
-  .row-toggle.is-blocked, .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
+  .row-toggle:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .row-toggle[aria-pressed="true"] { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
+  .row-toggle[aria-busy="true"] svg { opacity: 0.6; animation: row-loading 0.9s ease-in-out infinite alternate; }
+  .row-toggle[aria-disabled="true"], .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
   @keyframes row-loading { from { opacity: 0.35; } to { opacity: 1; } }
   #more-menu { position: relative; }
   #more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
@@ -168,12 +131,7 @@
   div.more-row { cursor: default; }
   .more-row[aria-disabled="true"] { color: var(--av-text-muted); cursor: not-allowed; }
   .more-row-label { flex: 1; white-space: nowrap; }
-  .more-row-note { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10.5px; font-weight: 700; }
-  .more-switch { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--av-surface-track); transition: background 0.12s ease; }
-  .more-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0b1b2840; transition: transform 0.12s ease; }
-  .more-row[aria-checked="true"] .more-switch { background: var(--av-accent); }
-  .more-row[aria-checked="true"] .more-switch::after { transform: translateX(14px); }
-  .more-row[aria-disabled="true"] .more-switch { opacity: 0.35; }
+  .more-row-note { flex: none; padding: 1px 6px; border-radius: var(--av-radius-pill); background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10.5px; font-weight: 700; }
   .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }
   .more-choices button, .more-pause {
     height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;

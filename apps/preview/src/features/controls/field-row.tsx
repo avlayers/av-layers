@@ -87,7 +87,7 @@ export function FieldRow(props: FieldRowProps) {
     return (
       <button
         key={key} id={channel.id} type="button"
-        class={`row-toggle glass${shown ? ' is-on' : ''}${state === 'loading' ? ' is-loading' : ''}${blocked ? ' is-blocked' : ''}`}
+        class="row-toggle glass"
         aria-pressed={shown} aria-disabled={blocked ? 'true' : undefined} aria-busy={state === 'loading' || undefined}
         aria-label={`${channel.title}${blocked ? `: ${blocked}` : ''}`} title={blocked ?? `${channel.title} (${channel.shortcut})`}
         aria-keyshortcuts={channel.shortcut} disabled={props.disabled}
@@ -105,7 +105,7 @@ export function FieldRow(props: FieldRowProps) {
       onClick={() => { if (reason) props.onHint(reason); else act(); }}>
       <Glyph id={glyph} width={18} height={18} /><span class="more-row-label">{label}</span>
       {on && elsewhere ? <span class="more-row-note" aria-hidden="true">Not here</span> : null}
-      <span class="more-switch" aria-hidden="true" />
+      <span class="switch" aria-hidden="true" />
     </button>
   );
 
@@ -119,7 +119,7 @@ export function FieldRow(props: FieldRowProps) {
           return (
             <button
               key={field} type="button" data-field={field}
-              class={`layer-button${selected ? ' is-selected' : ''}${has ? '' : ' is-elsewhere'}`}
+              class="layer-button" data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-label={record.title}
               aria-description={away ? props.elsewhere : undefined}
               aria-keyshortcuts={field === 'star-rating' ? 'K' : record.shortcut} disabled={props.disabled}
