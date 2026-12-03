@@ -5,7 +5,7 @@
   left: 50%; transform: translateX(-50%);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
   width: min(820px, calc(100% - 16px));
-  padding: 4px 8px 0;
+  padding: 0 8px;
   border: 1px solid var(--av-border); border-radius: 13px;
   background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
   color: var(--av-text); font-size: 12px;
@@ -18,52 +18,67 @@
   display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; height: 44px; padding: 0 4px;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
 }
+.route-verdict { flex: none; padding: 3px 7px; border-radius: 6px; background: var(--av-surface-subtle); font-size: 12.5px; font-weight: 750; }
+.route-verdict[data-tone="hazard"] { background: var(--av-hazard); color: var(--av-text-inverse); }
+.route-verdict[data-tone="warn"] { background: var(--av-warn); color: var(--av-ink); }
+.route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
 .route-distance { font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.route-times { font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
-.route-triangle { padding: 1px 5px; border-radius: 5px; background: var(--av-surface-subtle); font-size: 11px; font-weight: 750; }
+.route-times { overflow: hidden; text-overflow: clip; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .route-tool {
   display: grid; place-items: center; min-width: 40px; height: 36px; padding: 0 6px; list-style: none;
   border: 0; border-radius: 8px; background: transparent; color: inherit; font: 700 12px/1 var(--av-font-sans); cursor: pointer;
 }
 .route-tool::-webkit-details-marker { display: none; }
-.route-tool:disabled { opacity: 0.35; cursor: default; }
+.route-tool:disabled { opacity: var(--av-disabled); cursor: default; }
 .route-tool[aria-pressed="true"], .route-menu[open] > .route-tool { background: var(--av-accent); color: var(--av-accent-on); }
 @media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-hover); } }
-.route-xctrack { padding: 0 9px; border: 1px solid var(--av-border); }
 .route-menu { position: relative; }
 .route-pop {
   position: absolute; z-index: 9; right: 0; bottom: calc(100% + 8px);
-  display: flex; flex-direction: column; min-width: 236px; max-height: min(70vh, 420px); overflow-y: auto; padding: 6px;
+  display: flex; flex-direction: column; min-width: 256px; max-height: min(75vh, 520px); overflow-y: auto; padding: 6px;
   border: 1px solid var(--av-border); border-radius: 10px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
 }
 .route-pop > button, .route-pop-action {
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px;
   border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
-.route-pop > button:disabled { opacity: 0.4; cursor: default; }
-@media (hover: hover) { .route-pop > button:hover:not(:disabled), .route-pop-action:hover { background: var(--av-surface-hover); } }
+.route-pop > .route-send { font-weight: 750; }
+.route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
+@media (hover: hover) { .route-pop > button:hover, .route-pop-action:hover { background: var(--av-surface-hover); } }
 .route-row { display: flex; gap: 2px; }
 .route-row > button {
   flex: 1 1 0; min-height: 36px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent;
   color: inherit; font: 600 13px/1 var(--av-font-sans); white-space: nowrap; cursor: pointer;
 }
-.route-row > button:disabled { opacity: 0.4; cursor: default; }
-@media (hover: hover) { .route-row > button:hover:not(:disabled) { background: var(--av-surface-hover); } }
+@media (hover: hover) { .route-row > button:hover { background: var(--av-surface-hover); } }
 .route-pop hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--av-border); }
 .route-speed { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .route-speed button { width: 36px; height: 32px; border: 1px solid var(--av-border); border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 16px/1 var(--av-font-sans); cursor: pointer; }
-.route-xctrack-pop { align-items: stretch; }
+.route-xctrack { display: flex; flex-direction: column; align-items: stretch; padding: 2px 0 4px; }
 .route-qr { display: block; margin: 2px auto 0; background: var(--av-halo); border-radius: 6px; }
 .route-pop-note { margin: 4px 6px; color: var(--av-text-muted); font-size: 12px; text-align: center; }
-/* Undo and Draw sit in the head on a wide screen and in ⋯ on a narrow one. */
-.route-pop > .route-narrow { display: none; }
+/* Draw sits in the head on a wide screen and in ⋯ on a narrow one. */
+.route-row > .route-narrow { display: none; }
+/* The sheet's handle: a bar across the top, its target reaching up over the map. */
+.route-grab { position: relative; display: block; width: 100%; height: 12px; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }
+.route-grab::before { inset: -32px 0 0; }
+.route-grab::after { content: ""; position: absolute; left: 50%; top: 4px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--av-border); }
 @media (max-width: 760px) {
   .route-tool.route-wide { display: none; }
   /* Finger-sized targets beside the rail's own. */
   .route-tool { min-width: 44px; height: 44px; }
   .route-speed button { width: 44px; height: 40px; }
-  .route-pop > .route-narrow { display: flex; }
+  .route-row > .route-narrow { display: block; }
+  /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
+  .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
+  [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
+  [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+}
+@media (max-width: 520px) { .route-start { display: none; } }
+@media (max-width: 400px) {
+  .route-distance { font-size: 14px; }
+  .route-summary { gap: 6px; }
 }
 .route-body { position: relative; }
 .route-body[hidden] { display: none; }
@@ -72,9 +87,9 @@
   position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0;
   border-radius: 8px; background: var(--av-surface-glass); font-weight: 650;
 }
-.route-fine { margin: 0 4px; overflow: hidden; color: var(--av-text-muted); font-size: 10.5px; white-space: nowrap; text-overflow: ellipsis; }
 
 .route-profile { position: relative; height: 112px; touch-action: none; user-select: none; }
+.route-strip[data-sheet="full"] .route-profile { height: 200px; }
 .route-profile[data-empty] { background: linear-gradient(90deg, transparent, var(--av-surface-subtle), transparent); opacity: 0.6; }
 .route-strip[data-loading] .route-profile svg { opacity: 0.65; transition: opacity 0.2s 0.15s; }
 .route-profile svg { display: block; overflow: visible; }

@@ -1,15 +1,19 @@
-import type { UnitSystem } from '@av/client';
-import { FORECAST_DISCLAIMER } from '@av/contracts/safety';
-import { useState } from 'preact/hooks';
+import { formatAltitude, type UnitSystem } from '@av/client';
+import { useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
-import { cardHour } from '../point/point-card';
+import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
-import { triangleKind, type Turnpoint } from './route-model';
+import type { Turnpoint } from './route-model';
 import { RouteProfileChart, type RouteProfile } from './route-profile';
+import type { Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
 
 export type { RouteProfile };
+
+/** How much of the strip shows: the head, the head and the profile, or a taller profile. */
+export type Sheet = 'peek' | 'half' | 'full';
+const SHEETS: readonly Sheet[] = ['peek', 'half', 'full'];
 
 interface RouteActions {
   undo(): void;
@@ -17,8 +21,10 @@ interface RouteActions {
   closeLoop(): void;
   reverse(): void;
   reset(): void;
+  fit(): void;
   speed(step: number): void;
   scrub(atM: number | null): void;
+  sheet(next: Sheet): void;
   close(): void;
   hint(text: string): void;
   link(): string;
@@ -29,6 +35,7 @@ interface RouteActions {
 interface StripProps {
   readonly points: readonly Turnpoint[];
   readonly profile: RouteProfile | null;
+  readonly verdict: Verdict | null;
   readonly loading: boolean;
   readonly speedKmh: number;
   readonly units: UnitSystem;
@@ -36,6 +43,7 @@ interface StripProps {
   readonly timeZone: string;
   readonly drawing: boolean;
   readonly canUndo: boolean;
+  readonly sheet: Sheet;
   readonly actions: RouteActions;
 }
 
@@ -47,61 +55,87 @@ async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void>
 const distanceText = (m: number, units: UnitSystem) => units === 'imperial' ? `${(m / 1609.344).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / 1.609344)} mph` : `${kmh} km/h`;
 
-/** The planner's strip: distance and times, the tools, and the profile along the route. */
+/** The head's word for a verdict, and its tone. */
+function verdictText(verdict: Verdict, units: UnitSystem): [string, 'hazard' | 'warn' | 'calm' | 'muted'] {
+  switch (verdict.kind) {
+    case 'hazard': return [HAZARD_WORD[verdict.factor] ?? 'Hazard', 'hazard'];
+    case 'headwind': return [`Headwind leg ${verdict.leg + 1}`, 'warn'];
+    case 'nolift': return ['No lift', 'warn'];
+    case 'low': return ['Low ceiling', 'warn'];
+    case 'weak': return ['Weak lift', 'muted'];
+    case 'none': return ['No data', 'muted'];
+    case 'ceiling': return [`Top ${formatAltitude(verdict.m, units)}`, 'calm'];
+  }
+}
+
+/** Copies the turnpoints as "lat, lon" lines for pasting elsewhere. */
+function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): void {
+  const text = points.map(point => `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}${point.name ? ` ${point.name}` : ''}`).join('\n');
+  void navigator.clipboard?.writeText(text).then(() => actions.hint('Coordinates copied'), () => actions.hint('Couldn\'t copy'));
+}
+
+/**
+ * The planner's sheet: the head (verdict, distance, times, Undo, ⋯, close) pinned at the bottom, and above it
+ * the profile at the height the pilot picked. Resizing grows the sheet upward, so no head control moves.
+ */
 export function RouteStrip(props: StripProps) {
-  const { profile, units, actions } = props;
-  const [collapsed, setCollapsed] = useState(false);
+  const { profile, units, actions, sheet } = props;
   const fresh = profile && profile.points === props.points ? profile : null;
   const length = fresh?.cumulative.at(-1) ?? null;
-  const triangle = triangleKind(props.points);
-  const times = fresh ? `${cardHour(fresh.startMs, props.timeZone)} → ${cardHour(fresh.startMs + (length ?? 0) / fresh.speedMps * 1000, props.timeZone)}` : '';
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), cardHour(fresh.startMs + (length ?? 0) / fresh.speedMps * 1000, props.timeZone)] : ['', ''];
+  const [word, tone] = fresh && props.verdict ? verdictText(props.verdict, units) : [null, null];
+  // The last open height, so the head's tap brings back what the pilot chose.
+  const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
+  if (sheet !== 'peek') opened.current = sheet;
   return (
-    <section id="route-strip" class="route-strip glass" aria-label="Route" data-loading={props.loading ? '' : undefined}>
-      {/* The head sits at the bottom of a bottom-anchored strip, so collapsing or drawing never moves a control. */}
-      <div id="route-profile" class="route-body" hidden={collapsed}>
-        {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} onScrub={actions.scrub} />
+    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet} data-loading={props.loading ? '' : undefined}>
+      <Grabber sheet={sheet} onSheet={actions.sheet} />
+      <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
+        {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full'} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true" />}
         {props.drawing ? <p class="route-note" role="status">Draw the route with one stroke</p> : null}
       </div>
-      <p class="route-fine" title={FORECAST_DISCLAIMER}>{`Not a flight plan · model estimate, still air, ${speedText(props.speedKmh, units)}`}</p>
       <header class="route-head">
-        <button type="button" class="route-summary" aria-expanded={!collapsed} aria-controls="route-profile"
-          aria-label={`${collapsed ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${times ? `, ${times.replace('→', 'to')}` : ''}`}
-          title={collapsed ? 'Show the profile' : 'Hide the profile'} onClick={() => setCollapsed(!collapsed)}>
+        <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${word ? `${word}, ` : ''}${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}`}
+          title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
+          {word ? <span class="route-verdict" data-tone={tone}>{word}</span> : null}
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {times ? <span class="route-times">{times}</span> : null}
-          {triangle ? <span class="route-triangle">{triangle === 'FAI' ? 'FAI △' : '△'}</span> : null}
+          {/* A narrow phone drops the start, which the hour row shows, and keeps the arrival whole. */}
+          {start ? <span class="route-times"><span class="route-start">{`${start} `}</span>{`→ ${end}`}</span> : null}
         </button>
         <span class="route-tools">
-          <button type="button" class="route-tool route-wide" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={18} height={18} /></button>
+          <button type="button" class="route-tool" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={18} height={18} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
-          <XcTrack actions={actions} />
           <details id="route-more" class="pop route-menu">
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop">
-              <div class="route-row route-narrow">
-                <button type="button" disabled={!props.canUndo} data-dismiss onClick={actions.undo}>Undo</button>
-                <button type="button" data-dismiss onClick={actions.draw}>Draw</button>
-              </div>
+              <XcTrack actions={actions} />
               <div class="route-speed">
                 <button type="button" aria-label="Slower" onClick={() => actions.speed(-1)}>−</button>
                 <span>{speedText(props.speedKmh, units)}</span>
                 <button type="button" aria-label="Faster" onClick={() => actions.speed(1)}>+</button>
               </div>
+              <hr />
               <div class="route-row">
+                <button type="button" class="route-narrow" data-dismiss onClick={actions.draw}>Draw</button>
+                <button type="button" data-dismiss onClick={actions.fit}>Fit</button>
                 <button type="button" data-dismiss onClick={actions.closeLoop}>Close loop</button>
                 <button type="button" data-dismiss onClick={actions.reverse}>Reverse</button>
-                <button type="button" data-dismiss onClick={actions.reset}>Reset</button>
               </div>
-              <hr />
               <div class="route-row" role="group" aria-label="Download">
                 {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
                   <button key={format} type="button" title={`Download .${format}`} data-dismiss onClick={() => void saveAs(format, actions)}>{`.${format}`}</button>
                 ))}
               </div>
-              <button type="button" data-dismiss onClick={() => {
-                void navigator.clipboard?.writeText(actions.link()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
-              }}>Copy link</button>
+              <div class="route-row">
+                <button type="button" data-dismiss onClick={() => {
+                  void navigator.clipboard?.writeText(actions.link()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
+                }}>Copy link</button>
+                <button type="button" data-dismiss onClick={() => copyCoordinates(props.points, actions)}>Copy coordinates</button>
+              </div>
+              <hr />
+              <button type="button" data-dismiss onClick={actions.reset}>Reset</button>
             </div>
           </details>
           <button type="button" class="route-tool" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
@@ -111,26 +145,65 @@ export function RouteStrip(props: StripProps) {
   );
 }
 
-/** XCTrack: on a desktop the QR to scan; on a phone the app link and the file first, the QR on request. */
+/** The sheet's handle: a tap steps to the next height, a drag up or down moves one height that way, arrows step. */
+function Grabber({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void }) {
+  const start = useRef<{ id: number; y: number } | null>(null);
+  const step = (by: number) => onSheet(SHEETS[Math.max(0, Math.min(SHEETS.length - 1, SHEETS.indexOf(sheet) + by))]!);
+  return (
+    <button type="button" class="route-grab" aria-label="Profile height" title="Resize"
+      aria-valuetext={sheet} onPointerDown={event => { start.current = { id: event.pointerId, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }}
+      onPointerUp={event => {
+        const from = start.current;
+        start.current = null;
+        if (!from || from.id !== event.pointerId) return;
+        const dy = event.clientY - from.y;
+        if (Math.abs(dy) < 8) onSheet(SHEETS[(SHEETS.indexOf(sheet) + 1) % SHEETS.length]!);
+        else step(dy < 0 ? 1 : -1);
+      }}
+      onPointerCancel={() => { start.current = null; }}
+      onKeyDown={event => {
+        if (event.key === 'ArrowUp') { step(1); event.preventDefault(); }
+        if (event.key === 'ArrowDown') { step(-1); event.preventDefault(); }
+      }}
+      // Pointer and keyboard handle it; a click from either would step twice.
+      onClick={event => { if (event.detail === 0) onSheet(SHEETS[(SHEETS.indexOf(sheet) + 1) % SHEETS.length]!); }}
+    />
+  );
+}
+
+/**
+ * Send to XCTrack, at the top of ⋯: a QR to scan on a desktop or an iPhone (XCTrack runs on Android); the app
+ * link, the file to share and the QR on request on Android.
+ */
 function XcTrack({ actions }: { actions: RouteActions }) {
-  const [qr, setQr] = useState<string | null>(null), [link, setLink] = useState<string | null>(null);
-  const fine = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches;
+  const [open, setOpen] = useState(false), [qr, setQr] = useState<string | null>(null), [link, setLink] = useState<string | null>(null);
+  const qrFirst = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches || /iPhone|iPad|iPod/.test(navigator.userAgent);
   const prepare = async (withQr: boolean) => {
     const waypoints = actions.waypoints(), { xctrackLink, xctrackQrSvg } = await import('./route-export'), points = await waypoints;
     setLink(xctrackLink(points));
     if (withQr) setQr(xctrackQrSvg(points) ?? '');
   };
+  const share = async () => {
+    const [{ routeFile }, points] = await Promise.all([import('./route-export'), actions.waypoints()]);
+    const file = routeFile('xctsk', points), shared = new File([file.text], file.name, { type: file.type });
+    if (navigator.canShare?.({ files: [shared] })) await navigator.share({ files: [shared] }).catch(() => undefined);
+    else void saveAs('xctsk', actions);
+  };
   return (
-    <details id="route-xctrack" class="pop route-menu" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) { setQr(null); void prepare(fine); } }}>
-      <summary class="route-tool route-xctrack" title="Send to XCTrack">XCTrack</summary>
-      <div class="route-pop route-xctrack-pop">
-        {qr ? <img class="route-qr" alt="XCTrack task QR code" width="184" height="184" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
-          : qr === '' ? <p class="route-pop-note">Too many turnpoints for a QR code</p> : null}
-        {fine && qr ? <p class="route-pop-note">Scan in XCTrack</p> : null}
-        {!fine && link ? <a class="route-pop-action" href={link} target="_blank" rel="noopener noreferrer">Open in XCTrack</a> : null}
-        <button type="button" class="route-pop-action" onClick={() => void saveAs('xctsk', actions)}>Download .xctsk</button>
-        {!fine && qr === null ? <button type="button" class="route-pop-action" onClick={() => void prepare(true)}><Glyph id="qr" width={18} height={18} /> QR code</button> : null}
-      </div>
-    </details>
+    <>
+      <button type="button" class="route-send" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); setQr(null); if (next) void prepare(qrFirst); }}>
+        <Glyph id="qr" width={18} height={18} /> Send to XCTrack
+      </button>
+      {open ? (
+        <div class="route-xctrack">
+          {qr ? <img class="route-qr" alt="XCTrack task QR code" width="200" height="200" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
+            : qr === '' ? <p class="route-pop-note">Too many turnpoints for a QR code</p> : null}
+          {qr ? <p class="route-pop-note">Scan in XCTrack</p> : null}
+          {!qrFirst && link ? <a class="route-pop-action" href={link} target="_blank" rel="noopener noreferrer">Open in XCTrack</a> : null}
+          {!qrFirst ? <button type="button" class="route-pop-action" onClick={() => void share()}>Share .xctsk</button> : null}
+          {!qrFirst && qr === null ? <button type="button" class="route-pop-action" onClick={() => void prepare(true)}>QR code</button> : null}
+        </div>
+      ) : null}
+    </>
   );
 }

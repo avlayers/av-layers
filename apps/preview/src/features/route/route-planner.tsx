@@ -7,11 +7,12 @@ import { RouteEditor } from './route-editor';
 import { RouteForecast } from './route-forecast';
 import { groundAlong, releaseGround } from './route-ground';
 import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, planSamples, pointAlong, type Turnpoint } from './route-model';
-import { RouteStrip, type RouteProfile } from './route-strip';
+import { groundNear, legWinds, verdict as routeVerdict } from './route-reading';
+import { RouteStrip, type RouteProfile, type Sheet } from './route-strip';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
 
-const SPEED_KEY = 'av.route.speed', SAVED_KEY = 'av.route.v1', STEPS = 50;
+const SPEED_KEY = 'av.route.speed', SHEET_KEY = 'av.route.sheet', SAVED_KEY = 'av.route.v1', STEPS = 50;
 const GROUND_SAMPLES = 200;
 /** The finest DEM zoom asked for; ground lowers it until the route fits in a few tiles, whatever the view's zoom. */
 const GROUND_ZOOM = 11;
@@ -22,16 +23,28 @@ const readSpeed = (): number => {
   try { const value = Number(localStorage.getItem(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; } catch { return DEFAULT_SPEED_KMH; }
 };
 
+const readSheet = (): Sheet => {
+  try { const value = localStorage.getItem(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; } catch { return 'half'; }
+};
+/** Export waits this long for ground heights, then sends the route without them. */
+const GROUND_WAIT_MS = 1500;
+
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): RoutePlanner {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(readSpeed()), selected = signal<number | null>(null);
-  const drawing = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
+  const drawing = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false), sheet = signal<Sheet>(readSheet());
   const undo: (readonly Turnpoint[])[] = [], canUndo = signal(false);
   const forecast = new RouteForecast(host.api);
   const { view } = host.store;
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
   const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
   const timeZone = computed(() => view.forecast.value.timeZone);
+  const verdict = computed(() => {
+    const p = profile.value;
+    return p ? routeVerdict(p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values)) : null;
+  });
+  // Send must work on a weak connection: the export code loads with the planner.
+  void import('./route-export').catch(() => undefined);
 
   const editor = new RouteEditor({
     map: host.map, theme: view.intent.value.theme, snap: host.snap,
@@ -59,6 +72,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     closeLoop() { const p = points.value; if (p.length >= 2) commit([...p, { ...p[0]! }]); },
     reverse() { commit([...points.value].reverse()); },
     reset() { commit(defaultLine(host.map)); },
+    fit() { fitRoute(host.map, points.value); },
+    sheet(next: Sheet) {
+      sheet.value = next;
+      try { localStorage.setItem(SHEET_KEY, next); } catch { /* this visit only */ }
+    },
     remove(index: number) { editor.remove(index); },
     speed(step: number) {
       // One step is one shown unit, so each press changes the figure on screen.
@@ -75,8 +93,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     link: host.link,
     async waypoints() {
       const p = points.value, ready = profile.value?.points === p ? profile.value.turnpointGround : null;
-      const [ground, module] = await Promise.all([ready ?? groundAlong(p, GROUND_ZOOM, new AbortController().signal), import('./route-export')]);
-      return module.waypoints(p, Array.from(ground));
+      // Ground heights already loaded, or what arrives in time; a slow connection sends the route without them.
+      const controller = new AbortController(), timer = setTimeout(() => controller.abort(), GROUND_WAIT_MS);
+      const ground = ready ?? groundAlong(p, GROUND_ZOOM, controller.signal).catch(() => p.map(() => NaN));
+      const [heights, module] = await Promise.all([ground, import('./route-export')]);
+      clearTimeout(timer);
+      return module.waypoints(p, Array.from(heights));
     }
   };
 
@@ -120,7 +142,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
 
   const Strip = () => (
     <RouteStrip
-      points={points.value} profile={profile.value} loading={loading.value} speedKmh={speedKmh.value}
+      points={points.value} profile={profile.value} verdict={verdict.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
       units={view.intent.value.units as UnitSystem} reference={view.intent.value.reference} timeZone={timeZone.value}
       drawing={drawing.value} canUndo={canUndo.value} actions={actions}
     />

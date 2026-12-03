@@ -8,7 +8,9 @@ export function publishDockClearance(app: HTMLElement, signal: AbortSignal): voi
   if (!dock || typeof ResizeObserver !== 'function') return;
   let published = -1;
   const publish = () => {
-    const clearance = Math.max(0, Math.ceil(app.getBoundingClientRect().bottom - dock.getBoundingClientRect().top));
+    // A hidden dock (the route planner's focus on a phone) clears nothing.
+    const box = dock.getBoundingClientRect();
+    const clearance = box.height ? Math.max(0, Math.ceil(app.getBoundingClientRect().bottom - box.top)) : 0;
     // Writing the property restyles the whole app, so only a changed value is written.
     if (clearance === published) return;
     published = clearance;

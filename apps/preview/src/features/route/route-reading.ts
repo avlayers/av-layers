@@ -1,0 +1,106 @@
+import type { RouteSampleValues } from '@av/client';
+import type { StarFactor } from '@av/soaring';
+import { alongTrackMps, bearingDeg, type RouteSample, type Turnpoint } from './route-model';
+
+/** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, weak lift, workable lift, or no data. */
+export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
+
+/** A ceiling closer to the ground than this leaves little room to work a thermal. */
+export const LOW_CLEARANCE_M = 500;
+/** Net climb under this (the Windgram's light band) is weak. */
+const WEAK_CLIMB_MPS = 1;
+/** A leg's mean along-track wind below minus this (15 km/h) is a headwind worth naming. */
+const HEADWIND_MPS = 15 / 3.6;
+
+/** Line and chip colours per condition, worst first; `none` keeps the route's own ink. */
+export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
+  hazard: '#e5484d', nolift: '#8a94a3', low: '#f58220', weak: '#f2c12e', good: '#2bb673'
+};
+const RANK: Readonly<Record<Condition, number>> = { hazard: 5, nolift: 4, low: 3, weak: 2, good: 1, none: 0 };
+
+/** The worse of two conditions. */
+export const worse = (a: Condition, b: Condition): Condition => RANK[b] > RANK[a] ? b : a;
+
+/** Missing storm data is no data, not a hazard. */
+export const isHazard = (value: RouteSampleValues | null | undefined): boolean => !!value?.hazard && value.hazard !== 'hazard-data-missing';
+
+/** The usable ceiling in m MSL: the top of lift, held under cloud base. */
+export function ceilingM(value: RouteSampleValues | null | undefined): number | null {
+  if (value?.liftMslM == null) return null;
+  return value.cloudBaseM !== null ? Math.min(value.liftMslM, value.cloudBaseM) : value.liftMslM;
+}
+
+/** The condition at one sample over ground `groundM` (m MSL, NaN unknown). */
+export function condition(value: RouteSampleValues | null | undefined, groundM: number): Condition {
+  if (isHazard(value)) return 'hazard';
+  if (!value?.covered) return 'none';
+  if (value.noLift) return 'nolift';
+  const ceiling = ceilingM(value);
+  if (ceiling !== null && Number.isFinite(groundM) && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
+  return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
+}
+
+/** Ground (m MSL, NaN unknown) nearest `atM` on a profile's ground line. */
+export function groundNear(groundAt: readonly number[], ground: ArrayLike<number>, atM: number): number {
+  const length = groundAt.at(-1) ?? 0;
+  if (!groundAt.length) return NaN;
+  const i = Math.min(groundAt.length - 1, Math.max(0, Math.round(atM / (length || 1) * (groundAt.length - 1))));
+  return ground[i] ?? NaN;
+}
+
+/** One leg's boundary-layer wind: the mean along-track part (positive tailwind) and the mean vector, or nulls without data. */
+export interface LegWind {
+  readonly along: number | null;
+  readonly towardDeg: number | null;
+  readonly speedMps: number | null;
+}
+
+export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[]): LegWind[] {
+  return points.slice(1).map((to, leg) => {
+    const course = bearingDeg(points[leg]!, to);
+    let sum = 0, n = 0, u = 0, v = 0;
+    samples.forEach((sample, i) => {
+      const value = values[i];
+      if (sample.leg !== leg || value?.windMps == null || value.windFromDeg == null) return;
+      sum += alongTrackMps(value.windMps, value.windFromDeg, course); n++;
+      u -= value.windMps * Math.sin(value.windFromDeg * Math.PI / 180); v -= value.windMps * Math.cos(value.windFromDeg * Math.PI / 180);
+    });
+    return n ? { along: sum / n, towardDeg: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, speedMps: Math.hypot(u / n, v / n) } : { along: null, towardDeg: null, speedMps: null };
+  });
+}
+
+/** The one thing the head says about a route, worst first. */
+export type Verdict =
+  | { readonly kind: 'hazard'; readonly factor: StarFactor }
+  | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
+  | { readonly kind: 'nolift' | 'low' | 'weak' | 'none' }
+  | { readonly kind: 'ceiling'; readonly m: number };
+
+/** The route's verdict from its samples (with ground under each) and leg winds. */
+export function verdict(values: readonly (RouteSampleValues | null)[], groundM: readonly number[], legs: readonly LegWind[]): Verdict {
+  const hazard = values.find(isHazard)?.hazard;
+  if (hazard) return { kind: 'hazard', factor: hazard };
+  const worstLeg = legs.reduce((best, leg, i) => leg.along !== null && leg.along < (legs[best]?.along ?? 0) ? i : best, -1);
+  const worstAlong = legs[worstLeg]?.along;
+  if (worstAlong != null && worstAlong < -HEADWIND_MPS) return { kind: 'headwind', leg: worstLeg, mps: worstAlong };
+  const conditions = values.map((value, i) => condition(value, groundM[i] ?? NaN));
+  if (conditions.includes('nolift')) return { kind: 'nolift' };
+  if (conditions.includes('low')) return { kind: 'low' };
+  const known = conditions.filter(c => c !== 'none');
+  if (!known.length) return { kind: 'none' };
+  if (known.filter(c => c === 'weak').length * 2 > known.length) return { kind: 'weak' };
+  let lowest = Infinity;
+  for (const value of values) { const ceiling = ceilingM(value); if (ceiling !== null) lowest = Math.min(lowest, ceiling); }
+  return Number.isFinite(lowest) ? { kind: 'ceiling', m: lowest } : { kind: 'weak' };
+}
+
+/** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */
+export function conditionRuns(samples: readonly RouteSample[], conditions: readonly Condition[], lengthM: number): [number, number, Condition][] {
+  const runs: [number, number, Condition][] = [];
+  samples.forEach((sample, i) => {
+    const start = i === 0 ? 0 : (samples[i - 1]!.atM + sample.atM) / 2, end = i === samples.length - 1 ? lengthM : (sample.atM + samples[i + 1]!.atM) / 2;
+    const last = runs.at(-1), value = conditions[i] ?? 'none';
+    if (last && last[2] === value) last[1] = end; else runs.push([start, end, value]);
+  });
+  return runs;
+}

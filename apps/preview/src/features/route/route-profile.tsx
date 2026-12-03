@@ -20,7 +20,7 @@ export interface RouteProfile {
   readonly turnpointGround: readonly number[];
 }
 
-const HEIGHT = 112, TOP = 20, BOTTOM = 18, LEFT = 4, RIGHT = 4, STATUS = 5;
+const HALF = 112, FULL = 200, TOP = 20, BOTTOM = 18, LEFT = 4, RIGHT = 4, STATUS = 5;
 /** Missing storm data is no data on the bar, not a hazard. */
 const isHazard = (value: RouteSampleValues | null | undefined) => !!value?.hazard && value.hazard !== 'hazard-data-missing';
 
@@ -31,9 +31,10 @@ const climbColour = (mps: number) => (CLIMB_BANDS.find(band => mps < band.maxMps
  * the top of lift (or cloud base), cloud base, a status line (no lift hatched, no data grey, hazards red),
  * turnpoints with their ETAs, and per leg the boundary-layer wind with its along-track part.
  */
-export function RouteProfileChart({ profile, units, reference, timeZone, onScrub }: {
-  profile: RouteProfile; units: UnitSystem; reference: AltitudeReference; timeZone: string; onScrub(atM: number | null): void;
+export function RouteProfileChart({ profile, units, reference, timeZone, tall, onScrub }: {
+  profile: RouteProfile; units: UnitSystem; reference: AltitudeReference; timeZone: string; tall: boolean; onScrub(atM: number | null): void;
 }) {
+  const HEIGHT = tall ? FULL : HALF;
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600), [cursor, setCursor] = useState<number | null>(null);
   useEffect(() => {

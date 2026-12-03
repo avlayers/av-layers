@@ -42,13 +42,6 @@ export function pointAlong(points: readonly Turnpoint[], cumulative: readonly nu
   return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, leg };
 }
 
-/** A closed three-leg route: "FAI" when its shortest leg is at least 28% of the total, else "flat". */
-export function triangleKind(points: readonly Turnpoint[]): 'FAI' | 'flat' | null {
-  if (points.length !== 4 || distanceM(points[0]!, points[3]!) > 200) return null;
-  const legs = [0, 1, 2].map(i => distanceM(points[i]!, points[i + 1]!)), total = legs[0]! + legs[1]! + legs[2]!;
-  return total > 0 && Math.min(...legs) >= 0.28 * total ? 'FAI' : 'flat';
-}
-
 /** One forecast sample along the route: where, and the hour it is read at. */
 export interface RouteSample {
   readonly atM: number;

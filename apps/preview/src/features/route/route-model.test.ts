@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  planSamples, pointAlong, sampleRequests, simplify, triangleKind
+  planSamples, pointAlong, sampleRequests, simplify
 } from './route-model';
 
 const HOUR = 3_600_000;
@@ -21,14 +21,6 @@ describe('route geometry', () => {
     expect(mid.leg).toBe(0);
     expect(mid.lon).toBeCloseTo(0.5, 3);
     expect(pointAlong(points, cumulative, cumulative[2]! + 1000)).toMatchObject({ lat: 1, lon: 1, leg: 1 });
-  });
-
-  it('names closed triangles by their shortest leg', () => {
-    const fai = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0.26, lon: 0.15 }, { lat: 0, lon: 0 }];
-    expect(triangleKind(fai)).toBe('FAI');
-    const flat = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.5 }, { lat: 0.05, lon: 0.25 }, { lat: 0, lon: 0 }];
-    expect(triangleKind(flat)).toBe('flat');
-    expect(triangleKind(fai.slice(0, 3))).toBeNull();
   });
 
   it('keeps the corners of a drawn stroke', () => {
