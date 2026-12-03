@@ -12,7 +12,7 @@ const SHALLOW = { hpa: [950, 900, 850, 800, 750], z: [600, 1050, 1500, 2000, 250
 const DEEP = { hpa: [...SHALLOW.hpa, 700, 650, 600], z: [...SHALLOW.z, 3000, 3600, 4200], t: [...SHALLOW.t, 1, -3, -7] };
 const LATLON: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: size, height: size, lon0: 0, lat0: 0.14, dx: 0.02, dy: -0.02, wrapLongitude: false };
 const metresPerCell = 0.02 * Math.PI / 180 * 6371229;
-const layers = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
+const layers = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const;
 
 /** `w` and `wind` may vary by level height `z` (m MSL); the 10 m wind is `wind` without one. */
 function fixture(w: (x: number, y: number, z: number) => number = () => 0.5, wind: (x: number, y: number, z?: number) => [number, number] = () => [0, 0], hour = 12, profile = SHALLOW, grid: Grid = LATLON) {
@@ -205,12 +205,15 @@ describe('boundary-layer convergence', () => {
       fixed.frame.terrainM = Float32Array.from(fixed.frame.activeIndices, i => ground(i % size, Math.floor(i / size)));
       return derive(fixed);
     };
-    const mean = run(false)['bl-convergence']!, fields = run(true), kept = fields['bl-convergence']!, removed = fields['bl-terrain-w']!;
+    const mean = run(false)['bl-convergence']!, fields = run(true), kept = fields['bl-convergence']!, removed = fields['bl-terrain-w']!, all = fields['bl-w']!;
     let reduced = 0;
     for (let i = 0; i < size * size; i++) {
       expect(kept.flags[i]).toBe(STATUS_VALID);
       const whole = mean.values[i]!, k = kept.values[i]!, r = removed.values[i]!;
       expect(k + r).toBeCloseTo(whole, 5);
+      // `bl-w` is that mean, with the kept part's status.
+      expect(all.values[i]).toBeCloseTo(whole, 5);
+      expect(all.flags[i]).toBe(STATUS_VALID);
       expect(k * whole).toBeGreaterThanOrEqual(0);
       expect(Math.abs(k)).toBeLessThanOrEqual(Math.abs(whole) + 1e-6);
       if (Math.abs(k) < Math.abs(whole) - 1e-3) reduced++;

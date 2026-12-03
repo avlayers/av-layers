@@ -33,6 +33,10 @@ export const MISSING_FIELD: Readonly<Record<Exclude<RowField, 'lift'>, string>> 
 };
 export const NO_WIND = 'This model has no wind to draw';
 export const ASCENT_OFF = 'Ascent only applies to the Convergence field';
+/** The layer the Convergence Field draws with terrain flow and wave left in. */
+export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;
+export const ALL_MOTION_OFF = 'Terrain and wave applies to the Convergence field';
+export const NO_ALL_MOTION = 'This forecast run has no map with terrain and wave';
 export const REFERENCE_OFF = 'Above ground or sea level applies to the Lift field';
 
 /** What `av.fields.v1` holds: each Field's overlays and the Field shown last. */
@@ -42,8 +46,8 @@ export interface StoredFields {
 }
 
 const isRowField = (value: unknown): value is RowField => typeof value === 'string' && (ROW_FIELDS as readonly string[]).includes(value);
-/** The row's Field for a drawn field: Lift for null, or the layer itself. */
-export const rowField = (layer: LayerId | null): RowField | null => layer === null ? 'lift' : isRowField(layer) ? layer : null;
+/** The row's Field for a drawn field: Lift for null, Convergence for either of its layers, or the layer itself. */
+export const rowField = (layer: LayerId | null): RowField | null => layer === null ? 'lift' : layer === ALL_MOTION_LAYER ? 'bl-convergence' : isRowField(layer) ? layer : null;
 
 export function parseStoredFields(text: string | null): StoredFields {
   try {

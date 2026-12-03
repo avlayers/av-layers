@@ -128,6 +128,17 @@ it.each([2, 3])('refuses to publish convergence method version %i to an API that
   await finalizeAndPublish();
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', built, expect.anything());
 });
+it('refuses to publish a build with bl-w to an API that does not admit the layer', async () => {
+  const built = { ...manifest, layers: [...manifest.layers, 'bl-w'] };
+  const validate = () => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: built, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
+  validate(); fake.capability.mockReset().mockResolvedValue(false);
+  await expect(finalizeAndPublish()).rejects.toThrow('does not admit the bl-w layer');
+  expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), 'layer-bl-w', { signal: expect.any(AbortSignal) });
+  expect(fake.publish).not.toHaveBeenCalled();
+  validate(); fake.capability.mockResolvedValue(true);
+  await finalizeAndPublish();
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', built, expect.anything());
+});
 it('refuses to publish coarse raster archives to an API that does not serve them', async () => {
   const coarse = { ...manifest, artifacts: manifest.artifacts.map(artifact => ({ ...artifact, maxZoom: 0 })) };
   fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: coarse, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });

@@ -162,6 +162,7 @@ const FIELD_GLYPHS: Partial<Record<LayerId, readonly GlyphShape[]>> = {
   // A glider circling up in a thermal.
   'thermal-velocity': [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')],
   'bl-convergence': CONVERGENCE_GLYPH,
+  'bl-w': CONVERGENCE_GLYPH,
   // A five-point star.
   'star-rating': [path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')],
 };

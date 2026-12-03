@@ -329,6 +329,7 @@
                     "bl-convergence",
                     "bl-terrain-w",
                     "bl-wind-convergence",
+                    "bl-w",
                     "star-rating",
                     "star-rating-reason"
                   ],
@@ -478,6 +479,7 @@
                         "bl-convergence",
                         "bl-terrain-w",
                         "bl-wind-convergence",
+                        "bl-w",
                         "star-rating",
                         "star-rating-reason"
                       ],
@@ -826,12 +828,13 @@
                 "bl-convergence",
                 "bl-terrain-w",
                 "bl-wind-convergence",
+                "bl-w",
                 "star-rating",
                 "star-rating-reason"
               ],
               "type": "string"
             },
-            "maxItems": 25,
+            "maxItems": 26,
             "minItems": 1,
             "type": "array"
           },
@@ -1282,12 +1285,13 @@
                       "bl-convergence",
                       "bl-terrain-w",
                       "bl-wind-convergence",
+                      "bl-w",
                       "star-rating",
                       "star-rating-reason"
                     ],
                     "type": "string"
                   },
-                  "maxItems": 25,
+                  "maxItems": 26,
                   "minItems": 1,
                   "type": "array"
                 },
@@ -2640,12 +2644,13 @@
                                       "bl-convergence",
                                       "bl-terrain-w",
                                       "bl-wind-convergence",
+                                      "bl-w",
                                       "star-rating",
                                       "star-rating-reason"
                                     ],
                                     "type": "string"
                                   },
-                                  "maxItems": 25,
+                                  "maxItems": 26,
                                   "minItems": 1,
                                   "type": "array"
                                 }
@@ -5807,12 +5812,13 @@
                                 "bl-convergence",
                                 "bl-terrain-w",
                                 "bl-wind-convergence",
+                                "bl-w",
                                 "star-rating",
                                 "star-rating-reason"
                               ],
                               "type": "string"
                             },
-                            "maxItems": 25,
+                            "maxItems": 26,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -6289,12 +6295,13 @@
                                           "bl-convergence",
                                           "bl-terrain-w",
                                           "bl-wind-convergence",
+                                          "bl-w",
                                           "star-rating",
                                           "star-rating-reason"
                                         ],
                                         "type": "string"
                                       },
-                                      "maxItems": 25,
+                                      "maxItems": 26,
                                       "minItems": 1,
                                       "type": "array"
                                     }

@@ -89,6 +89,13 @@ export function createProductDescriptors(product: ProductDefinition, options: De
     return { ...layerSpec(id, options), methodId: methodForLayer(product, id).id, ...(definition ? { definition } : {}) };
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
+  // A build from before `bl-w` describes the convergence method without that output.
+  if (!product.layers.includes('bl-w')) {
+    for (const [id, value] of Object.entries(methods)) {
+      const method = methodDescriptorSchema.parse(value);
+      if (method.outputs.includes('bl-w')) methods[id] = { ...method, outputs: method.outputs.filter(output => output !== 'bl-w') };
+    }
+  }
   const maximumGust = z.object({ upstream: z.object({ auxSurface: z.object({ gust10mMps: z.object({ statistic: z.literal(2) }) }) }) }).safeParse(product).success;
   if (maximumGust) {
     const gust = layers.find(layer => layer.id === 'wind-gust-10m');

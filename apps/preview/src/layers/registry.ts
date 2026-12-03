@@ -154,6 +154,12 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'bl-terrain-w': {},
   'bl-wind-convergence': {},
+  // The Convergence Field with terrain flow and wave left in; it traces no lines of its own.
+  'bl-w': { shortName: 'All up/down', scalar: {
+    range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
+    scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true,
+    help: 'All rising and sinking air, terrain flow and wave included'
+  }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS }, bands: STAR_BANDS,
     bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★. Not a safety call: foehn, lee and valley winds are not checked'

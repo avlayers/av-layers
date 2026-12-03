@@ -58,6 +58,7 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' },
   // 1 mm/s, ±32.768 m/s; `max` keeps a thin line of ascent when zoomed out.
   'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' },
+  'bl-w': { scale: 1000, offset: 32768, aggregate: 'max' },
   // 0.05 stars, exact steps of the stored rating.
   'star-rating': { scale: 20, offset: 0, aggregate: 'stars' }
 };

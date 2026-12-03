@@ -21,8 +21,8 @@ export function fieldSeriesPages(frameIds: readonly string[], fieldCount: number
   for (let offset = 0; offset < frameIds.length; offset += pageSize) pages.push(frameIds.slice(offset, offset + pageSize));
   return pages;
 }
-// Chart scalars and the inputs to /profile cloud and wind diagnostics.
-const profileFields: readonly LayerId[] = [...diagnostics, ...CONVERGENCE_LAYER_IDS, 'pbl-height-agl', 'wind-gust-10m',
+// Chart scalars and the inputs to /profile cloud and wind diagnostics; `bl-w` is the sum of two convergence layers already here.
+const profileFields: readonly LayerId[] = [...diagnostics, ...CONVERGENCE_LAYER_IDS.filter(layer => layer !== 'bl-w'), 'pbl-height-agl', 'wind-gust-10m',
   'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', ...STAR_RATING_LAYER_IDS];
 
 /** Published map-lift layers and the frames where those layers can be sampled. */

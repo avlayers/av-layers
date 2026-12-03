@@ -14,7 +14,7 @@ it('reads stored sets flag by flag over the defaults, and drops anything malform
 });
 
 it('names the row Field of a drawn layer and keeps ascent only for Convergence', () => {
-  expect([rowField(null), rowField('bl-convergence'), rowField('cape-jkg')]).toEqual(['lift', 'bl-convergence', null]);
+  expect([rowField(null), rowField('bl-convergence'), rowField('bl-w'), rowField('cape-jkg')]).toEqual(['lift', 'bl-convergence', 'bl-convergence', null]);
   const intent = { windVisible: true, cloudsVisible: false, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: true, ascentOnly: true };
   expect(overlaysOf(intent, 'lift').ascentOnly).toBe(false);
   expect(overlaysOf(intent, 'bl-convergence').ascentOnly).toBe(true);
