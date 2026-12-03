@@ -2,8 +2,6 @@
 
 import { WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 
-export { classifyParagliderWind, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor, type ParagliderWindLevel } from '@av/contracts/units';
-
 /** Chart barb CSS tier; lapse mode keeps the two-tone 9 kt split. */
 export function windBarbTierClass(speedKt: number, hybrid: boolean): string {
   if (!hybrid) return speedKt < 9 ? 'wg-barb-ok' : 'wg-barb-mod';

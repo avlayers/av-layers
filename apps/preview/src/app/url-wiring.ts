@@ -33,7 +33,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const center = map.getCenter(), current = ctx.build(), cur = ctx.intent();
       const validTime = cur.model === AUTO_MODEL_ID ? cur.requestedTime ?? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
       history.write({
-        model: cur.model, reference: cur.reference, layer: cur.requestedLayer ?? cur.customLayer, opacity: cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)],
+        // A link carries the chosen Field, and its opacity only while that Field draws.
+        model: cur.model, reference: cur.reference, layer: cur.requestedLayer ?? cur.customLayer, opacity: cur.requestedLayer === cur.customLayer ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,

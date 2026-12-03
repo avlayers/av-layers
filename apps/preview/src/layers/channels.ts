@@ -79,7 +79,7 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
     // Lines only: the convergence fill is the Convergence Field.
     key: 'convergenceLines',
     id: 'toggle-convergence-lines',
-    shortLabel: 'Conv lines',
+    shortLabel: 'Convergence lines',
     title: 'Convergence lines (experimental)',
     shortcut: 'N',
     visibility: 'convergenceLinesVisible',
@@ -148,6 +148,9 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
 
 
 export const weatherChannel = (key: WeatherChannelKey): WeatherChannelRecord => WEATHER_CHANNELS.find(channel => channel.key === key)!;
+
+/** The Stars Field's filled star, for the row and the map readouts. */
+export const STAR_POINTS = '12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07';
 
 /** A Field picker button: hover-card copy and glyph for Lift or a field layer. */
 interface FieldButtonRecord {

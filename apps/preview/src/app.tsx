@@ -80,8 +80,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
   const linesOver = intent.convergenceLinesVisible && !intent.peeking && displayed?.layer !== 'bl-convergence';
   const linesNote = !linesOver || !legendBuild ? null
     : !convergenceSupported ? 'None on this model'
-    : linesBlocked ? linesBlocked
-    : convergenceLinesNote(legendBuild, intent.units);
+    : linesBlocked ?? convergenceLinesNote(legendBuild, intent.units);
   const emblem = offline ? fixtureModel : (isAutoModel ? (activeBuild?.manifest.model ?? 'auto') : intent.model);
 
   const modelChoices: ReadonlyArray<{
@@ -229,7 +228,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         ascentOnly={intent.ascentOnly}
         units={intent.units}
         reference={intent.reference}
-        referenceOff={chosenField !== 'lift' ? REFERENCE_OFF : null}
+        referenceOff={intent.customLayer !== null ? REFERENCE_OFF : null}
         onHint={commands.hint}
         disabled={controlsDisabled}
         opacity={intent.opacity}
@@ -252,7 +251,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         onOpacityReset={commands.resetOpacityGesture}
         onAscentOnly={commands.setAscentOnly}
       />
-      {/* Every notice is a toast in one stack: same look, a glyph for its kind. */}
       <div id="toasts">
         {offline ? <Toast kind="warn">SYNTHETIC FIXTURE — development data</Toast> : null}
         <Toast id="horizon-notice" kind="info" text={notices.horizon} />

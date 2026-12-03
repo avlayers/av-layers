@@ -143,7 +143,7 @@ describe('Point windgram panel', () => {
     const { adoptDocumentStyleSheet } = await import('./style-registry.ts');
     const chartCss = (await import('./styles/windgram-chart.css?inline')).default;
     const panelCss = (await import('./styles/windgram-panel.css?inline')).default;
-    const { WINDGRAM_CLIMB_BANDS } = await import('./windgram-climb.ts');
+    const { CLIMB_BANDS: WINDGRAM_CLIMB_BANDS } = await import('@av/contracts/units');
     const { WINDGRAM_STABILITY } = await import('./windgram-stability.ts');
 
     // 1) Shared CSSStyleSheet adoption across multiple documents in the same realm

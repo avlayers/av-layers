@@ -1,7 +1,7 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import { h } from 'preact';
 import { fieldButton, weatherChannel } from '../../layers/channels';
+import { Glyph } from '../controls/field-row';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
@@ -27,9 +27,10 @@ interface PointCardProps {
   readonly onCopy: () => void;
 }
 
-/** Star factors that are a hazard to fly in, named on the card; the rating itself stays off it. */
+const STORM_NEARBY = 'Storm nearby';
+/** Star factors that are a hazard to fly in, as the card's one-word badge. */
 const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
-  storm: 'Storm', storms: 'Storm', 'storm-nearby': 'Storm nearby', showers: 'Showers', rain: 'Rain', gusts: 'Gusts', 'wind-low': 'Strong wind'
+  storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Rain', gusts: 'Gusts', 'wind-low': 'Strong wind'
 };
 const COMPASS_WORDS: Record<string, string> = {
   N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
@@ -51,7 +52,7 @@ const speed = (mps: number | null, units: UnitSystem): string => mps === null ? 
 function pointHazard(stars: PointCardStars | null | undefined): string | null {
   if (!stars) return null;
   if (stars.status === 'hazard') return HAZARD_WORD[stars.factor ?? 'storm'] ?? 'Hazard';
-  return stars.flags & STAR_FLAG_STORM ? 'Storm nearby' : null;
+  return stars.flags & STAR_FLAG_STORM ? STORM_NEARBY : null;
 }
 
 /** A value on the Windgram's colour for it. */
@@ -105,7 +106,7 @@ export function PointCard(props: PointCardProps) {
             <path d="M3 10c2-5 16-5 18 0" fill="none" stroke="#c4421a" stroke-width="2.2" stroke-linecap="round" /><path d="M4 10l8 9 8-9M12 10v9" fill="none" stroke="#c4421a" stroke-width="1.4" />
           </svg>
         ) : null}
-        {props.place ? <span class="point-summary-place">{props.place}</span> : null}
+        {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
         <span class={props.place ? 'point-summary-sub' : 'point-summary-sub is-lead'}>{sub}</span>
         {hazard ? <span class="point-hazard">{hazard}</span> : null}
         <span class="point-head-tools">
@@ -124,9 +125,9 @@ export function PointCard(props: PointCardProps) {
         ) : (
           <div class="point-summary-lines">
             <div class="point-line">
-              <span class="point-line-lead"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Ground wind">{weatherChannel('wind').glyph.map((shape, index) => h(shape.tag, { key: index, ...shape.attrs }))}</svg></span>
+              <span class="point-line-lead" title="Ground wind"><Glyph shapes={weatherChannel('wind').glyph} size={15} /><span class="sr-only">Ground wind</span></span>
               <Pill text={`${speed(windMps, units)} ${windSpeedUnitLabel(units)}`} swatch={windSwatch(windMps)} />
-              <span class="point-gust">G {speed(gust, units)}</span>
+              <Pill text={`G ${speed(gust, units)}`} swatch={windSwatch(gust)} />
             </div>
             <div class="point-line">
               <span class="tol-badge" title="Top of usable lift">▲ TOL</span>
@@ -134,20 +135,20 @@ export function PointCard(props: PointCardProps) {
                 : <span>{formatAltitude(lift, units).replace('—', '–')} <span class="point-ref">{props.reference.toUpperCase()}</span></span>}
             </div>
             <div class="point-line">
-              <span class="point-line-lead"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Climb">{fieldButton('thermal-velocity').glyph.map((shape, index) => h(shape.tag, { key: index, ...shape.attrs }))}</svg></span>
+              <span class="point-line-lead" title="Climb"><Glyph shapes={fieldButton('thermal-velocity').glyph} size={15} /><span class="sr-only">Climb</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
           </div>
         )}
-      </div>
-      <div class="point-actions">
-        {POINT_ACTIONS.map(action => (
-          <button key={action.id} type="button" class="point-action" data-point-action={action.id}
-            aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
-            onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={action.glyph} /></svg>{action.label}
-          </button>
-        ))}
+        <div class="point-actions">
+          {POINT_ACTIONS.map(action => (
+            <button key={action.id} type="button" class="point-action" data-point-action={action.id}
+              aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
+              onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={action.glyph} /></svg>{action.label}
+            </button>
+          ))}
+        </div>
       </div>
     </section>
   );

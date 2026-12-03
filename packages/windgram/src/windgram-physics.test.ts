@@ -5,7 +5,7 @@ import { renderWindgramKey, renderWindgramSvg } from './svg.ts';
 import { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 import { classifyConvectiveCloudRegime } from './windgram-clouds.ts';
 import { getWindgramCalloutRenderer } from './windgram-callout.ts';
-import { windBarbSpeedColor } from './windgram-wind-tiers.ts';
+import { windBarbSpeedColor } from '@av/contracts/units';
 import { FakeElement, fixture, point } from './windgram-test-fixture.ts';
 
 describe('Windgram physics', () => {

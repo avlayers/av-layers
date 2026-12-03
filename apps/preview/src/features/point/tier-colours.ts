@@ -1,10 +1,10 @@
-import { climbBand, KNOTS_PER_MPS, windBarbSpeedColor } from '@av/contracts/units';
-
 /**
  * The Windgram's colours for a point's values, so the card, the reticle and the hover readout read like its
- * inspection tile: wind by the barb speed tiers, climb by the Windgram's climb bands. Each comes with the ink
+ * inspection tile: wind by the barb speed tiers, climb by the Windgram's net-climb bands. Each comes with the ink
  * that reads on it.
  */
+import { KNOTS_PER_MPS, updraftClimbBand, windBarbSpeedColor } from '@av/contracts/units';
+
 export interface Swatch { readonly bg: string; readonly ink: string }
 
 const ink = (hex: string): string => {
@@ -18,9 +18,9 @@ export const windSwatch = (speedMps: number | null): Swatch | null => {
   return { bg, ink: ink(bg) };
 };
 
-/** Climb's colour from the Windgram's bands; none under 0.05 m/s, which the Windgram's tile shows as no climb. */
-export const climbSwatch = (climbMps: number | null): Swatch | null => {
-  const band = climbMps !== null && climbMps >= 0.05 ? climbBand(climbMps) : null;
+/** A thermal updraft's colour: the Windgram's band for its climb after glider sink; none when that is not above zero. */
+export const climbSwatch = (updraftMps: number | null): Swatch | null => {
+  const band = updraftClimbBand(updraftMps);
   return band ? { bg: band.color, ink: ink(band.color) } : null;
 };
 

@@ -95,7 +95,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'V': commands.selectPreviousField(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
       case 'A':
-        if ((cur.requestedLayer ?? cur.customLayer) === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
+        if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
         return true;
       case 'S':
         if ((cur.requestedLayer ?? cur.customLayer) === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);

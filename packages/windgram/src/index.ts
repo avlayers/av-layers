@@ -19,7 +19,6 @@ export {
   WINDGRAM_FIELD_MODES,
   type WindgramFieldMode,
 } from './windgram-atmosphere.ts';
-export { WINDGRAM_CLIMB_BANDS } from './windgram-climb.ts';
 export {
   analyzeHourCloudLayers,
   classifyConvectiveCloudRegime,
@@ -29,7 +28,6 @@ export {
   type ConvectiveCloudRegime,
   type HourCloudAnalysis,
 } from './windgram-clouds.ts';
-export { classifyParagliderWind, windBarbSpeedColor, type ParagliderWindLevel } from './windgram-wind-tiers.ts';
 export {
   DEFAULT_WINDGRAM_CALLOUT,
   WINDGRAM_CALLOUT_VARIANTS,

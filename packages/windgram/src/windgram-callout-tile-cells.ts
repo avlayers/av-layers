@@ -18,7 +18,7 @@ import {
 import { resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { classifyParagliderWind, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from './windgram-wind-tiers.ts';
+import { classifyParagliderWind, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 type ClimbVisualLevel = 'none' | 'mild' | 'good' | 'strong';
 

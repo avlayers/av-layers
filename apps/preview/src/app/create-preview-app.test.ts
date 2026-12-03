@@ -516,8 +516,13 @@ it('keeps a Field the model in view lacks chosen: Lift draws, the link and the o
   expect(intent()).toMatchObject({ customLayer: null, requestedLayer: 'star-rating' });
   expect(mocks.liftSelect.mock.calls.at(-1)?.[1]).toBe(lift);
   expect(test.location.search).toContain('layer=star-rating');
-  // Stars' own overlays apply (clouds and rain off), and the next build that has Stars keeps them.
+  // Stars' own overlays apply (clouds and rain off) while Lift draws in its place.
   expect(intent()).toMatchObject({ cloudsVisible: false, rainVisible: false });
+  // AGL / MSL sets the Lift that draws here and keeps Stars chosen; the link leaves Lift's opacity off Stars.
+  test.app.commands.setOpacity(0.3);
+  test.app.commands.selectReference('msl');
+  expect(intent()).toMatchObject({ reference: 'msl', customLayer: null, requestedLayer: 'star-rating' });
+  expect(test.location.search).not.toContain('opacity=');
   test.app.commands.selectLayer('lift');
   expect(intent()).toMatchObject({ customLayer: null, requestedLayer: null, cloudsVisible: true });
   test.app.dispose();

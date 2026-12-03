@@ -59,7 +59,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
     if (hit) { close(false); onOpen(hit); } else if (nearMe && index === hits.length) locate();
   };
   // A failed index is no empty result: it says so and offers to try again.
-  const retry = !loading && failed && (typed || from) && !hits.length;
+  const retry = !loading && failed && !hits.length;
   const status = retry ? "Couldn't load launches"
     : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch by that name')
     : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : mine === 'none' && nearMe ? 'Location unavailable' : '';

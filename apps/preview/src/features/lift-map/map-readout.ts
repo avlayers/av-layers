@@ -2,7 +2,7 @@ import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
-import { fieldButton } from '../../layers/channels';
+import { fieldButton, STAR_POINTS } from '../../layers/channels';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
 import { shortLayerName } from '../forecast/forecast-model';
@@ -29,7 +29,9 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem, named 
   return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
 }
 
-const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07" fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+const STAR = `<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="${STAR_POINTS}" fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
+/** A star rating to the half star below it. */
+const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 
 /**
  * A reading as the Windgram's inspection tile shows it: lift behind its `▲ TOL` badge, climb on the Windgram's
@@ -37,7 +39,7 @@ const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
  */
 export function readoutHtml(readout: NumericReadout, units: UnitSystem): string {
   if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ TOL</span>${readout.status === 'no-lift' ? 'No lift' : formatReadout(readout, units)}`;
-  if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) return `${STAR}<span>${(readout.coarse ? '≈' : '') + Math.floor(readout.value * 2 + 1e-6) / 2}</span>`;
+  if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>`;
   const glyph = fieldButton(readout.layer).glyph.map(shape => `<${shape.tag} ${Object.entries(shape.attrs).map(([key, value]) => `${key}="${value}"`).join(' ')}/>`).join('');
   const lead = `<svg class="readout-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>`;
   const text = formatReadout(readout, units, false);
@@ -46,7 +48,7 @@ export function readoutHtml(readout: NumericReadout, units: UnitSystem): string 
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */
 function formatValue(value: number, unit: string, units: UnitSystem, digits: number): string {
-  if (unit === 'stars') return `${Math.floor(value * 2 + 1e-6) / 2}★`;
+  if (unit === 'stars') return `${halfStars(value)}★`;
   return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);
 }
 

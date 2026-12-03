@@ -93,7 +93,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // A model that covers the view keeps it; one that doesn't brings its region into view.
       ops.focusRegion(model, true);
     },
-    selectReference(reference) { showLayer({ reference, customLayer: null, requestedLayer: null }); },
+    // While Lift draws in place of a Field this model lacks, the Field stays chosen.
+    selectReference(reference) { showLayer({ reference, customLayer: null, ...(ctx.intent().customLayer === null ? {} : { requestedLayer: null }) }); },
     selectLayer(selected) {
       const layer = selected === 'lift' ? null : selected;
       const from = rowField(chosen()), to = rowField(layer);
@@ -112,7 +113,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     copyPointCoords() {
       const at = live.point?.feature.current?.point;
       if (!at) return;
-      (navigator.clipboard?.writeText(pointCoordsText(at)) ?? Promise.reject(new Error("no clipboard"))).then(() => commands.hint('Coordinates copied'), () => commands.hint("Couldn't copy"));
+      const text = pointCoordsText(at);
+      (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(() => commands.hint(`Copied ${text}`), () => commands.hint("Couldn't copy"));
     },
     selectPreviousField() {
       const previous = state.previousField;
@@ -225,14 +227,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (from) return [{ title: 'Near me', hits: nearestSites(named, from, NEAR_ME_SITES, NEAR_ME_M) }].filter(group => group.hits.length);
       // Once the index has loaded, a stored launch shows its region and altitude, and one the data no longer has is left out.
       const stored = (list: readonly Site[]) => list.flatMap(site => { const known = catalog.at(site) ?? (catalog.worldLoaded ? null : site); return known ? [siteHit(known, near)] : []; });
-      const saved = preferences.favoriteSites(), recent = preferences.recentSites().filter(site => !saved.some(other => sameSpot(other, site))).slice(0, RECENT_SHOWN);
+      const saved = stored(preferences.favoriteSites()), recent = stored(preferences.recentSites().filter(site => !saved.some(other => sameSpot(other, site)))).slice(0, RECENT_SHOWN);
       // Near this view leaves out launches listed above, so its slots show new ones.
       const listed = [...saved, ...recent];
       const nearby = nearestSites(named, near, NEARBY_SITES, undefined, site => !listed.some(other => sameSpot(other, site)));
-      return [
-        { title: 'Favourites', hits: stored(saved) }, { title: 'Recent', hits: stored(recent) },
-        { title: 'Near this view', hits: nearby }
-      ].filter(group => group.hits.length);
+      return [{ title: 'Favourites', hits: saved }, { title: 'Recent', hits: recent }, { title: 'Near this view', hits: nearby }].filter(group => group.hits.length);
     },
     locateForSearch: () => new Promise(resolve => {
       if (!navigator.geolocation) { resolve(null); return; }

@@ -2,7 +2,8 @@
 
 import { SINK_RATE_MPS } from '@av/soaring';
 import { WINDGRAM_HYBRID_SKY_COLOR, WINDGRAM_INVERSION_BANDS, DEFAULT_WINDGRAM_FIELD_MODE, type WindgramFieldMode } from './windgram-atmosphere.ts';
-import { climbBandRange, WINDGRAM_CLIMB_BANDS } from './windgram-climb.ts';
+import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
+import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import { formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
@@ -10,7 +11,6 @@ import { escapeMarkup as escape, SVG_NS } from './windgram-markup.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { WINDGRAM_STABILITY, WINDGRAM_STABLE_COLOR, stabilityRange } from './windgram-stability.ts';
 import { barbGeometry } from './wind-barb.ts';
-import { WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from './windgram-wind-tiers.ts';
 
 function renderKeyWindStrip(fieldMode: WindgramFieldMode, southernHemisphere = false): string {
   const hybrid = fieldMode === 'hybrid-climb';
@@ -138,7 +138,7 @@ export function renderWindgramKey(
   const pennantLimit = formatQuantity(knotsToMps(WIND_SPEED_KNOT_THRESHOLDS.redMaxKt), 'wind', 0, system);
   const liftUnit = unitLabel('lift', system);
   const sinkLabel = formatQuantity(SINK_RATE_MPS, 'lift', system === 'metric' ? 1 : 0, system);
-  const climbCells = WINDGRAM_CLIMB_BANDS.map(({ className, label }, i) => {
+  const climbCells = CLIMB_BANDS.map(({ className, label }, i) => {
     const range = climbBandRange(i, system);
     const shortName = CLIMB_SHORT_LABELS[i] ?? label;
     return (

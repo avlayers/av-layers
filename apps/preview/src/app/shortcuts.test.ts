@@ -113,19 +113,18 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   key('s');
   expect(commands.setAscentOnly).not.toHaveBeenCalled();
   expect(hint).toHaveBeenLastCalledWith('Ascent only applies to the Convergence field');
-  // Convergence chosen but drawn as Lift here: S and A follow the choice, not the model in view.
+  // Convergence chosen but drawn as Lift here: S follows the choice, and A the Lift that draws.
   Object.assign(intent, { requestedLayer: 'bl-convergence' });
   key('s'); key('a');
   expect(commands.setAscentOnly).toHaveBeenCalledWith(true);
-  expect(commands.selectReference).toHaveBeenCalledTimes(1);
-  expect(hint).toHaveBeenLastCalledWith('Above ground or sea level applies to the Lift field');
+  expect(commands.selectReference).toHaveBeenCalledTimes(2);
   Object.assign(intent, { requestedLayer: null });
   // A non-Latin layout reaches letters by key position.
   key('д', { code: 'KeyL' });
   expect(commands.selectLayer).toHaveBeenLastCalledWith('lift');
   // AltGr letters (Polish ą) type a character, never a shortcut.
   key('ą', { code: 'KeyA', altGr: true });
-  expect(commands.selectReference).toHaveBeenCalledTimes(1);
+  expect(commands.selectReference).toHaveBeenCalledTimes(2);
   // Typing, and Space on a button, belong to the control.
   key('r', { target: input });
   expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);

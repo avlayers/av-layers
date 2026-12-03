@@ -14,8 +14,7 @@ import { contourGridIsobands } from './windgram-isobands.ts';
 import { yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 
-/** The 6-band net-climb scale; `@av/contracts/units` owns it for the point card and reticle too. */
-export const WINDGRAM_CLIMB_BANDS = CLIMB_BANDS;
+
 
 /** Resolves effective surface terrain elevation from persistent fine DEM or model ground. */
 export function effectiveHourGroundM(
@@ -25,7 +24,7 @@ export function effectiveHourGroundM(
 }
 
 export function climbBandRange(index: number, system: UnitSystem): string {
-  const band = WINDGRAM_CLIMB_BANDS[index]!;
+  const band = CLIMB_BANDS[index]!;
   const fmt = (mps: number) => {
     const val = convertQuantity(mps, 'lift', system)!;
     return system === 'metric' ? String(Number(val.toFixed(2))) : String(Math.round(val / 5) * 5);
@@ -199,8 +198,8 @@ export function buildClimbDomeFieldPaths(args: {
   const zAtRow = new Float64Array(rows + 1);
   for (let r = 0; r <= rows; r++) zAtRow[r] = yToHeight(scale, plotTop + (r / rows) * plotHeight);
   const dzPerRow = Math.max(1, Math.abs(zAtRow[0]! - (zAtRow[1] ?? 0)));
-  const thresholds = WINDGRAM_CLIMB_BANDS.map(b => b.minMps);
-  const classNames = WINDGRAM_CLIMB_BANDS.map(b => b.className);
+  const thresholds = CLIMB_BANDS.map(b => b.minMps);
+  const classNames = CLIMB_BANDS.map(b => b.className);
   const pathsByClass = new Map<string, string[]>();
 
   for (const [startIdx, endIdx] of runs) {

@@ -1,3 +1,5 @@
+import { DEFAULT_SOARING_PARAMETERS } from '@av/soaring/parameters';
+
 export const KPH_PER_MPS = 3.6;
 export const MPH_PER_MPS = 3600 / 1609.344;
 export const KNOTS_PER_MPS = 3600 / 1852;
@@ -78,6 +80,8 @@ export const CLIMB_BANDS = [
   { className: 'wg-climb-booming', minMps: 4.5, maxMps: Infinity, color: '#b91c5c', label: 'Booming' },
 ] as const;
 
-/** The climb band holding `climbMps`, or null below zero or without a value. */
-export const climbBand = (climbMps: number | null): (typeof CLIMB_BANDS)[number] | null =>
-  climbMps === null || !Number.isFinite(climbMps) || climbMps < 0 ? null : CLIMB_BANDS.find(band => climbMps < band.maxMps) ?? null;
+/** The climb band of a thermal updraft once the glider's sink is taken off, or null when that net climb is not above zero. */
+export function updraftClimbBand(updraftMps: number | null): (typeof CLIMB_BANDS)[number] | null {
+  const net = updraftMps === null ? NaN : updraftMps - DEFAULT_SOARING_PARAMETERS.sinkRateMps;
+  return net > 0 ? CLIMB_BANDS.find(band => net < band.maxMps) ?? null : null;
+}
