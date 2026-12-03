@@ -533,6 +533,53 @@ it('keeps a Field the model in view lacks chosen: Lift draws, the link and the o
   expect(intent()).toMatchObject({ customLayer: null, requestedLayer: null, cloudsVisible: true });
 });
 
+it('keeps the ⋯ switches for every Field, through Back, and draws Convergence as Terrain and wave says', async () => {
+  const test = await harness(true, '?model=auto&wind=0&clouds=1&rain=1&isobars=0&convlines=1&ascent=1&lat=40&lon=-100&z=6');
+  const intent = () => test.app.store.view.intent.value, more = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}').more;
+  const switches = () => [intent().isobarsVisible, intent().convergenceLinesVisible, intent().ascentOnly, intent().terrainWave];
+  expect(switches()).toEqual([false, true, true, true]);
+  test.app.commands.selectLayer('bl-convergence');
+  expect(intent().requestedLayer).toBe('bl-w');
+  test.app.commands.toggleWeatherLayer('isobars');
+  test.app.commands.setAscentOnly(false);
+  const pushes = test.writes.filter(write => write.mode === 'push').length;
+  test.app.commands.setTerrainWave(false);
+  expect(intent().requestedLayer).toBe('bl-convergence');
+  // The switch adds no Back step.
+  expect(test.writes.filter(write => write.mode === 'push').length).toBe(pushes);
+  for (const field of ['lift', 'thermal-velocity', 'star-rating', 'bl-convergence'] as const) {
+    test.app.commands.selectLayer(field);
+    expect(switches(), field).toEqual([true, true, false, false]);
+  }
+  expect(intent().requestedLayer).toBe('bl-convergence');
+  expect(more()).toEqual({ isobars: true, convergenceLines: true, terrainWave: false, ascentOnly: false });
+  // Back to an entry drawn with terrain and wave brings back its Field, drawn as the switch says now.
+  test.location.search = test.location.search.replace(/layer=[^&]+/, 'layer=bl-w').replace('isobars=1', 'isobars=0');
+  window.dispatchEvent(new Event('popstate'));
+  await until(() => expect(intent().requestedLayer).toBe('bl-convergence'));
+  expect(switches()).toEqual([true, true, false, false]);
+  // Once Auto settles, the entry says what the view shows.
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await until(() => expect(test.location.search).toMatch(/layer=bl-convergence.*isobars=1/));
+  // Switched off Convergence, Terrain and wave waits for it.
+  test.app.commands.selectLayer('lift');
+  test.app.commands.setTerrainWave(true);
+  expect(intent().requestedLayer).toBeNull();
+  test.app.commands.selectLayer('bl-convergence');
+  expect(intent().requestedLayer).toBe('bl-w');
+});
+
+it('leaves a Back entry as it was when a drag takes over before Auto settles', async () => {
+  const test = await harness(true);
+  test.location.search = '?model=auto&lat=42.5&lon=-98.25&z=11&layer=thermal-velocity';
+  window.dispatchEvent(new Event('popstate'));
+  await until(() => expect(test.requests.length).toBeGreaterThan(1));
+  map.fire('movestart', {});
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(test.writes.filter(write => write.mode === 'replace')).toEqual([]);
+});
+
 it('falls back to the raster within one selection when the build has no readable map-data', async () => {
   const test = await harness(true);
   const layer = mocks.liftSelect.mock.calls.at(-1)?.[1] as string, frame = test.frames[0]!.id;

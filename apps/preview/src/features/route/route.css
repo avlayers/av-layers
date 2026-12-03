@@ -33,6 +33,8 @@
 }
 .route-tool::-webkit-details-marker { display: none; }
 .route-tool:disabled { opacity: var(--av-disabled); cursor: default; }
+/* Folded, the size button is the way up: it wears the accent. */
+.route-size[data-grow] { background: var(--av-accent); color: var(--av-accent-on); }
 .route-tool[aria-pressed="true"], .route-menu[open] > .route-tool { background: var(--av-accent); color: var(--av-accent-on); }
 @media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-hover); } }
 .route-menu { position: relative; }
@@ -46,7 +48,6 @@
   border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
 .route-pop > .route-send { font-weight: 750; }
-.route-pop > .route-clear { color: var(--av-hazard); }
 .route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
 @media (hover: hover) { .route-pop > button:hover, .route-pop-action:hover { background: var(--av-surface-hover); } }
 .route-row { display: flex; gap: 2px; }
@@ -56,18 +57,44 @@
 }
 @media (hover: hover) { .route-row > button:hover { background: var(--av-surface-hover); } }
 .route-pop hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--av-border); }
-.route-speed { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.route-speed button { width: 36px; height: 32px; border: 1px solid var(--av-border); border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 16px/1 var(--av-font-sans); cursor: pointer; }
+.route-pop-label { color: var(--av-text-muted); font: 700 11px/1 var(--av-font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+/* Speed: the figure between − and +, presets under it. */
+.route-speed { display: grid; gap: 6px; padding: 4px 4px 8px; }
+.route-speed-head { display: flex; align-items: center; gap: 6px; }
+.route-speed-head > .route-pop-label { flex: 1; }
+.route-speed-head > output { min-width: 72px; font: 800 17px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; text-align: center; }
+.route-speed-head > button { width: 36px; height: 32px; border: 1px solid var(--av-border); border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 16px/1 var(--av-font-sans); cursor: pointer; }
+.route-chips { display: flex; gap: 4px; }
+.route-chips > button { flex: 1; height: 30px; border: 0; border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 13px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.route-chips > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+/* Tools: a glyph over a word, four across. */
+.route-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 0; border-block: 1px solid var(--av-border); }
+.route-grid > button {
+  display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 58px; padding: 6px 2px; border: 0; border-radius: 9px;
+  background: var(--av-surface-subtle); color: inherit; font: 650 11.5px/1 var(--av-font-sans); cursor: pointer;
+}
+.route-grid > button:disabled { opacity: 0.38; cursor: default; }
+.route-grid > button[data-danger] { color: var(--av-hazard); }
+@media (hover: hover) { .route-grid > button:hover:not(:disabled), .route-chips > button:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); } }
 .route-xctrack { display: flex; flex-direction: column; align-items: stretch; padding: 2px 0 4px; }
 .route-qr { display: block; margin: 2px auto 0; background: var(--av-halo); border-radius: 6px; }
 .route-pop-note { margin: 4px 6px; color: var(--av-text-muted); font-size: 12px; text-align: center; }
 /* Draw sits in the head on a wide screen and in ⋯ on a narrow one; a mouse adds by right-click, so Add is for fingers. */
 .route-tool.route-touch { display: none; }
 @media (pointer: coarse) { .route-tool.route-touch { display: grid; } }
-.route-row > .route-narrow, .route-pop > .route-narrow { display: none; }
-/* Recent routes: each its outline over its length. */
-.route-recent > button { flex: 0 0 64px; display: grid; justify-items: center; gap: 1px; padding: 4px 2px; font-size: 11px; }
-.route-recent path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.route-grid > .route-narrow { display: none; }
+/* Recent routes: the launch it starts on, its length and turnpoints, and when. */
+.route-recent { display: grid; gap: 2px; padding-top: 8px; }
+.route-recent > .route-pop-label { padding: 0 4px 4px; }
+.route-recent > button {
+  display: grid; grid-template-columns: 22px 1fr auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 3px; align-items: center;
+  min-height: 44px; padding: 5px 8px 5px 6px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer;
+}
+@media (hover: hover) { .route-recent > button:hover { background: var(--av-surface-hover); } }
+.route-recent-start { grid-row: span 2; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--av-ink); color: var(--av-halo); }
+.route-recent-name { overflow: hidden; font: 700 13px/1.15 var(--av-font-sans); white-space: nowrap; text-overflow: ellipsis; }
+.route-recent-meta { grid-column: 2; color: var(--av-text-muted); font: 600 11.5px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; }
+.route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 11.5px/1 var(--av-font-sans); }
 /* Undo top-left; close top-right, as on the app's other cards. */
 .route-top { display: flex; justify-content: space-between; height: 26px; margin: 0 -4px; }
 .route-close { position: relative; display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
@@ -78,10 +105,9 @@
   .route-tool.route-wide { display: none; }
   /* Finger-sized targets beside the rail's own. */
   .route-tool { min-width: 44px; height: 44px; }
-  .route-speed button { width: 44px; height: 40px; }
-  .route-row > .route-narrow { display: block; }
-  .route-pop > .route-narrow { display: flex; }
-  .route-pop > hr.route-narrow { display: block; }
+  .route-speed-head > button { width: 44px; height: 40px; }
+  .route-chips > button { height: 36px; }
+  .route-grid > .route-narrow { display: grid; }
   /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
   .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
   [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
@@ -92,16 +118,14 @@
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
     width: 380px; transform: none;
   }
-  .route-strip[data-sheet="full"] .route-profile { height: 124px; }
+  .route-strip[data-sheet="full"] .route-profile { height: 200px; }
   /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
   /* The panel's blur makes it the containing block: the menu sits just right of it, from its top. */
   .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
   .route-tool.route-wide, .route-start { display: none; }
   .route-times { flex: none; }
   .route-tool { min-width: 44px; height: 44px; }
-  .route-row > .route-narrow { display: block; }
-  .route-pop > .route-narrow { display: flex; }
-  .route-pop > hr.route-narrow { display: block; }
+  .route-grid > .route-narrow { display: grid; }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
   [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
@@ -148,17 +172,18 @@
   border: 0; border-radius: 8px; background: var(--av-surface-glass); color: inherit; cursor: pointer;
 }
 
-.route-profile { position: relative; height: 124px; margin-top: 2px; touch-action: none; user-select: none; }
-.route-strip[data-sheet="full"] .route-profile { height: 220px; }
-.route-profile[data-empty] { border-radius: 6px; background: var(--av-surface-subtle); opacity: 0.6; }
-.route-strip[data-loading] .route-section-host { opacity: 0.65; transition: opacity 0.2s 0.15s; }
+/* The Windgram's scale: Small is the everyday size, Large reads like the point card's Windgram. */
+.route-profile { position: relative; height: 200px; margin-top: 2px; touch-action: none; user-select: none; outline: none; }
+.route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 230px)); }
+.route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
+.route-profile[data-empty] { border-radius: 6px; background: var(--av-wg-frame); }
 .route-section-host > svg { display: block; }
-.route-cursor { position: absolute; top: var(--plot-top); bottom: var(--plot-bottom); left: var(--cursor-x); width: 0; border-left: 1.5px solid var(--av-halo); pointer-events: none; }
-.route-tile {
-  position: absolute; left: calc(var(--plot-left) + 4px); right: 8px; bottom: calc(var(--plot-bottom) + 4px); margin: 0; padding: 4px 8px; width: max-content; max-width: calc(100% - var(--plot-left) - 12px);
-  border-radius: 7px; background: var(--av-surface-inverse); color: var(--av-text-inverse); font: 650 12px/1.3 var(--av-font-sans); pointer-events: none;
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-}
+/* Loading: a thin bar along the chart's foot, filling as each hour lands; it runs while a new read replaces the shown one. */
+.route-progress { position: absolute; left: 6px; right: 6px; bottom: 1px; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--av-accent) 22%, transparent); pointer-events: none; }
+.route-progress::after { content: ""; position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--done, 0)); background: var(--av-accent); transition: transform 0.25s ease-out; }
+.route-progress[data-run]::after { width: 35%; transform: none; animation: route-progress 1.1s ease-in-out infinite; }
+@keyframes route-progress { from { translate: -100% 0; } to { translate: 290% 0; } }
+@media (prefers-reduced-motion: reduce) { .route-progress[data-run]::after { animation: none; width: 100%; opacity: 0.5; } }
 
 /* Map pieces: the Draw layer, the selected turnpoint's tools, add mode's aim. */
 .route-draw { position: absolute; inset: 0; z-index: 2; pointer-events: none; }

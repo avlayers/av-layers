@@ -26,6 +26,7 @@ import { markFieldless, markNumericUnavailable } from '../features/forecast/fore
 import { LiftRouter } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
+import { installExclusivePanels } from './exclusive-panels';
 import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
@@ -328,6 +329,7 @@ export function createPreviewApp(options: {
         closePoint: () => { if (store.view.point.value.open) point.close(); }
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
+      installExclusivePanels(store, point, route, () => ops.writeUrl('replace'), signal);
       // A shared route opens with the sender's view, or fits the map when the link has none.
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }

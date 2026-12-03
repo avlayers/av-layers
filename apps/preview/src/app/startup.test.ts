@@ -18,28 +18,35 @@ const stored = memoryStorage({
 });
 
 describe('resolveDisplay', () => {
-  const remembered = memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: { 'thermal-velocity': { wind: false, clouds: true, rain: false, isobars: true, convergenceLines: false, ascentOnly: true } }, last: 'thermal-velocity' }) });
+  const remembered = memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: { 'thermal-velocity': { wind: false, clouds: true, rain: false } }, more: { isobars: true, convergenceLines: false, terrainWave: false, ascentOnly: true }, last: 'thermal-velocity' }) });
   const overlays = (search: string, storage = remembered) => {
     const { preferences } = createStartup('', storage, true), query = previewQuery(search, true);
     const display = resolveDisplay(query, preferences);
-    return [display.windVisible, display.cloudsVisible, display.rainVisible, display.isobarsVisible, display.convergenceLinesVisible, display.ascentOnly];
+    return [display.windVisible, display.cloudsVisible, display.rainVisible, display.isobarsVisible, display.convergenceLinesVisible, display.ascentOnly, display.terrainWave];
   };
 
-  it('opens a visit without a view link on the Field shown last, with its remembered overlays', () => {
+  it('opens a visit without a view link on the Field shown last, with its row toggles and the ⋯ switches', () => {
     const { initial } = createStartup('', remembered, true);
     expect(initial.intent.customLayer).toBe('thermal-velocity');
-    // Ascent only belongs to Convergence alone.
-    expect(overlays('')).toEqual([false, true, false, true, false, false]);
-    // A Field never shown starts from its defaults: Climb with wind only.
-    expect(overlays('', memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, last: 'thermal-velocity' }) }))).toEqual([true, false, false, false, false, false]);
+    expect(overlays('')).toEqual([false, true, false, true, false, true, false]);
+    // A Field never shown starts from its defaults: Climb with wind only; the ⋯ switches start on but isobars.
+    expect(overlays('', memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, last: 'thermal-velocity' }) }))).toEqual([true, false, false, false, true, true, true]);
+  });
+
+  it('opens Convergence as the Terrain and wave switch says', () => {
+    const last = (terrainWave?: boolean) => createStartup('', memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, ...terrainWave === undefined ? {} : { more: { terrainWave } }, last: 'bl-convergence' }) }), true).initial.intent;
+    expect([last().customLayer, last(true).customLayer, last(false).customLayer]).toEqual(['bl-w', 'bl-w', 'bl-convergence']);
+    expect(last(false).terrainWave).toBe(false);
   });
 
   it('shows a link exactly as sent, and an old view link without flags with the old defaults', () => {
     expect(createStartup('?lat=-45&lon=168.75&z=10', remembered, true).initial.intent.customLayer).toBeNull();
-    expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity&wind=1&clouds=0&rain=1&isobars=0&convlines=1&ascent=0')).toEqual([true, false, true, false, true, false]);
-    expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity')).toEqual([true, true, true, false, false, false]);
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity&wind=1&clouds=0&rain=1&isobars=0&convlines=1&ascent=0')).toEqual([true, false, true, false, true, false, false]);
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity')).toEqual([true, true, true, false, false, false, false]);
+    // A Convergence link carries terrain and wave in its layer, whatever the reader's switch.
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=bl-w').at(-1)).toBe(true);
+    expect(overlays('?lat=-45&lon=168.75&z=10&layer=bl-convergence', memoryStorage({})).at(-1)).toBe(false);
   });
-
 
   it('prefers the URL, then the stored preference, then the default', () => {
     const { preferences } = createStartup('', stored, true);

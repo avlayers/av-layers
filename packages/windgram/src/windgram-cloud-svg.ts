@@ -63,7 +63,7 @@ export function thinDisplayedClouds(
   return kept.sort((a, b) => a.x - b.x);
 }
 
-export function skyCoverSpanSvg(span: SkyCoverSpan, view: WindgramView): string {
+export function skyCoverSpanSvg(span: SkyCoverSpan, view: Pick<WindgramView, 'top'>): string {
   const capH = 9.5;
   const highOnly = Boolean(span.highLevelOnly);
   const tierLabel = highOnly

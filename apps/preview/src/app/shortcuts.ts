@@ -2,7 +2,7 @@ import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
-import { ALL_MOTION_LAYER, ASCENT_OFF, NO_WIND, REFERENCE_OFF, rowField } from '../features/controls/field-overlays';
+import { NO_WIND, REFERENCE_OFF } from '../features/controls/field-overlays';
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"]';
@@ -92,8 +92,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'H': commands.toggleWeatherLayer('lift'); return true;
       case 'L': commands.selectLayer('lift'); return true;
       case 'T': commands.selectLayer('thermal-velocity'); return true;
-      // Convergence drawn with terrain and wave stays as it is.
-      case 'C': if (cur.requestedLayer !== ALL_MOTION_LAYER) commands.selectLayer('bl-convergence'); return true;
+      case 'C': commands.selectLayer('bl-convergence'); return true;
       case 'K': commands.selectLayer('star-rating'); return true;
       case 'V': commands.selectPreviousField(); return true;
       case 'X': commands.toggleRoute(); return true;
@@ -101,9 +100,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'A':
         if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
         return true;
-      case 'S':
-        if (rowField(cur.requestedLayer) === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
-        return true;
+      case 'S': commands.setAscentOnly(!cur.ascentOnly); return true;
       case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
       case 'M': togglePopover('#model-picker'); return true;
       default: return false;

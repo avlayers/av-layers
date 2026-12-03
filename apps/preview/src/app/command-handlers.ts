@@ -1,4 +1,4 @@
-import { overlaysOf, rowField } from '../features/controls/field-overlays';
+import { convergenceLayer, overlaysOf, rowField, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable, validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -68,19 +68,22 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   /** The Field the pilot chose, drawn or not in this view. */
   const chosen = () => ctx.intent().requestedLayer;
 
-  /** Stores the shown overlays as the chosen Field's set. */
+  /** Stores the shown row toggles as the chosen Field's set. */
   const saveOverlays = (): void => {
     const field = rowField(chosen());
     if (!field) return;
     const stored = preferences.fields();
-    preferences.setFields({ sets: { ...stored.sets, [field]: overlaysOf(ctx.intent(), field) }, last: field });
+    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: field });
   };
+  /** Stores one ⋯ switch for every Field; the others keep their stored state, whatever a link shows now. */
+  const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
-  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>): void => {
+  /** A ⋯ switch that redraws the Field replaces the history entry; a Field or reference pick pushes one. */
+  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>, mode: 'push' | 'replace' = 'push'): void => {
     live.timeline?.cancelGesture();
     writer.intent({ ...patch, liftVisible: true, peeking: false });
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
-    ops.updateOverlay(); ops.syncChannels(); ops.writeUrl('push');
+    ops.updateOverlay(); ops.syncChannels(); ops.writeUrl(mode);
     if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
   };
 
@@ -96,7 +99,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
     selectReference(reference) { showLayer({ reference }); },
     selectLayer(selected) {
-      const layer = selected === 'lift' ? null : selected;
+      // Convergence draws as the Terrain and wave switch says, whichever of its layers was asked for.
+      const layer = selected === 'lift' ? null : rowField(selected) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : selected;
       const from = rowField(chosen()), to = rowField(layer);
       if (to !== from) { state.previousField = from; saveOverlays(); }
       // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
@@ -148,13 +152,22 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       writer.intent({ [key]: !cur[key], peeking: false });
       ops.syncChannels();
       ops.writeUrl('replace');
-      if (channel !== 'lift') saveOverlays();
+      if (channel === 'isobars') saveMore({ isobars: !cur.isobarsVisible });
+      else if (channel === 'convergenceLines') saveMore({ convergenceLines: !cur.convergenceLinesVisible });
+      else if (channel !== 'lift') saveOverlays();
     },
     setAscentOnly(ascentOnly) {
       writer.intent({ ascentOnly });
       ops.syncChannels();
       ops.writeUrl('replace');
-      saveOverlays();
+      saveMore({ ascentOnly });
+    },
+    setTerrainWave(terrainWave) {
+      writer.intent({ terrainWave });
+      saveMore({ terrainWave });
+      if (rowField(chosen()) !== 'bl-convergence') return;
+      const layer = convergenceLayer(terrainWave);
+      showLayer({ customLayer: validatedCustomLayer(ctx.build(), layer), requestedLayer: layer }, 'replace');
     },
     setPeeking(peeking) {
       if (ctx.intent().peeking === peeking) return;

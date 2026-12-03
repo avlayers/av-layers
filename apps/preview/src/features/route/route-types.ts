@@ -34,7 +34,7 @@ export interface RouteHost {
   /** Closes the point card, if one is open. */
   closePoint(): void;
   /** Routes closed lately, newest first, without the one open. */
-  recent(): Turnpoint[][];
+  recent(): RecentRoute[];
 }
 
 export interface RoutePlanner extends MapChannel {
@@ -90,4 +90,11 @@ interface RouteSessionDeps {
 export interface RoutePlannerModule {
   /** The planner's session: opens and closes it, and keeps the URL and the saved route in step. */
   createRouteSession(ctx: PreviewContext, ops: Pick<PreviewOps, 'writeUrl'>, deps: RouteSessionDeps): RouteWiring;
+}
+
+/** A route closed lately: its turnpoints, the launch it starts on, and when it closed. */
+export interface RecentRoute {
+  readonly points: readonly Turnpoint[];
+  readonly name: string | null;
+  readonly savedMs: number | null;
 }
