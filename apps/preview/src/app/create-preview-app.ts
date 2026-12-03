@@ -30,7 +30,7 @@ import { installExclusivePanels } from './exclusive-panels';
 import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
-import { installMapReadout, type MapReadout } from '../features/lift-map/map-readout';
+import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
 import { installMapReticle, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
@@ -172,7 +172,9 @@ export function createPreviewApp(options: {
     });
     live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
-    readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
+    // A hatched star cell's hazards are the one reading that asks, once the pointer rests on it.
+    const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
+    readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking, hazards });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
@@ -332,7 +334,7 @@ export function createPreviewApp(options: {
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }
     reticle = installMapReticle(map, {
-      read: (lat, lon) => overlay.readAt(lat, lon),
+      read: (lat, lon) => overlay.readAt(lat, lon), hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
       height: () => ctx.intent().windHeight,
       units: () => ctx.intent().units,

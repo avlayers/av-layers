@@ -33,5 +33,8 @@
   .reticle-tag { flex: none; font-size: 10.5px; font-weight: 750; opacity: 0.75; }
   .reticle-chip .tier-pill, .map-readout .tier-pill { box-shadow: none; padding: 1px 6px; line-height: 16px; }
   .reticle-chip .tol-badge, .map-readout .tol-badge { background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); color: var(--av-warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-warn) 55%, transparent); }
+  /* A hatched star cell: the map's hazard hatch until its hazards are known, then their glyphs on the hazard colour. */
+  .readout-hazard { display: inline-flex; flex: none; align-items: center; gap: 3px; min-width: 22px; height: 19px; padding: 0 4px; border-radius: 5px; background: var(--av-hazard); color: var(--av-text-inverse); }
+  .readout-hazard[data-hatch] { background: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px); }
   .readout-glyph { flex: none; color: color-mix(in srgb, var(--av-text-inverse) 60%, transparent); }
 }

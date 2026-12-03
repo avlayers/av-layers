@@ -1,8 +1,8 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import type { StarFactor } from '@av/soaring';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
+import { HAZARD_GLYPH } from '../point/star-hazards';
 import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
@@ -95,11 +95,6 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
     case 'ceiling': return { glyph: 'lift', figure: altitude(verdict.m), tone: 'good', label: `Top of lift ${altitude(verdict.m)}` };
   }
 }
-
-/** Each hazard's own glyph, so a storm and wind aloft read apart at a glance. */
-const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
-  storm: 'rain', storms: 'rain', 'storm-nearby': 'rain', showers: 'rain', rain: 'rain', gusts: 'wind', 'wind-low': 'wind', 'wind-aloft': 'wind'
-};
 
 /** Copies the turnpoints as "lat, lon" lines for pasting elsewhere. */
 function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): void {

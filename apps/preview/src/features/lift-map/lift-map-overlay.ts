@@ -68,6 +68,8 @@ export interface NumericReadout {
   readonly coarse: boolean;
   /** A coarse star cell holds a hazard among rated cells. */
   readonly hazardNearby?: true;
+  /** On a hatched star cell: the native cell under the point, its key and centre, to look its hazards up by. */
+  readonly hazardCell?: { readonly key: string; readonly lat: number; readonly lon: number };
 }
 
 
@@ -78,6 +80,8 @@ interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number;
 interface Family { kind: NumericMapKind; group: string; layer: LayerId }
 
 const mosaicIds = new WeakMap<MosaicBox, number>();
+/** The nearest of `size` cells to grid coordinate `value`. */
+const clampCell = (value: number, size: number): number => Math.min(size - 1, Math.max(0, Math.round(value)));
 let nextMosaicId = 0;
 /** A number unique to each mosaic object, for preview keys. */
 const mosaicId = (mosaic: MosaicBox) => { let id = mosaicIds.get(mosaic); if (id === undefined) mosaicIds.set(mosaic, id = ++nextMosaicId); return id; };
@@ -548,7 +552,10 @@ export class LiftMapOverlay implements LiftSurface {
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
-    if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) return { ...base, value: null, status: 'no-lift' };
+    if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) {
+      const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : clampCell(point.x, grid.width), cy = clampCell(point.y, grid.height), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
+      return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
+    }
     return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 ? { hazardNearby: true as const } : {} };
   }
 
