@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { alongTrackMps, bearingDeg, type RouteSample, type Turnpoint } from './route-model';
+import { isHazard } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
 export interface RouteProfile {
@@ -21,8 +22,6 @@ export interface RouteProfile {
 }
 
 const HALF = 112, FULL = 200, TOP = 20, BOTTOM = 18, LEFT = 4, RIGHT = 4, STATUS = 5;
-/** Missing storm data is no data on the bar, not a hazard. */
-const isHazard = (value: RouteSampleValues | null | undefined) => !!value?.hazard && value.hazard !== 'hazard-data-missing';
 
 const climbColour = (mps: number) => (CLIMB_BANDS.find(band => mps < band.maxMps) ?? CLIMB_BANDS.at(-1)!).color;
 

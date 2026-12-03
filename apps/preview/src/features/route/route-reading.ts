@@ -6,7 +6,7 @@ import { alongTrackMps, bearingDeg, type RouteSample, type Turnpoint } from './r
 export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
 
 /** A ceiling closer to the ground than this leaves little room to work a thermal. */
-export const LOW_CLEARANCE_M = 500;
+const LOW_CLEARANCE_M = 500;
 /** Net climb under this (the Windgram's light band) is weak. */
 const WEAK_CLIMB_MPS = 1;
 /** A leg's mean along-track wind below minus this (15 km/h) is a headwind worth naming. */
@@ -16,10 +16,6 @@ const HEADWIND_MPS = 15 / 3.6;
 export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
   hazard: '#e5484d', nolift: '#8a94a3', low: '#f58220', weak: '#f2c12e', good: '#2bb673'
 };
-const RANK: Readonly<Record<Condition, number>> = { hazard: 5, nolift: 4, low: 3, weak: 2, good: 1, none: 0 };
-
-/** The worse of two conditions. */
-export const worse = (a: Condition, b: Condition): Condition => RANK[b] > RANK[a] ? b : a;
 
 /** Missing storm data is no data, not a hazard. */
 export const isHazard = (value: RouteSampleValues | null | undefined): boolean => !!value?.hazard && value.hazard !== 'hazard-data-missing';
@@ -76,19 +72,24 @@ export type Verdict =
   | { readonly kind: 'nolift' | 'low' | 'weak' | 'none' }
   | { readonly kind: 'ceiling'; readonly m: number };
 
-/** The route's verdict from its samples (with ground under each) and leg winds. */
-export function verdict(values: readonly (RouteSampleValues | null)[], groundM: readonly number[], legs: readonly LegWind[]): Verdict {
+/** A stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
+const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
+
+/** The route's verdict from its samples (with ground under each, `lengthM` long) and leg winds. */
+export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly number[], legs: readonly LegWind[], lengthM: number): Verdict {
   const hazard = values.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
   const worstLeg = legs.reduce((best, leg, i) => leg.along !== null && leg.along < (legs[best]?.along ?? 0) ? i : best, -1);
   const worstAlong = legs[worstLeg]?.along;
   if (worstAlong != null && worstAlong < -HEADWIND_MPS) return { kind: 'headwind', leg: worstLeg, mps: worstAlong };
-  const conditions = values.map((value, i) => condition(value, groundM[i] ?? NaN));
-  if (conditions.includes('nolift')) return { kind: 'nolift' };
-  if (conditions.includes('low')) return { kind: 'low' };
-  const known = conditions.filter(c => c !== 'none');
-  if (!known.length) return { kind: 'none' };
-  if (known.filter(c => c === 'weak').length * 2 > known.length) return { kind: 'weak' };
+  const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, weak: 0, good: 0, none: 0 };
+  for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] ?? NaN)), lengthM)) span[kind] += end - start;
+  const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
+  if (span.nolift >= named) return { kind: 'nolift' };
+  if (span.low >= named) return { kind: 'low' };
+  const known = lengthM - span.none;
+  if (known <= 0) return { kind: 'none' };
+  if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest = Infinity;
   for (const value of values) { const ceiling = ceilingM(value); if (ceiling !== null) lowest = Math.min(lowest, ceiling); }
   return Number.isFinite(lowest) ? { kind: 'ceiling', m: lowest } : { kind: 'weak' };

@@ -18,12 +18,13 @@
   display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; height: 44px; padding: 0 4px;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
 }
-.route-verdict { flex: none; padding: 3px 7px; border-radius: 6px; background: var(--av-surface-subtle); font-size: 12.5px; font-weight: 750; }
+.route-verdict { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 3px 7px; border-radius: 6px; background: var(--av-surface-subtle); font-size: 12.5px; font-weight: 750; }
 .route-verdict[data-tone="hazard"] { background: var(--av-hazard); color: var(--av-text-inverse); }
 .route-verdict[data-tone="warn"] { background: var(--av-warn); color: var(--av-ink); }
+.route-verdict[data-tone="weak"] { color: var(--av-text-warn); }
 .route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
-.route-distance { font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.route-times { overflow: hidden; text-overflow: clip; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+.route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.route-times { min-width: 0; overflow: hidden; text-overflow: clip; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .route-tool {
   display: grid; place-items: center; min-width: 40px; height: 36px; padding: 0 6px; list-style: none;

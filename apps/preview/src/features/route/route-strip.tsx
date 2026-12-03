@@ -1,5 +1,6 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
-import { useRef, useState } from 'preact/hooks';
+import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
@@ -56,13 +57,13 @@ const distanceText = (m: number, units: UnitSystem) => units === 'imperial' ? `$
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / 1.609344)} mph` : `${kmh} km/h`;
 
 /** The head's word for a verdict, and its tone. */
-function verdictText(verdict: Verdict, units: UnitSystem): [string, 'hazard' | 'warn' | 'calm' | 'muted'] {
+function verdictText(verdict: Verdict, units: UnitSystem): [string, 'hazard' | 'warn' | 'weak' | 'calm' | 'muted'] {
   switch (verdict.kind) {
     case 'hazard': return [HAZARD_WORD[verdict.factor] ?? 'Hazard', 'hazard'];
-    case 'headwind': return [`Headwind leg ${verdict.leg + 1}`, 'warn'];
+    case 'headwind': return [`Headwind ${displayedWindSpeed(-verdict.mps, units) ?? 0} ${windSpeedUnitLabel(units)}`, 'warn'];
     case 'nolift': return ['No lift', 'warn'];
     case 'low': return ['Low ceiling', 'warn'];
-    case 'weak': return ['Weak lift', 'muted'];
+    case 'weak': return ['Weak lift', 'weak'];
     case 'none': return ['No data', 'muted'];
     case 'ceiling': return [`Top ${formatAltitude(verdict.m, units)}`, 'calm'];
   }
@@ -109,8 +110,8 @@ export function RouteStrip(props: StripProps) {
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
           <details id="route-more" class="pop route-menu">
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
+            {/* The menu opens upward from ⋯: Send sits at the bottom, nearest the thumb, and its body opens above it. */}
             <div class="route-pop">
-              <XcTrack actions={actions} />
               <div class="route-speed">
                 <button type="button" aria-label="Slower" onClick={() => actions.speed(-1)}>−</button>
                 <span>{speedText(props.speedKmh, units)}</span>
@@ -134,8 +135,9 @@ export function RouteStrip(props: StripProps) {
                 }}>Copy link</button>
                 <button type="button" data-dismiss onClick={() => copyCoordinates(props.points, actions)}>Copy coordinates</button>
               </div>
-              <hr />
               <button type="button" data-dismiss onClick={actions.reset}>Reset</button>
+              <hr />
+              <XcTrack actions={actions} />
             </div>
           </details>
           <button type="button" class="route-tool" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
@@ -145,19 +147,20 @@ export function RouteStrip(props: StripProps) {
   );
 }
 
-/** The sheet's handle: a tap steps to the next height, a drag up or down moves one height that way, arrows step. */
+/** The sheet's handle: a tap opens it or toggles half and full, a drag up or down moves one height that way, arrows step. */
 function Grabber({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void }) {
   const start = useRef<{ id: number; y: number } | null>(null);
   const step = (by: number) => onSheet(SHEETS[Math.max(0, Math.min(SHEETS.length - 1, SHEETS.indexOf(sheet) + by))]!);
+  const tap = () => onSheet(sheet === 'half' ? 'full' : 'half');
   return (
-    <button type="button" class="route-grab" aria-label="Profile height" title="Resize"
-      aria-valuetext={sheet} onPointerDown={event => { start.current = { id: event.pointerId, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }}
+    <button type="button" class="route-grab" aria-label={`Profile height: ${sheet}`} title="Resize"
+      onPointerDown={event => { start.current = { id: event.pointerId, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }}
       onPointerUp={event => {
         const from = start.current;
         start.current = null;
         if (!from || from.id !== event.pointerId) return;
         const dy = event.clientY - from.y;
-        if (Math.abs(dy) < 8) onSheet(SHEETS[(SHEETS.indexOf(sheet) + 1) % SHEETS.length]!);
+        if (Math.abs(dy) < 8) tap();
         else step(dy < 0 ? 1 : -1);
       }}
       onPointerCancel={() => { start.current = null; }}
@@ -166,7 +169,7 @@ function Grabber({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void 
         if (event.key === 'ArrowDown') { step(-1); event.preventDefault(); }
       }}
       // Pointer and keyboard handle it; a click from either would step twice.
-      onClick={event => { if (event.detail === 0) onSheet(SHEETS[(SHEETS.indexOf(sheet) + 1) % SHEETS.length]!); }}
+      onClick={event => { if (event.detail === 0) tap(); }}
     />
   );
 }
@@ -177,6 +180,9 @@ function Grabber({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void 
  */
 function XcTrack({ actions }: { actions: RouteActions }) {
   const [open, setOpen] = useState(false), [qr, setQr] = useState<string | null>(null), [link, setLink] = useState<string | null>(null);
+  // A tall menu scrolls: keep the button where the thumb left it as the body grows above.
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => { button.current?.scrollIntoView({ block: 'nearest' }); }, [open, qr, link]);
   const qrFirst = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches || /iPhone|iPad|iPod/.test(navigator.userAgent);
   const prepare = async (withQr: boolean) => {
     const waypoints = actions.waypoints(), { xctrackLink, xctrackQrSvg } = await import('./route-export'), points = await waypoints;
@@ -191,9 +197,6 @@ function XcTrack({ actions }: { actions: RouteActions }) {
   };
   return (
     <>
-      <button type="button" class="route-send" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); setQr(null); if (next) void prepare(qrFirst); }}>
-        <Glyph id="qr" width={18} height={18} /> Send to XCTrack
-      </button>
       {open ? (
         <div class="route-xctrack">
           {qr ? <img class="route-qr" alt="XCTrack task QR code" width="200" height="200" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
@@ -204,6 +207,9 @@ function XcTrack({ actions }: { actions: RouteActions }) {
           {!qrFirst && qr === null ? <button type="button" class="route-pop-action" onClick={() => void prepare(true)}>QR code</button> : null}
         </div>
       ) : null}
+      <button ref={button} type="button" class="route-send" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); setQr(null); if (next) void prepare(qrFirst); }}>
+        <Glyph id="qr" width={18} height={18} /> Send to XCTrack
+      </button>
     </>
   );
 }

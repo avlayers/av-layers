@@ -27,11 +27,20 @@ describe('route reading', () => {
 
   it('names the worst thing on the route', () => {
     const calm = [{ along: 0, towardDeg: 0, speedMps: 0 }];
-    expect(verdict([value(), value({ hazard: 'gusts' })], [500, 500], calm)).toEqual({ kind: 'hazard', factor: 'gusts' });
-    expect(verdict([value()], [500], [calm[0]!, { along: -6, towardDeg: 270, speedMps: 6 }])).toEqual({ kind: 'headwind', leg: 1, mps: -6 });
-    expect(verdict([value(), value({ cloudBaseM: 1600 })], [500, 500], calm)).toEqual({ kind: 'ceiling', m: 1600 });
-    expect(verdict([value({ climbMps: 0.4 }), value({ climbMps: 0.4 }), value()], [0, 0, 0], calm)).toEqual({ kind: 'weak' });
-    expect(verdict([null], [0], calm)).toEqual({ kind: 'none' });
+    const two = [sample(0), sample(10_000)], three = [sample(0), sample(5000), sample(10_000)];
+    expect(verdict(two, [value(), value({ hazard: 'gusts' })], [500, 500], calm, 10_000)).toEqual({ kind: 'hazard', factor: 'gusts' });
+    expect(verdict(two, [value(), value()], [500, 500], [calm[0]!, { along: -6, towardDeg: 270, speedMps: 6 }], 10_000)).toEqual({ kind: 'headwind', leg: 1, mps: -6 });
+    expect(verdict(two, [value(), value({ cloudBaseM: 1600 })], [500, 500], calm, 10_000)).toEqual({ kind: 'ceiling', m: 1600 });
+    expect(verdict(three, [value({ climbMps: 0.4 }), value({ climbMps: 0.4 }), value()], [0, 0, 0], calm, 10_000)).toEqual({ kind: 'weak' });
+    expect(verdict(two, [null, null], [0, 0], calm, 10_000)).toEqual({ kind: 'none' });
+    expect(verdict(two, [value({ noLift: true, liftMslM: null }), value()], [0, 0], calm, 10_000)).toEqual({ kind: 'nolift' });
+    expect(verdict(two, [value(), value()], [1700, 500], calm, 10_000)).toEqual({ kind: 'low' });
+  });
+
+  it('ignores a stretch too short to matter', () => {
+    const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000));
+    const values = many.map((_, i) => i === 20 ? value({ noLift: true, liftMslM: null }) : value());
+    expect(verdict(many, values, many.map(() => 0), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000).kind).toBe('ceiling');
   });
 
   it('averages each leg\'s wind along its course', () => {

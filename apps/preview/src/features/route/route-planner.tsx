@@ -41,7 +41,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   const timeZone = computed(() => view.forecast.value.timeZone);
   const verdict = computed(() => {
     const p = profile.value;
-    return p ? routeVerdict(p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values)) : null;
+    return p ? routeVerdict(p.samples, p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values), p.cumulative.at(-1) ?? 0) : null;
   });
   // Send must work on a weak connection: the export code loads with the planner.
   void import('./route-export').catch(() => undefined);
