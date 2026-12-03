@@ -69,7 +69,10 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly we
 export type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string } | null;
 
 /** Layers interpolated between grid cells; the rest (statuses, the star rating and its reason) take the nearest. */
-const SMOOTH = new Set<string>(['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v']);
+const SMOOTH = new Set<string>([
+  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v',
+  'sfc-temp-c', 'sfc-dewpoint-c', 'cloud-cover-total', 'cloud-cover-low', 'precip-rate'
+]);
 const geometries = new WeakMap<object, GridGeometry | null>();
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
