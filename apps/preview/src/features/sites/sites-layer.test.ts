@@ -3,15 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChannelView } from '../../channels/channel';
 import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
+import { FIT_OFF, FIT_ON, type LaunchWind } from './launch-fit';
 
 vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }) }));
 
 type Feature = { id: number; properties: { n?: string } };
 type Spec = Record<string, unknown> & { data: { features: Feature[] } };
 
-const tile = (names: string[], lat: number, lon: number) => ({ pge: { name: names, lat: names.map((_, i) => i ? 5_000 : Math.round(lat * 1e5)), lon: names.map((_, i) => i ? 0 : Math.round(lon * 1e5)) } });
+const tile = (names: string[], lat: number, lon: number, wind?: number[]) => ({ pge: { name: names, lat: names.map((_, i) => i ? 5_000 : Math.round(lat * 1e5)), lon: names.map((_, i) => i ? 0 : Math.round(lon * 1e5)), ...(wind ? { wind } : {}) } });
 const bodies: Record<number, object> = {
-  [tileKey(46, 7)]: tile(['Launch', 'A very long launch name that keeps going'], 46, 7),
+  [tileKey(46, 7)]: tile(['Launch', 'A very long launch name that keeps going'], 46, 7, [2 << 8, 2]),
   [tileKey(46, 13)]: tile(['Neighbour'], 46, 13)
 };
 
@@ -30,6 +31,7 @@ function fakeMap() {
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
     removeLayer: vi.fn((id: string) => { delete layers[id]; }), removeSource: vi.fn((id: string) => { delete sources[id]; }),
     setPaintProperty: vi.fn(), setLayoutProperty: vi.fn(),
+    states: {} as Record<number, unknown>, removeFeatureState: vi.fn(() => { map.states = {}; }), setFeatureState: vi.fn(({ id }: { id: number }, state: { fit: number }) => { map.states[id] = state.fit; }),
     images: {} as Record<string, unknown>, addImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }), updateImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }),
     hasImage: (id: string) => id in map.images, removeImage: (id: string) => { delete map.images[id]; },
     getCanvas: () => map.canvas
@@ -108,7 +110,7 @@ describe('SitesChannel', () => {
 
   it('snaps a nearby click at z8 and above to the launch', async () => {
     const { channel } = await rested();
-    expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toEqual({ name: 'Launch', lat: 46, lon: 7 });
+    expect(channel.snap({ lat: 46.005, lon: 7.0 }, 10)).toEqual({ name: 'Launch', lat: 46, lon: 7, wind: 512 });
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 7)).toBeNull();
     expect(channel.snap({ lat: 46.005, lon: 7.0 }, 16)).toBeNull();
   });
@@ -119,9 +121,9 @@ describe('SitesChannel', () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith('av-sites-dot', 'visibility', 'none');
     expect(channel.snap({ lat: 46.0, lon: 7.0 }, 10)).toBeNull();
     channel.update(view({ peeking: true }));
-    expect(map.setLayoutProperty).toHaveBeenCalledTimes(3);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(5);
     channel.update(view({ theme: 'slate', peeking: false }));
-    expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', '#fbbf24');
+    expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', expect.arrayContaining(['#fbbf24']));
     expect(map.images['av-site-wing']).toMatchObject({ ink: '#fbbf24' });
   });
 
@@ -134,6 +136,22 @@ describe('SitesChannel', () => {
     await settle();
     expect(fetcher.mock.calls.slice(before)).toEqual([[expect.stringContaining(`/${tileKey(40.4735, -111.893)}.json`)]]);
     expect(onSites).toHaveBeenCalledTimes(arrived + 1);
+  });
+
+  it('marks launches by how they suit the wind on screen, keeps the marks through a style reload, and clears them with the wind off', async () => {
+    const map = fakeMap(), key = {};
+    let wind: LaunchWind | null = { key, frame: 'f1', sample: () => ({ mps: 4, fromDeg: 180 }) };
+    const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
+    await settle();
+    expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
+    delete map.layers['av-sites-dot']; delete map.sources['av-sites']; map.states = {};
+    map.fire('style.load');
+    expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
+    wind = { key, frame: 'f2', sample: () => ({ mps: 4, fromDeg: 0 }) };
+    channel.refit();
+    expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_ON });
+    channel.update(view({ windVisible: false }));
+    expect(map.states).toEqual({});
   });
 
   it('stays through clear and leaves the map on destroy', async () => {
