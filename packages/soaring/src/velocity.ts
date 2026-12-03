@@ -72,8 +72,6 @@ export interface UsableLiftOptions extends LenschowOptions {
    * to produce usable lift.
    */
   readonly minimumThermalVelocityMps?: number;
-  /** Normalized height ζ ∈ (0, 1) where the Lenschow profile peaks (default: 0.3125). */
-  readonly lenschowPeakZeta?: number;
   /** Bisection iterations when solving for the upper ζ crossing where w(ζ) = sinkRateMps (default: 60). */
   readonly maximumBisectionIterations?: number;
 }
@@ -95,14 +93,11 @@ export function usableLiftDepthM(
   const sinkRateMps = options?.sinkRateMps ?? SINK_RATE_MPS;
   const minimumThermalVelocityMps =
     options?.minimumThermalVelocityMps ?? MINIMUM_THERMAL_VELOCITY_MPS;
-  const peakZeta = options?.lenschowPeakZeta ?? LENSCHOW_PEAK_ZETA;
   const maxIterations = options?.maximumBisectionIterations ?? MAX_BISECTION_ITERATIONS;
-  const fMax =
-    options?.lenschowScale !== undefined ||
-    options?.lenschowShape !== undefined ||
-    options?.lenschowPeakZeta !== undefined
-      ? lenschowNormalizedUpdraft(peakZeta, options)
-      : LENSCHOW_F_MAX;
+  // ζ^(1/3)(1 − bζ) peaks at ζ = 1/(4b), or at the top when that lies above it.
+  const shape = options?.lenschowShape;
+  const peakZeta = shape === undefined ? LENSCHOW_PEAK_ZETA : shape > 0.25 ? 1 / (4 * shape) : 1;
+  const fMax = options?.lenschowScale !== undefined || shape !== undefined ? lenschowNormalizedUpdraft(peakZeta, options) : LENSCHOW_F_MAX;
 
   if (
     !Number.isFinite(depthM) ||

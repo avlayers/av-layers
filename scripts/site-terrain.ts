@@ -1,6 +1,6 @@
 // Launch terrain for `pnpm sites:build`: altitude and the sectors a launch faces, from Copernicus GLO-30.
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { fromUrl } from 'geotiff';
 import pRetry from 'p-retry';
 
@@ -14,27 +14,36 @@ const FACING_MIN_DROP_M = 40;
 /** … and at least this share of the steepest sector's fall. */
 const FACING_SHARE = 0.8;
 /** Tags the cache file, so one from other settings is read again; bump the leading number when `launchGround` or `patchWindow` logic changes. */
-const CACHE_VERSION = `2:${WINDOW_M}:${FACING_FROM_M}-${FACING_TO_M}/${FACING_STEP_M}:${FACING_MIN_DROP_M}:${FACING_SHARE}`;
+const CACHE_VERSION = `3:${WINDOW_M}:${FACING_FROM_M}-${FACING_TO_M}/${FACING_STEP_M}:${FACING_MIN_DROP_M}:${FACING_SHARE}`;
 
 /** A launch's ground: altitude in metres above EGM2008 (0 where unknown) and two bits per sector it faces, 2 good. */
 export interface LaunchTerrain { readonly altitudeM: number; readonly wind: number }
 
-/** A patch of elevations (row-major from the north-west) around a point at column `x`, row `y`, cells `dxM` by `dyM` metres. */
-export interface TerrainPatch { readonly z: ArrayLike<number>; readonly width: number; readonly height: number; readonly x: number; readonly y: number; readonly dxM: number; readonly dyM: number }
+/**
+ * A patch of elevations (row-major from the north-west) around a point at column `x`, row `y`, cells `dxM` by `dyM` metres;
+ * `noData` marks cells without ground.
+ */
+export interface TerrainPatch { readonly z: ArrayLike<number>; readonly width: number; readonly height: number; readonly x: number; readonly y: number; readonly dxM: number; readonly dyM: number; readonly noData?: number | null }
 
+/** The patch's elevation at (`x`, `y`), or NaN where any cell it blends has no ground. */
 function bilinear(patch: TerrainPatch, x: number, y: number): number {
-  const { z, width, height } = patch, cx = Math.min(Math.max(x, 0), width - 1.001), cy = Math.min(Math.max(y, 0), height - 1.001);
-  const i = Math.floor(cx), j = Math.floor(cy), fx = cx - i, fy = cy - j, at = (dx: number, dy: number) => z[(j + dy) * width + i + dx]!;
+  const { z, width, height, noData } = patch, cx = Math.min(Math.max(x, 0), width - 1.001), cy = Math.min(Math.max(y, 0), height - 1.001);
+  const i = Math.floor(cx), j = Math.floor(cy), fx = cx - i, fy = cy - j, at = (dx: number, dy: number) => {
+    const value = z[(j + dy) * width + i + dx]!;
+    return Number.isFinite(value) && value !== noData ? value : NaN;
+  };
   return at(0, 0) * (1 - fx) * (1 - fy) + at(1, 0) * fx * (1 - fy) + at(0, 1) * (1 - fx) * fy + at(1, 1) * fx * fy;
 }
 
 /**
  * The patch's elevation at the launch, and the sectors it faces: for 16 bearings, the mean fall from the launch to the
  * ground 100–500 m out; each compass sector weighs its centre bearing half and its two edges a quarter. Wind from a
- * faced sector blows up the slope. A patch that stops short of 500 m on any side (a launch by a tile edge) gives no sectors.
+ * faced sector blows up the slope. A patch that stops short of 500 m on any side (a launch by a tile edge), or with no
+ * ground anywhere it reads, gives no sectors; no ground at the launch also gives no altitude.
  */
 export function launchGround(patch: TerrainPatch): LaunchTerrain {
   const { x, y, width, height } = patch, z0 = bilinear(patch, x, y), falls: number[] = [];
+  if (Number.isNaN(z0)) return { altitudeM: 0, wind: 0 };
   const rx = FACING_TO_M / patch.dxM, ry = FACING_TO_M / patch.dyM;
   if (x < rx || y < ry || x + rx > width - 1 || y + ry > height - 1) return { altitudeM: Math.round(z0), wind: 0 };
   for (let k = 0; k < 16; k++) {
@@ -43,6 +52,7 @@ export function launchGround(patch: TerrainPatch): LaunchTerrain {
     for (let r = FACING_FROM_M; r <= FACING_TO_M; r += FACING_STEP_M, count++) sum += bilinear(patch, x + r * Math.sin(bearing) / patch.dxM, y - r * Math.cos(bearing) / patch.dyM);
     falls.push(z0 - sum / count);
   }
+  if (falls.some(Number.isNaN)) return { altitudeM: Math.round(z0), wind: 0 };
   const sectors = Array.from({ length: 8 }, (_, s) => falls[(2 * s + 15) % 16]! / 4 + falls[2 * s]! / 2 + falls[2 * s + 1]! / 4);
   const steepest = Math.max(...sectors), floor = Math.max(FACING_MIN_DROP_M, FACING_SHARE * steepest);
   const wind = steepest < FACING_MIN_DROP_M ? 0 : sectors.reduce((code, fall, s) => fall >= floor ? code | 2 << (2 * s) : code, 0);
@@ -91,11 +101,11 @@ export async function launchTerrain(points: readonly { lat: number; lon: number 
   const read = (id: string, list: readonly { lat: number; lon: number }[]) => pRetry(async () => {
     const image = await (await fromUrl(`${ORIGIN}/${id}/${id}.tif`)).getImage();
     const [west, north] = image.getOrigin(), [dx, dy] = image.getResolution();
-    const grid = { west: west!, north: north!, dx: dx!, dy: dy!, width: image.getWidth(), height: image.getHeight() };
+    const grid = { west: west!, north: north!, dx: dx!, dy: dy!, width: image.getWidth(), height: image.getHeight() }, noData = image.getGDALNoData();
     for (const { lat, lon } of list) {
       const { box, x, y, dxM, dyM } = patchWindow(grid, lat, lon);
       const [z] = await image.readRasters({ window: [...box] }) as unknown as [ArrayLike<number>];
-      cache[pointKey(lat, lon)] = launchGround({ z, width: box[2] - box[0], height: box[3] - box[1], x, y, dxM, dyM });
+      cache[pointKey(lat, lon)] = launchGround({ z, width: box[2] - box[0], height: box[3] - box[1], x, y, dxM, dyM, noData });
     }
   }, { retries: 4 });
   const queue = [...byTile];
@@ -104,7 +114,9 @@ export async function launchTerrain(points: readonly { lat: number; lon: number 
       for (let next = queue.shift(); next; next = queue.shift()) await read(...next);
     }));
   } finally {
-    await writeFile(cachePath, JSON.stringify({ version: CACHE_VERSION, points: cache }));
+    // Written aside and renamed, so a run stopped mid-write keeps the previous cache whole.
+    await writeFile(`${cachePath}.tmp`, JSON.stringify({ version: CACHE_VERSION, points: cache }));
+    await rename(`${cachePath}.tmp`, cachePath);
   }
   return (lat, lon) => cache[pointKey(lat, lon)] ?? undefined;
 }

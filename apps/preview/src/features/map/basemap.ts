@@ -4,8 +4,9 @@ import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry
 import type { BasemapTokens } from '../../themes/theme';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 
-const DEM_TILES = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'];
-const DEM_MAX_ZOOM = 11;
+/** Terrarium elevation tiles: the basemap's relief, and the route profile's ground. */
+export const DEM_TILES = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'];
+export const DEM_MAX_ZOOM = 11;
 const VECTOR_SOURCE_ID = 'openmaptiles';
 const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
 const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';

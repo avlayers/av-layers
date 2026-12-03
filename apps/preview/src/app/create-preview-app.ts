@@ -41,6 +41,8 @@ import { reportLiftFallback } from './lift-fallback-report';
 import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
+import { createRouteWiring } from './route-wiring';
+import type { RoutePlannerModule } from '../features/route/route-types';
 
 /** Longest wait for the first forecast picture before DEM terrain loads anyway. */
 const TERRAIN_WAIT_MS = 3000;
@@ -57,7 +59,11 @@ export interface PreviewApp {
  * the map, its channels (basemap, lift raster, sky weather, wind), the timeline, the point card
  * and the shortcuts. Behaviour lives in the wiring modules; this file connects them.
  */
-export function createPreviewApp(options: { services?: Services; handoff?: DiscoveryHandoff } = {}): PreviewApp {
+export function createPreviewApp(options: {
+  services?: Services; handoff?: DiscoveryHandoff;
+  /** The route planner chunk; without it the planner stays closed. */
+  routePlanner?: () => Promise<RoutePlannerModule>;
+} = {}): PreviewApp {
   const ctx = createPreviewContext(options.services);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
   const ops = {} as PreviewOps;
@@ -300,7 +306,8 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
         return true;
       },
       hint: commands.hint,
-      singleKeys: singleKeysEnabled
+      singleKeys: singleKeysEnabled,
+      route: { escape: () => live.route?.escape() ?? false }
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
     if (timeInput) {
@@ -310,6 +317,12 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
 
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
+    if (options.routePlanner) {
+      const route = live.route = createRouteWiring(ctx, ops, { root, hint: commands.hint, snap, load: options.routePlanner });
+      signal.addEventListener('abort', () => route.restore(null, false), { once: true });
+      // A shared route opens with the sender's view, or fits the map when the link has none.
+      if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
+    }
     reticle = installMapReticle(map, {
       read: (lat, lon) => overlay.readAt(lat, lon),
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,

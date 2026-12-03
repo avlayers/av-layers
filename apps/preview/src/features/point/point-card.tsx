@@ -29,7 +29,7 @@ interface PointCardProps {
 
 const STORM_NEARBY = 'Storm nearby';
 /** Star factors that are a hazard to fly in, as the card's short badge. */
-const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
+export const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
   storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Rain', gusts: 'Gusts',
   'wind-low': 'Low-level wind', 'wind-aloft': 'Wind aloft', 'hazard-data-missing': 'No storm data'
 };
@@ -105,6 +105,13 @@ export function PointCard(props: PointCardProps) {
         <span class={props.place ? 'point-summary-sub' : 'point-summary-sub is-lead'}>{sub}</span>
         {hazard ? <span class="point-hazard" title={hazard.why ? `Hazard: ${hazard.why}` : undefined}>{hazard.word}</span> : null}
         <span class="point-head-tools">
+          {POINT_ACTIONS.filter(action => action.inHead).map(action => (
+            <button key={action.id} type="button" class="point-close" data-point-action={action.id} aria-label={action.hint}
+              aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
+              onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
+              <Glyph id={action.glyph} width={14} height={14} />
+            </button>
+          ))}
           <button type="button" id="point-copy" class="point-close" aria-label="Copy coordinates" title="Copy coordinates" onClick={props.onCopy}>
             <Glyph id="copy" width={14} height={14} />
           </button>
@@ -136,7 +143,7 @@ export function PointCard(props: PointCardProps) {
           </div>
         )}
         <div class="point-actions">
-          {POINT_ACTIONS.map(action => (
+          {POINT_ACTIONS.filter(action => !action.inHead).map(action => (
             <button key={action.id} type="button" class="point-action" data-point-action={action.id}
               aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
               onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>

@@ -186,7 +186,8 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
     : null;
   const rawTopbar = measureElementBox(root.querySelector?.('#topbar'));
   const topbarBottomPx = rawTopbar ? Math.max(0, rawTopbar.bottom - originTop) : undefined;
-  const rawDock = measureElementBox(root.querySelector?.('#map-dock'));
+  // The route strip, when open, sits above the dock.
+  const rawDock = measureElementBox(root.querySelector?.('#route-strip')) ?? measureElementBox(root.querySelector?.('#map-dock'));
   const bottomClearancePx = rawDock ? Math.max(0, height - (rawDock.top - originTop)) : undefined;
 
   const projected = map.project([point.lon, point.lat]);

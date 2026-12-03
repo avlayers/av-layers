@@ -100,6 +100,8 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
   for (let corner = 0; corner < 4; corner++) {
     const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
     const status = flags[i]! & STATUS_MASK, weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
+    // A corner the blend gives no weight cannot change the value, so its gap does not count.
+    if (weight === 0) continue;
     if (status >= STATUS_UNAVAILABLE) { gap = true; continue; }
     let texelValue = raw[i]! - picture.offset;
     if (status === STATUS_NO_LIFT) { noLiftWeight += weight; if (zeroNoLift) texelValue = 0; }

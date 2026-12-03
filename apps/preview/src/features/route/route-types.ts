@@ -1,0 +1,69 @@
+import type { ApiClient } from '@av/client';
+import type { Map } from 'maplibre-gl';
+import type { MapChannel } from '../../channels/channel';
+import type { PreviewContext } from '../../app/context';
+import type { PreviewOps } from '../../app/display-ops';
+import type { PreviewStore } from '../../stores/app-store';
+import type { Turnpoint } from './route-model';
+
+/** What the planner needs from the app. */
+export interface RouteHost {
+  readonly map: Map;
+  /** Where the strip renders. */
+  readonly root: HTMLElement;
+  readonly store: PreviewStore;
+  readonly api: Pick<ApiClient, 'samples'>;
+  /** The launch at a dropped point, or null. */
+  snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
+  hint(text: string): void;
+  /** The route changed: the URL follows. */
+  changed(): void;
+  /** ✕ closed the planner. */
+  closed(): void;
+  /** The current view URL. */
+  link(): string;
+}
+
+export interface RoutePlanner extends MapChannel {
+  readonly points: () => readonly Turnpoint[];
+  /** Appends a turnpoint (the point card's Route). */
+  add(point: Turnpoint): void;
+  /** Replaces the route from a link or Back: clears undo and leaves the URL to the caller. */
+  replace(points: readonly Turnpoint[]): void;
+  consumes(point: { x: number; y: number }): boolean;
+  /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
+  escape(): boolean;
+}
+
+type At = { readonly lat: number; readonly lon: number; readonly name?: string };
+
+/** The route in the startup bundle: the Route button, **X**, the point card, links and Back reach the planner through it. */
+export interface RouteWiring {
+  /** Opens the planner (the saved route, or a default line), or closes it. */
+  toggle(): void;
+  /** The point card's Route: starts a route at `at`, or appends `at` while planning. */
+  fromPoint(at: At): void;
+  /** A map click the route takes: on a handle, or ending a drag, long-press or stroke. */
+  consumes(point: { x: number; y: number }): boolean;
+  /** Escape: cancels a drag or stroke, then clears the selected turnpoint; false when neither applied. */
+  escape(): boolean;
+  /** The open route's `route=` value, or null. */
+  encoded(): string | null;
+  /** Follows a link or Back: opens `encoded` (fitting the map to it when `fit`), or closes the planner on null. */
+  restore(encoded: string | null, fit: boolean): void;
+}
+
+/** What the route session needs beyond the app context. */
+interface RouteSessionDeps {
+  readonly root: HTMLElement;
+  readonly hint: (text: string) => void;
+  readonly snap: (at: { lat: number; lon: number }, zoom: number) => At | null;
+  /** Mirrors whether the planner is open, for the rail button. */
+  readonly opened: (open: boolean) => void;
+}
+
+/** The planner chunk ([route-planner.tsx](route-planner.tsx)), loaded on first use. */
+export interface RoutePlannerModule {
+  /** The planner's session: opens and closes it, and keeps the URL and the saved route in step. */
+  createRouteSession(ctx: PreviewContext, ops: Pick<PreviewOps, 'writeUrl'>, deps: RouteSessionDeps): RouteWiring;
+}

@@ -44,7 +44,9 @@ export interface CompareDaysOptions {
   /** The point's IANA time zone, which sets the local days and flying hours. */
   readonly timeZone: string;
   readonly signal: AbortSignal;
-  /** Builds already pinned by the caller, reused instead of fetched while live. */
+  /** The caller's own pinned builds, such as the map's, reused while live so the comparison matches them. */
+  readonly pinned?: readonly PinnedBuild[];
+  /** Builds fetched earlier, reused while live and still each model's latest in the catalog. */
   readonly builds?: readonly PinnedBuild[];
   /** Called each time a row changes, with every row in model order. */
   readonly onRows?: (rows: readonly ModelDaysRow[]) => void;
@@ -83,18 +85,20 @@ export async function compareModelDays(api: Pick<ApiClient, 'catalog' | 'latest'
   publish();
   await Promise.all(rows.map(async (row, index) => {
     if (row.state !== 'loading') return;
-    rows[index] = await compareOne(api, row, options);
+    rows[index] = await compareOne(api, row, options, catalog?.find(item => item.model === row.model)?.latestBuildId);
     publish();
   }));
   signal.throwIfAborted();
   return rows;
 }
 
-async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBase, options: CompareDaysOptions): Promise<ModelDaysRow> {
+async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBase, options: CompareDaysOptions, latestBuildId: string | undefined): Promise<ModelDaysRow> {
   const { point, signal, now = Date.now } = options;
   const base: RowBase = { model: row.model, label: row.label, spacingM: row.spacingM };
   try {
-    const reused = options.builds?.find(build => build.manifest.model === row.model && build.expiresAtMs > now());
+    const live = (build: PinnedBuild) => build.manifest.model === row.model && build.expiresAtMs > now();
+    // Without a catalog nothing says a build is stale, so any live one serves.
+    const reused = options.pinned?.find(live) ?? options.builds?.find(build => live(build) && (latestBuildId === undefined || build.manifest.buildId === latestBuildId));
     const build = reused ?? await api.latest(row.model, { signal });
     if (!withinGeographicBounds(point.lat, point.lon, build.manifest.descriptors.bounds)) return { ...base, state: 'outside' };
     const layers = COMPARE_LAYERS.filter(layer => build.manifest.layers.includes(layer));

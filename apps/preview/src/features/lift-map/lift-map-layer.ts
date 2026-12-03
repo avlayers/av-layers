@@ -148,6 +148,7 @@ void main(void) {
     ivec2 at = clamp(i0 + d, ivec2(0), size - 1);
     uint status = texelFetch(u_flags, at, 0).r & 3u;
     float w = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y);
+    if (w == 0.0) continue;
     if (status >= 2u) { gap = true; continue; }
     float texel = float(texelFetch(u_values, at, 0).r) - liftMap.valueOffset;
     if (status == 1u && zeroNoLift) { texel = 0.0; noLiftWeight += w; }

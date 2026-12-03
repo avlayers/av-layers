@@ -53,6 +53,8 @@ export interface StarRatingInput {
   readonly crestWindMps: number | null;
   /** Strongest from the ground to 500 m above it. */
   readonly lowWindMps: number | null;
+  /** Strongest resolved level from 500 m above the ground to min(thermal top, cloud limit). */
+  readonly climbWindMps: number | null;
   readonly capeJkg: number | null;
   readonly lowCloudPercent: number | null;
 }
@@ -121,7 +123,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const m = clamp01((input.reliefM - P.mountainReliefStartM) / P.mountainReliefRampM);
   const wbl = blMeanWindMps * KMH, wlow = finite(input.lowWindMps) ? input.lowWindMps * KMH : 0;
   const crest = finite(input.crestWindMps) ? m * input.crestWindMps * KMH + (1 - m) * wbl : 0;
-  const wair = Math.max(wbl, finite(input.cloudBaseWindMps) ? input.cloudBaseWindMps * KMH : 0, wlow, crest);
+  const climb = finite(input.climbWindMps) ? input.climbWindMps * KMH : 0;
+  const wair = Math.max(wbl, finite(input.cloudBaseWindMps) ? input.cloudBaseWindMps * KMH : 0, wlow, crest, climb);
   const capA = lerpAnchors(wair, A.wind), windFactor = wlow >= wair ? 'wind-low' : 'wind-aloft';
 
   // Launch gust, less the source window's excess and part of the convective gust.
@@ -155,7 +158,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const f1 = lowUsable ? lerpAnchors(input.lowCloudPercent!, A.lowCloud) : 5;
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
   const capF = 5 - f * (5 - Math.min(f1, f2));
-  const capG = capeEff === null ? P.missingHazardDataStars : 5;
+  // Missing CAPE or gust never reads as calm, stable air.
+  const capG = capeEff === null || gs === null ? P.missingHazardDataStars : 5;
 
   // Quality: climb and usable height above model ground.
   const view = { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, effectiveCloudLimitM: input.effectiveCloudLimitM };

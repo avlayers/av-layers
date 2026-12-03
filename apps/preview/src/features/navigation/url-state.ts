@@ -61,6 +61,8 @@ export function previewQuery(search: string, offline: boolean) {
     units: units === 'metric' || units === 'imperial' ? units as UnitSystem : null,
     /** The flying site whose forecast the link opens. */
     site: parseSite(params.get('site')),
+    /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */
+    route: /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null,
     camera: lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null
       ? { center: [lon, lat] as [number, number], zoom } : null
   };
@@ -89,6 +91,8 @@ export function previewUrl(pathname: string, state: {
   units?: UnitSystem;
   /** The flying site whose forecast is open. */
   site?: { lat: number; lon: number } | null;
+  /** The open route, encoded. */
+  route?: string | null;
 }): string {
   const params = new URLSearchParams({
     model: state.model, ref: state.reference, ...(state.opacity === undefined ? {} : { opacity: String(Math.round(state.opacity * 100) / 100) }),
@@ -105,5 +109,7 @@ export function previewUrl(pathname: string, state: {
   if (state.windHeight && state.windHeight !== 'surface') params.set('wheight', String(state.windHeight));
   if (state.units && state.units !== 'metric') params.set('units', state.units);
   const site = state.site ? `&site=${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}` : '';
-  return `${pathname}?${params}${site}`;
+  // Last, so the readable part of a link comes first.
+  const route = state.route ? `&${new URLSearchParams({ route: state.route })}` : '';
+  return `${pathname}?${params}${site}${route}`;
 }

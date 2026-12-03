@@ -117,6 +117,18 @@ notice is a toast in one stack under the top bar. The km / mi switch sets units.
 Forecast settings change the horizon. Chart details hold height inspection and the legend.
 A failed profile page leaves available lift visible.
 
+The route button (or `X`, or Route on the point card) opens the route planner. A
+line starts across the map: drag a point to move it, drag a midpoint to add one,
+long-press (touch) or right-click to add a point at the end, and double-click,
+right-click or tap then Delete to remove one. Draw replaces the route with one
+stroke; Ctrl+Z (Cmd+Z) undoes. Points dropped near a launch snap to it. The
+strip shows the distance and arrival times at the chosen speed from the selected
+hour, and a profile along the route: ground, the lift top coloured by net climb,
+dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
+and no data (grey). Each sample is read at its still-air arrival hour. XCTrack
+shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads `.cup`,
+`.gpx` and `.kml` and copies a link that carries the route.
+
 Chart times within the map horizon select raster frames. Later point times keep
 the map frame and show both clocks as local time with UTC in parentheses. The
 scalar chart covers builds that publish no native profiles.
@@ -150,6 +162,7 @@ scalar chart covers builds that publish no native profiles.
 - [src/features/lift-map/map-readout.ts](src/features/lift-map/map-readout.ts) and [map-reticle.ts](src/features/lift-map/map-reticle.ts): the value under a hovering mouse, and the touch reticle.
 - [src/features/sites/sites-layer.ts](src/features/sites/sites-layer.ts): flying-site POIs, click snapping and launch search; [data and licences](src/features/sites/README.md).
 - [src/features/location/location-controller.ts](src/features/location/location-controller.ts): geolocation and marker lifetime.
+- [src/features/route/](src/features/route/route-planner.tsx): the route planner, loaded when a route opens: the editor ([route-editor.ts](src/features/route/route-editor.ts), [ADR 0005](../../docs/decisions/0005-route-editor-is-custom.md)), the pure model ([route-model.ts](src/features/route/route-model.ts)), forecast samples ([route-forecast.ts](src/features/route/route-forecast.ts)), DEM ground ([route-ground.ts](src/features/route/route-ground.ts)), the strip and profile, and exports in their own chunk ([route-export.ts](src/features/route/route-export.ts)). [route-wiring.ts](src/app/route-wiring.ts) opens it and keeps `route=` in the URL.
 - [src/features/navigation/url-state.ts](src/features/navigation/url-state.ts): shared map URL parsing and serialization.
 - [index.html](index.html): application shell.
 - [package.json](package.json): Vite scripts.

@@ -257,7 +257,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
       if (ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
-    pointAction(id) { live.point?.expand(id === 'models'); },
+    pointAction(id) {
+      if (id !== 'route') { live.point?.expand(id === 'models'); return; }
+      const at = live.point?.at();
+      if (at) { live.route?.fromPoint(at); live.point?.close(); }
+    },
+    toggleRoute() { live.route?.toggle(); },
     closePoint() { live.point?.close(); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

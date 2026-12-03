@@ -25,20 +25,23 @@ export function hasRain(build: PinnedBuild): boolean {
 /**
  * Rain rates on a `cols × rows` Mercator lattice over `bounds`, sampled at each cell centre from
  * the mosaic texel nearest to it. Cells the mosaic does not cover, or whose nearest texel is not
- * valid, are dry.
+ * valid, are dry; with no valid texel at all the crop's rain is unknown, and the result is null.
  */
-export function ratesFromMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, bounds: PrecipBounds, cols: number, rows: number): Float32Array {
+export function ratesFromMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, bounds: PrecipBounds, cols: number, rows: number): Float32Array | null {
   const rates = new Float32Array(cols * rows), yNorth = mercY(bounds.north), ySouth = mercY(bounds.south), lons = new Float64Array(cols);
+  let known = false;
   for (let c = 0; c < cols; c++) lons[c] = normalizeLon(bounds.west + ((c + 0.5) / cols) * (bounds.east - bounds.west));
   for (let r = 0; r < rows; r++) {
     const lat = invMercY(yNorth - ((r + 0.5) / rows) * (yNorth - ySouth));
     for (let c = 0; c < cols; c++) {
       const index = mosaicTexelAt(mosaic, grid, geometry, lat, lons[c]!);
       const value = index < 0 ? null : fieldValue(mosaic, index);
-      if (value !== null && value > 0) rates[r * cols + c] = value;
+      if (value === null) continue;
+      known = true;
+      if (value > 0) rates[r * cols + c] = value;
     }
   }
-  return rates;
+  return known ? rates : null;
 }
 const MAX_RAIN_FIELD_CACHE = 96;
 
@@ -164,7 +167,9 @@ export class RainFieldSource {
       if (!isCurrent()) return null;
       let geometry = this.geometries.get(grid);
       if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
-      const field = precipFieldFromRates(ratesFromMosaic(mosaic, grid, geometry, bounds, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE), RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, bounds, cacheKey);
+      const rates = ratesFromMosaic(mosaic, grid, geometry, bounds, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE);
+      if (!rates) return null;
+      const field = precipFieldFromRates(rates, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, bounds, cacheKey);
       this.retain(cacheKey, field, priority);
       return field;
     } finally { mosaic.release(); }

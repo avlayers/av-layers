@@ -38,7 +38,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,
-        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? state.pendingSite
+        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? state.pendingSite,
+        route: live.route?.encoded() ?? null
       }, mode, true);
     },
 
@@ -64,6 +65,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();
         state.pendingSite = samePoint(shown, urlState.site) ? null : urlState.site; state.arriving = false;
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
+        live.route?.restore(urlState.route, !urlState.camera);
         writer.intent({ requestedTime: urlState.validTime });
         if (urlState.model && urlState.model !== ctx.intent().model) { await ctx.forecastSession.load(urlState.model as ModelId); return; }
         if (ctx.intent().model === AUTO_MODEL_ID) { await ctx.forecastSession.loadAuto(); return; }

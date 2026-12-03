@@ -1,0 +1,172 @@
+/** A turnpoint; `name` is a launch's name when the point snapped to one. */
+export interface Turnpoint {
+  readonly lat: number;
+  readonly lon: number;
+  readonly name?: string;
+}
+
+export const MAX_TURNPOINTS = 30;
+export const MAX_ROUTE_M = 500_000;
+export const DEFAULT_SPEED_KMH = 20;
+
+const EARTH_M = 6_371_008.8, RAD = Math.PI / 180;
+
+/** Great-circle distance in metres. */
+export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const dLat = (b.lat - a.lat) * RAD, dLon = (b.lon - a.lon) * RAD;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_M * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Initial course from `a` to `b`, degrees clockwise from north. */
+export function bearingDeg(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const y = Math.sin((b.lon - a.lon) * RAD) * Math.cos(b.lat * RAD);
+  const x = Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD);
+  return (Math.atan2(y, x) / RAD + 360) % 360;
+}
+
+/** Distance from the start to each turnpoint, in metres; the last entry is the route length. */
+export function cumulativeM(points: readonly Turnpoint[]): number[] {
+  const out = [0];
+  for (let i = 1; i < points.length; i++) out.push(out[i - 1]! + distanceM(points[i - 1]!, points[i]!));
+  return out;
+}
+
+/** The point `atM` metres along the route and the leg it lies on (linear in degrees within a leg, as drawn). */
+export function pointAlong(points: readonly Turnpoint[], cumulative: readonly number[], atM: number): { lat: number; lon: number; leg: number } {
+  const last = points.length - 1;
+  let leg = 0;
+  while (leg < last - 1 && cumulative[leg + 1]! < atM) leg++;
+  const a = points[leg]!, b = points[Math.min(leg + 1, last)]!, span = (cumulative[leg + 1] ?? 0) - cumulative[leg]!;
+  const t = span > 0 ? Math.min(1, Math.max(0, (atM - cumulative[leg]!) / span)) : 0;
+  return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, leg };
+}
+
+/** A closed three-leg route: "FAI" when its shortest leg is at least 28% of the total, else "flat". */
+export function triangleKind(points: readonly Turnpoint[]): 'FAI' | 'flat' | null {
+  if (points.length !== 4 || distanceM(points[0]!, points[3]!) > 200) return null;
+  const legs = [0, 1, 2].map(i => distanceM(points[i]!, points[i + 1]!)), total = legs[0]! + legs[1]! + legs[2]!;
+  return total > 0 && Math.min(...legs) >= 0.28 * total ? 'FAI' : 'flat';
+}
+
+/** One forecast sample along the route: where, and the hour it is read at. */
+export interface RouteSample {
+  readonly atM: number;
+  readonly lat: number;
+  readonly lon: number;
+  readonly leg: number;
+  readonly etaMs: number;
+  /** The frame nearest the ETA, or null past the run's last frame. */
+  readonly frame: string | null;
+}
+
+/**
+ * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, each
+ * read at its still-air ETA (start plus distance over speed) from the frame nearest that time.
+ */
+export function planSamples(points: readonly Turnpoint[], options: {
+  readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;
+  readonly frames: readonly { readonly id: string; readonly validMs: number }[];
+}): RouteSample[] {
+  const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
+  if (points.length < 2 || length <= 0 || !options.frames.length) return [];
+  const hours = Math.max(1, Math.ceil(length / options.speedMps / 3600));
+  const count = Math.max(2, Math.min(Math.floor(length / options.minSpacingM) + 1, options.perFrame * hours));
+  const nearest = (ms: number): string | null => {
+    const frames = options.frames, last = frames.at(-1)!;
+    if (ms > last.validMs + 1_800_000) return null;
+    let best = frames[0]!;
+    for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
+    return best.id;
+  };
+  const samples: RouteSample[] = [];
+  for (let i = 0; i < count; i++) {
+    const atM = (length * i) / (count - 1), at = pointAlong(points, cumulative, atM), etaMs = options.startMs + (atM / options.speedMps) * 1000;
+    // Four decimals (about 11 m) keep request URLs identical between edits that leave a point in place.
+    samples.push({ atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame: nearest(etaMs) });
+  }
+  return samples;
+}
+
+/** Splits `samples` into requests of one frame and at most `perRequest` points. */
+export function sampleRequests(samples: readonly RouteSample[], perRequest: number): { frame: string; indices: number[] }[] {
+  const byFrame = new Map<string, number[]>();
+  samples.forEach((sample, index) => { if (sample.frame) byFrame.set(sample.frame, [...(byFrame.get(sample.frame) ?? []), index]); });
+  const out: { frame: string; indices: number[] }[] = [];
+  for (const [frame, indices] of byFrame) for (let i = 0; i < indices.length; i += perRequest) out.push({ frame, indices: indices.slice(i, i + perRequest) });
+  return out;
+}
+
+/** The component of a wind (blowing from `fromDeg`) along a course: positive is a tailwind. */
+export function alongTrackMps(speedMps: number, fromDeg: number, courseDeg: number): number {
+  return -speedMps * Math.cos((fromDeg - courseDeg) * RAD);
+}
+
+// Google's encoded polyline (latitude then longitude, 1e5), as route links carry it.
+function encodeSigned(value: number): string {
+  let v = value < 0 ? ~(value << 1) : value << 1, out = '';
+  while (v >= 0x20) { out += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; }
+  return out + String.fromCharCode(v + 63);
+}
+
+/** Encodes `values` as signed deltas per column of `stride` at `factor`. */
+function encodePolyline(values: readonly number[], stride: number, factor = 1e5): string {
+  const last = new Array<number>(stride).fill(0);
+  let out = '';
+  values.forEach((value, i) => {
+    const scaled = Math.round(value * factor), column = i % stride;
+    out += encodeSigned(scaled - last[column]!);
+    last[column] = scaled;
+  });
+  return out;
+}
+
+/** Signed integers of a polyline without deltas, as XCTrack's QR turnpoints use them. */
+export function encodeIntegers(values: readonly number[]): string {
+  return values.map(value => encodeSigned(Math.round(value))).join('');
+}
+
+export function encodeRoute(points: readonly Turnpoint[]): string {
+  return encodePolyline(points.flatMap(point => [point.lat, point.lon]), 2);
+}
+
+/** The turnpoints of a `route=` value, or null when it is malformed, has fewer than two or more than 30 points, or runs past 500 km. */
+export function decodeRoute(encoded: string): Turnpoint[] | null {
+  const numbers: number[] = [];
+  let current = 0, shift = 0;
+  for (let i = 0; i < encoded.length; i++) {
+    const b = encoded.charCodeAt(i) - 63;
+    if (b < 0 || b > 63) return null;
+    current |= (b & 0x1f) << shift;
+    if (b < 0x20) { numbers.push(current & 1 ? ~(current >> 1) : current >> 1); current = 0; shift = 0; } else if ((shift += 5) > 30) return null;
+  }
+  if (shift !== 0 || numbers.length % 2 || numbers.length < 4 || numbers.length > MAX_TURNPOINTS * 2) return null;
+  const points: Turnpoint[] = [];
+  let lat = 0, lon = 0;
+  for (let i = 0; i < numbers.length; i += 2) {
+    lat += numbers[i]!; lon += numbers[i + 1]!;
+    if (Math.abs(lat) > 90e5 || Math.abs(lon) > 180e5) return null;
+    points.push({ lat: lat / 1e5, lon: lon / 1e5 });
+  }
+  return (cumulativeM(points).at(-1) ?? 0) <= MAX_ROUTE_M ? points : null;
+}
+
+/** Douglas–Peucker on screen points: keeps the corners of a drawn stroke within `tolerance` pixels. */
+export function simplify(points: readonly (readonly [number, number])[], tolerance: number): (readonly [number, number])[] {
+  if (points.length < 3) return [...points];
+  const keep = new Uint8Array(points.length);
+  keep[0] = keep[points.length - 1] = 1;
+  const stack: [number, number][] = [[0, points.length - 1]];
+  while (stack.length) {
+    const [first, last] = stack.pop()!;
+    const [ax, ay] = points[first]!, [bx, by] = points[last]!, dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+    let worst = -1, worstAt = 0;
+    for (let i = first + 1; i < last; i++) {
+      const [px, py] = points[i]!;
+      const d = len === 0 ? Math.hypot(px - ax, py - ay) : Math.abs(dy * px - dx * py + bx * ay - by * ax) / len;
+      if (d > worst) { worst = d; worstAt = i; }
+    }
+    if (worst > tolerance) { keep[worstAt] = 1; stack.push([first, worstAt], [worstAt, last]); }
+  }
+  return points.filter((_, i) => keep[i]);
+}

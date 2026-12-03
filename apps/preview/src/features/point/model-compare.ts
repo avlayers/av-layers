@@ -147,9 +147,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       request = { key, days, timeZone }; rows = [];
       const now = options.now?.() ?? Date.now();
       for (const [model, build] of loaded) if (!(build.expiresAtMs > now)) loaded.delete(model);
-      const builds = [...current, ...[...loaded.values()].filter(build => !current.some(item => item.manifest.model === build.manifest.model))];
       compareModelDays(options.api, {
-        point, days, timeZone, signal: active.signal, builds, now: options.now,
+        point, days, timeZone, signal: active.signal, pinned: current, builds: [...loaded.values()], now: options.now,
         onRows: next => {
           if (controller !== active) return;
           rows = next;

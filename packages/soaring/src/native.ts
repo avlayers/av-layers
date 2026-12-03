@@ -3,6 +3,7 @@ import {
   boltonLclHeightMetersAgl, dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg,
   relativeHumidityFromTempAndDewpointPercent, THERMODYNAMIC_CONSTANTS as C
 } from '@av/thermodynamics';
+import { parcelExcessTolerance } from './column.js';
 import { NATIVE_DIAGNOSTIC_PARAMETERS as P } from './parameters.js';
 import { deriveCloudRegime } from './views.js';
 
@@ -54,11 +55,12 @@ function parcelDepth(input: NativeDiagnosticInput, count: number): { depthM: num
   for (let i = 0; i < count; i++) {
     const level = levels[i], height = level.heightM - terrainM;
     if (height <= P.minimumLevelAglM) continue;
-    const excess = t - height * C.dryLapseRateKperM - level.temperatureC;
-    if (excess > 0) { previous = level; continue; }
+    const parcel = t - height * C.dryLapseRateKperM, excess = parcel - level.temperatureC;
+    // A neutral level within Float32 rounding continues the climb, as in strict lift.
+    if (excess >= -parcelExcessTolerance(t + C.kelvinOffset, parcel, level.temperatureC, terrainM, level.heightM)) { previous = level; continue; }
     if (previous) {
       const previousAgl = previous.heightM - terrainM;
-      const previousExcess = t - previousAgl * C.dryLapseRateKperM - previous.temperatureC;
+      const previousExcess = Math.max(0, t - previousAgl * C.dryLapseRateKperM - previous.temperatureC);
       return result(previousAgl + previousExcess / (previousExcess - excess) * (height - previousAgl), 'parcel-crossing');
     }
     if (!finite(sh) || !finite(lh)) return result(null, 'unavailable');

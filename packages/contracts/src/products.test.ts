@@ -76,6 +76,11 @@ describe('model configuration', () => {
     expect(() => defineProduct({ ...configured, ...duplicate })).toThrow('Forecast window owns');
   });
 
+  it('requires rain for the layers that read it', () => {
+    expect(configured.layers).toContain('star-rating');
+    expect(() => defineProduct({ ...configured, layers: configured.layers.filter(layer => layer !== 'precip-rate') })).toThrow('requires precip-rate');
+  });
+
   it('admits an event-driven model with a positive expected run count', () => {
     const settings = { ...configured, execution: { ...configured.execution, schedule: [] },
       forecast: { ...configured.forecast, expectedRunsPerDay: 4 } };

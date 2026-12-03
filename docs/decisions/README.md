@@ -11,3 +11,4 @@ a number; mark a replaced record "Superseded by NNNN".
 | [0002](0002-libraries-and-kept-infrastructure.md) | Use libraries for generic infrastructure; keep the listed code where a library has a named gap |
 | [0003](0003-four-map-themes.md) | Ship four map themes as data records |
 | [0004](0004-raster-stays-on-maplibre.md) | Keep the lift and rain raster on MapLibre sources, split by concern, until value tiles exist |
+| [0005](0005-route-editor-is-custom.md) | Edit the route planner's line with a small purpose-built editor, not a drawing library |

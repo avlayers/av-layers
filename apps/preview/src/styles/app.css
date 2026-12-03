@@ -824,7 +824,7 @@
   }
   .point-action::before { content: ''; position: absolute; inset: -3px -2px; }
   .point-action:hover { background: #e1e8f0; }
-  .point-action[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
+  .point-action[aria-disabled="true"], .point-close[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
   #app[data-chrome="dark"] .point-summary { background: #111b27; color: #e2e8f0; box-shadow: 0 8px 24px #00000070, 0 0 0 1px #29384c; }
   #app[data-chrome="dark"] .point-summary-sub, #app[data-chrome="dark"] .point-ref, #app[data-chrome="dark"] .point-muted,
   #app[data-chrome="dark"] .point-line-lead, #app[data-chrome="dark"] .point-summary-failed { color: #94a3b8; }

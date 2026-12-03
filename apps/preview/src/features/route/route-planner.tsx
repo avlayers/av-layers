@@ -1,0 +1,270 @@
+import { computed, effect, signal } from '@preact/signals';
+import { render } from 'preact';
+import type { PinnedBuild, UnitSystem } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
+import type { Map } from 'maplibre-gl';
+import { RouteEditor } from './route-editor';
+import { RouteForecast } from './route-forecast';
+import { groundAlong, releaseGround } from './route-ground';
+import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, planSamples, pointAlong, type Turnpoint } from './route-model';
+import { RouteStrip, type RouteProfile } from './route-strip';
+import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
+import './route.css';
+
+const SPEED_KEY = 'av.route.speed', SAVED_KEY = 'av.route.v1', STEPS = 50;
+const GROUND_SAMPLES = 200;
+/** The finest DEM zoom asked for; ground lowers it until the route fits in a few tiles, whatever the view's zoom. */
+const GROUND_ZOOM = 11;
+/** The opening line and the point card's first leg stay this short however far out the map is. */
+const FIRST_LEG_MAX_M = 100_000;
+
+const readSpeed = (): number => {
+  try { const value = Number(localStorage.getItem(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; } catch { return DEFAULT_SPEED_KMH; }
+};
+
+/** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
+function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): RoutePlanner {
+  const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(readSpeed()), selected = signal<number | null>(null);
+  const drawing = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
+  const undo: (readonly Turnpoint[])[] = [], canUndo = signal(false);
+  const forecast = new RouteForecast(host.api);
+  const { view } = host.store;
+  // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
+  const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
+  const timeZone = computed(() => view.forecast.value.timeZone);
+
+  const editor = new RouteEditor({
+    map: host.map, theme: view.intent.value.theme, snap: host.snap,
+    onEdit: next => commit(next),
+    onSelect: index => { selected.value = index; }
+  });
+
+  function commit(next: readonly Turnpoint[]): void {
+    if (next.length < 2) return;
+    let kept = next.slice(0, MAX_TURNPOINTS);
+    if ((cumulativeM(kept).at(-1) ?? 0) > MAX_ROUTE_M) { host.hint('Routes stop at 500 km'); editor.setPoints(points.value); return; }
+    undo.push(points.value); if (undo.length > STEPS) undo.shift(); canUndo.value = true;
+    kept = kept.map(point => ({ ...point }));
+    points.value = kept;
+    host.changed();
+  }
+
+  const actions = {
+    undo() { const last = undo.pop(); canUndo.value = undo.length > 0; if (last) { points.value = last; host.changed(); } },
+    draw() {
+      if (drawing.value) { editor.draw(false); return; }
+      drawing.value = true;
+      editor.draw(true, () => { drawing.value = false; });
+    },
+    closeLoop() { const p = points.value; if (p.length >= 2) commit([...p, { ...p[0]! }]); },
+    reverse() { commit([...points.value].reverse()); },
+    reset() { commit(defaultLine(host.map)); },
+    remove(index: number) { editor.remove(index); },
+    speed(step: number) {
+      // One step is one shown unit, so each press changes the figure on screen.
+      const unit = view.intent.value.units === 'imperial' ? 1.609344 : 1;
+      speedKmh.value = Math.max(5, Math.min(80, Math.round((speedKmh.value + step * unit) * 10) / 10));
+      try { localStorage.setItem(SPEED_KEY, String(speedKmh.value)); } catch { /* this visit only */ }
+    },
+    scrub(atM: number | null) {
+      const p = points.value;
+      editor.setCursor(atM === null || p.length < 2 ? null : pointAlong(p, cumulativeM(p), atM));
+    },
+    close() { host.closed(); },
+    hint: host.hint,
+    link: host.link,
+    async waypoints() {
+      const p = points.value, ready = profile.value?.points === p ? profile.value.turnpointGround : null;
+      const [ground, module] = await Promise.all([ready ?? groundAlong(p, GROUND_ZOOM, new AbortController().signal), import('./route-export')]);
+      return module.waypoints(p, Array.from(ground));
+    }
+  };
+
+  // The map follows the route; the profile follows the route, speed, build and start hour.
+  const stopEditor = effect(() => { editor.setPoints(points.value); });
+  let timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | null = null;
+  const stopProfile = effect(() => {
+    const p = points.value, speed = speedKmh.value, pinned = build.value, at = frame.value;
+    clearTimeout(timer);
+    controller?.abort();
+    if (!pinned || !at) { profile.value = null; loading.value = false; return; }
+    loading.value = true;
+    timer = setTimeout(() => { controller = new AbortController(); void load(p, speed, pinned, at, controller.signal); }, 250);
+  });
+
+  async function load(p: readonly Turnpoint[], speed: number, build: PinnedBuild, frame: string, signal: AbortSignal): Promise<void> {
+    const frames = renderedFrames(build.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime) }] : []);
+    const start = frames.find(item => item.id === frame);
+    if (!start) { loading.value = false; return; }
+    const speedMps = speed / 3.6;
+    const samples = planSamples(p, { startMs: start.validMs, speedMps, minSpacingM: RouteForecast.minSpacingM(build), perFrame: RouteForecast.perRequest(build), frames });
+    const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
+    const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * i / (GROUND_SAMPLES - 1));
+    const groundPoints = [...groundAt.map(atM => pointAlong(p, cumulative, atM)), ...p];
+    try {
+      const [values, ground] = await Promise.all([
+        forecast.read(build, samples, signal),
+        groundAlong(groundPoints, GROUND_ZOOM, signal)
+      ]);
+      if (signal.aborted) return;
+      profile.value = {
+        points: p, cumulative, startMs: start.validMs, speedMps, samples, values,
+        groundAt, ground: ground.subarray(0, GROUND_SAMPLES), turnpointGround: Array.from(ground.subarray(GROUND_SAMPLES))
+      };
+    } catch {
+      // A failed read leaves the last profile; the next edit or hour tries again.
+    } finally {
+      if (!signal.aborted) loading.value = false;
+    }
+  }
+
+  const Strip = () => (
+    <RouteStrip
+      points={points.value} profile={profile.value} loading={loading.value} speedKmh={speedKmh.value}
+      units={view.intent.value.units as UnitSystem} reference={view.intent.value.reference} timeZone={timeZone.value}
+      drawing={drawing.value} canUndo={canUndo.value} actions={actions}
+    />
+  );
+  render(<Strip />, host.root);
+  const keys = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (event.defaultPrevented || target?.matches?.('input, select, textarea, [contenteditable]')) return;
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') { event.preventDefault(); actions.undo(); }
+    else if ((event.key === 'Delete' || event.key === 'Backspace') && selected.value !== null) { event.preventDefault(); editor.remove(selected.value); }
+  };
+  document.addEventListener('keydown', keys);
+
+  return {
+    points: () => points.value,
+    add(point) {
+      if (points.value.length >= MAX_TURNPOINTS) { host.hint(`At most ${MAX_TURNPOINTS} turnpoints`); return; }
+      commit([...points.value, point]);
+    },
+    replace(next) {
+      if (next.length < 2) return;
+      // A link or Back: undo never reaches into another history entry.
+      undo.length = 0; canUndo.value = false;
+      editor.select(null);
+      points.value = next;
+    },
+    consumes: point => editor.isDrawing || editor.consumes(point),
+    escape() {
+      if (editor.cancel()) return true;
+      if (selected.value !== null) { editor.select(null); return true; }
+      return false;
+    },
+    update: viewState => editor.update(viewState),
+    clear() {},
+    destroy() {
+      clearTimeout(timer); controller?.abort();
+      stopEditor(); stopProfile();
+      document.removeEventListener('keydown', keys);
+      render(null, host.root);
+      editor.destroy();
+      releaseGround();
+    }
+  };
+}
+
+/** The opening route: across the map clear of the top bar and the strip, a fifth of its width each side of the centre. */
+function defaultLine(map: Map): Turnpoint[] {
+  const box = map.getContainer().getBoundingClientRect(), doc = map.getContainer().ownerDocument;
+  const top = (doc.querySelector('#topbar')?.getBoundingClientRect().bottom ?? box.top) - box.top;
+  const bottom = (doc.querySelector('#route-strip')?.getBoundingClientRect().top ?? box.top + box.height * 0.6) - box.top;
+  const y = (top + bottom) / 2;
+  const [a, b] = [box.width * 0.3, box.width * 0.7].map(x => { const at = map.unproject([x, y]).wrap(); return { lat: at.lat, lon: at.lng }; });
+  return [a!, shortened(a!, b!)];
+}
+
+/** `to`, or the point toward it at most `FIRST_LEG_MAX_M` from `from`, so a zoomed-out map opens a short leg. */
+function shortened(from: Turnpoint, to: Turnpoint): Turnpoint {
+  const length = cumulativeM([from, to])[1]!;
+  if (length <= FIRST_LEG_MAX_M) return to;
+  const { lat, lon } = pointAlong([from, to], [0, length], FIRST_LEG_MAX_M);
+  return { lat, lon };
+}
+
+/**
+ * The planner's session: opens it from the Route button, **X**, the point card or a `route=` link, keeps the URL
+ * and the saved route in step, and removes its layers, caches and strip when it closes.
+ */
+export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx, ops, deps) => {
+  let planner: RoutePlanner | null = null, encodedNow: string | null = null;
+
+  /**
+   * Opens on `given`, or on the default line when it is null and `orDefault`; otherwise stays closed.
+   * The default line is placed once the strip exists, so it sits clear of it.
+   */
+  function open(given: readonly Turnpoint[] | null, fit: boolean, orDefault = false): void {
+    const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
+    if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return;
+    const points = given ?? defaultLine(map);
+    planner = createRoutePlanner({
+      map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
+      changed: () => { remember(planner?.points() ?? points); ops.writeUrl('replace'); },
+      closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); },
+      link: () => window.location.href
+    }, points);
+    remember(points);
+    ctx.live.channels.push(planner);
+    planner.update(ctx.intent());
+    deps.opened(true);
+    // The strip exists now: place the default line clear of it, before the caller writes the URL.
+    if (!given) { const line = defaultLine(map); planner.replace(line); remember(line); }
+    else if (fit) fitRoute(map, points);
+  }
+
+  /** The route on screen is the one the URL carries and the Route button reopens. */
+  function remember(points: readonly Turnpoint[]): void {
+    encodedNow = encodeRoute(points);
+    try { localStorage.setItem(SAVED_KEY, encodedNow); } catch { /* kept for this visit */ }
+  }
+
+  function close(): void {
+    if (!planner) return;
+    ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
+    planner.destroy();
+    planner = null; encodedNow = null;
+    deps.opened(false);
+  }
+
+  const saved = () => { try { return localStorage.getItem(SAVED_KEY); } catch { return null; } };
+
+  return {
+    toggle() {
+      if (planner) { close(); ops.writeUrl('push'); return; }
+      const kept = saved();
+      open(kept ? decodeRoute(kept) : null, true, true);
+      ops.writeUrl('push');
+    },
+    fromPoint(at) {
+      if (planner) { planner.add(at); return; }
+      const map = ctx.live.map;
+      if (!map) return;
+      const start = map.project([at.lon, at.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
+      open([at, shortened(at, { lat: end.lat, lon: end.lng })], false);
+      ops.writeUrl('push');
+    },
+    consumes: point => planner?.consumes(point) ?? false,
+    escape: () => planner?.escape() ?? false,
+    encoded: () => encodedNow,
+    restore(encoded, fit) {
+      if (encoded === encodedNow) return;
+      if (encoded === null) { close(); return; }
+      const points = decodeRoute(encoded);
+      if (!planner) { open(points, fit); return; }
+      if (points) { planner.replace(points); remember(points); }
+    }
+  };
+};
+
+/** Fits the route between the top bar and the strip. */
+function fitRoute(map: Map, points: readonly Turnpoint[]): void {
+  if (points.length < 2) return;
+  const lats = points.map(p => p.lat), lons = points.map(p => p.lon);
+  const box = map.getContainer().getBoundingClientRect();
+  const bottom = Math.min(box.height * 0.5, box.height - (document.querySelector('#route-strip')?.getBoundingClientRect().top ?? box.height * 0.6) + 24);
+  map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
+    padding: { top: 80, bottom: Math.max(60, bottom), left: 40, right: 72 }, maxZoom: 12, duration: 0
+  });
+}

@@ -19,7 +19,8 @@ const finite = (value: number | null | undefined): value is number => typeof val
  * level at `surfacePressureHpa` carrying `groundWMps`, interpolated linearly between bracketing
  * levels. A finite `slopeEast` reads each level's terrain-forced w, its wind dotted with the
  * terrain slope and decayed by exp(−AGL / `decayM`), in place of its model w, and `speed` reads its wind
- * speed. NaN when a level the layer needs lacks its value, or the profile covers under `minimumSpanM` of the layer.
+ * speed. Pressure is log-linear and w linear in height within each segment, integrated exactly. NaN when a level the
+ * layer needs lacks its value or pressure that falls with height, or the profile covers under `minimumSpanM` of the layer.
  */
 function layerMeanW(levels: readonly VerticalMotionLevel[], count: number, terrainM: number, surfacePressureHpa: number | null | undefined,
   lowM: number, highM: number, groundWMps: number, minimumSpanM: number, slopeEast = NaN, slopeNorth = NaN, decayM = NaN, speed = false): number {
@@ -29,7 +30,7 @@ function layerMeanW(levels: readonly VerticalMotionLevel[], count: number, terra
   for (let i = 0; i < count && z < highM; i++) {
     const level = levels[i]!, { heightM: z2, pressureHpa: p2, temperatureC: t } = level;
     if (z2 <= terrainM + NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM) continue;
-    if (!finite(z2) || z2 <= z || !finite(p2)) return NaN;
+    if (!finite(z2) || z2 <= z || !finite(p2) || !(p2 > 0) || !(Math.log(p2) < lnP)) return NaN;
     let w2 = NaN;
     if (speed) {
       if (finite(level.uMps) && finite(level.vMps)) w2 = Math.hypot(level.uMps, level.vMps);
@@ -42,7 +43,9 @@ function layerMeanW(levels: readonly VerticalMotionLevel[], count: number, terra
     const lnP2 = Math.log(p2), from = Math.max(z, lowM), to = Math.min(z2, highM);
     if (to > from) {
       const a = (from - z) / (z2 - z), b = (to - z) / (z2 - z), dp = Math.exp(lnP + a * (lnP2 - lnP)) - Math.exp(lnP + b * (lnP2 - lnP));
-      sum += (w + (a + b) / 2 * (w2 - w)) * dp; mass += dp; covered = to;
+      // Mass-weighted mean position in [a, b] under p ∝ exp(−k s): (b − a)(1/x − 1/expm1(x)), x = k(b − a).
+      const x = (lnP - lnP2) * (b - a), mean = a + (b - a) * (x < 1e-3 ? 0.5 - x / 12 : 1 / x - 1 / Math.expm1(x));
+      sum += (w + mean * (w2 - w)) * dp; mass += dp; covered = to;
     }
     z = z2; lnP = lnP2; w = w2;
   }

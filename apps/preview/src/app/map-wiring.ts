@@ -40,7 +40,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   let settledAt = -Infinity, moving = false;
   map.on('click', event => {
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
-    if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS) return;
+    if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || live.route?.consumes(event.point)) return;
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);

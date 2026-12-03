@@ -89,7 +89,7 @@ function kernelId(step: number): number {
 }
 
 const at = (field: AuxField | undefined, i: number): number => field && !field.missing[i] ? field.values[i]! : NaN;
-const CONVECTIVE = 1, SHOWER = 2, UNKNOWN = 4, HEATED = 8, NOT_EVALUATED = 1, EVALUATED = 2;
+const CONVECTIVE = 1, SHOWER = 2, UNKNOWN = 4, HEATED = 8, RAIN_UNKNOWN = 16, DAYLIGHT = 32, NOT_EVALUATED = 1, EVALUATED = 2;
 /** A filtered cell whose evaluated neighbours carry too little weight: it borders unevaluated ground. */
 const THIN = Number.POSITIVE_INFINITY;
 /** Beyond the sample encoding's ±32.767 m/s: a bad input, not air motion. */
@@ -117,9 +117,10 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
   for (let i = 0; i < n; i++) {
     if (!frame.missing.terrain[i]) terrain[i] = frame.terrainM[i]!;
     const shf = frame.missing.sensibleHeatFlux[i] ? NaN : frame.sensibleHeatFluxWm2[i]!;
-    // Missing flux or rain leaves the gate unknown, which marks the cell unavailable.
-    state[i] = (shf > 0 ? HEATED : 0) | (rain && rainMissing && !rainMissing[i] && rain[i]! > P.showerRateMmPerHour ? SHOWER : 0)
-      | (Number.isNaN(shf) || rainMissing?.[i] ? UNKNOWN : 0);
+    // Missing flux or rain leaves the gate unknown, which marks the cell unavailable; unknown rain does so for its 3×3 too.
+    const rainUnknown = !rain || !rainMissing || rainMissing[i] !== 0;
+    state[i] = (shf > 0 ? HEATED : 0) | (!rainUnknown && rain[i]! > P.showerRateMmPerHour ? SHOWER : 0)
+      | (Number.isNaN(shf) ? UNKNOWN : 0) | (rainUnknown ? RAIN_UNKNOWN : 0);
   }
 
   // Terrain's lowest and highest cell per block of about `aloftReliefBlockM`, read by `relief`.
@@ -159,20 +160,20 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
 
   function column(i: number, input: ConvergenceColumn, count: number): void {
     const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
-    let h = NaN, heated = false, showers = false;
+    let h = NaN, heated = false, showers = false, rainUnknown = false;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const j = cell(x + dx, y + dy);
       if (j < 0) continue;
       const value = at(pbl, j);
       if (Number.isFinite(value) && !(value <= h)) h = value;
-      heated ||= (state[j]! & HEATED) !== 0; showers ||= (state[j]! & SHOWER) !== 0;
+      heated ||= (state[j]! & HEATED) !== 0; showers ||= (state[j]! & SHOWER) !== 0; rainUnknown ||= (state[j]! & RAIN_UNKNOWN) !== 0;
     }
-    if (input.daylight && state[i]! & HEATED) state[i] = state[i]! | CONVECTIVE;
+    if (input.daylight) state[i] = state[i]! | DAYLIGHT | (state[i]! & HEATED ? CONVECTIVE : 0);
     depth[i] = h;
     const wind = earthVectorToGrid(at(u10, i), at(v10, i), { cos: cos[i]!, sin: sin[i]! });
     windU[i] = wind.u; windV[i] = wind.v;
     // A 3×3 with no heated ground or with showers is never evaluated, so its layer means are never read.
-    if (!(h >= P.minimumDepthM) || !heated || showers || state[i]! & UNKNOWN) return;
+    if (!(h >= P.minimumDepthM) || !heated || showers || rainUnknown || state[i]! & UNKNOWN) return;
     const slopeX = derivative(terrain, i, true), slopeY = derivative(terrain, i, false), groundW = wind.u * slopeX + wind.v * slopeY;
     const w = boundaryLayerW(input.levels, count, input.terrainM, input.surfacePressureHpa, h, groundW);
     rawW[i] = Math.abs(w) <= MAX_W_MPS ? w : NaN;
@@ -190,19 +191,25 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
     aloft[i] = Math.abs(deep) <= MAX_W_MPS ? deep : 0;
   }
 
-  /** 0 without a depth or with an unknown gate; evaluated when deep enough, convective somewhere in the 3×3 and showery nowhere in it. */
+  /**
+   * 0 without a depth or with an unknown gate; evaluated when deep enough, convective somewhere in the 3×3 and showery
+   * nowhere in it. A known shower in the 3×3 excludes the cell; otherwise unknown rain in a convective 3×3, or unknown
+ * flux in a daylight one without known convection, leaves the gate unknown.
+   */
   function gateOf(i: number): number {
     if (!Number.isFinite(depth[i]!) || state[i]! & UNKNOWN) return 0;
     if (!(depth[i]! >= P.minimumDepthM)) return NOT_EVALUATED;
     const index = activeIndices[i]!, x = index % width, y = (index - x) / width;
-    let convective = false;
+    let convective = false, rainUnknown = false, fluxUnknown = false;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const j = cell(x + dx, y + dy);
       if (j < 0) continue;
       if (state[j]! & SHOWER) return NOT_EVALUATED;
-      convective ||= (state[j]! & CONVECTIVE) !== 0;
+      convective ||= (state[j]! & CONVECTIVE) !== 0; rainUnknown ||= (state[j]! & RAIN_UNKNOWN) !== 0; fluxUnknown ||= (state[j]! & UNKNOWN) !== 0;
     }
-    return convective ? EVALUATED : NOT_EVALUATED;
+    // In daylight a neighbour of unknown flux may be the heated ground that would make the 3×3 convective.
+    if (!convective) return state[i]! & DAYLIGHT && fluxUnknown ? 0 : NOT_EVALUATED;
+    return rainUnknown ? 0 : EVALUATED;
   }
 
   /**
@@ -240,9 +247,20 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
       const { taps, radius } = KERNELS[ky[i]!]!;
       let sum = 0, weight = 0, reach = 0;
       for (let k = Math.max(-radius, -y), last = Math.min(radius, height - 1 - y); k <= last; k++) {
-        const row = index + k * width;
-        if (ordinal[row]! < 0) continue;
-        sum += taps[k + radius]! * rowSum[row]!; weight += taps[k + radius]! * rowWeight[row]!; reach += taps[k + radius]! * rowReach[row]!;
+        const row = index + k * width, tap = taps[k + radius]!;
+        if (ordinal[row]! >= 0) {
+          sum += tap * rowSum[row]!; weight += tap * rowWeight[row]!; reach += tap * rowReach[row]!;
+          continue;
+        }
+        // An unacquired row centre has no row pass, but acquired cells beside it are still in this cell's 2-D kernel.
+        const along = KERNELS[kx[i]!]!;
+        for (let j = -along.radius; j <= along.radius; j++) {
+          const c = cell(x + j, y + k);
+          if (c < 0) continue;
+          const w = tap * along.taps[j + along.radius]!, value = gate[c] === EVALUATED ? source[c]! : NaN;
+          reach += w;
+          if (value === value) { sum += w * value; weight += w; }
+        }
       }
       out[i] = weight >= P.minimumFilterWeight * reach ? sum / weight : THIN;
     }

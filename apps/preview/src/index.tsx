@@ -27,7 +27,10 @@ try {
   const services = createServices();
   const handoff = startDiscovery(services, initialModel(queryModel(new URLSearchParams(search), offlineFixture)));
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
-  const app = createPreviewApp({ services, handoff });
+  const app = createPreviewApp({
+    services, handoff,
+    routePlanner: () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }))
+  });
   activeApp = app;
   render(<App store={app.store} commands={app.commands} offline={offlineFixture} fixtureModel={fixtureModel} />, root);
   app.start(root);
