@@ -285,6 +285,9 @@ describe('lift pyramid', () => {
     expect(aggregateLift([cell(STATUS_NO_LIFT, 40), cell(STATUS_UNAVAILABLE)])).toEqual(cell(STATUS_NO_LIFT, 40));
     expect(aggregateLift([cell(STATUS_NO_LIFT, 40), cell(STATUS_UNAVAILABLE), cell(STATUS_UNAVAILABLE)])).toEqual(cell(STATUS_UNAVAILABLE));
     expect(aggregateLift([cell(STATUS_UNAVAILABLE), cell(STATUS_OUTSIDE)])).toEqual(cell(STATUS_UNAVAILABLE));
+    // One known child among mostly unknown ones does not stand for the parent; a tie still does.
+    expect(aggregateLift([valid(300), cell(STATUS_UNAVAILABLE), cell(STATUS_UNAVAILABLE), cell(STATUS_UNAVAILABLE)])).toEqual(cell(STATUS_UNAVAILABLE));
+    expect(aggregateLift([valid(300), valid(100), cell(STATUS_UNAVAILABLE), cell(STATUS_UNAVAILABLE)])).toEqual(valid(200));
     expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1, SUPPORT_CUMULUS), valid(1), valid(1, SUPPORT_CUMULUS)]).flags).toBe(SUPPORT_CUMULUS);
     expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1), valid(1)]).flags).toBe(STATUS_VALID);
     expect(aggregateLift([valid(1, SUPPORT_CUMULUS), valid(1)]).flags).toBe(SUPPORT_CUMULUS);

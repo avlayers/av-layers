@@ -148,6 +148,8 @@ export function aggregateLift(inputs: readonly LiftCell[], count = inputs.length
   }
   const covered = valid + noLift + unavailable;
   if (covered === 0 || covered < outside) return { value: 0, flags: STATUS_OUTSIDE };
+  // Mostly unknown children say too little to stand for the parent.
+  if (unavailable > valid + noLift) return { value: 0, flags: STATUS_UNAVAILABLE };
   if (valid > 0 && valid >= noLift) {
     let flags = STATUS_VALID;
     for (let bit = 2; bit < 8; bit++) if (support[bit]! >= Math.ceil(valid / 2)) flags |= 1 << bit;

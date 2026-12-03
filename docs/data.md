@@ -176,9 +176,9 @@ Little-endian binary chunk layouts:
   a direct mean over `stride × stride` fine cells. Each layer is aggregated on
   its own: outside inputs (including halo fine cells without the output bit and
   cells past the grid edge) win only when they outnumber covered ones. Among
-  covered inputs, valid wins unless no-lift inputs outnumber it; otherwise
-  no-lift wins unless unavailable inputs outnumber it; otherwise the cell is
-  unavailable. A valid cell keeps
+  covered inputs, unavailable wins when it outnumbers valid and no-lift
+  together; otherwise valid wins unless no-lift inputs outnumber it, and
+  no-lift wins after that. A valid cell keeps
   the support bits held by at least half of its valid inputs. A level tile is
   stored when it covers any stored fine tile. Level 2 tiles are the fine tiles,
   so level 2 never carries a `mask` and uses `fineMask`; higher levels carry
