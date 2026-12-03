@@ -111,6 +111,14 @@ requires updraft velocity to exceed `sinkRateMps` (`1.2 m/s` default in
 [`@av/soaring/parameters`](../packages/soaring/src/parameters.ts)); the upper
 crossing with `sinkRateMps` sets the usable thermal depth ([column.ts](../packages/soaring/src/column.ts)).
 
+The cloud limit that caps the usable top is the lower of the surface LCL and
+the first level whose dew-point spread over liquid water is within
+`nearSaturationSpreadC` ([native.ts](../packages/soaring/src/native.ts)). It
+stays over liquid water: cloud base forms there even below freezing. The windgram's
+cloud layers read relative humidity over a liquid–ice mix
+([`effectiveCloudHumidityPercent`](../packages/thermodynamics/src/index.ts)), so on
+cold days they can show cloud above the limit the ceiling uses.
+
 ## Terrain clearance
 
 Method `native-lift-terrain-clearance-v2` supplies unsupported-valley fallback.
