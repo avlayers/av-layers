@@ -1,6 +1,6 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA, SIDE_PANEL_MEDIA } from '../../platform/layout';
@@ -56,6 +56,8 @@ interface StripProps {
   readonly selectedFrame: string | null;
   /** The worst condition from each start hour, or null while it loads. */
   readonly hourConditions: readonly { condition: Condition; hazard: boolean }[] | null;
+  /** The hour colours are for the route before the last edit; a new read is under way. */
+  readonly hoursStale: boolean;
   readonly actions: RouteActions;
 }
 
@@ -117,7 +119,7 @@ export function RouteStrip(props: StripProps) {
         {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full' && !matchMedia(SIDE_PANEL_MEDIA).matches} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true" />}
         {props.drawing ? <p class="route-note" role="status" aria-label="Draw the route"><Glyph id="draw" width={28} height={28} /></p> : null}
-        <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} onStart={actions.startAt} />
+        <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
@@ -172,14 +174,21 @@ export function RouteStrip(props: StripProps) {
 }
 
 /** The start hour: the day, then the day's hours coloured by the worst the route meets from each. */
-function HourRow({ hours, selected, conditions, onStart }: { hours: Hours; selected: string | null; conditions: StripProps['hourConditions']; onStart(id: string): void }) {
+function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours; selected: string | null; conditions: StripProps['hourConditions']; stale: boolean; onStart(id: string): void }) {
   const row = useRef<HTMLDivElement>(null);
   const day = hours.days.find(item => item.key === hours.day);
-  // The chosen hour stays in view as the day or route changes.
-  useEffect(() => { row.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [selected, hours]);
+  // The chosen hour sits centred, set before paint and only when the choice or day changes, so the row never slides
+  // under a finger as colours arrive.
+  const shown = hours.hours.length > 0;
+  useLayoutEffect(() => {
+    const strip = row.current, chip = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!strip || !chip) return;
+    const at = chip.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    strip.scrollLeft = at - (strip.clientWidth - chip.offsetWidth) / 2;
+  }, [selected, hours.day, shown]);
   if (!hours.hours.length) return null;
   return (
-    <div class="route-hours" role="group" aria-label="Start time">
+    <div class="route-hours" role="group" aria-label="Start time" data-stale={stale ? '' : undefined}>
       <details class="pop route-day">
         <summary class="route-day-button" title="Day">{day ? WEEKDAYS[day.weekday] : '…'}</summary>
         <div class="route-day-pop">

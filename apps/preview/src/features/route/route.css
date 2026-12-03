@@ -126,7 +126,9 @@
 .route-hour-chip::before { inset: -8px -1.5px; }
 .route-hour-chip:not([data-condition]) { color: var(--av-text); }
 .route-hour-chip[data-hazard]::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--av-hazard); box-shadow: 0 0 0 1px var(--av-halo); }
-.route-hour-chip[aria-pressed="true"] { outline: 2.5px solid var(--av-accent); outline-offset: 1px; }
+.route-hour-chip[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
+/* Colours for the route before the last edit stay, faded, until the new read lands. */
+.route-hours[data-stale] .route-hour-chips { opacity: 0.55; transition: opacity 0.2s 0.15s; }
 .route-body[hidden] { display: none; }
 /* Over the profile, so arming Draw adds no row. */
 .route-note {

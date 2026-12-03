@@ -39,8 +39,9 @@ type Gesture =
   | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout> };
 
 const colours = (theme: MapTheme) => themeOption(theme).darkChrome
-  ? { line: '#f8fafc', casing: '#0b1b28', fill: '#0b1b28', text: '#0b1b28' }
-  : { line: '#16324f', casing: '#ffffff', fill: '#16324f', text: '#16324f' };
+  ? { line: '#f8fafc', casing: '#0b1b28', fill: '#0b1b28', text: '#0b1b28', ink: '#f8fafc' }
+  : { line: '#16324f', casing: '#ffffff', fill: '#16324f', text: '#16324f', ink: '#16324f' };
+// `text` sits on the white turnpoints; `ink` on the map, haloed in `casing`.
 
 /**
  * The route on the map and its direct editing: drag a turnpoint, drag a leg's midpoint to insert one,
@@ -111,7 +112,12 @@ export class RouteEditor implements MapChannel {
    */
   setReading(features: GeoJSON.Feature[]): void {
     this.reading = features;
-    (this.options.map.getSource(READING_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
+    this.showReading(true);
+  }
+
+  /** A moving handle hides the reading, which fits the old line; a cancelled drag brings it back. */
+  private showReading(on: boolean): void {
+    (this.options.map.getSource(READING_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: on ? this.reading : [] });
   }
 
   private cursorFeatures(): GeoJSON.FeatureCollection {
@@ -175,7 +181,7 @@ export class RouteEditor implements MapChannel {
    */
   consumes(point: { x: number; y: number }): boolean {
     if (this.lastPointer !== 'mouse') return true;
-    return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH) !== null;
+    return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, HIT_MOUSE) !== null;
   }
 
   /** One stroke on the map becomes the route; `done` runs when the stroke ends or is cancelled. */
@@ -259,7 +265,7 @@ export class RouteEditor implements MapChannel {
     const gesture = this.gesture;
     if (gesture) {
       this.endGesture();
-      if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); }
+      if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); this.showReading(true); }
       return true;
     }
     if (this.drawing) { this.draw(false); return true; }
@@ -282,8 +288,8 @@ export class RouteEditor implements MapChannel {
     map.setPaintProperty(CURSOR, 'circle-stroke-color', c.line);
     if (map.hasImage(CHEVRON)) map.updateImage(CHEVRON, chevron(c.line));
     if (map.hasImage(WIND_ARROW)) map.updateImage(WIND_ARROW, windArrow(c.line, c.casing));
-    map.setPaintProperty(WIND, 'text-color', c.text);
-    map.setPaintProperty(LEG, 'text-color', c.text);
+    map.setPaintProperty(WIND, 'text-color', c.ink);
+    map.setPaintProperty(LEG, 'text-color', c.ink);
     map.setPaintProperty(LEG, 'text-halo-color', c.casing);
     map.setPaintProperty(WIND, 'text-halo-color', c.casing);
   }
@@ -338,13 +344,13 @@ export class RouteEditor implements MapChannel {
       'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
       'icon-offset': ['get', 'iconOffset'], 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
       'text-anchor': ['get', 'textAnchor'], 'text-offset': ['get', 'textOffset'], 'text-allow-overlap': true
-    }, paint: { 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
+    }, paint: { 'text-color': c.ink, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: route, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
     // Each leg's length along it, small and above the line; it gives way where legs crowd.
     map.addLayer({ id: LEG, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'leg'], layout: {
       'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 12 : 11,
       'text-offset': [0, -1.1], 'text-padding': 4
-    }, paint: { 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
+    }, paint: { 'text-color': c.ink, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     map.addLayer({ id: MID, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'mid'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': c.line } });
     const ends: ExpressionSpecification = ['!=', ['get', 'role'], 'tp'];
     map.addLayer({ id: TP, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], paint: {
@@ -434,7 +440,7 @@ export class RouteEditor implements MapChannel {
       index += 1;
     }
     this.lockMap(true);
-    if (hit.kind === 'mid') this.setReading([]); // The forecast fits the old line; the edit brings a new one.
+    if (hit.kind === 'mid') this.showReading(false);
     this.container.style.cursor = 'grabbing';
     this.gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', inserted: hit.kind === 'mid', before };
     this.listen(true);
@@ -464,7 +470,7 @@ export class RouteEditor implements MapChannel {
       return;
     }
     if (!gesture.moved && Math.hypot(at.x - gesture.startX, at.y - gesture.startY) <= SLOP_PX / 2) return;
-    if (!gesture.moved) this.setReading([]);
+    if (!gesture.moved) this.showReading(false);
     gesture.moved = true;
     event.preventDefault();
     const ll = this.options.map.unproject([at.x, at.y]).wrap();
