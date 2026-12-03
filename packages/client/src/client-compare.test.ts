@@ -82,10 +82,22 @@ describe('compareModelDays', () => {
       catalog: [{ model: 'rrfs', available: true, bounds: [-180, -90, 180, 90] }, { model: 'hrdps', available: false, bounds: [-180, -90, 180, 90] }],
       builds: { 'icon-eu': build('icon-eu', ['usable-lift-msl']), rrfs: new Error('503') }
     });
-    const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, builds: [gfs] });
+    const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, pinned: [gfs] });
     expect(states(rows)).toMatchObject({ gfs: 'ready', 'icon-eu': 'ready', rrfs: 'unavailable', hrdps: 'unavailable' });
     expect(client.latest).not.toHaveBeenCalledWith('gfs', expect.anything());
     expect(client.latest).not.toHaveBeenCalledWith('hrdps', expect.anything());
+  });
+
+  it('reuses an earlier build only while the catalog still serves it', async () => {
+    const earlier = build('gfs', ['usable-lift-msl']), id = earlier.manifest.buildId;
+    for (const [latestBuildId, fetched] of [[id, false], ['20991231T000000Z-00000000-0000-4000-8000-000000000001', true]] as const) {
+      const client = api({ catalog: [{ model: 'gfs', available: true, latestBuildId, bounds: [-180, -90, 180, 90] }], builds: { gfs: build('gfs', ['usable-lift-msl']) } });
+      await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, builds: [earlier] });
+      expect(client.latest.mock.calls.some(([model]) => model === 'gfs')).toBe(fetched);
+    }
+    const offline = api({ catalog: new Error('503'), builds: { gfs: build('gfs', ['usable-lift-msl']) } });
+    await compareModelDays(offline as never, { point, days, timeZone, signal: new AbortController().signal, builds: [earlier] });
+    expect(offline.latest.mock.calls.some(([model]) => model === 'gfs')).toBe(false);
   });
 
   it('rejects when cancelled and publishes nothing after that', async () => {

@@ -27,7 +27,7 @@ const loaderKey = (build: PinnedBuild, point: GeoPoint) => `${build.manifest.bui
 /** Own one open point's pinned loader, horizon, and selected hour; the last three closed loaders stay for reopening. */
 export class PointSeriesController {
   private opened: { context: PointSeriesContext; loader: PointSeriesLoader; key: string } | null = null;
-  private recent: Array<{ key: string; build: PinnedBuild; loader: PointSeriesLoader }> = [];
+  private recent: Array<{ key: string; context: PointSeriesContext; loader: PointSeriesLoader }> = [];
   private request: AbortController | null = null;
   private frames: readonly string[] = [];
   private selected: string | null = null;
@@ -40,11 +40,13 @@ export class PointSeriesController {
 
   open(build: PinnedBuild, point: GeoPoint): void {
     this.close();
-    const context = { build, point: { ...point } }, key = loaderKey(build, context.point);
+    const key = loaderKey(build, point);
     this.retainBuild(build.manifest.buildId);
     const index = this.recent.findIndex(entry => entry.key === key);
-    const loader = index >= 0 ? this.recent.splice(index, 1)[0]!.loader : this.api.pointSeries(build, context.point);
-    this.opened = { context, loader, key };
+    // A reused loader keeps the point it sampled, which may differ from this one below the key's rounding.
+    const reused = index >= 0 ? this.recent.splice(index, 1)[0]! : null;
+    const context = reused ? { build, point: reused.context.point } : { build, point: { ...point } };
+    this.opened = { context, loader: reused?.loader ?? this.api.pointSeries(build, context.point), key };
   }
 
   close(): void {
@@ -55,14 +57,14 @@ export class PointSeriesController {
     this.selected = null;
     request?.abort();
     if (!opened) return;
-    this.recent.push({ key: opened.key, build: opened.context.build, loader: opened.loader });
+    this.recent.push({ key: opened.key, context: opened.context, loader: opened.loader });
     while (this.recent.length > RECENT_LOADERS) this.recent.shift()!.loader.dispose();
   }
 
   /** Disposes retained loaders of any other build (or all of them for `null`); the open point is untouched. */
   retainBuild(buildId: string | null): void {
-    for (const stale of this.recent.filter(entry => entry.build.manifest.buildId !== buildId)) stale.loader.dispose();
-    this.recent = this.recent.filter(entry => entry.build.manifest.buildId === buildId);
+    for (const stale of this.recent.filter(entry => entry.context.build.manifest.buildId !== buildId)) stale.loader.dispose();
+    this.recent = this.recent.filter(entry => entry.context.build.manifest.buildId === buildId);
   }
 
   /** Closes the open point and disposes every retained loader. */

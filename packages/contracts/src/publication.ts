@@ -176,6 +176,8 @@ export const catalogModelSchema = z.object({
   bounds: catalogBoundsSchema.optional(),
   available: z.boolean(),
   latest: z.string().optional(),
+  /** The build `latest` serves, so a client can tell a same-cycle correction from the build it holds. */
+  latestBuildId: z.string().optional(),
   cycle: z.string().optional(),
   expiresAt: z.string().optional(),
   surfaces: sampleResponseV5Schema.shape.surfaces.optional(),

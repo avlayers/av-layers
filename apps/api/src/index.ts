@@ -210,6 +210,7 @@ registerJsonRoute(
             ...catalogMetadata.get(model)!,
             available: true,
             latest: `/v1/models/${model}/latest`,
+            latestBuildId: m.buildId,
             cycle: m.cycle,
             expiresAt: m.expiresAt,
             surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
