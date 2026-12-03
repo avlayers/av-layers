@@ -59,7 +59,9 @@
 .route-xctrack { display: flex; flex-direction: column; align-items: stretch; padding: 2px 0 4px; }
 .route-qr { display: block; margin: 2px auto 0; background: var(--av-halo); border-radius: 6px; }
 .route-pop-note { margin: 4px 6px; color: var(--av-text-muted); font-size: 12px; text-align: center; }
-/* Draw sits in the head on a wide screen and in ⋯ on a narrow one. */
+/* Draw sits in the head on a wide screen and in ⋯ on a narrow one; a mouse adds by right-click, so Add is for fingers. */
+.route-tool.route-touch { display: none; }
+@media (pointer: coarse) { .route-tool.route-touch { display: grid; } }
 .route-row > .route-narrow { display: none; }
 /* The sheet's handle: a bar across the top, its target reaching up over the map. */
 .route-grab { position: relative; display: block; width: 100%; height: 12px; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }

@@ -26,6 +26,8 @@ export interface RouteHost {
   selectFrame(id: string): void;
   /** Opens the point card at `at`. */
   openPoint(at: { lat: number; lon: number }): void;
+  /** Closes the point card, if one is open. */
+  closePoint(): void;
 }
 
 export interface RoutePlanner extends MapChannel {
@@ -68,6 +70,7 @@ interface RouteSessionDeps {
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => At | null;
   readonly selectFrame: (id: string) => void;
   readonly openPoint: (at: { lat: number; lon: number }) => void;
+  readonly closePoint: () => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;
 }

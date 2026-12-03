@@ -64,8 +64,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     onEdit: next => commit(next),
     onSelect: index => { selected.value = index; },
     onForecast: at => host.openPoint(at),
-    onFull: () => host.hint(`At most ${MAX_TURNPOINTS} turnpoints`)
+    onFull: full,
+    onMapTap: host.closePoint
   });
+  function full(): void { host.hint(`At most ${MAX_TURNPOINTS} turnpoints`); }
+  /** The sheet height add mode stepped down from; null once the pilot sets a height. */
+  let stepped: Sheet | null = null;
 
   function commit(next: readonly Turnpoint[]): void {
     if (next.length < 2) return;
@@ -82,9 +86,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     add() {
       if (adding.value) { editor.aim(false); return; }
       // The aim needs the map: the sheet steps down while adding and comes back after.
-      const was = sheet.value;
+      stepped = sheet.value;
       adding.value = true; sheet.value = 'peek';
-      editor.aim(true, () => { adding.value = false; if (sheet.peek() === 'peek') sheet.value = was; });
+      editor.aim(true, () => { adding.value = false; if (stepped !== null) sheet.value = stepped; stepped = null; });
     },
     draw() {
       if (drawing.value) { editor.draw(false); return; }
@@ -96,7 +100,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     reset() { commit(defaultLine(host.map)); },
     fit() { fitRoute(host.map, points.value); },
     sheet(next: Sheet) {
-      sheet.value = next;
+      sheet.value = next; stepped = null;
       try { localStorage.setItem(SHEET_KEY, next); } catch { /* this visit only */ }
     },
     remove(index: number) { editor.remove(index); },
@@ -211,7 +215,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   return {
     points: () => points.value,
     add(point) {
-      if (points.value.length >= MAX_TURNPOINTS) { host.hint(`At most ${MAX_TURNPOINTS} turnpoints`); return; }
+      if (points.value.length >= MAX_TURNPOINTS) { full(); return; }
       commit([...points.value, point]);
     },
     replace(next) {
@@ -281,7 +285,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
       changed: () => { remember(planner?.points() ?? points); ops.writeUrl('replace'); },
-      selectFrame: deps.selectFrame, openPoint: deps.openPoint,
+      selectFrame: deps.selectFrame, openPoint: deps.openPoint, closePoint: deps.closePoint,
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); },
       link: () => window.location.href
     }, points);

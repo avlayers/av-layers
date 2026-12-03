@@ -11,7 +11,7 @@ const LAYERS = [CASING, LINE, READING, WIND, ARROWS, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
 /** A leg shorter than this on screen shows no insert handle; a finger needs a longer leg to tell it from its ends. */
-const midMinPx = () => matchMedia(COARSE_MEDIA).matches ? 140 : 96;
+const MID_MIN_MOUSE = 96, MID_MIN_TOUCH = 140;
 const LONG_PRESS_MS = 500, SLOP_PX = 8, DRAW_TOLERANCE_PX = 15, DRAW_MIN_PX = 30;
 
 interface EditorOptions {
@@ -27,6 +27,8 @@ interface EditorOptions {
   onForecast(point: Turnpoint): void;
   /** Add mode met the most turnpoints a route holds. */
   onFull(): void;
+  /** A finger tapped the open map: the route keeps the tap, and a point card there gives way. */
+  onMapTap(): void;
 }
 
 type Hit = { kind: 'tp' | 'mid'; index: number };
@@ -79,6 +81,9 @@ export class RouteEditor implements MapChannel {
     map.on('mousemove', this.hover);
     map.on('zoomend', this.repaint);
     map.on('move', this.placeBubble);
+    map.on('click', this.tap);
+    // The route reads north-up and flat; rotation stays off while planning.
+    if (map.getBearing() !== 0 || map.getPitch() !== 0) map.easeTo({ bearing: 0, pitch: 0 });
     this.install();
   }
 
@@ -146,18 +151,27 @@ export class RouteEditor implements MapChannel {
   private readonly placeBubble = (): void => {
     const point = this.selectedIndex === null ? null : this.points[this.selectedIndex];
     if (!this.bubble || !point) return;
-    const at = this.options.map.project([point.lon, point.lat]);
-    this.bubble.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y - 22)}px) translate(-50%, -100%)`;
+    // Above the point, or below it near the top; kept inside the map's sides.
+    const at = this.options.map.project([point.lon, point.lat]), width = this.container.clientWidth, below = at.y < 72;
+    const x = Math.min(width - 50, Math.max(50, at.x));
+    this.bubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(below ? at.y + 22 : at.y - 22)}px) translate(-50%, ${below ? '0' : '-100%'})`;
   };
 
   private readonly repaint = (): void => this.render();
+
+  /** A finger's tap on the open map clears the selection; a tap on a handle, or ending a gesture, is the route's own. */
+  private readonly tap = (event: MapMouseEvent): void => {
+    if (this.lastPointer === 'mouse' || this.drawing || performance.now() < this.consumedUntil || this.hitAt(event.point.x, event.point.y, HIT_TOUCH)) return;
+    this.select(null);
+    this.options.onMapTap();
+  };
 
   /**
    * The next map click belongs to the route: a tap on a handle, or the end of a drag, long-press or stroke. A finger's
    * tap on the open map only clears the selection: on a phone the point card would cover the route being planned.
    */
   consumes(point: { x: number; y: number }): boolean {
-    if (this.lastPointer !== 'mouse' && this.hitAt(point.x, point.y, HIT_TOUCH) === null) { this.select(null); return true; }
+    if (this.lastPointer !== 'mouse') return true;
     return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH) !== null;
   }
 
@@ -227,6 +241,9 @@ export class RouteEditor implements MapChannel {
       event.stopPropagation();
       if (this.points.length >= MAX_TURNPOINTS) { this.options.onFull(); return; }
       const box = button.getBoundingClientRect(), at = this.local({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
+      // A second tap without moving the map would stack a turnpoint on the last.
+      const last = this.points.at(-1), lastAt = last && this.options.map.project([last.lon, last.lat]);
+      if (lastAt && Math.hypot(lastAt.x - at.x, lastAt.y - at.y) < HIT_TOUCH) return;
       const ll = this.options.map.unproject([at.x, at.y]).wrap();
       this.options.onEdit([...this.points, this.snapped({ lat: ll.lat, lon: ll.lng })]);
     });
@@ -236,13 +253,15 @@ export class RouteEditor implements MapChannel {
 
   /** Cancels a drag (restoring the point), a long-press or a stroke; false when none was in progress. */
   cancel(): boolean {
+    const gesture = this.gesture;
+    if (gesture) {
+      this.endGesture();
+      if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); }
+      return true;
+    }
     if (this.drawing) { this.draw(false); return true; }
     if (this.aimer) { this.aim(false); return true; }
-    const gesture = this.gesture;
-    if (!gesture) return false;
-    this.endGesture();
-    if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); }
-    return true;
+    return false;
   }
 
   update(view: ChannelView): void {
@@ -268,13 +287,13 @@ export class RouteEditor implements MapChannel {
   destroy(): void {
     const { map } = this.options;
     this.destroyed = true;
-    this.cancel();
+    while (this.cancel()) { /* a gesture, then a stroke or the aim */ }
     map.off('idle', this.install);
     cancelAnimationFrame(this.frame);
     this.container.removeEventListener('pointerdown', this.down, true);
     this.container.removeEventListener('mousedown', this.rightPress, true);
     map.off('contextmenu', this.context); map.off('dblclick', this.double); map.off('movestart', this.cancelPress);
-    map.off('style.load', this.install); map.off('mousemove', this.hover); map.off('zoomend', this.repaint); map.off('move', this.placeBubble);
+    map.off('style.load', this.install); map.off('mousemove', this.hover); map.off('zoomend', this.repaint); map.off('move', this.placeBubble); map.off('click', this.tap);
     this.bubble?.remove();
     this.aimer?.remove();
     this.container.style.cursor = '';
@@ -331,7 +350,7 @@ export class RouteEditor implements MapChannel {
   private features(): GeoJSON.FeatureCollection {
     const pts = this.points, features: GeoJSON.Feature[] = [];
     if (pts.length >= 2) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
-    const map = this.options.map, minLeg = midMinPx();
+    const map = this.options.map, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     // No insert handles once the route holds the most turnpoints.
     for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
       const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
@@ -356,7 +375,7 @@ export class RouteEditor implements MapChannel {
 
   /** The handle under a container point, turnpoints first. */
   private hitAt(x: number, y: number, radius: number): Hit | null {
-    const map = this.options.map, pts = this.points, minLeg = midMinPx();
+    const map = this.options.map, pts = this.points, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     let best: Hit | null = null, bestD = radius;
     pts.forEach((p, i) => {
       const at = map.project([p.lon, p.lat]), d = Math.hypot(at.x - x, at.y - y);
@@ -378,6 +397,8 @@ export class RouteEditor implements MapChannel {
   }
 
   private readonly down = (event: PointerEvent): void => {
+    // The aim and the toolbar are buttons: a press on them is never a handle drag or a long press.
+    if (event.target instanceof Node && (this.aimer?.contains(event.target) || this.bubble?.contains(event.target))) return;
     this.lastPointer = event.pointerType;
     if (this.drawing) return;
     if (this.gesture) { this.cancel(); return; } // A second finger: the map's pinch wins.
@@ -397,7 +418,7 @@ export class RouteEditor implements MapChannel {
       index += 1;
     }
     this.lockMap(true);
-    this.setReading([]); // The forecast fits the old line; the edit brings a new one.
+    if (hit.kind === 'mid') this.setReading([]); // The forecast fits the old line; the edit brings a new one.
     this.container.style.cursor = 'grabbing';
     this.gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', inserted: hit.kind === 'mid', before };
     this.listen(true);
@@ -427,6 +448,7 @@ export class RouteEditor implements MapChannel {
       return;
     }
     if (!gesture.moved && Math.hypot(at.x - gesture.startX, at.y - gesture.startY) <= SLOP_PX / 2) return;
+    if (!gesture.moved) this.setReading([]);
     gesture.moved = true;
     event.preventDefault();
     const ll = this.options.map.unproject([at.x, at.y]).wrap();
