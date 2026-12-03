@@ -16,7 +16,7 @@ const GROUND_SAMPLES = 200;
 /** The finest DEM zoom asked for; ground lowers it until the route fits in a few tiles, whatever the view's zoom. */
 const GROUND_ZOOM = 11;
 /** The opening line and the point card's first leg stay this short however far out the map is. */
-const FIRST_LEG_MAX_M = 40_000;
+const FIRST_LEG_MAX_M = 100_000;
 
 const readSpeed = (): number => {
   try { const value = Number(localStorage.getItem(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; } catch { return DEFAULT_SPEED_KMH; }
