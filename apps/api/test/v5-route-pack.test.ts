@@ -63,10 +63,11 @@ describe('route packs', () => {
     packed.forEach((value, i) => expectSame(value, served[i]!));
   });
 
-  it('match /samples in the second day of hours', async () => {
-    const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1) });
+  it('match /samples in the second day of hours, past the fine surface\'s frames', async () => {
+    const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), mapFrameCount: 24 });
     const frame = f.manifest.frames[25]!.id, points = at(f, CELLS);
     const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
+    expect(served.every(value => value.liftMslM === null && !value.covered)).toBe(true);
     packed.forEach((value, i) => expectSame(value, served[i]!));
   });
 

@@ -132,7 +132,7 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
   }));
 }
 
-/** Takes one sample of `readSampleValues`; a later surface's sample replaces an earlier one's. */
+/** Takes one sample of `readSampleValues`; a read sample replaces an unavailable one, and a later surface's read an earlier one's. */
 type SampleSink = (point: number, frameId: string, layer: LayerId, sample: Sample, surfaceId: string) => void;
 
 /**
@@ -140,7 +140,7 @@ type SampleSink = (point: number, frameId: string, layer: LayerId, sample: Sampl
  * `read.maxBytes` caps the bytes read from R2, `read.gapBytes` joins ranges this close into one read, and
  * `read.retainNoLiftValue` keeps no-lift samples' own values. With `read.sink`, each sample goes there instead of
  * the maps, and the caller checks that every one arrived.
- * A layer several surfaces publish takes the sample of the last one in the manifest.
+ * A layer several surfaces publish takes the sample of the last one in the manifest that has the frame.
  */
 export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], read: { readonly maxBytes: number; readonly gapBytes: number; readonly retainNoLiftValue: boolean; readonly sink?: SampleSink } = { maxBytes: MAX_SAMPLE_RANGE_BYTES, gapBytes: 0, retainNoLiftValue: false }): Promise<Map<string, Sample & { surfaceId: string }>[]> {
   const releases: (() => void)[] = [];
