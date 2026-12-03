@@ -1,24 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask } from './index.js';
+import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask, type LayerId } from './index.js';
+import { latlon } from '../../../tests/science-fixtures.js';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { NATIVE_METHODS_BY_VERTICAL_COORDINATE } from './methods.js';
 
 describe('contracts', () => {
   it('names a convergence layer\'s no-lift code not-evaluated, and only that', () => {
-    expect(sampleStatusName(STATUS_NO_LIFT, 'bl-convergence')).toBe('not-evaluated');
-    expect(sampleStatusName(STATUS_NO_LIFT, 'bl-wind-convergence')).toBe('not-evaluated');
-    expect(sampleStatusName(STATUS_NO_LIFT, 'usable-lift-agl')).toBe('no-usable-lift');
-    expect(sampleStatusName(STATUS_VALID, 'bl-convergence')).toBe('valid');
-    expect(sampleStatusName(STATUS_UNAVAILABLE, 'bl-convergence')).toBe('unavailable');
-    expect(sampleStatusName(STATUS_OUTSIDE, 'bl-convergence')).toBe('outside-domain');
+    expect([[STATUS_NO_LIFT, 'bl-convergence'], [STATUS_NO_LIFT, 'bl-wind-convergence'], [STATUS_NO_LIFT, 'usable-lift-agl'], [STATUS_VALID, 'bl-convergence'],
+      [STATUS_UNAVAILABLE, 'bl-convergence'], [STATUS_OUTSIDE, 'bl-convergence']]
+      .map(([status, layer]) => sampleStatusName(status as number, layer as LayerId)))
+      .toEqual(['not-evaluated', 'not-evaluated', 'no-usable-lift', 'valid', 'unavailable', 'outside-domain']);
     expect(sampleStatusSchema.parse('not-evaluated')).toBe('not-evaluated');
   });
 
   it('names the star rating\'s no-lift code hazard, and only on the rating', () => {
-    expect(sampleStatusName(STATUS_NO_LIFT, 'star-rating')).toBe('hazard');
-    expect(sampleStatusName(STATUS_NO_LIFT, 'star-rating-reason')).toBe('no-usable-lift');
-    expect(sampleStatusName(STATUS_VALID, 'star-rating')).toBe('valid');
+    expect([sampleStatusName(STATUS_NO_LIFT, 'star-rating'), sampleStatusName(STATUS_NO_LIFT, 'star-rating-reason'),
+      sampleStatusName(STATUS_VALID, 'star-rating')]).toEqual(['hazard', 'no-usable-lift', 'valid']);
     expect(sampleStatusSchema.parse('hazard')).toBe('hazard');
   });
 
@@ -30,17 +28,16 @@ describe('contracts', () => {
     }
   });
 
-
   it('uses LSB-first bitsets and output, not halo, for coverage with sampler-matched half-cell tie-breaking', () => {
     const bits = new Uint8Array(2); setBit(bits, 0); setBit(bits, 9);
     expect([...bits]).toEqual([1, 2]); expect(getBit(bits, 9)).toBe(true); setBit(bits, 9, false); expect(getBit(bits, 9)).toBe(false); expect(() => setBit(bits, 16)).toThrow();
     const mask: CoverageMask = { grid: { kind: 'regular-latlon', earthRadiusM: 6371229, width: 2, height: 2, lon0: -180, lat0: 0, dx: 180, dy: -1, wrapLongitude: true }, output: Uint8Array.of(1), halo: Uint8Array.of(2), tiles: Uint8Array.of(5), maxZoom: 1 };
-    expect(isCovered(mask, 0, 180)).toBe(true); expect(isCovered(mask, 0, 0)).toBe(false); expect(isCovered(mask, 66, -180)).toBe(false);
-    expect(isCovered(mask, 0, -90)).toBe(true); expect(isCovered(mask, -0.5, -180)).toBe(true);
+    expect([[0, 180], [0, 0], [66, -180], [0, -90], [-0.5, -180]].map(([lat, lon]) => isCovered(mask, lat!, lon!))).toEqual([true, false, false, true, true]);
     const haloLeft: CoverageMask = { ...mask, output: Uint8Array.of(2), halo: Uint8Array.of(1) };
     expect(isCovered(haloLeft, 0, -90)).toBe(false);
     expect(isTileCovered(mask, 0, 0, 0)).toBe(true); expect(isTileCovered(mask, 1, 1, 0)).toBe(true); expect(expectedTiles(mask, 1)).toEqual([{ z: 1, x: 1, y: 0 }]);
-    const unionMask: CoverageMask = { grid: { kind: 'regular-latlon', earthRadiusM: 6371229, width: 33, height: 2, lat0: 1, lon0: 0, dx: 1, dy: -1, wrapLongitude: false }, output: new Uint8Array(9), halo: new Uint8Array(9), tiles: new Uint8Array(1), maxZoom: 0 };
+    const unionMask: CoverageMask = { grid: latlon({ width: 33, height: 2, lat0: 1 }), output: new Uint8Array(9), halo: new Uint8Array(9),
+      tiles: new Uint8Array(1), maxZoom: 0 };
     for (const index of [0, 31, 32, 65]) setBit(unionMask.output, index);
     for (const index of [1, 31, 64, 71]) setBit(unionMask.halo, index);
     const indices = coverageIndices(unionMask);
@@ -50,14 +47,9 @@ describe('contracts', () => {
   it('returns specified palette endpoints, no-lift, samples-only rejection, and own-property palette checks', () => {
     expect(paletteColor('usable-lift-msl', null, 1)).toBeNull(); expect(paletteColor('usable-lift-msl', 300, 0)).toBe('#b93b88');
     expect(paletteColor('usable-lift-agl', 7000, 0)).toBe('#003333'); expect(() => paletteColor('precip-rate', 50, 0)).toThrow('no raster palette');
-    expect(paletteBinLabel([0, 300, 600], 2, 0)).toBe('0–300');
-    expect(paletteBinLabel([0, 300, 600], 2, 1)).toBe('300–600+');
-    expect(paletteBinLabel([0.1, 0.5], 2, 1)).toBe('≥ 0.5');
-    expect(isPaletteId('lift')).toBe(true);
-    expect(isPaletteId('rain')).toBe(true);
-    expect(isPaletteId('cloud')).toBe(true);
-    expect(isPaletteId('constructor')).toBe(false);
-    expect(isPaletteId('toString')).toBe(false);
+    expect([paletteBinLabel([0, 300, 600], 2, 0), paletteBinLabel([0, 300, 600], 2, 1), paletteBinLabel([0.1, 0.5], 2, 1)])
+      .toEqual(['0–300', '300–600+', '≥ 0.5']);
+    expect(['lift', 'rain', 'cloud', 'constructor', 'toString'].map(id => isPaletteId(id))).toEqual([true, true, true, false, false]);
   });
   it('makes no usable lift transparent for both layers regardless of stored terrain and support bits', () => {
     expect(PALETTES.lift.noLiftColor).toBe('#00000000');
@@ -68,11 +60,8 @@ describe('contracts', () => {
     }
   });
   it('hides zero usable depth without confusing valid zero or negative absolute MSL altitude with no lift', () => {
-    expect(paletteColor('usable-lift-agl', 0, STATUS_VALID)).toBeNull();
-    expect(paletteColor('usable-lift-agl', -1, STATUS_VALID)).toBeNull();
-    expect(paletteColor('usable-lift-agl', 0.01, STATUS_VALID)).toBe('#55184d');
-    expect(paletteColor('usable-lift-msl', 0, STATUS_VALID)).toBe('#55184d');
-    expect(paletteColor('usable-lift-msl', -20, STATUS_VALID)).toBe('#55184d');
+    expect(([['usable-lift-agl', 0], ['usable-lift-agl', -1], ['usable-lift-agl', 0.01], ['usable-lift-msl', 0], ['usable-lift-msl', -20]] as const)
+      .map(([layer, value]) => paletteColor(layer, value, STATUS_VALID))).toEqual([null, null, '#55184d', '#55184d', '#55184d']);
   });
   it('keeps missing and excluded values transparent and independent from physical no lift', () => {
     for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
@@ -80,29 +69,15 @@ describe('contracts', () => {
     }
   });
   it('normalizes wrapped map longitudes into [-180, 180]', () => {
-    expect(normalizeLon(190)).toBe(-170);
-    expect(normalizeLon(-190)).toBe(170);
-    expect(normalizeLon(540)).toBe(180);
-    expect(normalizeLon(-180)).toBe(-180);
-    expect(normalizeLon(180)).toBe(180);
-    expect(normalizeLon(0)).toBe(0);
+    expect([190, -190, 540, -180, 180, 0].map(lon => normalizeLon(lon))).toEqual([-170, 170, 180, -180, 180, 0]);
   });
   it('separates forecast horizon freshness from retention expiry', () => {
-    const freshness = computeFreshness(
-      {
-        createdAt: '2026-10-30T06:00:00.000Z',
-        cycle: '2026-10-30T00:00:00.000Z',
-        expiresAt: '2026-11-06T06:00:00.000Z',
-        frames: [
-          { id: 'f003', validTime: '2026-10-30T03:00:00.000Z', intervalStart: '2026-10-30T00:00:00.000Z', intervalEnd: '2026-10-30T03:00:00.000Z' },
-          { id: 'f024', validTime: '2026-10-31T00:00:00.000Z', intervalStart: '2026-10-30T21:00:00.000Z', intervalEnd: '2026-10-31T00:00:00.000Z' }
-        ]
-      },
-      Date.parse('2026-10-31T03:00:00.000Z')
-    );
-    expect(freshness.horizonExhausted).toBe(true);
-    expect(freshness.horizonRemainingSeconds).toBe(0);
-    expect(freshness.latestValidTime).toBe('2026-10-31T00:00:00.000Z');
+    const freshness = computeFreshness({ createdAt: '2026-10-30T06:00:00.000Z', cycle: '2026-10-30T00:00:00.000Z', expiresAt: '2026-11-06T06:00:00.000Z',
+      frames: [
+        { id: 'f003', validTime: '2026-10-30T03:00:00.000Z', intervalStart: '2026-10-30T00:00:00.000Z', intervalEnd: '2026-10-30T03:00:00.000Z' },
+        { id: 'f024', validTime: '2026-10-31T00:00:00.000Z', intervalStart: '2026-10-30T21:00:00.000Z', intervalEnd: '2026-10-31T00:00:00.000Z' }
+      ] }, Date.parse('2026-10-31T03:00:00.000Z'));
+    expect([freshness.horizonExhausted, freshness.horizonRemainingSeconds, freshness.latestValidTime]).toEqual([true, 0, '2026-10-31T00:00:00.000Z']);
   });
   it('reports the map prefix as the public horizon while retaining later native frames', () => {
     const cycle = '2026-11-06T00:00:00.000Z';
@@ -116,13 +91,10 @@ describe('contracts', () => {
     expect(computeFreshness(build, now)).toMatchObject({ latestValidTime: frames[3]!.validTime, horizonExhausted: false });
   });
   it('validates artifact records dynamically against declared frames × layers', () => {
-    const twoFrameManifest = fixtureManifestV5({
-      layers: ['usable-lift-msl'],
-      frames: [
-        { id: 'f003', validTime: '2026-10-30T03:00:00Z', intervalStart: '2026-10-30T00:00:00Z', intervalEnd: '2026-10-30T03:00:00Z' },
-        { id: 'f006', validTime: '2026-10-30T06:00:00Z', intervalStart: '2026-10-30T03:00:00Z', intervalEnd: '2026-10-30T06:00:00Z' }
-      ]
-    });
+    const twoFrameManifest = fixtureManifestV5({ layers: ['usable-lift-msl'], frames: [
+      { id: 'f003', validTime: '2026-10-30T03:00:00Z', intervalStart: '2026-10-30T00:00:00Z', intervalEnd: '2026-10-30T03:00:00Z' },
+      { id: 'f006', validTime: '2026-10-30T06:00:00Z', intervalStart: '2026-10-30T03:00:00Z', intervalEnd: '2026-10-30T06:00:00Z' }
+    ] });
     expect(() => validateArtifactRecordsV5(twoFrameManifest)).not.toThrow();
     twoFrameManifest.method.id = 'unrelated-method-v1';
     expect(() => validateArtifactRecordsV5(twoFrameManifest)).toThrow('published descriptor snapshots');
@@ -136,8 +108,8 @@ describe('contracts', () => {
   });
   it('requires latest membership and caps retained builds', () => {
     const item = { buildId: 'one', manifestKey: 'key', cycle: '2026-10-30T00:00:00Z', expiresAt: '2026-11-06T00:00:00Z' };
-    expect(modelPointerSchema.safeParse({ version: 1, model: 'gfs', latestBuildId: 'one', retained: [item] }).success).toBe(true);
-    expect(modelPointerSchema.safeParse({ version: 1, model: 'gfs', latestBuildId: 'other', retained: [item] }).success).toBe(false);
-    expect(modelPointerSchema.safeParse({ version: 1, model: 'gfs', latestBuildId: 'one', retained: Array(257).fill(item) }).success).toBe(false);
+    expect([['one', [item]], ['other', [item]], ['one', Array(257).fill(item)]]
+      .map(([latestBuildId, retained]) => modelPointerSchema.safeParse({ version: 1, model: 'gfs', latestBuildId, retained }).success))
+      .toEqual([true, false, false]);
   });
 });

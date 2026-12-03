@@ -38,19 +38,14 @@ describe('weather field definitions', () => {
   });
 
   it('accepts cloud and CAPE at the physical bounds and rejects values beyond the tolerance', () => {
-    expect(acceptDirectScalar('cloud-cover-total', 0)).toEqual({ value: 0, invalid: false });
-    expect(acceptDirectScalar('cloud-cover-low', 100)).toEqual({ value: 100, invalid: false });
-    expect(acceptDirectScalar('cloud-cover-total', 100 + DIRECT_SCALAR_BOUNDARY).invalid).toBe(false);
-    expect(acceptDirectScalar('cloud-cover-total', -DIRECT_SCALAR_BOUNDARY).value).toBe(-DIRECT_SCALAR_BOUNDARY);
-    expect(acceptDirectScalar('cloud-cover-total', 100.1)).toEqual({ value: null, invalid: true });
-    expect(acceptDirectScalar('cloud-cover-low', -1)).toEqual({ value: null, invalid: true });
-    expect(acceptDirectScalar('cloud-cover-total', null)).toEqual({ value: null, invalid: false });
-    expect(acceptDirectScalar('cloud-cover-total', Number.NaN).invalid).toBe(false);
-    expect(acceptDirectScalar('cape-jkg', 0)).toEqual({ value: 0, invalid: false });
-    expect(acceptDirectScalar('cape-jkg', 1e7).invalid).toBe(false);
-    expect(acceptDirectScalar('cape-jkg', -DIRECT_SCALAR_BOUNDARY).invalid).toBe(false);
-    expect(acceptDirectScalar('cape-jkg', -1)).toEqual({ value: null, invalid: true });
-    expect(acceptDirectScalar('mslp-hpa', 1013).invalid).toBe(false);
+    const B = DIRECT_SCALAR_BOUNDARY, rejected = { value: null, invalid: true };
+    expect(([['cloud-cover-total', 0], ['cloud-cover-low', 100], ['cloud-cover-total', 100.1], ['cloud-cover-low', -1], ['cloud-cover-total', null],
+      ['cape-jkg', 0], ['cape-jkg', -1]] as const).map(([layer, value]) => acceptDirectScalar(layer, value)))
+      .toEqual([{ value: 0, invalid: false }, { value: 100, invalid: false }, rejected, rejected, { value: null, invalid: false },
+        { value: 0, invalid: false }, rejected]);
+    expect(([['cloud-cover-total', 100 + B], ['cloud-cover-total', Number.NaN], ['cape-jkg', 1e7], ['cape-jkg', -B], ['mslp-hpa', 1013]] as const)
+      .map(([layer, value]) => acceptDirectScalar(layer, value).invalid)).toEqual([false, false, false, false, false]);
+    expect(acceptDirectScalar('cloud-cover-total', -B).value).toBe(-B);
   });
 });
 

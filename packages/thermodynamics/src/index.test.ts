@@ -1,41 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DRY_AIR_CP,
-  DRY_AIR_GAS_CONSTANT,
-  DRY_LAPSE_RATE_K_PER_M,
-  GRAVITY_MPS2,
-  ZERO_CELSIUS_K,
-  celsiusToKelvin,
-  dewpointFromGfsV16RhC,
-  dewPointFromSpecificHumidityC,
-  dewpointFromTempAndRhC,
-  dryParcelTemperatureK,
-  effectiveCloudHumidityPercent,
-  gfsV16SaturationVaporPressureHpa,
-  kelvinToCelsius,
-  lclHeightMetersAgl,
-  mixedPhaseSaturationVaporPressureHpa,
-  potentialTemperatureK,
-  relativeHumidityFromTempAndDewpointPercent,
-  saturationMixingRatioGPerKg,
-  saturationVaporPressureHpa,
-  saturationVaporPressureIceHpa,
-  bulkRichardsonBoundaryLayerHeightM,
-  specificHumidityFromDewPointKgKg,
-  surfaceKinematicHeatFluxKmPerS,
-  virtualPotentialTemperatureK
+  DRY_AIR_CP, DRY_AIR_GAS_CONSTANT, DRY_LAPSE_RATE_K_PER_M, GRAVITY_MPS2, ZERO_CELSIUS_K, celsiusToKelvin, dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC,
+  dewpointFromTempAndRhC, dryParcelTemperatureK, effectiveCloudHumidityPercent, gfsV16SaturationVaporPressureHpa, kelvinToCelsius, lclHeightMetersAgl,
+  mixedPhaseSaturationVaporPressureHpa, potentialTemperatureK, relativeHumidityFromTempAndDewpointPercent, saturationMixingRatioGPerKg,
+  saturationVaporPressureHpa, saturationVaporPressureIceHpa, bulkRichardsonBoundaryLayerHeightM, specificHumidityFromDewPointKgKg,
+  surfaceKinematicHeatFluxKmPerS, virtualPotentialTemperatureK
 } from './index.js';
 
 describe('@av/thermodynamics', () => {
   it('converts temperatures and computes dry-adiabatic parcel cooling', () => {
-    expect(celsiusToKelvin(0)).toBe(ZERO_CELSIUS_K);
-    expect(kelvinToCelsius(ZERO_CELSIUS_K + 20)).toBeCloseTo(20, 6);
-    expect(dryParcelTemperatureK(300, 500, 1500)).toBeCloseTo(
-      300 - 1000 * DRY_LAPSE_RATE_K_PER_M,
-      6
-    );
-    expect(GRAVITY_MPS2 / DRY_AIR_CP).toBeCloseTo(0.009767, 5);
-    expect(DRY_AIR_GAS_CONSTANT).toBe(287.05);
+    expect([celsiusToKelvin(0), kelvinToCelsius(ZERO_CELSIUS_K + 20), dryParcelTemperatureK(300, 500, 1500), GRAVITY_MPS2 / DRY_AIR_CP, DRY_AIR_GAS_CONSTANT])
+      .toEqual([ZERO_CELSIUS_K, expect.closeTo(20, 6), expect.closeTo(300 - 1000 * DRY_LAPSE_RATE_K_PER_M, 6), expect.closeTo(0.009767, 5), 287.05]);
   });
 
   it('computes potential temperature, vapor pressure, dewpoint, and LCL', () => {
@@ -43,28 +18,20 @@ describe('@av/thermodynamics', () => {
     expect(potentialTemperatureK(283.15, 850)).toBeGreaterThan(295);
     expect(virtualPotentialTemperatureK(293.15, 1000, 0.01)).toBeGreaterThan(293.15);
 
-    const es20 = saturationVaporPressureHpa(20);
-    expect(es20).toBeCloseTo(23.37, 1);
     expect(saturationMixingRatioGPerKg(1000, 20)).toBeGreaterThan(14);
-
-    const dp = dewpointFromTempAndRhC(20, 50);
-    expect(dp).toBeCloseTo(9.27, 1);
-    expect(lclHeightMetersAgl(20, 10)).toBe(1250);
+    expect([saturationVaporPressureHpa(20), dewpointFromTempAndRhC(20, 50), lclHeightMetersAgl(20, 10)])
+      .toEqual([expect.closeTo(23.37, 1), expect.closeTo(9.27, 1), 1250]);
   });
 
   it('computes Murphy & Koop ice vapor pressure and mixed-phase cloud RH continuously across 0..-40 °C', () => {
     // At >= 0 °C, mixed-phase and ice saturation join liquid Bolton continuously
-    expect(saturationVaporPressureIceHpa(0)).toBeCloseTo(saturationVaporPressureHpa(0), 5);
-    expect(mixedPhaseSaturationVaporPressureHpa(10)).toBe(saturationVaporPressureHpa(10));
-    expect(effectiveCloudHumidityPercent(12, 8)).toBeCloseTo(relativeHumidityFromTempAndDewpointPercent(12, 8), 6);
-
+    expect([saturationVaporPressureIceHpa(0), mixedPhaseSaturationVaporPressureHpa(10), effectiveCloudHumidityPercent(12, 8)])
+      .toEqual([expect.closeTo(saturationVaporPressureHpa(0), 5), saturationVaporPressureHpa(10),
+        expect.closeTo(relativeHumidityFromTempAndDewpointPercent(12, 8), 6)]);
     // At -40 °C, e_si(-40) ≈ 0.1285 hPa vs liquid Bolton e_sw(-40) ≈ 0.1905 hPa (ratio ≈ 0.674)
-    const esi40 = saturationVaporPressureIceHpa(-40);
-    const esw40 = saturationVaporPressureHpa(-40);
-    expect(esi40).toBeCloseTo(0.1285, 3);
-    expect(esi40 / esw40).toBeCloseTo(0.6745, 2);
-    expect(mixedPhaseSaturationVaporPressureHpa(-30)).toBe(saturationVaporPressureIceHpa(-30));
-
+    const esi40 = saturationVaporPressureIceHpa(-40), esw40 = saturationVaporPressureHpa(-40);
+    expect([esi40, esi40 / esw40, mixedPhaseSaturationVaporPressureHpa(-30)])
+      .toEqual([expect.closeTo(0.1285, 3), expect.closeTo(0.6745, 2), saturationVaporPressureIceHpa(-30)]);
     // Ice-saturated cirrus at -35 °C (liquid RH ~70%, Td ~ -38.4 °C) registers ~99% effective cloud RH
     expect(relativeHumidityFromTempAndDewpointPercent(-35, -38.4)).toBeLessThan(72);
     expect(effectiveCloudHumidityPercent(-35, -38.4)).toBeGreaterThan(98);
@@ -72,9 +39,8 @@ describe('@av/thermodynamics', () => {
   });
 
   it('converts GFS v16 mixed-phase RH and specific humidity into liquid-vapor-pressure dewpoints', () => {
-    expect(gfsV16SaturationVaporPressureHpa(8)).toBe(saturationVaporPressureHpa(8));
-    expect(gfsV16SaturationVaporPressureHpa(-25)).toBe(saturationVaporPressureIceHpa(-25));
-    expect(dewpointFromGfsV16RhC(10, 80)).toBeCloseTo(dewpointFromTempAndRhC(10, 80), 6);
+    expect([gfsV16SaturationVaporPressureHpa(8), gfsV16SaturationVaporPressureHpa(-25), dewpointFromGfsV16RhC(10, 80)])
+      .toEqual([saturationVaporPressureHpa(8), saturationVaporPressureIceHpa(-25), expect.closeTo(dewpointFromTempAndRhC(10, 80), 6)]);
 
     // Cascade negative fixture (47.50°N, 121.50°W, GFS 2026-11-20 00Z f003)
     const td450 = dewPointFromSpecificHumidityC(0.0002356488985, 450);
@@ -93,18 +59,15 @@ describe('@av/thermodynamics', () => {
   });
 
   it('round-trips specific humidity through dewpoint', () => {
-    for (const [dewPointC, pressureHpa] of [[12, 1013], [-5, 850], [20, 950]] as const) {
-      const q = specificHumidityFromDewPointKgKg(dewPointC, pressureHpa);
-      expect(dewPointFromSpecificHumidityC(q, pressureHpa)).toBeCloseTo(dewPointC, 9);
-    }
-    expect(specificHumidityFromDewPointKgKg(12, 1013)).toBeCloseTo(0.00869, 4);
-    expect(specificHumidityFromDewPointKgKg(NaN, 1013)).toBeNaN();
-    expect(specificHumidityFromDewPointKgKg(12, 0)).toBeNaN();
+    const pairs = [[12, 1013], [-5, 850], [20, 950]] as const;
+    expect(pairs.map(([dewPointC, pressureHpa]) => dewPointFromSpecificHumidityC(specificHumidityFromDewPointKgKg(dewPointC, pressureHpa), pressureHpa)))
+      .toEqual(pairs.map(([dewPointC]) => expect.closeTo(dewPointC, 9)));
+    expect([specificHumidityFromDewPointKgKg(12, 1013), specificHumidityFromDewPointKgKg(NaN, 1013), specificHumidityFromDewPointKgKg(12, 0)])
+      .toEqual([expect.closeTo(0.00869, 4), NaN, NaN]);
   });
 
   it('computes surface kinematic sensible heat flux in K*m/s', () => {
-    expect(surfaceKinematicHeatFluxKmPerS(240, 1.15, 1004)).toBeCloseTo(240 / (1.15 * 1004), 6);
-    expect(surfaceKinematicHeatFluxKmPerS(-50)).toBe(0);
+    expect([surfaceKinematicHeatFluxKmPerS(240, 1.15, 1004), surfaceKinematicHeatFluxKmPerS(-50)]).toEqual([expect.closeTo(240 / (1.15 * 1004), 6), 0]);
   });
 });
 
@@ -133,10 +96,9 @@ describe('bulkRichardsonBoundaryLayerHeightM', () => {
   });
 
   it('returns NaN for invalid or unordered input', () => {
-    expect(bulkRichardsonBoundaryLayerHeightM(500, [])).toBeNaN();
-    expect(bulkRichardsonBoundaryLayerHeightM(NaN, levels)).toBeNaN();
-    expect(bulkRichardsonBoundaryLayerHeightM(500, [levels[1]!, levels[0]!])).toBeNaN();
-    expect(bulkRichardsonBoundaryLayerHeightM(500, [levels[0]!, { ...levels[1]!, specificHumidityKgKg: NaN }])).toBeNaN();
-    expect(bulkRichardsonBoundaryLayerHeightM(600, levels)).toBeNaN();
+    expect([bulkRichardsonBoundaryLayerHeightM(500, []), bulkRichardsonBoundaryLayerHeightM(NaN, levels),
+      bulkRichardsonBoundaryLayerHeightM(500, [levels[1]!, levels[0]!]),
+      bulkRichardsonBoundaryLayerHeightM(500, [levels[0]!, { ...levels[1]!, specificHumidityKgKg: NaN }]), bulkRichardsonBoundaryLayerHeightM(600, levels)])
+      .toEqual(Array(5).fill(NaN));
   });
 });

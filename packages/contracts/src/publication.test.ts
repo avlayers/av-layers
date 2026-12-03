@@ -32,7 +32,7 @@ it('binds provenance frame values independently of input key order', () => {
   expect(() => parseFrameProvenance(chunk, manifest, { ...expected, intervalStart: frame.intervalEnd })).toThrow('does not match');
 });
 
-function v5(): ManifestV5 {
+function buildV5(): ManifestV5 {
   const base = fixtureManifestV5(), hash = 'b'.repeat(64), gridHash = 'c'.repeat(64);
   const prefix = `builds/${base.model}/${base.buildId}`;
   const grid = { ...base.surfaces[0]!.grid, width: 34, height: 17, wrapLongitude: false };
@@ -69,6 +69,9 @@ function v5(): ManifestV5 {
     tool: base.tool, palettes: base.palettes, metrics: base.metrics, surfaces: [surface('native'), surface('fine')]
   });
 }
+
+// Parsed once; each test mutates its own clone.
+const V5 = buildV5(), v5 = () => structuredClone(V5);
 
 describe('v5 forecast publications', () => {
   it('pins the stored MSL no-lift rule without restricting other tool metadata', () => {
@@ -209,15 +212,13 @@ describe('published transport contracts', () => {
   it('admits only v5 on the current transport', () => {
     const manifest = v5();
     expect(manifestV5Schema.parse(parseBoundedJson(encodeBoundedJson(manifest, MAX_MANIFEST_BYTES)))).toEqual(manifest);
-    expect(manifestV5Schema.safeParse({ ...manifest, version: 3 }).success).toBe(false);
-    expect(manifestV5Schema.safeParse({ ...manifest, version: 4 }).success).toBe(false);
+    for (const version of [3, 4]) expect(manifestV5Schema.safeParse({ ...manifest, version }).success).toBe(false);
   });
 
   it('transports v5 samples in manifest surface order with per-value ownership', () => {
     const manifest = v5(), response = sampleResponseV5();
     expect(sampleResponseV5Schema.parse(parseBoundedJson(encodeBoundedJson(response, MAX_MANIFEST_BYTES)))).toEqual(response);
     expect(response.surfaces).toEqual(manifest.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })));
-
   });
 
   it.each(['singular-coverage', 'patch-id', 'missing-surface-id', 'wrong-owner', 'duplicate-surface', 'surface-grid'] as const)('rejects strict malformed v5 sample transport: %s', defect => {
@@ -260,7 +261,6 @@ describe('v2 terrain references', () => {
     expect(manifestV5Schema.safeParse(manifest).success).toBe(false);
   });
 });
-
 
 it('binds native profile groups to the scalar coverage block geometry and codec width', () => {
   const manifest = v5(), surface = manifest.surfaces[0], recordBytes = PROFILE_HEADER_BYTES + 3 * PROFILE_LEVEL_BYTES;

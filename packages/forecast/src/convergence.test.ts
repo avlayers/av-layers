@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { gridVectorToEarth, LAYERS, prepareGridGeometry, setBit, validateSampleCell, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid } from '@av/contracts';
+import { gridVectorToEarth, LAYERS, prepareGridGeometry, validateSampleCell, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid } from '@av/contracts';
+import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { CONVERGENCE_PARAMETERS } from '@av/soaring';
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
@@ -11,7 +12,7 @@ const size = 15, centre = 7 * size + 7;
 // The shallow profile ends below the window above the boundary layer; the deep one spans it.
 const SHALLOW = { hpa: [950, 900, 850, 800, 750], z: [600, 1050, 1500, 2000, 2500], t: [18, 14, 10, 7, 4] };
 const DEEP = { hpa: [...SHALLOW.hpa, 700, 650, 600], z: [...SHALLOW.z, 3000, 3600, 4200], t: [...SHALLOW.t, 1, -3, -7] };
-const LATLON: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: size, height: size, lon0: 0, lat0: 0.14, dx: 0.02, dy: -0.02, wrapLongitude: false };
+const LATLON: Grid = latlon({ width: size, height: size, lat0: 0.14, dx: 0.02, dy: -0.02 });
 const metresPerCell = 0.02 * Math.PI / 180 * 6371229;
 const layers = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const;
 
@@ -34,9 +35,8 @@ function fixture(w: (x: number, y: number, z: number) => number = () => 0.5, win
     uWindMps: levels.map((_, j) => aux((x, y) => wind(x, y, profile.z[j])[0])), vWindMps: levels.map((_, j) => aux((x, y) => wind(x, y, profile.z[j])[1])),
     omegaPaS: levels.map((p, j) => aux((x, y) => omegaFromGeometricWPaS(w(x, y, profile.z[j]!), p, profile.t[j]!, 0.005)))
   };
-  const mask: CoverageMask = { grid, output: new Uint8Array(Math.ceil(size * size / 8)), halo: new Uint8Array(Math.ceil(size * size / 8)), tiles: Uint8Array.of(1), maxZoom: 0 };
-  for (const index of active) setBit(mask.output, index);
-  return { frame, mask };
+  const actives = new Set(active);
+  return { frame, mask: cellMask(grid, index => actives.has(index) ? 1 : 0) };
 }
 const derive = ({ frame, mask }: ReturnType<typeof fixture>) => deriveFrame(frame, mask, { layers: [...layers] });
 
@@ -144,8 +144,7 @@ describe('boundary-layer convergence', () => {
   it('removes a wave whose band aloft sits a cell off the band in the boundary layer, and no farther', () => {
     // Rising air on column 7 below 2500 m, and on column 7 + offset above it.
     const tilted = (offset: number) => deep((z, x) => x === (z >= 2500 ? 7 + offset : 7) ? 1 : 0)['bl-convergence']!.values[centre]!;
-    expect(tilted(1)).toBeLessThan(0.02);
-    expect(tilted(-1)).toBeLessThan(0.02);
+    expect(Math.max(tilted(1), tilted(-1))).toBeLessThan(0.02);
     expect(tilted(2)).toBeGreaterThan(0.3);
   });
 
@@ -208,27 +207,19 @@ describe('boundary-layer convergence', () => {
       return derive(fixed);
     };
     const mean = run(false)['bl-convergence']!, fields = run(true), kept = fields['bl-convergence']!, removed = fields['bl-terrain-w']!, all = fields['bl-w']!;
-    let reduced = 0;
-    for (let i = 0; i < size * size; i++) {
-      expect(kept.flags[i]).toBe(STATUS_VALID);
-      const whole = mean.values[i]!, k = kept.values[i]!, r = removed.values[i]!;
-      expect(k + r).toBeCloseTo(whole, 5);
-      // `bl-w` is that mean, with the kept part's status.
-      expect(all.values[i]).toBeCloseTo(whole, 5);
-      expect(all.flags[i]).toBe(STATUS_VALID);
-      expect(k * whole).toBeGreaterThanOrEqual(0);
-      expect(Math.abs(k)).toBeLessThanOrEqual(Math.abs(whole) + 1e-6);
-      if (Math.abs(k) < Math.abs(whole) - 1e-3) reduced++;
-    }
-    expect(reduced).toBeGreaterThan(size);
+    const cells = Array.from({ length: size * size }, (_, i) => i);
+    // Per cell: kept status, parts' sum, `bl-w` (that mean, with the kept part's status), kept part not opposed to and not larger than the mean.
+    expect(cells.map(i => [kept.flags[i], kept.values[i]! + removed.values[i]!, all.values[i], all.flags[i],
+      kept.values[i]! * mean.values[i]! >= 0, Math.abs(kept.values[i]!) <= Math.abs(mean.values[i]!) + 1e-6]))
+      .toEqual(cells.map(i => [STATUS_VALID, expect.closeTo(mean.values[i]!, 5), expect.closeTo(mean.values[i]!, 5), STATUS_VALID, true, true]));
+    expect(cells.filter(i => Math.abs(kept.values[i]!) < Math.abs(mean.values[i]!) - 1e-3).length).toBeGreaterThan(size);
   });
 
   it('is unavailable without level winds', () => {
     const calm = fixture(); calm.frame.auxLevels!.uWindMps!.forEach(level => level!.missing.fill(1));
     const fields = derive(calm);
-    expect(fields['bl-convergence']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
-    expect(fields['bl-terrain-w']!.flags[centre]).toBe(STATUS_UNAVAILABLE);
-    expect(fields['bl-wind-convergence']!.flags[centre]).toBe(STATUS_VALID);
+    expect((['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const).map(layer => fields[layer]!.flags[centre]))
+      .toEqual([STATUS_UNAVAILABLE, STATUS_UNAVAILABLE, STATUS_VALID]);
   });
 
   it('keeps most of a narrow line and little of a single cell', () => {
@@ -294,11 +285,9 @@ describe('boundary-layer convergence', () => {
     expect(derive(showers)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
     // The domain edge leaves the kernel's reach whole; a column of cells between neighbours without vertical motion keeps too little of it.
     const plain = derive(fixture())['bl-convergence']!;
-    expect(plain.flags[0]).toBe(STATUS_VALID);
-    expect(plain.flags[7]).toBe(STATUS_VALID);
+    expect([plain.flags[0], plain.flags[7]]).toEqual([STATUS_VALID, STATUS_VALID]);
     const strip = fixture(); strip.frame.auxLevels!.omegaPaS!.forEach(level => level!.missing.forEach((_, i) => { if (i % size !== 7) level!.missing[i] = 1; }));
-    expect(derive(strip)['bl-convergence']!.flags[centre]).toBe(STATUS_NO_LIFT);
-    expect(derive(strip)['bl-convergence']!.flags[centre + 1]).toBe(STATUS_UNAVAILABLE);
+    expect([...derive(strip)['bl-convergence']!.flags.subarray(centre, centre + 2)]).toEqual([STATUS_NO_LIFT, STATUS_UNAVAILABLE]);
     // Not-evaluated cells carry a finite value, as sample packs require.
     const night = derive(stable);
     const cell = new DataView(new ArrayBuffer(5));

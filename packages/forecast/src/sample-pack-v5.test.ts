@@ -1,12 +1,11 @@
 import { expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
-import { CELL_BYTES, MAX_PACK_CHANNELS, MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_VALUES, layerSurface, type LayerId, type RegularLatLonGrid } from '@av/contracts';
+import { CELL_BYTES, MAX_PACK_CHANNELS, MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_VALUES, layerSurface, type LayerId } from '@av/contracts';
+import { latlon } from '../../../tests/science-fixtures.js';
 import { planSample, type SamplePlan } from './sampler.js';
 import { packedCellsFromRange, packedRecordsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES } from './sample-pack.js';
 
-const grid = (width: number, height: number, wrapLongitude: boolean): RegularLatLonGrid => ({
-  kind: 'regular-latlon', width, height, wrapLongitude, earthRadiusM: 6371229, lon0: 0, lat0: height - 1, dx: 1, dy: -1
-});
+const grid = (width: number, height: number, wrapLongitude: boolean) => latlon({ width, height, wrapLongitude, lat0: height - 1 });
 
 it('handles one-column longitude wrap and exact shard limits', () => {
   const g = grid(1, 1, true);
@@ -25,8 +24,7 @@ it.each([false, true])('packs and reads all block edges, final partial blocks an
   const ids = Uint32Array.of(0, 1, 2, 3, 4, 5);
   const layout = prepareShardedSamplePackLayout(g, ids, channels, 4400);
   ids.fill(0);
-  expect(layout.blockCount).toBe(6);
-  expect(layout.indexBytes).toBe(48);
+  expect([layout.blockCount, layout.indexBytes]).toEqual([6, 48]);
   expect(layout.shards.length).toBeGreaterThan(1);
   expect(layout.shards.every(shard => shard.byteLength <= 4400)).toBe(true);
   expect(layout.shards.reduce((sum, shard) => sum + shard.byteLength, 0)).toBe(layout.byteLength);
@@ -58,8 +56,7 @@ it('uses first positive contributor rather than nearest coverage cell, including
   const g = grid(32, 17, true), layout = prepareShardedSamplePackLayout(g, Uint32Array.of(0, 1, 2, 3), 2, 3000);
   const boundary = planSample(g, 0.25, 15.75)!;
   const plan = planShardedPackedSample(layout, boundary, [1]);
-  expect(layout.blockFor(boundary.contributors[0].index)!.slot).toBe(0);
-  expect(layout.blockFor(boundary.contributors[3].index)!.slot).toBe(3);
+  expect([layout.blockFor(boundary.contributors[0].index)!.slot, layout.blockFor(boundary.contributors[3].index)!.slot]).toEqual([0, 3]);
   expect(plan.shard).toBe(layout.block(0).shard);
   const wrapped = planShardedPackedSample(layout, planSample(g, 15.5, 31.5)!, [0, 1]);
   expect(wrapped.shard).toBe(layout.block(1).shard);
@@ -70,9 +67,7 @@ it('indexes sparse blocks without dense fine-grid expansion', () => {
   const width = 14400, height = 7201, columns = Math.ceil(width / 16);
   const last = (Math.ceil(height / 16) - 1) * columns + columns - 1;
   const layout = prepareShardedSamplePackLayout({ width, height, wrapLongitude: true }, Uint32Array.of(0, columns + 4, last), 48);
-  expect(layout.indexBytes).toBe(24);
-  expect(layout.blockFor(0)?.slot).toBe(0);
-  expect(layout.blockFor(16)).toBeNull();
+  expect([layout.indexBytes, layout.blockFor(0)?.slot, layout.blockFor(16)]).toEqual([24, 0, null]);
   expect(layout.blockFor((height - 1) * width + width - 1)).toMatchObject({ slot: last, width: 17, height: 1 });
   expect(prepareShardedSamplePackLayout({ width, height, wrapLongitude: false }, new Uint32Array(), 1).shards).toEqual([]);
 });
@@ -100,8 +95,8 @@ it('splits whole blocks at the default 64 MiB boundary', () => {
 it('rejects invalid dimensions, directory, target, channels and contributors', () => {
   const g = grid(33, 17, false), ids = Uint32Array.of(0, 1), sample = planSample(g, 16, 0)!;
   const prepare = (blocks = ids, channels = 1, target = SAMPLE_SHARD_TARGET_BYTES) => prepareShardedSamplePackLayout(g, blocks, channels, target);
-  for (const dims of [{ width: 0, height: 1 }, { width: 65536, height: 65536 }, { width: 1.5, height: 1 }]) {
-    expect(() => prepareShardedSamplePackLayout({ ...dims, wrapLongitude: false }, ids, 1)).toThrow('grid');
+  for (const [width, height] of [[0, 1], [65536, 65536], [1.5, 1]]) {
+    expect(() => prepareShardedSamplePackLayout({ width: width!, height: height!, wrapLongitude: false }, ids, 1)).toThrow('grid');
   }
   for (const blocks of [Uint32Array.of(0, 0), Uint32Array.of(1, 0), Uint32Array.of(6)]) expect(() => prepare(blocks)).toThrow('order');
   for (const channels of [0, -1, 1.5, MAX_PACK_CHANNELS + 1]) expect(() => prepare(ids, channels)).toThrow('channel count');
@@ -146,9 +141,8 @@ it('plans wide records with layout-owned strides and rejects scalar decoding', (
       expect(records).toHaveLength(sample.contributors.length);
       for (const [i, record] of records.entries()) {
         expect(record.buffer).toBe(bytes.buffer);
-        expect(record.byteLength).toBe(recordBytes);
-        expect(new DataView(record.buffer, record.byteOffset).getUint32(0, true)).toBe(sample.contributors[i].index * 10 + channel);
-        expect(record.subarray(4).every(value => value === channel + 1)).toBe(true);
+        expect([record.byteLength, new DataView(record.buffer, record.byteOffset).getUint32(0, true), record.subarray(4).every(value => value === channel + 1)])
+          .toEqual([recordBytes, sample.contributors[i].index * 10 + channel, true]);
       }
     }
     expect(() => packedCellsFromRange(plan, bytes, 0)).toThrow('five-byte');
@@ -199,8 +193,7 @@ it.each([5, 36])('reads declared partitions independently of the cached %i-byte 
 });
 
 it('keeps a 23-frame page of 24-frame serving groups inside two sample ranges', () => {
-  const product = getProduct('gfs');
-  if (!product) throw new Error('Missing GFS product');
+  const product = getProduct('gfs')!;
   const page: readonly LayerId[] = ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'wind-10m-u', 'wind-10m-v', 'cloud-cover-total'];
   const nativeOrder = product.layers.filter(layer => layerSurface(layer) === 'native');
   const fineOrder = product.layers.filter(layer => layerSurface(layer) === 'fine');
@@ -218,7 +211,6 @@ it('keeps a 23-frame page of 24-frame serving groups inside two sample ranges', 
   const fine = planShardedPackedSample(prepareShardedSamplePackLayout(g, Uint32Array.of(0), frames * fineOrder.length), sample!, channels(fineOrder, page.filter(layer => fineOrder.includes(layer))));
   const ranges = [native.byteRange, fine.byteRange];
   expect(ranges).toHaveLength(2);
-  expect(native.byteRange.length).toBeGreaterThan(CELL_BYTES);
-  expect(fine.byteRange.length).toBeGreaterThan(CELL_BYTES);
+  expect(Math.min(native.byteRange.length, fine.byteRange.length)).toBeGreaterThan(CELL_BYTES);
   expect(ranges.reduce((total, range) => total + range.length, 0)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
 });

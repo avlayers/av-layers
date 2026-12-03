@@ -36,6 +36,7 @@ it('lists bl-w as a convergence output only for a build that carries it', () => 
 
 it('lists bl-w last in every product, where a client from before the layer can drop it', () => {
   // `projectClientManifest` drops unknown layers only as a suffix of a manifest's and a surface's layers; elsewhere it rejects the build and the catalog.
-  for (const product of PRODUCTS) if (product.layers.includes('bl-w')) expect(product.layers.at(-1), product.id).toBe('bl-w');
-  expect(PRODUCTS.filter(product => product.layers.includes('bl-w')).length).toBeGreaterThan(0);
+  const carrying = PRODUCTS.filter(product => product.layers.includes('bl-w'));
+  expect(carrying.map(product => [product.id, product.layers.at(-1)])).toEqual(carrying.map(product => [product.id, 'bl-w']));
+  expect(carrying.length).toBeGreaterThan(0);
 });

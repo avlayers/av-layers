@@ -1,17 +1,14 @@
 import { INDEXED_GRID, SPLIT_GRID } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { getBit } from './coverage.js';
-import { geographicToGrid, gridToGeographic, snapGridCoordinate, type Grid, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from './geometry.js';
-
+import { latlon } from '../../../tests/science-fixtures.js';
+import { geographicToGrid, gridToGeographic, snapGridCoordinate, type Grid, type LambertConformalGrid, type RotatedLatLonGrid } from './geometry.js';
 import { assertWholeDomainDonorsActive, planWholeDomainGrid, wholeDomainDonorSupport } from './whole-domain-grid.js';
 
-const native = (grid: Partial<RegularLatLonGrid> & Pick<RegularLatLonGrid, 'width' | 'height' | 'lon0' | 'lat0' | 'dx' | 'dy' | 'wrapLongitude'>): RegularLatLonGrid =>
-  ({ kind: 'regular-latlon', earthRadiusM: 6371229, ...grid });
-
-const wrapGrid = native({ width: 8, height: 5, lon0: -180, lat0: 80, dx: 45, dy: -20, wrapLongitude: true });
-const regionalGrid = native({ width: 5, height: 4, lon0: 10, lat0: 60, dx: 5, dy: -5, wrapLongitude: false });
-const southwardGrid = native({ width: 4, height: 3, lon0: 0, lat0: -20, dx: 2.5, dy: 2.5, wrapLongitude: false });
-const decimalGrid = native({ width: 4, height: 3, lon0: 0, lat0: 40, dx: 0.1, dy: -0.1, wrapLongitude: false });
+const wrapGrid = latlon({ width: 8, height: 5, lon0: -180, lat0: 80, dx: 45, dy: -20, wrapLongitude: true });
+const regionalGrid = latlon({ width: 5, height: 4, lon0: 10, lat0: 60, dx: 5, dy: -5, wrapLongitude: false });
+const southwardGrid = latlon({ width: 4, height: 3, lon0: 0, lat0: -20, dx: 2.5, dy: 2.5, wrapLongitude: false });
+const decimalGrid = latlon({ width: 4, height: 3, lon0: 0, lat0: 40, dx: 0.1, dy: -0.1, wrapLongitude: false });
 
 const indices = (bits: Uint8Array, cells: number): number[] => {
   const result: number[] = [];
@@ -37,11 +34,9 @@ function referenceDonors(grid: Grid, fine: Grid, target: number): number[] {
 
 function expectMatchesReference(grid: Grid, k: number): ReturnType<typeof planWholeDomainGrid> {
   const plan = planWholeDomainGrid(grid, k);
-  const cells = grid.width * grid.height;
-  for (let target = 0; target < plan.fine.width * plan.fine.height; target++) {
-    const actual = indices(wholeDomainDonorSupport(plan, Uint32Array.of(target)), cells);
-    expect(actual, `target ${target}`).toEqual(referenceDonors(grid, plan.fine, target));
-  }
+  const targets = Array.from({ length: plan.fine.width * plan.fine.height }, (_, target) => target);
+  expect(targets.map(target => indices(wholeDomainDonorSupport(plan, Uint32Array.of(target)), grid.width * grid.height)))
+    .toEqual(targets.map(target => referenceDonors(grid, plan.fine, target)));
   return plan;
 }
 
@@ -52,51 +47,33 @@ describe('whole-domain fine grid', () => {
       x0M: -6000, y0M: -3000, dxM: 3000, dyM: 3000, wrapLongitude: false };
     const plan = expectMatchesReference(grid, 2);
     expect(plan.fine).toEqual({ ...grid, width: 9, height: 5, dxM: 1500, dyM: 1500 });
-    const rotated: RotatedLatLonGrid = {
-      kind: 'rotated-latlon', width: 5, height: 3, earthRadiusM: 6371229,
-      lon0: -14.82, lat0: -12.3025, dx: 0.0225, dy: 0.0225,
-      southPoleLatDeg: -36.0885, southPoleLonDeg: -114.695, wrapLongitude: false
-    };
-    const rotatedPlan = expectMatchesReference(rotated, 2);
-    expect(rotatedPlan.fine).toEqual({ ...rotated, width: 9, height: 5, dx: 0.01125, dy: 0.01125 });
+    const rotated: RotatedLatLonGrid = { kind: 'rotated-latlon', width: 5, height: 3, earthRadiusM: 6371229, lon0: -14.82, lat0: -12.3025,
+      dx: 0.0225, dy: 0.0225, southPoleLatDeg: -36.0885, southPoleLonDeg: -114.695, wrapLongitude: false };
+    expect(expectMatchesReference(rotated, 2).fine).toEqual({ ...rotated, width: 9, height: 5, dx: 0.01125, dy: 0.01125 });
   });
   it('derives configured wrap and regional dimensions with signed native spacing', () => {
-    const gfs = planWholeDomainGrid(INDEXED_GRID, 10);
-    expect(gfs.fine).toMatchObject({ width: 14400, height: 7201, dx: 0.025, dy: -0.025, lon0: -180, lat0: 90, wrapLongitude: true, earthRadiusM: INDEXED_GRID.earthRadiusM });
-    const icon = planWholeDomainGrid(SPLIT_GRID, 5);
-    expect(icon.fine).toMatchObject({ width: 6881, height: 3281, dx: 0.0125, dy: -0.0125, lon0: -23.5, lat0: 70.5, wrapLongitude: false });
-    const positive = planWholeDomainGrid(southwardGrid, 4);
-    expect(positive.fine).toMatchObject({ width: 13, height: 9, dx: 0.625, dy: 0.625 });
+    expect(planWholeDomainGrid(INDEXED_GRID, 10).fine).toMatchObject({ width: 14400, height: 7201, dx: 0.025, dy: -0.025, lon0: -180, lat0: 90,
+      wrapLongitude: true, earthRadiusM: INDEXED_GRID.earthRadiusM });
+    expect(planWholeDomainGrid(SPLIT_GRID, 5).fine).toMatchObject({ width: 6881, height: 3281, dx: 0.0125, dy: -0.0125, lon0: -23.5,
+      lat0: 70.5, wrapLongitude: false });
+    expect(planWholeDomainGrid(southwardGrid, 4).fine).toMatchObject({ width: 13, height: 9, dx: 0.625, dy: 0.625 });
     expect(planWholeDomainGrid(wrapGrid, 1).fine).toMatchObject({ width: 8, height: 5 });
   });
 
   it('rejects invalid factors, underflowing spacing and index-space overflow', () => {
-    for (const k of [0, -1, 1.5, NaN, Infinity]) {
-      expect(() => planWholeDomainGrid(wrapGrid, k)).toThrow('positive integer');
-    }
+    for (const k of [0, -1, 1.5, NaN, Infinity]) expect(() => planWholeDomainGrid(wrapGrid, k)).toThrow('positive integer');
     expect(() => planWholeDomainGrid(wrapGrid, Number.MAX_SAFE_INTEGER)).toThrow('index space');
-    expect(() => planWholeDomainGrid(native({ ...wrapGrid, dx: Number.MIN_VALUE }), 2)).toThrow('underflows');
-    const large = native({ width: 40000, height: 40000, lon0: 0, lat0: 40, dx: 0.001, dy: -0.001, wrapLongitude: true });
+    expect(() => planWholeDomainGrid(latlon({ ...wrapGrid, dx: Number.MIN_VALUE }), 2)).toThrow('underflows');
+    const large = latlon({ width: 40000, height: 40000, lon0: 0, lat0: 40, dx: 0.001, dy: -0.001, wrapLongitude: true });
     expect(() => planWholeDomainGrid(large, 2)).toThrow('index space');
   });
 });
 
 describe('whole-domain native donor support', () => {
-  it.each([1, 2, 3, 5])('matches the current geographic mapping at every wrap target for k=%i', k => {
-    expectMatchesReference(wrapGrid, k);
-  });
-
-  it.each([1, 2, 3, 5])('matches the current geographic mapping at every regional target for k=%i', k => {
-    expectMatchesReference(regionalGrid, k);
-  });
-
-  it.each([3, 7, 10])('matches every target across snapped decimal nodes for k=%i', k => {
-    expectMatchesReference(decimalGrid, k);
-  });
-
-  it('matches positive signed rows and columns at every target', () => {
-    expectMatchesReference(southwardGrid, 3);
-  });
+  it.each([1, 2, 3, 5])('matches the current geographic mapping at every wrap target for k=%i', k => { expectMatchesReference(wrapGrid, k); });
+  it.each([1, 2, 3, 5])('matches the current geographic mapping at every regional target for k=%i', k => { expectMatchesReference(regionalGrid, k); });
+  it.each([3, 7, 10])('matches every target across snapped decimal nodes for k=%i', k => { expectMatchesReference(decimalGrid, k); });
+  it('matches positive signed rows and columns at every target', () => { expectMatchesReference(southwardGrid, 3); });
 
   it('assigns terminal south and east cells without leaving the native grid', () => {
     const regional = planWholeDomainGrid(regionalGrid, 5);
@@ -111,11 +88,10 @@ describe('whole-domain native donor support', () => {
 
   it('keeps only the native node when both fractions are zero and both donors when either is positive', () => {
     const plan = planWholeDomainGrid(regionalGrid, 3);
-    const cell = (x: number, y: number) => y * plan.fine.width + x;
-    expect(referenceDonors(regionalGrid, plan.fine, cell(3, 3))).toEqual([regionalGrid.width + 1]);
-    expect(indices(wholeDomainDonorSupport(plan, Uint32Array.of(cell(3, 3))), regionalGrid.width * regionalGrid.height)).toEqual([regionalGrid.width + 1]);
-    expect(indices(wholeDomainDonorSupport(plan, Uint32Array.of(cell(4, 3))), regionalGrid.width * regionalGrid.height)).toEqual([regionalGrid.width + 1, regionalGrid.width + 2]);
-    expect(indices(wholeDomainDonorSupport(plan, Uint32Array.of(cell(3, 4))), regionalGrid.width * regionalGrid.height)).toEqual([regionalGrid.width + 1, 2 * regionalGrid.width + 1]);
+    const cell = (x: number, y: number) => y * plan.fine.width + x, w = regionalGrid.width;
+    expect(referenceDonors(regionalGrid, plan.fine, cell(3, 3))).toEqual([w + 1]);
+    expect([cell(3, 3), cell(4, 3), cell(3, 4)].map(target => indices(wholeDomainDonorSupport(plan, Uint32Array.of(target)), w * regionalGrid.height)))
+      .toEqual([[w + 1], [w + 1, w + 2], [w + 1, 2 * w + 1]]);
   });
 
   it('rejects targets outside the fine grid', () => {
