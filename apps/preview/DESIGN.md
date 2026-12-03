@@ -141,7 +141,8 @@ scroll box.
 
 ## Copy
 
-Sentence case; labels up to three words; titles and toasts up to 40
+Show state with colour, glyphs, arrows and position; words only when nothing
+visual can carry it. Sentence case; labels up to three words; titles and toasts up to 40
 characters, without em-dash clauses; keys named with `aria-keyshortcuts`. No
 disclaimers and no "X, not Y" contrasts: [AGENTS.md](../../AGENTS.md#ui-text)
 owns the rule and `pnpm lint` enforces its common patterns.
