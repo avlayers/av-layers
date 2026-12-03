@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { PinnedBuild } from '@av/client';
 import type { NumericReadout } from './lift-map-overlay';
-import { formatReadout } from './map-readout';
+import { formatReadout, readoutHtml } from './map-readout';
 
 const read = (layer: NumericReadout['layer'], value: number | null, status: NumericReadout['status'] = 'valid', coarse = false): NumericReadout =>
   ({ build: {} as PinnedBuild, layer, frame: 'f000', value, status, coarse });
@@ -19,7 +19,6 @@ it('gives only the value in display units', () => {
   expect(formatReadout(read('star-rating', 3.45), 'metric')).toBe('3★');
   expect(formatReadout(read('star-rating', 3.5, 'valid', true), 'imperial')).toBe('≈3.5★');
   expect(formatReadout(read('star-rating', null, 'no-lift'), 'metric')).toBe('hazard');
-  expect(formatReadout({ ...read('star-rating', 4, 'valid', true), hazardNearby: true }, 'metric')).toBe('≈4★ · hazard nearby');
 });
 
 it('says why there is no value', () => {
@@ -27,4 +26,18 @@ it('says why there is no value', () => {
   expect(formatReadout(read('usable-lift-msl', null, 'unavailable'), 'metric')).toBe('unavailable');
   expect(formatReadout(read('thermal-velocity', null, 'outside'), 'metric')).toBe('outside coverage');
   expect(formatReadout(read('thermal-velocity', null), 'metric')).toBe('unavailable');
+});
+
+it('shows a hatched star cell as its hazards\' glyphs, hatched until they are known', () => {
+  const cell = { ...read('star-rating', null, 'no-lift'), hazardCell: { key: '4,7', lat: -44, lon: 169 } };
+  const glyphCount = (html: string) => html.match(/<svg/g)?.length ?? 0;
+  const pending = readoutHtml(cell, 'metric', () => null);
+  expect(pending).toContain('data-hatch');
+  expect(pending).not.toContain('hazard<');
+  const known = readoutHtml(cell, 'metric', () => ['storm', 'wind-aloft']);
+  expect(known).not.toContain('data-hatch');
+  // The Field's star, then one glyph per hazard.
+  expect(glyphCount(known)).toBe(3);
+  // A coarse cell with hazards among its stars keeps its stars and adds the hatch.
+  expect(readoutHtml({ ...read('star-rating', 4, 'valid', true), hazardNearby: true }, 'metric')).toMatch(/≈4<\/span><span class="readout-hazard" data-hatch=""><\/span>$/);
 });

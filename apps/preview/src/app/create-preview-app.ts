@@ -29,7 +29,8 @@ import { installMapWiring } from './map-wiring';
 import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
-import { installMapReadout, type MapReadout } from '../features/lift-map/map-readout';
+import { installMapReadout, type HazardLookup, type MapReadout } from '../features/lift-map/map-readout';
+import type { StarHazards } from '../features/point/star-hazards';
 import { installMapReticle, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
@@ -171,7 +172,23 @@ export function createPreviewApp(options: {
     });
     live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
-    readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking });
+    // A hatched star cell's hazards are the one reading that asks, once the pointer rests on it; the asker loads with the first.
+    let starHazards: StarHazards | null | undefined;
+    const repaint = () => { readout?.refresh(); reticle?.refresh(); };
+    const hazards: HazardLookup | undefined = offlineFixture ? undefined : reading => {
+      if (starHazards || !reading.hazardCell) return starHazards?.glyphs(reading) ?? null;
+      if (starHazards === undefined) {
+        starHazards = null;
+        void import('../features/point/star-hazards').then(({ StarHazards }) => {
+          if (ctx.lifecycle.signal.aborted) return;
+          starHazards = new StarHazards(services.api, repaint);
+          ctx.lifecycle.signal.addEventListener('abort', () => starHazards?.dispose(), { once: true });
+          repaint();
+        }, () => { starHazards = undefined; });
+      }
+      return null;
+    };
+    readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking, hazards });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
@@ -330,7 +347,7 @@ export function createPreviewApp(options: {
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }
     reticle = installMapReticle(map, {
-      read: (lat, lon) => overlay.readAt(lat, lon),
+      read: (lat, lon) => overlay.readAt(lat, lon), hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
       height: () => ctx.intent().windHeight,
       units: () => ctx.intent().units,

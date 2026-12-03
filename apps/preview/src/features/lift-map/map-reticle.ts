@@ -5,7 +5,7 @@ import { compactWindHeight, type WindHeight } from '../wind/wind-model';
 import { swatchHtml, windSwatch } from '../point/tier-colours';
 import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
-import { readoutHtml } from './map-readout';
+import { readoutHtml, type HazardLookup } from './map-readout';
 import type { NumericReadout } from './lift-map-overlay';
 
 /** How long the reticle stays after the map stops. */
@@ -19,6 +19,7 @@ interface ReticleOptions {
   wind(lat: number, lon: number): { u: number | null; v: number | null } | null;
   height(): WindHeight;
   units(): UnitSystem;
+  hazards?: HazardLookup;
   /** False while peeking, a model is pending or the run has expired. */
   enabled(): boolean;
   /** The chip was tapped: opens the point card at the reticle. */
@@ -38,7 +39,7 @@ export interface MapReticle {
  * a star count), the wind (`19 km/h` on its barb colour, `SW`), its height tag, and the wind's from-direction and
  * barb colour for the arrow.
  */
-export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null } | null, height: WindHeight, units: UnitSystem) {
+export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup) {
   const flow = sample ? windFromComponents(sample.u, sample.v) : null;
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
   const swatch = speed === null ? null : windSwatch(flow!.speedMps);
@@ -46,7 +47,7 @@ export function reticleParts(readout: NumericReadout | null, sample: { u: number
   // Calm reads as no arrow, as on the Windgram's tile.
   const calm = flow?.speedMps == null || classifyParagliderWind(flow.speedMps) === 'calm';
   return {
-    field: readout ? readoutHtml(readout, units) : '', wind, tag: wind && height !== 'surface' ? compactWindHeight(height, units) : '',
+    field: readout ? readoutHtml(readout, units, hazards) : '', wind, tag: wind && height !== 'surface' ? compactWindHeight(height, units) : '',
     fromDeg: wind && !calm ? flow!.directionDeg : null, arrow: swatch?.bg ?? null
   };
 }
@@ -92,7 +93,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     at = { lat: lngLat.lat, lon: lngLat.lng };
     root.style.transform = `translate(${Math.round(x)}px, ${y}px)`;
     const units = options.units(), readout = options.read(at.lat, at.lon);
-    const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units);
+    const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units, options.hazards);
     field.innerHTML = parts.field;
     wind.innerHTML = parts.wind;
     tag.textContent = parts.tag;

@@ -68,6 +68,8 @@ export interface NumericReadout {
   readonly coarse: boolean;
   /** A coarse star cell holds a hazard among rated cells. */
   readonly hazardNearby?: true;
+  /** On a hatched star cell: the native cell under the point, its key and centre, to look its hazards up by. */
+  readonly hazardCell?: { readonly key: string; readonly lat: number; readonly lon: number };
 }
 
 
@@ -548,7 +550,10 @@ export class LiftMapOverlay implements LiftSurface {
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
-    if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) return { ...base, value: null, status: 'no-lift' };
+    if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) {
+      const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : Math.round(point.x), cy = Math.round(point.y), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
+      return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
+    }
     return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 ? { hazardNearby: true as const } : {} };
   }
 

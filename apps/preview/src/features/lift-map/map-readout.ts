@@ -3,7 +3,7 @@ import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { fieldButton } from '../../layers/channels';
-import { glyphHtml } from '../../ui/glyphs';
+import { glyphHtml, type GlyphId } from '../../ui/glyphs';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
 import type { NumericReadout } from './lift-map-overlay';
@@ -21,10 +21,16 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
-  return `${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
+  return `${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
 }
 
 const STAR = glyphHtml('star', { width: 14, height: 14 });
+const READOUT_GLYPH = { class: 'readout-glyph', width: 15, height: 15, 'stroke-width': '2.2' } as const;
+/** A hatched star cell's hazards as glyphs, or null until they are known. */
+export type HazardLookup = (readout: NumericReadout) => readonly GlyphId[] | null;
+/** The map's hazard hatch as a chip, holding the hazards' glyphs once they are known. */
+const hazardBadge = (glyphs: readonly GlyphId[] | null): string =>
+  `<span class="readout-hazard"${glyphs?.length ? '' : ' data-hatch=""'}>${(glyphs ?? []).map(id => glyphHtml(id, { width: 15, height: 15, 'stroke-width': '2.2' })).join('')}</span>`;
 /** A star rating to the half star below it. */
 const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 
@@ -32,11 +38,14 @@ const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
  * A reading as the Windgram's inspection tile shows it: lift behind its `▲ TOL` badge, climb on the Windgram's
  * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
  */
-export function readoutHtml(readout: NumericReadout, units: UnitSystem): string {
+export function readoutHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardLookup): string {
   if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ TOL</span>${readout.status === 'no-lift' ? 'No lift' : formatReadout(readout, units)}`;
-  if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>`;
+  if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) {
+    return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>${readout.hazardNearby ? hazardBadge(null) : ''}`;
+  }
+  if (readout.hazardCell) return glyphHtml('star-outline', READOUT_GLYPH) + hazardBadge(hazards?.(readout) ?? null);
   const glyph = fieldButton(readout.layer).glyph;
-  const lead = glyph ? glyphHtml(glyph, { class: 'readout-glyph', width: 15, height: 15, 'stroke-width': '2.2' }) : '';
+  const lead = glyph ? glyphHtml(glyph, READOUT_GLYPH) : '';
   const text = formatReadout(readout, units);
   return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(readout.value)) : `<span>${text}</span>`);
 }
@@ -51,6 +60,7 @@ interface MapReadoutOptions {
   read(lat: number, lon: number): NumericReadout | null;
   units(): UnitSystem;
   enabled(): boolean;
+  hazards?: HazardLookup;
 }
 
 /** The readout as a map channel: display changes repaint it, and `refresh` repaints it when the picture under a still pointer changes. */
@@ -75,7 +85,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
     const readout = options.read(pointer.lat, pointer.lon);
     if (!readout) { element.hidden = true; return; }
-    element.innerHTML = readoutHtml(readout, options.units());
+    element.innerHTML = readoutHtml(readout, options.units(), options.hazards);
     element.hidden = false;
     const width = element.offsetWidth, height = element.offsetHeight;
     // Flip to the pointer's other side near the right and bottom edges, which clip.
