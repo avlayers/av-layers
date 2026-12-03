@@ -29,7 +29,8 @@ export class RouteWinds {
   async read(build: PinnedBuild, samples: readonly RouteSample[], groundM: (atM: number) => number, heightsM: readonly number[], signal: AbortSignal): Promise<RouteWind[]> {
     const byFrame = new Map<string, RouteSample[]>();
     for (const sample of samples) if (sample.frame) byFrame.set(sample.frame, [...(byFrame.get(sample.frame) ?? []), sample]);
-    const parts = await Promise.all([...byFrame].map(([frame, list]) => this.frame(build, frame, list, groundM, heightsM, signal)));
+    // An hour that fails draws no barbs; the others still do.
+    const parts = await Promise.all([...byFrame].map(([frame, list]) => this.frame(build, frame, list, groundM, heightsM, signal).catch(() => [])));
     signal.throwIfAborted();
     return parts.flat();
   }
@@ -49,7 +50,8 @@ export class RouteWinds {
         return Number.isFinite(ground) ? heightsM.filter(heightM => heightM - ground >= MIN_AGL_M).map(heightM => ({ sample, heightM, ...bracket(heightM - ground) })) : [];
       });
       const needed = new Set(reads.flatMap(read => [read.low, read.high]).filter(height => !source.hasHeight(height)));
-      await Promise.all([...needed].map(height => source.loadHeight(height, signal).catch(() => undefined)));
+      // One height at a time: a source frees older heights for the newest one only.
+      for (const height of needed) await source.loadHeight(height, signal).catch(() => undefined);
       const out: RouteWind[] = [];
       for (const { sample, heightM, low, high, t } of reads) {
         const a = source.sample(sample.lat, sample.lon, low), b = source.sample(sample.lat, sample.lon, high);
