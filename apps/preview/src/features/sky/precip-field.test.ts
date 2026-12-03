@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mercY } from './mercator';
-import { precipFieldFromRates, samplePrecipMmh } from './precip-field';
+import { precipFieldFromRates, samplePrecipMmh, SHOWER_CONTOUR_MMH } from './precip-field';
 
 const BOUNDS = { west: 10, south: 40, east: 12, north: 42 };
 
@@ -8,6 +8,16 @@ const RATE = 3.5;
 const uniform = (cols: number, rows: number, rate = RATE) => precipFieldFromRates(new Float32Array(cols * rows).fill(rate), cols, rows, BOUNDS);
 
 describe('precipFieldFromRates', () => {
+  it('keeps a lone shower cell showery through the smoothing without hardening heavier edges', () => {
+    const rates = new Float32Array(9 * 9); rates[4 * 9 + 4] = 3;
+    const field = precipFieldFromRates(rates, 9, 9, BOUNDS);
+    expect(field.mmh[4 * 9 + 4]).toBeCloseTo(SHOWER_CONTOUR_MMH, 6);
+    expect(field.mmh[4 * 9 + 5]).toBeGreaterThan(0);
+    // A wide block's edge cell keeps its smoothed, softer rate.
+    const block = new Float32Array(9 * 9); for (let i = 0; i < 81; i++) if (i % 9 >= 4) block[i] = 4;
+    expect(precipFieldFromRates(block, 9, 9, BOUNDS).mmh[4 * 9 + 4]).toBeLessThan(4);
+  });
+
   it('keeps a uniform rate with a normalised wet CDF over Mercator bounds', () => {
     const field = precipFieldFromRates(new Float32Array(256).fill(RATE), 16, 16, BOUNDS, 'k');
     expect(field.key).toBe('k');

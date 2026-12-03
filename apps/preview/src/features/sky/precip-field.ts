@@ -1,6 +1,8 @@
 import { mercY } from './mercator';
 
 export const MIN_RAIN_MMH = 0.15;
+/** The rate the shower outline traces. */
+export const SHOWER_CONTOUR_MMH = 0.65;
 
 const WEIGHT_LUT_MAX_MMH = 64;
 const WEIGHT_LUT_SIZE = 1_280;
@@ -76,6 +78,11 @@ export function precipFieldFromRates(raw: Float32Array, cols: number, rows: numb
       }
     }
     src = mmh;
+  }
+  // Smoothing never takes a showery cell below the shower outline, so a lone shower survives; heavier edges stay soft.
+  for (let i = 0; i < mmh.length; i++) {
+    const floor = Math.min(raw[i]!, SHOWER_CONTOUR_MMH);
+    if (floor > mmh[i]!) mmh[i] = floor;
   }
 
   const cellWeights = new Float32Array(mmh.length);

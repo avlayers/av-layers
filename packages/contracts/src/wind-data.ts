@@ -112,9 +112,12 @@ export const encodeLift = (metres: number): number => {
 };
 export const decodeLift = (stored: number): number => stored - LIFT_VALUE_OFFSET;
 
-/** Rendered wind lattice encoding shared by the client preparation and the GL uploader. */
-export const encodeWindByte = (v: number): number => Math.max(0, Math.min(255, Math.round((v / 100 + 1) * 127.5)));
-export const decodeWindByte = (byte: number): number => byte / 255 * 200 - 100;
+/**
+ * Rendered wind lattice encoding shared by the client preparation and the GL uploader: ±100 m/s about
+ * 128, so calm air is exactly 0.
+ */
+export const encodeWindByte = (v: number): number => Math.max(1, Math.min(255, 128 + Math.round(v / 100 * 127)));
+export const decodeWindByte = (byte: number): number => (byte - 128) / 127 * 100;
 
 const pop8 = (v: number): number => {
   v -= (v >>> 1) & 0x55;

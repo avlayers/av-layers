@@ -1,8 +1,7 @@
 import { contourLines, type GeoPt } from './contours';
 import { invMercY } from './mercator';
-import type { PrecipField } from './precip-field';
+import { SHOWER_CONTOUR_MMH, type PrecipField } from './precip-field';
 
-const SHOWER_CONTOUR_MMH = 0.65;
 const SQUALL_CONTOUR_MMH = 8.0;
 const CONTOUR_COLS = 80;
 const CONTOUR_ROWS = 80;

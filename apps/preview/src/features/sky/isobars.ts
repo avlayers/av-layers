@@ -33,14 +33,16 @@ function clampIndex(i: number, max: number): number {
   return i < 0 ? 0 : i > max ? max : i;
 }
 
+/** Catmull–Rom between `p1` and `p2`, held within their range so a steep neighbour cannot draw a ring of pressure the grid lacks. */
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const t2 = t * t, t3 = t2 * t;
-  return 0.5 * (
+  const value = 0.5 * (
     2 * p1
     + (-p0 + p2) * t
     + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
     + (-p0 + 3 * p1 - 3 * p2 + p3) * t3
   );
+  return Math.min(Math.max(value, Math.min(p1, p2)), Math.max(p1, p2));
 }
 
 function sampleCoarseNearestValid(grid: Float32Array, cols: number, rows: number, cx: number, cy: number): number {
