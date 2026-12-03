@@ -99,7 +99,7 @@ export function FieldRow(props: FieldRowProps) {
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
     const channel = weatherChannel(key), blocked = key === 'wind' && !props.windSupported ? NO_WIND : null;
-    const shown = on && !props.peeking && !blocked, state = shown ? props.channelStatus[key] : undefined;
+    const shown = on && !props.peeking && !blocked && !props.disabled, state = shown ? props.channelStatus[key] : undefined;
     return (
       <button
         key={key} id={channel.id} type="button"

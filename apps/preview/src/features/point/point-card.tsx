@@ -50,9 +50,9 @@ export function CloseGlyph() {
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
 /** A hazard the stars name as a short word and its full reason, or null. */
-function pointHazard(stars: PointCardStars | null | undefined): { word: string; why: string } | null {
+function pointHazard(stars: PointCardStars | null | undefined): { word: string; why: string | null } | null {
   if (!stars) return null;
-  if (stars.status === 'hazard') return { word: stars.factor ? HAZARD_WORD[stars.factor] ?? 'Hazard' : 'Hazard', why: stars.factor ? STAR_WHY[stars.factor] : 'hazard' };
+  if (stars.status === 'hazard') return { word: stars.factor ? HAZARD_WORD[stars.factor] ?? 'Hazard' : 'Hazard', why: stars.factor ? STAR_WHY[stars.factor] : null };
   return stars.flags & STAR_FLAG_STORM ? { word: STORM_NEARBY, why: STAR_WHY['storm-nearby'] } : null;
 }
 
@@ -109,7 +109,7 @@ export function PointCard(props: PointCardProps) {
         ) : null}
         {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
         <span class={props.place ? 'point-summary-sub' : 'point-summary-sub is-lead'}>{sub}</span>
-        {hazard ? <span class="point-hazard" title={`Hazard: ${hazard.why}`}>{hazard.word}</span> : null}
+        {hazard ? <span class="point-hazard" title={hazard.why ? `Hazard: ${hazard.why}` : undefined}>{hazard.word}</span> : null}
         <span class="point-head-tools">
           <button type="button" id="point-copy" class="point-close" aria-label="Copy coordinates" title="Copy coordinates" onClick={props.onCopy}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5" /><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5" /></svg>

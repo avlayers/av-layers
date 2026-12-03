@@ -600,7 +600,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 /* 44 px tall touch targets; the two halves split the pill between them. */
 .capsule-ref-option::before { top: -11px; bottom: -11px; left: 0; right: 0; }
-.capsule-ref-option.is-selected { background: #16324f; color: #fff; box-shadow: 0 1px 2px #0b1b2833; cursor: default; }
+.capsule-ref-option.is-selected { background: var(--av-accent); color: var(--av-accent-on); box-shadow: 0 1px 2px #0b1b2833; cursor: default; }
 .capsule-ref-option:hover:not(:disabled):not(.is-selected) { background: #dfe9f4; color: #16324f; }
 .capsule-ref-option:disabled { opacity: 0.5; cursor: default; }
 /* Each half's touch area is widened to 44 px without changing the pill. */
@@ -709,7 +709,6 @@ button:disabled { opacity: 0.45; cursor: default; }
   color: #f8fafc;
 }
 #app[data-chrome="dark"] .capsule-ref-option { color: #94a3b8; }
-#app[data-chrome="dark"] .capsule-ref-option.is-selected { background: #f59e0b; color: #0f172a; }
 #app[data-chrome="dark"] .capsule-ref-option:hover:not(:disabled):not(.is-selected) { background: #223449; color: #f8fafc; }
 #app[data-chrome="dark"] .ribbon-key.capsule-key > summary.capsule-key-trigger:hover,
 #app[data-chrome="dark"] .ribbon-key.capsule-key[open] > summary.capsule-key-trigger {
@@ -845,13 +844,14 @@ button:disabled { opacity: 0.45; cursor: default; }
 .point-action::before { content: ''; position: absolute; inset: -3px -2px; }
 .point-action:hover { background: #e1e8f0; }
 .point-action[aria-disabled="true"] { opacity: 0.45; cursor: default; }
-#app[data-chrome="dark"] .point-summary { background: #111b27f5; color: #e2e8f0; box-shadow: 0 8px 24px #00000070, 0 0 0 1px #29384c; }
+#app[data-chrome="dark"] .point-summary { background: #111b27; color: #e2e8f0; box-shadow: 0 8px 24px #00000070, 0 0 0 1px #29384c; }
 #app[data-chrome="dark"] .point-summary-sub, #app[data-chrome="dark"] .point-ref, #app[data-chrome="dark"] .point-muted,
 #app[data-chrome="dark"] .point-line-lead, #app[data-chrome="dark"] .point-summary-failed { color: #94a3b8; }
 #app[data-chrome="dark"] .point-summary-sub.is-lead { color: #e2e8f0; }
 #app[data-chrome="dark"] .point-line { color: #cbd5e1; }
 #app[data-chrome="dark"] .point-close, #app[data-chrome="dark"] .point-action { background: #1e2b3b; color: #e2e8f0; }
 #app[data-chrome="dark"] .rose-face { fill: #17222f; stroke: #334155; }
+#app[data-chrome="dark"] .point-summary .tier-pill { background: #1e293b; color: #cbd5e1; box-shadow: inset 0 0 0 1px #334155; }
 #app[data-chrome="dark"] .rose-face.is-hazard { stroke: #ef4444; stroke-width: 2.5; }
 #app[data-chrome="dark"] .rose-dir { fill: #f1f5f9; }
 #app[data-chrome="dark"] .tol-badge { color: #fbbf24; }
@@ -1036,6 +1036,8 @@ a { color: #1c6b8a; }
 }
 /* The ⓘ would sit on the open point card; it returns when the card closes. */
 #app:has(#point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
+/* The phone point card covers the scale bar and attribution; hide them rather than show them through or around it. */
+@media (max-width: 760px) { #app:has(#point-summary:not([hidden])) :is(#distance-scale, .maplibregl-ctrl-bottom-right) { visibility: hidden; } }
 
 /* Value under a hovering pointer; follows the pointer and never takes input. */
 #map-readout {
@@ -1096,7 +1098,7 @@ a { color: #1c6b8a; }
 .row-toggle:hover:not(:disabled):not(.is-on) { background: var(--av-surface-hover); color: var(--av-text-strong); }
 .row-toggle.is-on { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
 .row-toggle.is-loading svg { animation: row-loading 0.9s ease-in-out infinite alternate; }
-.row-toggle.is-blocked { opacity: 0.45; cursor: not-allowed; }
+.row-toggle.is-blocked, .row-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
 @keyframes row-loading { from { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .row-toggle.is-loading svg { animation: none; opacity: 0.6; } }
 #more-menu { position: relative; }
@@ -1124,7 +1126,7 @@ div.more-row { cursor: default; }
 .more-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0b1b2840; transition: transform 0.12s ease; }
 .more-row[aria-checked="true"] .more-switch { background: var(--av-accent); }
 .more-row[aria-checked="true"] .more-switch::after { transform: translateX(14px); }
-.more-row[aria-disabled="true"] .more-switch { opacity: 0.5; }
+.more-row[aria-disabled="true"] .more-switch { opacity: 0.35; }
 .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }
 .more-choices button, .more-pause {
   height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;
