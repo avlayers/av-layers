@@ -1,5 +1,15 @@
 import tseslint from 'typescript-eslint';
 
+// UI copy is glanced at, not read: no disclaimers and no "X, not Y" contrasts (AGENTS.md, UI text).
+const COPY_NODES = ['Literal[value', 'TemplateElement[value.raw', 'JSXText[value'];
+const COPY_RULES = [
+  ...COPY_NODES.map(node => ({
+    selector: `${node}=/not (a|for) (flight|navigation)|guidance only|official briefing|not a measure of|disclaimer|use at your own risk|for (informational|reference) (purposes )?only/i]`,
+    message: 'No disclaimers in UI text (AGENTS.md, UI text).'
+  })),
+  ...COPY_NODES.map(node => ({ selector: `${node}=/[a-z], not [a-z]/]`, message: 'No "X, not Y" contrasts in UI text (AGENTS.md, UI text).' }))
+];
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', '**/output/**', '**/.cache/**', '**/.tools/**'] },
   ...tseslint.configs.recommended,
@@ -42,12 +52,18 @@ export default tseslint.config(
           message: 'JSX style is an object literal of custom properties (--name).'
         },
         { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
-        { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' }
+        { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' },
+        ...COPY_RULES
       ]
     }
   },
   {
+    files: ['packages/{windgram,client}/src/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }
+  },
+  {
     files: ['apps/preview/src/features/{timeline/timeline-view,wind/wind-controls,lift-map/map-reticle,lift-map/map-readout,route/route-editor}.ts'],
-    rules: { 'no-restricted-syntax': 'off' }
+    rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }
   }
 );

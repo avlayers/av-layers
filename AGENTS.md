@@ -34,6 +34,33 @@ tests, commands, comments, config, and UI.
 - Preserve public contracts and forecast behavior during structural edits.
   Validate with the [root checks](README.md#development-checks).
 
+## UI text
+
+Pilots glance at AV Layers; they do not read it. Show information visually
+first. Any visible string left is a label, a value, or a unit. Write it like a
+cockpit instrument and cut anything that sounds like an AI explaining itself.
+This applies to every surface: map, legends, hover cards, the point card, the
+Windgram, the route planner, toasts, tooltips and titles.
+
+- **Show it; do not say it.** This is absolute. Represent state with colour,
+  icons, glyphs, arrows, position and size. Use words only when no visual form
+  can carry the meaning. A text line such as `Headwind leg 2` is wrong: colour
+  or arrow the leg instead.
+- **No disclaimers. None.** Never write "not a flight plan," "guidance only,"
+  "not for navigation," "check official briefings," "agreement is not
+  accuracy," "model estimate," or any other hedge. Pilots know what a forecast
+  is. `pnpm lint` rejects the common patterns.
+- **No "X, not Y" and no stacked caveats.** Say what a thing is in the fewest
+  words that hold its meaning: `Still air, 25 km/h`.
+- **Labels over sentences.** A label is one to three words. A note or toast is
+  one short line with no trailing period. Prefer a number and unit to a word.
+- **Delete before rewording.** If the title, colour or unit already says it,
+  drop the line. Detail a pilot truly needs goes behind `ⓘ` or the key, still
+  terse.
+- **No internals.** Keep algorithm names, build and layer ids, and
+  native/inferred/interpolated jargon out of visible text.
+- Licence-required attribution (map data, ParaglidingEarth) stays.
+
 ## Documentation
 
 Write terse, plain prose for an experienced engineer. Every sentence must earn
