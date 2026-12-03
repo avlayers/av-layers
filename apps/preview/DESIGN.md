@@ -24,12 +24,14 @@ A later layer wins regardless of specificity. A view sheet wraps itself in
 ## Tokens
 
 New values come from [`tokens.css`](src/styles/tokens.css). Light sits on `:root`
-and `#app`; `#app[data-chrome="dark"]` overrides colours only. The Windgram
-package reads `--av-wg-*` only; `tokens.css` maps them.
+and `#app`; `#app[data-chrome="dark"]` overrides colours only, and no other
+sheet reads `data-chrome`. The Windgram package reads `--av-wg-*` only;
+`tokens.css` maps each to an app token, so it follows the theme.
 
 Every token has a reader. Add one when a second rule needs the value: name it
 by role (`warn`), give a colour a dark value, and read it in the same change.
-Data colours (lift ramps, barb speeds, tiers) stay in their records.
+Data colours (lift ramps, barb speeds, tiers) stay in their records; a view
+passes them as `--swatch-bg` and `--swatch-ink`.
 
 ## Primitives
 
@@ -40,18 +42,23 @@ islands write the same markup. A primitive lands with its first caller.
 |---|---|---|---|
 | Glyph | `svg.glyph` from [`ui/glyphs.ts`](src/ui/glyphs.ts) | `width`, `height` | `aria-hidden` |
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
+| Popover | `details.pop` > `summary` + body | view places the body | `open` |
+| Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
+| Pill | `span.pill` | — | `hidden` |
 
 `ui/glyphs.ts` owns every chrome glyph: `<Glyph id="close" width={12} height={12} />`
 in TSX, `glyphHtml('tol', { width: 11, height: 11 })` in islands. Records name
 glyph ids. Windgram chart glyphs stay in `@av/windgram`.
 
-A TSX component wraps a primitive once two TSX callers share it.
+A TSX component wraps a primitive once two TSX callers share it and it adds
+more than the class.
 
 ## State
 
-- New state lives in ARIA and data attributes (`aria-pressed`, `aria-busy`,
-  `hidden`, `data-tone`). Classes name things.
-- Disabled: `opacity: var(--av-disabled)`.
+- State lives in ARIA and data attributes (`aria-pressed`, `aria-busy`,
+  `aria-disabled`, `hidden`, `data-tone`, `data-elsewhere`). Classes name
+  things; selectors use classes and attributes.
+- Selected or on: accent fill. Disabled: `opacity: var(--av-disabled)`.
 - Focus: `base.css` draws `:focus-visible` in `--av-focus`. Inside a clipping
   box, or on the full-bleed map canvas, a rule sets
   `outline-offset: var(--av-focus-inset)`; nothing else restyles the ring.
@@ -72,7 +79,7 @@ A TSX component wraps a primitive once two TSX callers share it.
 ## Popovers and dismissal
 
 [`app/dismiss-stack.ts`](src/app/dismiss-stack.ts) keeps one stack: Escape or
-a press outside closes the top popover and returns focus.
+a press outside closes the top popover (`details.pop`) and returns focus.
 
 ## Models, views, commands
 
@@ -92,20 +99,18 @@ a press outside closes the top popover and returns focus.
 - Do check `pnpm preview:screens` and the [CSS budget](vite.config.ts); don't
   raise a budget without a measurement.
 
-## Targets (PR B/C)
+## Copy
 
-- Selectors: class and attribute only, at most `0,2,0`; no IDs; `.is-*`
-  classes become ARIA or data attributes.
-- `!important` only in `base.css`.
-- Every literal in existing sheets, `ui/toast.css` included, reads a token.
-- Disabled opacity everywhere from `--av-disabled` (timeline, wind controls,
-  AGL/MSL and the Ascent switch still use their own).
+Sentence case; labels up to three words; titles and toasts up to 40
+characters, without em-dash clauses; keys named with `aria-keyshortcuts`.
+
+## Targets (PR C)
+
+- Selector specificity at most `0,2,0`; `!important` only in `base.css` (the
+  phone point-card transform still uses one).
 - Every control's hit area at least 44 px, padded by `::before`.
-- Swatches pass data colours as `--swatch-bg` and `--swatch-ink`.
-- Every popover is a `details` on the dismiss stack; document `keydown` and
-  `pointerdown` listeners live only there and in
-  [`app/shortcuts.ts`](src/app/shortcuts.ts). Commands leave DOM side effects
+- Document `keydown` and `pointerdown` listeners live only in the dismiss stack
+  and [`app/shortcuts.ts`](src/app/shortcuts.ts) (the field hover card, site
+  search and route planner keep their own). Commands leave DOM side effects
   to primitives.
 - Scripts read media queries from [`platform/layout.ts`](src/platform/layout.ts).
-- Copy: sentence case; labels up to three words; titles and toasts up to 40
-  characters; keys named with `aria-keyshortcuts`.
