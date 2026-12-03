@@ -23,7 +23,7 @@ function climb(values: Array<number | null>, layer: 'thermal-velocity' | 'bl-con
 it('splits the layers between lift mosaics and scalar fields by record', () => {
   expect(LAYER_IDS.filter(layer => lift.draws(layer))).toEqual(['usable-lift-msl', 'usable-lift-agl']);
   // Rain has a field but no scalar record: the sky channel draws it.
-  expect(LAYER_IDS.filter(layer => fields.draws(layer))).toEqual(['thermal-velocity', 'bl-convergence', 'star-rating']);
+  expect(LAYER_IDS.filter(layer => fields.draws(layer))).toEqual(['thermal-velocity', 'bl-convergence', 'bl-w', 'star-rating']);
   expect(lift.group('usable-lift-msl')).toBe(lift.group('usable-lift-agl'));
   expect(fields.group('thermal-velocity')).not.toBe(lift.group('usable-lift-msl'));
   const build = fixtureBuild(), grid = (kind: string) => build.manifest.surfaces.find(surface => surface.kind === kind)!.grid;

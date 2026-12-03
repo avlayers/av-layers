@@ -101,8 +101,8 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
   return { surface: 'native', methodGroup, spec: palette ? { ...base, palette } : { ...base, delivery: 'samples-only' } };
 }
 
-/** Layers of the boundary-layer convergence pass: up/down that terrain flow and deep motion leave unexplained, the part they explain, and 10 m wind convergence. */
-export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence'] as const;
+/** Layers of the boundary-layer convergence pass: up/down that terrain flow and deep motion leave unexplained, the part they explain, 10 m wind convergence, and the whole up/down (the first two summed). */
+export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const;
 /** Top edge of the convergence swatch (m/s, as drawn for grids up to 4.5 km) and its clear band about zero. */
 export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
 /** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
@@ -180,6 +180,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'bl-convergence': nativeLayer('convergence', { label: 'Convergence · BL up/down (experimental)', quantity: 'boundary-layer-unexplained-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   'bl-terrain-w': nativeLayer('convergence', { label: 'Terrain- and wave-forced BL up/down', quantity: 'boundary-layer-explained-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   'bl-wind-convergence': nativeLayer('convergence', { label: '10 m wind convergence', quantity: '10m-wind-convergence', units: '1/s', verticalReference: 'surface', supportsNoLift: true }),
+  'bl-w': nativeLayer('convergence', { label: 'All BL up/down, terrain flow and wave included', quantity: 'boundary-layer-mean-upward-air-velocity', units: 'm/s', verticalReference: 'model-AGL', supportsNoLift: true }),
   // Status no-lift means a forecast hazard; value 0 is night or no thermals.
   'star-rating': nativeLayer('star-rating', { label: 'Star rating (experimental)', quantity: 'paraglider-thermal-star-rating', units: 'stars', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile', supportsNoLift: true }),
   'star-rating-reason': nativeLayer('star-rating', { label: 'Star rating reason', quantity: 'paraglider-thermal-star-rating-reason', units: 'code', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile' }),

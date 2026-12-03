@@ -2,7 +2,7 @@ import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
-import { ASCENT_OFF, MISSING_FIELD, NO_WIND, REFERENCE_OFF } from '../features/controls/field-overlays';
+import { ASCENT_OFF, MISSING_FIELD, NO_WIND, REFERENCE_OFF, rowField } from '../features/controls/field-overlays';
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"],[role="radio"]';
@@ -105,7 +105,7 @@ export function installShortcuts(options: ShortcutOptions): void {
         if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
         return true;
       case 'S':
-        if (cur.customLayer === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
+        if (rowField(cur.customLayer) === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
         return true;
       case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
       case 'M': togglePopover('#model-picker'); return true;

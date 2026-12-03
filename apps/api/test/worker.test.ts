@@ -368,13 +368,13 @@ describe('read-only worker', () => {
   it('reports the current deployment marker without storage reads or caching, while supporting local runs', async () => {
     const local = await call('/healthz');
     expect(local.status).toBe(200);
-    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3'] });
+    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3', 'layer-bl-w'] });
     for (const deploymentId of [`${'a'.repeat(40)}-12345-1`, `${'a'.repeat(40)}-12345-2`]) {
       const response = await app.fetch(new Request('https://api.example/healthz'), {
         BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_DEPLOYMENT_ID: deploymentId
       }, ctx);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3'] });
+      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3', 'layer-bl-w'] });
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.has('etag')).toBe(false);
     }

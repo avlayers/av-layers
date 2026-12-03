@@ -10,7 +10,7 @@ import { compactWindHeight, type WindHeight, type WindStatus, type WindStyle } f
 import { StarGlyph } from '../point/point-card';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { legendModel } from './legend-model';
-import { ASCENT_OFF, MISSING_FIELD, NO_WIND, ROW_FIELDS, type RowField } from './field-overlays';
+import { ALL_MOTION_LAYER, ALL_MOTION_OFF, ASCENT_OFF, MISSING_FIELD, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField, type RowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 
 type Field = 'lift' | LayerId;
@@ -84,7 +84,9 @@ export function FieldRow(props: FieldRowProps) {
   const available = (field: Field) => props.options.some(option => option.id === field);
   const missing = (field: RowField) => field === 'lift' ? '' : MISSING_FIELD[field];
   const card = inspected ? fieldButton(inspected) : null;
-  const ascentReason = props.selected === 'bl-convergence' ? null : ASCENT_OFF;
+  const shownField = rowField(props.selected === 'lift' ? null : props.selected), allMotion = props.selected === ALL_MOTION_LAYER;
+  const ascentReason = shownField === 'bl-convergence' ? null : ASCENT_OFF;
+  const allMotionReason = shownField !== 'bl-convergence' ? ALL_MOTION_OFF : available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION;
   const linesReason = !props.convergenceSupported ? 'This model has no convergence lines' : props.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
@@ -115,7 +117,7 @@ export function FieldRow(props: FieldRowProps) {
     <div id="field-row" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
-          const has = available(field), selected = has && field === props.selected;
+          const has = available(field), selected = has && field === shownField;
           const legend = has && props.build ? legendModel(props.build, field === 'lift' ? liftLayerFor(props.reference) : field, props.units, props.theme) : null;
           const record = fieldButton(field), name = SEGMENT_NAMES[field];
           return (
@@ -165,6 +167,7 @@ export function FieldRow(props: FieldRowProps) {
         <div class="more-pop" role="group" aria-label="More overlays and settings">
           {switchRow('toggle-isobars', 'Isobars', weatherChannel('isobars').glyph, props.isobarsVisible, null, () => props.onToggle('isobars'))}
           {switchRow('toggle-convergence-lines', 'Conv lines', weatherChannel('convergenceLines').glyph, props.convergenceLinesVisible, linesReason, () => props.onToggle('convergenceLines'))}
+          {switchRow('toggle-all-motion', 'Terrain and wave', [{ tag: 'path', attrs: { d: 'M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8' } }], allMotion, allMotionReason, () => props.onSelect(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER))}
           {switchRow('toggle-ascent', 'Ascent only', [{ tag: 'path', attrs: { d: 'M12 20V4M5 11l7-7 7 7' } }], props.ascentOnly, ascentReason, () => props.onAscentOnly(!props.ascentOnly))}
           <div class="more-row" role="group" aria-label="Wind style">
             <span class="more-row-label">Wind</span>
