@@ -107,7 +107,7 @@ describe('Windgram callout', () => {
     const site = forecastOf(fix.build, point, frames);
     const scene = dayView(site, { heightRange: 'soaring' });
     const svg = renderWindgramSvg(scene);
-    const hooks = ['class="wg-cloud-deck-sct"', 'class="wg-cloud-deck-ovc"', 'data-cumulus="cu"', 'data-sky-high="true"', '>HI OVC<'];
+    const hooks = ['class="wg-cloud-deck-sct"', 'class="wg-cloud-deck-ovc"', 'data-cumulus="cu"', 'class="wg-sky-high"', '>HI OVC<'];
     for (const hook of hooks) expect(svg).toContain(hook);
     expect(svg).not.toContain('data-cu-tower=');
 

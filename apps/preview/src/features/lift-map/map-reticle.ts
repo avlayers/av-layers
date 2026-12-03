@@ -3,6 +3,7 @@ import { classifyParagliderWind, compassPoint, displayedWindSpeed, windSpeedUnit
 import type { Map } from 'maplibre-gl';
 import { compactWindHeight, type WindHeight } from '../wind/wind-model';
 import { swatchHtml, windSwatch } from '../point/tier-colours';
+import { glyphHtml } from '../../ui/glyphs';
 import { readoutHtml } from './map-readout';
 import type { NumericReadout } from './lift-map-overlay';
 
@@ -58,11 +59,10 @@ export function reticleParts(readout: NumericReadout | null, sample: { u: number
 export function installMapReticle(map: Map, options: ReticleOptions): MapReticle {
   const container = map.getContainer(), doc = container.ownerDocument;
   const root = doc.createElement('div');
-  root.id = 'map-reticle';
+  root.className = 'map-reticle';
   root.setAttribute('aria-hidden', 'true');
   root.hidden = true;
-  // The arrow is drawn twice: a dark edge under the barb colour, so white and yellow read on pale terrain.
-  root.innerHTML = '<svg class="reticle-ring" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="17"/><path class="reticle-north" d="M22 3v6"/><g class="reticle-arrow"><path class="reticle-arrow-edge" d="M22 33V12m-5 5 5-5 5 5"/><path class="reticle-arrow-fill" d="M22 33V12m-5 5 5-5 5 5"/></g></svg>';
+  root.innerHTML = glyphHtml('reticle', { class: 'reticle-ring', width: 44, height: 44 });
   const chip = doc.createElement('button');
   chip.type = 'button';
   chip.className = 'reticle-chip';
@@ -99,7 +99,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     // Downwind: the arrow points where the wind goes, 180° from where it comes, in the wind's barb colour.
     if (parts.fromDeg !== null) {
       arrow.style.display = ''; arrow.setAttribute('transform', `rotate(${(parts.fromDeg + 180) % 360} 22 22)`);
-      arrowFill.style.stroke = parts.arrow ?? '';
+      arrowFill.style.setProperty('--swatch-bg', parts.arrow ?? '');
     } else arrow.style.display = 'none';
   };
   const schedule = () => { frame ||= requestAnimationFrame(paint); };

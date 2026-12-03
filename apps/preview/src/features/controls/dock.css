@@ -1,0 +1,138 @@
+@layer features {
+  /* Bottom dock: readout + Key and AGL/MSL, hour rail, day buttons. Height follows content; --dock-clearance publishes it. */
+  .map-controls {
+    position: absolute;
+    z-index: 2;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .map-dock {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "readout key" "rail rail" "days days";
+    /* A wider row gap keeps a gloved press on a day button off the hour rail above it. */
+    gap: 10px 8px;
+    flex: 0 1 820px;
+    width: min(820px, 100%);
+    padding: 8px;
+    align-items: center;
+    border-radius: 13px;
+    border: 1px solid var(--av-border);
+    background: var(--av-surface-glass);
+    backdrop-filter: blur(10px);
+    box-shadow: var(--av-shadow-card);
+    color: var(--av-text);
+    pointer-events: auto;
+  }
+  @media (min-width: 761px) {
+    .map-dock {
+      grid-template-columns: 228px minmax(0, 1fr);
+      grid-template-areas: "readout rail" "key days";
+      column-gap: 14px;
+    }
+  }
+  .distance-scale {
+    position: absolute;
+    z-index: 1;
+    left: 0;
+    bottom: calc(100% + 6px);
+    margin: 0;
+    border: 1px solid var(--av-text-muted);
+    border-top: 0;
+    padding: 0 3px 1px;
+    background: color-mix(in srgb, var(--av-surface-glass) 76%, transparent);
+    font-size: 9px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .capsule-legend { position: static; flex: none; }
+  .capsule-legend:not([hidden]) { grid-area: key; display: flex; align-items: center; }
+  @media (max-width: 760px) {
+    .capsule-legend:not([hidden]) { justify-self: end; }
+  }
+  .capsule-spectrum-lip {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    left: 11px;
+    right: 11px;
+    height: 3px;
+    border-radius: 0 0 999px 999px;
+    background: var(--swatch-bg);
+    opacity: 0.95;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .capsule-spectrum-lip[data-muted] { opacity: 0.25; }
+  .capsule-inline-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* The Key button and AGL | MSL: 28 px pills with 44 px touch targets; the 6 px gap keeps neighbours from overlapping. */
+  .capsule-key-trigger, .capsule-ref-seg { height: 28px; border: 1px solid var(--av-border); border-radius: 8px; background: var(--av-surface-subtle); }
+  .capsule-key-trigger {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 7px;
+    color: var(--av-text-strong);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  .capsule-key-trigger:hover, [open] > .capsule-key-trigger { background: var(--av-surface-hover); }
+  .capsule-key-trigger:focus-visible { outline-offset: var(--av-focus-inset); }
+  .capsule-key-trigger::before { content: ''; position: absolute; inset: -9px -3px; }
+  /* The layer's colour ramp, drawn as a small legend bar, is the Key button's icon. */
+  .capsule-key-swatch { display: inline-block; width: 22px; height: 12px; border-radius: 3px; background: var(--swatch-bg); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
+  /* AGL | MSL: both visible, the active one filled; off the Lift field it stays in place, dimmed, and says why. */
+  .capsule-ref-seg { display: inline-flex; padding: 2px; }
+  .capsule-ref-seg:has(> [aria-disabled="true"]) { opacity: var(--av-disabled); }
+  .capsule-ref-option {
+    position: relative;
+    min-width: 36px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--av-text-muted);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  /* 44 px tall targets; each half's touch area widens to 44 px without changing the pill. */
+  .capsule-ref-option::before { content: ''; position: absolute; inset: -11px 0; }
+  .capsule-ref-option::after { content: ''; position: absolute; inset: -11px -4px; }
+  .capsule-ref-option[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); box-shadow: var(--av-shadow-raised); cursor: default; }
+  .capsule-ref-option:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .capsule-ref-option:disabled { cursor: default; }
+  @media (max-width: 400px) { .capsule-ref-option { min-width: 32px; padding: 0 6px; } }
+
+  @media (max-height: 560px) and (min-width: 600px) {
+    .map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }
+    /* Readout and controls beside the rail and days, as on desktop: two rows instead of three. */
+    .map-dock { grid-template-columns: 228px minmax(0, 1fr); grid-template-areas: "readout rail" "key days"; column-gap: 14px; }
+    .capsule-legend:not([hidden]) { justify-self: start; }
+  }
+  @media (max-width: 760px) {
+    .distance-scale { bottom: calc(100% + 56px); }
+    .app:has(.point-summary:not([hidden])) .distance-scale { visibility: hidden; }
+  }
+}

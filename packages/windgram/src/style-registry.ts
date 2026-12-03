@@ -1,15 +1,18 @@
+/** The host page's cascade layer for package sheets; the host declares where it sits (preview: `src/styles/index.css`). */
+const STYLE_LAYER = 'features';
 const installedIdsByDoc = new WeakMap<object, Set<string>>();
 const sheetCacheByCtor = new WeakMap<object, Map<string, CSSStyleSheet>>();
 
 /**
  * Installs a stylesheet once per owner Document, preferring Constructable Stylesheets
  * (`adoptedStyleSheets`) for zero-DOM-node shared CSS bytecode and falling back to a
- * deduplicated `<style id>` element in headless test DOMs.
+ * deduplicated `<style id>` element in headless test DOMs. Both wrap the sheet in `@layer features`.
  */
-export function adoptDocumentStyleSheet(owner: Document | undefined, id: string, cssText: string): void {
+export function adoptDocumentStyleSheet(owner: Document | undefined, id: string, css: string): void {
   if (!owner) return;
   let installed = installedIdsByDoc.get(owner);
   if (installed?.has(id)) return;
+  const cssText = `@layer ${STYLE_LAYER} {\n${css}\n}`;
 
   const SheetCtor = (owner.defaultView as (Window & { CSSStyleSheet?: typeof CSSStyleSheet }) | null | undefined)?.CSSStyleSheet
     ?? (typeof CSSStyleSheet === 'function' ? CSSStyleSheet : undefined);

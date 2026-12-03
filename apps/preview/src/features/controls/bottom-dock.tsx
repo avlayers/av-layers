@@ -61,13 +61,13 @@ function ReferenceToggle(props: {
   onPrepareLayer: (layer: 'lift' | LayerId) => void;
 }) {
   return (
-    <div id="reference" role="group" aria-label="Lift reference" hidden={props.referenceOff !== null}>
+    <div id="reference" class="reference" role="group" aria-label="Lift reference" hidden={props.referenceOff !== null}>
       {(['agl', 'msl'] as const).map(reference => (
         <button
           key={reference}
           id={`ref-${reference}`}
           type="button"
-          class={props.reference === reference ? 'ref is-selected' : 'ref'}
+          class="ref"
           aria-pressed={props.reference === reference}
           disabled={props.disabled}
           onPointerEnter={() => props.onPrepareLayer(liftLayerFor(reference))}
@@ -87,13 +87,13 @@ function ScaleStops(props: { model: LegendModel }) {
       <div class="ribbon-scale">
         {props.model.stops.map((stop, index) => (
           <div key={index} class="ribbon-stop">
-            <span style={{ background: stop.color }} />
+            <span style={{ '--swatch-bg': stop.color }} />
             <span>{stop.label}</span>
           </div>
         ))}
       </div>
       {props.model.veil ? (
-        <p class="ribbon-veil"><span class="mini-chip"><i style={{ background: props.model.veil.color }} />{props.model.veil.label}</span></p>
+        <p class="ribbon-veil"><span class="mini-chip"><i style={{ '--swatch-bg': props.model.veil.color }} />{props.model.veil.label}</span></p>
       ) : null}
     </div>
   );
@@ -108,7 +108,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
     <div class="ribbon-key-body">
       <div class="capsule-popover-controls">
         <div class="capsule-popover-row">
-          <span id="lift-units">{props.unitLabel}</span>
+          <span class="lift-units">{props.unitLabel}</span>
           <ReferenceToggle
             reference={props.reference}
             referenceOff={props.referenceOff}
@@ -117,10 +117,10 @@ function LayerKeyBody(props: ResolvedDockProps) {
             onPrepareLayer={props.onPrepareLayer}
           />
         </div>
-        <label id="opacity-label" class="capsule-opacity-row" aria-label="Layer opacity">
+        <label class="opacity-label capsule-opacity-row" aria-label="Layer opacity">
           <span class="capsule-opacity-title">Opacity</span>
           <input
-            id="opacity"
+            id="opacity" class="opacity"
             aria-label="Layer opacity"
             type="range" min="0" max="1" step="0.05"
             value={props.opacity}
@@ -129,7 +129,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
             onInput={event => props.onOpacity(Number((event.currentTarget as HTMLInputElement).value))}
             onChange={props.onOpacityReset}
           />
-          <span id="opacity-readout">{opacityPct}</span>
+          <span class="opacity-readout">{opacityPct}</span>
         </label>
         {props.model ? (
           <div class="capsule-popover-scale">
@@ -156,7 +156,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
         <div id="legend-convergence-lines" class="mini-scale-block">
           <p class="mini-scale-label">Convergence lines</p>
           <p>{props.linesNote}</p>
-          {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="hover-encoding-pill" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence</button> : null}
+          {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="key-action" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence</button> : null}
         </div>
       ) : null}
       {props.cloudsVisible ? (
@@ -165,7 +165,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
           <div class="mini-scale-row">
             {cloudStops.map(stop => (
               <span key={stop.label} class="mini-chip">
-                <i style={{ background: stop.color }} />
+                <i style={{ '--swatch-bg': stop.color }} />
                 {stop.label}
               </span>
             ))}
@@ -178,7 +178,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
           <div class="mini-scale-row">
             {rainStops.map(stop => (
               <span key={stop.label} class="mini-chip">
-                <i style={{ background: stop.color }} />
+                <i style={{ '--swatch-bg': stop.color }} />
                 {stop.label}
               </span>
             ))}
@@ -202,28 +202,31 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
   return (
     <aside id="legend" class="capsule-legend" hidden={!model}>
       <div
-        class={props.liftVisible ? 'capsule-spectrum-lip' : 'capsule-spectrum-lip is-muted'}
-        style={{ background: gradient }}
+        class="capsule-spectrum-lip"
+        data-muted={props.liftVisible ? undefined : ''}
+        style={{ '--swatch-bg': gradient }}
         aria-hidden="true"
       />
       <div class="capsule-inline-controls">
-        <details id="legend-key" class="ribbon-key capsule-key">
+        <details id="legend-key" class="pop ribbon-key capsule-key">
           <summary id="legend-key-toggle" class="capsule-key-trigger" title="Layer key and opacity" aria-label={`Layer key${rangeText ? ` ${rangeText}` : ''}, opacity ${opacityPct}`}>
             {/* The layer's own colour ramp is the icon; the label lives in aria-label and the tooltip. */}
-            <span class="capsule-key-swatch" style={{ background: gradient }} aria-hidden="true" />
+            <span class="capsule-key-swatch" style={{ '--swatch-bg': gradient }} aria-hidden="true" />
           </summary>
           <LayerKeyBody {...props} />
         </details>
         {(
           // Both references stay visible with the active one filled, so it reads as a two-way switch; off the Lift field it stays, dimmed.
-          <div class={props.referenceOff ? 'capsule-ref-seg is-off' : 'capsule-ref-seg'} role="group" aria-label="Lift reference" title={props.referenceOff ?? undefined}>
+          <div class="capsule-ref-seg" role="group" aria-label="Lift reference">
+            {props.referenceOff ? <span id="reference-off" class="sr-only">{props.referenceOff}</span> : null}
             {(['agl', 'msl'] as const).map(reference => (
               <button
                 key={reference}
                 type="button"
-                class={props.reference === reference ? 'capsule-ref-option is-selected' : 'capsule-ref-option'}
+                class="capsule-ref-option"
                 aria-pressed={props.reference === reference}
                 aria-disabled={props.referenceOff ? 'true' : undefined}
+                aria-describedby={props.referenceOff ? 'reference-off' : undefined}
                 disabled={props.disabled}
                 title={props.referenceOff ?? (reference === 'agl' ? 'Lift above ground level' : 'Lift above mean sea level')}
                 onPointerEnter={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
@@ -278,12 +281,12 @@ export function BottomDock(props: BottomDockProps) {
   const resolved: ResolvedDockProps = { ...props, model, unitLabel };
 
   return (
-    <div id="map-controls">
-      <div id="map-dock" data-has-legend={model ? 'true' : 'false'}>
-        <p id="distance-scale" aria-label="Map scale" style={{ width: `${props.scaleWidth}px` }}>{props.scaleText}</p>
+    <div id="map-controls" class="map-controls">
+      <div id="map-dock" class="map-dock">
+        <p class="distance-scale" aria-label="Map scale" style={{ width: `${props.scaleWidth}px` }}>{props.scaleText}</p>
         <CapsuleLegendChrome {...resolved} />
-        <footer id="timebar">
-          <div id="compact-timeline" />
+        <footer class="timebar">
+          <div id="compact-timeline" class="compact-timeline-host" />
           <input
             id="time" class="sr-only" aria-hidden="true" type="range" min="0" max={Math.max(0, props.frameCount - 1)} step="1"
             value={props.selectedIndex} aria-label="Forecast time" tabindex={-1}

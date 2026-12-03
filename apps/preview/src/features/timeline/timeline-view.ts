@@ -4,6 +4,7 @@ import { monotonicStops, ribbonGradient } from './solar-day';
 import type { FrameWindow } from './timeline-frame-window';
 import type { DayTarget } from './timeline-gesture';
 import type { PreviewDraw } from '../raster/raster-overview';
+import { glyphHtml } from '../../ui/glyphs';
 import './compact-timeline.css';
 
 /**
@@ -57,13 +58,12 @@ interface DayHandlers {
   resized(): void;
 }
 
-const NEUTRAL = '#e7edf2';
 const TICKS = ['00', '03', '06', '09', '12', '15', '18', '21', '24'] as const;
 const SNAP_GHOST_MIN_PX = 3.5;
 const LOUPE_HALF_PX = 44;
 const WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short' };
 const LONG_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' };
-const MOON_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="#f6f1e4" d="M9.6 1.6a6.2 6.2 0 1 0 4.6 10.6A6.8 6.8 0 1 1 9.6 1.6z"/></svg>';
+const MOON_SVG = glyphHtml('moon', { width: 13, height: 13 });
 
 function dayButtonLabel(day: string): string {
   const weekday = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', WEEKDAY);
@@ -204,10 +204,11 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
       if (minGap > 0 && previous !== undefined && minuteToX(scale, minute) - minuteToX(scale, Number(previous) * 60) < minGap) continue;
       kept.push(label);
     }
-    ticks.classList.toggle('is-folded', !scale.linear);
+    ticks.toggleAttribute('data-folded', !scale.linear);
     ticks.replaceChildren(...kept.map(label => {
       const minute = Number(label) * 60;
-      const tick = el('span', `ct-tick${minute === 0 ? ' is-start' : minute === DAY_MINUTES ? ' is-end' : ''}`, label);
+      const tick = el('span', 'ct-tick', label);
+      if (minute === 0 || minute === DAY_MINUTES) tick.dataset.edge = minute === 0 ? 'start' : 'end';
       tick.style.left = percent(placeMinute(scale, minute === DAY_MINUTES ? DAY_MINUTES - 0.001 : minute));
       return tick;
     }));
@@ -233,7 +234,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
     decorationKey = key;
     const solar = group ? win.daySolar(group.day) : { stops: null, bounds: null };
     const warped = solar.stops ? solar.stops.map(stop => ({ color: stop.color, at: placeMinute(scale, stop.at / 100 * DAY_MINUTES) * 100 })) : null;
-    ribbon.style.background = warped ? ribbonGradient(monotonicStops(warped)) : NEUTRAL;
+    ribbon.style.background = warped ? ribbonGradient(monotonicStops(warped)) : '';
+    track.toggleAttribute('data-empty', !warped);
     paintHatches(scale, group ? dayHatchFractions(win.frames, group.indices, win.timeZone) : []);
     paintCoarse(scale, group ? coarseSpanFractions(win.frames, group.indices, win.timeZone) : []);
     paintTicks(scale);
@@ -259,7 +261,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
     const snapped = comparisonMinute !== null && !!local && local.hour * 60 + local.minute !== comparisonMinute;
     const text = showing || (snapped ? `Nearest to ${clockLabel(comparisonMinute)}` : '');
     note.textContent = text;
-    note.classList.toggle('is-showing', Boolean(showing));
+    note.toggleAttribute('data-showing', Boolean(showing));
     if (text) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
   }
 
@@ -306,9 +308,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
       const available = Boolean(group?.indices.length);
       const selected = Boolean(group && group.day === selectedDay && available);
       const inWindow = Boolean(group && available && highlightedDays.has(group.day));
-      button.classList.toggle('is-selected', selected);
-      button.classList.toggle('is-in-window', inWindow);
-      button.classList.toggle('is-unavailable', !available);
+      button.toggleAttribute('data-in-window', inWindow);
+      button.toggleAttribute('data-unavailable', !available);
       button.setAttribute('aria-pressed', String(selected));
       button.disabled = off || !available;
     });
@@ -316,7 +317,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
 
   function render(paint: ViewPaint): void {
     const { scale, width } = paint;
-    root.classList.toggle('is-scrubbing', paint.scrubMinute !== null);
+    root.toggleAttribute('data-scrubbing', paint.scrubMinute !== null);
     const off = win.off();
     paintDayButtons(off);
     paintTime(paint);
@@ -339,7 +340,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
       thumb.setAttribute('aria-hidden', 'true');
       const canvas = el('canvas', 'ct-day-canvas');
       canvases.set(button, canvas);
-      const thumbTime = el('span', 'ct-day-thumb-time');
+      const thumbTime = el('span', 'pill ct-day-thumb-time');
       thumbTime.setAttribute('hidden', '');
       thumbTimes.set(button, thumbTime);
       thumb.append(canvas, thumbTime);
@@ -388,7 +389,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
       const button = dayButtons.find(candidate => candidate.dataset.day === day);
       if (!button) return;
       if (button.classList.contains('has-thumb') !== (state !== 'unavailable')) button.classList.toggle('has-thumb', state !== 'unavailable');
-      if (button.classList.contains('is-pending') !== (state === 'pending')) button.classList.toggle('is-pending', state === 'pending');
+      if ((button.getAttribute('aria-busy') === 'true') !== (state === 'pending')) button.setAttribute('aria-busy', String(state === 'pending'));
       const badge = thumbTimes.get(button), frame = index >= 0 ? win.frames[index] : undefined;
       const local = frame ? localTimeFromMs(Date.parse(frame.validTime), win.timeZone) : null;
       const minute = local ? local.hour * 60 + local.minute : null;
@@ -422,12 +423,12 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
     setReadiness(ready, total, loading) {
       if (!(total > 0) || (ready >= total && !loading)) {
         progress.setAttribute('hidden', '');
-        progress.classList.toggle('is-loading', false);
+        progress.removeAttribute('aria-busy');
         return;
       }
       const ratio = ready >= total ? 1 : Math.min(1, Math.max(0.06, ready / total));
       progressBar.style.transform = `scaleX(${Math.round(ratio * 1000) / 1000})`;
-      progress.classList.toggle('is-loading', Boolean(loading && ready >= total));
+      if (loading && ready >= total) progress.setAttribute('aria-busy', 'true'); else progress.removeAttribute('aria-busy');
       progress.removeAttribute('hidden');
     },
     setHighlightedDays(nextDays) {
@@ -438,7 +439,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
       dayButtons.forEach((button, index) => {
         const group = win.days[index];
         const available = Boolean(group?.indices.length);
-        button.classList.toggle('is-in-window', Boolean(group && available && highlightedDays.has(group.day)));
+        button.toggleAttribute('data-in-window', Boolean(group && available && highlightedDays.has(group.day)));
       });
     },
     destroy() {

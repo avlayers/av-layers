@@ -1,5 +1,6 @@
 import type { GeoPoint, UnitSystem } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Glyph } from '../../ui/glyphs';
 import { formatAway, formatPlace, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
@@ -67,17 +68,15 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
   let row = 0;
 
   return (
-    <div id="site-search" ref={box}>
+    <div id="site-search" class="site-search" ref={box}>
       <button
-        id="site-search-open" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
+        id="site-search-open" class="site-search-open rail-button glass" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
         onPointerEnter={prepare} onFocus={prepare} onClick={() => { prepare(); if (open) close(false); else setOpen(true); }}
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-          <circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" />
-        </svg>
+        <Glyph id="search" width={18} height={18} />
       </button>
       {open ? (
-        <div id="site-search-panel">
+        <div id="site-search-panel" class="site-search-panel glass">
           <input
             ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
@@ -94,7 +93,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
               }
             }}
           />
-          <div id="site-search-results" role="listbox" aria-label="Launches">
+          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches">
             {groups.map(group => (
               <div key={group.title} role="group" aria-label={group.title}>
                 <p class="site-search-title" aria-hidden="true">{group.title}</p>

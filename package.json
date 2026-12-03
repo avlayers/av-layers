@@ -49,6 +49,7 @@
     "test:frontend": "vitest run --project unit apps/preview packages/client packages/windgram",
     "check:frontend": "pnpm lint && pnpm typecheck && pnpm test:frontend && pnpm --filter @av/preview build",
     "visual-check": "node --import tsx scripts/visual-check.ts",
+    "preview:screens": "node --import tsx scripts/visual-check.ts --screens",
     "api-golden": "node --import tsx scripts/api-golden.ts"
   },
   "devDependencies": {

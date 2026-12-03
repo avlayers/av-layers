@@ -3,8 +3,17 @@ import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import { createServices, fixtureModel, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
-import './styles/tokens.css';
-import './styles/app.css';
+import './styles/index.css';
+import './app-layout.css';
+import './features/controls/model-picker.css';
+import './features/controls/field-row.css';
+import './features/controls/right-rail.css';
+import './features/sites/site-search.css';
+import './features/location/location.css';
+import './features/controls/dock.css';
+import './features/controls/key.css';
+import './features/point/point-card.css';
+import './features/lift-map/reticle.css';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing element #app');
@@ -13,7 +22,8 @@ let activeApp: PreviewApp | null = null;
 
 function showError(error: unknown): void {
   const box = document.createElement('p');
-  box.className = 'toast is-error';
+  box.className = 'toast glass';
+  box.dataset.tone = 'error';
   box.setAttribute('role', 'alert');
   box.textContent = error instanceof Error ? error.message : String(error);
   root!.append(box);

@@ -1,0 +1,20 @@
+/* Element defaults every page shares; `:where(.app)` scopes the app page at element specificity. */
+:focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
+/* deck.gl writes an inline `outline: none` on the map canvas; its ring draws inward. */
+.maplibregl-canvas:focus-visible { outline: 2px solid var(--av-focus) !important; outline-offset: var(--av-focus-inset); }
+/* One ring: MapLibre's focus glow gives way to the base outline. */
+.maplibregl-ctrl-attrib-button:focus { box-shadow: none; }
+:where(.app) button { font: 13px/1 ui-sans-serif, system-ui, sans-serif; }
+:where(.app) button:disabled { opacity: var(--av-disabled); cursor: default; }
+:where(.app) table { width: 100%; border-collapse: collapse; font-size: 11px; }
+:where(.app) :is(th, td) { padding: 3px 4px; border-bottom: 1px solid var(--av-border-subtle); text-align: left; white-space: nowrap; }
+:where(.app) th { color: var(--av-text-muted); font-weight: 650; }
+/* <kbd> names a key in the shortcut list, the legend and the Field card. */
+:where(.app) kbd { font: 600 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--av-keycap-edge); border-radius: 4px; background: var(--av-keycap); color: var(--av-keycap-ink); }
+/* MapLibre keeps its own attribution link colour. */
+:where(.app) a:where(:not(.maplibregl-ctrl-attrib a)) { color: var(--av-link); }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Important reverses layer order, so this beats every later layer. */
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

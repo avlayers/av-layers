@@ -55,10 +55,5 @@ export const chart: ThemeRecord<'chart'> = {
     borderMajor: 'rgba(92, 76, 108, 0.76)', borderMinor: 'rgba(116, 102, 128, 0.52)',
     aeroText: '#134074', peakText: '#1b4332', waterText: '#1d6396', waterHalo: 'rgba(250, 248, 242, 0.90)',
     placeText: '#1c1917', poiText: '#57534e', siteMarker: '#c2410c', textHalo: 'rgba(253, 251, 246, 0.92)'
-  },
-  glyph: [
-    { tag: 'ellipse', attrs: { cx: '12', cy: '13', rx: '9.2', ry: '6.4' } },
-    { tag: 'ellipse', attrs: { cx: '12.4', cy: '12.6', rx: '5.8', ry: '3.8' } },
-    { tag: 'ellipse', attrs: { cx: '12.8', cy: '12.2', rx: '2.4', ry: '1.5' } }
-  ]
+  }
 };

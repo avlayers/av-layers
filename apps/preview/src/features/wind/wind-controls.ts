@@ -1,19 +1,19 @@
 import './wind-controls.css';
 import { prefersReducedMotion } from '../../platform/motion';
+import { glyphHtml } from '../../ui/glyphs';
 import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
   WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS as STOPS,
-  WIND_STYLE_LABELS as STYLE_LABELS, compactWindHeight, WIND_STYLES as STYLES, windStopLabel as stopLabel, windStopValue as stopValue,
-  type StoredWindPreferences, type WindControlState, type WindHeight, type WindStatus, type WindStyle, type WindUnits
+  windStopLabel as stopLabel, windStopValue as stopValue,
+  type StoredWindPreferences, type WindControlState, type WindHeight, type WindStatus, type WindUnits
 } from './wind-model';
 
-export type { WindControlState,     } from './wind-model';
+export type { WindControlState } from './wind-model';
 
 export interface WindControlsOptions {
   onChange(state: WindControlState): void;
   onCommit?(): void;
   initial?: Partial<Pick<WindControlState, 'style' | 'visible' | 'paused' | 'height'>>;
-  showTrigger?: boolean;
 }
 
 export interface WindControls {
@@ -25,29 +25,12 @@ export interface WindControls {
   destroy(): void;
 }
 
-const svg = (w: number, h: number, vw: number, vh: number, attrs: string, body: string) =>
-  `<svg viewBox="0 0 ${vw} ${vh}" width="${w}" height="${h}" ${attrs}>${body}</svg>`;
-const stroke = 'fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"';
-const eyeBase = '<path d="M1.5 6s2.6-4.2 6.5-4.2S14.5 6 14.5 6s-2.6 4.2-6.5 4.2S1.5 6 1.5 6Z"/><circle cx="8" cy="6" r="1.8"/>';
 const ICONS = {
-  trails: svg(18, 15, 20, 16, stroke, '<path d="M2 4.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 8.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 12.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4"/>'),
-  barbs: svg(18, 15, 20, 16, stroke, '<circle cx="4.5" cy="13" r="1.4"/><path d="M5.5 11.8 14.8 2.5m0 0 3.2 2.6m-5.8 0 2.6 2.1"/>'),
-  hybrid: svg(18, 15, 20, 16, stroke, '<path d="M1.8 5c2.8-2.2 5.2 2.2 8.2 0s4.4-1.6 6.5.3M1.8 10.2c2.4-1.8 4.4 1.6 7 0"/><path d="M11.2 13.8 17 5.6m0 0 2.2 2"/>'),
-  windMini: svg(11, 9, 16, 12, stroke, '<path d="M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2"/>'),
-  tol: svg(11, 11, 16, 16, stroke, '<path d="M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10"/>'),
-  sfc: svg(12, 11, 16, 15, stroke, '<path d="M2 6.5c2.2-1.8 4.2 1.8 6.4 0s3.4-1.4 5.6.3"/><path d="M1.5 11h13M4.5 11l-1.5 2.4M8.8 11l-1.5 2.4M13.1 11l-1.5 2.4"/>'),
-  eye: svg(14, 11, 16, 12, 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"', eyeBase),
-  'eye-off': svg(14, 11, 16, 12, 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"', `${eyeBase}<path d="m2 1.2 12 9.6"/>`),
-  pause: svg(9, 11, 10, 12, 'fill="currentColor"', '<rect x="1" y="1" width="3" height="10" rx="0.8"/><rect x="6" y="1" width="3" height="10" rx="0.8"/>'),
-  play: svg(9, 11, 10, 12, 'fill="currentColor"', '<path d="M1.5 1.2v9.6L9.2 6z"/>')
+  windMini: glyphHtml('wind-mini', { width: 11, height: 9 }),
+  tol: glyphHtml('tol', { width: 11, height: 11 }),
+  sfc: glyphHtml('ground', { width: 12, height: 11 })
 } as const;
 type IconName = keyof typeof ICONS;
-
-const STYLE_SHORT_NAMES: Record<WindStyle, string> = {
-  trails: 'Flow',
-  barbs: 'Barbs',
-  hybrid: 'Mix'
-};
 
 const attr = (n: Element, map: Record<string, string | boolean>) => { for (const [k, v] of Object.entries(map)) n.setAttribute(k, String(v)); };
 
@@ -63,9 +46,9 @@ function compactTickValue(v: number): string {
   return v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v);
 }
 
+/** The wind height rail (top of lift, fixed heights, ground) and its status line; style and visibility live in the ⋯ menu. */
 export function createWindControls(parent: HTMLElement, options: WindControlsOptions): WindControls {
   const doc = parent.ownerDocument, stored = readStored(), init = options.initial;
-  const showTrigger = options.showTrigger !== false;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const n = doc.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; return n;
   };
@@ -84,54 +67,11 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   let delivered = state, committed = state, committedFixedHeight = fixedHeight, changeRequest: number | null = null;
   let pendingCommit = false;
 
-  const root = el('div', 'wind-controls'), menu = el('div', 'wind-controls-menu'), trigger = btn('wind-controls-trigger');
-  if (!showTrigger) {
-    menu.hidden = true;
-    attr(root, { 'data-rail-only': 'true' });
-  }
-  attr(trigger, { 'aria-haspopup': 'dialog', 'aria-controls': 'wind-controls-popup' });
-  const triggerGlyph = el('span', 'wind-controls-trigger-glyph');
-  const triggerMeta = el('span', 'wind-controls-trigger-meta');
-  triggerMeta.setAttribute('aria-hidden', 'true');
-  const triggerState = el('span', 'wind-controls-trigger-state');
-  trigger.append(triggerGlyph, triggerMeta, triggerState);
-
-  const popup = el('div', 'wind-controls-popup');
-  popup.hidden = true; popup.id = 'wind-controls-popup'; attr(popup, { role: 'dialog', 'aria-label': 'Wind display' });
-
-  const popupHead = el('div', 'wind-controls-head');
-  popupHead.setAttribute('aria-hidden', 'true');
-  const popupTitle = el('span', 'wind-controls-head-title', 'Wind');
-  const popupLevel = el('span', 'wind-controls-head-level');
-  popupHead.append(popupTitle, popupLevel);
-
-  const styleGroup = el('div', 'wind-controls-styles');
-  attr(styleGroup, { role: 'radiogroup', 'aria-label': 'Wind style' });
-  const styleButtons = new Map<WindStyle, HTMLButtonElement>();
-  for (const style of STYLES) {
-    const choice = btn('wind-controls-style');
-    attr(choice, { role: 'radio', 'aria-label': STYLE_LABELS[style] });
-    const caption = el('span', 'wind-controls-style-caption', STYLE_SHORT_NAMES[style]);
-    caption.setAttribute('aria-hidden', 'true');
-    choice.append(icon(style, 'wind-controls-style-icon'), caption);
-    choice.addEventListener('click', () => { selectStyle(style); closeMenu(true); });
-    styleButtons.set(style, choice); styleGroup.append(choice);
-  }
-
-  const actionGroup = el('div', 'wind-controls-actions');
-  attr(actionGroup, { role: 'group', 'aria-label': 'Wind actions' });
-  const visibility = btn('wind-controls-action'), visibilityIcon = el('span', 'wind-controls-action-icon'), visibilityLabel = el('span', 'wind-controls-action-label');
-  visibility.append(visibilityIcon, visibilityLabel);
-  const pause = btn('wind-controls-action'), pauseIcon = el('span', 'wind-controls-action-icon'), pauseLabel = el('span', 'wind-controls-action-label');
-  pause.append(pauseIcon, pauseLabel);
-  actionGroup.append(visibility, pause);
-  popup.append(popupHead, styleGroup, actionGroup);
-  menu.append(trigger, popup);
-
-  const statusLine = el('p', 'wind-controls-status');
+  const root = el('div', 'wind-controls');
+  const statusLine = el('p', 'wind-controls-status glass');
   attr(statusLine, { role: 'status', 'aria-live': 'polite' }); statusLine.hidden = true;
 
-  const rail = el('div', 'wind-controls-rail');
+  const rail = el('div', 'wind-controls-rail glass');
   attr(rail, { role: 'group', 'aria-label': 'Wind altitude' });
   const railHead = el('div', 'wind-controls-rail-head');
   railHead.setAttribute('aria-hidden', 'true');
@@ -172,7 +112,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   surface.append(surfaceSr, surfaceRow);
 
   axis.append(range, readout); scale.append(unitLine, axis); rail.append(railHead, lift, scale, surface);
-  root.append(menu, statusLine, rail); parent.appendChild(root);
+  root.append(statusLine, rail); parent.appendChild(root);
 
   const snapshot = (): WindControlState => Object.freeze({ ...state });
   const sameState = (a: WindControlState, b: WindControlState) => a.height === b.height && a.style === b.style && a.visible === b.visible && a.paused === b.paused;
@@ -200,8 +140,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   };
 
   function renderStatus(): void {
-    attr(root, { 'data-status': status, 'data-quality': overview ? 'overview' : 'detail' });
-    trigger.setAttribute('aria-busy', String(state.visible && status === 'loading'));
+    attr(root, { 'data-status': status, 'data-quality': overview ? 'overview' : 'detail', 'aria-busy': state.visible && status === 'loading' });
     const text = status !== 'ready' ? STATUS_LABELS[status] : '';
     statusLine.textContent = text; statusLine.hidden = !state.visible || !text;
   }
@@ -223,54 +162,16 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
     readout.style.setProperty('--wind-controls-position', fixedPos);
     trackFill.style.setProperty('--wind-controls-position', normPos);
     scale.setAttribute('data-height', numeric ? 'fixed' : String(state.height));
-    triggerMeta.textContent = compactWindHeight(typeof state.height === 'number' ? fixedHeight : state.height, units);
-    popupLevel.textContent = numeric ? valueText : state.height === 'lift' ? 'TOL (auto)' : 'Ground';
-    for (const [b, cls, sel] of [[lift, 'wind-controls-lift', state.height === 'lift'], [surface, 'wind-controls-surface', state.height === 'surface']] as const) {
-      b.setAttribute('aria-pressed', String(sel)); b.className = sel ? `${cls} is-selected` : cls;
-    }
+    lift.setAttribute('aria-pressed', String(state.height === 'lift'));
+    surface.setAttribute('aria-pressed', String(state.height === 'surface'));
   }
 
   function render(): void {
-    attr(root, { 'data-style': state.style, 'data-visible': state.visible, 'data-paused': state.paused });
-    const pausedActive = state.visible && state.paused && state.style !== 'barbs';
-    triggerGlyph.innerHTML = ICONS[state.style];
-    triggerState.innerHTML = !state.visible ? ICONS['eye-off'] : pausedActive ? ICONS.pause : '';
-    triggerState.hidden = !(!state.visible || pausedActive);
-    attr(trigger, { 'aria-label': `Wind controls, ${STYLE_LABELS[state.style]}, ${!state.visible ? 'off' : pausedActive ? 'paused' : 'visible'}`, 'aria-expanded': !popup.hidden });
-    for (const style of STYLES) {
-      const choice = styleButtons.get(style)!, selected = style === state.style;
-      choice.className = selected ? 'wind-controls-style is-selected' : 'wind-controls-style';
-      choice.setAttribute('aria-checked', String(selected)); choice.tabIndex = selected ? 0 : -1;
-    }
-    visibilityIcon.innerHTML = state.visible ? ICONS.eye : ICONS['eye-off'];
-    visibilityLabel.textContent = state.visible ? 'On' : 'Off';
-    attr(visibility, { 'aria-label': state.visible ? 'Hide wind' : 'Show wind', 'aria-pressed': state.visible });
-    pause.disabled = !(state.visible && state.style !== 'barbs');
-    pauseIcon.innerHTML = state.paused ? ICONS.play : ICONS.pause;
-    pauseLabel.textContent = state.paused ? 'Play' : 'Pause';
-    attr(pause, { 'aria-label': state.paused ? 'Resume wind' : 'Pause wind', 'aria-pressed': state.paused });
+    root.toggleAttribute('data-visible', state.visible);
     renderStatus(); renderHeight();
   }
 
-  const selectStyle = (style: WindStyle) => { if (!destroyed) { state = { ...state, style, visible: true }; render(); notify(true); } };
   const selectHeight = (height: WindHeight) => { if (!destroyed && state.height !== height) { state = { ...state, height }; renderHeight(); notify(true); } };
-  const setMenu = (open: boolean, focusTarget: boolean) => {
-    if (destroyed || popup.hidden === !open) return;
-    popup.hidden = !open; trigger.setAttribute('aria-expanded', String(open));
-    if (focusTarget) (open ? styleButtons.get(state.style) : trigger)?.focus({ preventScroll: true });
-  };
-  const closeMenu = (restoreFocus: boolean) => setMenu(false, restoreFocus);
-
-  trigger.addEventListener('click', event => { const kb = 'detail' in event && event.detail === 0; setMenu(popup.hidden, kb); });
-  styleGroup.addEventListener('keydown', event => {
-    const k = event.key, off = k === 'ArrowRight' || k === 'ArrowDown' ? 1 : k === 'ArrowLeft' || k === 'ArrowUp' ? -1 : 0;
-    if (!off && k !== 'Home' && k !== 'End') return;
-    event.preventDefault();
-    const next = k === 'Home' ? 0 : k === 'End' ? STYLES.length - 1 : (STYLES.indexOf(state.style) + off + STYLES.length) % STYLES.length;
-    selectStyle(STYLES[next]); styleButtons.get(STYLES[next])?.focus({ preventScroll: true });
-  });
-  visibility.addEventListener('click', () => { if (!destroyed) { state = { ...state, visible: !state.visible }; render(); notify(true); } });
-  pause.addEventListener('click', () => { if (!destroyed && !pause.disabled) { state = { ...state, paused: !state.paused }; render(); notify(true); } });
   lift.addEventListener('click', () => selectHeight('lift'));
   surface.addEventListener('click', () => selectHeight('surface'));
   let rangeGesture: { id: number; parked: 'surface' | 'lift' | null; cancelled: boolean } | null = null;
@@ -299,25 +200,6 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   range.addEventListener('pointerup', onRangeEnd); range.addEventListener('pointercancel', onRangeEnd);
   doc.addEventListener('pointerup', onRangeEnd, true); doc.addEventListener('pointercancel', onRangeEnd, true);
 
-  let focusPending = false, focusAtDismiss: Element | null = null;
-  const onPointerUp = (): void => {
-    if (!focusPending) return;
-    focusPending = false;
-    doc.removeEventListener('pointerup', onPointerUp, true); doc.removeEventListener('pointercancel', onPointerUp, true);
-    if (!destroyed && (doc.activeElement === focusAtDismiss || doc.activeElement === doc.body || !doc.activeElement)) trigger.focus({ preventScroll: true });
-  };
-  const onOutside = (event: PointerEvent): void => {
-    if (popup.hidden) return;
-    const target = event.target as Element | null;
-    if (target && menu.contains(target)) return;
-    closeMenu(false);
-    if (!target?.closest?.('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex],[contenteditable]:not([contenteditable="false"])') && !focusPending) {
-      focusPending = true; focusAtDismiss = doc.activeElement;
-      doc.addEventListener('pointerup', onPointerUp, true); doc.addEventListener('pointercancel', onPointerUp, true);
-    }
-  };
-  const onKeydown = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !popup.hidden) { event.preventDefault(); closeMenu(true); } };
-  doc.addEventListener('pointerdown', onOutside, true); doc.addEventListener('keydown', onKeydown);
   render();
 
   return {
@@ -344,9 +226,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
     destroy() {
       if (destroyed) return;
       cancelChange();
-      destroyed = true; focusPending = false; rangeGesture = null;
-      doc.removeEventListener('pointerdown', onOutside, true); doc.removeEventListener('pointerup', onPointerUp, true);
-      doc.removeEventListener('pointercancel', onPointerUp, true); doc.removeEventListener('keydown', onKeydown);
+      destroyed = true; rangeGesture = null;
       doc.removeEventListener('pointerup', onRangeEnd, true); doc.removeEventListener('pointercancel', onRangeEnd, true);
       root.remove();
     }

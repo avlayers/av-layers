@@ -1,0 +1,268 @@
+@layer features {
+  /* The point's map marker: written by point-marker.ts. */
+  .point-marker {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 2;
+    will-change: transform;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--av-marker);
+    border: 2px solid var(--av-accent-on);
+    box-shadow: var(--av-shadow-marker);
+    pointer-events: none;
+  }
+  /* Zero-Header-Row Point Windgram Card + Compact Bottom-Right Info Tooltip */
+  .point-card {
+    --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 176px)));
+    --av-wg-bar-reserve-right: 146px;
+    position: absolute;
+    z-index: 6;
+    top: 58px;
+    left: 12px;
+    width: min(650px, calc(100% - 76px));
+    max-height: calc(100dvh - 132px);
+    overflow: visible;
+    border-radius: 12px;
+    border: 1px solid var(--av-border);
+    padding: 5px 6px 5px;
+    background: var(--av-surface-glass);
+    box-shadow: var(--av-shadow-card);
+    color: var(--av-text);
+  }
+  .point-card:not([hidden]) { display: flex; flex-direction: column; }
+  /* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
+  .point-card[data-collapsed] { visibility: hidden; opacity: 0; pointer-events: none; }
+
+  /* ✕ on the Windgram, on its corner so it covers no chart. */
+
+  /* The point card: a fixed height in every state (loading, values, hazard, error). */
+  .point-summary {
+    position: absolute;
+    z-index: 6;
+    left: 0;
+    top: 0;
+    width: 350px;
+    height: 106px;
+    box-sizing: border-box;
+    padding: 6px 8px 8px 10px;
+    border-radius: 14px;
+    background: var(--av-surface);
+    color: var(--av-text);
+    box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-border);
+    font-variant-numeric: tabular-nums;
+  }
+  .point-summary:not([hidden]) { display: flex; flex-direction: column; }
+  .point-summary[data-offscreen] { visibility: hidden; }
+  .point-summary-tail {
+    position: absolute;
+    top: calc(var(--tail-y, 53px) - 8px);
+    width: 16px;
+    height: 16px;
+    background: inherit;
+    transform: rotate(45deg);
+    box-shadow: -2px 2px 3px color-mix(in srgb, var(--av-scrim) 16%, transparent);
+  }
+  .point-summary[data-side="right"] .point-summary-tail { left: -7px; }
+  .point-summary[data-side="left"] .point-summary-tail { right: -7px; box-shadow: 2px -2px 3px color-mix(in srgb, var(--av-scrim) 16%, transparent); }
+  .point-summary:not([data-side]) .point-summary-tail { display: none; }
+  .point-summary-head { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; min-width: 0; }
+  .point-launch { flex: none; }
+  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+  .point-summary-sub { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
+  .point-summary-sub[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
+  .point-hazard { flex: none; margin-left: 2px; padding: 1px 7px; border-radius: var(--av-radius-pill); background: var(--av-hazard); color: var(--av-text-inverse); font-size: 11px; font-weight: 750; white-space: nowrap; }
+  .point-head-tools { display: flex; gap: 4px; margin-left: auto; }
+  .point-close {
+    position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;
+    border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
+  }
+  /* A 44 px target around the 30 px button. */
+  .point-close::before { content: ''; position: absolute; inset: -7px -2px; }
+  .point-card-close { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
+  .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
+  .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
+  .point-rose { flex: none; overflow: visible; }
+  .rose-face { fill: var(--av-surface-subtle); stroke: var(--av-border); stroke-width: 1.2; }
+  .rose-face[data-hazard] { stroke: var(--av-hazard); stroke-width: 2.5; }
+  .rose-tick { stroke: var(--av-text-faint); stroke-width: 1.2; }
+  .rose-tick[data-north] { stroke-width: 2; stroke: color-mix(in srgb, var(--av-text-faint) 60%, var(--av-ink)); }
+  .rose-wedge { fill: var(--swatch-bg, var(--av-ink)); stroke: var(--av-ink); stroke-width: 1; stroke-linejoin: round; }
+  .rose-dir { text-anchor: middle; font-size: 12px; font-weight: 800; fill: var(--av-text); }
+  .point-summary-lines { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+  .point-line { display: flex; align-items: center; gap: 5px; height: 20px; overflow: hidden; color: var(--av-text-soft); font-size: 13px; white-space: nowrap; }
+  .point-ref, .point-muted { color: var(--av-text-muted); font-size: 11.5px; font-weight: 650; }
+  .point-ref { font-size: 10.5px; }
+  .point-line-lead { flex: none; display: grid; place-items: center; width: 30px; color: var(--av-text-muted); }
+  /* A value on the Windgram's colour for it; white and yellow tiers keep an edge on a light card. */
+  .tier-pill { display: inline-block; padding: 1px 7px; border-radius: var(--av-radius-pill); background: var(--swatch-bg, var(--av-surface-hover)); color: var(--swatch-ink, var(--av-text)); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); font-weight: 750; line-height: 17px; }
+  /* The Windgram inspection tile's lift badge. */
+  .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 8.5px; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
+  .point-summary-failed { margin: 0; color: var(--av-text-muted); font-size: 13px; }
+  .point-actions { display: flex; flex: none; flex-direction: column; gap: 6px; }
+  .point-action {
+    position: relative; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
+    border: 0; border-radius: 8px; background: var(--av-surface-hover); color: var(--av-text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .point-action::before { content: ''; position: absolute; inset: -3px -2px; }
+  .point-action[aria-disabled="true"], .point-close[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
+  .point-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+  .point-status {
+    flex: none;
+    margin: 4px 2px 0;
+    padding-right: var(--av-wg-bar-reserve-right, 146px);
+    color: var(--av-text-muted);
+    font-size: 11.5px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .point-status:empty {
+    display: none;
+  }
+  .point-body:empty + .point-status:not(:empty) {
+    margin: 0;
+    min-height: 20px;
+    line-height: 20px;
+  }
+  /* The Models view of the point card: one row per model, one column per day shown. */
+  .model-compare-body { font-size: 11.5px; color: var(--av-text-muted); }
+  .model-compare-table { width: 100%; table-layout: fixed; border-collapse: collapse; color: var(--av-text); }
+  .model-compare-table thead th:first-child { width: 27%; }
+  .model-compare-table th, .model-compare-table td { padding: 3px 5px; text-align: left; font-weight: 400; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+  .model-compare-table thead th { position: sticky; top: 0; background: var(--av-surface-popover); font-weight: 600; color: var(--av-text-muted); border-bottom: 1px solid var(--av-border); }
+  .model-compare-table tbody tr + tr { border-top: 1px solid var(--av-border-subtle); }
+  .model-compare-name { font: inherit; font-weight: 600; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+  button.model-compare-name { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .model-compare-detail, .model-compare-climb, .model-compare-sub { display: block; }
+  .model-compare-detail, .model-compare-sub { font-size: 10.5px; color: var(--av-text-muted); }
+  .model-compare-climb { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .model-compare-day[data-best] { background: color-mix(in srgb, var(--av-warn) 18%, transparent); }
+  .model-compare-day[data-best] .model-compare-climb::after { content: " ★"; color: var(--av-text-warn); }
+  .model-compare-status { color: var(--av-text-muted); }
+  .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 10.5px; line-height: 1.35; }
+  /* Zero-row inline tooltip trigger sharing the right side of the telemetry bar */
+  .point-settings.point-info-tip {
+    position: absolute;
+    z-index: 4;
+    bottom: 7px;
+    right: 7px;
+  }
+  .point-card:has(.av-point-chart ~ details[open]) .point-settings.point-info-tip {
+    position: static;
+    align-self: flex-end;
+    margin-top: 2px;
+  }
+  .point-info-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--av-radius-pill);
+    color: var(--av-text-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .point-info-trigger:hover,
+  .point-settings[open] > .point-info-trigger {
+    background: var(--av-surface-hover);
+    color: var(--av-text-strong);
+  }
+  .point-info-glyph {
+    font-size: 11px;
+    opacity: 0.85;
+  }
+  .point-settings-body {
+    position: absolute;
+    z-index: 8;
+    bottom: calc(100% + 6px);
+    right: 0;
+    width: min(252px, calc(100vw - 28px));
+    max-height: min(320px, 46dvh);
+    overflow: auto;
+    padding: 9px 10px;
+    border: 1px solid var(--av-border);
+    border-radius: 9px;
+    background: var(--av-surface-popover);
+    backdrop-filter: blur(10px);
+    box-shadow: var(--av-shadow-card);
+    font-size: 11.5px;
+    color: var(--av-text);
+  }
+  .point-settings-body > details > summary { cursor: pointer; font-weight: 600; }
+
+  .point-location { margin: 0 0 5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--av-text-soft); }
+  .point-wind { margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
+  .point-wind[hidden], .point-wind:empty { display: none; }
+  .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
+  .point-site a { color: inherit; }
+  .point-favorite { margin-left: auto; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--av-radius-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+
+  .meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 10.5px; }
+  .meta dt { color: var(--av-text-muted); }
+  .meta dd { margin: 0; word-break: break-word; }
+
+  .point-body :focus-visible,
+  .point-body:focus-visible { outline-offset: var(--av-focus-inset); }
+  @media (max-width: 760px) {
+    .point-summary {
+      left: max(8px, env(safe-area-inset-left));
+      right: max(8px, env(safe-area-inset-right));
+      top: auto;
+      bottom: calc(var(--row-clearance) + 4px);
+      width: auto;
+      height: 108px;
+      padding-top: 6px;
+      transform: none !important;
+    }
+    .point-summary .point-summary-tail { display: none; }
+    .point-card {
+      --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - 128px) - 38px)));
+      top: auto;
+      left: max(8px, env(safe-area-inset-left));
+      right: max(8px, env(safe-area-inset-right));
+      bottom: calc(var(--row-clearance) + 4px);
+      width: auto;
+      max-height: min(56dvh, calc(100dvh - 128px));
+    }
+  }
+
+  @media (max-width: 520px) {
+    .point-card {
+      --av-wg-bar-reserve-right: 26px;
+    }
+    .point-status {
+      padding-right: 28px;
+    }
+    .point-info-trigger {
+      padding: 0 5px;
+      gap: 0;
+    }
+    .point-info-trigger .point-info-coords {
+      display: none;
+    }
+  }
+  /* The ⓘ would sit on the open point card; it returns when the card closes. */
+  .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
+  @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
+  @media (max-width: 760px) {
+    /* The expanded Windgram stops below the top bar on short phones. */
+    .point-card {
+      --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - var(--row-clearance) - 64px) - 38px)));
+      max-height: min(56dvh, calc(100dvh - var(--row-clearance) - 64px));
+    }
+  }
+}

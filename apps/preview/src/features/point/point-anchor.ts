@@ -52,7 +52,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     const bottom = (dock ? dock.getBoundingClientRect().top - container.getBoundingClientRect().top : height) - 8;
     const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 106);
     node.dataset.side = side;
-    if (!place) { node.dataset.offscreen = 'true'; return; }
+    if (!place) { node.dataset.offscreen = ''; return; }
     node.removeAttribute('data-offscreen');
     node.style.transform = `translate(${place.left}px, ${place.top}px)`;
     node.style.setProperty('--tail-y', `${place.tail}px`);

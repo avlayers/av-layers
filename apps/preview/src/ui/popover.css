@@ -1,0 +1,3 @@
+/* <details class="pop"> > summary + body: a popover on the dismiss stack (app/dismiss-stack.ts). Views place the body. */
+.pop > summary { list-style: none; }
+.pop > summary::-webkit-details-marker { display: none; }

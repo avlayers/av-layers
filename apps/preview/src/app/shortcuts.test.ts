@@ -112,7 +112,7 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(commands.setOpacity).toHaveBeenCalledWith(0.6);
   key('s');
   expect(commands.setAscentOnly).not.toHaveBeenCalled();
-  expect(hint).toHaveBeenLastCalledWith('Ascent only applies to the Convergence field');
+  expect(hint).toHaveBeenLastCalledWith('Ascent only needs Convergence');
   // Convergence chosen but drawn as Lift here: S follows the choice, and A the Lift that draws.
   Object.assign(intent, { requestedLayer: 'bl-convergence' });
   key('s'); key('a');

@@ -29,12 +29,12 @@ export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
 /** Why a control does nothing; the row, the keys and the dock say it the same way. */
 export const NO_WIND = 'This model has no wind to draw';
-export const ASCENT_OFF = 'Ascent only applies to the Convergence field';
+export const ASCENT_OFF = 'Ascent only needs Convergence';
 /** The layer the Convergence Field draws with terrain flow and wave left in. */
 export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;
-export const ALL_MOTION_OFF = 'Terrain and wave applies to the Convergence field';
-export const NO_ALL_MOTION = 'This forecast run has no map with terrain and wave';
-export const REFERENCE_OFF = 'Above ground or sea level applies to the Lift field';
+export const ALL_MOTION_OFF = 'Terrain and wave needs Convergence';
+export const NO_ALL_MOTION = 'This run has no terrain and wave map';
+export const REFERENCE_OFF = 'AGL and MSL need the Lift field';
 
 /** What `av.fields.v1` holds: each Field's overlays and the Field shown last. */
 export interface StoredFields {

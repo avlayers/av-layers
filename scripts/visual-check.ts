@@ -1,20 +1,27 @@
 /**
  * Screenshot parity between two checkouts on the synthetic offline fixture.
  *
- *   node --import tsx scripts/visual-check.ts --baseline ../avl-baseline --out output/visual
+ *   pnpm visual-check --baseline ../main --out output/visual
+ *   pnpm preview:screens [--baseline origin/main] [--out output/screens]
  *
- * Generates the fixture once, serves it from the baseline checkout and from this
- * checkout in turn, captures every theme × layer × viewport case with motion reduced,
- * and compares each pair with pixelmatch. Exits non-zero when any case differs by
- * more than `--max-diff` (fraction of pixels, default 0.002).
+ * Generates the fixture once, serves it from the baseline checkout and from this checkout in
+ * turn, captures every case with motion reduced, UTC and `Date` fixed at the fixture's start,
+ * after the network and the map settle, and compares each pair with pixelmatch. `--baseline`
+ * takes a checkout or a git ref (screens default: the merge base with origin/main); a ref gets a
+ * temporary worktree under `output/screens/`. Map cases cover theme × layer × viewport.
+ * `--screens` cases cover chrome × state × viewport over a hidden map canvas, with
+ * `--max-diff 0`. Exits non-zero when any case differs by more than `--max-diff` (fraction of
+ * pixels, default 0.002).
  */
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { MAP_THEMES } from '../apps/preview/src/themes/registry.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
@@ -26,71 +33,173 @@ const LAYER_SETS: Readonly<Record<string, string>> = {
   barbs: 'lift=0&clouds=0&rain=0&isobars=0&wind=1&wstyle=barbs',
   all: 'lift=1&clouds=1&rain=1&isobars=1&wind=1&wstyle=barbs'
 };
-const VIEWPORTS = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } } as const;
 const CAMERA = 'lat=40&lon=-100&z=4.5';
 
-export interface VisualCase { theme: string; layers: keyof typeof LAYER_SETS; viewport: keyof typeof VIEWPORTS }
+interface Viewport { width: number; height: number; touch?: boolean }
+const MAP_VIEWPORTS: Readonly<Record<string, Viewport>> = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
+const SCREEN_VIEWPORTS: Readonly<Record<string, Viewport>> = {
+  desktop: { width: 1400, height: 860 },
+  phone: { width: 390, height: 844, touch: true },
+  narrow: { width: 360, height: 780, touch: true },
+  landscape: { width: 844, height: 390, touch: true }
+};
+const CHROME_THEMES = { light: 'stone', dark: 'slate' } as const;
 
-export function visualCases(themes: readonly string[]): VisualCase[] {
-  return themes.flatMap(theme => (Object.keys(LAYER_SETS) as (keyof typeof LAYER_SETS)[]).flatMap(layers =>
-    (Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]).map(viewport => ({ theme, layers, viewport }))));
+/** One chrome state: `input` limits it to mouse or touch viewports. */
+interface ScreenState { input?: 'mouse' | 'touch'; act?(page: Page, viewport: Viewport): Promise<void> }
+const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
+  idle: {},
+  menu: { act: page => page.click('#more-menu > summary') },
+  key: { act: page => page.click('#legend-key-toggle') },
+  point: { act: (page, { width, height, touch }) => touch ? page.touchscreen.tap(width / 2, height / 2) : page.mouse.click(width / 2, height / 2) },
+  windgram: { act: page => page.keyboard.press('f') },
+  toasts: {
+    act: page => page.evaluate(() => {
+      for (const toast of document.querySelectorAll<HTMLElement>('#toasts .toast')) {
+        toast.hidden = false;
+        const text = toast.querySelector('.toast-text');
+        if (text && !text.textContent) text.textContent = 'Sample notice';
+      }
+    })
+  },
+  hover: { input: 'mouse', act: page => page.hover('#layer-picker button:nth-child(2)') },
+  timeline: {
+    input: 'mouse',
+    act: async page => {
+      const box = await page.locator('.ct-track').boundingBox();
+      if (box) await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+    }
+  },
+  reticle: {
+    input: 'touch',
+    // A finger held mid-pan: the reticle shows until the pan ends.
+    act: async (page, { width, height }) => {
+      const cdp = await page.context().newCDPSession(page);
+      const at = (y: number) => [{ x: width / 2, y }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(height / 2) });
+      for (const step of [10, 20, 30, 40]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(height / 2 + step) });
+    }
+  }
+};
+const HIDE_MAP = '#map canvas { opacity: 0 !important; }';
+
+interface Case { name: string; query: string; viewport: Viewport; theme: string; state?: ScreenState; hideMap?: boolean }
+
+function mapCases(themes: readonly string[]): Case[] {
+  return themes.flatMap(theme => Object.entries(LAYER_SETS).flatMap(([layers, query]) => Object.entries(MAP_VIEWPORTS).map(([size, viewport]) =>
+    ({ name: `${theme}-${layers}-${size}`, query: `${CAMERA}&${query}`, viewport, theme }))));
 }
 
-const caseName = (c: VisualCase) => `${c.theme}-${c.layers}-${c.viewport}`;
+function screenCases(): Case[] {
+  return Object.entries(CHROME_THEMES).flatMap(([chrome, theme]) => Object.entries(SCREEN_VIEWPORTS).flatMap(([size, viewport]) =>
+    Object.entries(SCREEN_STATES).filter(([, state]) => !state.input || (state.input === 'touch') === !!viewport.touch).map(([name, state]) =>
+      ({ name: `${chrome}-${size}-${name}`, query: CAMERA, viewport, theme, state, hideMap: true }))));
+}
 
-async function capture(browser: Browser, baseUrl: string, cases: readonly VisualCase[], themeParam: (theme: string) => string): Promise<Map<string, Buffer>> {
-  const shots = new Map<string, Buffer>();
-  for (const c of cases) {
-    const context = await browser.newContext({ viewport: VIEWPORTS[c.viewport], deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
-    const page = await context.newPage();
-    await page.goto(`${baseUrl}/?${CAMERA}&theme=${themeParam(c.theme)}&${LAYER_SETS[c.layers]}`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(2_500);
+async function capture(browser: Browser, baseUrl: string, cases: readonly Case[], now: number, themeParam: (theme: string) => string, jobs: number): Promise<Map<string, Buffer>> {
+  const shots = new Map<string, Buffer>(), queue = [...cases];
+  const settle = async (page: Page, ms: number) => {
     await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(1_000);
-    shots.set(caseName(c), await page.screenshot({ animations: 'disabled', caret: 'hide' }));
-    await context.close();
-  }
+    // The map has drawn the selection (`av:presented`, platform/trace.ts); bounded for views without one.
+    await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, null, { timeout: 10_000 }).catch(() => undefined);
+    await page.waitForTimeout(ms);
+  };
+  const worker = async () => {
+    for (let c = queue.shift(); c; c = queue.shift()) {
+      const { width, height, touch = false } = c.viewport;
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+      // Date stays at `now` while timers run, so relative ages cannot drift between runs.
+      await context.clock.setFixedTime(now);
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/?${c.query}&theme=${themeParam(c.theme)}`, { waitUntil: 'networkidle' });
+      if (c.hideMap) await page.addStyleTag({ content: HIDE_MAP });
+      await page.waitForTimeout(2_500);
+      await settle(page, 1_000);
+      if (c.state?.act) {
+        await c.state.act(page, c.viewport);
+        await settle(page, 2_500);
+      }
+      // Two equal shots in a row: the camera and late layout have settled.
+      const shoot = () => page.screenshot({ animations: 'disabled', caret: 'hide' });
+      let shot = await shoot();
+      for (let tries = 0; tries < 8; tries++) {
+        await page.waitForTimeout(400);
+        const next = await shoot();
+        if (next.equals(shot)) break;
+        shot = next;
+      }
+      shots.set(c.name, shot);
+      await context.close();
+    }
+  };
+  await Promise.all(Array.from({ length: jobs }, worker));
   return shots;
 }
 
-export function diffFraction(a: Buffer, b: Buffer): { fraction: number; diff: PNG } {
+function diffPixels(a: Buffer, b: Buffer): { pixels: number; fraction: number; diff: PNG } {
   const left = PNG.sync.read(a), right = PNG.sync.read(b);
-  if (left.width !== right.width || left.height !== right.height) return { fraction: 1, diff: new PNG({ width: 1, height: 1 }) };
+  if (left.width !== right.width || left.height !== right.height) return { pixels: Infinity, fraction: 1, diff: new PNG({ width: 1, height: 1 }) };
   const diff = new PNG({ width: left.width, height: left.height });
-  const changed = pixelmatch(left.data, right.data, diff.data, left.width, left.height, { threshold: 0.1 });
-  return { fraction: changed / (left.width * left.height), diff };
+  const pixels = pixelmatch(left.data, right.data, diff.data, left.width, left.height, { threshold: 0.1 });
+  return { pixels, fraction: pixels / (left.width * left.height), diff };
+}
+
+const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+
+/** A checkout path as given, or a temporary worktree of a git ref with its dependencies installed; `remove` drops the worktree. */
+function baselineCheckout(target: string): { dir: string; remove(): void } {
+  if (existsSync(target)) return { dir: resolve(target), remove() {} };
+  const dir = resolve('output', 'screens', `base-${git('rev-parse', '--short', `${target}^{commit}`)}`);
+  const remove = () => { git('worktree', 'remove', '--force', dir); };
+  if (existsSync(dir)) remove();
+  git('worktree', 'add', '--detach', dir, target);
+  const install = (...flags: string[]) => execFileSync('pnpm', ['install', '--frozen-lockfile', ...flags], { cwd: dir, stdio: 'inherit' });
+  try {
+    try { install('--offline'); } catch { install(); }
+  } catch (error) {
+    remove();
+    throw new Error(`pnpm install failed in the baseline worktree for ${target}; check network access to the registry`, { cause: error });
+  }
+  return { dir, remove };
 }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ strict: true, allowPositionals: false, options: {
-    baseline: { type: 'string' }, out: { type: 'string' }, themes: { type: 'string' },
-    alias: { type: 'string', multiple: true }, 'max-diff': { type: 'string' }, keep: { type: 'boolean' }
+    baseline: { type: 'string' }, out: { type: 'string' }, themes: { type: 'string' }, screens: { type: 'boolean' },
+    alias: { type: 'string', multiple: true }, 'max-diff': { type: 'string' }, jobs: { type: 'string' }, keep: { type: 'boolean' }
   } });
-  if (!values.baseline) throw new Error('--baseline <checkout> is required');
-  const themes = values.themes?.split(',') ?? [...MAP_THEMES];
+  const screens = values.screens ?? false;
+  const baselineTarget = values.baseline ?? (screens ? git('merge-base', 'HEAD', 'origin/main') : undefined);
+  if (!baselineTarget) throw new Error('--baseline <checkout|ref> is required');
   // --alias old=new captures the baseline with `old` and the candidate with `new`.
   const aliases = new Map((values.alias ?? []).map(pair => pair.split('=') as [string, string]));
-  const maxDiff = Number(values['max-diff'] ?? '0.002');
-  const out = resolve(values.out ?? 'output/visual');
+  const maxDiff = Number(values['max-diff'] ?? (screens ? '0' : '0.002'));
+  const out = resolve(values.out ?? (screens ? 'output/screens' : 'output/visual'));
   await mkdir(out, { recursive: true });
-  const cases = visualCases(themes);
+  const cases = screens ? screenCases() : mapCases(values.themes?.split(',') ?? [...MAP_THEMES]);
+  const jobs = Number(values.jobs ?? '3');
+  if (!Number.isInteger(jobs) || jobs < 1) throw new Error('--jobs must be a positive integer');
   const data = await prepareFixtureData();
   const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
-  const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
+  const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }))
+    .catch(async (error: unknown) => { await data.dispose(); throw error; });
+  let baseline: ReturnType<typeof baselineCheckout> | undefined;
   try {
+    baseline = baselineCheckout(baselineTarget);
+    const baselineDir = baseline.dir;
     const run = async (root: string | undefined, param: (theme: string) => string) => {
       const stack = await startFixtureStack(data, root);
-      try { return await capture(browser, stack.baseUrl, cases, param); }
+      try { return await capture(browser, stack.baseUrl, cases, data.now, param, jobs); }
       finally { await stack.close(); }
     };
-    const baseline = await run(resolve(values.baseline), theme => [...aliases].find(([, next]) => next === theme)?.[0] ?? theme);
-    const candidate = await run(undefined, theme => theme);
-    const report: { case: string; fraction: number; ok: boolean }[] = [];
-    for (const c of cases) {
-      const name = caseName(c), a = baseline.get(name)!, b = candidate.get(name)!;
-      const { fraction, diff } = diffFraction(a, b);
+    const before = await run(baselineDir, theme => [...aliases].find(([, next]) => next === theme)?.[0] ?? theme);
+    const after = await run(undefined, theme => theme);
+    const report: { case: string; pixels: number; fraction: number; ok: boolean }[] = [];
+    for (const { name } of cases) {
+      const a = before.get(name)!, b = after.get(name)!;
+      const { pixels, fraction, diff } = diffPixels(a, b);
       const ok = fraction <= maxDiff;
-      report.push({ case: name, fraction: Number(fraction.toFixed(5)), ok });
+      report.push({ case: name, pixels, fraction: Number(fraction.toFixed(5)), ok });
       if (!ok || values.keep) {
         await writeFile(join(out, `${name}.baseline.png`), a);
         await writeFile(join(out, `${name}.candidate.png`), b);
@@ -100,11 +209,12 @@ async function main(): Promise<void> {
     await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2));
     const failed = report.filter(r => !r.ok);
     console.log(`${report.length - failed.length}/${report.length} cases within ${maxDiff}`);
-    for (const r of failed) console.log(`DIFF ${r.case} ${r.fraction}`);
+    for (const r of failed) console.log(`DIFF ${r.case} ${r.pixels} px (${r.fraction})`);
     process.exitCode = failed.length ? 1 : 0;
   } finally {
     await browser.close();
     await data.dispose();
+    baseline?.remove();
   }
 }
 

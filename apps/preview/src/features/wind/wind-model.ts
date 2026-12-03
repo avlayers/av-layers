@@ -13,7 +13,7 @@ export interface WindControlState {
   readonly height: WindHeight;
 }
 
-export const WIND_STYLES: readonly WindStyle[] = ['trails', 'barbs', 'hybrid'];
+const WIND_STYLES: readonly WindStyle[] = ['trails', 'barbs', 'hybrid'];
 export const WIND_STOPS: readonly number[] = WIND_HEIGHTS;
 export const WIND_STYLE_LABELS: Record<WindStyle, string> = {
   trails: 'White trails', barbs: 'WMO barbs', hybrid: 'Flow and sparse barbs'

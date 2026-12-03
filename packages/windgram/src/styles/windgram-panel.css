@@ -25,6 +25,15 @@
   --av-wg-key-btn-border: #cbd5e1;
   --av-wg-key-btn-fg: #1e293b;
   --av-wg-warn-fg: #a15c00;
+  --av-wg-raised: 0 1px 2px #0f172a38;
+  --av-wg-key-bg: #132030f7;
+  --av-wg-key-border: #2b3a4e;
+  --av-wg-key-rule: #263649;
+  --av-wg-key-fg: #f1f5f9;
+  --av-wg-key-muted: #cbd5e1;
+  --av-wg-key-link: #93c5fd;
+  --av-wg-key-shadow: 0 10px 28px #08121e73;
+  --av-wg-key-edge: #ffffff33;
   --av-wg-scalar-axis: #89959e;
   --av-wg-scalar-terrain: #89959e55;
   --av-wg-scalar-lift: #229ec6;
@@ -41,13 +50,13 @@
 
 .av-windgram-host {
   min-width: 0;
-  max-height: var(--av-chart-max-height, 58vh);
+  max-height: var(--av-wg-chart-max-height, 58vh);
   overflow: auto;
 }
 
 .av-windgram-compare {
   min-width: 0;
-  max-height: var(--av-chart-max-height, 58vh);
+  max-height: var(--av-wg-chart-max-height, 58vh);
   overflow: auto;
 }
 
@@ -103,7 +112,7 @@
   gap: 5px;
   min-height: 28px;
   min-width: 0;
-  padding-right: var(--av-bar-reserve-right, 0px);
+  padding-right: var(--av-wg-bar-reserve-right, 0px);
 }
 
 .av-windgram-nav {
@@ -159,7 +168,7 @@
 .wg-scope-btn.is-active {
   background: var(--av-wg-seg-active-bg);
   color: var(--av-wg-seg-active-fg);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
+  box-shadow: var(--av-wg-raised);
 }
 
 .wg-day-stepper {
@@ -285,11 +294,11 @@ button.wg-chip.is-alt:hover {
   overflow-y: auto;
   padding: 11px 12px;
   border-radius: 10px;
-  border: 1px solid #2b3a4e;
-  background: #132030f7;
+  border: 1px solid var(--av-wg-key-border);
+  background: var(--av-wg-key-bg);
   backdrop-filter: blur(10px);
-  box-shadow: 0 10px 28px rgba(8, 18, 30, 0.45);
-  color: #f1f5f9;
+  box-shadow: var(--av-wg-key-shadow);
+  color: var(--av-wg-key-fg);
   font: 11px/1.38 var(--av-wg-font);
 }
 
@@ -304,25 +313,25 @@ button.wg-chip.is-alt:hover {
 
 .wg-key-head strong {
   font-size: 12px;
-  color: #ffffff;
+  color: var(--av-wg-key-fg);
 }
 
 .wg-key-head span {
   font-size: 10.5px;
-  color: #cbd5e1;
+  color: var(--av-wg-key-muted);
 }
 
 .wg-key-head .wg-key-examples {
   margin-left: auto;
   font-size: 10.5px;
   font-weight: 700;
-  color: #7dd3fc;
+  color: var(--av-wg-key-link);
 }
 
 .wg-key-spectrum {
   margin-bottom: 9px;
   padding-bottom: 8px;
-  border-bottom: 1px solid #263649;
+  border-bottom: 1px solid var(--av-wg-key-rule);
 }
 
 .wg-key-bands {
@@ -347,15 +356,11 @@ button.wg-chip.is-alt:hover {
   border-radius: 4px;
 }
 
-.wg-key-band:focus-visible {
-  outline: 1.5px solid #38bdf8;
-  outline-offset: 1px;
-}
 
 .wg-key-band-lbl {
   font-size: 10.5px;
   font-weight: 650;
-  color: #e2e8f0;
+  color: var(--av-wg-key-fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -365,7 +370,7 @@ button.wg-chip.is-alt:hover {
   display: block;
   height: 8px;
   border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px var(--av-wg-key-edge);
 }
 
 .wg-key-seg.wg-climb-marginal { background: #3b82c4; }
@@ -386,7 +391,7 @@ button.wg-chip.is-alt:hover {
 
 .wg-key-band-rng {
   font-size: 10.5px;
-  color: #cbd5e1;
+  color: var(--av-wg-key-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -403,7 +408,7 @@ button.wg-chip.is-alt:hover {
   align-items: center;
   gap: 5px;
   font-size: 10.5px;
-  color: #cbd5e1;
+  color: var(--av-wg-key-muted);
 }
 
 .wg-key-chip i {
@@ -411,7 +416,7 @@ button.wg-chip.is-alt:hover {
   width: 12px;
   height: 10px;
   border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 0 0 1px var(--av-wg-key-edge);
 }
 
 .wg-key-chip i.wg-key-sky-swatch { background: #4f5c87; }
@@ -423,7 +428,7 @@ button.wg-chip.is-alt:hover {
   gap: 5px;
   margin-bottom: 9px;
   padding-bottom: 8px;
-  border-bottom: 1px solid #263649;
+  border-bottom: 1px solid var(--av-wg-key-rule);
 }
 
 .wg-key-wind-copy {
@@ -435,13 +440,13 @@ button.wg-chip.is-alt:hover {
 .wg-key-wind-copy strong {
   font-size: 11px;
   font-weight: 650;
-  color: #f8fafc;
+  color: var(--av-wg-key-fg);
 }
 
 .wg-key-wind-copy span {
   font-size: 10.5px;
   line-height: 1.35;
-  color: #cbd5e1;
+  color: var(--av-wg-key-muted);
 }
 
 .wg-key-wind-svg {
@@ -477,24 +482,24 @@ button.wg-chip.is-alt:hover {
 .wg-key-item strong {
   font-size: 11px;
   font-weight: 650;
-  color: #f8fafc;
+  color: var(--av-wg-key-fg);
 }
 
 .wg-key-item span {
   font-size: 10.5px;
-  color: #cbd5e1;
+  color: var(--av-wg-key-muted);
 }
 
 .wg-key-more {
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid #263649;
+  border-top: 1px solid var(--av-wg-key-rule);
 }
 
 .wg-key-more > summary {
   font-size: 10.5px;
   font-weight: 650;
-  color: #93c5fd;
+  color: var(--av-wg-key-link);
   cursor: pointer;
   user-select: none;
 }
@@ -503,7 +508,7 @@ button.wg-chip.is-alt:hover {
   margin-top: 5px !important;
   font-size: 10.5px;
   line-height: 1.4;
-  color: #cbd5e1;
+  color: var(--av-wg-key-muted);
 }
 
 /* Scalar point series fallback (.av-point-series:not(.av-windgram-panel)) */

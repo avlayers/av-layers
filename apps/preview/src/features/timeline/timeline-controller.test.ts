@@ -68,6 +68,8 @@ class Element extends EventTarget {
   setAttribute(name: string, value: string): void { this.attributes.set(name, String(value)); }
   getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
   removeAttribute(name: string): void { this.attributes.delete(name); }
+  hasAttribute(name: string): boolean { return this.attributes.has(name); }
+  toggleAttribute(name: string, on: boolean): boolean { if (on) this.attributes.set(name, ''); else this.attributes.delete(name); return on; }
   contains(node: Element): boolean { return this === node || this.children.some(child => child.contains(node)); }
   focus(): void { doc.activeElement = this; }
 }
@@ -217,7 +219,7 @@ it('renders local days, the outlined day, and the local-plus-UTC clock', () => {
   const root = host.children[0]!;
   const days = named(root, 'ct-day');
   expect(days.map(day => day.textContent)).toEqual(['Fri 13', 'Sat 14']);
-  expect(days.map(day => day.classList.contains('is-selected'))).toEqual([true, false]);
+  expect(days.map(day => day.getAttribute('aria-pressed') === 'true')).toEqual([true, false]);
   expect(days.map(day => day.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
   expect(byClass(root, 'ct-time').textContent).toBe('21:00 (21:00 UTC)');
   expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).toBe('Nov 13, 21:00 (21:00 UTC)');
@@ -230,9 +232,11 @@ it('keeps the neutral ribbon until a map center arrives and ignores a small pan'
   const { host, onSelect, timeline } = setup();
   timeline.update(frames, 'b');
   const ribbon = byClass(host.children[0]!, 'ct-ribbon');
-  expect(ribbon.style.background).toBe('#e7edf2');
+  expect(ribbon.style.background).toBe('');
+  expect(byClass(host.children[0]!, 'ct-track').hasAttribute('data-empty')).toBe(true);
   timeline.setMapCenter(37.54, -77.46);
   expect(ribbon.style.background).toContain('#fff7d6');
+  expect(byClass(host.children[0]!, 'ct-track').hasAttribute('data-empty')).toBe(false);
   const painted = ribbon.style.background;
   timeline.setMapCenter(37.541, -77.464);
   expect(ribbon.style.background).toBe(painted);
@@ -262,7 +266,7 @@ it('selects a day at the current hour, snaps the track, and keeps rail keys insi
   const days = named(root, 'ct-day');
   click(days[1]!);
   expect(onSelect).toHaveBeenLastCalledWith(2, 'push');
-  expect(days[1]!.classList.contains('is-selected')).toBe(true);
+  expect(days[1]!.getAttribute('aria-pressed') === 'true').toBe(true);
 
   timeline.update(frames, 'a');
   const track = byClass(root, 'ct-track');
@@ -299,13 +303,13 @@ it('hatches a gap day and the hours outside a partial day', () => {
   const days = named(root, 'ct-day');
   expect(days.map(day => day.textContent)).toEqual(['Fri 13', 'Sat 14', 'Sun 15']);
   expect(days[1]!.disabled).toBe(true);
-  expect(days[1]!.classList.contains('is-unavailable')).toBe(true);
+  expect(days[1]!.hasAttribute('data-unavailable')).toBe(true);
   expect(days[1]!.getAttribute('aria-label')).toBe('Sat 14, unavailable');
   click(days[1]!);
   expect(onSelect).not.toHaveBeenCalled();
   click(days[2]!);
   expect(onSelect).toHaveBeenLastCalledWith(2, 'push');
-  expect(days[2]!.classList.contains('is-selected')).toBe(true);
+  expect(days[2]!.getAttribute('aria-pressed') === 'true').toBe(true);
 
   timeline.update(partial, 'late');
   const hatches = named(root, 'ct-hatch');
@@ -1057,7 +1061,7 @@ it('tracks pointer arbitrarily across sparse 3-hour intervals while dragging and
   // Press at 12:00 (x = 120) and drag smoothly into the 3-hour gap at 13:12 (x = 132 -> 55%).
   pointer(track, 'pointerdown', 120);
   pointer(track, 'pointermove', 132);
-  expect(root.classList.contains('is-scrubbing')).toBe(true);
+  expect(root.hasAttribute('data-scrubbing')).toBe(true);
   expect(playhead.style.left).toBe('55%');
   expect(snapGhost.getAttribute('hidden')).toBeNull();
   expect(snapGhost.style.left).toBe('50%');
@@ -1080,7 +1084,7 @@ it('tracks pointer arbitrarily across sparse 3-hour intervals while dragging and
 
   // Release at 22:00: playhead jumps cleanly to the selected 18:00 frame (75%) and hides loupe/ghost!
   pointer(track, 'pointerup', 220);
-  expect(root.classList.contains('is-scrubbing')).toBe(false);
+  expect(root.hasAttribute('data-scrubbing')).toBe(false);
   expect(playhead.style.left).toBe('75%');
   expect(snapGhost.getAttribute('hidden')).toBe('');
   expect(loupe.getAttribute('hidden')).toBe('');
@@ -1113,17 +1117,17 @@ it('highlights multi-day window pills cleanly and clears them when closed', () =
   const days = named(root, 'ct-day');
   expect(days.map(d => d.dataset.day)).toEqual(['2026-11-13', '2026-11-14', '2026-11-15', '2026-11-16']);
 
-  // Highlight Fri 13, unavailable gap Sat 14, and Sun 15: only available days receive .is-in-window.
+  // Highlight Fri 13, unavailable gap Sat 14, and Sun 15: only available days receive data-in-window.
   timeline.setHighlightedDays?.(['2026-11-13', '2026-11-14', '2026-11-15']);
-  expect(days.map(d => d.classList.contains('is-in-window'))).toEqual([true, false, true, false]);
+  expect(days.map(d => d.hasAttribute('data-in-window'))).toEqual([true, false, true, false]);
 
   // Preserved across frame selection updates.
   timeline.update(multiDay, 's12');
-  expect(days.map(d => d.classList.contains('is-in-window'))).toEqual([true, false, true, false]);
+  expect(days.map(d => d.hasAttribute('data-in-window'))).toEqual([true, false, true, false]);
 
   // Cleared when point card closes.
   timeline.setHighlightedDays?.(null);
-  expect(days.map(d => d.classList.contains('is-in-window'))).toEqual([false, false, false, false]);
+  expect(days.map(d => d.hasAttribute('data-in-window'))).toEqual([false, false, false, false]);
   timeline.destroy();
 });
 
@@ -1290,7 +1294,7 @@ it('draws each day card at its comparison-hour frame and asks for those frames f
   expect(draw.mock.calls.map(([index]) => index)).toEqual(expect.arrayContaining([0, 2, 3]));
   expect(prefer).toHaveBeenLastCalledWith([0, 2, 3]);
   expect(buttons.map(button => button.classList.contains('has-thumb'))).toEqual([true, true, true]);
-  expect(buttons[2]!.classList.contains('is-pending')).toBe(true);
+  expect(buttons[2]!.getAttribute('aria-busy') === 'true').toBe(true);
   timeline.destroy();
 });
 

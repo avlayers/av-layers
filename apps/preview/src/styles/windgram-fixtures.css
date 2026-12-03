@@ -1,13 +1,15 @@
-body { margin: 0; padding: 16px; font-family: var(--av-font-sans); background: var(--av-canvas-bg); color: var(--av-text); }
-h1 { margin: 0 0 4px; font-size: 20px; }
-body > p { margin: 0 0 12px; color: var(--av-text-muted); }
-.wg-fixtures-bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; font-size: 13px; }
-.wg-fixtures-key { margin-bottom: 12px; max-width: 640px; }
-.wg-fixtures-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; }
-.wg-fixture { background: var(--av-surface-glass); border: 1px solid var(--av-border); border-radius: 10px; padding: 10px; box-shadow: var(--av-shadow-card); }
-.wg-fixture h2 { margin: 0; font-size: 15px; }
-.wg-fixture h2 a { color: inherit; text-decoration: none; }
-.wg-fixture .wg-fixture-note, .wg-fixture .wg-fixture-facts { font-size: 12px; line-height: 1.4; color: var(--av-text-muted); }
-.wg-fixture .wg-fixture-facts { font-variant-numeric: tabular-nums; color: var(--av-text); }
-.wg-fixtures-key .av-windgram-key { padding: 11px 12px; border-radius: 10px; background: #132030; color: #f1f5f9; }
-.wg-fixtures-key .wg-key-examples { display: none; }
+@layer features {
+  body { margin: 0; padding: 16px; font-family: var(--av-font-sans); background: var(--av-surface-sunken); color: var(--av-text); }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  body > p { margin: 0 0 12px; color: var(--av-text-muted); }
+  .wg-fixtures-bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; font-size: 13px; }
+  .wg-fixtures-key { margin-bottom: 12px; max-width: 640px; }
+  .wg-fixtures-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+  .wg-fixture { background: var(--av-surface-glass); border: 1px solid var(--av-border); border-radius: 10px; padding: 10px; box-shadow: var(--av-shadow-card); }
+  .wg-fixture h2 { margin: 0; font-size: 15px; }
+  .wg-fixture h2 a { color: inherit; text-decoration: none; }
+  .wg-fixture .wg-fixture-note, .wg-fixture .wg-fixture-facts { font-size: 12px; line-height: 1.4; color: var(--av-text-muted); }
+  .wg-fixture .wg-fixture-facts { font-variant-numeric: tabular-nums; color: var(--av-text); }
+  .wg-fixtures-key .av-windgram-key { padding: 11px 12px; border-radius: 10px; background: var(--av-wg-key-bg); color: var(--av-wg-key-fg); }
+  .wg-fixtures-key .wg-key-examples { display: none; }
+}
