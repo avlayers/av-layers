@@ -6,14 +6,14 @@ const SAMPLE_MS = 100;
 const STILL = 0.02;
 
 /**
- * Calls `settled` when the camera stops: on `moveend`, and earlier when a moving camera pauses
+ * Calls `settled` when the camera stops: on `moveend`, and earlier, once per pause, when a moving camera pauses
  * (the tail of a fling, a held drag; never mid-zoom), so loads for the new view start before inertia ends.
  * Returns the unsubscribe.
  */
 export function onSettle(map: Pick<Map, 'on' | 'off' | 'getBounds' | 'getZoom'>, settled: () => void): () => void {
-  let timer: ReturnType<typeof setInterval> | null = null, last: number[] | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null, last: number[] | null = null, paused = false;
   const box = () => { const b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth(), map.getZoom()]; };
-  const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } last = null; };
+  const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } last = null; paused = false; };
   const sample = () => {
     const next = box(), previous = last;
     last = next;
@@ -22,7 +22,8 @@ export function onSettle(map: Pick<Map, 'on' | 'off' | 'getBounds' | 'getZoom'>,
     // A zoom is short and passes through scales nobody stops at: it waits for `moveend`.
     const still = next[4] === previous[4] && Math.abs(next[0]! - previous[0]!) < width * STILL && Math.abs(next[2]! - previous[2]!) < width * STILL
       && Math.abs(next[1]! - previous[1]!) < height * STILL && Math.abs(next[3]! - previous[3]!) < height * STILL;
-    if (still) settled();
+    if (still && !paused) settled();
+    paused = still;
   };
   const start = () => { if (timer === null) { last = box(); timer = setInterval(sample, SAMPLE_MS); } };
   const end = () => { stop(); settled(); };

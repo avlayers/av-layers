@@ -9,6 +9,7 @@ import { ConvergenceLineLayer, linesTraceable } from './convergence-lines';
 import { liftViewOf, viewCovers } from './lift-map-overlay';
 import { SelectionTrace, traceMark } from '../../platform/trace';
 import { onSettle } from '../map/settle';
+import { constrainedNetwork } from '../../platform/network';
 
 const LAYER = 'bl-convergence';
 /** A frame change this soon after the last one is a scrub: tracing waits until the hour holds this long. */
@@ -104,8 +105,9 @@ export class ConvergenceLinesChannel implements MapChannel {
     this.hide();
   }
 
-  private hide(): void {
-    if (this.tracedHour) traceMark('av:cleared', { frame: this.target?.frame ?? null, layer: 'conv-lines', buildId: this.target?.build.manifest.buildId ?? null });
+  /** `lost` marks lines dropped under the hour still selected: a view change whose load failed. */
+  private hide(lost = false): void {
+    if (lost && this.tracedHour) traceMark('av:cleared', { frame: this.target?.frame ?? null, layer: 'conv-lines', buildId: this.target?.build.manifest.buildId ?? null });
     this.traced = this.tracedHour = '';
     this.lines.show(null);
   }
@@ -159,7 +161,7 @@ export class ConvergenceLinesChannel implements MapChannel {
     if (this.load?.key === key || this.failedKey === key) return;
     this.cancel();
     if (defer) { this.later(); return; }
-    this.fetch(target, key);
+    this.fetch(target, hour, key);
   }
 
   private later(): void {
@@ -167,7 +169,7 @@ export class ConvergenceLinesChannel implements MapChannel {
     this.timer = setTimeout(() => { this.timer = null; this.sync(false); }, SETTLE_MS);
   }
 
-  private fetch(target: LinesTarget, key: string): void {
+  private fetch(target: LinesTarget, hour: string, key: string): void {
     const view = this.view ?? (this.view = liftViewOf(this.map)), grid = nativeGrid(target.build);
     if (!view || !grid) return;
     const controller = new AbortController();
@@ -175,16 +177,16 @@ export class ConvergenceLinesChannel implements MapChannel {
     void this.source.load({ build: target.build, layer: LAYER, frame: target.frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
       if (this.load?.controller !== controller) { if (result !== 'unavailable') result.release(); return; }
       this.load = null;
-      if (result === 'unavailable') { this.failedKey = key; this.hide(); return; }
+      if (result === 'unavailable') { this.failedKey = key; this.hide(true); return; }
       try {
-        this.traced = key; this.tracedHour = key.slice(0, key.lastIndexOf('|'));
+        this.traced = key; this.tracedHour = hour;
         let geometry = this.geometries.get(grid);
         if (!geometry) this.geometries.set(grid, geometry = prepareGridGeometry(grid));
         this.lines.show({ mosaic: result, layer: LAYER, grid, geometry });
         this.trace.mark('av:uploaded', { build: target.build, layer: 'conv-lines', frame: target.frame }, view.key);
       } finally { result.release(); }
-      void this.warm(target, view);
-    }, () => { if (this.load?.controller === controller) { this.load = null; this.failedKey = key; this.hide(); } });
+      if (!constrainedNetwork()) void this.warm(target, view);
+    }, () => { if (this.load?.controller === controller) { this.load = null; this.failedKey = key; this.hide(true); } });
   }
 
   /** Fetches the next hours' convergence chunks, one hour at a time. */

@@ -49,6 +49,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
       },
       onExpired() {
         writer.notices({ horizon: '' });
+        intentBuild = null;
         ctx.services.windCache.clear(); ctx.services.mapCache.clear(); ops.clearForecast();
         writer.notices({ freshness: 'Expired immutable build', runAge: '' });
         ops.showError('Forecast expired. Reload.');

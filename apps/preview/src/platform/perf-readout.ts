@@ -1,6 +1,6 @@
 /**
  * The `?perf=1` readout: first picture, the last pan or zoom, and main-thread stalls, read from the
- * `av:` marks ([trace](trace.ts)) and resource timings. docs/preview-performance.md describes each line.
+ * `av:` marks ([trace](trace.ts)) and resource timings. A debug aid: it runs until the page unloads.
  */
 export function installPerfReadout(root: HTMLElement): void {
   const box = document.createElement('pre');

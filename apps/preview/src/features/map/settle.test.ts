@@ -24,10 +24,16 @@ it('settles when a moving camera pauses, and again on moveend', () => {
   expect(settled).not.toHaveBeenCalled();
   c.at.west = 3.1; vi.advanceTimersByTime(100);
   expect(settled).toHaveBeenCalledOnce();
+  // A held drag is one pause; moving on and pausing again is another.
+  vi.advanceTimersByTime(300);
+  expect(settled).toHaveBeenCalledOnce();
+  c.at.west = 6; vi.advanceTimersByTime(100);
+  vi.advanceTimersByTime(100);
+  expect(settled).toHaveBeenCalledTimes(2);
   c.fire('moveend');
-  expect(settled).toHaveBeenCalledTimes(2);
+  expect(settled).toHaveBeenCalledTimes(3);
   vi.advanceTimersByTime(500);
-  expect(settled).toHaveBeenCalledTimes(2);
+  expect(settled).toHaveBeenCalledTimes(3);
 });
 
 it('waits for moveend through a zoom', () => {

@@ -8,7 +8,7 @@ import type { BrowserLifecycleOptions } from '../platform/browser-lifecycle';
 import type { OverlayState, RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), lifecycle: null as BrowserLifecycleOptions | null, rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), lifecycle: null as BrowserLifecycleOptions | null, rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -68,7 +68,7 @@ vi.mock('../features/sites/site-catalog', async original => ({ ...await original
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }) }));
 vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh() {}, destroy() {} }) }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
-vi.mock('../features/wind/wind-session', () => ({ createWindSession: () => ({ ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update() {}, reconcile: mocks.reconcileWind, preferFrames() {}, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }) }));
+vi.mock('../features/wind/wind-session', () => ({ createWindSession: () => ({ ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }) }));
 vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../platform/browser-lifecycle', () => ({ installBrowserLifecycle(options: BrowserLifecycleOptions) { mocks.lifecycle = options; } }));
 vi.mock('../features/timeline/timeline-controller', () => ({
@@ -99,15 +99,16 @@ let map: {
 };
 
 async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true) {
-  const handlers = new Map<string, (...args: never[]) => void>();
+  const handlers = new Map<string, ((...args: never[]) => void)[]>();
+  const listen = (type: string, handler: (...args: never[]) => void) => { handlers.set(type, [...handlers.get(type) ?? [], handler]); };
   map = {
     center: { lat: 40, lng: -100 }, zoom: 6,
-    on(type, handler) { handlers.set(type, handler); }, once(type, handler) { handlers.set(type, handler); }, off() {},
+    on: listen, once: listen, off() {},
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
     getContainer: () => ({}), getLayer: () => undefined, remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
-    fire(type, event = {}) { handlers.get(type)?.(event as never); }
+    fire(type, event = {}) { for (const handler of handlers.get(type) ?? []) handler(event as never); }
   };
   const location = { pathname: '/', search }, stored = new Map<string, string>();
   const writes: { mode: string; url: string }[] = [];
@@ -233,6 +234,26 @@ it('leaves wind alone while the camera moves', async () => {
   mocks.reconcileWind.mockClear();
   map.fire('move');
   expect(mocks.reconcileWind).not.toHaveBeenCalled();
+  test.app.dispose();
+});
+
+it('leaves wind to Auto\'s resolve when the camera stops', async () => {
+  const test = await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6');
+  mocks.updateWind.mockClear();
+  map.fire('moveend');
+  expect(mocks.updateWind).not.toHaveBeenCalled();
+  test.app.dispose();
+});
+
+it('keeps the hours\' warm-up order when Auto resolves the same build after a pan', async () => {
+  const test = await harness();
+  mocks.windPrefer.mockClear();
+  const before = test.requests.length;
+  map.fire('moveend');
+  expect(test.requests).toHaveLength(before + 1);
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(mocks.windPrefer).not.toHaveBeenCalledWith([]);
   test.app.dispose();
 });
 

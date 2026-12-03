@@ -84,15 +84,15 @@ const mosaicId = (mosaic: MosaicBox) => { let id = mosaicIds.get(mosaic); if (id
 const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
 const mapFrames = (build: PinnedBuild) => renderedFrames(build.manifest).map(frame => frame.id);
 
-/** Rounds `value` down (`up` false) or up to a multiple of the largest power of two at or under `span / 8`. */
+/** Rounds `value` down (`up` false) or up to a multiple of the largest power of two at or under `span / 16`. */
 function snap(value: number, span: number, up: boolean): number {
-  const cell = 2 ** Math.floor(Math.log2(span / 8));
+  const cell = 2 ** Math.floor(Math.log2(span / 16));
   return (up ? Math.ceil(value / cell) : Math.floor(value / cell)) * cell;
 }
 
 /**
  * The camera's view and the box loaded for it: the view padded by `VIEW_PAD`, then snapped outward
- * to a lattice an eighth of the view or finer, with `metresPerPixel` at its centre rounded to a
+ * to a lattice a sixteenth of the view or finer, with `metresPerPixel` at its centre rounded to a
  * quarter zoom level. Nearby cameras share a box, so a pan back finds its mosaics.
  */
 export function liftViewOf(map: Pick<Map, 'getBounds' | 'getZoom' | 'getCenter'>): LiftView | null {
@@ -407,11 +407,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   relievePressure(requiredBytes = 1): boolean {
     let freed = 0;
-    while (freed < requiredBytes && this.parked.length) {
-      const set = this.parked.pop()!;
-      for (const mosaic of [...set.retained.values(), ...set.previews.values()]) { if (!this.inUse(mosaic)) freed += mosaic.bytes; this.stale.push(mosaic); }
-      this.releaseStale();
-    }
+    while (freed < requiredBytes && this.parked.length) freed += this.dropParked();
     for (const [frame, mosaic] of [...this.previews]) {
       if (freed >= requiredBytes) break;
       if (this.inUse(mosaic)) continue;
@@ -478,6 +474,23 @@ export class LiftMapOverlay implements LiftSurface {
     this.warmed.clear(); this.failed.clear(); this.chaining = false; this.horizonLimited = false;
     for (const set of this.parked.splice(PARKED_VIEWS)) this.stale.push(...set.retained.values(), ...set.previews.values());
     this.releaseStale();
+  }
+
+  /** Releases the oldest parked view and returns the bytes it freed. */
+  private dropParked(): number {
+    const set = this.parked.pop()!;
+    let freed = 0;
+    for (const mosaic of [...set.retained.values(), ...set.previews.values()]) { if (!this.inUse(mosaic)) freed += mosaic.bytes; this.stale.push(mosaic); }
+    this.releaseStale();
+    return freed;
+  }
+
+  /** Whether background work may reserve `bytes`, after giving up parked views for it. */
+  private hasRoom(bytes: number): boolean {
+    const budget = this.options.budget;
+    if (!budget) return true;
+    while (!budget.canReserve(bytes, 'background') && this.parked.length) this.dropParked();
+    return budget.canReserve(bytes, 'background');
   }
 
   private parkedMosaics(): MosaicBox[] { return this.parked.flatMap(set => [...set.retained.values(), ...set.previews.values()]); }
@@ -595,6 +608,8 @@ export class LiftMapOverlay implements LiftSurface {
       this.selectedLoad = null;
       // Memory pressure and network failures pass; a missing or invalid chunk does not, so that frame draws elsewhere.
       const capacity = error instanceof WindCapacityError || error instanceof ForecastCapacityError;
+      // Parked views give way to the hour on screen.
+      if (capacity && this.parked.length) { while (this.parked.length) this.dropParked(); this.loadSelected(selection, widened); return; }
       if (capacity) this.selectedLimited = true;
       this.replacementFailed = true; this.failure = capacity || isTransientNumericError(error) ? 'transient' : 'frame'; this.failed.add(frame);
       if (this.shown && this.shown.group !== family.group) this.dropOtherGroup();
@@ -734,7 +749,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.cancel('horizon');
     // A coarse picture waits for its detail, whose draw starts the walk with a true size estimate.
     if (this.disposed || this.held || !this.visible || this.drawn?.coarse || !build || !view || !requested || !family) return;
-    const frames = this.intent.slice(0, this.near).filter(frame => frame !== requested.frame && mapFrames(build).includes(frame));
+    const frames = this.intent.slice(0, this.near).filter(frame => frame !== requested.frame && !this.failed.has(frame) && mapFrames(build).includes(frame));
     this.horizonLimited = false;
     const controller = this.horizonLoad = new AbortController(), signal = controller.signal;
     const estimate = this.drawn?.mosaic.bytes || 1;
@@ -744,7 +759,7 @@ export class LiftMapOverlay implements LiftSurface {
     const queue = frames.filter(frame => !this.retained.has(frame)).map(frame => ({ frame, mosaic: mosaics-- > 0 })).filter(task => task.mosaic || !this.warmed.has(task.frame));
     const walk = async (): Promise<void> => {
       for (let task = queue.shift(); task && live() && !this.horizonLimited; task = queue.shift()) {
-        if (this.options.budget && !this.options.budget.canReserve(estimate * (running + 1), 'background')) { this.horizonLimited = true; this.emit(); return; }
+        if (!this.hasRoom(estimate * (running + 1))) { this.horizonLimited = true; this.emit(); return; }
         running++;
         try {
           if (task.mosaic) {
@@ -756,17 +771,19 @@ export class LiftMapOverlay implements LiftSurface {
             await family.kind.source.warm(request(task.frame));
             if (live()) { this.warmed.add(task.frame); this.emit(); }
           }
+        } catch (error) {
+          // One hour's failure leaves the others loading; memory pressure ends the walk.
+          if (error instanceof WindCapacityError && live()) { this.horizonLimited = true; this.emit(); }
         } finally { running--; }
       }
     };
     // Every other frame gets the coarse level beside the walk, so each hour has a picture early; not on a constrained network.
     if (this.intent.length && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
     void Promise.all(Array.from({ length: WARM_CONCURRENCY }, walk)).then(() => {
+      if (this.horizonLoad === controller) this.horizonLoad = null;
       // A near frame that failed at full detail still gets its coarse picture.
       if (live() && this.chaining) this.loadPreviews();
-    }, (error: unknown) => {
-      if (error instanceof WindCapacityError) { this.horizonLimited = true; this.emit(); }
-    }).finally(() => { if (this.horizonLoad === controller) this.horizonLoad = null; });
+    });
   }
 
   /** Loads coarse mosaics of the current view, first in intent order, up to `WARM_CONCURRENCY` at a time. */
@@ -780,14 +797,19 @@ export class LiftMapOverlay implements LiftSurface {
     const estimate = Math.max(1, Math.ceil(sample ? sample.bytes : (this.drawn?.mosaic.bytes ?? 0) / PREVIEW_COARSENING ** 2));
     for (const frame of frames) {
       if (this.previewLoads.size >= WARM_CONCURRENCY) return;
-      if (this.previews.size + this.previewLoads.size >= PREVIEW_MOSAICS || (this.options.budget && !this.options.budget.canReserve(estimate * (this.previewLoads.size + 1), 'background'))) break;
+      if (this.previews.size + this.previewLoads.size >= PREVIEW_MOSAICS || !this.hasRoom(estimate * (this.previewLoads.size + 1))) break;
       const controller = new AbortController();
       this.previewLoads.set(frame, controller);
       const settle = () => { if (this.previewLoads.get(frame) === controller) this.previewLoads.delete(frame); };
       void family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen: PREVIEW_COARSENING, priority: 'background', signal: controller.signal }).then(result => {
         settle();
         if (controller.signal.aborted || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
-        if (result === 'unavailable') this.failed.add(frame); else this.previews.set(frame, result);
+        if (result === 'unavailable') this.failed.add(frame);
+        else {
+          this.previews.set(frame, result);
+          // The hour was selected while its coarse picture was loading here: it stands in until detail lands.
+          if (this.selectedLoad && this.requested?.build === build && this.requested.frame === frame && !this.drawnFrame(build, frame)) this.reveal(this.requested, result, true);
+        }
         this.options.onPreviewsChanged?.(); this.emit();
         this.continueChain();
       }, (error: unknown) => {

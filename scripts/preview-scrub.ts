@@ -49,7 +49,7 @@ try {
       if (at! - last! > 1500) return;
     }
   };
-  const phases: { name: string; from: number; to: number }[] = [];
+  const phases: { name: string; from: number; input: number; to: number }[] = [];
   if (gestures) {
     const { width, height } = page.viewportSize()!, x = width / 2, y = height / 2;
     const drag = async (dx: number) => { await page.mouse.move(x, y); await page.mouse.down(); for (let i = 1; i <= 20; i++) { await page.mouse.move(x + dx * i / 20, y); await page.waitForTimeout(16); } await page.mouse.up(); };
@@ -58,10 +58,11 @@ try {
     for (const [name, act] of [['pan-out', () => drag(-width * 0.4)], ['zoom-in', () => wheel(-200, 5)], ['zoom-out', () => wheel(200, 5)], ['pan-back', () => drag(width * 0.4)]] as const) {
       const from = await now();
       await act();
+      const input = await now();
       // The camera stops some time after the input does.
       await page.waitForFunction(since => performance.getEntriesByName('av:settled').some(mark => mark.startTime > since), from, { timeout: 20_000 }).catch(() => undefined);
       await quiet();
-      phases.push({ name, from, to: await now() });
+      phases.push({ name, from, input, to: await now() });
     }
   }
   const { marks, requests, long, frames } = await page.evaluate(() => ({
@@ -73,7 +74,7 @@ try {
     requests: (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map(entry => ({ at: entry.startTime, end: entry.responseEnd, url: entry.name, bytes: entry.transferSize }))
   })) as { marks: Mark[]; requests: { at: number; end: number; url: string; bytes: number }[]; long: number[][]; frames: number[][] };
   const api = requests.filter(request => request.url.includes('/v1/'));
-  const gestureReport = phases.map(({ name, from, to }) => {
+  const gestureReport = phases.map(({ name, from, input, to }) => {
     const during = requests.filter(request => request.at >= from && request.at < to), hosts: Record<string, number> = {}, painted: Record<string, number> = {}, cleared: Record<string, number> = {};
     // Data requests by chunk kind (`lift-2`, `wind`, `field-1`); other hosts by name.
     for (const request of during) { const key = /\/data\/f\d+\/([\w-]+)\//.exec(request.url)?.[1] ?? new URL(request.url).host; hosts[key] = (hosts[key] ?? 0) + 1; }
@@ -82,13 +83,14 @@ try {
       if (mark.name === 'av:painted') painted[mark.layer] ??= Math.round(mark.at - from);
       if (mark.name === 'av:cleared') cleared[mark.layer] = (cleared[mark.layer] ?? 0) + 1;
     }
-    const tasks = long.filter(([at]) => at! >= from && at! < to), times = frames.filter(([at]) => at! >= from && at! < to).map(([, ms]) => ms!).sort((a, b) => a - b);
+    const tasks = long.filter(([at]) => at! >= from && at! < to), times = frames.filter(([at]) => at! >= from && at! < input).map(([, ms]) => ms!).sort((a, b) => a - b);
     return {
       gesture: name, requests: hosts, kilobytes: Math.round(during.reduce((sum, request) => sum + request.bytes, 0) / 1024),
       // Hours with at least one data request.
       hours: new Set(during.flatMap(request => /\/data\/(f\d+)\//.exec(request.url)?.[1] ?? [])).size,
-      settledMs: Math.round(Math.max(0, ...during.map(request => request.end - from))), painted, cleared,
-      longTaskMs: Math.round(tasks.reduce((sum, [, ms]) => sum + ms!, 0)), p95FrameMs: Math.round(times[Math.floor(times.length * 0.95)] ?? 0)
+      lastResponseMs: Math.round(Math.max(0, ...during.map(request => request.end - from))), painted, cleared,
+      longTaskMs: Math.round(tasks.reduce((sum, [, ms]) => sum + ms!, 0)), // Frames while the input ran: the wait after it differs by build.
+      p95FrameMs: Math.round(times[Math.floor(times.length * 0.95)] ?? 0)
     };
   });
   const report = presses.map((at, index) => {
@@ -108,5 +110,5 @@ try {
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, `${JSON.stringify({ url: url.href, presses: report, gestures: gestureReport }, null, 2)}\n`);
   for (const row of report) console.log(`${row.kind} ${row.frame ?? '-'} requests=${row.requests} ${Object.entries(row.painted).map(([layer, ms]) => `${layer}=${ms}ms`).join(' ')}`);
-  for (const row of gestureReport) console.log(`${row.gesture} requests=${JSON.stringify(row.requests)} kB=${row.kilobytes} hours=${row.hours} settled=${row.settledMs}ms painted=${JSON.stringify(row.painted)} cleared=${JSON.stringify(row.cleared)} longTasks=${row.longTaskMs}ms p95Frame=${row.p95FrameMs}ms`);
+  for (const row of gestureReport) console.log(`${row.gesture} requests=${JSON.stringify(row.requests)} kB=${row.kilobytes} hours=${row.hours} lastResponse=${row.lastResponseMs}ms painted=${JSON.stringify(row.painted)} cleared=${JSON.stringify(row.cleared)} longTasks=${row.longTaskMs}ms p95Frame=${row.p95FrameMs}ms`);
 } finally { await browser.close(); }

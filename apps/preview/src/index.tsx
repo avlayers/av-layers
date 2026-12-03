@@ -24,7 +24,7 @@ function showError(error: unknown): void {
 const search = location.search;
 try {
   const services = createServices();
-  const handoff = startDiscovery(services, initialModel(queryModel(new URLSearchParams(location.search), offlineFixture)));
+  const handoff = startDiscovery(services, initialModel(queryModel(new URLSearchParams(search), offlineFixture)));
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
   const app = createPreviewApp({ services, handoff });
   activeApp = app;

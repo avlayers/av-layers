@@ -9,43 +9,39 @@ in a background tab).
 
 With `--gestures` it then drags the map away, zooms in, zooms out and drags
 back, and reports per gesture the forecast requests by chunk kind, the hours
-they covered, the time until each layer painted after the camera stopped
-(`av:settled`), and any layer that went blank (`av:cleared`). `?perf=1` shows
-the same counts on the page for a real device.
+they covered, the time from the gesture's start until each layer painted, and
+any layer that lost its picture (`av:cleared`). A gesture ends when the camera
+stops (`av:settled`) and requests go quiet. `?perf=1` shows first picture, the
+paint times, requests and cleared layers after the last move, long tasks and
+p95 frame time on the page, for a real device.
 
 ## 3 December 2026 pan and zoom
 
-A pan past the loaded box, or any zoom past a 25% scale change, dropped all 40
+A pan past the loaded box, or a zoom past a 25% scale change, dropped all 40
 hours' mosaics and warmed them again one at a time. Wind cleared on leaving its
 box, lines hid and reloaded in the background, and nothing loaded until
-`moveend`. Now:
-
-- A view is the camera padded 20% and snapped outward to a lattice, at a scale
-  rounded to a quarter zoom level, so small moves reuse it.
-- The two views before the current one stay parked with their mosaics. An hour
-  with no mosaic for the current view shows a parked one as a stand-in.
-- Wind and convergence lines stay until the same hour is ready for the new view.
-- The horizon warms four hours at a time, with the coarse day beside it.
-- Loads start when a pan pauses (`onSettle`), before inertia ends.
-- Map chunks have their own 16 MiB cache; wind's horizon filled the shared one
-  and evicted them.
+`moveend`. Views are now snapped and the last two stay parked, wind and lines
+stay until the same hour is ready for the new view, the horizon warms in
+parallel, and loads start when a pan pauses
+([budgets](serving-budgets.md)).
 
 `bench:scrub --gestures`, headless SwiftShader, GFS over Virginia with barbs and
-lines, the same production data. Requests are forecast data requests.
+lines, both builds served from one machine against production data. Requests
+are forecast data requests; the time is the gesture's start to its last response.
 
 | Gesture | Before | After |
 | --- | --- | --- |
-| Pan away | 94 requests, all 40 hours | 20, 10 hours |
-| Zoom in one level | 103 | 98 (a new scale, all 40 hours) |
-| Zoom back out | 0 | 0 |
-| Pan back | 0 | 0 |
+| Pan away | 92 requests, 40 hours, 24 s | 20, 10 hours, 9 s |
+| Zoom in one level | 103, 19 s | 99, 6 s |
+| Zoom back out | 110, 20 s | 0, 2 s |
+| Pan back | 244, 32 s | 0, 7 s |
 
-Before, the last two cost no requests because the chunks were still cached, but
-every hour's mosaic was assembled again and wind and lines went blank; the
-build before this one has no `av:settled` or `av:cleared` marks to time that.
-After, no gesture reports a cleared layer.
-
-Headless times are dominated by software GL and are not comparable to a device.
+After, no gesture reports a cleared layer; the build before has no `av:cleared`
+mark to compare. Long tasks per gesture (3–11 s, software GL) and p95 frame time
+while the input ran (183–400 ms before, 183–300 ms after) did not move beyond
+run-to-run noise, so loading through a gesture costs no measured frames here.
+Memory was not measured; parked views give way before the current view's loads
+are refused.
 
 ## 2 December 2026 sky warming
 
@@ -201,7 +197,8 @@ Automated browsers draw wind with the reduced particle profile. Pass
 profile; the report records `renderQuality` and the effective particle count, trail
 steps and prewarm steps. The preview marks each selection with
 [`traceMark`](../apps/preview/src/platform/trace.ts) (`av:requested`,
-`av:metadata-ready`, `av:bytes-ready`, `av:prepared`, `av:uploaded`, `av:presented`);
+`av:metadata-ready`, `av:bytes-ready`, `av:prepared`, `av:uploaded`, `av:painted`,
+`av:presented`, `av:settled` when the camera stops, `av:cleared` when a layer loses its picture);
 `presentedLatency` reports p50/p95 of `av:presented − av:requested` for each variant (`all`)
 and for each page, keyed by the summary scenarios that page produced. `particles` is the
 profile the variant's own wind layer chose (null for a revision without it).
