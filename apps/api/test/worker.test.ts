@@ -310,6 +310,24 @@ describe('read-only worker', () => {
     }
   }, 60_000);
 
+  it('reads builds published with star rating version 1 alongside earlier convergence methods', async () => {
+    const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
+    const descriptors = createWholeDomainDescriptors(gfs, { legacyConvergence: 'v2', legacyStarRating: true });
+    const starLayers = Object.values(descriptors.layers).filter(layer => layer.id.startsWith('star-rating'));
+    expect(starLayers.length).toBeGreaterThan(0);
+    expect(new Set(starLayers.map(layer => layer.methodId))).toEqual(new Set(['native-star-rating-v1']));
+    expect(descriptors.methods['native-star-rating-v1']).toMatchObject({ id: 'native-star-rating-v1' });
+    expect(descriptors.methods['native-star-rating-v2']).toBeUndefined();
+    const publication = await realPublication(gfs, '20261030T000000Z-12345678-1234-4234-8234-000000000009');
+    const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
+    const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v3', 'native-convergence-v2').replace('native-star-rating-v2', 'native-star-rating-v1') };
+    publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
+    const { manifest, samplePoint, objects, shards } = publication;
+    const response = await callSparse(new SparseMemoryBucket(objects, shards), `/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
+    expect(response.status, await response.clone().text()).toBe(200);
+    await response.arrayBuffer();
+  }, 60_000);
+
   it('bounds outgoing copies for coalesced large provenance waiters before constructing their responses', async () => {
     const pub = publication(primary);
     const json = JSON.stringify({

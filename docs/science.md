@@ -295,7 +295,8 @@ top takes up to ¼ away. Thermals over 3.6 m/s hold quality down
 Caps can only lower quality, and the lowest names the reason:
 
 - Wind: the strongest of the boundary-layer mean, the wind at cloud base or
-  thermal top, the strongest within 500 m of the ground, and the wind 1,000 m
+  thermal top, the strongest within 500 m of the ground, the strongest model
+  level from there up to cloud base or thermal top, and the wind 1,000 m
   above model terrain, blended in as relief over 3×3 cells rises from 200 to
   400 m.
 - Gusts: the 10 m gust, less the source window's excess on interval-maximum
@@ -307,7 +308,7 @@ Caps can only lower quality, and the lowest names the reason:
   820 hPa or more; the saturated layer always counts.
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
-- Missing CAPE or rain caps at 3 stars.
+- Missing CAPE, gust or rain caps at 3 stars.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind

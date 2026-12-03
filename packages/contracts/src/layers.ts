@@ -81,8 +81,11 @@ export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating';
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
   `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : 1}`;
-/** Bump with any change to the star rating's inputs, constants or outputs. */
-export const STAR_RATING_METHOD_VERSION = 1;
+/**
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 2 caps a missing gust
+ * at 3 stars and counts the strongest level wind inside the climb; version 1 did neither.
+ */
+export const STAR_RATING_METHOD_VERSION = 2;
 /**
  * Version 3 removes terrain-forced motion and wave from each column and filters the rest at about one cell;
  * version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
