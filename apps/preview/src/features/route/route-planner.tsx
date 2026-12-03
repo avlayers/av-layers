@@ -6,7 +6,7 @@ import type { Map } from 'maplibre-gl';
 import { RouteEditor, windMarkPlacement } from './route-editor';
 import { RouteForecast } from './route-forecast';
 import { groundAlong, releaseGround } from './route-ground';
-import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, type Turnpoint } from './route-model';
+import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, type Turnpoint } from './route-model';
 import { hourConditions, hourSamples, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, conditionRuns, groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
@@ -14,7 +14,7 @@ import { RouteStrip, type RouteProfile, type Sheet } from './route-strip';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
 
-const SPEED_KEY = 'av.route.speed', SHEET_KEY = 'av.route.sheet', SAVED_KEY = 'av.route.v1', STEPS = 50;
+const SPEED_KEY = 'av.route.speed', SHEET_KEY = 'av.route.sheet', SAVED_KEY = 'av.route.v1', RECENT_KEY = 'av.route.recent', STEPS = 50;
 const GROUND_SAMPLES = 200;
 /** The finest DEM zoom asked for; ground lowers it until the route fits in a few tiles, whatever the view's zoom. */
 const GROUND_ZOOM = 11;
@@ -25,6 +25,10 @@ const MIN_VIEW_M = 15_000, OPEN_VIEW_M = 40_000;
 
 const readSpeed = (): number => {
   try { const value = Number(localStorage.getItem(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; } catch { return DEFAULT_SPEED_KMH; }
+};
+
+const readRecent = (): string[] => {
+  try { const value: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
 };
 
 const readSheet = (): Sheet => {
@@ -100,6 +104,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     closeLoop() { const p = points.value; if (p.length >= 2) commit([...p, { ...p[0]! }]); },
     reverse() { commit([...points.value].reverse()); },
     reset() { commit(defaultLine(host.map)); },
+    recent: host.recent,
+    openRecent(route: readonly Turnpoint[]) { commit(route); fitRoute(host.map, route); },
     fit() { fitRoute(host.map, points.value); },
     sheet(next: Sheet) {
       sheet.value = next; stepped = null;
@@ -293,6 +299,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
       changed: () => { remember(planner?.points() ?? points); ops.writeUrl('replace'); },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, closePoint: deps.closePoint,
+      recent: () => readRecent().flatMap(encoded => { const route = decodeRoute(encoded); return route && encoded !== encodedNow ? [route] : []; }),
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); },
       link: () => window.location.href
     }, points);
@@ -320,6 +327,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
 
   function close(): void {
     if (!planner) return;
+    // The route closing joins the recent ones in ⋯.
+    if (encodedNow) try { localStorage.setItem(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow))); } catch { /* this visit only */ }
     ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
     planner.destroy();
     planner = null; encodedNow = null;

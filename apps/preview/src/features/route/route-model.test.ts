@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, sampleRequests, simplify
+  pathBetween, planSamples, pointAlong, sampleRequests, simplify, withRecent
 } from './route-model';
 
 const HOUR = 3_600_000;
@@ -100,5 +100,12 @@ describe('route encoding', () => {
 
   it('writes plain signed integers for XCTrack', () => {
     expect(encodeIntegers([0, 1, -1, 400])).toBe('?A@_X');
+  });
+});
+
+describe('withRecent', () => {
+  it('puts the newest first, drops repeats and keeps five', () => {
+    expect(withRecent(['a', 'b', 'c'], 'b')).toEqual(['b', 'a', 'c']);
+    expect(withRecent(['a', 'b', 'c', 'd', 'e'], 'f')).toEqual(['f', 'a', 'b', 'c', 'd']);
   });
 });

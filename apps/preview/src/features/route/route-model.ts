@@ -182,3 +182,8 @@ export function distanceText(m: number, units: UnitSystem): string {
   const value = units === 'imperial' ? m / 1609.344 : m / 1000;
   return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${units === 'imperial' ? 'mi' : 'km'}`;
 }
+
+/** The newest route first, without repeats, at most `max`. */
+export function withRecent(list: readonly string[], encoded: string, max = 5): string[] {
+  return [encoded, ...list.filter(item => item !== encoded)].slice(0, max);
+}

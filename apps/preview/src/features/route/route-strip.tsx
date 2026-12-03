@@ -5,7 +5,7 @@ import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
-import { distanceText, type Turnpoint } from './route-model';
+import { cumulativeM, distanceText, type Turnpoint } from './route-model';
 import { roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
 import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
@@ -20,6 +20,8 @@ interface RouteActions {
   undo(): void;
   draw(): void;
   add(): void;
+  recent(): readonly (readonly Turnpoint[])[];
+  openRecent(route: readonly Turnpoint[]): void;
   closeLoop(): void;
   reverse(): void;
   reset(): void;
@@ -156,6 +158,7 @@ export function RouteStrip(props: StripProps) {
                 }}>Copy link</button>
                 <button type="button" data-dismiss onClick={() => copyCoordinates(props.points, actions)}>Copy coordinates</button>
               </div>
+              <Recent actions={actions} units={units} />
               <button type="button" data-dismiss onClick={actions.reset}>Reset</button>
               <hr />
               <XcTrack actions={actions} />
@@ -266,4 +269,31 @@ function XcTrack({ actions }: { actions: RouteActions }) {
       </button>
     </>
   );
+}
+
+/** Routes closed lately, each as its outline and length; a tap brings it back. */
+function Recent({ actions, units }: { actions: RouteActions; units: UnitSystem }) {
+  const routes = actions.recent();
+  if (!routes.length) return null;
+  return (
+    <div class="route-row route-recent" role="group" aria-label="Recent routes">
+      {routes.map((route, i) => {
+        const length = cumulativeM(route).at(-1) ?? 0, label = distanceText(length, units);
+        return (
+          <button key={i} type="button" aria-label={`Recent route, ${label}`} data-dismiss onClick={() => actions.openRecent(route)}>
+            <svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d={routeShape(route, 40, 24, 3)} /></svg>
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A route's outline fitted into `w`×`h` with `pad`, north up. */
+function routeShape(route: readonly Turnpoint[], w: number, h: number, pad: number): string {
+  const k = Math.cos((route[0]?.lat ?? 0) * Math.PI / 180), xs = route.map(p => p.lon * k), ys = route.map(p => -p.lat);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), span = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) || 1;
+  const s = Math.min(w, h) - pad * 2, ox = (w - (Math.max(...xs) - x0) / span * s) / 2, oy = (h - (Math.max(...ys) - y0) / span * s) / 2;
+  return route.map((_, i) => `${i ? 'L' : 'M'}${(ox + (xs[i]! - x0) / span * s).toFixed(1)} ${(oy + (ys[i]! - y0) / span * s).toFixed(1)}`).join('');
 }

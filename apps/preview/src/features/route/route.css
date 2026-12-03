@@ -63,6 +63,9 @@
 .route-tool.route-touch { display: none; }
 @media (pointer: coarse) { .route-tool.route-touch { display: grid; } }
 .route-row > .route-narrow { display: none; }
+/* Recent routes: each its outline over its length. */
+.route-recent > button { flex: 0 0 64px; display: grid; justify-items: center; gap: 1px; padding: 4px 2px; font-size: 11px; }
+.route-recent path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* The sheet's handle: a bar across the top, its target reaching up over the map. */
 .route-grab { position: relative; display: block; width: 100%; height: 12px; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }
 .route-grab::before { inset: -32px 0 0; }

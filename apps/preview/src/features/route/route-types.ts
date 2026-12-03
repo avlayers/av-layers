@@ -28,6 +28,8 @@ export interface RouteHost {
   openPoint(at: { lat: number; lon: number }): void;
   /** Closes the point card, if one is open. */
   closePoint(): void;
+  /** Routes closed lately, newest first, without the one open. */
+  recent(): Turnpoint[][];
 }
 
 export interface RoutePlanner extends MapChannel {
