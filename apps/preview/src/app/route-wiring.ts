@@ -14,12 +14,15 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   readonly root: HTMLElement;
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => { lat: number; lon: number; name?: string } | null;
+  readonly selectFrame: (id: string) => void;
+  readonly openPoint: (at: { lat: number; lon: number }) => void;
+  readonly closePoint: () => void;
   /** Loads the planner chunk; the entry passes it, so the startup graph never reaches the planner's TSX. */
   readonly load: () => Promise<RoutePlannerModule>;
 }): RouteWiring {
   let session: RouteWiring | null = null, loading: Promise<RouteWiring> | null = null;
   const ready = (): Promise<RouteWiring> => loading ??= deps.load().then(module => {
-    session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { routeOpen.value = open; } });
+    session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
     return session;
   }, (error: unknown) => { loading = null; throw error; }); // Offline: the next press tries again.
   const later = (run: (route: RouteWiring) => void) => { void ready().then(route => { if (!ctx.aborted()) run(route); }, () => deps.hint('Couldn\'t load the route planner')); };

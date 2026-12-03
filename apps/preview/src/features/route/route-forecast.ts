@@ -2,7 +2,8 @@ import { routeSampleValues, ROUTE_SAMPLE_LAYERS, type ApiClient, type PinnedBuil
 import { gridSpacingM } from '@av/contracts/geometry';
 import { sampleRequests, type RouteSample } from './route-model';
 
-const CACHE_SIZE = 48;
+/** The profile's requests and the hour row's, about a day of frames. */
+const CACHE_SIZE = 96;
 
 /** Reads route samples from `/samples`, one request per hour and points chunk, cached per request. */
 export class RouteForecast {
@@ -27,13 +28,13 @@ export class RouteForecast {
   }
 
   /** Values for every sample (null where its request failed or it lies past the run); rejects only on abort. */
-  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal): Promise<(RouteSampleValues | null)[]> {
+  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground'): Promise<(RouteSampleValues | null)[]> {
     const layers = RouteForecast.layers(build), out: (RouteSampleValues | null)[] = samples.map(() => null);
     if (!layers.length) return out;
     await Promise.all(sampleRequests(samples, RouteForecast.perRequest(build)).map(async ({ frame, indices }) => {
       const points = indices.map(i => ({ lat: samples[i]!.lat, lon: samples[i]!.lon }));
       const key = `${build.manifest.buildId}|${frame}|${points.map(p => `${p.lat},${p.lon}`).join(';')}`;
-      const entry = this.cache.get(key) ?? this.fetch(key, build, frame, points, layers);
+      const entry = this.cache.get(key) ?? this.fetch(key, build, frame, points, layers, priority);
       // A request runs while any read waits on it; the last read to give up aborts it.
       entry.readers += 1;
       const leave = () => { if (--entry.readers === 0 && !entry.settled) { entry.controller.abort(); this.cache.delete(key); } };
@@ -47,10 +48,10 @@ export class RouteForecast {
     return out;
   }
 
-  private fetch(key: string, build: PinnedBuild, frame: string, points: { lat: number; lon: number }[], layers: ReturnType<typeof RouteForecast.layers>): Entry {
+  private fetch(key: string, build: PinnedBuild, frame: string, points: { lat: number; lon: number }[], layers: ReturnType<typeof RouteForecast.layers>, priority: 'foreground' | 'background'): Entry {
     const controller = new AbortController();
     const entry: Entry = { controller, readers: 0, settled: false, values: Promise.resolve([]) };
-    entry.values = this.api.samples(build, { points, frames: [frame], layers, priority: 'foreground', signal: controller.signal })
+    entry.values = this.api.samples(build, { points, frames: [frame], layers, priority, signal: controller.signal })
       .then(response => {
         const values: (RouteSampleValues | null)[] = points.map(() => null);
         for (const { index, sample } of response.points) {

@@ -1,15 +1,19 @@
-import type { FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
+import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { COARSE_MEDIA } from '../../platform/layout';
+import { glyphHtml } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
+import type { UnitSystem } from '@av/client';
+import { cumulativeM, distanceText, MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
-const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
-const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron';
-const LAYERS = [CASING, LINE, ARROWS, MID, TP, LABEL, CURSOR];
+const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
+const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow', START = 'av-route-start', GOAL = 'av-route-goal';
+const LEG = 'av-route-leg';
+const LAYERS = [CASING, LINE, READING, WIND, ARROWS, LEG, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
-/** A leg shorter than this on screen shows no insert handle. */
-const MID_MIN_PX = 96;
+/** A leg shorter than this on screen shows no insert handle; a finger needs a longer leg to tell it from its ends. */
+const MID_MIN_MOUSE = 96, MID_MIN_TOUCH = 140;
 const LONG_PRESS_MS = 500, SLOP_PX = 8, DRAW_TOLERANCE_PX = 15, DRAW_MIN_PX = 30;
 
 interface EditorOptions {
@@ -21,6 +25,12 @@ interface EditorOptions {
   onEdit(points: Turnpoint[]): void;
   /** A tap selected a turnpoint, or cleared the selection. */
   onSelect(index: number | null): void;
+  /** The selected turnpoint's forecast: the point card there. */
+  onForecast(point: Turnpoint): void;
+  /** Add mode met the most turnpoints a route holds. */
+  onFull(): void;
+  /** A finger tapped the open map: the route keeps the tap, and a point card there gives way. */
+  onMapTap(): void;
 }
 
 type Hit = { kind: 'tp' | 'mid'; index: number };
@@ -29,8 +39,9 @@ type Gesture =
   | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout> };
 
 const colours = (theme: MapTheme) => themeOption(theme).darkChrome
-  ? { line: '#f8fafc', casing: '#0b1b28', fill: '#0b1b28', text: '#0b1b28' }
-  : { line: '#16324f', casing: '#ffffff', fill: '#16324f', text: '#16324f' };
+  ? { line: '#f8fafc', casing: '#0b1b28', fill: '#0b1b28', text: '#0b1b28', ink: '#f8fafc' }
+  : { line: '#16324f', casing: '#ffffff', fill: '#16324f', text: '#16324f', ink: '#16324f' };
+// `text` sits on the white turnpoints; `ink` on the map, haloed in `casing`.
 
 /**
  * The route on the map and its direct editing: drag a turnpoint, drag a leg's midpoint to insert one,
@@ -41,22 +52,30 @@ export class RouteEditor implements MapChannel {
   private points: Turnpoint[] = [];
   private selectedIndex: number | null = null;
   private cursor: { lat: number; lon: number } | null = null;
+  private reading: GeoJSON.Feature[] = [];
   private gesture: Gesture | null = null;
   private consumedUntil = 0;
   private theme: MapTheme;
+  private units: UnitSystem = 'metric';
   private drawing: HTMLElement | null = null;
   private drawDone: (() => void) | null = null;
   private destroyed = false;
   private frame = 0;
   private rightDown: { x: number; y: number } | null = null;
   private lastPointer = 'mouse';
-  private bubble: HTMLButtonElement | null = null;
+  private bubble: HTMLElement | null = null;
+  private aimer: HTMLButtonElement | null = null;
+  private aimDone: (() => void) | null = null;
   private readonly container: HTMLElement;
+  /** Rotation and pitch as the planner found them; the planner keeps the map north-up and flat to read the route. */
+  private readonly rotation: { drag: boolean; touch: boolean; pitch: boolean; keyboard: boolean };
 
   constructor(private readonly options: EditorOptions) {
     this.theme = options.theme;
     const { map } = options;
     this.container = map.getCanvasContainer();
+    this.rotation = { drag: map.dragRotate.isEnabled(), touch: map.touchZoomRotate.isEnabled(), pitch: map.touchPitch.isEnabled(), keyboard: map.keyboard.isEnabled() };
+    map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
     this.container.addEventListener('pointerdown', this.down, true);
     this.container.addEventListener('mousedown', this.rightPress, true);
     map.on('contextmenu', this.context);
@@ -66,6 +85,9 @@ export class RouteEditor implements MapChannel {
     map.on('mousemove', this.hover);
     map.on('zoomend', this.repaint);
     map.on('move', this.placeBubble);
+    map.on('click', this.tap);
+    // The route reads north-up and flat; rotation stays off while planning.
+    if (map.getBearing() !== 0 || map.getPitch() !== 0) map.easeTo({ bearing: 0, pitch: 0 });
     this.install();
   }
 
@@ -73,7 +95,7 @@ export class RouteEditor implements MapChannel {
   setPoints(points: readonly Turnpoint[]): void {
     this.points = [...points];
     if (this.selectedIndex !== null && this.selectedIndex >= this.points.length) this.select(null);
-    else if (this.bubble && this.points.length <= 2) this.showBubble();
+    else if (this.bubble) this.showBubble();
     this.render();
   }
 
@@ -82,6 +104,20 @@ export class RouteEditor implements MapChannel {
     this.cursor = at;
     // Its own one-point source: scrubbing the profile never re-tiles the route.
     (this.options.map.getSource(CURSOR_SOURCE) as GeoJSONSource | undefined)?.setData(this.cursorFeatures());
+  }
+
+  /**
+   * The forecast along the line: stretches (LineStrings with `colour`) drawn over it, and per-leg wind (Points with
+   * `toward` degrees and a `label`); empty while the forecast is loading or stale.
+   */
+  setReading(features: GeoJSON.Feature[]): void {
+    this.reading = features;
+    this.showReading(true);
+  }
+
+  /** A moving handle hides the reading, which fits the old line; a cancelled drag brings it back. */
+  private showReading(on: boolean): void {
+    (this.options.map.getSource(READING_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: on ? this.reading : [] });
   }
 
   private cursorFeatures(): GeoJSON.FeatureCollection {
@@ -97,17 +133,25 @@ export class RouteEditor implements MapChannel {
     this.options.onSelect(index);
   }
 
-  /** The selected turnpoint's Delete button, beside it on the map. */
+  /** The selected turnpoint's tools above it on the map: its forecast, and Delete while the route keeps two. */
   private showBubble(): void {
     this.bubble?.remove();
     this.bubble = null;
-    if (this.selectedIndex === null || this.points.length <= 2) return;
-    const doc = this.container.ownerDocument, bubble = doc.createElement('button');
-    bubble.type = 'button';
+    if (this.selectedIndex === null) return;
+    const doc = this.container.ownerDocument, bubble = doc.createElement('div');
     bubble.className = 'route-bubble';
-    bubble.textContent = 'Delete';
+    bubble.setAttribute('role', 'toolbar');
+    bubble.setAttribute('aria-label', 'Turnpoint');
+    bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
+      + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');
     bubble.addEventListener('pointerdown', event => event.stopPropagation());
-    bubble.addEventListener('click', event => { event.stopPropagation(); if (this.selectedIndex !== null) this.remove(this.selectedIndex); });
+    bubble.addEventListener('click', event => {
+      event.stopPropagation();
+      const act = (event.target as Element).closest('button')?.dataset.act, index = this.selectedIndex;
+      if (index === null) return;
+      if (act === 'delete') this.remove(index);
+      else if (act === 'forecast') { const point = this.points[index]; this.select(null); if (point) this.options.onForecast(point); }
+    });
     this.container.appendChild(bubble);
     this.bubble = bubble;
     this.placeBubble();
@@ -116,15 +160,28 @@ export class RouteEditor implements MapChannel {
   private readonly placeBubble = (): void => {
     const point = this.selectedIndex === null ? null : this.points[this.selectedIndex];
     if (!this.bubble || !point) return;
-    const at = this.options.map.project([point.lon, point.lat]);
-    this.bubble.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y - 22)}px) translate(-50%, -100%)`;
+    // Above the point, or below it near the top; kept inside the map's sides.
+    const at = this.options.map.project([point.lon, point.lat]), width = this.container.clientWidth, below = at.y < 72;
+    const x = Math.min(width - 50, Math.max(50, at.x));
+    this.bubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(below ? at.y + 22 : at.y - 22)}px) translate(-50%, ${below ? '0' : '-100%'})`;
   };
 
   private readonly repaint = (): void => this.render();
 
-  /** The next map click belongs to the route: a tap on a handle, or the end of a drag, long-press or stroke. */
+  /** A finger's tap on the open map clears the selection; a tap on a handle, or ending a gesture, is the route's own. */
+  private readonly tap = (event: MapMouseEvent): void => {
+    if (this.lastPointer === 'mouse' || this.drawing || performance.now() < this.consumedUntil || this.hitAt(event.point.x, event.point.y, HIT_TOUCH)) return;
+    this.select(null);
+    this.options.onMapTap();
+  };
+
+  /**
+   * The next map click belongs to the route: a tap on a handle, or the end of a drag, long-press or stroke. A finger's
+   * tap on the open map only clears the selection: on a phone the point card would cover the route being planned.
+   */
   consumes(point: { x: number; y: number }): boolean {
-    return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH) !== null;
+    if (this.lastPointer !== 'mouse') return true;
+    return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, HIT_MOUSE) !== null;
   }
 
   /** One stroke on the map becomes the route; `done` runs when the stroke ends or is cancelled. */
@@ -134,6 +191,7 @@ export class RouteEditor implements MapChannel {
     const finished = this.drawDone;
     this.drawDone = null;
     if (!on) { finished?.(); return; }
+    if (this.aimer) this.aim(false);
     this.drawDone = done ?? null;
     const doc = this.container.ownerDocument, layer = doc.createElement('div');
     layer.className = 'route-draw';
@@ -169,17 +227,54 @@ export class RouteEditor implements MapChannel {
 
   get isDrawing(): boolean { return this.drawing !== null; }
 
+  /**
+   * Add mode: a fixed aim over the map. The map pans under it; a tap on the aim appends a turnpoint there and the mode
+   * stays for the next. `done` runs when the mode ends.
+   */
+  aim(on: boolean, done?: () => void): void {
+    this.aimer?.remove();
+    this.aimer = null;
+    const finished = this.aimDone;
+    this.aimDone = null;
+    if (!on) { finished?.(); return; }
+    if (this.drawing) this.draw(false);
+    this.aimDone = done ?? null;
+    const doc = this.container.ownerDocument, button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'route-aim';
+    button.setAttribute('aria-label', 'Add a turnpoint here');
+    button.title = 'Add a turnpoint here';
+    button.innerHTML = glyphHtml('aim', { width: 44, height: 44 });
+    button.addEventListener('pointerdown', event => event.stopPropagation());
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      if (this.points.length >= MAX_TURNPOINTS) { this.options.onFull(); return; }
+      const box = button.getBoundingClientRect(), at = this.local({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
+      // A second tap without moving the map would stack a turnpoint on the last.
+      const last = this.points.at(-1), lastAt = last && this.options.map.project([last.lon, last.lat]);
+      if (lastAt && Math.hypot(lastAt.x - at.x, lastAt.y - at.y) < HIT_TOUCH) return;
+      const ll = this.options.map.unproject([at.x, at.y]).wrap();
+      this.options.onEdit([...this.points, this.snapped({ lat: ll.lat, lon: ll.lng })]);
+    });
+    this.container.appendChild(button);
+    this.aimer = button;
+  }
+
   /** Cancels a drag (restoring the point), a long-press or a stroke; false when none was in progress. */
   cancel(): boolean {
-    if (this.drawing) { this.draw(false); return true; }
     const gesture = this.gesture;
-    if (!gesture) return false;
-    this.endGesture();
-    if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); }
-    return true;
+    if (gesture) {
+      this.endGesture();
+      if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); this.showReading(true); }
+      return true;
+    }
+    if (this.drawing) { this.draw(false); return true; }
+    if (this.aimer) { this.aim(false); return true; }
+    return false;
   }
 
   update(view: ChannelView): void {
+    if (view.units !== this.units) { this.units = view.units as UnitSystem; this.render(); }
     if (view.theme === this.theme) return;
     this.theme = view.theme;
     if (!this.options.map.getLayer(LINE)) return;
@@ -187,11 +282,16 @@ export class RouteEditor implements MapChannel {
     map.setPaintProperty(CASING, 'line-color', c.casing);
     map.setPaintProperty(LINE, 'line-color', c.line);
     map.setPaintProperty(MID, 'circle-stroke-color', c.line);
-    map.setPaintProperty(TP, 'circle-stroke-color', c.line);
-    map.setPaintProperty(TP, 'circle-color', ['case', ['get', 'selected'], c.fill, '#ffffff']);
+    map.setPaintProperty(TP, 'circle-stroke-color', ['case', ['get', 'selected'], SELECTED, c.line]);
+    map.setPaintProperty(TP, 'circle-color', ['case', ['any', ['get', 'selected'], ['!=', ['get', 'role'], 'tp']], c.fill, '#ffffff']);
     map.setPaintProperty(LABEL, 'text-color', ['case', ['get', 'selected'], '#ffffff', c.text]);
     map.setPaintProperty(CURSOR, 'circle-stroke-color', c.line);
     if (map.hasImage(CHEVRON)) map.updateImage(CHEVRON, chevron(c.line));
+    if (map.hasImage(WIND_ARROW)) map.updateImage(WIND_ARROW, windArrow(c.line, c.casing));
+    map.setPaintProperty(WIND, 'text-color', c.ink);
+    map.setPaintProperty(LEG, 'text-color', c.ink);
+    map.setPaintProperty(LEG, 'text-halo-color', c.casing);
+    map.setPaintProperty(WIND, 'text-halo-color', c.casing);
   }
 
   clear(): void {}
@@ -199,19 +299,25 @@ export class RouteEditor implements MapChannel {
   destroy(): void {
     const { map } = this.options;
     this.destroyed = true;
-    this.cancel();
+    while (this.cancel()) { /* a gesture, then a stroke or the aim */ }
     map.off('idle', this.install);
     cancelAnimationFrame(this.frame);
     this.container.removeEventListener('pointerdown', this.down, true);
     this.container.removeEventListener('mousedown', this.rightPress, true);
     map.off('contextmenu', this.context); map.off('dblclick', this.double); map.off('movestart', this.cancelPress);
-    map.off('style.load', this.install); map.off('mousemove', this.hover); map.off('zoomend', this.repaint); map.off('move', this.placeBubble);
+    map.off('style.load', this.install); map.off('mousemove', this.hover); map.off('zoomend', this.repaint); map.off('move', this.placeBubble); map.off('click', this.tap);
     this.bubble?.remove();
+    this.aimer?.remove();
     this.container.style.cursor = '';
+    const { drag, touch, pitch, keyboard } = this.rotation;
+    if (drag) map.dragRotate.enable();
+    if (touch) map.touchZoomRotate.enableRotation();
+    if (pitch) map.touchPitch.enable();
+    if (keyboard) map.keyboard.enableRotation();
     try {
       for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
-      for (const id of [SOURCE, CURSOR_SOURCE]) if (map.getSource(id)) map.removeSource(id);
-      if (map.hasImage(CHEVRON)) map.removeImage(CHEVRON);
+      for (const id of [SOURCE, CURSOR_SOURCE, READING_SOURCE]) if (map.getSource(id)) map.removeSource(id);
+      for (const id of [CHEVRON, WIND_ARROW, START, GOAL]) if (map.hasImage(id)) map.removeImage(id);
     } catch { /* the style is already gone */ }
   }
 
@@ -219,35 +325,63 @@ export class RouteEditor implements MapChannel {
     const { map } = this.options;
     if (this.destroyed || map.getSource(SOURCE)) return;
     if (!map.isStyleLoaded?.()) { map.once('idle', this.install); return; }
-    const c = colours(this.theme);
+    const c = colours(this.theme), finger = matchMedia(COARSE_MEDIA).matches;
     map.addSource(SOURCE, { type: 'geojson', data: this.features() });
+    map.addSource(READING_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: this.reading } });
     if (!map.hasImage(CHEVRON)) map.addImage(CHEVRON, chevron(c.line), { pixelRatio: 2 });
-    const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
-    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': 6, 'line-opacity': 0.9 } });
-    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': 2.5 } });
-    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: line, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
+    if (!map.hasImage(WIND_ARROW)) map.addImage(WIND_ARROW, windArrow(c.line, c.casing), { pixelRatio: 2 });
+    if (!map.hasImage(START)) map.addImage(START, startMark(), { pixelRatio: 2 });
+    if (!map.hasImage(GOAL)) map.addImage(GOAL, goalMark(), { pixelRatio: 2 });
+    const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'], route: FilterSpecification = ['==', ['get', 'kind'], 'route'];
+    // Thicker on a phone, to read in sunlight and take a finger.
+    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
+    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
+    // A hazard or no-lift stretch draws wider, so it stands out without its colour.
+    const width = finger ? 4 : 3;
+    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: line, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'strong'], width + 3, width] } });
+    // Beside each leg on the side its length label leaves free, clear of its chevrons and handles.
+    map.addLayer({ id: WIND, type: 'symbol', source: READING_SOURCE, filter: ['==', ['geometry-type'], 'Point'], layout: {
+      'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+      'icon-offset': ['get', 'iconOffset'], 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
+      'text-anchor': ['get', 'textAnchor'], 'text-offset': ['get', 'textOffset'], 'text-allow-overlap': true
+    }, paint: { 'text-color': c.ink, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
+    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: route, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
+    // Each leg's length along it, small and above the line; it gives way where legs crowd.
+    map.addLayer({ id: LEG, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'leg'], layout: {
+      'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 12 : 11,
+      'text-offset': [0, -1.1], 'text-padding': 4
+    }, paint: { 'text-color': c.ink, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     map.addLayer({ id: MID, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'mid'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': c.line } });
+    const ends: ExpressionSpecification = ['!=', ['get', 'role'], 'tp'];
     map.addLayer({ id: TP, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], paint: {
-      'circle-radius': 10, 'circle-color': ['case', ['get', 'selected'], c.fill, '#ffffff'], 'circle-stroke-width': 2.5, 'circle-stroke-color': c.line
+      'circle-radius': finger ? 13 : 11, 'circle-color': ['case', ['any', ['get', 'selected'], ends], c.fill, '#ffffff'],
+      'circle-stroke-width': ['case', ['get', 'selected'], 4, 2.5], 'circle-stroke-color': ['case', ['get', 'selected'], SELECTED, c.line]
     } });
     map.addLayer({ id: LABEL, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], layout: {
-      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true
-    }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.text], 'text-halo-color': ['case', ['get', 'selected'], c.fill, '#ffffff'], 'text-halo-width': 0.6 } });
+      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 15 : 13, 'text-allow-overlap': true, 'text-ignore-placement': true,
+      'icon-image': ['match', ['get', 'role'], 'start', START, 'goal', GOAL, ''], 'icon-allow-overlap': true, 'icon-ignore-placement': true
+    }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.text] } });
     map.addSource(CURSOR_SOURCE, { type: 'geojson', data: this.cursorFeatures() });
     map.addLayer({ id: CURSOR, type: 'circle', source: CURSOR_SOURCE, paint: { 'circle-radius': 6, 'circle-color': '#ffb020', 'circle-stroke-width': 2, 'circle-stroke-color': c.line } });
   };
 
   private features(): GeoJSON.FeatureCollection {
     const pts = this.points, features: GeoJSON.Feature[] = [];
-    if (pts.length >= 2) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
-    const map = this.options.map;
+    if (pts.length >= 2) features.push({ type: 'Feature', properties: { kind: 'route' }, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
+    const along = cumulativeM(pts);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      features.push({ type: 'Feature', properties: { kind: 'leg', label: distanceText(along[i + 1]! - along[i]!, this.units) }, geometry: { type: 'LineString', coordinates: [[pts[i]!.lon, pts[i]!.lat], [pts[i + 1]!.lon, pts[i + 1]!.lat]] } });
+    }
+    const map = this.options.map, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     // No insert handles once the route holds the most turnpoints.
     for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
       const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
-      if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) < minLeg) continue;
       features.push({ type: 'Feature', properties: { kind: 'mid' }, geometry: { type: 'Point', coordinates: [(pts[i]!.lon + pts[i + 1]!.lon) / 2, (pts[i]!.lat + pts[i + 1]!.lat) / 2] } });
     }
-    pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', label: String(i + 1), selected: i === this.selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
+    // Start and goal wear their own marks; turnpoints between them their number.
+    const role = (i: number) => i === 0 ? 'start' : i === pts.length - 1 ? 'goal' : 'tp';
+    pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', role: role(i), label: role(i) === 'tp' ? String(i) : '', selected: i === this.selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
     return { type: 'FeatureCollection', features };
   }
 
@@ -263,7 +397,7 @@ export class RouteEditor implements MapChannel {
 
   /** The handle under a container point, turnpoints first. */
   private hitAt(x: number, y: number, radius: number): Hit | null {
-    const map = this.options.map, pts = this.points;
+    const map = this.options.map, pts = this.points, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     let best: Hit | null = null, bestD = radius;
     pts.forEach((p, i) => {
       const at = map.project([p.lon, p.lat]), d = Math.hypot(at.x - x, at.y - y);
@@ -272,7 +406,7 @@ export class RouteEditor implements MapChannel {
     if (best) return best;
     for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
       const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
-      if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) < minLeg) continue;
       const d = Math.hypot((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y);
       if (d <= bestD) { best = { kind: 'mid', index: i }; bestD = d; }
     }
@@ -285,6 +419,8 @@ export class RouteEditor implements MapChannel {
   }
 
   private readonly down = (event: PointerEvent): void => {
+    // The aim and the toolbar are buttons: a press on them is never a handle drag or a long press.
+    if (event.target instanceof Node && (this.aimer?.contains(event.target) || this.bubble?.contains(event.target))) return;
     this.lastPointer = event.pointerType;
     if (this.drawing) return;
     if (this.gesture) { this.cancel(); return; } // A second finger: the map's pinch wins.
@@ -304,6 +440,7 @@ export class RouteEditor implements MapChannel {
       index += 1;
     }
     this.lockMap(true);
+    if (hit.kind === 'mid') this.showReading(false);
     this.container.style.cursor = 'grabbing';
     this.gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', inserted: hit.kind === 'mid', before };
     this.listen(true);
@@ -333,6 +470,7 @@ export class RouteEditor implements MapChannel {
       return;
     }
     if (!gesture.moved && Math.hypot(at.x - gesture.startX, at.y - gesture.startY) <= SLOP_PX / 2) return;
+    if (!gesture.moved) this.showReading(false);
     gesture.moved = true;
     event.preventDefault();
     const ll = this.options.map.unproject([at.x, at.y]).wrap();
@@ -381,8 +519,8 @@ export class RouteEditor implements MapChannel {
 
   /** While a handle moves, one finger or the mouse drags it and the map stays still. */
   private lockMap(lock: boolean): void {
-    const { dragPan, touchZoomRotate, dragRotate } = this.options.map;
-    for (const handler of [dragPan, touchZoomRotate, dragRotate]) if (lock) handler.disable(); else handler.enable();
+    const { dragPan, touchZoomRotate } = this.options.map;
+    for (const handler of [dragPan, touchZoomRotate]) if (lock) handler.disable(); else handler.enable();
   }
 
   private snapped(point: Turnpoint): Turnpoint {
@@ -431,10 +569,82 @@ export class RouteEditor implements MapChannel {
   };
 }
 
+/** How far a leg's wind mark sits off the line, px: the arrow, then its figure beyond it. */
+const WIND_OFF_PX = 22, WIND_TEXT_PX = 36, TEXT_EM = 12;
+
+/**
+ * Where a leg's wind mark sits: on the screen-lower side of the leg (the side its length label doesn't take), as the
+ * symbol layer's properties. The arrow's offset is given in its own rotated frame, as MapLibre applies it.
+ */
+export function windMarkPlacement(a: Turnpoint, b: Turnpoint, towardDeg: number): { toward: number; iconOffset: [number, number]; textOffset: [number, number]; textAnchor: string } {
+  // North-up map: east is +x and north is −y on screen, near enough over one leg.
+  let dx = (b.lon - a.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), dy = a.lat - b.lat;
+  const length = Math.hypot(dx, dy) || 1;
+  dx /= length; dy /= length;
+  let nx = -dy, ny = dx;
+  if (ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nx < 0)) { nx = -nx; ny = -ny; }
+  const t = towardDeg * Math.PI / 180, sx = nx * WIND_OFF_PX, sy = ny * WIND_OFF_PX;
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return {
+    toward: towardDeg,
+    iconOffset: [round(sx * Math.cos(t) + sy * Math.sin(t)), round(-sx * Math.sin(t) + sy * Math.cos(t))],
+    textOffset: [round(nx * WIND_TEXT_PX / TEXT_EM), round(ny * WIND_TEXT_PX / TEXT_EM)],
+    textAnchor: nx > 0.6 ? 'left' : nx < -0.6 ? 'right' : 'top'
+  };
+}
+
+/** The selected turnpoint's ring. */
+const SELECTED = '#ffb020';
+
+/** The start mark: a white play triangle, drawn at 2× to fill a dark turnpoint. */
+function startMark(): ImageData {
+  // As big as the goal's flag, nudged right of centre so it sits optically centred.
+  const context = iconContext(52);
+  context.fillStyle = '#ffffff'; context.strokeStyle = '#ffffff'; context.lineWidth = 3; context.lineJoin = 'round';
+  context.beginPath(); context.moveTo(18, 13); context.lineTo(40, 26); context.lineTo(18, 39); context.closePath(); context.fill(); context.stroke();
+  return context.getImageData(0, 0, 52, 52);
+}
+
+/** The goal mark: a chequered flag waving from its pole, drawn at 2× to fill a dark turnpoint. */
+function goalMark(): ImageData {
+  const context = iconContext(52), cols = 5, rows = 4, cell = 5.6, left = 15, top = 13;
+  // Each column of the banner rides a wave; the pole stands at its left.
+  const wave = (col: number) => Math.sin(col / cols * Math.PI * 1.6) * 2.2;
+  const quad = (col: number, row: number) => {
+    const x0 = left + col * cell, x1 = x0 + cell, y0 = top + row * cell;
+    context.beginPath(); context.moveTo(x0, y0 + wave(col)); context.lineTo(x1, y0 + wave(col + 1));
+    context.lineTo(x1, y0 + cell + wave(col + 1)); context.lineTo(x0, y0 + cell + wave(col)); context.closePath();
+  };
+  context.lineJoin = 'round';
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) { quad(col, row); context.fillStyle = (row + col) % 2 ? '#0b1b28' : '#ffffff'; context.fill(); }
+  // The banner's edge in white, so its dark squares hold against the dark turnpoint.
+  context.beginPath();
+  for (let col = 0; col <= cols; col++) context.lineTo(left + col * cell, top + wave(col));
+  for (let col = cols; col >= 0; col--) context.lineTo(left + col * cell, top + rows * cell + wave(col));
+  context.closePath(); context.strokeStyle = '#ffffff'; context.lineWidth = 1.6; context.stroke();
+  context.lineCap = 'round'; context.lineWidth = 3; context.beginPath(); context.moveTo(13.5, 10); context.lineTo(13.5, 42); context.stroke();
+  return context.getImageData(0, 0, 52, 52);
+}
+
+/** A `size` square 2D context for a map icon. */
+function iconContext(size: number) {
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
+  return canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+}
+
+/** A wind arrow, shaft and head, pointing up (rotated to where the wind blows), drawn at 2× in `colour` on a `halo`. */
+function windArrow(colour: string, halo: string): ImageData {
+  const context = iconContext(40);
+  const draw = () => { context.beginPath(); context.moveTo(20, 36); context.lineTo(20, 8); context.moveTo(11, 17); context.lineTo(20, 6); context.lineTo(29, 17); context.stroke(); };
+  context.lineCap = 'round'; context.lineJoin = 'round';
+  context.lineWidth = 8; context.strokeStyle = halo; draw();
+  context.lineWidth = 3.6; context.strokeStyle = colour; draw();
+  return context.getImageData(0, 0, 40, 40);
+}
+
 /** The line's direction chevron, drawn at 2× in `colour`. */
 function chevron(colour: string): ImageData {
-  const size = 24, canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
-  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  const size = 24, context = iconContext(size);
   context.strokeStyle = colour; context.lineWidth = 3.2; context.lineCap = 'round'; context.lineJoin = 'round';
   context.beginPath(); context.moveTo(8, 6); context.lineTo(15, 12); context.lineTo(8, 18); context.stroke();
   return context.getImageData(0, 0, size, size);

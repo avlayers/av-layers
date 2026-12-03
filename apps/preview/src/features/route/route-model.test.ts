@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  planSamples, pointAlong, sampleRequests, simplify, triangleKind
+  pathBetween, planSamples, pointAlong, sampleRequests, simplify, withRecent, distanceText, nearestFrame
 } from './route-model';
 
 const HOUR = 3_600_000;
@@ -23,12 +23,13 @@ describe('route geometry', () => {
     expect(pointAlong(points, cumulative, cumulative[2]! + 1000)).toMatchObject({ lat: 1, lon: 1, leg: 1 });
   });
 
-  it('names closed triangles by their shortest leg', () => {
-    const fai = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0.26, lon: 0.15 }, { lat: 0, lon: 0 }];
-    expect(triangleKind(fai)).toBe('FAI');
-    const flat = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.5 }, { lat: 0.05, lon: 0.25 }, { lat: 0, lon: 0 }];
-    expect(triangleKind(flat)).toBe('flat');
-    expect(triangleKind(fai.slice(0, 3))).toBeNull();
+  it('cuts the line between two distances, through the turnpoints', () => {
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }, { lat: 1, lon: 1 }], cumulative = cumulativeM(points);
+    const path = pathBetween(points, cumulative, cumulative[1]! / 2, cumulative[1]! + cumulative[1]! / 2);
+    expect(path).toHaveLength(3);
+    expect(path[1]).toEqual([1, 0]);
+    expect(path[0]![0]).toBeCloseTo(0.5, 3);
+    expect(pathBetween(points, cumulative, 0, 1000)).toHaveLength(2);
   });
 
   it('keeps the corners of a drawn stroke', () => {
@@ -99,5 +100,26 @@ describe('route encoding', () => {
 
   it('writes plain signed integers for XCTrack', () => {
     expect(encodeIntegers([0, 1, -1, 400])).toBe('?A@_X');
+  });
+});
+
+describe('withRecent', () => {
+  it('puts the newest first, drops repeats and keeps five', () => {
+    expect(withRecent(['a', 'b', 'c'], 'b')).toEqual(['b', 'a', 'c']);
+    expect(withRecent(['a', 'b', 'c', 'd', 'e'], 'f')).toEqual(['f', 'a', 'b', 'c', 'd']);
+  });
+});
+
+describe('distanceText and nearestFrame', () => {
+  it('shows one decimal under 100 and whole above, in the chosen units', () => {
+    expect(distanceText(54_800, 'metric')).toBe('54.8 km');
+    expect(distanceText(154_800, 'metric')).toBe('155 km');
+    expect(distanceText(16_093.44, 'imperial')).toBe('10.0 mi');
+  });
+  it('picks the frame nearest a time, or none past the run', () => {
+    const frames = [{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3_600_000 }];
+    expect(nearestFrame(frames, 2_000_000)).toBe('b');
+    expect(nearestFrame(frames, 1_000_000)).toBe('a');
+    expect(nearestFrame(frames, 9_000_000)).toBeNull();
   });
 });

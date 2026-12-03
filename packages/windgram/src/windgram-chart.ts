@@ -18,10 +18,10 @@ import {
   unitLabel,
   type UnitSystem,
 } from './windgram-format.ts';
-import { CALM_RADIUS, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
+import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbSpeed } from './wind-barb.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
-import { escapeMarkup as escape, SVG_NS, svgText as text } from './windgram-markup.ts';
+import { escapeMarkup as escape, missingDataPattern, SVG_NS, svgText as text } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
 import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
 import { visibleHeightAnchors } from './windgram-scale.ts';
@@ -117,7 +117,7 @@ export function renderWindgramSvg(
     styleTag(options.stylesheet),
     `<defs>` +
       `<clipPath id="${id}-plot"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}"/></clipPath>` +
-      `<pattern id="${id}-missing" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#a7a4c0"/><path d="M0 0L8 8M-2 6L2 10M6-2L10 2" stroke="#77758f" stroke-width="1"/></pattern>` +
+      missingDataPattern(`${id}-missing`) +
       `<pattern id="${id}-humidity" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 0L8 8M0 8L8 0" fill="none" stroke="#fff" stroke-width=".8" opacity=".75"/></pattern>` +
       `<pattern id="${id}-cloud-sct" width="16" height="8" patternUnits="userSpaceOnUse"><rect x="1" y="1.4" width="6.2" height="2" rx="1" fill="#e2e8f0" fill-opacity=".38"/><rect x="9.2" y="5.1" width="5.4" height="2" rx="1" fill="#e2e8f0" fill-opacity=".32"/></pattern>` +
       `<pattern id="${id}-cloud-bkn" width="14" height="7" patternUnits="userSpaceOnUse"><rect x="0.5" y="0.9" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".50"/><rect x="3.8" y="4.2" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".46"/></pattern>` +
@@ -244,13 +244,7 @@ export function renderWindgramSvg(
       : `${formatQuantity(barb.heightM, 'elevation', undefined, system)} MSL · ${barb.interpolated ? 'Interpolated' : 'Model level'}`;
     const windLabel = geometry.calm ? 'Calm' : `${barbSpeed(barb.speedKt, system)} from ${compassDegrees(barb.directionDeg)}`;
     const title = `${windLabel} · ${reference}`;
-    const shape = geometry.calm
-      ? `<circle r="${CALM_RADIUS}" class="wg-barb-rim"/><circle r="${CALM_RADIUS}" class="wg-barb"/>`
-      : ['wg-barb-rim', 'wg-barb'].map(className =>
-        `<path d="${geometry.staff}" class="${className}"/>${geometry.flags.map(flag =>
-          `<path d="${flag}" class="${className === 'wg-barb' && flag.endsWith('Z') ? 'wg-barb wg-barb-flag' : className}"/>`
-        ).join('')}`
-      ).join('');
+    const shape = barbShapeMarkup(geometry);
     parts.push(
       `<g transform="translate(${fmt(barb.x)} ${fmt(barb.y)})" class="${barb.interpolated ? 'wg-barb-interpolated' : 'wg-barb-native'} ${tierClass}" data-wind-source="${barb.interpolated ? 'interpolated' : 'native'}"><title>${escape(title)}</title>${shape}</g>`,
     );

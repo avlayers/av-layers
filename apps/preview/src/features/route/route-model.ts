@@ -1,3 +1,5 @@
+import type { UnitSystem } from '@av/client';
+
 /** A turnpoint; `name` is a launch's name when the point snapped to one. */
 export interface Turnpoint {
   readonly lat: number;
@@ -42,11 +44,12 @@ export function pointAlong(points: readonly Turnpoint[], cumulative: readonly nu
   return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, leg };
 }
 
-/** A closed three-leg route: "FAI" when its shortest leg is at least 28% of the total, else "flat". */
-export function triangleKind(points: readonly Turnpoint[]): 'FAI' | 'flat' | null {
-  if (points.length !== 4 || distanceM(points[0]!, points[3]!) > 200) return null;
-  const legs = [0, 1, 2].map(i => distanceM(points[i]!, points[i + 1]!)), total = legs[0]! + legs[1]! + legs[2]!;
-  return total > 0 && Math.min(...legs) >= 0.28 * total ? 'FAI' : 'flat';
+/** The route's line from `startM` to `endM` metres along it, turnpoints included, as `[lon, lat]`. */
+export function pathBetween(points: readonly Turnpoint[], cumulative: readonly number[], startM: number, endM: number): [number, number][] {
+  const a = pointAlong(points, cumulative, startM), b = pointAlong(points, cumulative, endM), out: [number, number][] = [[a.lon, a.lat]];
+  for (let i = 1; i < points.length - 1; i++) if (cumulative[i]! > startM && cumulative[i]! < endM) out.push([points[i]!.lon, points[i]!.lat]);
+  out.push([b.lon, b.lat]);
+  return out;
 }
 
 /** One forecast sample along the route: where, and the hour it is read at. */
@@ -72,13 +75,7 @@ export function planSamples(points: readonly Turnpoint[], options: {
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
   const hours = Math.max(1, Math.ceil(length / options.speedMps / 3600));
   const count = Math.max(2, Math.min(Math.floor(length / options.minSpacingM) + 1, options.perFrame * hours));
-  const nearest = (ms: number): string | null => {
-    const frames = options.frames, last = frames.at(-1)!;
-    if (ms > last.validMs + 1_800_000) return null;
-    let best = frames[0]!;
-    for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
-    return best.id;
-  };
+  const nearest = (ms: number) => nearestFrame(options.frames, ms);
   const samples: RouteSample[] = [];
   for (let i = 0; i < count; i++) {
     const atM = (length * i) / (count - 1), at = pointAlong(points, cumulative, atM), etaMs = options.startMs + (atM / options.speedMps) * 1000;
@@ -86,6 +83,15 @@ export function planSamples(points: readonly Turnpoint[], options: {
     samples.push({ atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame: nearest(etaMs) });
   }
   return samples;
+}
+
+/** The frame nearest `ms`, or null past half an hour after the run's last frame. */
+export function nearestFrame(frames: readonly { readonly id: string; readonly validMs: number }[], ms: number): string | null {
+  const last = frames.at(-1);
+  if (!last || ms > last.validMs + 1_800_000) return null;
+  let best = frames[0]!;
+  for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
+  return best.id;
 }
 
 /** Splits `samples` into requests of one frame and at most `perRequest` points. */
@@ -169,4 +175,15 @@ export function simplify(points: readonly (readonly [number, number])[], toleran
     if (worst > tolerance) { keep[worstAt] = 1; stack.push([first, worstAt], [worstAt, last]); }
   }
   return points.filter((_, i) => keep[i]);
+}
+
+/** A distance as the planner shows it: one decimal under 100, whole above. */
+export function distanceText(m: number, units: UnitSystem): string {
+  const value = units === 'imperial' ? m / 1609.344 : m / 1000;
+  return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${units === 'imperial' ? 'mi' : 'km'}`;
+}
+
+/** The newest route first, without repeats, at most `max`. */
+export function withRecent(list: readonly string[], encoded: string, max = 5): string[] {
+  return [encoded, ...list.filter(item => item !== encoded)].slice(0, max);
 }

@@ -174,6 +174,22 @@ export function buildClimbDomeFieldPaths(args: {
     );
   });
 
+  return climbDomePaths(envelopes, t => hourX(viewHours, t, columnWidth), scale, leftBound, rightBound);
+}
+
+/**
+ * Isoband paths of the net-climb dome across columns of convective envelopes (null: no lift), each column at
+ * `xAt(index)`; fractional and out-of-range indices interpolate and extend. Shared by the Windgram and the route section.
+ */
+export function climbDomePaths(
+  envelopes: readonly (ConvectiveColumnEnvelope | null)[],
+  xAt: (t: number) => number,
+  scale: WindgramScale,
+  leftBound: number,
+  rightBound: number,
+): { className: string; path: string }[] {
+  const n = envelopes.length;
+  if (n === 0) return [];
   const runs: [number, number][] = [];
   let runStart = -1;
   for (let i = 0; i < n; i++) {
@@ -212,7 +228,7 @@ export function buildClimbDomeFieldPaths(args: {
 
     for (let c = 0; c <= subCols; c++) {
       const t = tMin + ((tMax - tMin) * c) / subCols;
-      xs[c] = clamp(hourX(viewHours, t, columnWidth), leftBound, rightBound);
+      xs[c] = clamp(xAt(t), leftBound, rightBound);
 
       let solverGroundM: number;
       let floorM: number;

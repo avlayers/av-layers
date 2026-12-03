@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { routeSectionSvg, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
+
+const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
+  atM, groundM: 600, covered: true, liftTopM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
+  wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: false, ...over
+});
+const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> = {}): RouteSectionInput => ({
+  width: 360, height: 124, lengthM: 40_000, columns, ground: columns.map(item => ({ atM: item.atM, m: item.groundM })),
+  turnpoints: [{ atM: 0, time: '12:00' }, { atM: 20_000, time: '13:00' }, { atM: 40_000, time: '14:00' }], system: 'metric', southern: false, ...over
+});
+
+describe('routeSectionSvg', () => {
+  it('draws the Windgram dome, top of lift, barbs and the turnpoint marks', () => {
+    const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)]));
+    expect(svg).toContain('wg-climb-');
+    expect(svg).toContain('wg-tol-core');
+    expect(svg).toContain('wg-barb');
+    expect(svg).toContain('route-section-tp-label');
+    expect(svg.match(/route-section-end/g)).toHaveLength(2);
+    expect(svg).toContain('40 km of route');
+  });
+
+  it('breaks the top of lift where a column has none, and veils a hazard', () => {
+    const svg = routeSectionSvg(input([column(0), column(10_000), column(20_000, { liftTopM: null, wStarMps: null, hazard: true }), column(30_000), column(40_000)]));
+    expect(svg.match(/class="wg-tol-core"/g)).toHaveLength(1);
+    expect((svg.match(/d="M[^"]*"\s+class="wg-tol-core"/)?.[0].match(/M/g) ?? []).length).toBe(2);
+    expect(svg).toContain('route-section-veil');
+  });
+
+  it('hatches missing data and draws an empty route without failing', () => {
+    expect(routeSectionSvg(input([column(0, { covered: false }), column(40_000)]))).toContain('url(#route-section-missing)');
+    expect(routeSectionSvg(input([], { lengthM: 0, turnpoints: [] }))).toContain('<svg');
+  });
+
+  it('labels miles in imperial', () => {
+    expect(routeSectionSvg(input([column(0), column(40_000)], { system: 'imperial' }))).toContain('mi of route');
+  });
+});

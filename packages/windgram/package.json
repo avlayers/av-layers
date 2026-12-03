@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./model": "./src/model.ts",
     "./fixtures": "./src/fixtures/gallery.ts",
-    "./wind-barb": "./src/wind-barb.ts"
+    "./wind-barb": "./src/wind-barb.ts",
+    "./route-section": "./src/route-section.ts"
   },
   "dependencies": {
     "@av/client": "workspace:*",

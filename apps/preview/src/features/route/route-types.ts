@@ -22,6 +22,14 @@ export interface RouteHost {
   closed(): void;
   /** The current view URL. */
   link(): string;
+  /** Moves the app to frame `id` (the route's start hour). */
+  selectFrame(id: string): void;
+  /** Opens the point card at `at`. */
+  openPoint(at: { lat: number; lon: number }): void;
+  /** Closes the point card, if one is open. */
+  closePoint(): void;
+  /** Routes closed lately, newest first, without the one open. */
+  recent(): Turnpoint[][];
 }
 
 export interface RoutePlanner extends MapChannel {
@@ -62,6 +70,9 @@ interface RouteSessionDeps {
   readonly root: HTMLElement;
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => At | null;
+  readonly selectFrame: (id: string) => void;
+  readonly openPoint: (at: { lat: number; lon: number }) => void;
+  readonly closePoint: () => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;
 }
