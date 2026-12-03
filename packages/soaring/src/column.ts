@@ -29,11 +29,6 @@ const {
 const DELTA = (1 - EPSILON) / EPSILON;
 
 /**
- * The parcel excess (K) within which a level counts as neutral: the rounding the normalized Float32
- * Kelvin temperatures and MSL heights carry, or a few double-precision ulps. Native and strict lift
- * share it, so one neutral layer gets one answer.
- */
-/**
  * A donor's share at `height`: none at `bridgeM` below its ground, rising linearly to all of it at its ground, so
  * donors enter the blend without a step. Where every supporting donor sits exactly at its bound, that limit is
  * their plain weights (`BRIDGE_BOUND`).
@@ -51,6 +46,11 @@ function bridgeTaper(height: number, ground: number, bridgeM: number): number {
 /** Weights `weight` by `taper` (from `bridgeTaper`); `atBound` takes the plain weight of donors at their bound. */
 const taperedWeight = (weight: number, taper: number, atBound: boolean): number => taper === BRIDGE_BOUND ? (atBound ? weight : 0) : weight * taper;
 
+/**
+ * The parcel excess (K) within which a level counts as neutral: the rounding the normalized Float32
+ * Kelvin temperatures and MSL heights carry, or a few double-precision ulps. Native and strict lift
+ * share it, so one neutral layer gets one answer.
+ */
 export function parcelExcessTolerance(surfaceTemperatureK: number, parcelTemperatureC: number, levelTemperatureC: number,
   terrainM: number, levelHeightM: number, dryLapseRateKperM: number = DRY_LAPSE_RATE, epsilonMultiplier: number = CROSSING_EPSILON_MULTIPLIER): number {
   const inputRounding = CROSSING_FLOAT32_UNIT_ROUNDOFF * (Math.abs(surfaceTemperatureK) + Math.abs(levelTemperatureC + KELVIN_OFFSET) +

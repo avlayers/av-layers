@@ -80,7 +80,13 @@ export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
 export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating';
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
-  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : 1}`;
+  `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
+    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
+/**
+ * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 2 keeps a level within
+ * Float32 rounding of the parcel as neutral, so lift runs on through it; version 1 stopped there.
+ */
+export const NATIVE_PARCEL_METHOD_VERSION = 2;
 /**
  * Bump with any change to the star rating's inputs, constants or outputs. Version 2 caps a missing gust
  * at 3 stars and counts the strongest level wind inside the climb; version 1 did neither.
