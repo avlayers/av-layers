@@ -1,12 +1,10 @@
-import { formatAltitude, formatClimbRate, type RouteSampleValues, type UnitSystem } from '@av/client';
-import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import type { RouteSampleValues, UnitSystem } from '@av/client';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { AltitudeReference } from '../../layers/registry';
-import { cardHour, HAZARD_WORD } from '../point/point-card';
+import { cardHour } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
-import { ceilingM, groundNear, isHazard } from './route-reading';
+import { groundNear, isHazard } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
 export interface RouteProfile {
@@ -29,39 +27,41 @@ export interface RouteProfile {
   readonly winds?: readonly RouteWind[];
 }
 
-/** Chart heights for the half and full sheet. */
-const HALF = 124, FULL = 220;
 type Section = typeof import('@av/windgram/route-section');
-// The section draws with the Windgram's chart pieces; they load once the chart first shows.
+type Mounted = ReturnType<Section['mountRouteSection']>;
+type Pick = NonNullable<ReturnType<Mounted['pick']>>;
+// The section draws with the Windgram's chart pieces; the planner starts loading them as it opens, beside the first read.
 let sectionModule: Promise<Section> | null = null;
-const loadSection = () => sectionModule ??= import('@av/windgram/route-section');
+export const loadSection = () => sectionModule ??= import('@av/windgram/route-section');
+const KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
 /**
- * The route's cross-section, drawn by the Windgram's own route section: each column read at the time a pilot gets
- * there, with the climb dome, top of lift, clouds and boundary-layer barbs. A scrub shows one column and marks it on the map.
+ * The route's cross-section, drawn by the Windgram's route section: each column read at the time a pilot gets there.
+ * The Windgram's cursor steps column to column and snaps to the ground, top of lift and cloud base; a drag on touch
+ * or a click leaves it pinned. The scrubbed point shows on the map.
  */
-export function RouteProfileChart({ profile, units, reference, timeZone, tall, onScrub }: {
-  profile: RouteProfile; units: UnitSystem; reference: AltitudeReference; timeZone: string; tall: boolean; onScrub(atM: number | null): void;
+export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }: {
+  profile: RouteProfile; units: UnitSystem; timeZone: string; loading: boolean; onScrub(atM: number | null): void;
 }) {
-  const host = useRef<HTMLDivElement>(null), chart = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0), [cursor, setCursor] = useState<number | null>(null), [section, setSection] = useState<Section | null>(null);
-  const height = tall ? FULL : HALF;
+  const host = useRef<HTMLDivElement>(null), chart = useRef<HTMLDivElement>(null), said = useRef<HTMLSpanElement>(null);
+  const mounted = useRef<Mounted | null>(null), cursor = useRef<{ pick: Pick; pinned: boolean; touch: boolean } | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 }), [section, setSection] = useState<Section | null>(null);
   useEffect(() => {
     const node = host.current;
     if (!node || typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(() => setWidth(node.clientWidth));
+    const observer = new ResizeObserver(() => setSize(old => old.width === node.clientWidth && old.height === node.clientHeight ? old : { width: node.clientWidth, height: node.clientHeight }));
     observer.observe(node);
     let live = true;
     void loadSection().then(module => { if (live) setSection(module); });
     return () => { live = false; observer.disconnect(); };
   }, []);
 
-  const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0;
+  const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
   useEffect(() => {
     if (!chart.current || !section) return;
-    if (width < 120) { chart.current.replaceChildren(); return; }
+    if (width < 120 || height < 100) { chart.current.replaceChildren(); mounted.current = null; return; }
     const groundAt = (atM: number) => groundNear(profile.groundAt, profile.ground, atM);
-    section.mountRouteSection(chart.current, {
+    const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => {
         const value = values[i];
@@ -69,6 +69,8 @@ export function RouteProfileChart({ profile, units, reference, timeZone, tall, o
           atM: sample.atM, groundM: groundAt(sample.atM), covered: !!value?.covered, liftTopM: value?.liftMslM ?? null,
           thermalTopM: value?.thermalTopM ?? null, lclM: value?.lclM ?? null, cloudBaseM: value?.cloudBaseM ?? null, overdeveloped: !!value?.overdeveloped,
           wStarMps: value?.wStarMps ?? null, windFromDeg: value?.windFromDeg ?? null, windMps: value?.windMps ?? null, hazard: isHazard(value),
+          time: cardHour(sample.etaMs, timeZone), surfaceTempC: value?.surfaceTempC ?? null, dewPointC: value?.dewPointC ?? null,
+          cloudCoverPercent: value?.cloudCoverPercent ?? null, lowCloudPercent: value?.lowCloudPercent ?? null, precipMmHr: value?.precipMmHr ?? null,
           pending: !!profile.pending?.has(i)
         };
       }),
@@ -77,23 +79,59 @@ export function RouteProfileChart({ profile, units, reference, timeZone, tall, o
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: cardHour(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone) }))
     });
+    // The cursor stays where it was as the chart redraws: same distance, same level.
+    const held = cursor.current, again = held ? made.near(held.pick) : null;
+    if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); }
   }, [section, profile, width, height, units, timeZone]);
 
-  const margin = section?.ROUTE_SECTION_MARGIN ?? null, left = margin?.left ?? 0;
-  const plotW = Math.max(1, width - left - (margin?.right ?? 0));
-  const scrubIndex = cursor === null || !samples.length ? null : samples.reduce((best, sample, i) => Math.abs(sample.atM - cursor) < Math.abs(samples[best]!.atM - cursor) ? i : best, 0);
-  const scrub = (event: PointerEvent) => {
-    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const atM = Math.min(length, Math.max(0, (event.clientX - box.left - left) / plotW * length));
-    if (margin) { setCursor(atM); onScrub(atM); }
+  const show = (pick: Pick | null, touch: boolean, pinned: boolean, announce = false) => {
+    const made = mounted.current;
+    if (!made || !pick) return;
+    cursor.current = { pick, pinned, touch };
+    made.paint(pick, touch);
+    onScrub(pick.atM);
+    if (announce && said.current) said.current.textContent = made.describe(pick);
   };
-  const leave = () => { setCursor(null); onScrub(null); };
+  const clear = () => { cursor.current = null; mounted.current?.hide(); onScrub(null); };
+  const at = (event: PointerEvent) => {
+    const box = chart.current?.getBoundingClientRect();
+    return box ? mounted.current?.pick(event.clientX - box.left, event.clientY - box.top) ?? null : null;
+  };
+  const move = (event: PointerEvent) => {
+    const held = cursor.current, touch = event.pointerType !== 'mouse';
+    // A pinned mouse cursor stays put; a finger on the chart always drags it.
+    if (held?.pinned && !touch) return;
+    if (touch && event.buttons === 0) return;
+    show(at(event), touch, false);
+  };
+  const down = (event: PointerEvent) => {
+    const touch = event.pointerType !== 'mouse';
+    if (touch) (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+    const held = cursor.current;
+    // A click pins the mouse cursor, and the next click frees it.
+    show(at(event), touch, !touch && !held?.pinned);
+  };
+  const up = (event: PointerEvent) => { if (event.pointerType !== 'mouse' && cursor.current) cursor.current = { ...cursor.current, pinned: true }; };
+  const leave = (event: PointerEvent) => { if (event.pointerType === 'mouse' && !cursor.current?.pinned) clear(); };
+  const key = (event: KeyboardEvent) => {
+    const made = mounted.current, held = cursor.current;
+    if (!made) return;
+    if (event.key === 'Escape') { if (held) { clear(); event.preventDefault(); } return; }
+    const direction = KEYS[event.key], ends = event.key === 'Home' ? 0 : event.key === 'End' ? length : null;
+    if (!direction && ends === null) return;
+    event.preventDefault();
+    const start = held?.pick ?? made.near({ atM: 0, heightM: 0, snap: 'tol' });
+    if (!start) return;
+    show(ends !== null ? made.near({ ...start, atM: ends }) : held ? made.step(start, direction!) : start, false, true, true);
+  };
 
+  const waiting = profile.pending?.size ?? 0, progress = waiting && samples.length ? 1 - waiting / samples.length : null;
   return (
-    <div class="route-profile" ref={host} style={margin ? { '--plot-left': `${margin.left}px`, '--plot-top': `${margin.top}px`, '--plot-bottom': `${margin.bottom}px` } : undefined} onPointerMove={scrub} onPointerDown={scrub} onPointerLeave={leave} onPointerCancel={leave}>
+    <div class="route-profile" ref={host} tabIndex={0} aria-label="Route profile" aria-busy={loading || waiting > 0}
+      onPointerMove={move} onPointerDown={down} onPointerUp={up} onPointerLeave={leave} onPointerCancel={leave} onKeyDown={key} onBlur={() => { if (!cursor.current?.pinned) clear(); }}>
       <div class="route-section-host" ref={chart} />
-      {cursor !== null && length > 0 ? <span class="route-cursor" style={{ '--cursor-x': `${left + cursor / length * plotW}px` }} /> : null}
-      {scrubIndex !== null ? <p class="route-tile">{tile(samples[scrubIndex]!, values[scrubIndex] ?? null, groundNear(profile.groundAt, profile.ground, samples[scrubIndex]!.atM), units, reference, timeZone)}</p> : null}
+      <span class="sr-only" aria-live="polite" ref={said} />
+      {progress !== null || loading ? <span class="route-progress" data-run={progress === null ? '' : undefined} style={progress === null ? undefined : { '--done': progress }} /> : null}
     </div>
   );
 }
@@ -115,19 +153,4 @@ function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | nu
 export function roundShown(m: number, units: UnitSystem): number {
   const step = units === 'imperial' ? 500 * 0.3048 : 100;
   return Math.round(m / step) * step;
-}
-
-/** The scrub readout: time, then the hazard, or top of lift, climb and boundary-layer wind. */
-function tile(sample: RouteSample, value: RouteSampleValues | null, groundM: number, units: UnitSystem, reference: AltitudeReference, timeZone: string): string {
-  const parts = [cardHour(sample.etaMs, timeZone)];
-  if (isHazard(value)) parts.push(`⚠ ${HAZARD_WORD[value!.hazard!] ?? 'Hazard'}`);
-  if (!value || !value.covered) parts.push('—');
-  else if (value.noLift) parts.push('▲ 0');
-  else {
-    const top = reference === 'msl' ? ceilingM(value) : (ceilingM(value) ?? NaN) - groundM;
-    if (top !== null && Number.isFinite(top)) parts.push(`▲ ${formatAltitude(top, units)} ${reference.toUpperCase()}`);
-    if (value.climbMps !== null) parts.push(`↑ ${formatClimbRate(value.climbMps, units)}`);
-  }
-  if (value?.windMps != null) parts.push(`${value.windFromDeg === null ? '' : `${compassPoint(value.windFromDeg)} `}${displayedWindSpeed(value.windMps, units) ?? 0} ${windSpeedUnitLabel(units)}`);
-  return parts.join(' · ');
 }

@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { createRouteCursor } from './route-section-cursor.ts';
+import { routeSectionLayout, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
+
+const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
+  atM, groundM: 600, covered: true, liftTopM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
+  wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: false, time: '13:00', surfaceTempC: 28, dewPointC: 12, ...over
+});
+const input = (columns: RouteSectionColumn[]): RouteSectionInput => ({
+  width: 360, height: 220, lengthM: 40_000, columns, ground: columns.map(item => ({ atM: item.atM, m: item.groundM })),
+  turnpoints: [{ atM: 0, time: '13:00' }, { atM: 40_000, time: '14:00' }], system: 'metric', southern: false
+});
+const setup = (columns = [column(0), column(20_000, { cloudBaseM: 1900, thermalTopM: 2600 }), column(40_000, { groundM: 900 })]) => {
+  const data = input(columns), layout = routeSectionLayout(data);
+  return { layout, cursor: createRouteCursor(null, data, layout) };
+};
+
+describe('route section cursor', () => {
+  it('snaps to the top of lift near it and never reads below the ground', () => {
+    const { layout, cursor } = setup();
+    expect(cursor.pick(layout.x(0), layout.y(2200) + 6)).toMatchObject({ index: 0, heightM: 2200, snap: 'tol' });
+    expect(cursor.pick(layout.x(40_000), layout.scale.bottom)).toMatchObject({ index: 2, heightM: 900, snap: 'ground' });
+    const free = cursor.pick(layout.x(0), layout.y(1500))!;
+    expect(free.snap).toBeNull();
+    expect(free.heightM % 2).toBe(0);
+  });
+
+  it('steps through the levels up a column and keeps the level across', () => {
+    const { cursor } = setup();
+    let at = cursor.near({ atM: 20_000, heightM: 0, snap: 'ground' })!;
+    at = cursor.step(at, 'up');
+    expect(at.snap).toBe('base');
+    at = cursor.step(at, 'up');
+    expect(at.snap).toBe('tol');
+    at = cursor.step(at, 'up');
+    expect(at.snap).toBe('top');
+    expect(cursor.step(at, 'right')).toMatchObject({ index: 2, snap: null });
+    expect(cursor.step(cursor.near({ atM: 0, heightM: 0, snap: 'tol' })!, 'right')).toMatchObject({ index: 1, snap: 'tol' });
+  });
+
+  it('reads the mixed layer: dry adiabat, climb, and the wind at the height', () => {
+    const { cursor } = setup();
+    const text = cursor.describe(cursor.near({ atM: 0, heightM: 1100, snap: null })!);
+    expect(text).toContain('13:00');
+    expect(text).toContain('Climb');
+  });
+});

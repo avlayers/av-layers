@@ -72,6 +72,8 @@
   --av-hit: 44px;
 
   /* @av/windgram chrome, mapped onto the tokens above. */
+  /* The Windgram's frame (its stable-air colour): the route profile's placeholder before the ground lands. */
+  --av-wg-frame: #7777dd;
   --av-wg-seg-bg: var(--av-surface-subtle);
   --av-wg-seg-border: var(--av-border);
   --av-wg-seg-text: var(--av-text-muted);

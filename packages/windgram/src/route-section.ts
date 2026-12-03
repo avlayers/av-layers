@@ -1,18 +1,24 @@
-// The route cross-section: the Windgram's climb dome, top of lift, clouds and barbs along a route's distance.
+// The route cross-section: the Windgram's climb dome, top of lift, clouds, sky cover and barbs along a route's
+// distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
 
+import { formatNumber } from '@av/client';
+import { SKY_COVER_TIERS } from '@av/contracts/layers';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
-import { cloudGlyph } from './windgram-cloud-svg.ts';
+import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
+import type { SkyCoverSpan } from './windgram-clouds.ts';
 import { WINDGRAM_HYBRID_SKY_COLOR } from './windgram-atmosphere.ts';
-import { elevationTickMeters, mpsToKnots, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, elevationTickMeters, formatQuantity, mpsToKnots, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, missingDataPattern, svgText as text } from './windgram-markup.ts';
 import { WINDGRAM_PRESENTATION } from './windgram-presentation.ts';
 import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
-import { heightToY, type WindgramScale } from './windgram-vertical.ts';
+import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import { barbGeometry } from './wind-barb.ts';
 import { adoptDocumentStyleSheet } from './style-registry.ts';
+import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import windgramChartCss from './styles/windgram-chart.css?inline';
+import { createRouteCursor, type RouteCursor } from './route-section-cursor.ts';
 
 /** One forecast column along the route, read at the time a pilot gets there. */
 export interface RouteSectionColumn {
@@ -31,9 +37,20 @@ export interface RouteSectionColumn {
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
   readonly hazard: boolean;
+  /** The pilot's arrival here, e.g. "14:10". */
+  readonly time?: string;
+  /** Surface temperature and dew point, °C; model total and low cloud cover, %; rain, mm/h. */
+  readonly surfaceTempC?: number | null;
+  readonly dewPointC?: number | null;
+  readonly cloudCoverPercent?: number | null;
+  readonly lowCloudPercent?: number | null;
+  readonly precipMmHr?: number | null;
   /** Still loading: drawn as a shimmer that the column replaces when it lands. */
   readonly pending?: boolean;
 }
+
+/** Wind at one height (m MSL) over one point of the route. */
+export interface RouteSectionWind { readonly atM: number; readonly heightM: number; readonly fromDeg: number; readonly mps: number }
 
 export interface RouteSectionInput {
   readonly width: number;
@@ -46,49 +63,51 @@ export interface RouteSectionInput {
   readonly turnpoints: readonly { readonly atM: number; readonly time: string }[];
   readonly system: UnitSystem;
   readonly southern: boolean;
-  /** Wind at several heights (m MSL) along the route; the boundary-layer barbs stand in until it arrives. */
-  readonly winds?: readonly { readonly atM: number; readonly heightM: number; readonly fromDeg: number; readonly mps: number }[];
+  /** Wind at several heights along the route; the boundary-layer barbs stand in until it arrives. */
+  readonly winds?: readonly RouteSectionWind[];
   /** Where along the route the sun sets, if it sets during the flight. */
   readonly sunsetAtM?: number | null;
 }
 
-/** Plot margins: height labels left, turnpoint times above, distance below. */
-export const ROUTE_SECTION_MARGIN = { left: 40, right: 6, top: 17, bottom: 14 } as const;
+/** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
+export const ROUTE_SECTION_MARGIN = { left: 54, right: 8, top: 46, bottom: 33 } as const;
 /** Barbs at most this close across, and wind rows this close up the chart, px. */
-const BARB_SPACING = 40, ROW_SPACING = 22, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42;
+const BARB_SPACING = 40, ROW_SPACING = 22, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42, LABEL_SPACING = 46;
 /** The goal's chequered flag on its pole, 4 × 3 squares, to sit on the dark end mark. */
 const GOAL_FLAG = '<path d="M-3.6-4.6V4.8" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/><rect x="-3" y="-4.2" width="7.2" height="5.4" fill="#fff"/>'
   + '<path d="M-1.2-4.2h1.8v1.8h-1.8ZM2.4-4.2h1.8v1.8h-1.8ZM-3-2.4h1.8v1.8h-1.8ZM0.6-2.4h1.8v1.8h-1.8ZM-1.2-0.6h1.8v1.8h-1.8ZM2.4-0.6h1.8v1.8h-1.8Z" fill="#0b1b28"/>';
-const BARB_STAFF = 16, BARB_INSET = BARB_STAFF + 6, ROOM_ABOVE_M = 700, HAZARD_BAND = 5, HAZARD_TOP = 15;
+const BARB_STAFF = 16, BARB_INSET = BARB_STAFF + 6, ROOM_ABOVE_M = 700, HAZARD_BAND = 5, SKY_STRIP = 9.5;
 /** The axis ends on round heights, so a new hour or edit seldom moves it. */
 const FLOOR_STEP_M = 250, TOP_STEP_M = 500;
+/** Rain under this (mm/h) is a trace, not drawn. */
+const RAIN_MM_HR = 0.1;
 
-/** Barbs at each height row and along the route, thinned to `ROW_SPACING` up and `BARB_SPACING` across, inside the plot. */
-function windRows(winds: NonNullable<RouteSectionInput['winds']>, x: (atM: number) => number, y: (m: number) => number, scale: WindgramScale, left: number, plotRight: number, southern: boolean): string[] {
-  const heights = [...new Set(winds.map(wind => wind.heightM))].sort((a, b) => a - b), rows = new Set<number>();
-  let lastY = Infinity;
-  for (const heightM of heights) {
-    const at = y(heightM);
-    if (at > scale.bottom - 8 || at < scale.top + 18 || lastY - at < ROW_SPACING) continue;
-    rows.add(heightM); lastY = at;
-  }
-  const out: string[] = [], last = new Map<number, number>();
-  for (const wind of winds) {
-    if (!rows.has(wind.heightM)) continue;
-    // Inset from the plot's edges, where a short route's few columns sit.
-    const at = Math.min(plotRight - BARB_INSET, Math.max(left + BARB_INSET, x(wind.atM)));
-    if (at - (last.get(wind.heightM) ?? -Infinity) < BARB_SPACING) continue;
-    last.set(wind.heightM, at);
-    const speedKt = mpsToKnots(wind.mps), geometry = barbGeometry(speedKt, wind.fromDeg, BARB_STAFF, southern);
-    out.push(`<g transform="translate(${fmt(at)} ${fmt(y(wind.heightM))})" class="wg-barb-native ${windBarbTierClass(speedKt, true)}">${barbShapeMarkup(geometry)}</g>`);
-  }
-  return out;
+/** Where things sit on the chart: the scale, distance to x, height to y, and the ground between samples. */
+export interface RouteSectionLayout {
+  readonly scale: WindgramScale;
+  readonly left: number;
+  readonly right: number;
+  readonly x: (atM: number) => number;
+  readonly y: (m: number) => number;
+  readonly heightAt: (y: number) => number;
+  /** Ground (m MSL, NaN unknown) at `atM`, between the ground samples. */
+  readonly groundAt: (atM: number) => number;
+  /** Each column's span along the route, m: halfway to its neighbours. */
+  readonly span: (index: number) => readonly [number, number];
 }
 
-/** Draws the section into `host`, installing the Windgram's chart sheet that styles it. */
-export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): void {
+/** A mounted section: the chart, and the Windgram's cursor over it. */
+export interface RouteSection extends RouteCursor {
+  readonly layout: RouteSectionLayout;
+}
+
+/** Draws the section into `host`, installing the Windgram's chart and tile sheets, and returns its cursor. */
+export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): RouteSection {
   adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-chart-style', windgramChartCss);
-  host.innerHTML = routeSectionSvg(input);
+  adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-tile-style', tile2x2Renderer.stylesheet);
+  const layout = routeSectionLayout(input);
+  host.innerHTML = routeSectionSvg(input, layout);
+  return { layout, ...createRouteCursor(host.querySelector('svg'), input, layout) };
 }
 
 /** The section's vertical scale: just under the lowest ground to a little above the highest lift or cloud, on round heights. */
@@ -99,41 +118,135 @@ function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' |
   if (!Number.isFinite(low)) { low = 0; high = Math.max(high, 1000); }
   const floorM = Math.max(0, Math.floor((low - 50) / FLOOR_STEP_M) * FLOOR_STEP_M);
   const topM = Math.ceil(Math.max(high + ROOM_ABOVE_M, floorM + 1000) / TOP_STEP_M) * TOP_STEP_M;
-  const top = ROUTE_SECTION_MARGIN.top, bottom = input.height - ROUTE_SECTION_MARGIN.bottom;
+  const top = ROUTE_SECTION_MARGIN.top, bottom = Math.max(top + 40, input.height - ROUTE_SECTION_MARGIN.bottom);
   return { anchors: [{ heightM: floorM, y: bottom, pressureHpa: null }, { heightM: topM, y: top, pressureHpa: null }], top, bottom, floorM, topM };
 }
 
+export function routeSectionLayout(input: RouteSectionInput): RouteSectionLayout {
+  const { width, lengthM, columns } = input, { left } = ROUTE_SECTION_MARGIN, right = width - ROUTE_SECTION_MARGIN.right;
+  const scale = routeSectionScale(input), plotW = Math.max(1, right - left);
+  const ground = input.ground.filter(point => Number.isFinite(point.m));
+  const groundAt = (atM: number) => {
+    if (!ground.length) return NaN;
+    const hi = ground.findIndex(point => point.atM >= atM);
+    if (hi < 0) return ground.at(-1)!.m;
+    if (hi === 0) return ground[0]!.m;
+    const a = ground[hi - 1]!, b = ground[hi]!;
+    return b.atM === a.atM ? b.m : a.m + (b.m - a.m) * (atM - a.atM) / (b.atM - a.atM);
+  };
+  return {
+    scale, left, right, groundAt,
+    x: atM => left + (lengthM > 0 ? atM / lengthM : 0) * plotW,
+    y: m => heightToY(scale, m),
+    heightAt: y => yToHeight(scale, y),
+    span: i => [
+      i === 0 ? 0 : (columns[i - 1]!.atM + columns[i]!.atM) / 2,
+      i === columns.length - 1 ? lengthM : (columns[i]!.atM + columns[i + 1]!.atM) / 2
+    ]
+  };
+}
+
+/** Barbs at each height row and along the route, thinned to `ROW_SPACING` up and `BARB_SPACING` across, inside the plot and above the ground. */
+function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout, southern: boolean): string[] {
+  const { x, y, scale, left, right, groundAt } = layout;
+  const heights = [...new Set(winds.map(wind => wind.heightM))].sort((a, b) => a - b), rows = new Set<number>();
+  let lastY = Infinity;
+  for (const heightM of heights) {
+    const at = y(heightM);
+    if (at > scale.bottom - 8 || at < scale.top + SKY_STRIP + 10 || lastY - at < ROW_SPACING) continue;
+    rows.add(heightM); lastY = at;
+  }
+  const out: string[] = [], last = new Map<number, number>();
+  for (const wind of winds) {
+    if (!rows.has(wind.heightM)) continue;
+    // Inset from the plot's edges, where a short route's few columns sit.
+    const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(wind.atM)));
+    if (at - (last.get(wind.heightM) ?? -Infinity) < BARB_SPACING) continue;
+    // Never in the ground: the barb's staff and feathers clear the terrain under it.
+    const ground = groundAt(wind.atM);
+    if (Number.isFinite(ground) && y(wind.heightM) > y(ground) - 14) continue;
+    last.set(wind.heightM, at);
+    const speedKt = mpsToKnots(wind.mps), geometry = barbGeometry(speedKt, wind.fromDeg, BARB_STAFF, southern);
+    out.push(`<g transform="translate(${fmt(at)} ${fmt(y(wind.heightM))})" class="wg-barb-native ${windBarbTierClass(speedKt, true)}">${barbShapeMarkup(geometry)}</g>`);
+  }
+  return out;
+}
+
+/** The ceiling a pilot can use: the top of lift, held under cumulus base. */
+export const columnCeilingM = (column: RouteSectionColumn): number | null =>
+  column.liftTopM === null ? null : column.cloudBaseM !== null ? Math.min(column.liftTopM, column.cloudBaseM) : column.liftTopM;
+
+/** The Windgram's hourly climb figure: one decimal in m/s only when it is not whole, whole ft/min grouped. */
+function compactLift(mps: number, system: UnitSystem): string {
+  const value = convertQuantity(mps, 'lift', system)!, rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
+  return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
+}
+
+/** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
+function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
+  const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
+  const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => !best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM) ? column : best, null);
+  const fits = (at: number) => kept.every(slot => Math.abs(slot.x - at) >= LABEL_SPACING);
+  const clampX = (at: number) => Math.min(right - 14, Math.max(left + 14, at));
+  for (const turnpoint of input.turnpoints) {
+    const at = clampX(x(turnpoint.atM));
+    if (fits(at)) kept.push({ x: at, atM: turnpoint.atM, time: turnpoint.time, column: nearest(turnpoint.atM) });
+  }
+  for (const column of input.columns) {
+    const at = clampX(x(column.atM));
+    if (column.time && fits(at)) kept.push({ x: at, atM: column.atM, time: column.time, column });
+  }
+  return kept.sort((a, b) => a.x - b.x);
+}
+
+/** Broken and overcast sky along the route, as the Windgram's top strip draws it; high cloud alone is marked as such. */
+function skyCover(input: RouteSectionInput, layout: RouteSectionLayout): SkyCoverSpan[] {
+  const spans: SkyCoverSpan[] = [];
+  input.columns.forEach((column, i) => {
+    const pct = column.cloudCoverPercent;
+    if (pct == null || !column.covered) return;
+    const tier = pct >= SKY_COVER_TIERS.overcast ? 'ovc' as const : pct >= SKY_COVER_TIERS.broken ? 'bkn' as const : null;
+    if (!tier) return;
+    const highLevelOnly = column.lowCloudPercent != null && column.lowCloudPercent < 35 && !column.overdeveloped && column.cloudBaseM === null;
+    const [a, b] = layout.span(i), x0 = layout.x(a), x1 = layout.x(b), prev = spans.at(-1);
+    if (prev && prev.tier === tier && Boolean(prev.highLevelOnly) === highLevelOnly && Math.abs(prev.x + prev.width - x0) < 0.75) {
+      spans[spans.length - 1] = { ...prev, width: x1 - prev.x, coverPercent: Math.max(prev.coverPercent, pct) };
+    } else spans.push({ x: x0, width: x1 - x0, tier, coverPercent: pct, ...(highLevelOnly ? { highLevelOnly: true } : {}) });
+  });
+  return spans;
+}
+
 /** The section as an SVG document in the Windgram's classes and colours. */
-export function routeSectionSvg(input: RouteSectionInput): string {
-  const { width, height, lengthM, columns, system } = input, { left, right } = ROUTE_SECTION_MARGIN;
+export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionLayout(input)): string {
+  const { width, height, lengthM, columns, system } = input, { scale, left, right, x, y } = layout;
   const unitM = system === 'imperial' ? 1609.344 : 1000, unit = system === 'imperial' ? 'mi' : 'km';
-  const scale = routeSectionScale(input), plotRight = width - right, plotW = plotRight - left;
-  const x = (atM: number) => left + (lengthM > 0 ? atM / lengthM : 0) * plotW, y = (m: number) => heightToY(scale, m);
+  const plotW = right - left, plotH = scale.bottom - scale.top;
   const parts: string[] = [
-    `<svg class="windgram windgram-hybrid route-section" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,
+    `<svg class="windgram windgram-hybrid windgram-compact route-section" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,
     '<defs>',
-    `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(scale.bottom - scale.top)}"/></clipPath>`,
+    `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}"/></clipPath>`,
     missingDataPattern('route-section-missing'),
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
+    '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
     `<rect width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="${WINDGRAM_STABLE_COLOR}"/>`,
-    `<g clip-path="url(#route-section-plot)"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(scale.bottom - scale.top)}" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>`
+    `<g clip-path="url(#route-section-plot)"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>`
   ];
+  const box = (i: number, top = scale.top, bottom = scale.bottom) => {
+    const [a, b] = layout.span(i);
+    return `x="${fmt(x(a))}" y="${fmt(top)}" width="${fmt(Math.max(1, x(b) - x(a)))}" height="${fmt(Math.max(0, bottom - top))}"`;
+  };
 
-  // Each column owns the span halfway to its neighbours.
-  const span = (i: number): [number, number] => [
-    i === 0 ? 0 : (columns[i - 1]!.atM + columns[i]!.atM) / 2,
-    i === columns.length - 1 ? lengthM : (columns[i]!.atM + columns[i + 1]!.atM) / 2
-  ];
+  // No lift: the Windgram's stable colour, as its columns without a dome read.
+  columns.forEach((column, i) => { if (column.covered && column.liftTopM === null && !column.pending) parts.push(`<rect ${box(i)} fill="${WINDGRAM_STABLE_COLOR}"/>`); });
+  // Still loading: a shimmer each column replaces as its hour lands. No data: the Windgram's hatching.
   columns.forEach((column, i) => {
-    if (column.covered) return;
-    const [a, b] = span(i), box = `x="${fmt(x(a))}" y="${scale.top}" width="${fmt(Math.max(1, x(b) - x(a)))}" height="${fmt(scale.bottom - scale.top)}"`;
-    parts.push(column.pending ? `<rect ${box} class="route-section-pending"/>` : `<rect ${box} fill="url(#route-section-missing)"><title>No data</title></rect>`);
+    if (column.pending) parts.push(`<rect ${box(i)} class="route-section-pending" style="animation-delay:${fmt((i % 12) * -0.09)}s"/>`);
+    else if (!column.covered) parts.push(`<rect ${box(i)} fill="url(#route-section-missing)"/>`);
   });
 
-  for (const heightM of elevationTickMeters(scale.floorM, scale.topM, system, scale.bottom - scale.top)) {
-    parts.push(`<line x1="${left}" x2="${fmt(plotRight)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
-  }
+  const ticks = elevationTickMeters(scale.floorM, scale.topM, system, plotH);
+  for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
 
   // The climb dome, in the Windgram's bands.
@@ -141,38 +254,53 @@ export function routeSectionSvg(input: RouteSectionInput): string {
     ? resolveConvectiveEnvelope(column.groundM, column.liftTopM, column.thermalTopM, column.lclM, column.wStarMps) : null);
   const xs = columns.map(column => x(column.atM)), step = xs.length > 1 ? (xs.at(-1)! - xs[0]!) / (xs.length - 1) : plotW;
   const xAt = (t: number) => t <= 0 ? xs[0]! + t * step : t >= xs.length - 1 ? xs.at(-1)! + (t - xs.length + 1) * step : xs[Math.floor(t)]! + (t - Math.floor(t)) * (xs[Math.ceil(t)]! - xs[Math.floor(t)]!);
-  for (const band of climbDomePaths(envelopes, xAt, scale, left, plotRight)) parts.push(`<path d="${escape(band.path)}" class="${band.className}"/>`);
+  if (columns.length) for (const band of climbDomePaths(envelopes, xAt, scale, left, right)) parts.push(`<path d="${escape(band.path)}" class="${band.className}"/>`);
 
-  // Terrain, then the top of lift drawn as the Windgram draws it.
-  const ground = input.ground.filter(point => Number.isFinite(point.m));
-  if (ground.length) {
-    parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
-  }
+  // The top of lift, drawn as the Windgram draws it.
   const tol: string[] = [];
   let run: string[] = [];
   for (const column of columns) {
     const top = column.liftTopM;
-    if (top === null) { if (run.length > 1) tol.push(`M${run.join('L')}`); run = []; continue; }
+    if (top === null || column.pending) { if (run.length > 1) tol.push(`M${run.join('L')}`); run = []; continue; }
     run.push(`${fmt(x(column.atM))} ${fmt(y(top))}`);
   }
   if (run.length > 1) tol.push(`M${run.join('L')}`);
   if (tol.length) {
     const core = WINDGRAM_PRESENTATION.strokes.lift;
-    parts.push(`<path d="${tol.join('')}" class="wg-tol-halo" stroke-width="${fmt(core + 1.9)}"/><path d="${tol.join('')}" class="wg-tol-core" stroke-width="${core}"><title>Top of usable lift</title></path>`);
+    parts.push(`<path d="${tol.join('')}" class="wg-tol-halo" stroke-width="${fmt(core + 1.9)}"/><path d="${tol.join('')}" class="wg-tol-core" stroke-width="${core}"/>`);
   }
-  // A hazard veils its stretch and bands it under the turnpoint marks: the climb there is not flyable.
+
+  // Rain falls from the cloud (or the sky strip) to the ground; the terrain drawn next hides what lands in it.
+  columns.forEach((column, i) => {
+    if ((column.precipMmHr ?? 0) < RAIN_MM_HR || column.pending) return;
+    const from = column.cloudBaseM !== null ? y(column.cloudBaseM) : scale.top + SKY_STRIP;
+    parts.push(`<rect ${box(i, from)} fill="url(#route-section-rain)" class="route-section-rain"/>`);
+  });
+  // A hazard veils its stretch of sky and bands it under the sky strip: the climb there is not flyable.
   columns.forEach((column, i) => {
     if (!column.hazard) return;
-    const [a, b] = span(i), w = fmt(Math.max(1, x(b) - x(a)));
-    parts.push(`<g><title>Hazard</title><rect x="${fmt(x(a))}" y="${scale.top}" width="${w}" height="${fmt(scale.bottom - scale.top)}" class="route-section-veil"/>`
-      + `<rect x="${fmt(x(a))}" y="${fmt(scale.top + HAZARD_TOP)}" width="${w}" height="${HAZARD_BAND}" fill="url(#route-section-hazard)"/></g>`);
+    parts.push(`<rect ${box(i)} class="route-section-veil"/><rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-hazard)"/>`);
   });
+  if (input.sunsetAtM != null && input.sunsetAtM >= 0 && input.sunsetAtM <= lengthM) {
+    // After sunset the sky darkens: the line marks it, the veil covers the rest of the flight.
+    const at = x(input.sunsetAtM);
+    parts.push(`<rect x="${fmt(at)}" y="${scale.top}" width="${fmt(Math.max(0, right - at))}" height="${fmt(plotH)}" class="route-section-night"/>`
+      + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/>`);
+  }
+
+  // The ground, solid, over everything that belongs to the sky: nothing reads below it.
+  const ground = input.ground.filter(point => Number.isFinite(point.m));
+  if (ground.length) {
+    parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
+  }
+
+  for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
 
   // Cumulus and overdevelopment on their base, thinned to glyph spacing.
   let lastCloud = -Infinity;
   columns.forEach((column, i) => {
-    const at = Math.min(plotRight - 12, Math.max(left + 12, x(column.atM)));
-    if (column.cloudBaseM === null || at - lastCloud < CLOUD_SPACING) return;
+    const at = Math.min(right - 12, Math.max(left + 12, x(column.atM)));
+    if (column.cloudBaseM === null || column.pending || at - lastCloud < CLOUD_SPACING) return;
     lastCloud = at;
     parts.push(cloudGlyph({
       hourIndex: i, x: at, y: y(column.cloudBaseM), baseM: column.cloudBaseM, topM: Math.max(column.cloudBaseM, column.thermalTopM ?? column.cloudBaseM),
@@ -180,47 +308,73 @@ export function routeSectionSvg(input: RouteSectionInput): string {
     }, CLOUD_SCALE, system, true));
   });
 
-  if (input.sunsetAtM != null && input.sunsetAtM >= 0 && input.sunsetAtM <= lengthM) {
-    // After sunset the sky darkens: the line marks it, the veil covers the rest of the flight.
-    const at = x(input.sunsetAtM);
-    parts.push(`<g><title>Sunset</title><rect x="${fmt(at)}" y="${scale.top}" width="${fmt(Math.max(0, plotRight - at))}" height="${fmt(scale.bottom - scale.top)}" class="route-section-night"/>`
-      + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/></g>`);
+  if (input.winds?.length) parts.push(...windRows(input.winds, layout, input.southern));
+  else {
+    // Until the winds by height arrive: boundary-layer wind, one barb per column at barb spacing, halfway up the lift.
+    let lastBarb = -Infinity;
+    columns.forEach(column => {
+      const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
+      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING) return;
+      lastBarb = at;
+      const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftTopM ?? floor + 600;
+      const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
+      parts.push(`<g transform="translate(${fmt(at)} ${fmt(Math.min(y(floor) - 10, y((floor + Math.max(floor, top)) / 2)))})" class="wg-barb-native ${windBarbTierClass(speedKt, true)}">${barbShapeMarkup(geometry)}</g>`);
+    });
   }
 
-  if (input.winds?.length) parts.push(...windRows(input.winds, x, y, scale, left, plotRight, input.southern));
-  // Until the winds by height arrive: boundary-layer wind, one barb per column at barb spacing, halfway up the lift.
-  let lastBarb = input.winds?.length ? Infinity : -Infinity;
-  columns.forEach(column => {
-    // Inset from the plot's edges, where a coarse model's few columns sit.
-    const at = Math.min(plotRight - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
-    if (column.windMps === null || column.windFromDeg === null || at - lastBarb < BARB_SPACING) return;
-    lastBarb = at;
-    const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftTopM ?? (scale.floorM + scale.topM) / 2;
-    const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
-    parts.push(`<g transform="translate(${fmt(at)} ${fmt(y((floor + Math.max(floor, top)) / 2))})" class="wg-barb-native ${windBarbTierClass(speedKt, true)}"><title>Boundary-layer mean wind</title>${barbShapeMarkup(geometry)}</g>`);
-  });
+  // The crux: where the usable ceiling comes closest to the ground, marked with its clearance.
+  let crux: { column: RouteSectionColumn; gapM: number } | null = null, ceilings = 0;
+  for (const column of columns) {
+    const ceiling = columnCeilingM(column);
+    if (ceiling === null || column.pending || !Number.isFinite(column.groundM)) continue;
+    ceilings += 1;
+    if (!crux || ceiling - column.groundM < crux.gapM) crux = { column, gapM: ceiling - column.groundM };
+  }
+  if (crux && ceilings > 2 && crux.gapM > 0) {
+    const at = Math.min(right - 4, Math.max(left + 4, x(crux.column.atM))), y0 = y(crux.column.groundM), y1 = y(crux.column.groundM + crux.gapM);
+    if (y0 - y1 >= 12) {
+      parts.push(`<g class="route-section-crux"><path d="M${fmt(at)} ${fmt(y0 - 1)}V${fmt(y1 + 1)}M${fmt(at - 3)} ${fmt(y1 + 4)}L${fmt(at)} ${fmt(y1 + 1)}L${fmt(at + 3)} ${fmt(y1 + 4)}M${fmt(at - 3)} ${fmt(y0 - 4)}L${fmt(at)} ${fmt(y0 - 1)}L${fmt(at + 3)} ${fmt(y0 - 4)}"/>`
+        + text(at + (at > right - 50 ? -5 : 5), (y0 + y1) / 2 + 4, formatQuantity(crux.gapM, 'elevation', undefined, system), `text-anchor="${at > right - 50 ? 'end' : 'start'}" class="route-section-crux-label"`) + '</g>');
+    }
+  }
   parts.push('</g>');
 
-  // Axes: heights left, turnpoints and their times above, distance below.
-  for (const heightM of elevationTickMeters(scale.floorM, scale.topM, system, scale.bottom - scale.top)) {
+  // Heights left, as the compact Windgram labels them.
+  for (const heightM of ticks) {
     const at = y(heightM);
-    if (at < scale.top + 6 || at > scale.bottom - 4) continue;
-    parts.push(`<path d="M${left - 4} ${fmt(at)}h4" stroke="#fff" stroke-width="1"/>`, text(left - 6, at + 4, roundedElevationLabel(heightM, system), 'text-anchor="end" class="wg-axis-feet"'));
+    if (at < scale.top + 12 || at > scale.bottom - 4) continue;
+    parts.push(`<path d="M${left - 5} ${fmt(at)}h5" stroke="#fff" stroke-width="1"/>`, text(left - 8, at + 4, roundedElevationLabel(heightM, system), 'text-anchor="end" class="wg-axis-feet"'));
   }
-  parts.push(text(4, 11, `${unitLabel('elevation', system)}`, 'class="wg-axis-unit"'));
-  // Turnpoints as the map marks them: start ▶, numbers between, goal chequered; each with its arrival time above.
+  // The Windgram's header and footer rows: time and Lift w* above, distance and ground temperature below.
+  const headerX = left - 7;
+  parts.push(text(headerX, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"'),
+    text(headerX, 30, 'Lift w*', 'text-anchor="end" class="wg-lift"'), text(headerX, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"'),
+    text(headerX, scale.bottom + 14, unit, 'text-anchor="end" class="wg-axis-unit"'),
+    text(headerX, scale.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"'));
+  for (const slot of labelSlots(input, layout)) {
+    const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(column.wStarMps, system);
+    const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;
+    parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), text(slot.x, 31, lift, 'text-anchor="middle" class="wg-lift"'),
+      text(slot.x, scale.bottom + 28, temp, 'text-anchor="middle" class="wg-surface-temp"'));
+  }
+  const total = lengthM / unitM;
+  const stepKm = [1, 2, 5, 10, 20, 50, 100].find(candidate => total / candidate <= Math.max(1, Math.floor(plotW / 60))) ?? 100;
+  for (let d = stepKm; d < total - stepKm * 0.4; d += stepKm) {
+    parts.push(`<line x1="${fmt(x(d * unitM))}" x2="${fmt(x(d * unitM))}" y1="${scale.bottom}" y2="${scale.bottom + 4}" stroke="#fff"/>`, text(x(d * unitM), scale.bottom + 14, `${d}`, 'text-anchor="middle" class="wg-hour"'));
+  }
+  // Turnpoints as the map marks them, on the plot's top edge: start ▶, numbers between, goal chequered.
   input.turnpoints.forEach((turnpoint, i) => {
-    const at = x(turnpoint.atM), last = input.turnpoints.length - 1, anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
-    parts.push(text(at, 12, turnpoint.time, `text-anchor="${anchor}" class="wg-hour"`));
+    const at = x(turnpoint.atM), last = input.turnpoints.length - 1;
     const mark = i === 0 ? `<circle r="6.5" class="route-section-end"/><path d="M-2.4-4.3L4.6 0-2.4 4.3Z" fill="#fff" stroke="#fff" stroke-width=".8" stroke-linejoin="round"/>`
       : i === last ? `<circle r="6.5" class="route-section-end"/>${GOAL_FLAG}`
         : `<circle r="6.5" class="route-section-tp"/>${text(0, 3.2, String(i), 'text-anchor="middle" class="route-section-tp-label"')}`;
-    parts.push(`<g transform="translate(${fmt(Math.min(plotRight - 7, Math.max(left + 7, at)))} ${scale.top + 7})">${mark}</g>`);
+    parts.push(`<g transform="translate(${fmt(Math.min(right - 7, Math.max(left + 7, at)))} ${scale.top})">${mark}</g>`);
   });
-  const total = lengthM / unitM;
-  const stepKm = [1, 2, 5, 10, 20, 50, 100].find(candidate => total / candidate <= Math.max(1, Math.floor(plotW / 70))) ?? 100;
-  for (let d = stepKm; d < total - stepKm * 0.4; d += stepKm) parts.push(text(x(d * unitM), height - 3, `${d}`, 'text-anchor="middle" class="wg-axis-unit"'));
-  parts.push(text(plotRight, height - 3, unit, 'text-anchor="end" class="wg-axis-unit"'));
-  parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(scale.bottom - scale.top)}" fill="none" stroke="#eeebff" stroke-width="1"/>`, '</svg>');
+  parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="none" stroke="#eeebff" stroke-width="1"/>`);
+  // The Windgram's cursor: crosshair, top-of-lift ring, point and its tile.
+  parts.push('<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">'
+    + '<line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'
+    + '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/><circle data-cursor-point-halo="" r="7"/><circle data-cursor-point="" r="7"/>'
+    + `<g data-cursor-readout="" data-callout-variant="tile-2x2">${tile2x2Renderer.renderSvg()}</g></g>`, '</svg>');
   return parts.join('');
 }

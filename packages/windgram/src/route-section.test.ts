@@ -42,6 +42,17 @@ describe('routeSectionSvg', () => {
     expect(routeSectionSvg(input([], { lengthM: 0, turnpoints: [] }))).toContain('<svg');
   });
 
+  it('draws sky cover, rain from the cloud, the crux, and the Windgram rows and cursor', () => {
+    const svg = routeSectionSvg(input([column(0), column(10_000, { cloudCoverPercent: 95, lowCloudPercent: 80, precipMmHr: 1.2, cloudBaseM: 1800 }), column(20_000, { liftTopM: 1100 }), column(30_000), column(40_000)],
+      { height: 220 }));
+    expect(svg).toContain('data-sky-cover="ovc"');
+    expect(svg).toContain('route-section-rain');
+    expect(svg).toContain('route-section-crux');
+    expect(svg).toContain('Lift w*');
+    expect(svg).toContain('data-cursor-readout');
+    expect(svg).not.toContain('<title>Hazard');
+  });
+
   it('labels miles in imperial', () => {
     expect(routeSectionSvg(input([column(0), column(40_000)], { system: 'imperial' }))).toContain('mi of route');
   });

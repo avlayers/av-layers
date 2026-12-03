@@ -14,6 +14,7 @@ import { hourConditions, hourSamples, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, conditionRuns, groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteProfile, type Sheet } from './route-strip';
+import { loadSection } from './route-profile';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
 
@@ -29,6 +30,8 @@ const GROUND_ZOOM = 11;
 const FIRST_LEG_MAX_M = 100_000;
 /** A view narrower than this opens the planner zoomed out to about the wider width. */
 const MIN_VIEW_M = 15_000, OPEN_VIEW_M = 40_000;
+/** A recent route takes the name of a launch this close to its start. */
+const RECENT_NAME_M = 3000;
 
 const readSpeed = (): number => {
   try { const value = Number(localStorage.getItem(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; } catch { return DEFAULT_SPEED_KMH; }
@@ -47,9 +50,12 @@ const CALM_MPS = 2;
 const GROUND_WAIT_MS = 1500;
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
-function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): RoutePlanner {
+function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false): RoutePlanner {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(readSpeed()), selected = signal<number | null>(null);
-  const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false), sheet = signal<Sheet>(readSheet());
+  const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
+  // A new route opens as the slim bar, leaving the map to the line; the size button brings up the profile.
+  const sheet = signal<Sheet>(fresh ? 'peek' : readSheet());
+  void loadSection();
   const undo: (readonly Turnpoint[])[] = [], canUndo = signal(false);
   const forecast = new RouteForecast(host.api);
   const { view } = host.store;
@@ -136,10 +142,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
       try { localStorage.setItem(SHEET_KEY, next); } catch { /* this visit only */ }
     },
     remove(index: number) { editor.remove(index); },
-    speed(step: number) {
-      // One step is one shown unit, so each press changes the figure on screen.
-      const unit = view.intent.value.units === 'imperial' ? 1.609344 : 1;
-      speedKmh.value = Math.max(5, Math.min(80, Math.round((speedKmh.value + step * unit) * 10) / 10));
+    speed(kmh: number) {
+      speedKmh.value = Math.max(5, Math.min(80, Math.round(kmh * 10) / 10));
       try { localStorage.setItem(SPEED_KEY, String(speedKmh.value)); } catch { /* this visit only */ }
     },
     scrub(atM: number | null) {
@@ -257,10 +261,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     // A route with nothing on screen yet fills in as each hour's read lands, over its ground.
     const fill = () => {
       const shown = profile.peek();
-      if (signal.aborted || !ground || !part || (shown && !shown.pending)) return;
+      if (signal.aborted || !ground || (shown && !shown.pending)) return;
+      // The ground alone already draws the chart: every column shimmers until its hour lands.
+      const done = part?.done ?? new Set<number>();
       profile.value = {
-        ...base, legSpeedMps: p.slice(1).map(() => speedMps), samples: still, values: part.values, ground: ground.subarray(0, GROUND_SAMPLES),
-        turnpointGround: Array.from(ground.subarray(GROUND_SAMPLES)), pending: new Set(still.map((_, i) => i).filter(i => !part!.done.has(i)))
+        ...base, legSpeedMps: p.slice(1).map(() => speedMps), samples: still, values: part?.values ?? still.map(() => null), ground: ground.subarray(0, GROUND_SAMPLES),
+        turnpointGround: Array.from(ground.subarray(GROUND_SAMPLES)), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
       };
     };
     try {
@@ -302,7 +308,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   const Strip = () => (
     <RouteStrip
       points={points.value} profile={profile.value} verdict={verdict.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
-      units={view.intent.value.units as UnitSystem} reference={view.intent.value.reference} timeZone={timeZone.value}
+      units={view.intent.value.units as UnitSystem} timeZone={timeZone.value}
       drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
       hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
       hoursStale={!!hourScores.value && hourScores.value.run !== hourWanted.value}
@@ -401,10 +407,15 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
       changed: () => { remember(planner?.points() ?? points); ops.writeUrl('replace'); },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, closePoint: deps.closePoint,
-      recent: () => readRecent().flatMap(encoded => { const route = decodeRoute(encoded); return route && encoded !== encodedNow ? [route] : []; }),
+      recent: () => readRecent().flatMap(item => {
+        const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
+        if (!route || encoded === encodedNow) return [];
+        const savedMs = Number(ms);
+        return [{ points: route, name: route[0]!.name ?? deps.launch(route[0]!, RECENT_NAME_M)?.name ?? null, savedMs: Number.isFinite(savedMs) && ms ? savedMs : null }];
+      }),
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); },
       link: () => window.location.href
-    }, points);
+    }, points, !given);
     remember(points);
     ctx.live.channels.push(planner);
     planner.update(ctx.intent());
@@ -433,7 +444,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   function close(): void {
     if (!planner) return;
     // The route closing joins the recent ones in ⋯.
-    if (encodedNow) try { localStorage.setItem(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow))); } catch { /* this visit only */ }
+    if (encodedNow) try { localStorage.setItem(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now()))); } catch { /* this visit only */ }
     ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
     planner.destroy();
     planner = null; encodedNow = null;
