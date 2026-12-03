@@ -72,8 +72,9 @@ export class RouteWinds {
 
 /** The published heights around `agl` (m) and how far between them it lies. */
 function bracket(agl: number): { low: number; high: number; t: number } {
+  // Reads start `MIN_AGL_M` up, above the lowest published height.
   const above = WIND_HEIGHTS.findIndex(height => height >= agl);
-  if (above <= 0) { const edge = above === 0 ? WIND_HEIGHTS[0] : WIND_HEIGHTS.at(-1)!; return { low: edge, high: edge, t: 0 }; }
+  if (above < 0) { const top = WIND_HEIGHTS.at(-1)!; return { low: top, high: top, t: 0 }; }
   const low = WIND_HEIGHTS[above - 1]!, high = WIND_HEIGHTS[above]!;
   return { low, high, t: (agl - low) / (high - low) };
 }

@@ -33,7 +33,7 @@ const MIN_VIEW_M = 15_000, OPEN_VIEW_M = 40_000;
 /** A recent route takes the name of a launch this close to its start. */
 const RECENT_NAME_M = 3000;
 
-/** Timing marks for the route's loads, read by the measurement scripts. */
+/** Performance-timeline marks for the route's loads. */
 const mark = (name: 'av:route-profile' | 'av:route-hours' | 'av:route-winds') => { try { performance.mark(name); } catch { /* no timeline */ } };
 
 const readSpeed = (): number => {
