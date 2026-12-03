@@ -1,6 +1,5 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import { weatherChannel } from '../../layers/channels';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
@@ -66,36 +65,42 @@ function sectorPath(index: number): string {
   return `M${at(from)} A${radius} ${radius} 0 0 1 ${at(to)}`;
 }
 
-/** The ground-wind rose: the wedge sits on the rim the wind comes from, coloured by its barb tier; the compass point in the middle. */
+/**
+ * The ground-wind dial: the face takes the wind's barb colour and the ring the gust's, so a gusty hour reads as a
+ * hotter ring round a calmer face; the speed and gust sit in the middle and the wedge sits on the rim the wind
+ * comes from. The launch's sectors ring the outside.
+ */
 function WindRose({ values, units, sectors, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const point = from === null ? null : compassPoint(from);
   const label = mps === null ? 'Ground wind unavailable'
     : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
+  const face = windSwatch(mps), ring = windSwatch(gust) ?? face;
   return (
     <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label}>
+      <title>{label}</title>
       <defs>
         <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill="#2f9e57" /></pattern>
       </defs>
-      <circle cx="32" cy="32" r="24" class="rose-face" data-hazard={hazard ? '' : undefined} />
-      {[0, 2, 4, 6].map(i => <path key={i} class="rose-tick" data-north={i === 0 ? '' : undefined} transform={`rotate(${i * 45} 32 32)`} d="M32 8v3.5" />)}
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
         const level = sectorLevel(sectors, i);
         return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? '#2f9e57' : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
       }) : null}
-      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 19 L26.5 8.5 L37.5 8.5 Z" style={{ '--swatch-bg': windSwatch(mps)?.bg }} />}
-      <text x="32" y="36" class="rose-dir">{point ?? ''}</text>
+      <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={ring ? { '--swatch-bg': ring.bg } : undefined} />
+      <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
+      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 14.5 L28 7.2 L36 7.2 Z" />}
+      <text x="32" y={gust === null ? 37.5 : 34} class="rose-speed" style={face ? { '--swatch-ink': face.ink } : undefined}>{speed(mps, units)}</text>
+      {gust === null ? null : <text x="32" y="43.5" class="rose-gust" style={face ? { '--swatch-ink': face.ink } : undefined}>G{speed(gust, units)}</text>}
     </svg>
   );
 }
 
-/** The point card: place, a small ground-wind rose, wind, lift and climb in the Windgram's colours, and the Windgram and Models actions. */
+/** The point card: place, the ground-wind dial, lift and climb in the Windgram's colours, and the Windgram and Models actions. */
 function Card(props: PointCardProps) {
   const { values, units } = props;
   const lift = props.reference === 'msl' ? values?.liftMslM ?? null : values?.liftAglM ?? null;
   const hazard = pointHazard(values?.stars);
   const sub = [props.elevationM === null ? '' : formatAltitude(props.elevationM, units), props.hour].filter(Boolean).join(' · ');
-  const windMps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   return (
     <section id="point-summary" class="point-summary" aria-label={`Point forecast${props.place ? `, ${props.place}` : ''}`} hidden={!props.open} tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !props.actionsOff) { event.preventDefault(); props.onAction('windgram'); } }}>
@@ -129,11 +134,6 @@ function Card(props: PointCardProps) {
           <p class="point-summary-failed" role="status">Forecast unavailable</p>
         ) : (
           <div class="point-summary-lines">
-            <div class="point-line">
-              <span class="point-line-lead" title="Ground wind"><Glyph id={weatherChannel('wind').glyph} width={15} height={15} /><span class="sr-only">Ground wind</span></span>
-              <Pill text={`${speed(windMps, units)} ${windSpeedUnitLabel(units)}`} swatch={windSwatch(windMps)} />
-              <Pill text={`G ${speed(gust, units)}`} swatch={windSwatch(gust)} />
-            </div>
             <div class="point-line">
               <span class="tol-badge" title="Top of usable lift">▲ TOL</span>
               {values?.noLift ? <span class="point-muted">No lift</span>
