@@ -603,14 +603,15 @@ it('shows an hour\'s coarse picture when it is selected while the fill is loadin
 
 it('keeps loading the other near hours when one fails', async () => {
   const f = fixture();
-  f.overlay.preferPreviewFrames(frames.slice(1, 4));
+  const warmed: (string | undefined)[] = [];
+  f.source.warm.mockImplementation((request: LiftViewRequest) => { warmed.push(request.frame); return new Promise<void>(() => {}); });
+  f.overlay.preferPreviewFrames(frames.slice(1, 6), 5);
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.of(frames[0]).resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
-  const other = mosaic(frames[2]!);
+  // Four walkers hold hours 1 to 4; the one whose hour fails goes on to the fifth.
+  expect(warmed).toEqual([frames[4]]);
   f.of(frames[1]).reject(new Error('network')); await f.settle();
-  f.of(frames[2]).resolve(other); await f.settle();
-  f.overlay.select(build, 'usable-lift-msl', frames[2]!);
-  expect(f.last()!.mosaic).toBe(other);
+  expect(warmed).toEqual([frames[4], frames[5]]);
 });
 
 it('stops the coarse fill after memory pressure evicts previews', async () => {

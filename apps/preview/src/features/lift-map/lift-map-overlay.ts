@@ -408,6 +408,7 @@ export class LiftMapOverlay implements LiftSurface {
   relievePressure(requiredBytes = 1): boolean {
     let freed = 0;
     while (freed < requiredBytes && this.parked.length) freed += this.dropParked();
+    const parked = freed;
     for (const [frame, mosaic] of [...this.previews]) {
       if (freed >= requiredBytes) break;
       if (this.inUse(mosaic)) continue;
@@ -423,7 +424,8 @@ export class LiftMapOverlay implements LiftSurface {
       this.retained.delete(frame); mosaic.release(); freed += mosaic.bytes;
     }
     // Evicted previews are not fetched again until the view or build changes.
-    if (freed) { this.chaining = false; this.options.onPreviewsChanged?.(); this.emit(); }
+    if (freed > parked) this.chaining = false;
+    if (freed) { this.options.onPreviewsChanged?.(); this.emit(); }
     return freed > 0;
   }
 
@@ -749,7 +751,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.cancel('horizon');
     // A coarse picture waits for its detail, whose draw starts the walk with a true size estimate.
     if (this.disposed || this.held || !this.visible || this.drawn?.coarse || !build || !view || !requested || !family) return;
-    const frames = this.intent.slice(0, this.near).filter(frame => frame !== requested.frame && !this.failed.has(frame) && mapFrames(build).includes(frame));
+    const frames = this.intent.slice(0, this.near).filter(frame => frame !== requested.frame && mapFrames(build).includes(frame));
     this.horizonLimited = false;
     const controller = this.horizonLoad = new AbortController(), signal = controller.signal;
     const estimate = this.drawn?.mosaic.bytes || 1;
@@ -773,13 +775,13 @@ export class LiftMapOverlay implements LiftSurface {
           }
         } catch (error) {
           // One hour's failure leaves the others loading; memory pressure ends the walk.
-          if (error instanceof WindCapacityError && live()) { this.horizonLimited = true; this.emit(); }
+          if ((error instanceof WindCapacityError || error instanceof ForecastCapacityError) && live()) { this.horizonLimited = true; this.emit(); }
         } finally { running--; }
       }
     };
     // Every other frame gets the coarse level beside the walk, so each hour has a picture early; not on a constrained network.
     if (this.intent.length && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
-    void Promise.all(Array.from({ length: WARM_CONCURRENCY }, walk)).then(() => {
+    void Promise.allSettled(Array.from({ length: WARM_CONCURRENCY }, walk)).then(() => {
       if (this.horizonLoad === controller) this.horizonLoad = null;
       // A near frame that failed at full detail still gets its coarse picture.
       if (live() && this.chaining) this.loadPreviews();

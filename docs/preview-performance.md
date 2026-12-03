@@ -27,19 +27,18 @@ parallel, and loads start when a pan pauses
 
 `bench:scrub --gestures`, headless SwiftShader, GFS over Virginia with barbs and
 lines, both builds served from one machine against production data. Requests
-are forecast data requests; the time is the gesture's start to its last response.
+are forecast data requests.
 
 | Gesture | Before | After |
 | --- | --- | --- |
-| Pan away | 92 requests, 40 hours, 24 s | 20, 10 hours, 9 s |
-| Zoom in one level | 103, 19 s | 99, 6 s |
-| Zoom back out | 110, 20 s | 0, 2 s |
-| Pan back | 244, 32 s | 0, 7 s |
+| Pan away | 92 requests, 40 hours | 20, 10 hours |
+| Zoom in one level | 103 | 99 |
+| Zoom back out | 110 | 0 |
+| Pan back | 244 | 0 |
 
-After, no gesture reports a cleared layer; the build before has no `av:cleared`
-mark to compare. Long tasks per gesture (3–11 s, software GL) and p95 frame time
-while the input ran (183–400 ms before, 183–300 ms after) did not move beyond
-run-to-run noise, so loading through a gesture costs no measured frames here.
+After, wind and lines report no `av:cleared` on any gesture; the build before
+has no such mark to compare. p95 frame time while the input ran (183–400 ms
+before, 183–300 ms after, software GL) did not move beyond run-to-run noise.
 Memory was not measured; parked views give way before the current view's loads
 are refused.
 

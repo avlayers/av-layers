@@ -97,7 +97,7 @@ combined work across all grids selected by a request.
   that build's cache. Palette responses stay revalidatable. Build-specific tile,
   manifest, provenance, and TileJSON responses stay immutable until `expiresAt`.
 - **Lift map:** one lift view fetches at most 1 MiB of fine or `lift-{stride}`
-  chunks (`LIFT_VIEW_MAX_BYTES`) and builds a mosaic of at most 2 MiB; a view
+  chunks (`MOSAIC_VIEW_MAX_BYTES`) and builds a mosaic of at most 2 MiB; a view
   that needs more uses a coarser level. Each mosaic holds a `lift-mosaic` lease in
   the shared preparation budget. The preview keeps up to 8 mosaics, the selected
   one included, for the current build and view, plus up to 64 coarse day-preview

@@ -88,7 +88,7 @@ try {
       gesture: name, requests: hosts, kilobytes: Math.round(during.reduce((sum, request) => sum + request.bytes, 0) / 1024),
       // Hours with at least one data request.
       hours: new Set(during.flatMap(request => /\/data\/(f\d+)\//.exec(request.url)?.[1] ?? [])).size,
-      lastResponseMs: Math.round(Math.max(0, ...during.map(request => request.end - from))), painted, cleared,
+      lastResponseMs: Math.round(Math.max(0, ...during.filter(request => request.url.includes('/v1/')).map(request => request.end - from))), painted, cleared,
       longTaskMs: Math.round(tasks.reduce((sum, [, ms]) => sum + ms!, 0)), // Frames while the input ran: the wait after it differs by build.
       p95FrameMs: Math.round(times[Math.floor(times.length * 0.95)] ?? 0)
     };
