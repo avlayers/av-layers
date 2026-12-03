@@ -50,8 +50,6 @@ const CLOUD_STYLE_SUMMARIES: Readonly<Record<CloudStyleId, string>> = {
   'satellite-ir': 'Simulated IR'
 };
 
-
-
 /** Weather overlays in dock order. */
 export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
   {
