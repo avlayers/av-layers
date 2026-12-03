@@ -69,7 +69,8 @@ const xml = (text: string) => text.replace(/[<>&'"]/g, c => `&#${c.charCodeAt(0)
 /** SeeYou waypoints (`DDMM.mmmN`) and a task over them; `???` leaves takeoff and landing unset. */
 function cup(points: readonly Waypoint[]): string {
   const angle = (value: number, width: number, hemispheres: string) => {
-    const abs = Math.abs(value), degrees = Math.floor(abs), minutes = (abs - degrees) * 60;
+    // Whole thousandths of a minute first, so 59.9996' carries into the degree and never prints as 60.000.
+    const thousandths = Math.round(Math.abs(value) * 60_000), degrees = Math.floor(thousandths / 60_000), minutes = (thousandths % 60_000) / 1000;
     return `${String(degrees).padStart(width, '0')}${minutes.toFixed(3).padStart(6, '0')}${value < 0 ? hemispheres[1] : hemispheres[0]}`;
   };
   const name = (p: Waypoint) => `"${p.name.replace(/"/g, '')}"`;

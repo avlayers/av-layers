@@ -67,8 +67,17 @@ export function RouteStrip(props: StripProps) {
   const times = fresh ? `${cardHour(fresh.startMs, props.timeZone)} → ${cardHour(fresh.startMs + (length ?? 0) / fresh.speedMps * 1000, props.timeZone)}` : '';
   return (
     <section id="route-strip" class={collapsed ? 'is-collapsed' : undefined} aria-label="Route" data-loading={props.loading ? 'true' : undefined}>
+      {/* The head sits at the bottom of a bottom-anchored strip, so collapsing or drawing never moves a control. */}
+      <div id="route-profile" class="route-body" hidden={collapsed}>
+        {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} onScrub={actions.scrub} />
+          : <div class="route-profile is-empty" aria-busy="true" />}
+        {props.drawing ? <p class="route-note" role="status">Draw the route with one stroke</p> : null}
+      </div>
+      <p class="route-fine" title={FORECAST_DISCLAIMER}>{`Not a flight plan · model estimate, still air, ${speedText(props.speedKmh, units)}`}</p>
       <header class="route-head">
-        <button type="button" class="route-summary" aria-expanded={!collapsed} title={collapsed ? 'Show the profile' : 'Hide the profile'} onClick={() => setCollapsed(!collapsed)}>
+        <button type="button" class="route-summary" aria-expanded={!collapsed} aria-controls="route-profile"
+          aria-label={`${collapsed ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${times ? `, ${times.replace('→', 'to')}` : ''}`}
+          title={collapsed ? 'Show the profile' : 'Hide the profile'} onClick={() => setCollapsed(!collapsed)}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {times ? <span class="route-times">{times}</span> : null}
           {triangle ? <span class="route-triangle">{triangle === 'FAI' ? 'FAI △' : '△'}</span> : null}
@@ -79,10 +88,10 @@ export function RouteStrip(props: StripProps) {
           <XcTrack actions={actions} />
           <details id="route-more" class="route-menu">
             <summary class="route-tool" aria-label="More route tools" title="More"><Icon d={ICONS.more} /></summary>
-            <div class="route-pop" role="menu">
+            <div class="route-pop">
               <div class="route-row is-narrow">
-                <button type="button" role="menuitem" disabled={!props.canUndo} onClick={event => { closeMenu(event); actions.undo(); }}>Undo</button>
-                <button type="button" role="menuitem" onClick={event => { closeMenu(event); actions.draw(); }}>Draw</button>
+                <button type="button" disabled={!props.canUndo} onClick={event => { closeMenu(event); actions.undo(); }}>Undo</button>
+                <button type="button" onClick={event => { closeMenu(event); actions.draw(); }}>Draw</button>
               </div>
               <div class="route-speed">
                 <button type="button" aria-label="Slower" onClick={() => actions.speed(-1)}>−</button>
@@ -90,17 +99,17 @@ export function RouteStrip(props: StripProps) {
                 <button type="button" aria-label="Faster" onClick={() => actions.speed(1)}>+</button>
               </div>
               <div class="route-row">
-                <button type="button" role="menuitem" onClick={event => { closeMenu(event); actions.closeLoop(); }}>Close loop</button>
-                <button type="button" role="menuitem" onClick={event => { closeMenu(event); actions.reverse(); }}>Reverse</button>
-                <button type="button" role="menuitem" onClick={event => { closeMenu(event); actions.reset(); }}>Reset</button>
+                <button type="button" onClick={event => { closeMenu(event); actions.closeLoop(); }}>Close loop</button>
+                <button type="button" onClick={event => { closeMenu(event); actions.reverse(); }}>Reverse</button>
+                <button type="button" onClick={event => { closeMenu(event); actions.reset(); }}>Reset</button>
               </div>
               <hr />
               <div class="route-row" role="group" aria-label="Download">
                 {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
-                  <button key={format} type="button" role="menuitem" title={`Download .${format}`} onClick={event => { closeMenu(event); void saveAs(format, actions); }}>{`.${format}`}</button>
+                  <button key={format} type="button" title={`Download .${format}`} onClick={event => { closeMenu(event); void saveAs(format, actions); }}>{`.${format}`}</button>
                 ))}
               </div>
-              <button type="button" role="menuitem" onClick={event => {
+              <button type="button" onClick={event => {
                 closeMenu(event);
                 void navigator.clipboard?.writeText(actions.link()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
               }}>Copy link</button>
@@ -109,14 +118,6 @@ export function RouteStrip(props: StripProps) {
           <button type="button" class="route-tool" aria-label="Close the route" title="Close" onClick={actions.close}><CloseGlyph /></button>
         </span>
       </header>
-      {props.drawing ? <p class="route-note" role="status">Draw the route with one stroke</p> : null}
-      {collapsed ? null : (
-        <>
-          {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} onScrub={actions.scrub} />
-            : <div class="route-profile is-empty" aria-busy="true" />}
-          <p class="route-fine" title={FORECAST_DISCLAIMER}>{`Model estimate at ${speedText(props.speedKmh, units)} arrival times, still air · not a flight plan`}</p>
-        </>
-      )}
     </section>
   );
 }

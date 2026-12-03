@@ -4,7 +4,7 @@
   left: 50%; transform: translateX(-50%);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
   width: min(820px, calc(100% - 16px));
-  padding: 0 8px 4px;
+  padding: 4px 8px 0;
   border: 1px solid var(--av-border); border-radius: 13px;
   background: var(--av-surface-glass); backdrop-filter: var(--av-blur-glass); box-shadow: var(--av-shadow-card);
   color: var(--av-text); font-size: 12px;
@@ -17,7 +17,7 @@
 }
 .route-head { display: flex; align-items: center; gap: 4px; height: 44px; }
 .route-summary {
-  display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; height: 44px; padding: 0 4px;
+  display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; height: 44px; padding: 0 4px;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
 }
 .route-distance { font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
@@ -62,9 +62,18 @@
 .route-pop > .is-narrow { display: none; }
 @media (max-width: 760px) {
   .route-tool.is-wide { display: none; }
+  /* Finger-sized targets beside the rail's own. */
+  .route-tool { min-width: 44px; height: 44px; }
+  .route-speed button { width: 44px; height: 40px; }
   .route-pop > .is-narrow { display: flex; }
 }
-.route-note { margin: 0 4px 4px; font-weight: 650; }
+.route-body { position: relative; }
+.route-body[hidden] { display: none; }
+/* Over the profile, so arming Draw adds no row. */
+.route-note {
+  position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0;
+  border-radius: 8px; background: var(--av-surface-glass); font-weight: 650;
+}
 .route-fine { margin: 0 4px; overflow: hidden; color: var(--av-text-muted); font-size: 10.5px; white-space: nowrap; text-overflow: ellipsis; }
 
 .route-profile { position: relative; height: 112px; touch-action: none; user-select: none; }
@@ -75,6 +84,7 @@
 .route-cloud { stroke: var(--route-ink); stroke-width: 1.6; stroke-dasharray: 4 3; }
 .route-status.is-nolift { fill: url(#route-nolift); }
 .route-nolift-ink { fill: var(--av-text-muted); }
+.route-hazard-ink { fill: #d92d20; }
 .route-status.is-none { fill: var(--av-text-muted); opacity: 0.35; }
 .route-status.is-hazard { fill: #d92d20; }
 .route-tp line { stroke: var(--route-ink); stroke-width: 1; opacity: 0.55; }

@@ -48,6 +48,11 @@ describe('route files', () => {
     expect(lines).toContain('"Route","???","Coronet Peak","TP02","TP03","???"');
   });
 
+  it('carries a minute that rounds to 60 into the degree', () => {
+    const lines = routeFile('cup', [{ name: 'A', lat: 46.99999999, lon: -7.999999999, altM: 0 }, { name: 'B', lat: 0, lon: 0, altM: 0 }]).text.split('\r\n');
+    expect(lines[1]).toContain(',4700.000N,00800.000W,');
+  });
+
   it('writes GPX waypoints and a route, escaping names', () => {
     const text = routeFile('gpx', [{ name: 'A&B', lat: 1, lon: 2, altM: 3 }, ...route.slice(1)]).text;
     expect(text).toContain('<wpt lat="1.000000" lon="2.000000"><ele>3</ele><name>A&#38;B</name></wpt>');

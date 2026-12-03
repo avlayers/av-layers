@@ -130,7 +130,7 @@ export function encodeRoute(points: readonly Turnpoint[]): string {
   return encodePolyline(points.flatMap(point => [point.lat, point.lon]), 2);
 }
 
-/** The turnpoints of a `route=` value, or null when it is malformed, too long or has fewer than two points. */
+/** The turnpoints of a `route=` value, or null when it is malformed, has fewer than two or more than 30 points, or runs past 500 km. */
 export function decodeRoute(encoded: string): Turnpoint[] | null {
   const numbers: number[] = [];
   let current = 0, shift = 0;
@@ -145,10 +145,10 @@ export function decodeRoute(encoded: string): Turnpoint[] | null {
   let lat = 0, lon = 0;
   for (let i = 0; i < numbers.length; i += 2) {
     lat += numbers[i]!; lon += numbers[i + 1]!;
-    if (Math.abs(lat) > 85e5 || Math.abs(lon) > 180e5) return null;
+    if (Math.abs(lat) > 90e5 || Math.abs(lon) > 180e5) return null;
     points.push({ lat: lat / 1e5, lon: lon / 1e5 });
   }
-  return points;
+  return (cumulativeM(points).at(-1) ?? 0) <= MAX_ROUTE_M ? points : null;
 }
 
 /** Douglas–Peucker on screen points: keeps the corners of a drawn stroke within `tolerance` pixels. */

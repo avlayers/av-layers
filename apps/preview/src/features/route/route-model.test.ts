@@ -93,7 +93,8 @@ describe('route encoding', () => {
     expect(decodeRoute('ab cd')).toBeNull();
     const many = Array.from({ length: MAX_TURNPOINTS + 1 }, (_, i) => ({ lat: i / 100, lon: 0 }));
     expect(decodeRoute(encodeRoute(many))).toBeNull();
-    expect(decodeRoute(encodeRoute([{ lat: 89, lon: 0 }, { lat: 89, lon: 1 }]))).toBeNull();
+    expect(decodeRoute(encodeRoute([{ lat: 91, lon: 0 }, { lat: 91, lon: 1 }]))).toBeNull();
+    expect(decodeRoute(encodeRoute([{ lat: 0, lon: 0 }, { lat: 0, lon: 4.6 }]))).toBeNull(); // Past 500 km.
   });
 
   it('writes plain signed integers for XCTrack', () => {

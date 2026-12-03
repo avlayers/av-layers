@@ -3,8 +3,8 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
-const SOURCE = 'av-route', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
-const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor', CHEVRON = 'av-route-chevron';
+const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
+const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron';
 const LAYERS = [CASING, LINE, ARROWS, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
@@ -45,6 +45,8 @@ export class RouteEditor implements MapChannel {
   private consumedUntil = 0;
   private theme: MapTheme;
   private drawing: HTMLElement | null = null;
+  private drawDone: (() => void) | null = null;
+  private destroyed = false;
   private frame = 0;
   private rightDown: { x: number; y: number } | null = null;
   private lastPointer = 'mouse';
@@ -78,7 +80,13 @@ export class RouteEditor implements MapChannel {
   /** The profile's scrub position on the line, or null. */
   setCursor(at: { lat: number; lon: number } | null): void {
     this.cursor = at;
-    this.render();
+    // Its own one-point source: scrubbing the profile never re-tiles the route.
+    (this.options.map.getSource(CURSOR_SOURCE) as GeoJSONSource | undefined)?.setData(this.cursorFeatures());
+  }
+
+  private cursorFeatures(): GeoJSON.FeatureCollection {
+    const at = this.cursor;
+    return { type: 'FeatureCollection', features: at ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } }] : [] };
   }
 
   select(index: number | null): void {
@@ -116,14 +124,17 @@ export class RouteEditor implements MapChannel {
 
   /** The next map click belongs to the route: a tap on a handle, or the end of a drag, long-press or stroke. */
   consumes(point: { x: number; y: number }): boolean {
-    return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, HIT_TOUCH) !== null;
+    return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH) !== null;
   }
 
   /** One stroke on the map becomes the route; `done` runs when the stroke ends or is cancelled. */
   draw(on: boolean, done?: () => void): void {
     this.drawing?.remove();
     this.drawing = null;
-    if (!on) { done?.(); return; }
+    const finished = this.drawDone;
+    this.drawDone = null;
+    if (!on) { finished?.(); return; }
+    this.drawDone = done ?? null;
     const doc = this.container.ownerDocument, layer = doc.createElement('div');
     layer.className = 'route-draw';
     layer.innerHTML = '<svg width="100%" height="100%"><path /></svg>';
@@ -145,10 +156,10 @@ export class RouteEditor implements MapChannel {
       const kept = simplify(stroke, DRAW_TOLERANCE_PX).slice(0, MAX_TURNPOINTS);
       const extent = stroke.length ? Math.hypot(stroke.at(-1)![0] - stroke[0]![0], stroke.at(-1)![1] - stroke[0]![1]) : 0;
       if (kept.length >= 2 && (extent >= DRAW_MIN_PX || kept.length > 2)) {
-        this.options.onEdit(kept.map(([x, y]) => { const at = this.options.map.unproject([x, y]); return { lat: at.lat, lon: at.lng }; }));
+        this.options.onEdit(kept.map(([x, y]) => { const at = this.options.map.unproject([x, y]).wrap(); return { lat: at.lat, lon: at.lng }; }));
       }
       this.consumedUntil = performance.now() + 400;
-      this.draw(false, done);
+      this.draw(false);
     };
     layer.addEventListener('pointerup', end);
     layer.addEventListener('pointercancel', end);
@@ -187,7 +198,9 @@ export class RouteEditor implements MapChannel {
 
   destroy(): void {
     const { map } = this.options;
+    this.destroyed = true;
     this.cancel();
+    map.off('idle', this.install);
     cancelAnimationFrame(this.frame);
     this.container.removeEventListener('pointerdown', this.down, true);
     this.container.removeEventListener('mousedown', this.rightPress, true);
@@ -197,14 +210,15 @@ export class RouteEditor implements MapChannel {
     this.container.style.cursor = '';
     try {
       for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
-      if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+      for (const id of [SOURCE, CURSOR_SOURCE]) if (map.getSource(id)) map.removeSource(id);
       if (map.hasImage(CHEVRON)) map.removeImage(CHEVRON);
     } catch { /* the style is already gone */ }
   }
 
   private readonly install = (): void => {
     const { map } = this.options;
-    if (map.getSource(SOURCE) || !map.isStyleLoaded?.()) { if (!map.getSource(SOURCE)) map.once('idle', this.install); return; }
+    if (this.destroyed || map.getSource(SOURCE)) return;
+    if (!map.isStyleLoaded?.()) { map.once('idle', this.install); return; }
     const c = colours(this.theme);
     map.addSource(SOURCE, { type: 'geojson', data: this.features() });
     if (!map.hasImage(CHEVRON)) map.addImage(CHEVRON, chevron(c.line), { pixelRatio: 2 });
@@ -219,20 +233,21 @@ export class RouteEditor implements MapChannel {
     map.addLayer({ id: LABEL, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], layout: {
       'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true
     }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.text], 'text-halo-color': ['case', ['get', 'selected'], c.fill, '#ffffff'], 'text-halo-width': 0.6 } });
-    map.addLayer({ id: CURSOR, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'cursor'], paint: { 'circle-radius': 6, 'circle-color': '#ffb020', 'circle-stroke-width': 2, 'circle-stroke-color': c.line } });
+    map.addSource(CURSOR_SOURCE, { type: 'geojson', data: this.cursorFeatures() });
+    map.addLayer({ id: CURSOR, type: 'circle', source: CURSOR_SOURCE, paint: { 'circle-radius': 6, 'circle-color': '#ffb020', 'circle-stroke-width': 2, 'circle-stroke-color': c.line } });
   };
 
   private features(): GeoJSON.FeatureCollection {
     const pts = this.points, features: GeoJSON.Feature[] = [];
     if (pts.length >= 2) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
     const map = this.options.map;
-    for (let i = 0; i + 1 < pts.length; i++) {
+    // No insert handles once the route holds the most turnpoints.
+    for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
       const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
       if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
       features.push({ type: 'Feature', properties: { kind: 'mid' }, geometry: { type: 'Point', coordinates: [(pts[i]!.lon + pts[i + 1]!.lon) / 2, (pts[i]!.lat + pts[i + 1]!.lat) / 2] } });
     }
     pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', label: String(i + 1), selected: i === this.selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
-    if (this.cursor) features.push({ type: 'Feature', properties: { kind: 'cursor' }, geometry: { type: 'Point', coordinates: [this.cursor.lon, this.cursor.lat] } });
     return { type: 'FeatureCollection', features };
   }
 
@@ -255,7 +270,7 @@ export class RouteEditor implements MapChannel {
       if (d <= bestD) { best = { kind: 'tp', index: i }; bestD = d; }
     });
     if (best) return best;
-    for (let i = 0; i + 1 < pts.length; i++) {
+    for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
       const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
       if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
       const d = Math.hypot((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y);
@@ -279,16 +294,17 @@ export class RouteEditor implements MapChannel {
       if (event.pointerType !== 'mouse') this.startPress(event, at);
       return;
     }
+    if (hit.kind === 'mid' && this.points.length >= MAX_TURNPOINTS) return;
     event.stopPropagation();
     const before = [...this.points];
     let index = hit.index;
     if (hit.kind === 'mid') {
       const a = this.points[index]!, b = this.points[index + 1]!;
-      if (this.points.length >= MAX_TURNPOINTS) return;
       this.points.splice(index + 1, 0, { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 });
       index += 1;
     }
     this.lockMap(true);
+    this.container.style.cursor = 'grabbing';
     this.gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', inserted: hit.kind === 'mid', before };
     this.listen(true);
     this.render();
@@ -300,12 +316,12 @@ export class RouteEditor implements MapChannel {
       if (gesture?.kind !== 'press') return;
       this.endGesture();
       if (this.points.length >= MAX_TURNPOINTS) return;
-      const ll = this.options.map.unproject([gesture.startX, gesture.startY]);
+      const ll = this.options.map.unproject([gesture.startX, gesture.startY]).wrap();
       this.consumedUntil = performance.now() + 800;
       this.options.onEdit([...this.points, this.snapped({ lat: ll.lat, lon: ll.lng })]);
     }, LONG_PRESS_MS);
     this.gesture = { kind: 'press', pointerId: event.pointerId, startX: at.x, startY: at.y, timer };
-    this.listen(true);
+    this.listen(true, true);
   }
 
   private readonly move = (event: PointerEvent): void => {
@@ -319,9 +335,8 @@ export class RouteEditor implements MapChannel {
     if (!gesture.moved && Math.hypot(at.x - gesture.startX, at.y - gesture.startY) <= SLOP_PX / 2) return;
     gesture.moved = true;
     event.preventDefault();
-    const ll = this.options.map.unproject([at.x, at.y]);
+    const ll = this.options.map.unproject([at.x, at.y]).wrap();
     this.points[gesture.index] = { lat: ll.lat, lon: ll.lng };
-    this.container.style.cursor = 'grabbing';
     this.render();
   };
 
@@ -350,13 +365,14 @@ export class RouteEditor implements MapChannel {
     this.container.style.cursor = '';
   }
 
-  private listen(on: boolean): void {
+  /** Window listeners for a gesture; a press stays passive so it never holds up the map's pan. */
+  private listen(on: boolean, passive = false): void {
     const win = this.container.ownerDocument.defaultView;
     if (!win) return;
-    const method = on ? 'addEventListener' : 'removeEventListener';
-    win[method]('pointermove', this.move as EventListener, { passive: false } as never);
-    win[method]('pointerup', this.up as EventListener);
-    win[method]('pointercancel', this.cancelGesture as EventListener);
+    if (!on) { win.removeEventListener('pointermove', this.move as EventListener); win.removeEventListener('pointerup', this.up as EventListener); win.removeEventListener('pointercancel', this.cancelGesture as EventListener); return; }
+    win.addEventListener('pointermove', this.move as EventListener, { passive });
+    win.addEventListener('pointerup', this.up as EventListener);
+    win.addEventListener('pointercancel', this.cancelGesture as EventListener);
   }
 
   private readonly cancelGesture = (event: PointerEvent): void => {
@@ -389,14 +405,16 @@ export class RouteEditor implements MapChannel {
     const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
     if (hit?.kind === 'tp') { this.remove(hit.index); return; }
     if (this.points.length >= MAX_TURNPOINTS) return;
-    this.options.onEdit([...this.points, this.snapped({ lat: event.lngLat.lat, lon: event.lngLat.lng })]);
+    const at = event.lngLat.wrap();
+    this.options.onEdit([...this.points, this.snapped({ lat: at.lat, lon: at.lng })]);
   };
 
   private readonly double = (event: MapMouseEvent): void => {
-    const hit = this.hitAt(event.point.x, event.point.y, event.originalEvent instanceof MouseEvent ? HIT_MOUSE : HIT_TOUCH);
+    const hit = this.hitAt(event.point.x, event.point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
     if (!hit) return;
     event.preventDefault();
-    if (hit.kind === 'tp' && event.originalEvent instanceof MouseEvent && (event.originalEvent as PointerEvent).pointerType !== 'touch') this.remove(hit.index);
+    // A finger's double tap zooms nothing here and deletes nothing: touch deletes through the bubble.
+    if (hit.kind === 'tp' && this.lastPointer === 'mouse') this.remove(hit.index);
   };
 
   /** Deletes turnpoint `index`, keeping at least two. */

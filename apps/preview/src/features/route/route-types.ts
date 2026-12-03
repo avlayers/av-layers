@@ -28,7 +28,7 @@ export interface RoutePlanner extends MapChannel {
   readonly points: () => readonly Turnpoint[];
   /** Appends a turnpoint (the point card's Route). */
   add(point: Turnpoint): void;
-  /** Replaces the route without an undo step (a link or Back). */
+  /** Replaces the route from a link or Back: clears undo and leaves the URL to the caller. */
   replace(points: readonly Turnpoint[]): void;
   consumes(point: { x: number; y: number }): boolean;
   /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
