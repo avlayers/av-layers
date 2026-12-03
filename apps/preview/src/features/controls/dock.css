@@ -38,6 +38,7 @@
     }
   }
   .distance-scale {
+    width: var(--scale-width);
     position: absolute;
     z-index: 1;
     left: 0;

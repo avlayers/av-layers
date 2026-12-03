@@ -26,5 +26,22 @@ export default tseslint.config(
         patterns: ['**/apps/batch/**', '**/apps/api/**', '**/models.json']
       }]
     }
+  },
+  {
+    // Preview views: markup through JSX and islands, style through custom properties, short copy (apps/preview/DESIGN.md).
+    files: ['apps/preview/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error',
+        { selector: 'AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]', message: 'Only the imperative islands set innerHTML.' },
+        { selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal', message: 'JSX style sets custom properties (--name) only.' },
+        { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
+        { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' }
+      ]
+    }
+  },
+  {
+    files: ['apps/preview/src/features/{timeline/timeline-view,wind/wind-controls,lift-map/map-reticle,lift-map/map-readout,route/route-editor}.ts'],
+    rules: { 'no-restricted-syntax': 'off' }
   }
 );

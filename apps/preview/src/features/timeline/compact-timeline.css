@@ -231,7 +231,7 @@
     height: 9px;
     border: 1.5px solid var(--av-ink);
     border-radius: 50%;
-    background: #f97316;
+    background: var(--av-playhead);
     box-shadow: var(--av-shadow-raised);
     transform: translate(-50%, -50%);
     transition: transform 0.1s ease;

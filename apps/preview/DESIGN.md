@@ -110,6 +110,16 @@ planner its undo and delete keys.
 - Do check `pnpm preview:screens` and the [CSS budget](vite.config.ts); don't
   raise a budget without a measurement.
 
+## Checks
+
+`pnpm lint` runs [stylelint](../../stylelint.config.mjs) on these sheets
+(colours through `var(`, no ID selectors or `.is-*` classes, `data-chrome` and
+raw colours only in `tokens.css`, `!important` only in `base.css`, breakpoints
+from the table) and [ESLint](../../eslint.config.mjs) on the views (`innerHTML`
+only in the islands, JSX `style` sets custom properties, JSX text up to eight
+words, titles up to 40 characters). `pnpm preview:screens` probes every control
+for a 44 px target.
+
 ## Copy
 
 Sentence case; labels up to three words; titles and toasts up to 40

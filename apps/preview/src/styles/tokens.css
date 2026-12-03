@@ -45,6 +45,8 @@
   --av-link: #1c6b8a;
   --av-location: #287bd2;
   --av-marker: #f97316;
+  /* The timeline playhead: the same orange in both themes. */
+  --av-playhead: #f97316;
   --av-ground: #8d969f;
   --av-alt: #60a5fa;
   --av-text-best: #16324f;
