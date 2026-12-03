@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { adoptDocumentStyleSheet } from '@av/windgram';
 import { describe, expect, it } from 'vitest';
 
@@ -14,9 +14,9 @@ describe('cascade layers', () => {
 
   it('layers every sheet', () => {
     expect(read('../features/map/maplibre.css')).toMatch(/^@import "maplibre-gl\/dist\/maplibre-gl\.css" layer\(vendor\);/);
-    for (const path of ['./app.css', './windgram-fixtures.css', '../features/timeline/compact-timeline.css', '../features/wind/wind-controls.css']) {
-      expect(firstRule(read(path)), path).toBe('@layer features ');
-    }
+    const views = readdirSync(new URL('..', import.meta.url), { recursive: true }).map(String)
+      .filter(path => path.endsWith('.css') && !path.startsWith('styles/') && !path.startsWith('ui/') && path !== 'features/map/maplibre.css');
+    for (const path of ['./windgram-fixtures.css', ...views.map(path => `../${path}`)]) expect(firstRule(read(path)), path).toBe('@layer features ');
   });
 
   it('adopts Windgram sheets into features, below utilities, on both install paths', () => {

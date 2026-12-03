@@ -1,0 +1,210 @@
+@layer features {
+  #layer-picker, .topbar-hover-card {
+    background: var(--av-surface-glass);
+
+    box-shadow: var(--av-shadow-card);
+  }
+  #layer-picker { display: flex; border-radius: 7px; overflow: hidden; }
+  #layer-picker {
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--av-border);
+    background: var(--av-surface-subtle);
+  }
+  .layer-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--av-text-muted);
+    min-height: 28px;
+    padding: 4px 7px 6px;
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .field-ramp {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 2px;
+    height: 2.5px;
+    border-radius: 999px;
+    opacity: 0.55;
+  }
+  .layer-button.is-selected .field-ramp { opacity: 1; }
+  .layer-button:hover:not(.is-selected) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .layer-button.is-selected {
+    background: var(--av-accent);
+    border-color: var(--av-accent-border);
+    color: var(--av-accent-on);
+    box-shadow: 0 1px 3px #0b1b2838;
+  }
+
+  /* Hover / long-press card for a Field */
+  .topbar-hover-card {
+    position: absolute;
+    z-index: 10;
+    top: calc(100% + 6px);
+    left: 0;
+    width: max-content;
+    max-width: min(282px, calc(100vw - 24px));
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid #d8e1ea;
+    pointer-events: none;
+  }
+  .hover-card-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hover-card-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #162434;
+  }
+  .hover-card-kbd {
+    margin-left: auto;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #475569;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 9.5px;
+  }
+  .hover-card-detail {
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 1.32;
+    color: #4c5b6a;
+  }
+  .hover-encoding-pill {
+    padding: 3px 6px;
+    border: 1px solid #d5dde6;
+    border-radius: 4px;
+    background: #f8fafc;
+    color: #364554;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .hover-encoding-pill:hover { background: #eaf1f8; color: #16324f; }
+  .hover-encoding-pill.is-selected {
+    background: #16324f;
+    border-color: #16324f;
+    color: #fff;
+  }
+  #app[data-chrome="dark"] #layer-picker,
+  #app[data-chrome="dark"] .topbar-hover-card {
+    background: #111b27eb;
+    border-color: #29384c;
+    color: #e2e8f0;
+    box-shadow: 0 8px 24px #00000070;
+  }
+  #app[data-chrome="dark"] .layer-button,
+  #app[data-chrome="dark"] .hover-card-title { color: #dce6f2; }
+  #app[data-chrome="dark"] .layer-button:hover:not(.is-selected) { background: #1e2e42; }
+  #app[data-chrome="dark"] .layer-button.is-selected .field-ramp { box-shadow: 0 0 0 1px #0f172a; }
+  #app[data-chrome="dark"] .hover-encoding-pill { background: #192534; border-color: #334155; color: #cbd5e1; }
+  #app[data-chrome="dark"] .hover-encoding-pill:hover { background: #243447; color: #f8fafc; }
+  #app[data-chrome="dark"] .layer-button.is-selected,
+  #app[data-chrome="dark"] .hover-encoding-pill.is-selected { background: #f59e0b; color: #0f172a; border-color: #d97706; }
+  #app[data-chrome="dark"] .hover-card-kbd { background: #192534; border-color: #334155; color: #cbd5e1; }
+  #app[data-chrome="dark"] .hover-card-detail { color: #94a3b8; }
+  :is(#layer-picker) :focus-visible { outline-offset: var(--av-focus-inset); }
+  /* A Field the model in view lacks: dimmed, still choosable; chosen, it keeps the accent fill, hatched. */
+  .layer-button.is-elsewhere:not(.is-selected) { opacity: 0.5; }
+  #app .layer-button.is-elsewhere.is-selected { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .hover-card-blocked { font-style: italic; }
+  /*
+   * The Field row: four Field segments, the wind, cloud and rain toggles, and ⋯. Every slot keeps its place and
+   * size in every state, so nothing beside it moves. Desktop: in the top bar. Phone: one row above the dock.
+   */
+  #field-row { position: relative; display: flex; align-items: center; gap: 6px; }
+  #field-row #layer-picker { height: 40px; padding: 3px; gap: 2px; border-radius: 9px; background: var(--av-surface-glass); }
+  #field-row .layer-button { justify-content: center; min-width: 44px; height: 32px; min-height: 32px; padding: 0 8px 3px; }
+  #field-row .field-ramp { left: 9px; right: 9px; bottom: 3px; }
+  .row-toggle {
+    display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0;
+    border: 1px solid var(--av-border); border-radius: 9px; list-style: none;
+    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
+    color: var(--av-text-muted); cursor: pointer;
+  }
+  .row-toggle::-webkit-details-marker { display: none; }
+  /* On reads the same everywhere: the accent fill a selected Field has. */
+  .row-toggle:hover:not(:disabled):not(.is-on) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .row-toggle.is-on { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
+  .row-toggle.is-loading svg { opacity: 0.6; animation: row-loading 0.9s ease-in-out infinite alternate; }
+  .row-toggle.is-blocked, .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
+  @keyframes row-loading { from { opacity: 0.35; } to { opacity: 1; } }
+  #more-menu { position: relative; }
+  #more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
+  .field-row-card { top: calc(100% + 6px); }
+
+  /* ⋯ drops down under itself; on a phone it opens upward from the row. */
+  .more-pop {
+    position: absolute; z-index: 9; top: calc(100% + 6px); left: 0; width: 264px; padding: 4px 10px;
+    border: 1px solid var(--av-border); border-radius: 12px;
+    background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
+    color: var(--av-text);
+  }
+  .more-row {
+    display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 0;
+    border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
+    color: var(--av-text-strong); font-size: 13px; font-weight: 650; text-align: left; cursor: pointer;
+  }
+  .more-row:last-child { border-bottom: 0; }
+  div.more-row { cursor: default; }
+  .more-row[aria-disabled="true"] { color: var(--av-text-muted); cursor: not-allowed; }
+  .more-row-label { flex: 1; white-space: nowrap; }
+  .more-row-note { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10.5px; font-weight: 700; }
+  .more-switch { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--av-surface-track); transition: background 0.12s ease; }
+  .more-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0b1b2840; transition: transform 0.12s ease; }
+  .more-row[aria-checked="true"] .more-switch { background: var(--av-accent); }
+  .more-row[aria-checked="true"] .more-switch::after { transform: translateX(14px); }
+  .more-row[aria-disabled="true"] .more-switch { opacity: 0.35; }
+  .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }
+  .more-choices button, .more-pause {
+    height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;
+    color: var(--av-text); font-size: 12px; font-weight: 650; cursor: pointer;
+  }
+  .more-choices button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .more-pause { display: grid; place-items: center; width: 28px; padding: 0; background: var(--av-surface-subtle); }
+  .more-swatches { display: inline-flex; flex: none; gap: 4px; }
+  .more-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--av-border); border-radius: 6px; cursor: pointer; }
+  .more-swatch[aria-pressed="true"]:not(:focus-visible) { outline: 2.5px solid var(--av-accent); outline-offset: 1.5px; }
+  .more-swatch[aria-pressed="true"]::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); filter: drop-shadow(0 0 1.5px #000a); }
+  /* ⋯ opens toward the map from its right edge, so it never runs off a narrow window. */
+  .more-pop { left: auto; right: 0; }
+  @media (max-width: 760px) {
+    /* The row sits above the dock; the card, the Windgram and the map's corner controls sit above the row. */
+    #app { --row-clearance: calc(var(--dock-clearance, 200px) + 54px); }
+    #field-row {
+      position: fixed; z-index: 3;
+      left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+      bottom: calc(var(--dock-clearance, 200px) + 6px);
+      gap: 4px;
+    }
+    #field-row #layer-picker { flex: 1 1 auto; min-width: 0; height: 44px; }
+    #field-row .layer-button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0 4px 3px; }
+    #field-row .layer-button[data-field="star-rating"] { flex: 0.8 1 0; min-width: 0; }
+    #field-row .row-toggle { width: 40px; height: 44px; }
+    .more-pop { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
+    .field-row-card { top: auto; bottom: calc(100% + 6px); }
+    #topbar:has(#more-menu[open]), #topbar:has(.field-row-card) { z-index: 7; }
+  }
+  @media (max-width: 360px) {
+    #field-row .row-toggle { width: 36px; }
+  }
+}

@@ -15,8 +15,8 @@ both pages:
 | `tokens` | `--av-*` values | `styles/tokens.css` |
 | `base` | focus ring, element defaults, reduced motion | `styles/base.css` |
 | `ui` | primitives | `ui/<primitive>.css` |
-| `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `styles/app.css` |
-| `utilities` | single-purpose classes (`.glass`) | `styles/utilities.css` |
+| `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css` |
+| `utilities` | single-purpose classes (`.glass`, `.sr-only`) | `styles/utilities.css` |
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
 `@layer features { … }`; `@av/windgram` wraps its adopted sheets the same way.
@@ -85,8 +85,8 @@ a press outside closes the top popover and returns focus.
 ## Do and don't
 
 - Do read a token; don't write a hex, size or duration in a new rule.
-- Do put a new view's CSS beside it in `@layer features`; don't grow
-  `styles/app.css`.
+- Do put a view's CSS beside it in `@layer features` and import it from
+  `index.tsx`, in the entry chunk; don't import it from a lazy module.
 - Do express state as an attribute; don't add a state class.
 - Do draw icons with `Glyph` or `glyphHtml`; don't inline an `<svg>` icon.
 - Do check `pnpm preview:screens` and the [CSS budget](vite.config.ts); don't
