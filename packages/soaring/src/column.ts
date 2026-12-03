@@ -33,6 +33,24 @@ const DELTA = (1 - EPSILON) / EPSILON;
  * Kelvin temperatures and MSL heights carry, or a few double-precision ulps. Native and strict lift
  * share it, so one neutral layer gets one answer.
  */
+/**
+ * A donor's share at `height`: none at `bridgeM` below its ground, rising linearly to all of it at its ground, so
+ * donors enter the blend without a step. Where every supporting donor sits exactly at its bound, that limit is
+ * their plain weights (`BRIDGE_BOUND`).
+ */
+const BRIDGE_BOUND = -1;
+/** Bridge spans per donor: the blend curves through the taper, so straight knot spans stay within ~1% of the donor spread. */
+const BRIDGE_SPANS = 10;
+/** Profile knots one donor adds: its levels, ground, bound, the bridge's interior knots and one spare. */
+export const reconstructedKnotsPerDonor = (maxLevels: number): number => maxLevels + 2 + BRIDGE_SPANS;
+function bridgeTaper(height: number, ground: number, bridgeM: number): number {
+  if (height >= ground) return 1;
+  if (height < ground - bridgeM) return 0;
+  return height === ground - bridgeM ? BRIDGE_BOUND : 1 - (ground - height) / bridgeM;
+}
+/** Weights `weight` by `taper` (from `bridgeTaper`); `atBound` takes the plain weight of donors at their bound. */
+const taperedWeight = (weight: number, taper: number, atBound: boolean): number => taper === BRIDGE_BOUND ? (atBound ? weight : 0) : weight * taper;
+
 export function parcelExcessTolerance(surfaceTemperatureK: number, parcelTemperatureC: number, levelTemperatureC: number,
   terrainM: number, levelHeightM: number, dryLapseRateKperM: number = DRY_LAPSE_RATE, epsilonMultiplier: number = CROSSING_EPSILON_MULTIPLIER): number {
   const inputRounding = CROSSING_FLOAT32_UNIT_ROUNDOFF * (Math.abs(surfaceTemperatureK) + Math.abs(levelTemperatureC + KELVIN_OFFSET) +
@@ -311,7 +329,7 @@ export class ReconstructedProfileWorkspace {
     this.#lowestLapses = new Float64Array(donorCount);
     this.#surfaceExcesses = new Float64Array(donorCount);
     this.#counts = new Uint32Array(donorCount);
-    this.#knots = new Float64Array(4 * (maxLevels + 3));
+    this.#knots = new Float64Array(4 * reconstructedKnotsPerDonor(maxLevels));
     this.#knotTemperatures = new Float64Array(this.#knots.length * 4);
     this.#knotSupport = new Uint8Array(this.#knots.length);
     this.#knotOrigin = new Uint8Array(this.#knots.length);
@@ -330,8 +348,9 @@ export class ReconstructedProfileWorkspace {
   donorGroundEnvironmentC(slot: number): number { return this.#groundEnvironments[slot]!; }
   donorSurfaceExcessC(slot: number): number { return this.#surfaceExcesses[slot]!; }
   groundEnvironmentWeight(slot: number, weight: number): number {
-    return this.#grounds[slot]! - this.#ground <= this.#bridgeBound ? weight / this.#groundWeightSum : 0;
+    return taperedWeight(weight, bridgeTaper(this.#ground, this.#grounds[slot]!, this.#bridgeBound), this.#groundAtBound) / this.#groundWeightSum;
   }
+  #groundAtBound = false;
   #bridgeBound = NaN;
   get bridgeUsed(): boolean { return this.#bridgeUsed; }
   get minimumDonorTopM(): number { return this.#minimumDonorTop; }
@@ -421,12 +440,13 @@ export class ReconstructedProfileWorkspace {
       this.#failure = 'unsupportedHeight';
       return false;
     }
-    const environment = (height: number, left = false, dampBelowGround = false): number => {
+    const environment = (height: number, dampBelowGround = false, atBound = false): number => {
       let value = 0, supportedWeight = 0;
       for (let i = 0; i < count; i++) {
         const slot = slots[offset + i]!, base = slot * this.#maxLevels, n = this.#counts[slot]!;
         const ground = this.#grounds[slot]!, first = this.#heights[base]!, t = this.#temperatures[base]!;
-        if (height < ground - bridgeM || (left && height === ground - bridgeM)) continue;
+        const weight = taperedWeight(weights[offset + i]!, bridgeTaper(height, ground, bridgeM), atBound);
+        if (!(weight > 0)) continue;
         if (height > this.#heights[base + n - 1]!) { this.#failure = 'unsupportedHeight'; return NaN; }
         const lapse = this.#lowestLapses[slot]!;
         let temperature: number;
@@ -444,18 +464,18 @@ export class ReconstructedProfileWorkspace {
           temperature = this.#temperatures[base + j - 1]! + (height - lower) / (upper - lower) *
             (this.#temperatures[base + j]! - this.#temperatures[base + j - 1]!);
         }
-        value += weights[offset + i]! * temperature;
-        supportedWeight += weights[offset + i]!;
+        value += weight * temperature;
+        supportedWeight += weight;
       }
-      if (supportedWeight === 0) { this.#failure = 'belowGroundBridgeExceeded'; return NaN; }
+      if (supportedWeight === 0) return atBound ? (this.#failure = 'belowGroundBridgeExceeded', NaN) : environment(height, dampBelowGround, true);
       value /= supportedWeight;
-      if (height === terrainM && !left) this.#groundWeightSum = supportedWeight;
+      if (height === terrainM) { this.#groundWeightSum = supportedWeight; this.#groundAtBound = atBound; }
       if (!Number.isFinite(value) || value <= -KELVIN_OFFSET) { this.#failure = 'unsupportedHeight'; return NaN; }
       return value;
     };
     const groundEnvironment = environment(terrainM);
     if (!Number.isFinite(groundEnvironment)) return false;
-    const surfaceGroundEnvironment = environment(terrainM, false, true);
+    const surfaceGroundEnvironment = environment(terrainM, true);
     let cached = this.#knotBridge === bridgeM && this.#knotMode === bridgeMode;
     let activeMask = 0;
     for (let i = 0; i < count; i++) {
@@ -473,7 +493,7 @@ export class ReconstructedProfileWorkspace {
         const slot = slots[offset + i]!, base = slot * this.#maxLevels, n = this.#counts[slot]!;
         const ground = this.#grounds[slot]!;
         this.#knotSlots.push(slot);
-        this.#knots[this.#knotCount++] = ground - bridgeM;
+        for (let s = BRIDGE_SPANS; s > 0; s--) this.#knots[this.#knotCount++] = ground - bridgeM * s / BRIDGE_SPANS;
         this.#knots[this.#knotCount++] = ground;
         for (let j = 0; j < n; j++) this.#knots[this.#knotCount++] = this.#heights[base + j]!;
       }
@@ -484,7 +504,8 @@ export class ReconstructedProfileWorkspace {
         for (let i = 0; i < count; i++) {
           const slot = slots[offset + i]!, base = slot * this.#maxLevels, n = this.#counts[slot]!;
           const ground = this.#grounds[slot]!, first = this.#heights[base]!, t = this.#temperatures[base]!;
-          if (height === ground - bridgeM || height === ground) origin |= 1 << i;
+          if (height === ground) origin |= 1 << i;
+          for (let s = BRIDGE_SPANS; s > 0; s--) if (height === ground - bridgeM * s / BRIDGE_SPANS) origin |= 1 << i;
           for (let j = 0; j < n; j++) if (height === this.#heights[base + j]!) origin |= 1 << i;
           if (height < ground - bridgeM || height > this.#heights[base + n - 1]!) continue;
           const lapse = this.#lowestLapses[slot]!;
@@ -509,17 +530,18 @@ export class ReconstructedProfileWorkspace {
       activeMask = (1 << count) - 1;
       for (let i = 0; i < count; i++) this.#knotIndices[i] = i;
     }
-    const knotEnvironment = (k: number, left: boolean): number => {
+    const knotEnvironment = (k: number): number => {
       const height = this.#knots[k]!, support = this.#knotSupport[k]!;
       let value = 0, supportedWeight = 0;
       for (let i = 0; i < count; i++) {
         const ground = this.#grounds[slots[offset + i]!]!;
-        const position = this.#knotIndices[i]!;
-        if (!(support & (1 << position)) || (left && height === ground - bridgeM)) continue;
+        const position = this.#knotIndices[i]!, weight = taperedWeight(weights[offset + i]!, bridgeTaper(height, ground, bridgeM), false);
+        if (!(support & (1 << position)) || !(weight > 0)) continue;
         if (height < ground) this.#bridgeUsed = true;
-        value += weights[offset + i]! * this.#knotTemperatures[k * 4 + position]!;
-        supportedWeight += weights[offset + i]!;
+        value += weight * this.#knotTemperatures[k * 4 + position]!;
+        supportedWeight += weight;
       }
+      // Every knot above a supported ground has a donor inside its taper.
       if (supportedWeight === 0) { this.#failure = 'belowGroundBridgeExceeded'; return NaN; }
       value /= supportedWeight;
       if (!Number.isFinite(value) || value <= -KELVIN_OFFSET) { this.#failure = 'unsupportedHeight'; return NaN; }
@@ -531,15 +553,7 @@ export class ReconstructedProfileWorkspace {
       if (!(this.#knotOrigin[i]! & activeMask)) continue;
       if (height <= terrainM || height > top) continue;
       if (height === previous) continue;
-      let entry = false;
-      for (let j = 0; j < count; j++) if (this.#grounds[slots[offset + j]!]! - bridgeM === height) entry = true;
-      if (entry) {
-        const left = knotEnvironment(i, true);
-        if (!Number.isFinite(left)) { this.#count = 0; return false; }
-        this.#profile.heights[this.#count] = height;
-        this.#profile.temperatures[this.#count++] = left;
-      }
-      const temperature = knotEnvironment(i, false);
+      const temperature = knotEnvironment(i);
       if (!Number.isFinite(temperature)) { this.#count = 0; return false; }
       this.#profile.heights[this.#count] = height;
       this.#profile.temperatures[this.#count++] = temperature;

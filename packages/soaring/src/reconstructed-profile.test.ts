@@ -11,7 +11,7 @@ it('admits only native-valid donors and reconstructs a certified 1500 m bridge',
   const input = donor(), workspace = new ReconstructedProfileWorkspace(1, 3);
   expect(workspace.admit(0, input, 3)).toBe(true);
   expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1500)).toBe(true);
-  expect(workspace.levelCount).toBe(4);
+  expect(workspace.levelCount).toBe(13);
   expect(workspace.bridgeUsed).toBe(true);
   const result = workspace.solve({ surfaceTemperatureC: 30, surfacePressureHpa: 1000,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
@@ -209,7 +209,7 @@ it('renormalizes supported donors while retaining the lowest original donor top'
   }
 });
 
-it('crosses an entering donor jump at its height instead of ramping toward it', () => {
+it('ramps an entering donor in from its bound, so the ceiling moves with the terrain without a step', () => {
   const low = { ...donor(), terrainM: 0, surfaceTemperatureC: 21, levels: [
     { heightM: 500, temperatureC: 15.1 }, { heightM: 1000, temperatureC: 10.2 },
     { heightM: 1500, temperatureC: 5.3 }, { heightM: 2000, temperatureC: 0.4 }
@@ -219,7 +219,7 @@ it('crosses an entering donor jump at its height instead of ramping toward it', 
     { heightM: 3500, temperatureC: 14 }, { heightM: 4000, temperatureC: 11 }
   ] };
   const workspace = new ReconstructedProfileWorkspace(2, 4);
-  expect(workspace.byteLength).toBe(2 * (4 * 16 + 36) + 4 * (4 + 3) * 58 + 4);
+  expect(workspace.byteLength).toBe(2 * (4 * 16 + 36) + 4 * (4 + 12) * 58 + 4);
   expect(deriveLift({ ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2).status).toBe('unavailable');
   expect(workspace.admit(0, { ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2)).toBe(false);
   expect(workspace.admit(0, low, 4)).toBe(true);
@@ -227,34 +227,25 @@ it('crosses an entering donor jump at its height instead of ramping toward it', 
   expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000)).toBe(true);
   expect(workspace.groundEnvironmentWeight(0, 0.5)).toBe(1);
   expect(workspace.groundEnvironmentWeight(1, 0.5)).toBe(0);
-  const result = workspace.solve({ surfaceTemperatureC: 21, surfacePressureHpa: 900,
+  const solve = (surfaceTemperatureC: number) => workspace.solve({ surfaceTemperatureC, surfacePressureHpa: 900,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
+  // The warm high donor enters at 1000 m with no weight, so the parcel crosses inside its ramp, not at its bound.
+  const result = solve(21);
   expect(result.branch).toBe('parcel-crossing');
-  expect(result.depthM).toBe(1000);
-  const neutral = workspace.solve({ surfaceTemperatureC: 20, surfacePressureHpa: 900,
-    humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
-  expect(neutral.branch).toBe('parcel-crossing');
-  expect(neutral.depthM).toBe(1000);
-  expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 999.999, 1000)).toBe(true);
-  expect(workspace.environmentAtGroundC).toBeCloseTo(10.2000098, 7);
-  expect(workspace.groundEnvironmentWeight(1, 0.5)).toBe(0);
-  expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 1000, 1000)).toBe(true);
-  expect(workspace.environmentAtGroundC).toBeCloseTo(21.5, 8);
-  expect(workspace.groundEnvironmentWeight(1, 0.5)).toBe(0.5);
-  const stableAtEntry = workspace.solve({ surfaceTemperatureC: 20.5, surfacePressureHpa: 900,
-    humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
-  expect(stableAtEntry.branch).toBe('surface-stable');
-  expect(stableAtEntry.depthM).toBe(0);
-  low.levels = [
-    { heightM: 500, temperatureC: 15 }, { heightM: 1000, temperatureC: 12 },
-    { heightM: 1500, temperatureC: 5.3 }, { heightM: 2000, temperatureC: 0.4 }
-  ];
-  expect(workspace.admit(0, low, 4)).toBe(true);
-  expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000)).toBe(true);
-  const beforeJump = workspace.solve({ surfaceTemperatureC: 21, surfacePressureHpa: 900,
-    humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
-  expect(beforeJump.branch).toBe('parcel-crossing');
-  expect(beforeJump.depthM).toBeCloseTo(789.473684, 4);
+  expect(result.depthM).toBeGreaterThan(1000);
+  expect(result.depthM).toBeLessThan(1100);
+  // Either side of the bound the ground state and the ceiling agree to the metre.
+  const at = (terrainM: number) => {
+    expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, terrainM, 1000)).toBe(true);
+    return { ground: workspace.environmentAtGroundC, weight: workspace.groundEnvironmentWeight(1, 0.5), depth: solve(workspace.environmentAtGroundC + 3).depthM };
+  };
+  const below = at(999.999), bound = at(1000), above = at(1000.001);
+  expect(bound.weight).toBe(0);
+  expect(above.weight).toBeGreaterThan(0);
+  expect(above.weight).toBeLessThan(1e-5);
+  expect(Math.abs(above.ground - below.ground)).toBeLessThan(1e-4);
+  expect(Math.abs(above.depth! - below.depth!)).toBeLessThan(1);
+  expect(at(1500).weight).toBeCloseTo(1 / 3, 12);
 });
 
 it('reuses sorted donor knots without changing reconstruction across active sets and support entries', () => {
@@ -302,17 +293,22 @@ it('matches reference knot temperatures and support across bridge modes', () => 
     levels: [500, 1000, 1500].map((heightM, j) => ({ heightM: i * 2000 + heightM, temperatureC: 17 - j * 3 })) }, 3)).toBe(true);
   const solve = { surfaceTemperatureC: 21, surfacePressureHpa: 900, humidity: { specificHumidityKgKg: 0.005 },
     sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 };
+  // At 1000 m the high donor sits at its bound and adds nothing; at 1200 m it carries a fifth of its weight.
   const cases = [
-    { height: 0, bridge: 1000, mode: 'neutral' as const, levels: 4, ground: 20, surface: 20,
+    { height: 0, bridge: 1000, mode: 'neutral' as const, levels: 7, ground: 20, surface: 20,
       result: { status: 'valid', usableDepthM: 243.10541761262942, branch: 'parcel-crossing', depthM: 263.1578947368423, thermalVelocityMps: 1.180380467927981 } },
-    { height: 1000, bridge: 1000, mode: 'neutral' as const, levels: 1, ground: 21.9, surface: 18.633333333333333,
-      result: { status: 'no-lift', usableDepthM: 0, branch: 'surface-stable', depthM: 0, thermalVelocityMps: 0 } },
-    { height: 1001, bridge: 1000, mode: 'neutral' as const, levels: 1, ground: 21.8921, surface: 18.62978852568379,
-      result: { status: 'no-lift', usableDepthM: 0, branch: 'surface-stable', depthM: 0, thermalVelocityMps: 0 } },
-    { height: 1001, bridge: 1000, mode: 'lowest-layer' as const, levels: 1, ground: 19.994, surface: 17.996666444296196,
-      result: { status: 'valid', usableDepthM: 244.7589598786603, branch: 'parcel-crossing', depthM: 264.7368421052632, thermalVelocityMps: 1.1827365230176934 } },
-    { height: 500, bridge: 1500, mode: 'lowest-layer' as const, levels: 2, ground: 23, surface: 20,
-      result: { status: 'no-lift', usableDepthM: 0, branch: 'surface-stable', depthM: 0, thermalVelocityMps: 0 } }
+    { height: 1000, bridge: 1000, mode: 'neutral' as const, levels: 5, ground: 14, surface: 14,
+      result: { status: 'valid', usableDepthM: 496.4432594969815, branch: 'profile-top', depthM: 500, thermalVelocityMps: 1.461974782206831 } },
+    { height: 1001, bridge: 1000, mode: 'neutral' as const, levels: 5, ground: 14.009780419580421, surface: 14.00326231473663,
+      result: { status: 'valid', usableDepthM: 495.35662725620836, branch: 'profile-top', depthM: 499, thermalVelocityMps: 1.4609994818625298 } },
+    { height: 1001, bridge: 1000, mode: 'lowest-layer' as const, levels: 5, ground: 14.005988011988014, surface: 14.00199733555304,
+      result: { status: 'valid', usableDepthM: 495.35662725620836, branch: 'profile-top', depthM: 499, thermalVelocityMps: 1.4609994818625298 } },
+    { height: 1200, bridge: 1000, mode: 'neutral' as const, levels: 3, ground: 15.306666666666667, surface: 14.502564102564104,
+      result: { status: 'valid', usableDepthM: 281.8466807809347, branch: 'profile-top', depthM: 300, thermalVelocityMps: 1.233077287160652 } },
+    { height: 1200, bridge: 1000, mode: 'lowest-layer' as const, levels: 3, ground: 14.799999999999999, surface: 14.307692307692308,
+      result: { status: 'valid', usableDepthM: 281.8466807809347, branch: 'profile-top', depthM: 300, thermalVelocityMps: 1.233077287160652 } },
+    { height: 500, bridge: 1500, mode: 'lowest-layer' as const, levels: 8, ground: 17, surface: 17,
+      result: { status: 'valid', usableDepthM: 384.43913218187436, branch: 'parcel-crossing', depthM: 396.3239517518666, thermalVelocityMps: 1.353006822680244 } }
   ];
   for (const item of cases) {
     expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, item.height, item.bridge, item.mode)).toBe(true);
@@ -346,5 +342,29 @@ it.each(['neutral', 'lowest-layer'] as const)('shares quad knot rows without add
     expect(sort).toHaveBeenCalledTimes(1);
   } finally {
     sort.mockRestore();
+  }
+});
+
+it('follows the curved blend through the bridge closely enough to keep low ceilings', () => {
+  const lapse = 0.0098, levels = (ground: number, warm: number) => [500, 1000, 1500].map((dz, j) => ({ heightM: ground + dz, temperatureC: 15 + warm - 4 * j }));
+  const a = { ...donor(), terrainM: 1000, levels: levels(1000, 0) }, b = { ...donor(), terrainM: 1100, levels: levels(1000, 2) };
+  const workspace = new ReconstructedProfileWorkspace(2, 3);
+  expect(workspace.admit(0, a, 3) && workspace.admit(1, b, 3)).toBe(true);
+  expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 150, 1000)).toBe(true);
+  // The exact tapered blend, sampled every 10 m.
+  const donorAt = (d: typeof a, z: number) => {
+    const first = d.levels[0]!, ground = first.temperatureC + 0.008 * (first.heightM - d.terrainM);
+    if (z < d.terrainM) return { t: ground + lapse * (d.terrainM - z), w: Math.max(0, 1 - (d.terrainM - z) / 1000) };
+    if (z <= first.heightM) return { t: first.temperatureC + 0.008 * (first.heightM - z), w: 1 };
+    const j = d.levels.findIndex(level => level.heightM >= z), lo = d.levels[j - 1]!, hi = d.levels[j]!;
+    return { t: lo.temperatureC + (z - lo.heightM) / (hi.heightM - lo.heightM) * (hi.temperatureC - lo.temperatureC), w: 1 };
+  };
+  const blend = (z: number) => { const p = donorAt(a, z), q = donorAt(b, z); return (p.w * p.t + q.w * q.t) / (p.w + q.w); };
+  const dense = Array.from({ length: 233 }, (_, i) => ({ heightM: 160 + 10 * i, temperatureC: blend(160 + 10 * i) }));
+  for (const excess of [0.1, 0.2, 0.4]) {
+    const surface = { surfaceTemperatureC: workspace.environmentAtGroundC + excess, surfacePressureHpa: 900,
+      humidity: { specificHumidityKgKg: 0.001 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 };
+    const reference = deriveLift({ ...surface, terrainM: 150, surfaceEnvironmentTemperatureC: blend(150), levels: dense }, dense.length);
+    expect(Math.abs(workspace.solve(surface).depthM! - reference.depthM!)).toBeLessThan(40);
   }
 });

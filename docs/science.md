@@ -156,11 +156,13 @@ Fine vapor pressure is $e_f=RH_f e_s(T_f)$, and specific humidity is
 $q_f=\epsilon e_f/[p_f-(1-\epsilon)e_f]$, with $p_f$ and $e_f$ in the same
 pressure units. Sensible and latent heat fluxes use the same supported weights.
 
-At height $z$, environmental weights are normalized among validated donors
-within their admitted below-ground support. The solver-owned
+At height $z$, donor $i$ carries $w_i\tau_i(z)$, normalized among validated
+donors, where $\tau_i$ rises linearly from 0 at the bridge bound $h_i-b$ to 1
+at its ground $h_i$. Donors therefore enter without a step, and the ceiling
+moves continuously with the DEM. The ground-supported weights $v_i$ above are
+the same taper at $h_f$. The solver-owned
 [workspace](../packages/soaring/src/column.ts) merges atmospheric heights,
-native grounds and support-entry heights, retaining one-sided temperatures at
-support changes. Raw observation and atmospheric-top checks bound this profile.
+native grounds and ten knots across each donor's bridge, so straight spans follow the curved blend. Raw observation and atmospheric-top checks bound this profile.
 The explicit ground anchor uses the native Float32 crossing tolerance. A
 one-donor, own-ground cell follows the native solve exactly.
 
