@@ -1,0 +1,7 @@
+/* Cascade layer order for every page; later chunks and adopted sheets slot into it. `reset` sits under `vendor` so MapLibre keeps its own box model. */
+@layer reset, vendor, tokens, base, ui, features, utilities;
+@import "./tokens.css" layer(tokens);
+
+@layer reset {
+  * { box-sizing: border-box; }
+}

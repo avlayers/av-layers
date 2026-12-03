@@ -3,7 +3,7 @@ import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import { createServices, fixtureModel, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
-import './styles/tokens.css';
+import './styles/index.css';
 import './styles/app.css';
 
 const root = document.getElementById('app');

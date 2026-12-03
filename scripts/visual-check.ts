@@ -114,7 +114,16 @@ async function capture(browser: Browser, baseUrl: string, cases: readonly Case[]
         await c.state.act(page, c.viewport);
         await settle(page, 2_500);
       }
-      shots.set(c.name, await page.screenshot({ animations: 'disabled', caret: 'hide' }));
+      // Two equal shots in a row: the camera and late layout have settled.
+      const shoot = () => page.screenshot({ animations: 'disabled', caret: 'hide' });
+      let shot = await shoot();
+      for (let tries = 0; tries < 8; tries++) {
+        await page.waitForTimeout(400);
+        const next = await shoot();
+        if (next.equals(shot)) break;
+        shot = next;
+      }
+      shots.set(c.name, shot);
       await context.close();
     }
   };
