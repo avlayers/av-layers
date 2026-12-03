@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseOpacityChoices } from './layer-opacity';
 import { createPreviewStore, emptyOverlay, preparedAxisReadiness, type PreviewInitialState } from './app-store';
 import { fixtureBuild } from '../../../../tests/forecast-fixture';
 
@@ -83,6 +84,8 @@ describe('createPreviewStore', () => {
     store.writer.intent({ customLayer: 'bl-convergence', opacityChoices: { 'slate:bl-convergence': 0.4 } });
     store.writer.intent({ customLayer: 'bl-w' });
     expect(opacity()).toBe(0.4);
+    // A Terrain and wave opacity stored before then fills the shared one where that is unset.
+    expect(parseOpacityChoices(JSON.stringify({ 'stone:bl-w': 0.2, 'slate:bl-w': 0.6, 'slate:bl-convergence': 0.3 }))).toEqual({ 'stone:bl-convergence': 0.2, 'slate:bl-convergence': 0.3 });
   });
 
   it('keeps the pinned build instance when publishing status', () => {

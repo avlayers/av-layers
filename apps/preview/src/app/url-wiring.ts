@@ -35,7 +35,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const validTime = cur.model === AUTO_MODEL_ID ? cur.requestedTime ?? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
       history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
-        model: cur.model, reference: cur.reference, layer: cur.requestedLayer, opacity: cur.requestedLayer === cur.customLayer ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
+        model: cur.model, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,
@@ -56,8 +56,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         writer.intent({
           reference: urlState.reference, requestedLayer,
           customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== cur.model)),
-          // The entry's opacity is keyed to its theme and layer, so it applies only while both show.
-          opacityChoices: display.theme === cur.theme && requestedLayer === linked ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
+          // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
+          opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
         });
         ops.syncChannels();

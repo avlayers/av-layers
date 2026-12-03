@@ -12,13 +12,15 @@ export function layerOpacity(view: { theme: MapTheme; customLayer: LayerId | nul
   return view.opacityChoices[opacityKey(view.theme, view.customLayer)] ?? themeOption(view.theme).opacity[view.customLayer ? 'field' : 'lift'];
 }
 
-const KEYS = new Set(MAP_THEMES.flatMap(theme => ['lift', ...LAYER_IDS].map(field => `${theme}:${field}`)));
+const KEYS = new Set(MAP_THEMES.flatMap(theme => ['lift', ...LAYER_IDS.filter(layer => layer !== 'bl-w')].map(field => `${theme}:${field}`)));
 
 /** Stored choices with unknown views and out-of-range values dropped; `{}` for anything unreadable. */
 export function parseOpacityChoices(raw: string | null): OpacityChoices {
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== 'object') return {};
-    return Object.fromEntries(Object.entries(parsed).filter(([key, value]) => KEYS.has(key) && typeof value === 'number' && value >= 0 && value <= 1));
+    // Terrain and wave kept its own opacity before Convergence shared one; it fills the shared one where that is unset.
+    const entries = Object.entries(parsed).map(([key, value]) => [key.endsWith(':bl-w') && !(key.replace(':bl-w', ':bl-convergence') in parsed) ? key.replace(':bl-w', ':bl-convergence') : key, value] as const);
+    return Object.fromEntries(entries.filter(([key, value]) => KEYS.has(key) && typeof value === 'number' && value >= 0 && value <= 1));
   } catch { return {}; }
 }
