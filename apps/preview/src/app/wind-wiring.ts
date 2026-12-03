@@ -10,6 +10,7 @@ import { WindOverlay } from '../features/wind/wind-overlay';
 import { createWindSession, type WindSession } from '../features/wind/wind-session';
 import type { PreviewStore } from '../stores/app-store';
 import type { PointWind } from '../features/point/point-feature';
+import type { LaunchWind } from '../features/sites/launch-fit';
 import type { createStartup } from './startup';
 
 type Preferences = ReturnType<typeof createStartup>['preferences'];
@@ -60,6 +61,8 @@ export interface WindWiring {
   setUnits(units: 'metric' | 'imperial'): void;
   /** The installed wind field when it matches the displayed raster frame. */
   pointWind(): PointWind | null;
+  /** The installed wind at any height it holds, while the layer is on and shows the displayed raster frame. */
+  launchWind(): LaunchWind | null;
   destroyControls(): void;
 }
 
@@ -210,6 +213,20 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       return installed && installed.build === build() && displayed?.build === installed.build && displayed.frame === installed.frame
         ? { build: installed.build, frame: installed.frame, overview: installed.isOverview, sample: (lat, lon) => installed.source.sample(lat, lon, installed.height) }
         : null;
+    },
+    launchWind() {
+      const installed = session.installed, displayed = options.shownHour();
+      if (!intent().windVisible || !installed || installed.build !== build() || displayed?.build !== installed.build || displayed.frame !== installed.frame) return null;
+      const { source } = installed;
+      return {
+        key: source, frame: installed.frame,
+        sample(lat, lon, height) {
+          if (!source.hasHeight(height)) return null;
+          const wind = source.sample(lat, lon, height);
+          if (wind.status !== 'valid' || wind.u === null || wind.v === null) return null;
+          return { mps: Math.hypot(wind.u, wind.v), fromDeg: (Math.atan2(-wind.u, -wind.v) * 180 / Math.PI + 360) % 360 };
+        }
+      };
     },
     destroyControls() { controls?.destroy(); controls = null; }
   };

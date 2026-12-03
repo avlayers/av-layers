@@ -1,17 +1,25 @@
 import type { GeoPoint } from '@av/client';
-import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { sitesBeforeId } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { wingIcon } from './site-icon';
+import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, type LaunchFit, type LaunchWind } from './launch-fit';
 
-const SOURCE = 'av-sites', DOT = 'av-sites-dot', ICON = 'av-sites-icon', LABEL = 'av-sites-label', WING = 'av-site-wing';
+const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on', LABEL = 'av-sites-label';
+const WING = 'av-site-wing', WING_ON = 'av-site-wing-on';
+/** The point card rose's good-sector green: a launch that suits the wind. */
+const ON_GREEN = '#2f9e57';
+/** Opacity of a launch the wind does not suit. */
+const OFF_OPACITY = 0.4;
+const FIT = ['coalesce', ['feature-state', 'fit'], FIT_PLAIN] as ExpressionSpecification;
+const byFit = (on: unknown, cross: unknown, off: unknown, plain: unknown) => ['match', FIT, FIT_ON, on, FIT_CROSS, cross, FIT_OFF, off, plain] as ExpressionSpecification;
 /** Dots draw, and clicks snap to them, from z8; wing icons replace the dots at z10. Tiles load from z5 so they are ready on the way in. */
 const SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
 /** Dots fade out over this much zoom past z10, covering the icons' fade-in. */
 const DOT_FADE = 0.3;
-const LAYERS = [DOT, ICON, LABEL];
+const LAYERS = [DOT, DISC, ICON, ICON_ON, LABEL];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
   + '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>';
@@ -21,6 +29,11 @@ export function snapRadius(lat: number, zoom: number, px: number): number {
   if (zoom < SITES_MIN_ZOOM) return 0;
   return Math.min(px * 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (512 * 2 ** zoom), SNAP_MAX_M);
 }
+
+const dotColour = (marker: string) => byFit(ON_GREEN, marker, marker, marker);
+/** Stroke of dots and discs: a green ring on cross launches. */
+const ringColour = (halo: string) => byFit(halo, ON_GREEN, halo, halo);
+const discColour = (halo: string) => byFit(ON_GREEN, halo, halo, halo);
 
 function colours(theme: MapTheme) {
   const { siteMarker, placeText, textHalo } = themeOption(theme).basemap;
@@ -35,13 +48,26 @@ export class SitesChannel implements MapChannel {
   private theme: MapTheme;
   private peeking: boolean;
   private destroyed = false;
-  private nextId = 0;
+  private windVisible: boolean;
+  /** Feature id per launch, by coordinates, so ids and fits survive a style reload. */
+  private readonly ids = new Map<string, number>();
+  private readonly placed: Site[] = [];
+  /** Fits drawn for `fitFor`'s hour, by feature id. */
+  private fits = new Map<number, LaunchFit>();
+  private fitFor: { key: object; frame: string } | null = null;
+  /** Launches in `fits` classified without the wind aloft. */
+  private readonly partial = new Set<number>();
 
-  /** `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. */
-  constructor(private readonly map: Map, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {}) {
+  /**
+   * `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. `wind` is
+   * the map's wind for the hour on screen, or null; launches show how they suit it while the wind layer is on.
+   */
+  constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
+    private readonly wind: () => LaunchWind | null = () => null) {
     this.theme = view.theme;
     this.peeking = view.peeking;
-    map.on('moveend', this.load);
+    this.windVisible = view.windVisible;
+    map.on('moveend', this.load); map.on('moveend', this.refit);
     map.on('style.load', this.install);
     this.load();
   }
@@ -58,14 +84,18 @@ export class SitesChannel implements MapChannel {
   }
 
   update(view: ChannelView): void {
-    if (view.theme === this.theme && view.peeking === this.peeking) return;
+    this.windVisible = view.windVisible;
+    if (view.theme === this.theme && view.peeking === this.peeking) { this.refit(); return; }
     const repaint = view.theme !== this.theme;
     this.theme = view.theme; this.peeking = view.peeking;
+    this.refit();
     if (!this.map.getLayer(DOT)) return;
     if (repaint) {
       const { marker, text, halo } = colours(this.theme);
-      this.map.setPaintProperty(DOT, 'circle-color', marker);
+      this.map.setPaintProperty(DOT, 'circle-color', dotColour(marker));
       this.map.setPaintProperty(DOT, 'circle-stroke-color', halo);
+      this.map.setPaintProperty(DISC, 'circle-color', discColour(halo));
+      this.map.setPaintProperty(DISC, 'circle-stroke-color', ringColour(halo));
       this.map.setPaintProperty(LABEL, 'text-color', text);
       this.map.setPaintProperty(LABEL, 'text-halo-color', halo);
       this.map.updateImage(WING, wingIcon(marker, halo));
@@ -78,23 +108,41 @@ export class SitesChannel implements MapChannel {
 
   destroy(): void {
     this.destroyed = true;
-    this.map.off('moveend', this.load);
+    this.map.off('moveend', this.load); this.map.off('moveend', this.refit);
     this.map.off('style.load', this.install);
     this.map.off('mouseenter', [DOT, ICON], this.pointer); this.map.off('mouseleave', [DOT, ICON], this.plain);
     try {
       for (const id of [...LAYERS].reverse()) if (this.map.getLayer(id)) this.map.removeLayer(id);
       if (this.map.getSource(SOURCE)) this.map.removeSource(SOURCE);
-      if (this.map.hasImage(WING)) this.map.removeImage(WING);
+      for (const image of [WING, WING_ON]) if (this.map.hasImage(image)) this.map.removeImage(image);
     } catch { /* map already removed */ }
   }
 
   private readonly pointer = (): void => { this.map.getCanvas().style.cursor = 'pointer'; };
   private readonly plain = (): void => { this.map.getCanvas().style.cursor = ''; };
 
-  private feature(site: Site) {
+  private idOf(site: Site): number {
+    const key = `${site.lat},${site.lon}`;
+    let id = this.ids.get(key);
+    if (id === undefined) { id = this.placed.push(site) - 1; this.ids.set(key, id); }
+    return id;
+  }
+
+  /** Features for `sites`, one per launch position; with `fresh`, only positions not drawn yet. */
+  private features(sites: Iterable<Site>, fresh: boolean) {
+    const out = [], seen = new Set<number>();
+    for (const site of sites) {
+      const known = this.placed.length, id = this.idOf(site);
+      if (seen.has(id) || fresh && id < known) continue;
+      seen.add(id); out.push(this.feature(site, id));
+    }
+    return out;
+  }
+
+  private feature(site: Site, id: number) {
     const { name } = site;
     return {
-      type: 'Feature' as const, id: this.nextId++,
+      type: 'Feature' as const, id,
       properties: name ? { n: name.length > LABEL_CHARS ? `${name.slice(0, LABEL_CHARS - 1).trimEnd()}…` : name } : {},
       geometry: { type: 'Point' as const, coordinates: [site.lon, site.lat] }
     };
@@ -115,40 +163,91 @@ export class SitesChannel implements MapChannel {
     this.catalog.want(keys, sites => {
       if (this.destroyed) return;
       const source = this.map.getSource<GeoJSONSource>(SOURCE);
-      if (source) source.updateData({ add: sites.map(site => this.feature(site)) });
+      if (source) source.updateData({ add: this.features(sites, true) });
       else this.install();
+      this.refit();
       this.onSites();
     });
   }
 
   private readonly install = (): void => {
     if (this.map.getLayer(DOT)) return;
-    const features = [...this.catalog.sites()].map(site => this.feature(site));
+    const features = this.features(this.catalog.sites(), false);
     if (!features.length) return;
     const before = sitesBeforeId(this.map), { marker, text, halo } = colours(this.theme), visibility = this.peeking ? 'none' : 'visible';
     // Before the style has loaded this throws; `style.load` installs then.
     try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
     this.map.addImage(WING, wingIcon(marker, halo), { pixelRatio: 4 });
-    const fade = ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1, ICON_MIN_ZOOM + DOT_FADE, 0] as ExpressionSpecification;
+    this.map.addImage(WING_ON, wingIcon('#ffffff', ON_GREEN), { pixelRatio: 4 });
+    const shown = byFit(1, 1, OFF_OPACITY, 1);
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },
       paint: {
-        'circle-color': marker, 'circle-stroke-color': halo, 'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2.5, ICON_MIN_ZOOM, 3.5],
-        'circle-stroke-width': 1.25, 'circle-opacity': fade, 'circle-stroke-opacity': fade
+        'circle-color': dotColour(marker), 'circle-stroke-color': halo,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2.5, ICON_MIN_ZOOM, 3.5],
+        'circle-stroke-width': 1.25,
+        'circle-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0],
+        'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0]
       }
     }, before);
+    // On: a green disc behind a white wing. Cross: a green ring around the plain wing.
+    this.map.addLayer({
+      id: DISC, type: 'circle', source: SOURCE, minzoom: ICON_MIN_ZOOM, layout: { visibility },
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 10.5, 13, 15.5],
+        'circle-color': discColour(halo), 'circle-opacity': byFit(1, 1, 0, 0),
+        'circle-stroke-color': ringColour(halo), 'circle-stroke-width': byFit(1.5, 2.5, 0, 0), 'circle-stroke-opacity': byFit(1, 1, 0, 0)
+      }
+    }, before);
+    const iconSize = ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1.15, 13, 1.6] as ExpressionSpecification;
     this.map.addLayer({
       id: ICON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM,
-      layout: { visibility, 'icon-image': WING, 'icon-size': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 0.95, 13, 1.25], 'icon-allow-overlap': true, 'icon-ignore-placement': true }
+      layout: { visibility, 'icon-image': WING, 'icon-size': iconSize, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-opacity': byFit(0, 1, OFF_OPACITY, 1) }
+    }, before);
+    this.map.addLayer({
+      id: ICON_ON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM,
+      layout: { visibility, 'icon-image': WING_ON, 'icon-size': iconSize, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-opacity': byFit(1, 0, 0, 0) }
     }, before);
     this.map.addLayer({
       id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, filter: ['has', 'n'],
       layout: {
         visibility, 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 14, 11], 'text-anchor': 'top', 'text-offset': [0, 0.9]
+        'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 14, 11], 'text-anchor': 'top', 'text-offset': [0, 1.3]
       },
-      paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.5 }
+      paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.5, 'text-opacity': byFit(1, 1, 0.5, 1) }
     }, before);
     this.map.on('mouseenter', [DOT, ICON], this.pointer); this.map.on('mouseleave', [DOT, ICON], this.plain);
+    for (const [id, fit] of this.fits) this.map.setFeatureState({ source: SOURCE, id }, { fit });
   };
+
+  /**
+   * Classifies the launches in view against the map's wind for the hour on screen, writing each change as feature-state.
+   * A new hour keeps the previous marks until its wind gives a verdict; with the wind layer off, while peeking or below
+   * z8, every launch returns to plain.
+   */
+  readonly refit = (): void => {
+    const wind = this.windVisible && !this.peeking && this.map.getZoom() >= SITES_MIN_ZOOM ? this.wind() : null;
+    const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
+    const bounds = this.map.getBounds();
+    for (let id = 0; wind && id < this.placed.length; id++) {
+      const site = this.placed[id]!;
+      if (fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat])) continue;
+      const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M);
+      // Unsampled launches, and those without the wind aloft, are tried again on the next refit.
+      if (ground) fits.set(id, launchFit(site, ground, aloft));
+      if (ground && !aloft) this.partial.add(id); else this.partial.delete(id);
+    }
+    if (fresh && wind && !fits.size) return;
+    if (fresh) {
+      for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
+      this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame };
+    }
+    for (const [id, fit] of fits) this.write(id, fit);
+  };
+
+  private write(id: number, fit: LaunchFit): void {
+    if (this.map.getSource(SOURCE) && this.map.getFeatureState({ source: SOURCE, id }).fit !== fit) this.map.setFeatureState({ source: SOURCE, id }, { fit });
+  }
 }
