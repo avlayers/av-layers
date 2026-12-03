@@ -11,7 +11,7 @@ import { fieldKind, liftKind } from './numeric-kinds';
 const lift = liftKind({} as LiftMapSource), fields = fieldKind({} as FieldMapSource);
 
 /** One row of `layer` texels in m/s (null = unavailable), stored as `FIELD_ENCODINGS` says. */
-function climb(values: Array<number | null>, layer: 'thermal-velocity' | 'bl-convergence' = 'thermal-velocity', stride = 1): FieldMosaic {
+function climb(values: Array<number | null>, layer: 'thermal-velocity' | 'bl-convergence' | 'star-rating' = 'thermal-velocity', stride = 1): FieldMosaic {
   const { scale, offset } = FIELD_ENCODINGS[layer]!;
   return {
     buildId: 'b', frame: 'f', layer, stride, originX: 0, originY: 0, width: values.length, height: 1, scale, offset, bytes: values.length * 3, release() {},
@@ -46,7 +46,7 @@ it('builds a ramp per theme over the record range, clear below usable climb and 
 });
 
 it('colours climb texels at their ramp position, clamping past the range and clearing gaps', () => {
-  const mosaic = climb([2.5, 9, -1, null]), picture = fields.picture(mosaic, 'thermal-velocity', null), ramp = fields.ramp('thermal-velocity', 'stone');
+  const mosaic = climb([2.5, 9, -1, null]), picture = fields.picture(mosaic, 'thermal-velocity', null, 'stone'), ramp = fields.ramp('thermal-velocity', 'stone');
   const colour = (x: number) => { const out = new Uint8Array(4); colourTexel(picture, x, 0.5, ramp, out); return [...out]; };
   const entry = (index: number) => [...ramp.subarray(index * 4, index * 4 + 4)];
   // 2.5 of 0 … 5 m/s sits at ramp position 511.5.
@@ -60,7 +60,7 @@ it('colours climb texels at their ramp position, clamping past the range and cle
 it('steps convergence through the swatch, scaled to the grid, with a veil and ascent only when coarse', () => {
   const lcc = (spacing: number) => ({ kind: 'lambert-conformal', dxM: spacing, dyM: spacing } as Grid);
   const ramp = fields.ramp('bl-convergence', 'stone'), out = new Uint8Array(4);
-  const colour = (value: number, grid: Grid, stride = 1) => { colourTexel(fields.picture(climb([value], 'bl-convergence', stride), 'bl-convergence', grid), 0.5, 0.5, ramp, out); return [...out]; };
+  const colour = (value: number, grid: Grid, stride = 1) => { colourTexel(fields.picture(climb([value], 'bl-convergence', stride), 'bl-convergence', grid, 'stone'), 0.5, 0.5, ramp, out); return [...out]; };
   // ±0.1 m/s is clear on a 3 km grid; 0.2 m/s is the swatch's pale rose, 0.6 its mid rose, -0.4 its deep blue sink.
   expect(colour(0.05, lcc(3000))[3]).toBe(0);
   expect(colour(0.2, lcc(3000))).toEqual([0xf6, 0xc9, 0xcf, 190]);
@@ -71,7 +71,33 @@ it('steps convergence through the swatch, scaled to the grid, with a veil and as
   expect(colour(0.05, lcc(7000))[3]).toBe(190);
   // Zoomed out, sink draws nothing.
   expect(colour(-0.4, lcc(3000), 2)[3]).toBe(0);
-  const picture = fields.picture(climb([0.3], 'bl-convergence'), 'bl-convergence', lcc(3000));
+  const picture = fields.picture(climb([0.3], 'bl-convergence'), 'bl-convergence', lcc(3000), 'stone');
   expect(picture.zeroNoLift).toBe(true);
   expect(picture.noLift[3]).toBeGreaterThan(0);
+});
+
+it('draws stars stronger with each star in every theme, and the hazard veil hatched', () => {
+  const lin = (c: number) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const f = (t: number) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  const lab = ([r, g, b]: readonly number[]) => {
+    const [R, G, B] = [lin(r!), lin(g!), lin(b!)], x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047), y = f(0.2126 * R + 0.7152 * G + 0.0722 * B), z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  for (const theme of MAP_THEMES) {
+    const ramp = fields.ramp('star-rating', theme), land = theme === 'slate' ? [44, 50, 58] : [224, 226, 222];
+    // Each whole star's band, blended over land.
+    const bands = [1, 2, 3, 4, 5].map(stars => {
+      const i = Math.round(stars / 5 * 1023) * 4, a = ramp[i + 3]! / 255;
+      return { alpha: ramp[i + 3]!, lab: lab([0, 1, 2].map(k => ramp[i + k]! * a + land[k]! * (1 - a))) };
+    });
+    const contrast = bands.map(band => Math.hypot(...band.lab.map((v, k) => v - lab(land)[k]!)));
+    expect(ramp[Math.round(0.4 / 5 * 1023) * 4 + 3]).toBe(0);
+    for (let i = 1; i < 5; i++) {
+      expect(bands[i]!.alpha).toBeGreaterThan(bands[i - 1]!.alpha);
+      expect(contrast[i]).toBeGreaterThan(contrast[i - 1]!);
+      expect(Math.hypot(...bands[i]!.lab.map((v, k) => v - bands[i - 1]!.lab[k]!))).toBeGreaterThanOrEqual(15);
+    }
+    const picture = fields.picture(climb([3], 'star-rating'), 'star-rating', null, theme);
+    expect(picture).toMatchObject({ zeroNoLift: true, hazardShare: true, nearest: true });
+  }
 });

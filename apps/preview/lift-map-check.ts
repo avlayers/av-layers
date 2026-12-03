@@ -63,12 +63,12 @@ function liftCheck(layer: LiftLayer) {
 
 function fieldCheck() {
   const mosaic = syntheticField(), kind = fieldKind({} as FieldMapSource);
-  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'thermal-velocity', null), kind.ramp('thermal-velocity', 'slate'));
+  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'thermal-velocity', null, 'slate'), kind.ramp('thermal-velocity', 'slate'));
 }
 
 function starCheck() {
   const mosaic = syntheticStars(), kind = fieldKind({} as FieldMapSource);
-  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'star-rating', null), kind.ramp('star-rating', 'stone'));
+  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'star-rating', null, 'stone'), kind.ramp('star-rating', 'stone'));
 }
 
 async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: NumericPicture, ramp: Uint8Array): Promise<LiftMapCheck> {
@@ -101,7 +101,7 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
     const [lon, lat] = viewport.unproject([px + 0.5, py + 0.5]) as [number, number];
     const tx = (lon - grid.lon0) / grid.dx - mosaic.originX + 0.5, ty = (lat - grid.lat0) / grid.dy - mosaic.originY + 0.5;
     if (tx < 0.5 || ty < 0.5 || tx > SIZE - 0.5 || ty > SIZE - 0.5 || near(tx) || near(ty) || near(tx - 0.5) || near(ty - 0.5)) continue;
-    colourTexel(picture, tx, ty, ramp, expected);
+    colourTexel(picture, tx, ty, ramp, expected, 0, px, CANVAS - 1 - py);
     const a = expected[3]!, premultiplied = [expected[0]! * a / 255, expected[1]! * a / 255, expected[2]! * a / 255, a];
     const offset = ((CANVAS - 1 - py) * CANVAS + px) * 4, actual = [...pixels.subarray(offset, offset + 4)];
     const diff = Math.max(...premultiplied.map((value, channel) => Math.abs(value - actual[channel]!)));

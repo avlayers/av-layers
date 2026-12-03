@@ -32,8 +32,8 @@ export interface ScalarLayerRecord {
   readonly bands?: readonly Band[];
   /** Descriptor units per ramp unit on a native grid of `spacingM` metres; 1 when absent. */
   readonly scale?: (spacingM: number) => number;
-  /** Colour of cells the layer did not evaluate (no-lift). */
-  readonly veil?: readonly [number, number, number, number];
+  /** Colour of cells the layer did not evaluate (no-lift), per theme; a `hazardShare` layer hatches it. */
+  readonly veil?: Readonly<Record<MapTheme, readonly [number, number, number, number]>>;
   /** Zoomed out past the grid, only positive values draw. */
   readonly positiveWhenCoarse?: true;
   /** Levels in ramp units traced as vector lines while the layer draws as an overlay; the last is drawn strongest. */
@@ -44,7 +44,7 @@ export interface ScalarLayerRecord {
   readonly veilLabel?: string;
   /** Draw each texel's own value, never a blend (stepped ratings). */
   readonly nearest?: true;
-  /** Coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`), drawn as the veil over the band. */
+  /** No-lift draws as a hatch, and coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as its lines over the band. */
   readonly hazardShare?: true;
 }
 
@@ -109,13 +109,19 @@ function bandStops(bands: readonly Band[], [low, high]: readonly [number, number
 const CONVERGENCE_RANGE = [-0.6, 1.6] as const, CONVERGENCE = bandStops(CONVERGENCE_BANDS, CONVERGENCE_RANGE);
 const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CONVERGENCE_SWATCH_TOP;
 
-/** Stars in violet, deepening with the rating; clear below ½ star (night, no thermals). Each band is the rounded star count. */
-const STAR_BANDS: readonly Band[] = [
-  { from: -Infinity, color: '#000000', alpha: 0 }, { from: 0.5, color: '#D4C0EA', alpha: 165 },
-  { from: 1.5, color: '#A57FD2', alpha: 185 }, { from: 2.5, color: '#7F4DBC', alpha: 205 },
-  { from: 3.5, color: '#5A2A9A', alpha: 222 }, { from: 4.5, color: '#33105F', alpha: 238 }
-];
-const STAR_RANGE = [0, 5] as const, STARS = bandStops(STAR_BANDS, STAR_RANGE);
+/**
+ * Stars in green, stronger with the rating: faint at ½–1★, most vivid and opaque at 5★; clear below ½ star (night, no
+ * thermals). Light themes deepen to forest green, slate brightens to mint. Each band is the rounded star count.
+ */
+const STAR_EDGES = [0.5, 1.5, 2.5, 3.5, 4.5] as const;
+const starBands = (colors: readonly (readonly [string, number])[]): Band[] =>
+  [{ from: -Infinity, color: '#000000', alpha: 0 }, ...colors.map(([color, alpha], i) => ({ from: STAR_EDGES[i]!, color, alpha }))];
+const STAR_BANDS = starBands([['#A8DDB9', 115], ['#5CC68F', 165], ['#1FA866', 205], ['#008A45', 238], ['#00632F', 252]]);
+const STAR_BANDS_DARK = starBands([['#2E6B4E', 110], ['#3E9468', 155], ['#4DBE84', 200], ['#6FE0A2', 232], ['#B4FFD0', 250]]);
+const STAR_RANGE = [0, 5] as const, STARS = bandStops(STAR_BANDS, STAR_RANGE), STARS_DARK = bandStops(STAR_BANDS_DARK, STAR_RANGE);
+/** Hazard hatch lines: muted brick, quieter than the top stars. */
+const HAZARD_LIGHT = [122, 31, 43, 170] as const, HAZARD_DARK = [240, 160, 168, 150] as const;
+const CONVERGENCE_VEIL = [120, 130, 145, 30] as const;
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
@@ -149,7 +155,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   // A Field; its lines also draw over any Field as the Conv lines layer.
   'bl-convergence': { shortName: 'Convergence', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
-    scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],
+    scale: convergenceScale, veil: { stone: CONVERGENCE_VEIL, chart: CONVERGENCE_VEIL, classic: CONVERGENCE_VEIL, slate: CONVERGENCE_VEIL }, positiveWhenCoarse: true, lines: [0.49, 0.87],
     help: 'Rising and sinking air, terrain flow and wave removed'
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'bl-terrain-w': {},
@@ -161,8 +167,8 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     help: 'All rising and sinking air, terrain flow and wave included'
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
-    range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS }, bands: STAR_BANDS,
-    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★. Not a safety call: foehn, lee and valley winds are not checked'
+    range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS_DARK }, bands: STAR_BANDS,
+    bandLabels: ['1★', '2★', '3★', '4★', '5★'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★. Not a safety call: foehn, lee and valley winds are not checked'
   } },
   'star-rating-reason': { hidden: true }
 };
