@@ -5,7 +5,7 @@ import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { STOP_RAMP_SIZE } from '../raster/tile-remap-core';
-import type { NumericPicture } from './lift-colour';
+import { HATCH_WASH, type NumericPicture } from './lift-colour';
 
 type MosaicPlacement = Pick<MosaicBox, 'stride' | 'originX' | 'originY' | 'width' | 'height'>;
 
@@ -81,7 +81,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
 const geometryKey = (mosaic: MosaicPlacement): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
-type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; nearest: number; hazardShare: number };
+type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; nearest: number; hazardShare: number; pixelRatio: number };
 
 /** `NumericPicture` as uniforms. */
 const liftMapModule: LumaModule = {
@@ -97,9 +97,10 @@ layout(std140) uniform liftMapUniforms {
   float opacity;
   float nearest;
   float hazardShare;
+  float pixelRatio;
 } liftMap;
 `,
-  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', nearest: 'f32', hazardShare: 'f32' },
+  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', nearest: 'f32', hazardShare: 'f32', pixelRatio: 'f32' },
   getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
 };
 
@@ -127,6 +128,12 @@ uniform usampler2D u_flags;
 uniform sampler2D u_ramp;
 in vec2 v_tex;
 out vec4 fragColor;
+
+// hatchLine (lift-colour.ts) at this fragment's CSS pixel.
+bool hatchLine() {
+  ivec2 q = ivec2(floor(gl_FragCoord.xy / liftMap.pixelRatio));
+  return ((q.x + q.y) & 7) < 2 || ((q.x - q.y) & 7) < 2;
+}
 
 void main(void) {
   ivec2 size = textureSize(u_values, 0);
@@ -156,15 +163,16 @@ void main(void) {
     noLiftWeight = noLiftNearest ? 1.0 : 0.0;
   }
   if (zeroNoLift && noLiftWeight > 0.5) {
-    if (liftMap.noLift.a > 0.0) { fragColor = vec4(liftMap.noLift.rgb, liftMap.noLift.a * liftMap.opacity); return; }
+    float a = liftMap.hazardShare > 0.5 && !hatchLine() ? liftMap.noLift.a * ${HATCH_WASH.toFixed(2)} : liftMap.noLift.a;
+    if (a > 0.0) { fragColor = vec4(liftMap.noLift.rgb, a * liftMap.opacity); return; }
     discard;
   }
   if (liftMap.hideNonPositive > 0.5 && value <= 0.0) discard;
   float t = clamp((value - liftMap.rampLow) / liftMap.rampSpan, 0.0, 1.0);
   vec4 c = texture(u_ramp, vec2(t * ${(STOP_RAMP_SIZE - 1).toFixed(1)} / ${STOP_RAMP_SIZE.toFixed(1)} + 0.5 / ${STOP_RAMP_SIZE.toFixed(1)}, 0.5));
-  if (share > 0.0) {
-    // The veil over the band, straight alpha (hazardVeilFraction).
-    float veil = liftMap.noLift.a * max(0.35, min(1.0, share / 0.5)), total = veil + c.a * (1.0 - veil);
+  if (share > 0.0 && hatchLine()) {
+    // The hatch line over the band, straight alpha (hazardLineFraction).
+    float veil = liftMap.noLift.a * max(0.5, min(1.0, share / 0.5)), total = veil + c.a * (1.0 - veil);
     fragColor = vec4((liftMap.noLift.rgb * veil + c.rgb * c.a * (1.0 - veil)) / total, total * liftMap.opacity);
     return;
   }
@@ -221,7 +229,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override initializeState(): void {
-    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, nearest: 0, hazardShare: 0 } };
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, nearest: 0, hazardShare: 0, pixelRatio: 1 } };
   }
 
   override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
@@ -248,6 +256,8 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
     uniforms.valueOffset = picture.offset; uniforms.rampLow = picture.rampLow; uniforms.rampSpan = picture.rampSpan; uniforms.opacity = this.props.opacity;
     uniforms.nearest = picture.nearest ? 1 : 0; uniforms.hazardShare = picture.hazardShare ? 1 : 0;
+    const canvas = this.context.device.getDefaultCanvasContext();
+    uniforms.pixelRatio = Math.max(1, canvas.getDrawingBufferSize()[0] / Math.max(1, canvas.getCSSSize()[0]));
     model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp });
     model.shaderInputs.setProps({ liftMap: uniforms });
     // A pipeline that failed to link, or is still compiling, draws nothing: report only real draws.

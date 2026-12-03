@@ -44,13 +44,17 @@ it('labels every convergence band apart in ft/min on a coarse grid, and keys its
   const labels = model.stops.map(stop => stop.label);
   expect(new Set(labels).size).toBe(labels.length);
   expect(model.noLift).not.toMatch(/lines/);
-  expect(model.notEvaluated).toMatch(/^rgb\(/);
+  expect(model.veil).toMatchObject({ color: expect.stringMatching(/^rgb\(/), label: 'not evaluated' });
 });
 
-it('keys stars by band with a hazard swatch', () => {
+it('keys stars by band, strongest at 5, with the hazard hatch apart from the scale', () => {
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating'] });
-  const model = legendModel(build, 'star-rating', 'metric')!;
-  expect(model.title).toBe('Stars');
-  expect(model.stops.map(stop => stop.label)).toEqual(['1', '2', '3', '4', '5', 'hazard']);
-  expect(model).toMatchObject({ noLift: '', cutoff: '' });
+  for (const theme of ['stone', 'slate'] as const) {
+    const model = legendModel(build, 'star-rating', 'metric', theme)!;
+    expect(model.title).toBe('Stars');
+    expect(model.stops.map(stop => stop.label)).toEqual(['1★', '2★', '3★', '4★', '5★']);
+    expect(model.stops.every(stop => /^rgb\(\d+ \d+ \d+ \/ 1\.00\)$/.test(stop.color))).toBe(true);
+    expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
+    expect(model).toMatchObject({ noLift: '', cutoff: '' });
+  }
 });
