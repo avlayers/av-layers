@@ -4,7 +4,7 @@ import { ceilingM, condition, conditionRuns, legWinds, verdict } from './route-r
 import type { RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
-  covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, cloudLowPct: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, ...over
+  covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, ...over
 });
 const sample = (atM: number, leg = 0): RouteSample => ({ atM, lat: 0, lon: atM / 111_000, leg, etaMs: 0, frame: 'f' });
 

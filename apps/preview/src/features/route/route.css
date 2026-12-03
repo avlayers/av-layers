@@ -120,9 +120,9 @@
 .route-profile[data-empty] { border-radius: 6px; background: var(--av-surface-subtle); opacity: 0.6; }
 .route-strip[data-loading] .route-section-host { opacity: 0.65; transition: opacity 0.2s 0.15s; }
 .route-section-host > svg { display: block; }
-.route-cursor { position: absolute; top: 17px; bottom: 14px; left: var(--cursor-x); width: 0; border-left: 1.5px solid var(--av-halo); pointer-events: none; }
+.route-cursor { position: absolute; top: var(--plot-top); bottom: var(--plot-bottom); left: var(--cursor-x); width: 0; border-left: 1.5px solid var(--av-halo); pointer-events: none; }
 .route-tile {
-  position: absolute; left: 44px; right: 8px; bottom: 18px; margin: 0; padding: 4px 8px; width: max-content; max-width: calc(100% - 52px);
+  position: absolute; left: calc(var(--plot-left) + 4px); right: 8px; bottom: calc(var(--plot-bottom) + 4px); margin: 0; padding: 4px 8px; width: max-content; max-width: calc(100% - var(--plot-left) - 12px);
   border-radius: 7px; background: var(--av-surface-inverse); color: var(--av-text-inverse); font: 650 12px/1.3 var(--av-font-sans); pointer-events: none;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }

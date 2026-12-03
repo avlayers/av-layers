@@ -108,10 +108,6 @@
 .windgram .wg-inspector circle[data-cursor-tol-ring] { fill: #38bdf826; stroke: #38bdf8; stroke-width: 1.6; stroke-dasharray: 2.5 2; }
 
 /* Net thermal climb bands */
-.windgram .route-section-end { fill: #0b1b28; stroke: #ffffff; stroke-width: 1.4; }
-.windgram .route-section-tp { fill: #ffffff; stroke: #0b1b28; stroke-width: 1.4; }
-.windgram .route-section-tp-label { fill: #0b1b28; font-size: 9px; font-weight: 800; stroke: none; }
-.windgram .route-section-ground { fill: #2b2644; stroke: #eeebff; stroke-opacity: 0.55; stroke-width: 0.8; }
 .windgram .wg-climb-marginal { fill: #3b82c4; }
 .windgram .wg-climb-light { fill: #3ec483; }
 .windgram .wg-climb-moderate { fill: #f2c12e; }
@@ -128,3 +124,10 @@
 .windgram .meteo-gram-stab-stable { fill: #7777dd; }
 .windgram .meteo-gram-stab-inverted { fill: #cccccc; }
 .windgram .meteo-gram-stab-strong-inversion { fill: #999999; }
+
+/* Route cross-section: turnpoint marks, terrain and the hazard veil */
+.windgram .route-section-end { fill: #0b1b28; stroke: #ffffff; stroke-width: 1.4; }
+.windgram .route-section-tp { fill: #ffffff; stroke: #0b1b28; stroke-width: 1.4; }
+.windgram .route-section-tp-label { fill: #0b1b28; font-size: 9px; font-weight: 800; stroke: none; }
+.windgram .route-section-ground { fill: #2b2644; stroke: #eeebff; stroke-opacity: 0.55; stroke-width: 0.8; }
+.windgram .route-section-veil { fill: #7f1d1d; fill-opacity: 0.45; }

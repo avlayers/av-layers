@@ -19,8 +19,9 @@ export interface RouteSampleValues {
   readonly cloudBaseM: number | null;
   /** The column overdevelops (towering cumulus, showers). */
   readonly overdeveloped: boolean;
-  /** Low cloud cover, 0–100 %. */
-  readonly cloudLowPct: number | null;
+  /** Parcel thermal top and surface condensation level, m MSL: the dome's depth and cap, as the Windgram reads them. */
+  readonly thermalTopM: number | null;
+  readonly lclM: number | null;
   /** Boundary-layer mean wind. */
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
@@ -29,7 +30,7 @@ export interface RouteSampleValues {
 }
 
 export const ROUTE_SAMPLE_LAYERS = [
-  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason'
+  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason'
 ] as const satisfies readonly LayerId[];
 
 export function routeSampleValues(frame: FrameSample): RouteSampleValues {
@@ -47,7 +48,8 @@ export function routeSampleValues(frame: FrameSample): RouteSampleValues {
     wStarMps: noLift ? null : wStar,
     climbMps: peak !== null && peak > 0 && !noLift ? peak : null,
     cloudBaseM: support & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED) ? read('surface-lcl-msl') : null,
-    overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0, cloudLowPct: read('cloud-cover-low'),
+    overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
+    thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard
   };
 }

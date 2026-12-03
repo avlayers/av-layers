@@ -1,10 +1,17 @@
-import { barbGeometry } from './wind-barb.ts';
+import { barbGeometry, type WindBarbGeometry } from './wind-barb.ts';
 import type { UnitSystem } from './windgram-format.ts';
 import { WINDGRAM_PRESENTATION, type WindgramPresentation } from './windgram-presentation.ts';
 
 interface GlyphBox { x: number; y: number; width: number; height: number }
 type Point = readonly [number, number];
 export const CALM_RADIUS = WINDGRAM_PRESENTATION.glyphs.calmRadius;
+
+/** A barb's outline and fill, or the calm ring, at the origin. */
+export function barbShapeMarkup(geometry: WindBarbGeometry): string {
+  if (geometry.calm) return `<circle r="${CALM_RADIUS}" class="wg-barb-rim"/><circle r="${CALM_RADIUS}" class="wg-barb"/>`;
+  return ['wg-barb-rim', 'wg-barb'].map(className => `<path d="${geometry.staff}" class="${className}"/>${geometry.flags.map(flag =>
+    `<path d="${flag}" class="${className === 'wg-barb' && flag.endsWith('Z') ? 'wg-barb wg-barb-flag' : className}"/>`).join('')}`).join('');
+}
 
 /** The returned scale is also the exact scale written into the SVG transform. */
 export function windgramCloudScale(view: { compact: boolean; columnWidth: number; presentation: WindgramPresentation }): number {
