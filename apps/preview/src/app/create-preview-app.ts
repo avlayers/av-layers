@@ -321,7 +321,7 @@ export function createPreviewApp(options: {
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
-        root, hint: commands.hint, snap, load: options.routePlanner,
+        root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openPoint: at => { point.open(at).catch(() => undefined); },
         closePoint: () => { if (store.view.point.value.open) point.close(); }
       });

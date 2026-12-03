@@ -6,7 +6,7 @@ import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA, SIDE_PANEL_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
-import { cumulativeM, distanceText, type Turnpoint } from './route-model';
+import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
 import { roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
 import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
@@ -15,7 +15,9 @@ export type { RouteProfile };
 
 /** How much of the strip shows: the head, the head and the profile, or a taller profile. */
 export type Sheet = 'peek' | 'half' | 'full';
-const SHEETS: readonly Sheet[] = ['peek', 'half', 'full'];
+/** The size button steps large, small, min and round again. */
+const NEXT_SHEET: Readonly<Record<Sheet, Sheet>> = { full: 'half', half: 'peek', peek: 'full' };
+const SHEET_WORD: Readonly<Record<Sheet, string>> = { full: 'large', half: 'small', peek: 'hidden' };
 
 interface RouteActions {
   undo(): void;
@@ -25,7 +27,7 @@ interface RouteActions {
   openRecent(route: readonly Turnpoint[]): void;
   closeLoop(): void;
   reverse(): void;
-  reset(): void;
+  clear(): void;
   fit(): void;
   speed(step: number): void;
   scrub(atM: number | null): void;
@@ -114,18 +116,23 @@ export function RouteStrip(props: StripProps) {
   const fresh = profile && profile.points === props.points ? profile : null;
   // The distance follows the line at once; the profile and times wait for the forecast, the last one kept, faded.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), cardHour(fresh.startMs + (length ?? 0) / fresh.speedMps * 1000, props.timeZone)] : ['', ''];
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), cardHour(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone)] : ['', ''];
   const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   if (sheet !== 'peek') opened.current = sheet;
+  const clear = <button type="button" class="route-tool route-wide" aria-label="Clear the route" title="Clear" onClick={actions.clear}><Glyph id="trash" width={18} height={18} /></button>;
   return (
-    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet} data-loading={props.loading || !fresh ? '' : undefined}>
-      <Grabber sheet={sheet} onSheet={actions.sheet} />
+    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet} data-loading={(props.loading && !fresh?.pending) || !fresh ? '' : undefined}>
+      {/* Undo and close sit in the top corners: neither changes the sheet's height, so neither moves under the finger. */}
+      <div class="route-top">
+        <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
+        <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
+      </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {profile ? <RouteProfileChart profile={profile} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full' && !matchMedia(SIDE_PANEL_MEDIA).matches} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true" />}
-        {props.drawing ? <p class="route-note" role="status" aria-label="Draw the route"><Glyph id="draw" width={28} height={28} /></p> : null}
+        {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
       <header class="route-head">
@@ -137,13 +144,17 @@ export function RouteStrip(props: StripProps) {
           {start ? <span class="route-times"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
         </button>
         <span class="route-tools">
-          <button type="button" class="route-tool" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={18} height={18} /></button>
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
+          {clear}
+          <Download actions={actions} />
+          <SizeButton sheet={sheet} onSheet={actions.sheet} />
           <details id="route-more" class="pop route-menu">
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             {/* The menu opens upward from ⋯: Send sits at the bottom, nearest the thumb, and its body opens above it. */}
             <div class="route-pop">
+              <button type="button" class="route-clear route-narrow" data-dismiss onClick={actions.clear}><Glyph id="trash" width={16} height={16} />Clear</button>
+              <hr class="route-narrow" />
               <div class="route-speed">
                 <button type="button" aria-label="Slower" onClick={() => actions.speed(-1)}>−</button>
                 <span>{speedText(props.speedKmh, units)}</span>
@@ -156,25 +167,12 @@ export function RouteStrip(props: StripProps) {
                 <button type="button" data-dismiss onClick={actions.closeLoop}>Close loop</button>
                 <button type="button" data-dismiss onClick={actions.reverse}>Reverse</button>
               </div>
-              <div class="route-row" role="group" aria-label="Download">
-                {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
-                  <button key={format} type="button" title={`Download .${format}`} data-dismiss onClick={() => void saveAs(format, actions)}>{`.${format}`}</button>
-                ))}
-              </div>
               <div class="route-row">
-                <button type="button" data-dismiss onClick={() => {
-                  void navigator.clipboard?.writeText(actions.link()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
-                }}>Copy link</button>
                 <button type="button" data-dismiss onClick={() => copyCoordinates(props.points, actions)}>Copy coordinates</button>
               </div>
               <Recent actions={actions} units={units} />
-              <hr />
-              <button type="button" class="route-reset" data-dismiss onClick={actions.reset}>Reset</button>
-              <hr />
-              <XcTrack actions={actions} />
             </div>
           </details>
-          <button type="button" class="route-tool" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
         </span>
       </header>
     </section>
@@ -221,30 +219,46 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 }
 const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', weak: 'weak lift', good: 'workable lift' };
 
-/** The sheet's handle: a tap opens it or toggles half and full, a drag up or down moves one height that way, arrows step. */
-function Grabber({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void }) {
-  const start = useRef<{ id: number; y: number } | null>(null);
-  const step = (by: number) => onSheet(SHEETS[Math.max(0, Math.min(SHEETS.length - 1, SHEETS.indexOf(sheet) + by))]!);
-  const tap = () => onSheet(sheet === 'half' ? 'full' : 'half');
+/** One download button: each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
+function Download({ actions }: { actions: RouteActions }) {
+  const [qr, setQr] = useState<string | null>(null);
+  const opened = (event: Event) => {
+    if (!(event.currentTarget as HTMLDetailsElement).open) return;
+    const link = actions.link();
+    void import('./route-export').then(({ linkQrSvg }) => setQr(linkQrSvg(link) ?? ''));
+  };
   return (
-    <button type="button" class="route-grab" aria-label={`Profile height: ${sheet}`} title="Resize"
-      onPointerDown={event => { start.current = { id: event.pointerId, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }}
-      onPointerUp={event => {
-        const from = start.current;
-        start.current = null;
-        if (!from || from.id !== event.pointerId) return;
-        const dy = event.clientY - from.y;
-        if (Math.abs(dy) < 8) tap();
-        else step(dy < 0 ? 1 : -1);
-      }}
-      onPointerCancel={() => { start.current = null; }}
-      onKeyDown={event => {
-        if (event.key === 'ArrowUp') { step(1); event.preventDefault(); }
-        if (event.key === 'ArrowDown') { step(-1); event.preventDefault(); }
-      }}
-      // Pointer and keyboard handle it; a click from either would step twice.
-      onClick={event => { if (event.detail === 0) tap(); }}
-    />
+    <details class="pop route-menu" onToggle={opened}>
+      <summary class="route-tool" aria-label="Download or share" title="Download"><Glyph id="download" width={18} height={18} /></summary>
+      <div class="route-pop">
+        <div class="route-row" role="group" aria-label="Download">
+          {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
+            <button key={format} type="button" title={`Download .${format}`} data-dismiss onClick={() => void saveAs(format, actions)}>{`.${format}`}</button>
+          ))}
+        </div>
+        <hr />
+        {qr ? <img class="route-qr" alt="Route link QR code" width="176" height="176" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} /> : null}
+        <button type="button" data-dismiss onClick={() => {
+          void navigator.clipboard?.writeText(actions.link()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
+        }}><Glyph id="copy" width={16} height={16} />Copy link</button>
+        <hr />
+        <XcTrack actions={actions} />
+      </div>
+    </details>
+  );
+}
+
+/** Cycles the profile large, small, hidden. It sits in the pinned head, so it stays under the finger as the sheet grows upward. */
+function SizeButton({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void }) {
+  // Up from hidden to large; down from large to small to hidden.
+  const grow = sheet === 'peek';
+  return (
+    <button type="button" class="route-tool" aria-label={`Profile size: ${SHEET_WORD[sheet]}`} title="Profile size" onClick={() => onSheet(NEXT_SHEET[sheet])}>
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d={grow ? 'M4 11.5 9 6.5l5 5' : 'M4 6.5 9 11.5l5-5'} />
+        <path d={grow ? 'M3 3h12' : 'M3 15h12'} />
+      </svg>
+    </button>
   );
 }
 

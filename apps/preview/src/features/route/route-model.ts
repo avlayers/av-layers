@@ -70,6 +70,8 @@ export interface RouteSample {
 export function planSamples(points: readonly Turnpoint[], options: {
   readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;
   readonly frames: readonly { readonly id: string; readonly validMs: number }[];
+  /** Each leg's ground speed (m/s); still air at `speedMps` where absent. The sample spacing stays the still-air one. */
+  readonly legSpeedMps?: readonly number[];
 }): RouteSample[] {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
@@ -78,11 +80,46 @@ export function planSamples(points: readonly Turnpoint[], options: {
   const nearest = (ms: number) => nearestFrame(options.frames, ms);
   const samples: RouteSample[] = [];
   for (let i = 0; i < count; i++) {
-    const atM = (length * i) / (count - 1), at = pointAlong(points, cumulative, atM), etaMs = options.startMs + (atM / options.speedMps) * 1000;
+    const atM = (length * i) / (count - 1), at = pointAlong(points, cumulative, atM), etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
     // Four decimals (about 11 m) keep request URLs identical between edits that leave a point in place.
     samples.push({ atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame: nearest(etaMs) });
   }
   return samples;
+}
+
+/** Time (ms) to fly `atM` along a route with legs ending at `cumulative`, each at its `legSpeedMps` or `speedMps`. */
+export function flightMs(cumulative: readonly number[], atM: number, speedMps: number, legSpeedMps?: readonly number[]): number {
+  if (!legSpeedMps) return atM / speedMps * 1000;
+  let ms = 0;
+  for (let leg = 0; leg + 1 < cumulative.length && cumulative[leg]! < atM; leg++) {
+    ms += (Math.min(atM, cumulative[leg + 1]!) - cumulative[leg]!) / (legSpeedMps[leg] ?? speedMps) * 1000;
+  }
+  return ms;
+}
+
+/** A leg's ground speed: airspeed plus the wind along it, never below `GROUND_SPEED_FLOOR` of the airspeed. */
+const GROUND_SPEED_FLOOR = 0.35;
+export const groundSpeedMps = (speedMps: number, alongMps: number | null): number => Math.max(speedMps * GROUND_SPEED_FLOOR, speedMps + (alongMps ?? 0));
+
+/** The time (ms) a pilot reaches `atM` along the route, between the samples' ETAs. */
+export function etaAt(samples: readonly RouteSample[], atM: number): number | null {
+  if (!samples.length) return null;
+  let i = 0;
+  while (i < samples.length - 1 && samples[i + 1]!.atM < atM) i++;
+  const a = samples[i]!, b = samples[Math.min(i + 1, samples.length - 1)]!;
+  const t = b.atM > a.atM ? Math.max(0, Math.min(1, (atM - a.atM) / (b.atM - a.atM))) : 0;
+  return a.etaMs + (b.etaMs - a.etaMs) * t;
+}
+
+/** Where along the route (m) the pilot is at `ms`, or null outside the flight. */
+export function distanceAt(samples: readonly RouteSample[], ms: number): number | null {
+  const first = samples[0], last = samples.at(-1);
+  if (!first || !last || ms < first.etaMs || ms > last.etaMs) return null;
+  let i = 0;
+  while (i < samples.length - 1 && samples[i + 1]!.etaMs < ms) i++;
+  const a = samples[i]!, b = samples[Math.min(i + 1, samples.length - 1)]!;
+  const t = b.etaMs > a.etaMs ? (ms - a.etaMs) / (b.etaMs - a.etaMs) : 0;
+  return a.atM + (b.atM - a.atM) * t;
 }
 
 /** The frame nearest `ms`, or null past half an hour after the run's last frame. */

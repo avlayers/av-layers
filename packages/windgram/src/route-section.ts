@@ -31,6 +31,8 @@ export interface RouteSectionColumn {
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
   readonly hazard: boolean;
+  /** Still loading: drawn as a shimmer that the column replaces when it lands. */
+  readonly pending?: boolean;
 }
 
 export interface RouteSectionInput {
@@ -44,15 +46,44 @@ export interface RouteSectionInput {
   readonly turnpoints: readonly { readonly atM: number; readonly time: string }[];
   readonly system: UnitSystem;
   readonly southern: boolean;
+  /** Wind at several heights (m MSL) along the route; the boundary-layer barbs stand in until it arrives. */
+  readonly winds?: readonly { readonly atM: number; readonly heightM: number; readonly fromDeg: number; readonly mps: number }[];
+  /** Where along the route the sun sets, if it sets during the flight. */
+  readonly sunsetAtM?: number | null;
 }
 
 /** Plot margins: height labels left, turnpoint times above, distance below. */
 export const ROUTE_SECTION_MARGIN = { left: 40, right: 6, top: 17, bottom: 14 } as const;
-const BARB_SPACING = WINDGRAM_PRESENTATION.glyphs.minimumHorizontalSpacing, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42;
+/** Barbs at most this close across, and wind rows this close up the chart, px. */
+const BARB_SPACING = 40, ROW_SPACING = 22, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42;
 /** The goal's chequered flag on its pole, 4 × 3 squares, to sit on the dark end mark. */
 const GOAL_FLAG = '<path d="M-3.6-4.6V4.8" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/><rect x="-3" y="-4.2" width="7.2" height="5.4" fill="#fff"/>'
   + '<path d="M-1.2-4.2h1.8v1.8h-1.8ZM2.4-4.2h1.8v1.8h-1.8ZM-3-2.4h1.8v1.8h-1.8ZM0.6-2.4h1.8v1.8h-1.8ZM-1.2-0.6h1.8v1.8h-1.8ZM2.4-0.6h1.8v1.8h-1.8Z" fill="#0b1b28"/>';
-const BARB_STAFF = 16, BARB_INSET = BARB_STAFF + 6, ROOM_ABOVE_M = 500, HAZARD_BAND = 5, HAZARD_TOP = 15;
+const BARB_STAFF = 16, BARB_INSET = BARB_STAFF + 6, ROOM_ABOVE_M = 700, HAZARD_BAND = 5, HAZARD_TOP = 15;
+/** The axis ends on round heights, so a new hour or edit seldom moves it. */
+const FLOOR_STEP_M = 250, TOP_STEP_M = 500;
+
+/** Barbs at each height row and along the route, thinned to `ROW_SPACING` up and `BARB_SPACING` across, inside the plot. */
+function windRows(winds: NonNullable<RouteSectionInput['winds']>, x: (atM: number) => number, y: (m: number) => number, scale: WindgramScale, left: number, plotRight: number, southern: boolean): string[] {
+  const heights = [...new Set(winds.map(wind => wind.heightM))].sort((a, b) => a - b), rows = new Set<number>();
+  let lastY = Infinity;
+  for (const heightM of heights) {
+    const at = y(heightM);
+    if (at > scale.bottom - 8 || at < scale.top + 18 || lastY - at < ROW_SPACING) continue;
+    rows.add(heightM); lastY = at;
+  }
+  const out: string[] = [], last = new Map<number, number>();
+  for (const wind of winds) {
+    if (!rows.has(wind.heightM)) continue;
+    // Inset from the plot's edges, where a short route's few columns sit.
+    const at = Math.min(plotRight - BARB_INSET, Math.max(left + BARB_INSET, x(wind.atM)));
+    if (at - (last.get(wind.heightM) ?? -Infinity) < BARB_SPACING) continue;
+    last.set(wind.heightM, at);
+    const speedKt = mpsToKnots(wind.mps), geometry = barbGeometry(speedKt, wind.fromDeg, BARB_STAFF, southern);
+    out.push(`<g transform="translate(${fmt(at)} ${fmt(y(wind.heightM))})" class="wg-barb-native ${windBarbTierClass(speedKt, true)}">${barbShapeMarkup(geometry)}</g>`);
+  }
+  return out;
+}
 
 /** Draws the section into `host`, installing the Windgram's chart sheet that styles it. */
 export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): void {
@@ -60,13 +91,14 @@ export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): 
   host.innerHTML = routeSectionSvg(input);
 }
 
-/** The section's vertical scale: ground to above the highest lift or cloud base. */
+/** The section's vertical scale: just under the lowest ground to a little above the highest lift or cloud, on round heights. */
 function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' | 'ground'>): WindgramScale {
   let low = Infinity, high = -Infinity;
   for (const { m } of input.ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
   for (const column of input.columns) for (const m of [column.liftTopM, column.cloudBaseM, column.cloudBaseM === null ? null : column.thermalTopM]) if (m !== null) high = Math.max(high, m);
   if (!Number.isFinite(low)) { low = 0; high = Math.max(high, 1000); }
-  const floorM = Math.max(0, low - 100), topM = Math.max(high + ROOM_ABOVE_M, floorM + 800);
+  const floorM = Math.max(0, Math.floor((low - 50) / FLOOR_STEP_M) * FLOOR_STEP_M);
+  const topM = Math.ceil(Math.max(high + ROOM_ABOVE_M, floorM + 1000) / TOP_STEP_M) * TOP_STEP_M;
   const top = ROUTE_SECTION_MARGIN.top, bottom = input.height - ROUTE_SECTION_MARGIN.bottom;
   return { anchors: [{ heightM: floorM, y: bottom, pressureHpa: null }, { heightM: topM, y: top, pressureHpa: null }], top, bottom, floorM, topM };
 }
@@ -95,8 +127,8 @@ export function routeSectionSvg(input: RouteSectionInput): string {
   ];
   columns.forEach((column, i) => {
     if (column.covered) return;
-    const [a, b] = span(i);
-    parts.push(`<rect x="${fmt(x(a))}" y="${scale.top}" width="${fmt(Math.max(1, x(b) - x(a)))}" height="${fmt(scale.bottom - scale.top)}" fill="url(#route-section-missing)"><title>No data</title></rect>`);
+    const [a, b] = span(i), box = `x="${fmt(x(a))}" y="${scale.top}" width="${fmt(Math.max(1, x(b) - x(a)))}" height="${fmt(scale.bottom - scale.top)}"`;
+    parts.push(column.pending ? `<rect ${box} class="route-section-pending"/>` : `<rect ${box} fill="url(#route-section-missing)"><title>No data</title></rect>`);
   });
 
   for (const heightM of elevationTickMeters(scale.floorM, scale.topM, system, scale.bottom - scale.top)) {
@@ -148,8 +180,16 @@ export function routeSectionSvg(input: RouteSectionInput): string {
     }, CLOUD_SCALE, system, true));
   });
 
-  // Boundary-layer wind, one barb per column at barb spacing, halfway up the lift (or the plot).
-  let lastBarb = -Infinity;
+  if (input.sunsetAtM != null && input.sunsetAtM >= 0 && input.sunsetAtM <= lengthM) {
+    // After sunset the sky darkens: the line marks it, the veil covers the rest of the flight.
+    const at = x(input.sunsetAtM);
+    parts.push(`<g><title>Sunset</title><rect x="${fmt(at)}" y="${scale.top}" width="${fmt(Math.max(0, plotRight - at))}" height="${fmt(scale.bottom - scale.top)}" class="route-section-night"/>`
+      + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/></g>`);
+  }
+
+  if (input.winds?.length) parts.push(...windRows(input.winds, x, y, scale, left, plotRight, input.southern));
+  // Until the winds by height arrive: boundary-layer wind, one barb per column at barb spacing, halfway up the lift.
+  let lastBarb = input.winds?.length ? Infinity : -Infinity;
   columns.forEach(column => {
     // Inset from the plot's edges, where a coarse model's few columns sit.
     const at = Math.min(plotRight - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));

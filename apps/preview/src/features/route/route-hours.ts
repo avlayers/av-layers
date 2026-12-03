@@ -1,5 +1,5 @@
 import type { RouteSampleValues } from '@av/client';
-import { cumulativeM, nearestFrame, pointAlong, type RouteSample, type Turnpoint } from './route-model';
+import { cumulativeM, flightMs, nearestFrame, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { condition, CONDITIONS, type Condition } from './route-reading';
 
 interface Frame { readonly id: string; readonly validMs: number }
@@ -12,14 +12,18 @@ const POINTS = 16;
 const HOUR_SHARE = 0.25;
 
 /** The days of the run and the daytime start hours of the selected frame's day, on the map's clock (`offsetMinutes`). */
-export function startHours(frames: readonly Frame[], selected: string, offsetMinutes: (ms: number) => number): {
+export function startHours(frames: readonly Frame[], selected: string, offsetMinutes: (ms: number) => number, daylight?: (ms: number) => boolean): {
   day: string | null; days: { key: string; weekday: number; frame: string }[]; hours: { frame: string; hour: number }[];
 } {
   const local = (ms: number) => new Date(ms + offsetMinutes(ms) * 60_000);
   const at = frames.find(frame => frame.id === selected);
   if (!at) return { day: null, days: [], hours: [] };
   const hourOf = local(at.validMs).getUTCHours(), dayOf = (ms: number) => local(ms).toISOString().slice(0, 10);
-  const daytime = (frame: Frame) => { const hour = local(frame.validMs).getUTCHours(); return hour >= FIRST_HOUR && hour < LAST_HOUR; };
+  // Hours with the sun up at the route's start; a fixed window where the sun is unknown.
+  const daytime = (frame: Frame) => {
+    if (daylight) return daylight(frame.validMs);
+    const hour = local(frame.validMs).getUTCHours(); return hour >= FIRST_HOUR && hour < LAST_HOUR;
+  };
   const byDay = new Map<string, Frame[]>();
   for (const frame of frames) if (daytime(frame)) byDay.set(dayOf(frame.validMs), [...(byDay.get(dayOf(frame.validMs)) ?? []), frame]);
   // Each day opens at the frame nearest the selected hour, so changing day keeps the plan's start time.
@@ -32,7 +36,7 @@ export function startHours(frames: readonly Frame[], selected: string, offsetMin
 }
 
 /** A few points along the route at their ETA from each start, sharing samples across starts; -1 marks a point past the run. */
-export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number): {
+export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly number[]): {
   samples: RouteSample[]; byStart: number[][];
 } {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
@@ -43,7 +47,7 @@ export function hourSamples(points: readonly Turnpoint[], starts: readonly strin
     const start = frames.find(frame => frame.id === id);
     if (!start || length <= 0) return [];
     return kept.flatMap(atM => {
-      const etaMs = start.validMs + atM / speedMps * 1000, frame = nearestFrame(frames, etaMs);
+      const etaMs = start.validMs + flightMs(cumulative, atM, speedMps, legSpeedMps), frame = nearestFrame(frames, etaMs);
       if (!frame) return [-1];
       const key = `${frame}|${atM}`;
       let index = seen.get(key);

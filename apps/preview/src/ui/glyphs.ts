@@ -56,7 +56,8 @@ const GLYPHS = {
   route: glyph('0 0 24 24', stroke('2.2', false), path('M5 19l5-9 5 5 4-10M5 19h.01M19 5h.01')),
   // Route strip tools.
   undo: glyph('0 0 24 24', stroke('2'), path('M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11')),
-  draw: glyph('0 0 24 24', stroke('2'), path('M4 20c3-1 4-5 7-6s5 2 9-3M15 5l4 4')),
+  draw: glyph('0 0 24 24', stroke('2'), path('M13.5 4.5 19.5 10.5 16 18 5 20l2-11z'), path('M5 20l5.6-5.6'), circle('12', '12', '1.6')),
+  download: glyph('0 0 24 24', stroke('2'), path('M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 15.5V19h15v-3.5')),
   /** Add a turnpoint: a plus on a map pin. */
   'add-point': glyph('0 0 24 24', stroke('2'), path('M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z'), path('M12 7v6M9 10h6')),
   /** The add-point aim: open crosshair with a centre dot. */

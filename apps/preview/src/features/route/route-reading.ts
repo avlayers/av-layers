@@ -109,11 +109,11 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
 }
 
 /** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */
-export function conditionRuns(samples: readonly RouteSample[], conditions: readonly Condition[], lengthM: number): [number, number, Condition][] {
-  const runs: [number, number, Condition][] = [];
+export function conditionRuns<T extends string = Condition>(samples: readonly RouteSample[], conditions: readonly (T | undefined)[], lengthM: number, none = 'none' as T): [number, number, T][] {
+  const runs: [number, number, T][] = [];
   samples.forEach((sample, i) => {
     const start = i === 0 ? 0 : (samples[i - 1]!.atM + sample.atM) / 2, end = i === samples.length - 1 ? lengthM : (sample.atM + samples[i + 1]!.atM) / 2;
-    const last = runs.at(-1), value = conditions[i] ?? 'none';
+    const last = runs.at(-1), value = conditions[i] ?? none;
     if (last && last[2] === value) last[1] = end; else runs.push([start, end, value]);
   });
   return runs;

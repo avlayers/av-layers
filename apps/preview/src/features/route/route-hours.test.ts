@@ -15,6 +15,11 @@ describe('route start hours', () => {
     expect(startHours(frames, 'missing', () => 0).hours).toEqual([]);
   });
 
+  it('keeps the hours with the sun up where daylight is known', () => {
+    const { hours } = startHours(frames, 'f13', () => 0, ms => ms % (24 * HOUR) >= 8 * HOUR && ms % (24 * HOUR) < 17 * HOUR);
+    expect(hours.map(item => item.hour)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  });
+
   it('reads each start\'s points at their ETA', () => {
     // 36 km at 10 m/s: one hour from start to goal.
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3238 }];

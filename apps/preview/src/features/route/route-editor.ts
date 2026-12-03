@@ -4,12 +4,14 @@ import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import type { UnitSystem } from '@av/client';
+import { barbGeometry } from '@av/windgram/wind-barb';
+import { windBarbSpeedColor } from '@av/contracts/units';
 import { cumulativeM, distanceText, MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
-const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
+const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', READING_DASH = 'av-route-reading-dash', BARBS = 'av-route-barbs', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
 const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow', START = 'av-route-start', GOAL = 'av-route-goal';
 const LEG = 'av-route-leg';
-const LAYERS = [CASING, LINE, READING, WIND, ARROWS, LEG, MID, TP, LABEL, CURSOR];
+const LAYERS = [CASING, LINE, READING, READING_DASH, BARBS, WIND, ARROWS, LEG, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
 /** A leg shorter than this on screen shows no insert handle; a finger needs a longer leg to tell it from its ends. */
@@ -57,7 +59,7 @@ export class RouteEditor implements MapChannel {
   private consumedUntil = 0;
   private theme: MapTheme;
   private units: UnitSystem = 'metric';
-  private drawing: HTMLElement | null = null;
+  private stopDraw: (() => void) | null = null;
   private drawDone: (() => void) | null = null;
   private destroyed = false;
   private frame = 0;
@@ -112,6 +114,11 @@ export class RouteEditor implements MapChannel {
    */
   setReading(features: GeoJSON.Feature[]): void {
     this.reading = features;
+    const { map } = this.options;
+    for (const feature of features) {
+      const id = feature.properties?.['barb'] as string | undefined;
+      if (id && !map.hasImage(id)) map.addImage(id, barbMark(Number(id.split('-')[3]), id.endsWith('s')), { pixelRatio: 2 });
+    }
     this.showReading(true);
   }
 
@@ -170,7 +177,7 @@ export class RouteEditor implements MapChannel {
 
   /** A finger's tap on the open map clears the selection; a tap on a handle, or ending a gesture, is the route's own. */
   private readonly tap = (event: MapMouseEvent): void => {
-    if (this.lastPointer === 'mouse' || this.drawing || performance.now() < this.consumedUntil || this.hitAt(event.point.x, event.point.y, HIT_TOUCH)) return;
+    if (this.lastPointer === 'mouse' || this.isDrawing || performance.now() < this.consumedUntil || this.hitAt(event.point.x, event.point.y, HIT_TOUCH)) return;
     this.select(null);
     this.options.onMapTap();
   };
@@ -186,46 +193,68 @@ export class RouteEditor implements MapChannel {
 
   /** One stroke on the map becomes the route; `done` runs when the stroke ends or is cancelled. */
   draw(on: boolean, done?: () => void): void {
-    this.drawing?.remove();
-    this.drawing = null;
+    this.stopDraw?.();
+    this.stopDraw = null;
     const finished = this.drawDone;
     this.drawDone = null;
     if (!on) { finished?.(); return; }
     if (this.aimer) this.aim(false);
     this.drawDone = done ?? null;
-    const doc = this.container.ownerDocument, layer = doc.createElement('div');
+    // One finger (or the mouse) draws; two fingers still pan and zoom, and a second finger landing mid-stroke
+    // drops the stroke and hands the map the pinch. The layer only shows the ink: the map keeps its events.
+    const { map } = this.options, container = this.container, doc = container.ownerDocument, layer = doc.createElement('div');
     layer.className = 'route-draw';
     layer.innerHTML = '<svg width="100%" height="100%"><path /></svg>';
-    const path = layer.querySelector('path')!, stroke: [number, number][] = [];
+    const path = layer.querySelector('path')!, stroke: [number, number][] = [], down = new Set<number>();
+    const panning = map.dragPan.isEnabled();
+    map.dragPan.disable();
     let active: number | null = null;
-    layer.addEventListener('pointerdown', event => {
-      if (active !== null) return;
-      active = event.pointerId; layer.setPointerCapture(event.pointerId); stroke.length = 0;
-    });
-    layer.addEventListener('pointermove', event => {
+    const drop = () => { active = null; stroke.length = 0; path.removeAttribute('d'); };
+    const start = (event: PointerEvent) => {
+      down.add(event.pointerId);
+      if (down.size > 1) { drop(); return; }
+      if (event.button !== 0) return;
+      active = event.pointerId; stroke.length = 0;
+      const at = this.local(event);
+      stroke.push([at.x, at.y]);
+    };
+    const move = (event: PointerEvent) => {
       if (event.pointerId !== active) return;
-      const box = layer.getBoundingClientRect();
-      stroke.push([event.clientX - box.left, event.clientY - box.top]);
+      const at = this.local(event);
+      stroke.push([at.x, at.y]);
       path.setAttribute('d', `M${stroke.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join('L')}`);
-    });
+    };
     const end = (event: PointerEvent) => {
+      down.delete(event.pointerId);
       if (event.pointerId !== active) return;
       active = null;
       const kept = simplify(stroke, DRAW_TOLERANCE_PX).slice(0, MAX_TURNPOINTS);
       const extent = stroke.length ? Math.hypot(stroke.at(-1)![0] - stroke[0]![0], stroke.at(-1)![1] - stroke[0]![1]) : 0;
-      if (kept.length >= 2 && (extent >= DRAW_MIN_PX || kept.length > 2)) {
-        this.options.onEdit(kept.map(([x, y]) => { const at = this.options.map.unproject([x, y]).wrap(); return { lat: at.lat, lon: at.lng }; }));
-      }
+      path.removeAttribute('d');
+      // A tap or a short scribble keeps the mode; a stroke draws the route and ends it.
+      if (kept.length < 2 || (extent < DRAW_MIN_PX && kept.length <= 2)) return;
+      this.options.onEdit(kept.map(([x, y]) => { const at = map.unproject([x, y]).wrap(); return { lat: at.lat, lon: at.lng }; }));
       this.consumedUntil = performance.now() + 400;
       this.draw(false);
     };
-    layer.addEventListener('pointerup', end);
-    layer.addEventListener('pointercancel', end);
-    this.container.appendChild(layer);
-    this.drawing = layer;
+    container.addEventListener('pointerdown', start, true);
+    doc.addEventListener('pointermove', move, true);
+    doc.addEventListener('pointerup', end, true);
+    doc.addEventListener('pointercancel', end, true);
+    container.appendChild(layer);
+    container.style.cursor = 'crosshair';
+    this.stopDraw = () => {
+      container.removeEventListener('pointerdown', start, true);
+      doc.removeEventListener('pointermove', move, true);
+      doc.removeEventListener('pointerup', end, true);
+      doc.removeEventListener('pointercancel', end, true);
+      layer.remove();
+      container.style.cursor = '';
+      if (panning && !this.destroyed) map.dragPan.enable();
+    };
   }
 
-  get isDrawing(): boolean { return this.drawing !== null; }
+  get isDrawing(): boolean { return this.stopDraw !== null; }
 
   /**
    * Add mode: a fixed aim over the map. The map pans under it; a tap on the aim appends a turnpoint there and the mode
@@ -237,7 +266,7 @@ export class RouteEditor implements MapChannel {
     const finished = this.aimDone;
     this.aimDone = null;
     if (!on) { finished?.(); return; }
-    if (this.drawing) this.draw(false);
+    if (this.isDrawing) this.draw(false);
     this.aimDone = done ?? null;
     const doc = this.container.ownerDocument, button = doc.createElement('button');
     button.type = 'button';
@@ -268,7 +297,7 @@ export class RouteEditor implements MapChannel {
       if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); this.showReading(true); }
       return true;
     }
-    if (this.drawing) { this.draw(false); return true; }
+    if (this.isDrawing) { this.draw(false); return true; }
     if (this.aimer) { this.aim(false); return true; }
     return false;
   }
@@ -336,16 +365,21 @@ export class RouteEditor implements MapChannel {
     // Thicker on a phone, to read in sunlight and take a finger.
     map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
     map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
-    // A hazard or no-lift stretch draws wider, so it stands out without its colour.
+    // The climb colours solid; no lift and hazards dashed over them, so they read apart without their colour.
     const width = finger ? 4 : 3;
-    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: line, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'strong'], width + 3, width] } });
+    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: ['all', line, ['!', ['get', 'dash']]], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': width } });
+    map.addLayer({ id: READING_DASH, type: 'line', source: READING_SOURCE, filter: ['all', line, ['get', 'dash']], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['has', 'over'], width + 2, width], 'line-dasharray': [1.6, 1.1] } });
     // Beside each leg on the side its length label leaves free, clear of its chevrons and handles.
-    map.addLayer({ id: WIND, type: 'symbol', source: READING_SOURCE, filter: ['==', ['geometry-type'], 'Point'], layout: {
+    map.addLayer({ id: WIND, type: 'symbol', source: READING_SOURCE, filter: ['all', ['==', ['geometry-type'], 'Point'], ['!', ['has', 'barb']]], layout: {
       'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
       'icon-offset': ['get', 'iconOffset'], 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
-      'text-anchor': ['get', 'textAnchor'], 'text-offset': ['get', 'textOffset'], 'text-allow-overlap': true
+      'text-anchor': ['get', 'textAnchor'], 'text-offset': ['get', 'textOffset'], 'text-allow-overlap': true, 'icon-ignore-placement': true, 'text-ignore-placement': true
     }, paint: { 'text-color': c.ink, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
-    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: route, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
+    // Barbs at the samples along the line, in the Windgram's speed colours; they thin as they crowd.
+    map.addLayer({ id: BARBS, type: 'symbol', source: READING_SOURCE, filter: ['has', 'barb'], layout: {
+      'icon-image': ['get', 'barb'], 'icon-rotate': ['get', 'from'], 'icon-rotation-alignment': 'map', 'icon-padding': 4
+    } }, WIND);
+    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: route, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map' } });
     // Each leg's length along it, small and above the line; it gives way where legs crowd.
     map.addLayer({ id: LEG, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'leg'], layout: {
       'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 12 : 11,
@@ -422,7 +456,7 @@ export class RouteEditor implements MapChannel {
     // The aim and the toolbar are buttons: a press on them is never a handle drag or a long press.
     if (event.target instanceof Node && (this.aimer?.contains(event.target) || this.bubble?.contains(event.target))) return;
     this.lastPointer = event.pointerType;
-    if (this.drawing) return;
+    if (this.isDrawing) return;
     if (this.gesture) { this.cancel(); return; } // A second finger: the map's pinch wins.
     if (event.button !== 0) return;
     const at = this.local(event), hit = this.hitAt(at.x, at.y, event.pointerType === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
@@ -538,7 +572,7 @@ export class RouteEditor implements MapChannel {
     this.rightDown = null;
     event.originalEvent.preventDefault();
     // A finger's long press fires contextmenu too; the press timer owns that gesture.
-    if (this.lastPointer === 'touch' || this.drawing || (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > SLOP_PX)) return;
+    if (this.lastPointer === 'touch' || this.isDrawing || (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > SLOP_PX)) return;
     event.preventDefault();
     const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
     if (hit?.kind === 'tp') { this.remove(hit.index); return; }
@@ -563,7 +597,7 @@ export class RouteEditor implements MapChannel {
   }
 
   private readonly hover = (event: MapMouseEvent): void => {
-    if (this.gesture || this.drawing) return;
+    if (this.gesture || this.isDrawing) return;
     const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
     this.container.style.cursor = hit ? (hit.kind === 'tp' ? 'grab' : 'copy') : '';
   };
@@ -640,6 +674,26 @@ function windArrow(colour: string, halo: string): ImageData {
   context.lineWidth = 8; context.strokeStyle = halo; draw();
   context.lineWidth = 3.6; context.strokeStyle = colour; draw();
   return context.getImageData(0, 0, 40, 40);
+}
+
+/** The image id of a map barb for `speedKt` (the Windgram's 5 kt steps) in the southern (`s`) or northern hemisphere. */
+export const barbImage = (speedKt: number, south: boolean): string => `av-route-barb-${speedKt}-${south ? 's' : 'n'}`;
+
+/** A wind barb with its station at the centre and its staff up (rotated to where the wind comes from), at 2×, in its speed colour on a dark halo. */
+function barbMark(speedKt: number, south: boolean): ImageData {
+  const size = 88, context = iconContext(size), shape = barbGeometry(speedKt, 0, 34, south);
+  const paths = [shape.staff, ...shape.flags].filter(Boolean).map(d => new Path2D(d));
+  context.translate(size / 2, size / 2);
+  context.lineCap = 'round'; context.lineJoin = 'round';
+  const draw = (width: number, colour: string) => {
+    context.lineWidth = width; context.strokeStyle = colour; context.fillStyle = colour;
+    for (const path of paths) context.stroke(path);
+    shape.flags.forEach((d, i) => { if (d.endsWith('Z')) context.fill(paths[i + 1]!); });
+  };
+  context.scale(1.25, 1.25);
+  draw(5.5, '#0b1b28'); draw(2.6, windBarbSpeedColor(speedKt));
+  context.beginPath(); context.arc(0, 0, 2.6, 0, Math.PI * 2); context.fillStyle = '#0b1b28'; context.fill();
+  return context.getImageData(0, 0, size, size);
 }
 
 /** The line's direction chevron, drawn at 2× in `colour`. */

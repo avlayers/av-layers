@@ -27,9 +27,12 @@ export class RouteForecast {
     return Number.isFinite(spacing) ? Math.max(1000, 2 * spacing) : 3000;
   }
 
-  /** Values for every sample (null where its request failed or it lies past the run); rejects only on abort. */
-  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground'): Promise<(RouteSampleValues | null)[]> {
-    const layers = RouteForecast.layers(build), out: (RouteSampleValues | null)[] = samples.map(() => null);
+  /**
+   * Values for every sample (null where its request failed or it lies past the run); rejects only on abort.
+   * `onPart` gets the samples filled so far as each request lands.
+   */
+  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground', onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void): Promise<(RouteSampleValues | null)[]> {
+    const layers = RouteForecast.layers(build), out: (RouteSampleValues | null)[] = samples.map(() => null), done = new Set<number>();
     if (!layers.length) return out;
     await Promise.all(sampleRequests(samples, RouteForecast.perRequest(build)).map(async ({ frame, indices }) => {
       const points = indices.map(i => ({ lat: samples[i]!.lat, lon: samples[i]!.lon }));
@@ -42,7 +45,8 @@ export class RouteForecast {
       const values = await Promise.race([entry.values, aborted(signal)]);
       signal.removeEventListener('abort', leave);
       if (!signal.aborted) entry.readers -= 1;
-      if (values) indices.forEach((sampleIndex, i) => { out[sampleIndex] = values[i] ?? null; });
+      if (values) indices.forEach((sampleIndex, i) => { out[sampleIndex] = values[i] ?? null; done.add(sampleIndex); });
+      if (onPart && !signal.aborted) onPart([...out], done);
     }));
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     return out;

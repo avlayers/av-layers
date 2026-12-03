@@ -11,6 +11,15 @@ const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> =
 });
 
 describe('routeSectionSvg', () => {
+  it('draws wind rows by height in place of the boundary-layer barbs, and the night after sunset', () => {
+    const winds = [0, 20_000, 40_000].flatMap(atM => [1000, 1800, 2600].map(heightM => ({ atM, heightM, fromDeg: 270, mps: 8 })));
+    const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)], { height: 220, winds, sunsetAtM: 30_000 }));
+    expect(svg.match(/wg-barb-native/g)).toHaveLength(9);
+    expect(svg).not.toContain('Boundary-layer mean wind');
+    expect(svg).toContain('route-section-sunset');
+    expect(routeSectionSvg(input([column(0, { covered: false, pending: true })]))).toContain('route-section-pending');
+  });
+
   it('draws the Windgram dome, top of lift, barbs and the turnpoint marks', () => {
     const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)]));
     expect(svg).toContain('wg-climb-');

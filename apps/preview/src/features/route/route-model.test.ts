@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, sampleRequests, simplify, withRecent, distanceText, nearestFrame
+  pathBetween, planSamples, pointAlong, sampleRequests, simplify, withRecent, distanceText, nearestFrame,
+  distanceAt, etaAt, flightMs, groundSpeedMps
 } from './route-model';
 
 const HOUR = 3_600_000;
@@ -121,5 +122,23 @@ describe('distanceText and nearestFrame', () => {
     expect(nearestFrame(frames, 2_000_000)).toBe('b');
     expect(nearestFrame(frames, 1_000_000)).toBe('a');
     expect(nearestFrame(frames, 9_000_000)).toBeNull();
+  });
+});
+
+describe('ground speed and ETAs', () => {
+  it('flies each leg at its ground speed, never below the floor', () => {
+    expect(groundSpeedMps(10, 3)).toBe(13);
+    expect(groundSpeedMps(10, -20)).toBe(3.5);
+    expect(groundSpeedMps(10, null)).toBe(10);
+    // 1 km at 10 m/s then 1 km at 5 m/s.
+    expect(flightMs([0, 1000, 2000], 1500, 10, [10, 5])).toBe(200_000);
+    expect(flightMs([0, 1000, 2000], 1500, 10)).toBe(150_000);
+  });
+
+  it('maps distance to time and back between samples', () => {
+    const samples = [0, 1000, 2000].map((atM, i) => ({ atM, lat: 0, lon: 0, leg: 0, etaMs: i * 100_000, frame: 'f0' }));
+    expect(etaAt(samples, 1500)).toBe(150_000);
+    expect(distanceAt(samples, 50_000)).toBe(500);
+    expect(distanceAt(samples, 300_000)).toBeNull();
   });
 });
