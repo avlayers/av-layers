@@ -179,7 +179,7 @@ imported app: MapLibre GL, DEM/OpenFreeMap soaring basemap, raster previews, num
 and the pinned `@deck.gl/*`/`@luma.gl/*` renderer set) is capped at **735,000 B**
 (682,657 B). The lazy chunks together (the on-demand `@av/windgram` renderer and wind
 controls) are capped at **120,000 B** (112,187 B). The same three groups cap the CSS
-they import at **11,490 B**, **24,560 B** and **2,390 B** (10,944 B, 23,389 B and 2,277 B
+they import at **10,440 B**, **23,470 B** and **2,240 B** (9,940 B, 22,344 B and 2,125 B
 on 3 December 2026).
 The 16 November 2026 baseline measured 391,946 B startup and 27,336 B lazy before
 the renderer migration. The timeline
