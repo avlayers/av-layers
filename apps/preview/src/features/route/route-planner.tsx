@@ -432,7 +432,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const launched = atLaunch(map, line, deps.launch, scale);
       if (launched) planner.edit(launched);
     }
-    else if (fit) fitRoute(map, points);
+    else if (fit) fitSettled(map, points, host);
   }
 
   /** The route on screen is the one the URL carries and the Route button reopens. */
@@ -489,6 +489,29 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
 function inView(map: Map, points: readonly Turnpoint[]): boolean {
   const bounds = map.getBounds();
   return points.some(point => bounds.contains([point.lon, point.lat]));
+}
+
+/** How long a route opened from a link keeps refitting while the strip fills in. */
+const SETTLE_MS = 4000;
+
+/**
+ * Fits the route now and again each time the strip changes height in the next few seconds (hour chips and the
+ * profile arrive after the first fit), until the pilot moves the map.
+ */
+function fitSettled(map: Map, points: readonly Turnpoint[], host: HTMLElement): void {
+  fitRoute(map, points);
+  if (typeof ResizeObserver !== 'function') return;
+  let height = host.getBoundingClientRect().height;
+  const observer = new ResizeObserver(() => {
+    const next = host.getBoundingClientRect().height;
+    if (Math.abs(next - height) < 1) return;
+    height = next; fitRoute(map, points);
+  });
+  const stop = () => { observer.disconnect(); clearTimeout(timer); map.off('movestart', moved); };
+  const moved = (event: { originalEvent?: unknown }) => { if (event.originalEvent) stop(); };
+  const timer = setTimeout(stop, SETTLE_MS);
+  observer.observe(host);
+  map.on('movestart', moved);
 }
 
 /** Fits the route between the top bar and the strip. */

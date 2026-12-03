@@ -9,14 +9,23 @@ const tiles = new Map<string, Promise<Float32Array | null>>();
  * zoom up to `viewZoom` (so the URLs match tiles the map already loaded) that needs at most 16 tiles.
  */
 export async function groundAlong(points: readonly { lat: number; lon: number }[], viewZoom: number, signal: AbortSignal): Promise<Float32Array> {
-  let zoom = Math.max(0, Math.min(DEM_MAX_ZOOM, Math.round(viewZoom)));
-  let pixels = points.map(point => pixelAt(point, zoom));
-  while (zoom > 0 && new Set(pixels.map(p => p.key)).size > MAX_TILES) pixels = points.map(point => pixelAt(point, --zoom));
+  const pixels = groundPixels(points, viewZoom);
   const keys = [...new Set(pixels.map(p => p.key))];
   const decoded = new Map(await Promise.all(keys.map(async key => [key, await tile(key, signal)] as const)));
   const out = new Float32Array(points.length).fill(Number.NaN);
   pixels.forEach((p, i) => { const data = decoded.get(p.key); if (data) out[i] = data[p.y * 256 + p.x]!; });
   return out;
+}
+
+/** Each point's terrain pixel, at the finest zoom up to `viewZoom` whose pixels fall in at most `MAX_TILES` tiles. */
+export function groundPixels(points: readonly { lat: number; lon: number }[], viewZoom: number): { key: string; x: number; y: number }[] {
+  let zoom = Math.max(0, Math.min(DEM_MAX_ZOOM, Math.round(viewZoom)));
+  let pixels = points.map(point => pixelAt(point, zoom));
+  while (zoom > 0 && new Set(pixels.map(p => p.key)).size > MAX_TILES) {
+    zoom -= 1;
+    pixels = points.map(point => pixelAt(point, zoom));
+  }
+  return pixels;
 }
 
 /** Frees decoded tiles when the planner closes. */
