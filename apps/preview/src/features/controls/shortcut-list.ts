@@ -17,6 +17,8 @@ export const SHORTCUT_LIST: readonly { readonly keys: string; readonly action: s
   { keys: '[ / ]', action: 'Previous / next map style', character: true },
   { keys: 'P or hold Space', action: 'Peek at bare terrain', character: true },
   { keys: 'F', action: 'Forecast at the map centre', character: true },
+  { keys: 'X', action: 'Route planner', character: true },
+  { keys: 'Ctrl+Z / Delete', action: 'Route: undo / delete the selected turnpoint', character: false },
   { keys: '/', action: 'Search launches', character: true },
   { keys: 'Enter, 1 / 3', action: 'Open the Windgram: day / 3 days', character: true },
   { keys: '+ / −', action: 'Zoom in / out', character: true },

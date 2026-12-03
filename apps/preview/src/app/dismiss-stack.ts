@@ -12,7 +12,7 @@ export interface DismissStack {
 }
 
 /** The app's popovers; inline `<details>` (the attribution, folded sections) stay out. */
-const POPOVERS = '#model-picker, #legend-key, #point-settings, .av-windgram-key-pop, #shortcut-help, #more-menu, #wind-height';
+const POPOVERS = '#model-picker, #legend-key, #point-settings, .av-windgram-key-pop, #shortcut-help, #more-menu, #wind-height, #route-more, #route-xctrack';
 
 const isNode = (target: EventTarget | null): target is Node => !!target && typeof (target as Node).nodeType === 'number';
 

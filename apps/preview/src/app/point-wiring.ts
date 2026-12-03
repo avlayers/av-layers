@@ -68,6 +68,8 @@ export interface PointWiring {
   close(): void;
   /** The open point when it is a named flying site, or null. */
   site(): Coords | null;
+  /** The open point and its launch name, or null. */
+  at(): (Coords & { readonly name?: string }) | null;
   /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
   relabel(units: UnitSystem): void;
   syncBarReserve(): void;
@@ -256,6 +258,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
 
   return {
     feature, marker, relabel, syncBarReserve, site: () => linked, expand, collapse,
+    at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     back() {

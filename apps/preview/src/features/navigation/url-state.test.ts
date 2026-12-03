@@ -108,3 +108,20 @@ describe('previewUrl', () => {
     expect(url).toBe('/?model=gfs&ref=agl&opacity=0.5&lat=1.2346&lon=2.3457&z=4.68');
   });
 });
+
+describe('route links', () => {
+  const route = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
+
+  it('keeps an encoded route and writes it last', () => {
+    expect(previewQuery(`?route=${encodeURIComponent(route)}`, false).route).toBe(route);
+    const url = previewUrl('/', { model: 'auto', reference: 'agl', opacity: 1, lat: 1, lon: 2, zoom: 3, route });
+    expect(url.endsWith(`&${new URLSearchParams({ route })}`)).toBe(true);
+    expect(previewQuery(url.slice(url.indexOf('?')), false).route).toBe(route);
+  });
+
+  it('drops a route with characters a polyline never has, or one too long', () => {
+    expect(previewQuery('?route=ab%20cd', false).route).toBeNull();
+    expect(previewQuery(`?route=${'_'.repeat(401)}`, false).route).toBeNull();
+    expect(previewQuery('', false).route).toBeNull();
+  });
+});

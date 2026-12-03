@@ -1,0 +1,441 @@
+import type { FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
+import type { ChannelView, MapChannel } from '../../channels/channel';
+import { themeOption, type MapTheme } from '../../themes/registry';
+import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
+
+const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
+const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron';
+const LAYERS = [CASING, LINE, ARROWS, MID, TP, LABEL, CURSOR];
+/** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
+const HIT_TOUCH = 22, HIT_MOUSE = 11;
+/** A leg shorter than this on screen shows no insert handle. */
+const MID_MIN_PX = 96;
+const LONG_PRESS_MS = 500, SLOP_PX = 8, DRAW_TOLERANCE_PX = 15, DRAW_MIN_PX = 30;
+
+interface EditorOptions {
+  readonly map: Map;
+  readonly theme: MapTheme;
+  /** The launch a drop at `at` lands on, or null. */
+  snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
+  /** A finished edit: the whole new route. */
+  onEdit(points: Turnpoint[]): void;
+  /** A tap selected a turnpoint, or cleared the selection. */
+  onSelect(index: number | null): void;
+}
+
+type Hit = { kind: 'tp' | 'mid'; index: number };
+type Gesture =
+  | { kind: 'drag'; pointerId: number; index: number; startX: number; startY: number; moved: boolean; inserted: boolean; before: Turnpoint[] }
+  | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout> };
+
+const colours = (theme: MapTheme) => themeOption(theme).darkChrome
+  ? { line: '#f8fafc', casing: '#0b1b28', fill: '#0b1b28', text: '#0b1b28' }
+  : { line: '#16324f', casing: '#ffffff', fill: '#16324f', text: '#16324f' };
+
+/**
+ * The route on the map and its direct editing: drag a turnpoint, drag a leg's midpoint to insert one,
+ * right-click or long-press the map to append, right-click or double-click a turnpoint to delete it, tap one to
+ * select it. `Draw` takes one stroke and replaces the route. Handles win over map gestures under the pointer.
+ */
+export class RouteEditor implements MapChannel {
+  private points: Turnpoint[] = [];
+  private selectedIndex: number | null = null;
+  private cursor: { lat: number; lon: number } | null = null;
+  private gesture: Gesture | null = null;
+  private consumedUntil = 0;
+  private theme: MapTheme;
+  private drawing: HTMLElement | null = null;
+  private drawDone: (() => void) | null = null;
+  private destroyed = false;
+  private frame = 0;
+  private rightDown: { x: number; y: number } | null = null;
+  private lastPointer = 'mouse';
+  private bubble: HTMLButtonElement | null = null;
+  private readonly container: HTMLElement;
+
+  constructor(private readonly options: EditorOptions) {
+    this.theme = options.theme;
+    const { map } = options;
+    this.container = map.getCanvasContainer();
+    this.container.addEventListener('pointerdown', this.down, true);
+    this.container.addEventListener('mousedown', this.rightPress, true);
+    map.on('contextmenu', this.context);
+    map.on('dblclick', this.double);
+    map.on('movestart', this.cancelPress);
+    map.on('style.load', this.install);
+    map.on('mousemove', this.hover);
+    map.on('zoomend', this.repaint);
+    map.on('move', this.placeBubble);
+    this.install();
+  }
+
+  /** Shows `points`; ends a drag in progress. */
+  setPoints(points: readonly Turnpoint[]): void {
+    this.points = [...points];
+    if (this.selectedIndex !== null && this.selectedIndex >= this.points.length) this.select(null);
+    else if (this.bubble && this.points.length <= 2) this.showBubble();
+    this.render();
+  }
+
+  /** The profile's scrub position on the line, or null. */
+  setCursor(at: { lat: number; lon: number } | null): void {
+    this.cursor = at;
+    // Its own one-point source: scrubbing the profile never re-tiles the route.
+    (this.options.map.getSource(CURSOR_SOURCE) as GeoJSONSource | undefined)?.setData(this.cursorFeatures());
+  }
+
+  private cursorFeatures(): GeoJSON.FeatureCollection {
+    const at = this.cursor;
+    return { type: 'FeatureCollection', features: at ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } }] : [] };
+  }
+
+  select(index: number | null): void {
+    if (index === this.selectedIndex) return;
+    this.selectedIndex = index;
+    this.render();
+    this.showBubble();
+    this.options.onSelect(index);
+  }
+
+  /** The selected turnpoint's Delete button, beside it on the map. */
+  private showBubble(): void {
+    this.bubble?.remove();
+    this.bubble = null;
+    if (this.selectedIndex === null || this.points.length <= 2) return;
+    const doc = this.container.ownerDocument, bubble = doc.createElement('button');
+    bubble.type = 'button';
+    bubble.className = 'route-bubble';
+    bubble.textContent = 'Delete';
+    bubble.addEventListener('pointerdown', event => event.stopPropagation());
+    bubble.addEventListener('click', event => { event.stopPropagation(); if (this.selectedIndex !== null) this.remove(this.selectedIndex); });
+    this.container.appendChild(bubble);
+    this.bubble = bubble;
+    this.placeBubble();
+  }
+
+  private readonly placeBubble = (): void => {
+    const point = this.selectedIndex === null ? null : this.points[this.selectedIndex];
+    if (!this.bubble || !point) return;
+    const at = this.options.map.project([point.lon, point.lat]);
+    this.bubble.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y - 22)}px) translate(-50%, -100%)`;
+  };
+
+  private readonly repaint = (): void => this.render();
+
+  /** The next map click belongs to the route: a tap on a handle, or the end of a drag, long-press or stroke. */
+  consumes(point: { x: number; y: number }): boolean {
+    return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH) !== null;
+  }
+
+  /** One stroke on the map becomes the route; `done` runs when the stroke ends or is cancelled. */
+  draw(on: boolean, done?: () => void): void {
+    this.drawing?.remove();
+    this.drawing = null;
+    const finished = this.drawDone;
+    this.drawDone = null;
+    if (!on) { finished?.(); return; }
+    this.drawDone = done ?? null;
+    const doc = this.container.ownerDocument, layer = doc.createElement('div');
+    layer.className = 'route-draw';
+    layer.innerHTML = '<svg width="100%" height="100%"><path /></svg>';
+    const path = layer.querySelector('path')!, stroke: [number, number][] = [];
+    let active: number | null = null;
+    layer.addEventListener('pointerdown', event => {
+      if (active !== null) return;
+      active = event.pointerId; layer.setPointerCapture(event.pointerId); stroke.length = 0;
+    });
+    layer.addEventListener('pointermove', event => {
+      if (event.pointerId !== active) return;
+      const box = layer.getBoundingClientRect();
+      stroke.push([event.clientX - box.left, event.clientY - box.top]);
+      path.setAttribute('d', `M${stroke.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join('L')}`);
+    });
+    const end = (event: PointerEvent) => {
+      if (event.pointerId !== active) return;
+      active = null;
+      const kept = simplify(stroke, DRAW_TOLERANCE_PX).slice(0, MAX_TURNPOINTS);
+      const extent = stroke.length ? Math.hypot(stroke.at(-1)![0] - stroke[0]![0], stroke.at(-1)![1] - stroke[0]![1]) : 0;
+      if (kept.length >= 2 && (extent >= DRAW_MIN_PX || kept.length > 2)) {
+        this.options.onEdit(kept.map(([x, y]) => { const at = this.options.map.unproject([x, y]).wrap(); return { lat: at.lat, lon: at.lng }; }));
+      }
+      this.consumedUntil = performance.now() + 400;
+      this.draw(false);
+    };
+    layer.addEventListener('pointerup', end);
+    layer.addEventListener('pointercancel', end);
+    this.container.appendChild(layer);
+    this.drawing = layer;
+  }
+
+  get isDrawing(): boolean { return this.drawing !== null; }
+
+  /** Cancels a drag (restoring the point), a long-press or a stroke; false when none was in progress. */
+  cancel(): boolean {
+    if (this.drawing) { this.draw(false); return true; }
+    const gesture = this.gesture;
+    if (!gesture) return false;
+    this.endGesture();
+    if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); }
+    return true;
+  }
+
+  update(view: ChannelView): void {
+    if (view.theme === this.theme) return;
+    this.theme = view.theme;
+    if (!this.options.map.getLayer(LINE)) return;
+    const c = colours(this.theme), map = this.options.map;
+    map.setPaintProperty(CASING, 'line-color', c.casing);
+    map.setPaintProperty(LINE, 'line-color', c.line);
+    map.setPaintProperty(MID, 'circle-stroke-color', c.line);
+    map.setPaintProperty(TP, 'circle-stroke-color', c.line);
+    map.setPaintProperty(TP, 'circle-color', ['case', ['get', 'selected'], c.fill, '#ffffff']);
+    map.setPaintProperty(LABEL, 'text-color', ['case', ['get', 'selected'], '#ffffff', c.text]);
+    map.setPaintProperty(CURSOR, 'circle-stroke-color', c.line);
+    if (map.hasImage(CHEVRON)) map.updateImage(CHEVRON, chevron(c.line));
+  }
+
+  clear(): void {}
+
+  destroy(): void {
+    const { map } = this.options;
+    this.destroyed = true;
+    this.cancel();
+    map.off('idle', this.install);
+    cancelAnimationFrame(this.frame);
+    this.container.removeEventListener('pointerdown', this.down, true);
+    this.container.removeEventListener('mousedown', this.rightPress, true);
+    map.off('contextmenu', this.context); map.off('dblclick', this.double); map.off('movestart', this.cancelPress);
+    map.off('style.load', this.install); map.off('mousemove', this.hover); map.off('zoomend', this.repaint); map.off('move', this.placeBubble);
+    this.bubble?.remove();
+    this.container.style.cursor = '';
+    try {
+      for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
+      for (const id of [SOURCE, CURSOR_SOURCE]) if (map.getSource(id)) map.removeSource(id);
+      if (map.hasImage(CHEVRON)) map.removeImage(CHEVRON);
+    } catch { /* the style is already gone */ }
+  }
+
+  private readonly install = (): void => {
+    const { map } = this.options;
+    if (this.destroyed || map.getSource(SOURCE)) return;
+    if (!map.isStyleLoaded?.()) { map.once('idle', this.install); return; }
+    const c = colours(this.theme);
+    map.addSource(SOURCE, { type: 'geojson', data: this.features() });
+    if (!map.hasImage(CHEVRON)) map.addImage(CHEVRON, chevron(c.line), { pixelRatio: 2 });
+    const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
+    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': 6, 'line-opacity': 0.9 } });
+    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': 2.5 } });
+    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: line, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
+    map.addLayer({ id: MID, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'mid'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': c.line } });
+    map.addLayer({ id: TP, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], paint: {
+      'circle-radius': 10, 'circle-color': ['case', ['get', 'selected'], c.fill, '#ffffff'], 'circle-stroke-width': 2.5, 'circle-stroke-color': c.line
+    } });
+    map.addLayer({ id: LABEL, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], layout: {
+      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true
+    }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.text], 'text-halo-color': ['case', ['get', 'selected'], c.fill, '#ffffff'], 'text-halo-width': 0.6 } });
+    map.addSource(CURSOR_SOURCE, { type: 'geojson', data: this.cursorFeatures() });
+    map.addLayer({ id: CURSOR, type: 'circle', source: CURSOR_SOURCE, paint: { 'circle-radius': 6, 'circle-color': '#ffb020', 'circle-stroke-width': 2, 'circle-stroke-color': c.line } });
+  };
+
+  private features(): GeoJSON.FeatureCollection {
+    const pts = this.points, features: GeoJSON.Feature[] = [];
+    if (pts.length >= 2) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
+    const map = this.options.map;
+    // No insert handles once the route holds the most turnpoints.
+    for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
+      const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
+      if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
+      features.push({ type: 'Feature', properties: { kind: 'mid' }, geometry: { type: 'Point', coordinates: [(pts[i]!.lon + pts[i + 1]!.lon) / 2, (pts[i]!.lat + pts[i + 1]!.lat) / 2] } });
+    }
+    pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', label: String(i + 1), selected: i === this.selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
+    return { type: 'FeatureCollection', features };
+  }
+
+  /** Repaints on the next frame; drags call it per pointer move. */
+  private render(): void {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      (this.options.map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(this.features());
+      this.placeBubble();
+    });
+  }
+
+  /** The handle under a container point, turnpoints first. */
+  private hitAt(x: number, y: number, radius: number): Hit | null {
+    const map = this.options.map, pts = this.points;
+    let best: Hit | null = null, bestD = radius;
+    pts.forEach((p, i) => {
+      const at = map.project([p.lon, p.lat]), d = Math.hypot(at.x - x, at.y - y);
+      if (d <= bestD) { best = { kind: 'tp', index: i }; bestD = d; }
+    });
+    if (best) return best;
+    for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
+      const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
+      if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
+      const d = Math.hypot((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y);
+      if (d <= bestD) { best = { kind: 'mid', index: i }; bestD = d; }
+    }
+    return best;
+  }
+
+  private local(event: { clientX: number; clientY: number }) {
+    const box = this.container.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  private readonly down = (event: PointerEvent): void => {
+    this.lastPointer = event.pointerType;
+    if (this.drawing) return;
+    if (this.gesture) { this.cancel(); return; } // A second finger: the map's pinch wins.
+    if (event.button !== 0) return;
+    const at = this.local(event), hit = this.hitAt(at.x, at.y, event.pointerType === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
+    if (!hit) {
+      if (event.pointerType !== 'mouse') this.startPress(event, at);
+      return;
+    }
+    if (hit.kind === 'mid' && this.points.length >= MAX_TURNPOINTS) return;
+    event.stopPropagation();
+    const before = [...this.points];
+    let index = hit.index;
+    if (hit.kind === 'mid') {
+      const a = this.points[index]!, b = this.points[index + 1]!;
+      this.points.splice(index + 1, 0, { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 });
+      index += 1;
+    }
+    this.lockMap(true);
+    this.container.style.cursor = 'grabbing';
+    this.gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', inserted: hit.kind === 'mid', before };
+    this.listen(true);
+    this.render();
+  };
+
+  private startPress(event: PointerEvent, at: { x: number; y: number }): void {
+    const timer = setTimeout(() => {
+      const gesture = this.gesture;
+      if (gesture?.kind !== 'press') return;
+      this.endGesture();
+      if (this.points.length >= MAX_TURNPOINTS) return;
+      const ll = this.options.map.unproject([gesture.startX, gesture.startY]).wrap();
+      this.consumedUntil = performance.now() + 800;
+      this.options.onEdit([...this.points, this.snapped({ lat: ll.lat, lon: ll.lng })]);
+    }, LONG_PRESS_MS);
+    this.gesture = { kind: 'press', pointerId: event.pointerId, startX: at.x, startY: at.y, timer };
+    this.listen(true, true);
+  }
+
+  private readonly move = (event: PointerEvent): void => {
+    const gesture = this.gesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    const at = this.local(event);
+    if (gesture.kind === 'press') {
+      if (Math.hypot(at.x - gesture.startX, at.y - gesture.startY) > SLOP_PX) this.endGesture();
+      return;
+    }
+    if (!gesture.moved && Math.hypot(at.x - gesture.startX, at.y - gesture.startY) <= SLOP_PX / 2) return;
+    gesture.moved = true;
+    event.preventDefault();
+    const ll = this.options.map.unproject([at.x, at.y]).wrap();
+    this.points[gesture.index] = { lat: ll.lat, lon: ll.lng };
+    this.render();
+  };
+
+  private readonly up = (event: PointerEvent): void => {
+    const gesture = this.gesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    this.endGesture();
+    if (gesture.kind !== 'drag') return;
+    this.consumedUntil = performance.now() + 400;
+    if (!gesture.moved) { this.select(gesture.index === this.selectedIndex ? null : gesture.index); return; }
+    this.points[gesture.index] = this.snapped(this.points[gesture.index]!);
+    this.options.onEdit([...this.points]);
+  };
+
+  private readonly cancelPress = (): void => {
+    if (this.gesture?.kind === 'press') this.endGesture();
+  };
+
+  private endGesture(): void {
+    const gesture = this.gesture;
+    if (!gesture) return;
+    if (gesture.kind === 'press') clearTimeout(gesture.timer);
+    else this.lockMap(false);
+    this.gesture = null;
+    this.listen(false);
+    this.container.style.cursor = '';
+  }
+
+  /** Window listeners for a gesture; a press stays passive so it never holds up the map's pan. */
+  private listen(on: boolean, passive = false): void {
+    const win = this.container.ownerDocument.defaultView;
+    if (!win) return;
+    if (!on) { win.removeEventListener('pointermove', this.move as EventListener); win.removeEventListener('pointerup', this.up as EventListener); win.removeEventListener('pointercancel', this.cancelGesture as EventListener); return; }
+    win.addEventListener('pointermove', this.move as EventListener, { passive });
+    win.addEventListener('pointerup', this.up as EventListener);
+    win.addEventListener('pointercancel', this.cancelGesture as EventListener);
+  }
+
+  private readonly cancelGesture = (event: PointerEvent): void => {
+    if (event.pointerId === this.gesture?.pointerId) this.cancel();
+  };
+
+  /** While a handle moves, one finger or the mouse drags it and the map stays still. */
+  private lockMap(lock: boolean): void {
+    const { dragPan, touchZoomRotate, dragRotate } = this.options.map;
+    for (const handler of [dragPan, touchZoomRotate, dragRotate]) if (lock) handler.disable(); else handler.enable();
+  }
+
+  private snapped(point: Turnpoint): Turnpoint {
+    const site = this.options.snap(point, this.options.map.getZoom());
+    return site ? { lat: site.lat, lon: site.lon, ...(site.name ? { name: site.name } : {}) } : { lat: point.lat, lon: point.lon };
+  }
+
+  private readonly rightPress = (event: MouseEvent): void => {
+    if (event.button === 2) this.rightDown = this.local(event);
+  };
+
+  /** Right-click: delete the turnpoint under the pointer, else append; a right-drag rotated the map instead. */
+  private readonly context = (event: MapMouseEvent): void => {
+    const start = this.rightDown;
+    this.rightDown = null;
+    event.originalEvent.preventDefault();
+    // A finger's long press fires contextmenu too; the press timer owns that gesture.
+    if (this.lastPointer === 'touch' || this.drawing || (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > SLOP_PX)) return;
+    event.preventDefault();
+    const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
+    if (hit?.kind === 'tp') { this.remove(hit.index); return; }
+    if (this.points.length >= MAX_TURNPOINTS) return;
+    const at = event.lngLat.wrap();
+    this.options.onEdit([...this.points, this.snapped({ lat: at.lat, lon: at.lng })]);
+  };
+
+  private readonly double = (event: MapMouseEvent): void => {
+    const hit = this.hitAt(event.point.x, event.point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
+    if (!hit) return;
+    event.preventDefault();
+    // A finger's double tap zooms nothing here and deletes nothing: touch deletes through the bubble.
+    if (hit.kind === 'tp' && this.lastPointer === 'mouse') this.remove(hit.index);
+  };
+
+  /** Deletes turnpoint `index`, keeping at least two. */
+  remove(index: number): void {
+    if (this.points.length <= 2) return;
+    this.select(null);
+    this.options.onEdit(this.points.filter((_, i) => i !== index));
+  }
+
+  private readonly hover = (event: MapMouseEvent): void => {
+    if (this.gesture || this.drawing) return;
+    const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
+    this.container.style.cursor = hit ? (hit.kind === 'tp' ? 'grab' : 'copy') : '';
+  };
+}
+
+/** The line's direction chevron, drawn at 2× in `colour`. */
+function chevron(colour: string): ImageData {
+  const size = 24, canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  context.strokeStyle = colour; context.lineWidth = 3.2; context.lineCap = 'round'; context.lineJoin = 'round';
+  context.beginPath(); context.moveTo(8, 6); context.lineTo(15, 12); context.lineTo(8, 18); context.stroke();
+  return context.getImageData(0, 0, size, size);
+}

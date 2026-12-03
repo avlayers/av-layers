@@ -17,6 +17,7 @@ import { REFERENCE_OFF, rowField } from './features/controls/field-overlays';
 import { SiteSearch } from './features/sites/site-search-box';
 import { cardHour, CloseGlyph, PointCard } from './features/point/point-card';
 import { ShortcutHelp } from './features/controls/shortcut-help';
+import { routeOpen } from './app/route-wiring';
 import { formatWind } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
@@ -212,6 +213,14 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         </button>
         <PeekButton peeking={intent.peeking} disabled={controlsDisabled} onPeek={commands.setPeeking} />
         <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
+        <button
+          id="route-button" type="button" class={`rail-button${routeOpen.value ? ' is-on' : ''}`} aria-pressed={routeOpen.value}
+          aria-label="Route planner" title="Plan a route (X)" aria-keyshortcuts="X" disabled={forecast.mapFailed} onClick={commands.toggleRoute}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="5" cy="18" r="2.2" /><circle cx="19" cy="6" r="2.2" /><path d="M7 16.5 11 12l3 2.5 3.6-6.6" />
+          </svg>
+        </button>
         <ShortcutHelp />
       </aside>
       <BottomDock
@@ -263,6 +272,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         <Toast id="error" kind="error" text={notices.error} />
       </div>
       <p id="freshness" class="sr-only">{notices.freshness}</p>
+      <div id="route-host" />
       <PointCard
         open={point.open && !point.expanded}
         place={point.site ? point.location : ''}

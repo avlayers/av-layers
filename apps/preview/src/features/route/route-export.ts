@@ -1,0 +1,90 @@
+import { renderSVG } from 'uqr';
+import { encodeIntegers, type Turnpoint } from './route-model';
+
+/** A turnpoint ready to export: its name and ground height (m MSL). */
+export interface Waypoint {
+  readonly name: string;
+  readonly lat: number;
+  readonly lon: number;
+  readonly altM: number;
+}
+
+export type RouteFormat = 'xctsk' | 'cup' | 'gpx' | 'kml';
+
+/** Cylinder radius of every turnpoint, as XC planning tools use it. */
+const RADIUS_M = 400;
+
+/** Each turnpoint named after its launch (12 characters, unique) or `TP01`…, with its ground height rounded. */
+export function waypoints(points: readonly Turnpoint[], groundM: readonly number[]): Waypoint[] {
+  const used = new Set<string>();
+  return points.map((point, i) => {
+    let name = point.name ? point.name.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
+    if (!name || used.has(name)) name = `TP${String(i + 1).padStart(2, '0')}`;
+    used.add(name);
+    const alt = groundM[i];
+    return { name, lat: point.lat, lon: point.lon, altM: alt !== undefined && Number.isFinite(alt) ? Math.round(alt) : 0 };
+  });
+}
+
+/** The XCTrack task a QR code carries (task format 2). */
+export function xctrackQrText(points: readonly Waypoint[]): string {
+  const t = points.map(p => ({ n: p.name, z: encodeIntegers([p.lon * 1e5, p.lat * 1e5, p.altM, RADIUS_M]) }));
+  return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t })}`;
+}
+
+export function xctrackQrSvg(points: readonly Waypoint[]): string | null {
+  try { return renderSVG(xctrackQrText(points), { border: 2 }); } catch { return null; }
+}
+
+/** XCTrack's planner link, which opens the route in the app on a phone. */
+export function xctrackLink(points: readonly Waypoint[]): string {
+  const params = new URLSearchParams({ route: points.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(':') });
+  return `http://xctrack.org/xcplanner?${params}`;
+}
+
+/** The route as a file in `format`. */
+export function routeFile(format: RouteFormat, points: readonly Waypoint[]): { name: string; type: string; text: string } {
+  switch (format) {
+    case 'xctsk': return {
+      name: 'route.xctsk', type: 'application/xctsk',
+      text: JSON.stringify({ taskType: 'CLASSIC', version: 1, turnpoints: points.map(p => ({ radius: RADIUS_M, waypoint: { name: p.name, lat: round6(p.lat), lon: round6(p.lon), altSmoothed: p.altM } })) })
+    };
+    case 'cup': return { name: 'route.cup', type: 'application/x-cup', text: cup(points) };
+    case 'gpx': return { name: 'route.gpx', type: 'application/gpx+xml', text: gpx(points) };
+    case 'kml': return { name: 'route.kml', type: 'application/vnd.google-earth.kml+xml', text: kml(points) };
+  }
+}
+
+/** Saves `file` through the browser's download. */
+export function download(file: { name: string; type: string; text: string }): void {
+  const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
+  const link = Object.assign(document.createElement('a'), { href: url, download: file.name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
+const xml = (text: string) => text.replace(/[<>&'"]/g, c => `&#${c.charCodeAt(0)};`);
+
+/** SeeYou waypoints (`DDMM.mmmN`) and a task over them; `???` leaves takeoff and landing unset. */
+function cup(points: readonly Waypoint[]): string {
+  const angle = (value: number, width: number, hemispheres: string) => {
+    // Whole thousandths of a minute first, so 59.9996' carries into the degree and never prints as 60.000.
+    const thousandths = Math.round(Math.abs(value) * 60_000), degrees = Math.floor(thousandths / 60_000), minutes = (thousandths % 60_000) / 1000;
+    return `${String(degrees).padStart(width, '0')}${minutes.toFixed(3).padStart(6, '0')}${value < 0 ? hemispheres[1] : hemispheres[0]}`;
+  };
+  const name = (p: Waypoint) => `"${p.name.replace(/"/g, '')}"`;
+  const rows = points.map(p => `${name(p)},${name(p)},,${angle(p.lat, 2, 'NS')},${angle(p.lon, 3, 'EW')},${p.altM}m,1,,,,""`);
+  return `name,code,country,lat,lon,elev,style,rwdir,rwlen,freq,desc\r\n${rows.join('\r\n')}\r\n-----Related Tasks-----\r\n"Route","???",${points.map(name).join(',')},"???"\r\n`;
+}
+
+function gpx(points: readonly Waypoint[]): string {
+  const point = (tag: string, p: Waypoint) => `<${tag} lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><ele>${p.altM}</ele><name>${xml(p.name)}</name></${tag}>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="AV Layers" xmlns="http://www.topografix.com/GPX/1/1">\n${points.map(p => point('wpt', p)).join('\n')}\n<rte><name>Route</name>\n${points.map(p => point('rtept', p)).join('\n')}\n</rte>\n</gpx>\n`;
+}
+
+function kml(points: readonly Waypoint[]): string {
+  const coordinates = points.map(p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)},${p.altM}`);
+  const marks = points.map((p, i) => `<Placemark><name>${xml(p.name)}</name><Point><coordinates>${coordinates[i]}</coordinates></Point></Placemark>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document>\n<Placemark><name>Route</name><LineString><tessellate>1</tessellate><coordinates>${coordinates.join(' ')}</coordinates></LineString></Placemark>\n<Folder><name>Turnpoints</name>\n${marks}\n</Folder></Document></kml>\n`;
+}
