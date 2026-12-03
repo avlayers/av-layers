@@ -4,8 +4,8 @@ import { MAP_THEMES, themeOption, type MapTheme } from '../themes/registry';
 /** Opacities the pilot set, keyed by `opacityKey`. */
 export type OpacityChoices = Readonly<Record<string, number>>;
 
-/** The view an opacity belongs to: a map theme and the shown field (`lift` or a field layer such as Climb). */
-export const opacityKey = (theme: MapTheme, customLayer: LayerId | null): string => `${theme}:${customLayer ?? 'lift'}`;
+/** The view an opacity belongs to: a map theme and the shown field (`lift` or a field layer such as Climb); both Convergence layers share one. */
+export const opacityKey = (theme: MapTheme, customLayer: LayerId | null): string => `${theme}:${customLayer === 'bl-w' ? 'bl-convergence' : customLayer ?? 'lift'}`;
 
 /** The pilot's opacity for this theme and field, else the theme's default for it. */
 export function layerOpacity(view: { theme: MapTheme; customLayer: LayerId | null; opacityChoices: OpacityChoices }): number {

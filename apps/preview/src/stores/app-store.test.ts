@@ -79,6 +79,10 @@ describe('createPreviewStore', () => {
     expect(opacity()).toBe(0.5);
     store.writer.intent({ theme: 'slate', customLayer: 'thermal-velocity' });
     expect(opacity()).toBe(0.9);
+    // Terrain and wave on or off, Convergence keeps one opacity.
+    store.writer.intent({ customLayer: 'bl-convergence', opacityChoices: { 'slate:bl-convergence': 0.4 } });
+    store.writer.intent({ customLayer: 'bl-w' });
+    expect(opacity()).toBe(0.4);
   });
 
   it('keeps the pinned build instance when publishing status', () => {
