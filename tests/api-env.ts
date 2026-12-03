@@ -5,7 +5,7 @@ import type { createApp } from '../apps/api/src/index';
 
 type App = ReturnType<typeof createApp>;
 type Limit = (options: { key: string }) => Promise<{ success: boolean }>;
-export type ApiBindings = {
+type ApiBindings = {
   BUCKET: R2Bucket; SAMPLE_RATE_LIMITER: { limit: Limit }; NUMERIC_RATE_LIMITER?: { limit: Limit };
   AV_LOCAL_DEVELOPMENT?: string; AV_DEPLOYMENT_ID?: string; AV_REQUEST_METRICS?: string; AV_RESPONSE_CACHE?: string;
 };

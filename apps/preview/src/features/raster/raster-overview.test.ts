@@ -103,7 +103,7 @@ beforeEach(() => {
   vi.stubGlobal('OffscreenCanvas', Canvas); vi.stubGlobal('createImageBitmap', decode);
 });
 afterEach(() => {
-  for (const overview of live.splice(0)) try { overview.destroy(); } catch { /* a test's injected removal failure */ }
+  for (const overview of live.splice(0)) overview.destroy();
   vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
