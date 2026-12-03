@@ -142,7 +142,9 @@ scroll box.
 ## Copy
 
 Sentence case; labels up to three words; titles and toasts up to 40
-characters, without em-dash clauses; keys named with `aria-keyshortcuts`.
+characters, without em-dash clauses; keys named with `aria-keyshortcuts`. No
+disclaimers and no "X, not Y" contrasts: [AGENTS.md](../../AGENTS.md#ui-text)
+owns the rule and `pnpm lint` enforces its common patterns.
 
 ## Targets
 

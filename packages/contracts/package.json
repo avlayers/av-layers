@@ -20,8 +20,7 @@
     "./json": "./src/json.ts",
     "./models": "./src/products.ts",
     "./model-options": "./src/model-options.ts",
-    "./fixture-product": "./src/fixture-product.ts",
-    "./safety": "./src/safety.ts"
+    "./fixture-product": "./src/fixture-product.ts"
   },
   "dependencies": {
     "zod": "catalog:",
