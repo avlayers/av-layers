@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { gridSchema } from './grid-schema.js';
+import { routePackDays } from './route-pack.js';
+
+const hourly = (count: number, first: string, stepMs = 3_600_000) => Array.from({ length: count }, (_, i) => ({ validTime: new Date(Date.parse(first) + i * stepMs).toISOString() }));
+const grid = (lon0: number, wrapLongitude = false) => gridSchema.parse({ kind: 'regular-latlon', width: wrapLongitude ? 360 : 21, height: 11, lon0, lat0: -40, dx: 1, dy: -1, wrapLongitude, earthRadiusM: 6371229 });
+
+describe('routePackDays', () => {
+  it('ends a pack where solar time at the grid centre passes 03:00', () => {
+    // Centre 170°E runs 11 h 20 min ahead of UTC: 03:00 there is 15:40 UTC.
+    expect(routePackDays(hourly(48, '2026-12-03T13:00:00Z'), grid(160))).toEqual([[0, 3], [3, 24], [27, 21]]);
+  });
+
+  it('takes UTC on a grid that wraps the globe', () => {
+    expect(routePackDays(hourly(30, '2026-12-03T01:00:00Z'), grid(-180, true))).toEqual([[0, 2], [2, 24], [26, 4]]);
+  });
+
+  it('caps a pack at 24 frames', () => {
+    expect(routePackDays(hourly(60, '2026-12-03T03:00:00Z', 1_800_000), grid(-180, true))).toEqual([[0, 24], [24, 24], [48, 12]]);
+  });
+});

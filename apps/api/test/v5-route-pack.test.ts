@@ -16,8 +16,8 @@ const nativeValue = (layer: LayerId, frame: number, x: number, y: number) => lay
 const fixture = () => createV5Fixture({ nativeLayers: native, nativeValue });
 const ctx = { waitUntil() {}, responseCacheEnabled: false };
 
-async function pack(f: ReturnType<typeof fixture>, block: string, frames = 0): Promise<Response> {
-  const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-pack?block=${block}&frames=${frames}`);
+async function pack(f: ReturnType<typeof fixture>, block: string, day = 0): Promise<Response> {
+  const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-pack?block=${block}&day=${day}`);
   return serveRoutePack(new Request(url), f.bucket, ctx, f.manifest, url);
 }
 
@@ -32,8 +32,8 @@ describe('route packs', () => {
   async function fromPacks(f: ReturnType<typeof fixture>, points: readonly { lat: number; lon: number }[], frame: string) {
     const pinned = build(f), { reads, packs } = routePackReads(pinned, points.map(point => ({ ...point, frame })));
     const loaded = new Map<string, RoutePack>();
-    for (const { key, block, chunk } of packs) {
-      const response = await pack(f, block.join(','), chunk);
+    for (const { key, block, day } of packs) {
+      const response = await pack(f, block.join(','), day);
       expect(response.status).toBe(200);
       loaded.set(key, decodeRoutePack(new Uint8Array(await response.arrayBuffer())));
     }
@@ -63,7 +63,24 @@ describe('route packs', () => {
     packed.forEach((value, i) => expectSame(value, served[i]!));
   });
 
-  it('match /samples in the second day of hours, past the fine surface\'s frames', async () => {
+  it('match /samples in a day that spans two shard groups', async () => {
+    const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), sampleGroupFrames: 24 });
+    const points = at(f, CELLS), pinned = build(f);
+    // UTC days split the run at 03:00: the second holds frames 2 to 25, and the groups split at frame 24.
+    const days = new Set<number>();
+    for (const index of [5, 25]) {
+      const frame = f.manifest.frames[index]!.id;
+      for (const { day } of routePackReads(pinned, points.map(point => ({ ...point, frame }))).packs) days.add(day);
+      const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
+      expect(served.some(value => value.liftMslM !== null)).toBe(true);
+      packed.forEach((value, i) => expectSame(value, served[i]!));
+      // The fixture's lift top at fine cell (20, 18) rises 10 m a frame from 310.25 m.
+      expect(packed[7]!.liftMslM).toBeCloseTo(310.25 + index * 10, 0);
+    }
+    expect([...days]).toEqual([1]);
+  });
+
+  it('match /samples in a later day, past the fine surface\'s frames', async () => {
     const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), mapFrameCount: 24 });
     const frame = f.manifest.frames[25]!.id, points = at(f, CELLS);
     const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);

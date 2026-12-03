@@ -3,7 +3,7 @@ import { decodeStarReason, LENSCHOW_F_MAX, SINK_RATE_MPS, windFromComponents, ty
 import { prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { sampleStatusName } from '@av/contracts/layers';
 import { publishedReduction, sampleCells, type Cell } from '@av/forecast/sampler';
-import { routePackSurface, ROUTE_LAYERS, ROUTE_PACK_FRAMES, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
+import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
@@ -62,14 +62,15 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSamp
   };
 }
 
-/** A pack a route needs: block `block` of the build's route grid, frames `chunk * ROUTE_PACK_FRAMES` onward. */
-export interface RoutePackKey { readonly block: readonly [number, number]; readonly chunk: number; readonly key: string }
+/** A pack a route needs: block `block` of the build's route grid over `routePackDays`' day `day`. */
+export interface RoutePackKey { readonly block: readonly [number, number]; readonly day: number; readonly key: string }
 
 interface Neighbour { readonly pack: string; readonly index: number; readonly row: number; readonly column: number; readonly weight: number }
 /** Where one point reads: the grid cells around it in the packs of its hour, or null off the grid. */
 export type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
+const dayPlans = new WeakMap<object, ReturnType<typeof routePackDays>>();
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
@@ -78,22 +79,24 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
   let geometry = geometries.get(grid);
   if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
   const { width, height } = grid, frameIds = build.manifest.frames.map(frame => frame.id);
+  let days = dayPlans.get(build.manifest);
+  if (!days) dayPlans.set(build.manifest, days = routePackDays(build.manifest.frames, grid));
   const reads = points.map(point => {
     const frameIndex = point.frame === null ? -1 : frameIds.indexOf(point.frame), at = frameIndex < 0 ? null : geometry?.geographicToGrid(point.lat, point.lon);
     if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;
     const x = grid.wrapLongitude ? ((at.x % width) + width) % width : at.x;
-    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0, chunk = Math.floor(frameIndex / ROUTE_PACK_FRAMES);
+    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0, day = days.findIndex(([first, count]) => frameIndex < first + count);
     const neighbours: Neighbour[] = [];
     // The cells and weights `planSample` takes.
     for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
       if ((di && fx === 0) || (dj && fy === 0)) continue;
       const column = (i0 + di) % width, row = j0 + dj;
-      const block: [number, number] = [Math.floor(column / ROUTE_PACK_SIDE), Math.floor(row / ROUTE_PACK_SIDE)], key = `${block[0]},${block[1]},${chunk}`;
-      if (!packs.has(key)) packs.set(key, { block, chunk, key });
+      const block: [number, number] = [Math.floor(column / ROUTE_PACK_SIDE), Math.floor(row / ROUTE_PACK_SIDE)], key = `${block[0]},${block[1]},${day}`;
+      if (!packs.has(key)) packs.set(key, { block, day, key });
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
       neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
     }
-    return { neighbours, frame: frameIndex % ROUTE_PACK_FRAMES, frameId: point.frame! };
+    return { neighbours, frame: frameIndex - days[day]![0], frameId: point.frame! };
   });
   return { reads, packs: [...packs.values()] };
 }
