@@ -3,6 +3,7 @@ import { AUTO_MODEL_ID, formatZoneTime } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { ModelId } from '@av/contracts/publication';
+import type { ComponentChildren } from 'preact';
 import type { PreviewCommands } from './app/preview-commands';
 import type { PreviewStore } from './stores/app-store';
 import { BottomDock } from './features/controls/bottom-dock';
@@ -12,12 +13,30 @@ import { convergenceLinesNote } from './features/controls/legend-model';
 import { fieldName } from './layers/channels';
 import { ModelEmblem } from './features/controls/topbar-icons';
 import { FieldRow, PeekButton, WindChip } from './features/controls/field-row';
-import { REFERENCE_OFF } from './features/controls/field-overlays';
+import { REFERENCE_OFF, rowField } from './features/controls/field-overlays';
 import { SiteSearch } from './features/sites/site-search-box';
 import { cardHour, CloseGlyph, PointCard } from './features/point/point-card';
 import { ShortcutHelp } from './features/controls/shortcut-help';
 import { formatWind } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
+
+const TOAST_GLYPHS = {
+  info: <><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v3.6M8 5h.01" /></>,
+  warn: <path d="M8 1.8 15 14H1zM8 6.5v3.2M8 11.8h.01" />,
+  error: <><circle cx="8" cy="8" r="6.5" /><path d="m5.6 5.6 4.8 4.8m0-4.8-4.8 4.8" /></>,
+  busy: <path d="M8 1.5a6.5 6.5 0 1 0 6.5 6.5" />
+} as const;
+
+/** One notice: hidden while `text` is empty; children replace the text when it needs a button. */
+function Toast({ id, kind, text, title, children }: { id?: string; kind: keyof typeof TOAST_GLYPHS; text?: string; title?: string; children?: ComponentChildren }) {
+  const error = kind === 'error';
+  return (
+    <p id={id} class={`toast is-${kind}`} role={error ? 'alert' : 'status'} hidden={text !== undefined && !text} title={title || undefined}>
+      <svg class="toast-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{TOAST_GLYPHS[kind]}</svg>
+      <span class="toast-text">{children ?? text}</span>
+    </p>
+  );
+}
 
 interface AppProps {
   readonly store: PreviewStore;
@@ -50,17 +69,18 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
   const activeModelKm = offline ? null : formatModelResolutionKm(effectiveModelId);
   const buildModelLabel = offline ? 'This fixture' : build ? (MODEL_OPTIONS.find(option => option.modelId === build.manifest.model) ? cleanModelDisplayLabel(MODEL_OPTIONS.find(option => option.modelId === build.manifest.model)!.label) : build.manifest.model) : '';
   const buildKm = build && !offline ? formatModelResolutionKm(build.manifest.model) : null;
-  // Lines need a fine grid: on a coarse one the button stays and says why.
-  const linesBlocked = convergenceSupported && !convergenceLinesTraceable(build) ? `Needs a grid of 12 km or finer; ${buildModelLabel}${buildKm ? ` is ${buildKm}` : ' is coarser'}.` : undefined;
-  // The pilot's field where this build lacks it: its button shows unavailable and the legend says what is drawn instead.
-  const missingField = build && intent.requestedLayer && intent.requestedLayer !== intent.customLayer ? intent.requestedLayer : null;
-  const fieldNote = missingField ? `${buildModelLabel} has no ${fieldName(missingField)}; showing ${fieldName(intent.customLayer ?? 'lift')}.` : '';
+  // Lines need a fine grid: on a coarse one they stay on and say why nothing draws here.
+  const linesBlocked = convergenceSupported && !convergenceLinesTraceable(build) ? `${buildModelLabel} grid${buildKm ? ` (${buildKm})` : ''} too coarse here` : undefined;
+  // The pilot's Field where this build lacks it: it stays chosen, and the row and legend say what draws instead.
+  const chosenField = intent.requestedLayer ?? 'lift';
+  const missingField = build && intent.requestedLayer && rowField(intent.requestedLayer) !== rowField(intent.customLayer) ? intent.requestedLayer : null;
+  const fieldNote = missingField ? `Not in ${buildModelLabel}; showing ${fieldName(intent.customLayer ?? 'lift')}` : '';
   const displayed = overlay.displayed;
   const legendBuild = displayed?.build ?? null;
-  const linesOver = intent.convergenceLinesVisible && !intent.peeking && convergenceSupported && displayed?.layer !== 'bl-convergence';
+  const linesOver = intent.convergenceLinesVisible && !intent.peeking && displayed?.layer !== 'bl-convergence';
   const linesNote = !linesOver || !legendBuild ? null
-    : linesBlocked ? 'On, but this model\'s grid is too coarse to draw them.'
-    : convergenceLinesNote(legendBuild, intent.units);
+    : !convergenceSupported ? 'None on this model'
+    : linesBlocked ?? convergenceLinesNote(legendBuild, intent.units);
   const emblem = offline ? fixtureModel : (isAutoModel ? (activeBuild?.manifest.model ?? 'auto') : intent.model);
 
   const modelChoices: ReadonlyArray<{
@@ -148,7 +168,8 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           <FieldRow
             build={build}
             options={forecast.layers}
-            selected={intent.customLayer ?? 'lift'}
+            selected={chosenField}
+            elsewhere={fieldNote}
             theme={intent.theme}
             units={intent.units}
             reference={intent.reference}
@@ -178,11 +199,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
             onUnits={commands.setUnits}
           />
         </div>
-        {intent.peeking ? (
-          <div class="topbar-subrow">
-            <span id="peek-badge" role="status">Peeking</span>
-          </div>
-        ) : null}
       </header>
       <aside id="right-rail" aria-label="Map instruments">
         {offline ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
@@ -198,7 +214,6 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
         <ShortcutHelp />
       </aside>
-      <p id="location-status" role="status" hidden={!location.message} title={location.detail}>{location.message}</p>
       <BottomDock
         build={displayed?.build ?? null}
         layer={displayed?.layer ?? null}
@@ -237,20 +252,20 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         onAscentOnly={commands.setAscentOnly}
       />
       <div id="toasts">
-        {offline ? <p class="toast fixture-warning">SYNTHETIC FIXTURE — development data</p> : null}
-        <p id="horizon-notice" class="toast" role="status" hidden={!notices.horizon}>{notices.horizon}</p>
-        <p id="shortcut-hint" class="toast status" role="status" hidden={!notices.hint}>{notices.hint}</p>
-        <p id="new-run" class="toast status" role="status" hidden={!notices.newRun}>
+        {offline ? <Toast kind="warn">SYNTHETIC FIXTURE — development data</Toast> : null}
+        <Toast id="horizon-notice" kind="info" text={notices.horizon} />
+        <Toast id="shortcut-hint" kind="info" text={notices.hint} />
+        <Toast id="location-status" kind={location.busy ? 'busy' : 'info'} text={location.message} title={location.detail} />
+        <Toast id="new-run" kind="info" text={notices.newRun}>
           {notices.newRun} <button type="button" onClick={() => commands.updateRun()}>Update</button>
-        </p>
-        <p id="tile-error" class={notices.tileError ? 'toast error' : 'toast status'} role={notices.tileError ? 'alert' : 'status'} hidden={!notices.tileError}>{notices.tileError}</p>
-        <p id="error" class="toast error" role="alert" hidden={!notices.error}>{notices.error}</p>
+        </Toast>
+        <Toast id="tile-error" kind="error" text={notices.tileError} />
+        <Toast id="error" kind="error" text={notices.error} />
       </div>
       <p id="freshness" class="sr-only">{notices.freshness}</p>
       <PointCard
         open={point.open && !point.expanded}
-        location={point.location}
-        launch={!!point.site}
+        place={point.site ? point.location : ''}
         sectors={point.site?.wind}
         elevationM={point.elevationM ?? null}
         hour={point.validMs == null ? '' : cardHour(point.validMs, forecast.timeZone)}
@@ -261,6 +276,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
         onClose={commands.closePoint}
         onAction={commands.pointAction}
+        onCopy={commands.copyPointCoords}
       />
       <section
         id="point-card"

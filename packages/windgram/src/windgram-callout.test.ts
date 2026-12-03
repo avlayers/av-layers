@@ -6,7 +6,7 @@ import { renderWindgramSvg } from './svg.ts';
 import { analyzeHourCloudLayers, skyCoverageCode } from './windgram-clouds.ts';
 import { getWindgramCalloutRenderer } from './windgram-callout.ts';
 import { cloudOktasSegments } from './windgram-callout-tile-cells.ts';
-import { classifyParagliderWind } from './windgram-wind-tiers.ts';
+import { classifyParagliderWind } from '@av/contracts/units';
 import { mpsToKnots } from './windgram-format.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { FakeElement, fixture, point } from './windgram-test-fixture.ts';

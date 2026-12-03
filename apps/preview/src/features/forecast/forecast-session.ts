@@ -29,7 +29,7 @@ interface ForecastSessionOptions {
   /** The first discovery request, already in flight; consumed once when its model matches. */
   readonly handoff?: { model: ModelId; result: Promise<PinnedBuild | CatalogModelEntry[]>; controller: AbortController } | null;
   readonly writer: Pick<PreviewWriter, 'forecast' | 'intent' | 'notices'>;
-  readonly intent: () => Pick<PreviewIntent, 'model' | 'reference' | 'customLayer' | 'requestedTime'>;
+  readonly intent: () => Pick<PreviewIntent, 'model' | 'reference' | 'customLayer' | 'requestedLayer' | 'requestedTime'>;
   readonly center: () => GeoPoint;
   readonly bounds?: () => GeographicBounds | null;
   readonly globe?: () => boolean;
@@ -177,7 +177,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
     const viewBounds = options.bounds?.() ?? null;
     const time = Date.parse(intent().requestedTime ?? '');
-    const custom = intent().customLayer;
+    const custom = intent().requestedLayer;
     const layers = custom ? [custom, ...LIFT_LAYERS] : intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
     if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…' }); writer.forecast({ resolving: true }); }
     try {

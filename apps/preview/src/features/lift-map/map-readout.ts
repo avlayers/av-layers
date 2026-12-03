@@ -2,34 +2,47 @@ import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { fieldButton, STAR_POINTS } from '../../layers/channels';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
-import { shortLayerName } from '../forecast/forecast-model';
+import { climbSwatch, swatchHtml } from '../point/tier-colours';
 import type { NumericReadout } from './lift-map-overlay';
 
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
 const OFFSET_PX = 14;
 
-/**
- * One reading as its value in display units, or why there is none; a coarse value reads `≈`. Fields
- * other than Lift lead with their name, since Climb and Convergence share m/s, and an up/down field
- * signs its rising values.
- */
+/** One reading as its value in display units, or why there is none; a coarse value reads `≈` and an up/down field signs its rising values. */
 export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
-  const name = isLiftLayer(readout.layer) ? '' : `${shortLayerName(readout.layer)} `;
   if (readout.status !== 'valid' || readout.value === null) {
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
     const scalar = layerRecord(readout.layer).scalar;
-    return name + (status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status]);
+    return (status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status]);
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
-  return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
+  return `${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
+}
+
+const STAR = `<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="${STAR_POINTS}" fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
+/** A star rating to the half star below it. */
+const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
+
+/**
+ * A reading as the Windgram's inspection tile shows it: lift behind its `▲ TOL` badge, climb on the Windgram's
+ * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
+ */
+export function readoutHtml(readout: NumericReadout, units: UnitSystem): string {
+  if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ TOL</span>${readout.status === 'no-lift' ? 'No lift' : formatReadout(readout, units)}`;
+  if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>`;
+  const glyph = fieldButton(readout.layer).glyph.map(shape => `<${shape.tag} ${Object.entries(shape.attrs).map(([key, value]) => `${key}="${value}"`).join(' ')}/>`).join('');
+  const lead = `<svg class="readout-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>`;
+  const text = formatReadout(readout, units);
+  return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(readout.value)) : `<span>${text}</span>`);
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */
 function formatValue(value: number, unit: string, units: UnitSystem, digits: number): string {
-  if (unit === 'stars') return `${Math.floor(value * 2 + 1e-6) / 2}★`;
+  if (unit === 'stars') return `${halfStars(value)}★`;
   return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);
 }
 
@@ -61,7 +74,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
     const readout = options.read(pointer.lat, pointer.lon);
     if (!readout) { element.hidden = true; return; }
-    element.textContent = formatReadout(readout, options.units());
+    element.innerHTML = readoutHtml(readout, options.units());
     element.hidden = false;
     const width = element.offsetWidth, height = element.offsetHeight;
     // Flip to the pointer's other side near the right and bottom edges, which clip.

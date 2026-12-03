@@ -3,7 +3,7 @@ import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { localMinuteOfDay } from '../features/timeline/arrival-hour';
-import { DEFAULT_OVERLAYS, overlayIntent, rowField, type RowField } from '../features/controls/field-overlays';
+import { DEFAULT_OVERLAYS, overlayIntent, type RowField } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import type { PreviewContext } from './context';
@@ -85,9 +85,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       // The pilot's field where this build has it, else Lift; the request stays for the next build. Falling back to lift also moves opacity to lift's.
       const customLayer = validatedCustomLayer(current, ctx.intent().requestedLayer);
       if (customLayer === ctx.intent().customLayer) return;
-      // The Field drawn instead keeps its own look, so the request's look never lands in its set.
+      // The overlays stay the chosen Field's, so panning between models never switches them.
       writer.intent({ customLayer });
-      ops.showFieldOverlays(rowField(customLayer));
       ops.syncChannels();
     },
 

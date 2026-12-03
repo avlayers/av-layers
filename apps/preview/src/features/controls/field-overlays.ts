@@ -28,9 +28,6 @@ export const DEFAULT_OVERLAYS: Readonly<Record<RowField, OverlaySet>> = {
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
 /** Why a control does nothing; the row, the keys and the dock say it the same way. */
-export const MISSING_FIELD: Readonly<Record<Exclude<RowField, 'lift'>, string>> = {
-  'thermal-velocity': 'This model has no Climb', 'bl-convergence': 'This model has no Convergence', 'star-rating': 'This model has no star rating'
-};
 export const NO_WIND = 'This model has no wind to draw';
 export const ASCENT_OFF = 'Ascent only applies to the Convergence field';
 /** The layer the Convergence Field draws with terrain flow and wave left in. */

@@ -152,7 +152,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'wind-gust-10m': {},
   'bl-mean-wind-u': {},
   'bl-mean-wind-v': {},
-  // A Field; its lines also draw over any Field as the Conv lines layer.
+  // A Field; its lines also draw over any Field as Convergence lines.
   'bl-convergence': { shortName: 'Convergence', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: { stone: CONVERGENCE_VEIL, chart: CONVERGENCE_VEIL, classic: CONVERGENCE_VEIL, slate: CONVERGENCE_VEIL }, positiveWhenCoarse: true, lines: [0.49, 0.87],
@@ -168,7 +168,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS_DARK }, bands: STAR_BANDS,
-    bandLabels: ['1★', '2★', '3★', '4★', '5★'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★. Not a safety call: foehn, lee and valley winds are not checked'
+    bandLabels: ['1★', '2★', '3★', '4★', '5★'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★'
   } },
   'star-rating-reason': { hidden: true }
 };

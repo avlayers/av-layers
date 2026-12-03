@@ -22,6 +22,8 @@ export interface PreviewCommands {
   selectLayer(layer: 'lift' | LayerId): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */
   hint(text: string): void;
+  /** Copies the open point's coordinates as `lat, lon` decimal degrees, which other map apps paste. */
+  copyPointCoords(): void;
   /** Back to the Field shown before this one. */
   selectPreviousField(): void;
   prepareLayer(layer: 'lift' | LayerId): void;
@@ -39,8 +41,8 @@ export interface PreviewCommands {
   setPointViewMode?(mode: PointViewMode): void;
   selectFrame(index: number, history: 'none' | 'push' | 'replace'): void;
   locate(): void;
-  /** Starts loading the world's launches for search; resolves when `findSites` may find more than before. */
-  prepareSiteSearch(): Promise<void>;
+  /** Starts loading the world's launches for search; resolves when `findSites` may find more than before, false when they failed to load. */
+  prepareSiteSearch(): Promise<boolean>;
   /** Results for `query` measured from the map centre; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
   findSites(query: string, from?: GeoPoint): readonly SiteResultGroup[];
   /** The user's position for search, or null where the browser gives none. */

@@ -5,8 +5,8 @@ import { formatAway, formatPlace, type SiteHit, type SiteResultGroup } from './s
 interface SiteSearchProps {
   readonly units: UnitSystem;
   readonly disabled: boolean;
-  /** Starts loading the world's launches; resolves when a search may find more than before. */
-  readonly onPrepare: () => Promise<void>;
+  /** Starts loading the world's launches; resolves when a search may find more than before, false when they failed to load. */
+  readonly onPrepare: () => Promise<boolean>;
   /** Results for `query`; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
   readonly onFind: (query: string, from?: GeoPoint) => readonly SiteResultGroup[];
   /** The user's position, or null where the browser gives none. */
@@ -23,14 +23,14 @@ const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}
  */
 export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpen }: SiteSearchProps) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState(0), [loaded, setLoaded] = useState(0);
-  const [loading, setLoading] = useState(0), [mine, setMine] = useState<GeoPoint | 'asked' | 'none' | null>(null);
+  const [loading, setLoading] = useState(0), [failed, setFailed] = useState(false), [mine, setMine] = useState<GeoPoint | 'asked' | 'none' | null>(null);
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), opener = useRef<HTMLButtonElement>(null);
   /** Counts position requests and what ends them, so an answer applies only while its request is the latest. */
   const asked = useRef(0);
   const prepare = () => {
     setLoading(count => count + 1);
-    const done = () => { setLoading(count => count - 1); setLoaded(count => count + 1); };
-    void onPrepare().then(done, done);
+    const done = (ok: boolean) => { setLoading(count => count - 1); setLoaded(count => count + 1); setFailed(!ok); };
+    void onPrepare().then(done, () => done(false));
   };
   const close = (refocus: boolean) => { setOpen(false); setActive(0); setMine(null); asked.current++; if (refocus) opener.current?.focus(); };
   const locate = () => {
@@ -58,7 +58,10 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
     const hit = hits[index];
     if (hit) { close(false); onOpen(hit); } else if (nearMe && index === hits.length) locate();
   };
-  const status = typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch by that name')
+  // A failed index is no empty result: it says so and offers to try again.
+  const retry = !loading && failed && !hits.length;
+  const status = retry ? "Couldn't load launches"
+    : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch by that name')
     : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : mine === 'none' && nearMe ? 'Location unavailable' : '';
   useEffect(() => { if (open) box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [open, chosen]);
   let row = 0;
@@ -118,7 +121,9 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
               </button>
             ) : null}
           </div>
-          <p class="site-search-none" role="status" hidden={!status}>{status}</p>
+          <p class="site-search-none" role="status" hidden={!status}>
+            {status}{retry ? <button type="button" class="site-search-retry" onClick={() => { prepare(); input.current?.focus(); }}>Retry</button> : null}
+          </p>
         </div>
       ) : null}
     </div>

@@ -2,7 +2,7 @@ import type { GeoPoint } from '@av/client';
 import { isPhoneLayout } from '../../platform/layout';
 
 /** Width of the desktop card. */
-const CARD_WIDTH = 392;
+const CARD_WIDTH = 350;
 /** The gap between the point and the card's tail, the left margin, and the right rail's column. */
 const GAP = 18, EDGE = 12, RIGHT_RESERVE = 64;
 
@@ -50,7 +50,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock');
     const top = (topbar ? topbar.getBoundingClientRect().bottom - container.getBoundingClientRect().top : 0) + 8;
     const bottom = (dock ? dock.getBoundingClientRect().top - container.getBoundingClientRect().top : height) - 8;
-    const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 170);
+    const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 106);
     node.dataset.side = side;
     if (!place) { node.dataset.offscreen = 'true'; return; }
     node.removeAttribute('data-offscreen');

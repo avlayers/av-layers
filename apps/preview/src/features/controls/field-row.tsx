@@ -2,23 +2,31 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
 import type { PinnedBuild, UnitSystem } from '@av/client';
-import { fieldButton, weatherChannel, type WeatherChannelKey } from '../../layers/channels';
+import { fieldButton, STAR_POINTS, weatherChannel, type WeatherChannelKey } from '../../layers/channels';
 import { liftLayerFor, type AltitudeReference } from '../../layers/registry';
 import { THEME_OPTIONS, type MapTheme } from '../../themes/registry';
 import type { LayerOption } from '../forecast/forecast-model';
 import { compactWindHeight, type WindHeight, type WindStatus, type WindStyle } from '../wind/wind-model';
-import { StarGlyph } from '../point/point-card';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, ALL_MOTION_OFF, ASCENT_OFF, MISSING_FIELD, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField, type RowField } from './field-overlays';
+import { ALL_MOTION_LAYER, ALL_MOTION_OFF, ASCENT_OFF, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 
 type Field = 'lift' | LayerId;
 /** A press this long on a Field shows what it is instead of choosing it. */
 const PRESS_MS = 400;
-const SEGMENT_NAMES: Record<RowField, string> = { lift: 'Lift', 'thermal-velocity': 'Climb', 'bl-convergence': 'Conv', 'star-rating': 'Stars' };
 
-function Glyph({ shapes, size = 18 }: { shapes: readonly { tag: string; attrs: Record<string, string> }[]; size?: number }) {
+/** The Stars Field's yellow star. */
+function StarGlyph({ size }: { size: number }) {
+  return (
+    <svg class="star-glyph" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <polygon points={STAR_POINTS} fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round" />
+    </svg>
+  );
+}
+
+/** A 24×24 stroked glyph from its shapes (`channels.ts`). */
+export function Glyph({ shapes, size = 18 }: { shapes: readonly { tag: string; attrs: Record<string, string> }[]; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={1.9} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       {shapes.map((shape, index) => h(shape.tag, { key: index, ...shape.attrs }))}
@@ -29,7 +37,10 @@ function Glyph({ shapes, size = 18 }: { shapes: readonly { tag: string; attrs: R
 interface FieldRowProps {
   readonly build: PinnedBuild | null;
   readonly options: readonly LayerOption[];
+  /** The Field the pilot chose; it stays chosen where this view's model lacks it. */
   readonly selected: Field;
+  /** Why the chosen Field is not drawn here ("Not in GFS; showing Lift"), or empty. */
+  readonly elsewhere: string;
   readonly theme: MapTheme;
   readonly units: UnitSystem;
   readonly reference: AltitudeReference;
@@ -50,7 +61,7 @@ interface FieldRowProps {
   readonly channelStatus: Partial<Record<WeatherChannelKey, WindStatus>>;
   readonly onPrepare: (field: Field) => void;
   readonly onSelect: (field: Field) => void;
-  /** A dimmed control was pressed: says why it does nothing. */
+  /** A control that does nothing was pressed: says why. */
   readonly onHint: (text: string) => void;
   readonly onToggle: (channel: WeatherChannelKey) => void;
   readonly onPrepareChannel: (channel: WeatherChannelKey) => void;
@@ -62,8 +73,8 @@ interface FieldRowProps {
 }
 
 /**
- * One row: the Field (Lift, Climb, Conv, Stars; one draws at a time), the wind, cloud and rain toggles,
- * and ⋯ for the rest. Every slot keeps its place: a Field or overlay this model lacks stays, dimmed, and says why.
+ * One row: the Field (Lift, Climb, Convergence, Stars as glyphs; one draws at a time), the wind, cloud and rain toggles,
+ * and ⋯ for the rest. A Field or overlay the model in view lacks stays chosen, marked, and draws where a model has it.
  */
 export function FieldRow(props: FieldRowProps) {
   const [inspected, setInspected] = useState<Field | null>(null);
@@ -82,16 +93,15 @@ export function FieldRow(props: FieldRowProps) {
   }, [inspected]);
 
   const available = (field: Field) => props.options.some(option => option.id === field);
-  const missing = (field: RowField) => field === 'lift' ? '' : MISSING_FIELD[field];
   const card = inspected ? fieldButton(inspected) : null;
   const shownField = rowField(props.selected === 'lift' ? null : props.selected), allMotion = props.selected === ALL_MOTION_LAYER;
   const ascentReason = shownField === 'bl-convergence' ? null : ASCENT_OFF;
-  const allMotionReason = shownField !== 'bl-convergence' ? ALL_MOTION_OFF : available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION;
-  const linesReason = !props.convergenceSupported ? 'This model has no convergence lines' : props.linesBlocked ?? null;
+  const allMotionReason = shownField === 'bl-convergence' ? null : ALL_MOTION_OFF;
+  const linesHere = !props.convergenceSupported ? 'No lines on this model' : props.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
     const channel = weatherChannel(key), blocked = key === 'wind' && !props.windSupported ? NO_WIND : null;
-    const shown = on && !props.peeking && !blocked, state = shown ? props.channelStatus[key] : undefined;
+    const shown = on && !props.peeking && !blocked && !props.disabled, state = shown ? props.channelStatus[key] : undefined;
     return (
       <button
         key={key} id={channel.id} type="button"
@@ -106,10 +116,14 @@ export function FieldRow(props: FieldRowProps) {
       </button>
     );
   };
-  const switchRow = (id: string, label: string, glyph: readonly { tag: string; attrs: Record<string, string> }[], on: boolean, reason: string | null, act: () => void) => (
-    <button id={id} type="button" role="switch" class="more-row" aria-checked={on && !reason} aria-disabled={reason ? 'true' : undefined} title={reason ?? undefined}
+  // `reason` refuses the switch; `elsewhere` lets it switch and says, while on, why nothing draws in this view.
+  const switchRow = (id: string, label: string, glyph: readonly { tag: string; attrs: Record<string, string> }[], on: boolean, reason: string | null, act: () => void, elsewhere: string | null = null) => (
+    <button id={id} type="button" role="switch" class="more-row" aria-checked={on && !reason} aria-disabled={reason ? 'true' : undefined}
+      title={reason ?? (on && elsewhere ? elsewhere : undefined)} aria-description={on && elsewhere ? elsewhere : undefined}
       onClick={() => { if (reason) props.onHint(reason); else act(); }}>
-      <Glyph shapes={glyph} /><span class="more-row-label">{label}</span><span class="more-switch" aria-hidden="true" />
+      <Glyph shapes={glyph} /><span class="more-row-label">{label}</span>
+      {on && elsewhere ? <span class="more-row-note" aria-hidden="true">Not here</span> : null}
+      <span class="more-switch" aria-hidden="true" />
     </button>
   );
 
@@ -117,15 +131,15 @@ export function FieldRow(props: FieldRowProps) {
     <div id="field-row" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
-          const has = available(field), selected = has && field === shownField;
+          const has = available(field), selected = field === shownField, away = selected && !has;
           const legend = has && props.build ? legendModel(props.build, field === 'lift' ? liftLayerFor(props.reference) : field, props.units, props.theme) : null;
-          const record = fieldButton(field), name = SEGMENT_NAMES[field];
+          const record = fieldButton(field);
           return (
             <button
               key={field} type="button" data-field={field}
-              class={`layer-button${selected ? ' is-selected' : ''}${has ? '' : ' is-unavailable'}`}
-              aria-pressed={selected} aria-disabled={has ? undefined : 'true'}
-              aria-label={has ? name : `${name}: ${missing(field)}`} title={has ? undefined : missing(field)}
+              class={`layer-button${selected ? ' is-selected' : ''}${has ? '' : ' is-elsewhere'}`}
+              aria-pressed={selected} aria-label={record.title}
+              aria-description={away ? props.elsewhere : undefined}
               aria-keyshortcuts={field === 'star-rating' ? 'K' : record.shortcut} disabled={props.disabled}
               onPointerEnter={event => { if (event.pointerType === 'touch') return; clearLeave(); if (has) props.onPrepare(field); setInspected(field); }}
               onPointerLeave={event => { if (event.pointerType !== 'touch') { clearLeave(); leave.current = setTimeout(() => setInspected(null), 150); } }}
@@ -143,18 +157,13 @@ export function FieldRow(props: FieldRowProps) {
                 // A long press showed what the Field is; it does not choose it.
                 const held = press.current; press.current = null;
                 if (held?.shown && held.field === field) return;
-                // The Field already drawn stays as it is: Convergence keeps its Terrain and wave switch.
-                if (has && field === shownField) return;
-                if (has) props.onSelect(field); else { setInspected(null); props.onHint(missing(field)); }
+                // The chosen Field stays as it is: Convergence keeps its Terrain and wave switch.
+                if (selected) return;
+                props.onSelect(field);
               }}
             >
-              {field === 'star-rating' ? <StarGlyph size={20} grey={!has} /> : (
-                <>
-                  <span class="segment-name">{name}</span>
-                  <span class="segment-glyph"><Glyph shapes={record.glyph} size={16} /></span>
-                </>
-              )}
-              <span class="field-ramp" style={{ background: legend ? spectrumGradientCss(legend.stops) : 'transparent' }} aria-hidden="true" />
+              {field === 'star-rating' ? <StarGlyph size={20} /> : <Glyph shapes={record.glyph} size={20} />}
+              {legend ? <span class="field-ramp" style={{ background: spectrumGradientCss(legend.stops) }} aria-hidden="true" /> : null}
             </button>
           );
         })}
@@ -167,9 +176,9 @@ export function FieldRow(props: FieldRowProps) {
           <svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="2" /><circle cx="9" cy="2" r="2" /><circle cx="16" cy="2" r="2" /></svg>
         </summary>
         <div class="more-pop" role="group" aria-label="More overlays and settings">
-          {switchRow('toggle-isobars', 'Isobars', weatherChannel('isobars').glyph, props.isobarsVisible, null, () => props.onToggle('isobars'))}
-          {switchRow('toggle-convergence-lines', 'Conv lines', weatherChannel('convergenceLines').glyph, props.convergenceLinesVisible, linesReason, () => props.onToggle('convergenceLines'))}
-          {switchRow('toggle-all-motion', 'Terrain and wave', [{ tag: 'path', attrs: { d: 'M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8' } }], allMotion, allMotionReason, () => props.onSelect(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER))}
+          {switchRow('toggle-isobars', weatherChannel('isobars').shortLabel, weatherChannel('isobars').glyph, props.isobarsVisible, null, () => props.onToggle('isobars'))}
+          {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, props.convergenceLinesVisible, null, () => props.onToggle('convergenceLines'), linesHere)}
+          {switchRow('toggle-all-motion', 'Terrain and wave', [{ tag: 'path', attrs: { d: 'M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8' } }], allMotion, allMotionReason, () => props.onSelect(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER), available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION)}
           {switchRow('toggle-ascent', 'Ascent only', [{ tag: 'path', attrs: { d: 'M12 20V4M5 11l7-7 7 7' } }], props.ascentOnly, ascentReason, () => props.onAscentOnly(!props.ascentOnly))}
           <div class="more-row" role="group" aria-label="Wind style">
             <span class="more-row-label">Wind</span>
@@ -185,8 +194,8 @@ export function FieldRow(props: FieldRowProps) {
                 : <svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><rect x="1" width="3" height="12" rx="1" /><rect x="6" width="3" height="12" rx="1" /></svg>}
             </button>
           </div>
-          <div class="more-row more-themes" role="group" aria-label="Map style ([ and ])">
-            <span class="more-row-label">Map</span>
+          <div class="more-row more-themes" role="group" aria-label="Theme ([ and ])">
+            <span class="more-row-label">Theme</span>
             <span class="more-swatches">
               {THEME_OPTIONS.map(option => (
                 <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === props.theme} aria-label={option.label} title={option.label}
@@ -210,7 +219,7 @@ export function FieldRow(props: FieldRowProps) {
             {inspected === 'star-rating' ? <kbd class="hover-card-kbd">K</kbd> : card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
           </div>
           <p class="hover-card-detail">{card.detail(props.theme)}</p>
-          {!available(inspected) && (ROW_FIELDS as readonly Field[]).includes(inspected) ? <p class="hover-card-detail hover-card-blocked">{missing(inspected as RowField)}.</p> : null}
+          {inspected === shownField && !available(inspected) && props.elsewhere ? <p class="hover-card-detail hover-card-blocked">{props.elsewhere}</p> : null}
         </div>
       ) : null}
     </div>
