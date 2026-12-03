@@ -81,6 +81,20 @@
   [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
   [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
 }
+/* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
+@media (max-height: 560px) and (orientation: landscape) {
+  [data-route] .route-strip {
+    left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
+    width: 340px; transform: none;
+  }
+  .route-strip[data-sheet="full"] .route-profile { height: 124px; }
+  /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
+  .route-pop { right: auto; left: calc(100% + 16px); bottom: -6px; max-height: calc(100vh - 16px); }
+  .route-tool.route-wide, .route-times { display: none; }
+  .route-tool { min-width: 44px; height: 44px; }
+  .route-row > .route-narrow { display: block; }
+  [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
+}
 /* A phone keeps the verdict and distance whole; the hour row and the profile carry the times. */
 @media (max-width: 520px) { .route-times { display: none; } }
 @media (max-width: 400px) {

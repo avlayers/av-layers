@@ -3,7 +3,7 @@ import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
-import { FINE_MEDIA } from '../../platform/layout';
+import { FINE_MEDIA, SIDE_PANEL_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, type Turnpoint } from './route-model';
 import { roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
@@ -114,7 +114,7 @@ export function RouteStrip(props: StripProps) {
     <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet} data-loading={props.loading ? '' : undefined}>
       <Grabber sheet={sheet} onSheet={actions.sheet} />
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
-        {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full'} onScrub={actions.scrub} />
+        {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full' && !matchMedia(SIDE_PANEL_MEDIA).matches} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true" />}
         {props.drawing ? <p class="route-note" role="status" aria-label="Draw the route"><Glyph id="draw" width={28} height={28} /></p> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} onStart={actions.startAt} />

@@ -260,15 +260,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   };
 }
 
-/** The opening route: across the map clear of the top bar and the strip, a fifth of its width each side of the centre. */
+/** The opening route: across the map left free by the top bar and the strip, a fifth of its width each side of its centre. */
 function defaultLine(map: Map, scale = 1): Turnpoint[] {
-  const box = map.getContainer().getBoundingClientRect(), doc = map.getContainer().ownerDocument;
-  const top = (doc.querySelector('#topbar')?.getBoundingClientRect().bottom ?? box.top) - box.top;
-  const bottom = (doc.querySelector('#route-strip')?.getBoundingClientRect().top ?? box.top + box.height * 0.6) - box.top;
-  const y = (top + bottom) / 2;
+  const box = map.getContainer().getBoundingClientRect(), free = freeArea(map), y = (free.top + free.bottom) / 2;
   // `scale`: the map is about to zoom out about its centre by this factor; place the line where it will land.
-  const cx = box.width / 2, cy = box.height / 2;
-  const [a, b] = [box.width * 0.3, box.width * 0.7].map(x => { const at = map.unproject([cx + (x - cx) * scale, cy + (y - cy) * scale]).wrap(); return { lat: at.lat, lon: at.lng }; });
+  const cx = box.width / 2, cy = box.height / 2, w = free.right - free.left;
+  const [a, b] = [free.left + w * 0.3, free.left + w * 0.7].map(x => { const at = map.unproject([cx + (x - cx) * scale, cy + (y - cy) * scale]).wrap(); return { lat: at.lat, lon: at.lng }; });
   return [a!, shortened(a!, b!)];
 }
 
@@ -379,9 +376,20 @@ function inView(map: Map, points: readonly Turnpoint[]): boolean {
 function fitRoute(map: Map, points: readonly Turnpoint[]): void {
   if (points.length < 2) return;
   const lats = points.map(p => p.lat), lons = points.map(p => p.lon);
-  const box = map.getContainer().getBoundingClientRect();
-  const bottom = Math.min(box.height * 0.5, box.height - (document.querySelector('#route-strip')?.getBoundingClientRect().top ?? box.height * 0.6) + 24);
+  const box = map.getContainer().getBoundingClientRect(), free = freeArea(map);
   map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
-    padding: { top: 80, bottom: Math.max(60, bottom), left: 40, right: 72 }, maxZoom: 12, duration: 0
+    padding: { top: free.top + 40, bottom: Math.max(60, box.height - free.bottom + 24), left: free.left + 40, right: 72 }, maxZoom: 12, duration: 0
   });
+}
+
+/**
+ * The map left to the route, in container pixels: below the top bar, and beside the strip where it is a side panel
+ * (a phone on its side) or above it where it runs along the bottom.
+ */
+function freeArea(map: Map): { left: number; top: number; right: number; bottom: number } {
+  const box = map.getContainer().getBoundingClientRect(), doc = map.getContainer().ownerDocument;
+  const bar = doc.querySelector('#topbar')?.getBoundingClientRect(), strip = doc.querySelector('#route-strip')?.getBoundingClientRect();
+  const top = bar && bar.height > 0 ? Math.max(0, bar.bottom - box.top) : 0;
+  if (strip && strip.top - box.top < box.height * 0.3 && strip.right < box.left + box.width * 0.6) return { left: strip.right - box.left, top, right: box.width, bottom: box.height };
+  return { left: 0, top, right: box.width, bottom: Math.min(box.height, Math.max(top + 120, (strip?.top ?? box.top + box.height * 0.6) - box.top)) };
 }
