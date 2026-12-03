@@ -80,6 +80,8 @@ interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number;
 interface Family { kind: NumericMapKind; group: string; layer: LayerId }
 
 const mosaicIds = new WeakMap<MosaicBox, number>();
+/** The nearest of `size` cells to grid coordinate `value`. */
+const clampCell = (value: number, size: number): number => Math.min(size - 1, Math.max(0, Math.round(value)));
 let nextMosaicId = 0;
 /** A number unique to each mosaic object, for preview keys. */
 const mosaicId = (mosaic: MosaicBox) => { let id = mosaicIds.get(mosaic); if (id === undefined) mosaicIds.set(mosaic, id = ++nextMosaicId); return id; };
@@ -551,7 +553,7 @@ export class LiftMapOverlay implements LiftSurface {
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) {
-      const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : Math.round(point.x), cy = Math.round(point.y), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
+      const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : clampCell(point.x, grid.width), cy = clampCell(point.y, grid.height), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
       return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
     }
     return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 ? { hazardNearby: true as const } : {} };

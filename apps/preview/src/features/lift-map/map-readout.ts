@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, type ApiClient, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
@@ -7,6 +7,7 @@ import { glyphHtml, type GlyphId } from '../../ui/glyphs';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
 import type { NumericReadout } from './lift-map-overlay';
+import type { StarHazards } from '../point/star-hazards';
 
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
@@ -25,12 +26,25 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
 }
 
 const STAR = glyphHtml('star', { width: 14, height: 14 });
-const READOUT_GLYPH = { class: 'readout-glyph', width: 15, height: 15, 'stroke-width': '2.2' } as const;
+
 /** A hatched star cell's hazards as glyphs, or null until they are known. */
 export type HazardLookup = (readout: NumericReadout) => readonly GlyphId[] | null;
+const ROW_GLYPH = { width: 15, height: 15, 'stroke-width': '2.2' } as const, READOUT_GLYPH = { ...ROW_GLYPH, class: 'readout-glyph' };
 /** The map's hazard hatch as a chip, holding the hazards' glyphs once they are known. */
 const hazardBadge = (glyphs: readonly GlyphId[] | null): string =>
-  `<span class="readout-hazard"${glyphs?.length ? '' : ' data-hatch=""'}>${(glyphs ?? []).map(id => glyphHtml(id, { width: 15, height: 15, 'stroke-width': '2.2' })).join('')}</span>`;
+  `<span class="readout-hazard"${glyphs?.length ? '' : ' data-hatch=""'}>${(glyphs ?? []).map(id => glyphHtml(id, ROW_GLYPH)).join('')}</span>`;
+
+/** `StarHazards` as a lookup that loads it with the first hatched cell; `repaint` runs when hazards land. */
+export function lazyHazardLookup(api: Pick<ApiClient, 'samples'>, repaint: () => void, signal: AbortSignal): HazardLookup {
+  let hazards: StarHazards | 'loading' | null = null;
+  return reading => {
+    if (hazards === 'loading') return null;
+    if (hazards || !reading.hazardCell) return hazards?.glyphs(reading) ?? null;
+    hazards = 'loading';
+    import('../point/star-hazards').then(({ StarHazards }) => { hazards = new StarHazards(api, repaint, signal); repaint(); }, () => { hazards = null; });
+    return null;
+  };
+}
 /** A star rating to the half star below it. */
 const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 
