@@ -11,6 +11,12 @@ it('reads stored row toggles and ⋯ switches flag by flag over the defaults, an
   for (const text of [null, '', '{', '"x"', JSON.stringify({ sets: 3, more: 4, last: 'nope' })]) expect(parseStoredFields(text)).toEqual(empty);
 });
 
+it('carries isobars over from the per-Field sets stored before the ⋯ switches were shared', () => {
+  const old = (last: string) => parseStoredFields(JSON.stringify({ sets: { lift: { isobars: true, convergenceLines: false }, 'bl-convergence': { ascentOnly: false } }, last })).more;
+  expect(old('lift')).toEqual({ ...DEFAULT_MORE, isobars: true });
+  expect(old('bl-convergence')).toEqual(DEFAULT_MORE);
+});
+
 it('starts with terrain and wave, ascent only and convergence lines on', () => {
   expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true });
 });

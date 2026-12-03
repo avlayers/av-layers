@@ -1,4 +1,4 @@
-import { convergenceLayer, moreOf, overlaysOf, rowField } from '../features/controls/field-overlays';
+import { convergenceLayer, overlaysOf, rowField, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable, validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -75,8 +75,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     const stored = preferences.fields();
     preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: field });
   };
-  /** Stores the shown ⋯ switches for every Field. */
-  const saveMore = (): void => { preferences.setFields({ ...preferences.fields(), more: moreOf(ctx.intent()) }); };
+  /** Stores one ⋯ switch for every Field; the others keep their stored state, whatever a link shows now. */
+  const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
   const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>): void => {
     live.timeline?.cancelGesture();
@@ -151,18 +151,19 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       writer.intent({ [key]: !cur[key], peeking: false });
       ops.syncChannels();
       ops.writeUrl('replace');
-      if (channel === 'isobars' || channel === 'convergenceLines') saveMore();
+      if (channel === 'isobars') saveMore({ isobars: !cur.isobarsVisible });
+      else if (channel === 'convergenceLines') saveMore({ convergenceLines: !cur.convergenceLinesVisible });
       else if (channel !== 'lift') saveOverlays();
     },
     setAscentOnly(ascentOnly) {
       writer.intent({ ascentOnly });
       ops.syncChannels();
       ops.writeUrl('replace');
-      saveMore();
+      saveMore({ ascentOnly });
     },
     setTerrainWave(terrainWave) {
       writer.intent({ terrainWave });
-      saveMore();
+      saveMore({ terrainWave });
       if (rowField(chosen()) === 'bl-convergence') commands.selectLayer('bl-convergence');
     },
     setPeeking(peeking) {

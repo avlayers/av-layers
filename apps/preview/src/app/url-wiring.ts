@@ -7,8 +7,9 @@ import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
+import { convergenceLayer, rowField } from '../features/controls/field-overlays';
 
-/** Writes the view into the URL and restores it on back/forward, with the same precedence as startup. */
+/** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the ⋯ settings. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer } = ctx.store, { live, history, state } = ctx;
   return {
@@ -48,18 +49,18 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       live.timeline?.cancelGesture();
       const urlState = history.read(window.location.search), change = history.beginRestore();
       try {
-        const display = resolveDisplay(urlState, ctx.startup.preferences);
-        const requestedLayer = visibleCustomLayer(urlState.layer);
+        const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent();
+        // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
+        const linked = visibleCustomLayer(urlState.layer);
+        const requestedLayer = rowField(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
         writer.intent({
           reference: urlState.reference, requestedLayer,
-          customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== ctx.intent().model)),
-          theme: display.theme, opacityChoices: { ...ctx.intent().opacityChoices, ...display.opacityChoices },
-          liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible,
-          isobarsVisible: display.isobarsVisible, convergenceLinesVisible: display.convergenceLinesVisible, ascentOnly: display.ascentOnly, terrainWave: display.terrainWave, peeking: false
+          customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== cur.model)),
+          opacityChoices: { ...cur.opacityChoices, ...display.opacityChoices },
+          liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
         });
         ops.syncChannels();
-        if (display.units !== ctx.intent().units) ops.setUnits(display.units);
-        live.wind?.restore({ visible: display.windVisible, style: display.windStyle, height: display.windHeight });
+        live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight });
         // The entry's flying site replaces the one shown; a point that is no site stays.
         const shown = live.point?.site() ?? null;
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();

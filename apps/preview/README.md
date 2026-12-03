@@ -49,7 +49,8 @@ accent fill. On a phone the row sits above the dock. A Field the model in view
 lacks stays chosen, hatched, while Lift draws. Each Field remembers its wind,
 cloud and rain toggles; the ⋯ switches (isobars, convergence lines, terrain and
 wave, ascent only) hold for every Field and start on, isobars aside. A switch
-that draws nothing in the view keeps its state, dimmed. Both live in
+that draws nothing in the view keeps its state, dimmed, and Back and Forward
+leave the ⋯ settings as they are. Both live in
 `av.fields.v1`, and the app opens on the Field chosen last unless a link names
 one. Links carry every
 overlay flag; a view link without them shows the defaults. Clouds and rain draw

@@ -129,7 +129,6 @@
   }
   .more-row:last-child { border-bottom: 0; }
   div.more-row { cursor: default; }
-  .more-row[aria-disabled="true"] { color: var(--av-text-muted); cursor: not-allowed; }
   .more-row-label { flex: 1; white-space: nowrap; }
   /* Kept as set, dimmed where it draws nothing in this view; the row never changes size. */
   .more-row[data-idle] { color: var(--av-text-muted); }

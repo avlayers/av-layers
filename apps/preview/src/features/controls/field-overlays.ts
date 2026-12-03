@@ -61,6 +61,15 @@ const flags = <T extends object>(value: unknown, base: T): T => {
   return Object.fromEntries(Object.entries(base).map(([key, fallback]) => [key, typeof raw[key] === 'boolean' ? raw[key] : fallback])) as T;
 };
 
+/**
+ * Before `more`, each Field kept its own ⋯ switches. Isobars on was always the pilot's choice, so the last Field's
+ * carries over; the old off defaults for lines and ascent only give way to the new on defaults.
+ */
+function legacyMore(sets: unknown, last: RowField | null): Partial<MoreSet> {
+  const shown = last && sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[last] : undefined;
+  return shown && typeof shown === 'object' ? { isobars: (shown as Record<string, unknown>).isobars } as Partial<MoreSet> : {};
+}
+
 export function parseStoredFields(text: string | null): StoredFields {
   const empty: StoredFields = { sets: {}, more: DEFAULT_MORE, last: null };
   try {
@@ -72,17 +81,14 @@ export function parseStoredFields(text: string | null): StoredFields {
       const value = sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[field] : undefined;
       if (value && typeof value === 'object') parsed[field] = flags(value, DEFAULT_OVERLAYS[field]);
     }
-    return { sets: parsed, more: flags(more, DEFAULT_MORE), last: isRowField(last) ? last : null };
+    const shownLast = isRowField(last) ? last : null;
+    return { sets: parsed, more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE), last: shownLast };
   } catch { return empty; }
 }
 
 /** The row toggles the view shows now. */
 export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVisible' | 'rainVisible'>): OverlaySet =>
   ({ wind: intent.windVisible, clouds: intent.cloudsVisible, rain: intent.rainVisible });
-
-/** The ⋯ switches the view shows now. */
-export const moreOf = (intent: Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly'>): MoreSet =>
-  ({ isobars: intent.isobarsVisible, convergenceLines: intent.convergenceLinesVisible, terrainWave: intent.terrainWave, ascentOnly: intent.ascentOnly });
 
 /** Row toggles and ⋯ switches as the intent fields they set; wind goes through the wind wiring instead. */
 export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
