@@ -177,7 +177,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
     const viewBounds = options.bounds?.() ?? null;
     const time = Date.parse(intent().requestedTime ?? '');
-    const custom = intent().requestedLayer ?? intent().customLayer;
+    const custom = intent().requestedLayer;
     const layers = custom ? [custom, ...LIFT_LAYERS] : intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
     if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…' }); writer.forecast({ resolving: true }); }
     try {

@@ -72,7 +72,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
   // Lines need a fine grid: on a coarse one they stay on and say why nothing draws here.
   const linesBlocked = convergenceSupported && !convergenceLinesTraceable(build) ? `${buildModelLabel} grid${buildKm ? ` (${buildKm})` : ''} too coarse here` : undefined;
   // The pilot's Field where this build lacks it: it stays chosen, and the row and legend say what draws instead.
-  const chosenField = intent.requestedLayer ?? intent.customLayer ?? 'lift';
+  const chosenField = intent.requestedLayer ?? 'lift';
   const missingField = build && intent.requestedLayer && intent.requestedLayer !== intent.customLayer ? intent.requestedLayer : null;
   const fieldNote = missingField ? `Not in ${buildModelLabel}; showing ${fieldName(intent.customLayer ?? 'lift')}` : '';
   const displayed = overlay.displayed;

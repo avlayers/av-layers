@@ -18,9 +18,9 @@ export const windSwatch = (speedMps: number | null): Swatch | null => {
   return { bg, ink: ink(bg) };
 };
 
-/** A thermal updraft's colour: the Windgram's band for its climb after glider sink; none when that is not above zero. */
-export const climbSwatch = (updraftMps: number | null): Swatch | null => {
-  const band = updraftClimbBand(updraftMps);
+/** The Climb Field's colour: the Windgram's band for the peak net climb it draws from that w*; none when below zero. */
+export const climbSwatch = (thermalVelocityMps: number | null): Swatch | null => {
+  const band = updraftClimbBand(thermalVelocityMps);
   return band ? { bg: band.color, ink: ink(band.color) } : null;
 };
 

@@ -131,7 +131,7 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
 }
 
 /** What limits an hour's stars, or its hazard, in a pilot's words. */
-const STAR_WHY: Readonly<Record<StarFactor, string>> = {
+export const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   night: 'night', 'no-thermals': 'no thermals', 'cloud-too-low': 'cloud too low', climb: 'limited by climb', height: 'limited by height',
   'strong-thermals': 'strong, rough thermals', 'wind-aloft': 'strong wind aloft', gusts: 'gusts', storms: 'storm risk',
   'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'no storm or rain data',

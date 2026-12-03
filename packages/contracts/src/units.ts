@@ -1,4 +1,4 @@
-import { DEFAULT_SOARING_PARAMETERS } from '@av/soaring/parameters';
+import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
 
 export const KPH_PER_MPS = 3.6;
 export const MPH_PER_MPS = 3600 / 1609.344;
@@ -68,7 +68,7 @@ export function classifyParagliderWind(speedMps: number | null): ParagliderWindL
 }
 
 /**
- * The Windgram's 6-band net-climb scale (modelled updraft minus 1.2 m/s glider sink), in m/s:
+ * The Windgram's 6-band net-climb scale (modelled updraft minus `SINK_RATE_MPS` glider sink), in m/s:
  * 0.75 / 1.5 / 2.5 / 3.5 / 4.5 m/s ≈ 150 / 295 / 490 / 690 / 885 ft/min.
  */
 export const CLIMB_BANDS = [
@@ -80,8 +80,8 @@ export const CLIMB_BANDS = [
   { className: 'wg-climb-booming', minMps: 4.5, maxMps: Infinity, color: '#b91c5c', label: 'Booming' },
 ] as const;
 
-/** The climb band of a thermal updraft once the glider's sink is taken off, or null when that net climb is not above zero. */
-export function updraftClimbBand(updraftMps: number | null): (typeof CLIMB_BANDS)[number] | null {
-  const net = updraftMps === null ? NaN : updraftMps - DEFAULT_SOARING_PARAMETERS.sinkRateMps;
+/** The band of the peak net climb the Windgram draws for a convective velocity w*, or null when that climb is not above zero. */
+export function updraftClimbBand(thermalVelocityMps: number | null): (typeof CLIMB_BANDS)[number] | null {
+  const net = thermalVelocityMps === null ? NaN : thermalVelocityMps * LENSCHOW_F_MAX - SINK_RATE_MPS;
   return net > 0 ? CLIMB_BANDS.find(band => net < band.maxMps) ?? null : null;
 }

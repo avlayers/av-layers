@@ -5,28 +5,22 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { fieldButton, STAR_POINTS } from '../../layers/channels';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
 import { climbSwatch, swatchHtml } from '../point/tier-colours';
-import { shortLayerName } from '../forecast/forecast-model';
 import type { NumericReadout } from './lift-map-overlay';
 
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
 const OFFSET_PX = 14;
 
-/**
- * One reading as its value in display units, or why there is none; a coarse value reads `≈`. Fields
- * other than Lift lead with their name, since Climb and Convergence share m/s, and an up/down field
- * signs its rising values.
- */
-export function formatReadout(readout: NumericReadout, units: UnitSystem, named = true): string {
-  const name = isLiftLayer(readout.layer) || !named ? '' : `${shortLayerName(readout.layer)} `;
+/** One reading as its value in display units, or why there is none; a coarse value reads `≈` and an up/down field signs its rising values. */
+export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
   if (readout.status !== 'valid' || readout.value === null) {
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
     const scalar = layerRecord(readout.layer).scalar;
-    return name + (status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status]);
+    return (status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status]);
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
-  return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
+  return `${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
 }
 
 const STAR = `<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="${STAR_POINTS}" fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
@@ -42,7 +36,7 @@ export function readoutHtml(readout: NumericReadout, units: UnitSystem): string 
   if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>`;
   const glyph = fieldButton(readout.layer).glyph.map(shape => `<${shape.tag} ${Object.entries(shape.attrs).map(([key, value]) => `${key}="${value}"`).join(' ')}/>`).join('');
   const lead = `<svg class="readout-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>`;
-  const text = formatReadout(readout, units, false);
+  const text = formatReadout(readout, units);
   return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(readout.value)) : `<span>${text}</span>`);
 }
 

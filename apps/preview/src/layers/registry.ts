@@ -146,7 +146,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'wind-gust-10m': {},
   'bl-mean-wind-u': {},
   'bl-mean-wind-v': {},
-  // A Field; its lines also draw over any Field as the Conv lines layer.
+  // A Field; its lines also draw over any Field as Convergence lines.
   'bl-convergence': { shortName: 'Convergence', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
     scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true, lines: [0.49, 0.87],

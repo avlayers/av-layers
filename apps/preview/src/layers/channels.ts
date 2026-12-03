@@ -55,7 +55,7 @@ const circle = (cx: string, cy: string, r: string): GlyphShape => ({ tag: 'circl
 
 // Two flows meeting from either side and rising where they meet: the Convergence Field button.
 const CONVERGENCE_GLYPH = [path('M2.5 15h5.5M5.8 12.8 8 15l-2.2 2.2M21.5 15H16m2.2-2.2L16 15l2.2 2.2'), path('M12 18V4.5M8.8 7.7 12 4.5l3.2 3.2')];
-// Two contour lines, one bold: the Conv lines layer button.
+// Two contour lines, one bold: the Convergence lines switch.
 const CONVERGENCE_LINES_GLYPH = [path('M3 16c3-4.5 6-4.5 9-1s6 3.5 9-1', '2.4'), path('M3 9.5c3-3.5 6-3.5 9-.8s6 2.7 9-.8')];
 
 /** Weather overlays in dock order. */

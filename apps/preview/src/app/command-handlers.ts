@@ -66,7 +66,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   };
 
   /** The Field the pilot chose, drawn or not in this view. */
-  const chosen = () => { const cur = ctx.intent(); return cur.requestedLayer ?? cur.customLayer; };
+  const chosen = () => ctx.intent().requestedLayer;
 
   /** Stores the shown overlays as the chosen Field's set. */
   const saveOverlays = (): void => {
@@ -94,7 +94,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.focusRegion(model, true);
     },
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
-    selectReference(reference) { showLayer({ reference, customLayer: null, ...(ctx.intent().customLayer === null ? {} : { requestedLayer: null }) }); },
+    selectReference(reference) { showLayer({ reference }); },
     selectLayer(selected) {
       const layer = selected === 'lift' ? null : selected;
       const from = rowField(chosen()), to = rowField(layer);

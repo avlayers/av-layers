@@ -98,7 +98,7 @@ export function installShortcuts(options: ShortcutOptions): void {
         if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
         return true;
       case 'S':
-        if ((cur.requestedLayer ?? cur.customLayer) === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
+        if (cur.requestedLayer === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
         return true;
       case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
       case 'M': togglePopover('#model-picker'); return true;

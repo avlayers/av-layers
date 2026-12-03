@@ -190,7 +190,7 @@ export function FieldRow(props: FieldRowProps) {
             </button>
           </div>
           <div class="more-row more-themes" role="group" aria-label="Theme ([ and ])">
-            <span class="more-row-label">Theme <small class="more-row-value">{THEME_OPTIONS.find(option => option.id === props.theme)?.label}</small></span>
+            <span class="more-row-label">Theme</span>
             <span class="more-swatches">
               {THEME_OPTIONS.map(option => (
                 <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === props.theme} aria-label={option.label} title={option.label}

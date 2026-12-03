@@ -27,8 +27,8 @@ it('colours a stronger wind by its tier, tags a wind above the ground, and drops
 it('says no lift plainly, gives stars as a star and number, puts climb on its colour, and hides the arrow in calm air', () => {
   expect(reticleParts(reading('usable-lift-agl', null, 'no-lift'), null, 'surface', 'metric').field).toContain('No lift');
   expect(reticleParts(reading('star-rating', 3.4), null, 'surface', 'metric').field).toMatch(/<svg .*<\/svg><span>3<\/span>$/);
-  // A 3.0 m/s updraft climbs 1.8 m/s after glider sink: the Windgram's Moderate band. One under the sink has no colour.
-  expect(reticleParts(reading('thermal-velocity', 3), null, 'surface', 'metric').field).toContain('<span class="tier-pill" style="background:#f2c12e;color:#0f172a">3.0 m/s</span>');
-  expect(reticleParts(reading('thermal-velocity', 1), null, 'surface', 'metric').field).toContain('<span class="tier-pill">1.0 m/s</span>');
+  // w* 1.5 m/s peaks near 1.9 m/s net climb in the Windgram, its Moderate band; w* 0.5 m/s never beats glider sink.
+  expect(reticleParts(reading('thermal-velocity', 1.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill" style="background:#f2c12e;color:#0f172a">1.5 m/s</span>');
+  expect(reticleParts(reading('thermal-velocity', 0.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill">0.5 m/s</span>');
   expect(reticleParts(null, { u: 0.5, v: 0.5 }, 'surface', 'metric')).toMatchObject({ field: '', fromDeg: null });
 });

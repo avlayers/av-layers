@@ -14,8 +14,6 @@ import { contourGridIsobands } from './windgram-isobands.ts';
 import { yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 
-
-
 /** Resolves effective surface terrain elevation from persistent fine DEM or model ground. */
 export function effectiveHourGroundM(
   hour: Pick<PublishedForecastHour, 'fineTerrainM' | 'modelTerrainM'>,

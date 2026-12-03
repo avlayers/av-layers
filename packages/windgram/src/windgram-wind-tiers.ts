@@ -1,4 +1,4 @@
-// WMO 5-knot wind-speed tiers shared by chart barbs, the key, and the hover tile.
+// The chart barbs' CSS class for each WMO 5-knot wind-speed tier.
 
 import { WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 

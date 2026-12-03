@@ -46,8 +46,9 @@ cloud and rain toggles, and ⋯ for isobars, convergence lines, ascent only, win
 style, theme and km / mi. A selected Field and an overlay that is on share one
 accent fill. On a phone the row sits above the dock. A Field the model in view
 lacks stays chosen, hatched, while Lift draws, and convergence lines stay on,
-tagged "Not here", until a model that has them comes into view. Each Field remembers its own overlays (`av.fields.v1`), and the
-app opens on the Field shown last unless a link names one. Links carry every
+tagged "Not here", until a model that has them comes into view. Each Field
+remembers its own overlays (`av.fields.v1`), and the app opens on the Field
+chosen last unless a link names one. Links carry every
 overlay flag; a view link without them shows the defaults. Clouds and rain draw
 lighter over a drawn Field. The wind chip in the right column shows the wind
 height and drops its slider down over the map.
@@ -99,11 +100,12 @@ The Windgram loads in a separate chunk while the first point card is up.
 Click the map to open a point card beside the point (on a phone, above the
 row): a small ground-wind rose, then wind, lift and climb for the selected hour
 as the Windgram's hover tile shows them (wind and gust on their barb-speed
-colours, lift behind `▲ TOL`, the updraft on the Windgram's net-climb colour), a hazard the star rating
-names, a button that copies the coordinates as `lat, lon`, and Windgram and
-Models. The rose's wedge sits on the rim the wind comes from; the reticle's
-arrow and the trails fly with it. Around a launch, solid green arcs are good
-wind sectors and hatched ones possible. The Windgram renders at idle behind the card, so it opens at once. A
+colours, lift behind `▲ TOL`, w* on the colour of the peak net climb the
+Windgram draws from it), a hazard the star rating names, a button that copies
+the coordinates as `lat, lon`, and Windgram and Models. The rose's wedge sits
+on the rim the wind comes from; the reticle's arrow and the trails fly with it.
+Around a launch, solid green arcs are good wind sectors and hatched ones
+possible. The Windgram renders at idle behind the card, so it opens at once. A
 click near a flying-site launch opens it there, and the search button or `/`
 finds a launch by name, town, region or country ([sites](src/features/sites/README.md));
 a site opens at 13:00 local unless you chose an hour. A mouse hover shows the

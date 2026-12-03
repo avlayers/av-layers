@@ -709,7 +709,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   color: #f8fafc;
 }
 #app[data-chrome="dark"] .capsule-ref-option { color: #94a3b8; }
-#app[data-chrome="dark"] .capsule-ref-option.is-selected { background: #e2e8f0; color: #0f1b2a; }
+#app[data-chrome="dark"] .capsule-ref-option.is-selected { background: #f59e0b; color: #0f172a; }
 #app[data-chrome="dark"] .capsule-ref-option:hover:not(:disabled):not(.is-selected) { background: #223449; color: #f8fafc; }
 #app[data-chrome="dark"] .ribbon-key.capsule-key > summary.capsule-key-trigger:hover,
 #app[data-chrome="dark"] .ribbon-key.capsule-key[open] > summary.capsule-key-trigger {
@@ -835,7 +835,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 /* A value on the Windgram's colour for it; white and yellow tiers keep an edge on a light card. */
 .tier-pill { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #e2e8f0; color: #0f172a; box-shadow: inset 0 0 0 1px #0f172a26; font-weight: 750; line-height: 17px; }
 /* The Windgram inspection tile's lift badge. */
-.tol-badge { flex: none; width: 30px; padding: 1px 0; border-radius: 4px; background: #f59e0b33; box-shadow: inset 0 0 0 1px #d9770699; color: #92400e; font-size: 8.5px; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
+.tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: #f59e0b33; box-shadow: inset 0 0 0 1px #d9770699; color: #92400e; font-size: 8.5px; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
 .point-summary-failed { margin: 0; color: #526170; font-size: 13px; }
 .point-actions { display: flex; flex: none; flex-direction: column; gap: 6px; }
 .point-action {
@@ -852,6 +852,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #app[data-chrome="dark"] .point-line { color: #cbd5e1; }
 #app[data-chrome="dark"] .point-close, #app[data-chrome="dark"] .point-action { background: #1e2b3b; color: #e2e8f0; }
 #app[data-chrome="dark"] .rose-face { fill: #17222f; stroke: #334155; }
+#app[data-chrome="dark"] .rose-face.is-hazard { stroke: #ef4444; stroke-width: 2.5; }
 #app[data-chrome="dark"] .rose-dir { fill: #f1f5f9; }
 #app[data-chrome="dark"] .tol-badge { color: #fbbf24; }
 
@@ -1118,7 +1119,6 @@ a { color: #1c6b8a; }
 div.more-row { cursor: default; }
 .more-row[aria-disabled="true"] { color: var(--av-text-muted); cursor: not-allowed; }
 .more-row-label { flex: 1; white-space: nowrap; }
-.more-row-value { margin-left: 4px; color: var(--av-text-muted); font-size: 11px; font-weight: 600; }
 .more-row-note { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10.5px; font-weight: 700; }
 .more-switch { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--av-surface-track); transition: background 0.12s ease; }
 .more-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0b1b2840; transition: transform 0.12s ease; }
@@ -1132,8 +1132,8 @@ div.more-row { cursor: default; }
 }
 .more-choices button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .more-pause { display: grid; place-items: center; width: 28px; padding: 0; background: var(--av-surface-subtle); }
-.more-swatches { display: inline-flex; gap: 5px; }
-.more-swatch { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--av-border); border-radius: 6px; cursor: pointer; }
+.more-swatches { display: inline-flex; flex: none; gap: 4px; }
+.more-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--av-border); border-radius: 6px; cursor: pointer; }
 .more-swatch[aria-pressed="true"] { outline: 2.5px solid var(--av-accent); outline-offset: 1.5px; }
 .more-swatch[aria-pressed="true"]::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); filter: drop-shadow(0 0 1.5px #000a); }
 
@@ -1203,7 +1203,7 @@ div.more-row { cursor: default; }
 .reticle-wind { flex: none; }
 .reticle-tag { flex: none; font-size: 10.5px; font-weight: 750; opacity: 0.75; }
 .reticle-chip .tier-pill, #map-readout .tier-pill { box-shadow: none; padding: 1px 6px; line-height: 16px; }
-.reticle-chip .tol-badge, #map-readout .tol-badge { width: auto; padding: 1px 4px; background: #f59e0b33; color: #fbbf24; box-shadow: inset 0 0 0 1px #fbbf248c; }
+.reticle-chip .tol-badge, #map-readout .tol-badge { background: #f59e0b33; color: #fbbf24; box-shadow: inset 0 0 0 1px #fbbf248c; }
 .readout-glyph { flex: none; color: #94a3b8; }
 
 /* Desktop: the model chip keeps one width, so Auto switching models never moves the Field row beside it. */
