@@ -2,6 +2,7 @@
 :root,
 #app {
   --av-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --av-surface: #ffffff;
   --av-surface-sunken: #dfd9ce;
   --av-surface-inverse: #0f172ae8;
   --av-surface-glass: #fffffff2;
@@ -96,6 +97,7 @@
 }
 
 #app[data-chrome="dark"] {
+  --av-surface: #111b27;
   --av-surface-sunken: #141c26;
   --av-surface-glass: #111b27eb;
   --av-surface-popover: #111b27f2;
