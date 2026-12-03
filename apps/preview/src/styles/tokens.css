@@ -32,6 +32,7 @@
   --av-warn: #fbbf24;
   --av-error: #f87171;
   --av-elsewhere: color-mix(in srgb, var(--av-accent-on) 30%, transparent);
+  --av-swatch-edge: #0000002a;
   --av-shadow-raised: 0 1px 3px #0b1b2838;
   --av-shadow-card: 0 8px 24px #0b1b282e;
   --av-shadow-popover: 0 10px 28px #0b1b2840;
