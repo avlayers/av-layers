@@ -131,7 +131,8 @@
   div.more-row { cursor: default; }
   .more-row[aria-disabled="true"] { color: var(--av-text-muted); cursor: not-allowed; }
   .more-row-label { flex: 1; white-space: nowrap; }
-  .more-row-note { flex: none; padding: 1px 6px; border-radius: var(--av-radius-pill); background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10.5px; font-weight: 700; }
+  /* Kept as set, dimmed where it draws nothing in this view; the row never changes size. */
+  .more-row[data-idle] { color: var(--av-text-muted); }
   .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }
   .more-choices button, .more-pause {
     height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;

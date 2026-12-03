@@ -55,7 +55,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== ctx.intent().model)),
           theme: display.theme, opacityChoices: { ...ctx.intent().opacityChoices, ...display.opacityChoices },
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible,
-          isobarsVisible: display.isobarsVisible, convergenceLinesVisible: display.convergenceLinesVisible, ascentOnly: display.ascentOnly, peeking: false
+          isobarsVisible: display.isobarsVisible, convergenceLinesVisible: display.convergenceLinesVisible, ascentOnly: display.ascentOnly, terrainWave: display.terrainWave, peeking: false
         });
         ops.syncChannels();
         if (display.units !== ctx.intent().units) ops.setUnits(display.units);

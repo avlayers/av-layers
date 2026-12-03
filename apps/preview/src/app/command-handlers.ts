@@ -1,4 +1,4 @@
-import { overlaysOf, rowField } from '../features/controls/field-overlays';
+import { convergenceLayer, moreOf, overlaysOf, rowField } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable, validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -68,13 +68,15 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   /** The Field the pilot chose, drawn or not in this view. */
   const chosen = () => ctx.intent().requestedLayer;
 
-  /** Stores the shown overlays as the chosen Field's set. */
+  /** Stores the shown row toggles as the chosen Field's set. */
   const saveOverlays = (): void => {
     const field = rowField(chosen());
     if (!field) return;
     const stored = preferences.fields();
-    preferences.setFields({ sets: { ...stored.sets, [field]: overlaysOf(ctx.intent(), field) }, last: field });
+    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: field });
   };
+  /** Stores the shown ⋯ switches for every Field. */
+  const saveMore = (): void => { preferences.setFields({ ...preferences.fields(), more: moreOf(ctx.intent()) }); };
 
   const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>): void => {
     live.timeline?.cancelGesture();
@@ -96,7 +98,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
     selectReference(reference) { showLayer({ reference }); },
     selectLayer(selected) {
-      const layer = selected === 'lift' ? null : selected;
+      // Convergence draws as the Terrain and wave switch says, whichever of its layers was asked for.
+      const layer = selected === 'lift' ? null : rowField(selected) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : selected;
       const from = rowField(chosen()), to = rowField(layer);
       if (to !== from) { state.previousField = from; saveOverlays(); }
       // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
@@ -148,13 +151,19 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       writer.intent({ [key]: !cur[key], peeking: false });
       ops.syncChannels();
       ops.writeUrl('replace');
-      if (channel !== 'lift') saveOverlays();
+      if (channel === 'isobars' || channel === 'convergenceLines') saveMore();
+      else if (channel !== 'lift') saveOverlays();
     },
     setAscentOnly(ascentOnly) {
       writer.intent({ ascentOnly });
       ops.syncChannels();
       ops.writeUrl('replace');
-      saveOverlays();
+      saveMore();
+    },
+    setTerrainWave(terrainWave) {
+      writer.intent({ terrainWave });
+      saveMore();
+      if (rowField(chosen()) === 'bl-convergence') commands.selectLayer('bl-convergence');
     },
     setPeeking(peeking) {
       if (ctx.intent().peeking === peeking) return;

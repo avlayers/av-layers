@@ -114,13 +114,12 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(commands.selectReference).toHaveBeenCalledWith('msl');
   expect(commands.setUnits).toHaveBeenCalledWith('imperial');
   expect(commands.setOpacity).toHaveBeenCalledWith(0.6);
+  // Ascent only holds for every Field, so S switches it from any of them.
   key('s');
-  expect(commands.setAscentOnly).not.toHaveBeenCalled();
-  expect(hint).toHaveBeenLastCalledWith('Ascent only needs Convergence');
-  // Convergence chosen but drawn as Lift here: S follows the choice, and A the Lift that draws.
+  expect(commands.setAscentOnly).toHaveBeenLastCalledWith(true);
+  // Convergence chosen but drawn as Lift here: A follows the Lift that draws.
   Object.assign(intent, { requestedLayer: 'bl-convergence' });
-  key('s'); key('a');
-  expect(commands.setAscentOnly).toHaveBeenCalledWith(true);
+  key('a');
   expect(commands.selectReference).toHaveBeenCalledTimes(2);
   Object.assign(intent, { requestedLayer: null });
   // A non-Latin layout reaches letters by key position.

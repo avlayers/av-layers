@@ -43,13 +43,15 @@ open the Windgram from the card and **[**/**]** cycle themes. **?** lists every 
 
 One row holds the Field (glyphs for Lift, Climb and Convergence, and a star for
 the star rating; hover or long-press names one; one draws at a time), the wind,
-cloud and rain toggles, and ⋯ for isobars, convergence lines, ascent only, wind
+cloud and rain toggles, and ⋯ for isobars, convergence lines, terrain and wave, ascent only, wind
 style, theme and km / mi. A selected Field and an overlay that is on share one
 accent fill. On a phone the row sits above the dock. A Field the model in view
-lacks stays chosen, hatched, while Lift draws, and convergence lines stay on,
-tagged "Not here", until a model that has them comes into view. Each Field
-remembers its own overlays (`av.fields.v1`), and the app opens on the Field
-chosen last unless a link names one. Links carry every
+lacks stays chosen, hatched, while Lift draws. Each Field remembers its wind,
+cloud and rain toggles; the ⋯ switches (isobars, convergence lines, terrain and
+wave, ascent only) hold for every Field and start on, isobars aside. A switch
+that draws nothing in the view keeps its state, dimmed. Both live in
+`av.fields.v1`, and the app opens on the Field chosen last unless a link names
+one. Links carry every
 overlay flag; a view link without them shows the defaults. Clouds and rain draw
 lighter over a drawn Field. The wind chip in the right column shows the wind
 height and drops its slider down over the map.

@@ -16,7 +16,7 @@ import { visibleCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/layer-opacity';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
 import { initialModel, offlineFixture } from './services';
-import { DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, overlayIntent, parseStoredFields, rowField, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
+import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, rowField, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
 
 interface StorageLike {
@@ -30,7 +30,7 @@ interface Preferences {
   theme(): MapTheme | null;
   pointViewMode(): PointViewMode | null;
   wind(): StoredWindPreferences | null;
-  /** Each Field's overlays and the Field shown last (`av.fields.v1`). */
+  /** Each Field's row toggles, the ⋯ switches and the Field shown last (`av.fields.v1`). */
   fields(): StoredFields;
   /** Named launches opened, latest first; each a name and coordinates. */
   recentSites(): Site[];
@@ -48,19 +48,21 @@ interface Preferences {
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
 type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'liftVisible' | 'cloudsVisible'
-  | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'windStyle' | 'windVisible' | 'windHeight'>;
+  | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
-/** The Field a view opens on: the link's, or on a visit without a view link, the one shown last. */
+/** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the ⋯ switches say. */
 function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
-  const last = query.camera === null ? preferences.fields().last : null;
-  return query.layer ?? (last && last !== 'lift' ? last : null);
+  if (query.layer) return query.layer;
+  const { last, more } = preferences.fields();
+  return query.camera !== null || !last || last === 'lift' ? null : last === 'bl-convergence' ? convergenceLayer(more.terrainWave) : last;
 }
 
 /**
  * The overlays a view opens with: the link's flags, where a view link lacks one (links from before every
- * flag was written) that flag's old default; without a view link, the Field's remembered set, or its default.
+ * flag was written) that flag's old default; without a view link, the Field's remembered row toggles and the ⋯ switches.
+ * A link to Convergence says whether terrain and wave draw.
  */
-function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>): OverlaySet {
+function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>): OverlaySet & MoreSet {
   const field = rowField(startLayer(query, preferences)) ?? 'lift';
   const flags = [query.cloudsVisible, query.rainVisible, query.isobarsVisible, query.convergenceLinesVisible, query.ascentOnly, query.windVisible];
   // Links write every flag; one from before wrote only those off their defaults, so a missing flag means that default.
@@ -69,11 +71,12 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
   const fields = preferences.fields(), fresh = fields.last === null && Object.keys(fields.sets).length === 0;
   const stored = fields.sets[field], legacyWind = fresh ? preferences.wind()?.visible : undefined;
   const base = oldLink ? { wind: legacyWind ?? true, clouds: true, rain: true, isobars: false, convergenceLines: false, ascentOnly: false }
-    : stored ?? { ...DEFAULT_OVERLAYS[field], ...(field === 'lift' && legacyWind !== undefined ? { wind: legacyWind } : {}) };
+    : { ...stored ?? { ...DEFAULT_OVERLAYS[field], ...(field === 'lift' && legacyWind !== undefined ? { wind: legacyWind } : {}) }, ...fields.more };
   return {
     wind: query.windVisible ?? base.wind, clouds: query.cloudsVisible ?? base.clouds, rain: query.rainVisible ?? base.rain,
     isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
-    ascentOnly: query.ascentOnly ?? base.ascentOnly
+    ascentOnly: query.ascentOnly ?? base.ascentOnly,
+    terrainWave: rowField(query.layer) === 'bl-convergence' ? query.layer !== 'bl-convergence' : fields.more.terrainWave
   };
 }
 
@@ -90,7 +93,7 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(theme, visibleCustomLayer(query.layer))]: query.opacity },
     theme,
     liftVisible: query.liftVisible ?? true,
-    ...overlayIntent(overlays),
+    ...overlayIntent(overlays), ...moreIntent(overlays),
     windStyle: query.windStyle ?? storedWind?.style ?? 'trails',
     windVisible: overlays.wind,
     windHeight: query.windHeight ?? storedWind?.height ?? 'surface'
