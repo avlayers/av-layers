@@ -1,3 +1,4 @@
+import { routeOpen } from './route-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
 import { maplibregl } from '../features/map/map-controller';
 import { onSettle } from '../features/map/settle';
@@ -40,7 +41,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   let settledAt = -Infinity, moving = false;
   map.on('click', event => {
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
-    if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || live.route?.consumes(event.point)) return;
+    // While planning, map clicks belong to the route: one opens no forecast over it.
+    if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || live.route?.consumes(event.point) || routeOpen.peek()) return;
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);

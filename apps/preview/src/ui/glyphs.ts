@@ -43,6 +43,12 @@ const GLYPHS = {
   'wind-hybrid': row(path('M3 7c3.2-2.4 5.8 2.4 9.2 0s4.8-1.8 7.3.4M3 13c2.8-2 5 1.8 8 0'), path('M13.5 18.2 19.5 9.5m0 0 2.5 2.2')),
   clouds: row(path('M6.4 17.8h11.1a3.8 3.8 0 0 0 .5-7.56A5.3 5.3 0 0 0 7.5 8.9a3.6 3.6 0 0 0-1.1 8.9Z')),
   rain: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')),
+  // Star rating hazards, one each so a storm and wind aloft read apart at a glance (`features/point/star-hazards.ts`).
+  storm: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('M13.2 13 10.4 17.4h3.4l-2.6 4.2')),
+  gust: row(path('M3 6.5h11.2a2.4 2.4 0 1 0-2.1-3.5'), path('M3 12.5h4.5l2.2-4 3.2 8 2.2-4H21'), path('M3 18.5h8')),
+  // Wind against the ground under it: hugging hatched ground, or high over a ridge.
+  'wind-low': row(path('M3 8.5h11.2a2.4 2.4 0 1 0-2.1-3.5M3 13.5h15'), path('M2.5 17.5h19M6.5 17.5 5 20.5M11.5 17.5 10 20.5M16.5 17.5 15 20.5')),
+  'wind-aloft': row(path('M3 6h11.2a2.4 2.4 0 1 0-2.1-3.5M3 10.5h15'), path('M2.5 21 8 15.5l3.5 3 3.5-4 6.5 6.5')),
   isobars: row(
     path('M2.6 13.8C3.5 7 8.4 3.2 16 3.4c2.3.1 4.1.7 5.4 1.8'),
     path('M5.2 19C6.2 11.8 10.4 8.2 17.2 8.4c1.6.1 2.9.5 4 1.3', { 'stroke-width': '1.65' }),
@@ -54,7 +60,10 @@ const GLYPHS = {
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
   route: glyph('0 0 24 24', stroke('2.2', false), path('M5 19l5-9 5 5 4-10M5 19h.01M19 5h.01')),
-  // Route strip tools.
+  // Route strip tools. Fit: corners closing in on the route; Loop: the route coming home; Reverse: run the other way.
+  fit: glyph('0 0 24 24', stroke('2'), path('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'), path('M8 15l3-5 2 3 3-4', { 'stroke-width': '1.7' })),
+  loop: glyph('0 0 24 24', stroke('2'), path('M19.5 12A7.5 7.5 0 1 1 17 6.4'), path('M18 2.8v4h-4')),
+  reverse: glyph('0 0 24 24', stroke('2'), path('M4 8h14m-3.5-3.5L18 8l-3.5 3.5M20 16H6m3.5-3.5L6 16l3.5 3.5')),
   undo: glyph('0 0 24 24', stroke('2'), path('M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11')),
   draw: glyph('0 0 24 24', stroke('2'), path('M13.5 4.5 19.5 10.5 16 18 5 20l2-11z'), path('M5 20l5.6-5.6'), circle('12', '12', '1.6')),
   download: glyph('0 0 24 24', stroke('2'), path('M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 15.5V19h15v-3.5')),

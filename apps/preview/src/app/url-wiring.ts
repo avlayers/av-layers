@@ -7,8 +7,9 @@ import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
+import { convergenceLayer, rowField } from '../features/controls/field-overlays';
 
-/** Writes the view into the URL and restores it on back/forward, with the same precedence as startup. */
+/** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the ⋯ settings. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer } = ctx.store, { live, history, state } = ctx;
   return {
@@ -34,7 +35,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const validTime = cur.model === AUTO_MODEL_ID ? cur.requestedTime ?? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
       history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
-        model: cur.model, reference: cur.reference, layer: cur.requestedLayer, opacity: cur.requestedLayer === cur.customLayer ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
+        model: cur.model, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,
@@ -48,18 +49,19 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       live.timeline?.cancelGesture();
       const urlState = history.read(window.location.search), change = history.beginRestore();
       try {
-        const display = resolveDisplay(urlState, ctx.startup.preferences);
-        const requestedLayer = visibleCustomLayer(urlState.layer);
+        const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent();
+        // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
+        const linked = visibleCustomLayer(urlState.layer);
+        const requestedLayer = rowField(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
         writer.intent({
           reference: urlState.reference, requestedLayer,
-          customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== ctx.intent().model)),
-          theme: display.theme, opacityChoices: { ...ctx.intent().opacityChoices, ...display.opacityChoices },
-          liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible,
-          isobarsVisible: display.isobarsVisible, convergenceLinesVisible: display.convergenceLinesVisible, ascentOnly: display.ascentOnly, peeking: false
+          customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== cur.model)),
+          // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
+          opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
+          liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
         });
         ops.syncChannels();
-        if (display.units !== ctx.intent().units) ops.setUnits(display.units);
-        live.wind?.restore({ visible: display.windVisible, style: display.windStyle, height: display.windHeight });
+        live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight });
         // The entry's flying site replaces the one shown; a point that is no site stays.
         const shown = live.point?.site() ?? null;
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();
@@ -76,7 +78,13 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, committed.validTime);
           ops.updateTimeUi(); ops.updateOverlay();
         }
-      } finally { ops.openPendingSite(); history.endRestore(change); }
+      } finally {
+        // Only a restore still in charge, with a build shown, rewrites its entry; a drag or a newer entry took over otherwise.
+        const own = history.restoring() && history.revision() === change && ctx.build() !== null;
+        ops.openPendingSite(); history.endRestore(change);
+        // The entry then carries the ⋯ settings the view kept, so a reload or a shared link shows what is on screen.
+        if (own) ops.writeUrl('replace');
+      }
     }
   };
 }

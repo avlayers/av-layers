@@ -8,7 +8,7 @@ import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
 import { legendRangeSummary, spectrumGradientCss, timeReadout } from './bottom-dock-model';
-import { REFERENCE_OFF } from './field-overlays';
+import { REFERENCE_OFF, rowField } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
 interface DockProps {
@@ -288,7 +288,8 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
     build: displayed?.build ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
     liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
-    onShowConvergence: notes.linesBlocked ? () => commands.selectLayer('bl-convergence') : undefined,
+    // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
+    onShowConvergence: notes.linesBlocked && rowField(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
     fieldNote: notes.field, ascentOnly: intent.ascentOnly, units: intent.units, reference: intent.reference,
     referenceOff: intent.customLayer !== null ? REFERENCE_OFF : null,
     onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,

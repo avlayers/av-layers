@@ -5,40 +5,47 @@ import type { PreviewIntent } from '../../stores/app-store';
 export const ROW_FIELDS = ['lift', 'thermal-velocity', 'bl-convergence', 'star-rating'] as const satisfies readonly ('lift' | LayerId)[];
 export type RowField = (typeof ROW_FIELDS)[number];
 
-/** The overlays a Field remembers. Ascent only belongs to Convergence alone. */
+/** The row toggles a Field remembers. */
 export interface OverlaySet {
   readonly wind: boolean;
   readonly clouds: boolean;
   readonly rain: boolean;
+}
+
+/** The ⋯ switches; one set for every Field. */
+export interface MoreSet {
   readonly isobars: boolean;
   readonly convergenceLines: boolean;
+  /** Convergence draws terrain flow and wave in. */
+  readonly terrainWave: boolean;
   readonly ascentOnly: boolean;
 }
 
-const set = (wind: boolean, clouds: boolean, rain: boolean, convergenceLines = false): OverlaySet => ({ wind, clouds, rain, isobars: false, convergenceLines, ascentOnly: false });
-
-/** Each Field's overlays until the pilot changes them. Stars rate clouds and rain already, so they start off there. */
+/** Each Field's row toggles until the pilot changes them. Stars rate clouds and rain already, so they start off there. */
 export const DEFAULT_OVERLAYS: Readonly<Record<RowField, OverlaySet>> = {
-  lift: set(true, true, true),
-  'thermal-velocity': set(true, false, false),
-  'bl-convergence': set(true, false, false, true),
-  'star-rating': set(true, false, false)
+  lift: { wind: true, clouds: true, rain: true },
+  'thermal-velocity': { wind: true, clouds: false, rain: false },
+  'bl-convergence': { wind: true, clouds: false, rain: false },
+  'star-rating': { wind: true, clouds: false, rain: false }
 };
+
+export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true };
 
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
 /** Why a control does nothing; the row, the keys and the dock say it the same way. */
 export const NO_WIND = 'No wind in this model';
-export const ASCENT_OFF = 'Ascent only needs Convergence';
 /** The layer the Convergence Field draws with terrain flow and wave left in. */
 export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;
-export const ALL_MOTION_OFF = 'Terrain and wave needs Convergence';
 export const NO_ALL_MOTION = 'This run has no terrain and wave map';
+/** Why Terrain and wave and Ascent only draw nothing over another Field. */
+export const CONVERGENCE_ONLY = 'Convergence only';
 export const REFERENCE_OFF = 'AGL and MSL need the Lift field';
 
-/** What `av.fields.v1` holds: each Field's overlays and the Field shown last. */
+/** What `av.fields.v1` holds: each Field's row toggles, the ⋯ switches, and the Field shown last. */
 export interface StoredFields {
   readonly sets: Partial<Record<RowField, OverlaySet>>;
+  readonly more: MoreSet;
   readonly last: RowField | null;
 }
 
@@ -46,32 +53,45 @@ const isRowField = (value: unknown): value is RowField => typeof value === 'stri
 /** The row's Field for a drawn field: Lift for null, Convergence for either of its layers, or the layer itself. */
 export const rowField = (layer: LayerId | null): RowField | null => layer === null ? 'lift' : layer === ALL_MOTION_LAYER ? 'bl-convergence' : isRowField(layer) ? layer : null;
 
+/** The layer the Convergence Field draws with `terrainWave` on or off. */
+export const convergenceLayer = (terrainWave: boolean): LayerId => terrainWave ? ALL_MOTION_LAYER : 'bl-convergence';
+
+const flags = <T extends object>(value: unknown, base: T): T => {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return Object.fromEntries(Object.entries(base).map(([key, fallback]) => [key, typeof raw[key] === 'boolean' ? raw[key] : fallback])) as T;
+};
+
+/**
+ * Before `more`, each Field kept its own ⋯ switches. Isobars on was always the pilot's choice, so the last Field's
+ * carries over; the old off defaults for lines and ascent only give way to the new on defaults.
+ */
+function legacyMore(sets: unknown, last: RowField | null): Partial<MoreSet> {
+  const shown = last && sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[last] : undefined;
+  return shown && typeof shown === 'object' ? { isobars: (shown as Record<string, unknown>).isobars } as Partial<MoreSet> : {};
+}
+
 export function parseStoredFields(text: string | null): StoredFields {
+  const empty: StoredFields = { sets: {}, more: DEFAULT_MORE, last: null };
   try {
     const raw: unknown = JSON.parse(text ?? 'null');
-    if (!raw || typeof raw !== 'object') return { sets: {}, last: null };
-    const { sets, last } = raw as { sets?: unknown; last?: unknown };
+    if (!raw || typeof raw !== 'object') return empty;
+    const { sets, more, last } = raw as { sets?: unknown; more?: unknown; last?: unknown };
     const parsed: Partial<Record<RowField, OverlaySet>> = {};
     for (const field of ROW_FIELDS) {
       const value = sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[field] : undefined;
-      if (!value || typeof value !== 'object') continue;
-      const flags = value as Record<string, unknown>, base = DEFAULT_OVERLAYS[field];
-      const flag = (key: keyof OverlaySet) => typeof flags[key] === 'boolean' ? flags[key] as boolean : base[key];
-      parsed[field] = { wind: flag('wind'), clouds: flag('clouds'), rain: flag('rain'), isobars: flag('isobars'), convergenceLines: flag('convergenceLines'), ascentOnly: field === 'bl-convergence' && flag('ascentOnly') };
+      if (value && typeof value === 'object') parsed[field] = flags(value, DEFAULT_OVERLAYS[field]);
     }
-    return { sets: parsed, last: isRowField(last) ? last : null };
-  } catch { return { sets: {}, last: null }; }
+    const shownLast = isRowField(last) ? last : null;
+    return { sets: parsed, more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE), last: shownLast };
+  } catch { return empty; }
 }
 
-/** The overlays the view shows now, as `field`'s set. */
-export function overlaysOf(intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly'>, field: RowField): OverlaySet {
-  return {
-    wind: intent.windVisible, clouds: intent.cloudsVisible, rain: intent.rainVisible, isobars: intent.isobarsVisible,
-    convergenceLines: intent.convergenceLinesVisible, ascentOnly: field === 'bl-convergence' && intent.ascentOnly
-  };
-}
+/** The row toggles the view shows now. */
+export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVisible' | 'rainVisible'>): OverlaySet =>
+  ({ wind: intent.windVisible, clouds: intent.cloudsVisible, rain: intent.rainVisible });
 
-/** A set as the intent fields it sets; wind goes through the wind wiring instead. */
-export function overlayIntent(overlays: OverlaySet): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly'> {
-  return { cloudsVisible: overlays.clouds, rainVisible: overlays.rain, isobarsVisible: overlays.isobars, convergenceLinesVisible: overlays.convergenceLines, ascentOnly: overlays.ascentOnly };
-}
+/** Row toggles and ⋯ switches as the intent fields they set; wind goes through the wind wiring instead. */
+export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
+  ({ cloudsVisible: overlays.clouds, rainVisible: overlays.rain });
+export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly'> =>
+  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly });

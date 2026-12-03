@@ -19,7 +19,7 @@ export interface PreviewOps {
   /** Drops the frame-intent hint; the timeline sends a fresh one for the next build. */
   clearFrameIntent(): void;
   syncLayers(): void;
-  /** Shows `field`'s remembered overlays (or its defaults), wind included; null keeps the current ones. */
+  /** Shows `field`'s remembered row toggles (or its defaults), wind included; null keeps the current ones. */
   showFieldOverlays(field: RowField | null): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;

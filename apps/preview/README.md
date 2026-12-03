@@ -43,13 +43,16 @@ open the Windgram from the card and **[**/**]** cycle themes. **?** lists every 
 
 One row holds the Field (glyphs for Lift, Climb and Convergence, and a star for
 the star rating; hover or long-press names one; one draws at a time), the wind,
-cloud and rain toggles, and ⋯ for isobars, convergence lines, ascent only, wind
+cloud and rain toggles, and ⋯ for isobars, convergence lines, terrain and wave, ascent only, wind
 style, theme and km / mi. A selected Field and an overlay that is on share one
 accent fill. On a phone the row sits above the dock. A Field the model in view
-lacks stays chosen, hatched, while Lift draws, and convergence lines stay on,
-tagged "Not here", until a model that has them comes into view. Each Field
-remembers its own overlays (`av.fields.v1`), and the app opens on the Field
-chosen last unless a link names one. Links carry every
+lacks stays chosen, hatched, while Lift draws. Each Field remembers its wind,
+cloud and rain toggles; the ⋯ switches (isobars, convergence lines, terrain and
+wave, ascent only) hold for every Field and start on, isobars aside. A switch
+that draws nothing in the view keeps its state, dimmed, and Back and Forward
+leave the ⋯ settings as they are. Both live in
+`av.fields.v1`, and the app opens on the Field chosen last unless a link names
+one. Links carry every
 overlay flag; a view link without them shows the defaults. Clouds and rain draw
 lighter over a drawn Field. The wind chip in the right column shows the wind
 height and drops its slider down over the map.
@@ -158,7 +161,7 @@ scalar chart covers builds that publish no native profiles.
 - [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. The timeline, status line and horizon notice take each instant's own offset in that zone, so DST days group correctly.
 - [src/features/timeline/timeline-controller.ts](src/features/timeline/timeline-controller.ts): routes timeline input; the view, folded-night [day scale](src/features/timeline/day-scale.ts), gesture and frame window each have their own module beside it.
 - [src/features/point/point-session.ts](src/features/point/point-session.ts): progressive point series, the card's values, and the Windgram rendered at idle. [point-card.tsx](src/features/point/point-card.tsx) draws the card; [point-anchor.ts](src/features/point/point-anchor.ts) keeps it beside the point on desktop.
-- [src/features/controls/field-row.tsx](src/features/controls/field-row.tsx): the Field row, ⋯, peek and the wind chip; [field-overlays.ts](src/features/controls/field-overlays.ts) holds each Field's overlays. [src/app/dismiss-stack.ts](src/app/dismiss-stack.ts): one stack for every popover and hover layer, closed by Escape or a press outside.
+- [src/features/controls/field-row.tsx](src/features/controls/field-row.tsx): the Field row, ⋯, peek and the wind chip; [field-overlays.ts](src/features/controls/field-overlays.ts) holds each Field's row toggles and the shared ⋯ switches. [src/app/dismiss-stack.ts](src/app/dismiss-stack.ts): one stack for every popover and hover layer, closed by Escape or a press outside.
 - [src/features/lift-map/map-readout.ts](src/features/lift-map/map-readout.ts) and [map-reticle.ts](src/features/lift-map/map-reticle.ts): the value under a hovering mouse, and the touch reticle.
 - [src/features/sites/sites-layer.ts](src/features/sites/sites-layer.ts): flying-site POIs, click snapping and launch search; [data and licences](src/features/sites/README.md).
 - [src/features/location/location-controller.ts](src/features/location/location-controller.ts): geolocation and marker lifetime.

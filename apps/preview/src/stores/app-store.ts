@@ -30,6 +30,8 @@ export interface PreviewIntent {
   readonly convergenceLinesVisible: boolean;
   /** Stepped up/down layers hide sink. */
   readonly ascentOnly: boolean;
+  /** Convergence draws terrain flow and wave in (`bl-w`). */
+  readonly terrainWave: boolean;
   readonly peeking: boolean;
   readonly windStyle: WindStyle;
   readonly windVisible: boolean;
@@ -41,7 +43,7 @@ export interface PreviewIntent {
   readonly requestedTime: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'peeking' | 'pointViewMode'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'peeking' | 'pointViewMode'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer'> & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
 
 interface ForecastView {
@@ -198,8 +200,9 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: false,
-    convergenceLinesVisible: false,
-    ascentOnly: false,
+    convergenceLinesVisible: true,
+    ascentOnly: true,
+    terrainWave: true,
     peeking: false,
     pointViewMode: '3d' as const,
     requestedLayer: initial.intent.customLayer,

@@ -12,7 +12,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { fieldNotes, legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, ALL_MOTION_OFF, ASCENT_OFF, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
+import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 
@@ -41,9 +41,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
 
   const available = (field: Field) => forecast.layers.some(option => option.id === field);
   const card = inspected ? fieldButton(inspected) : null;
-  const shownField = rowField(chosen === 'lift' ? null : chosen), allMotion = chosen === ALL_MOTION_LAYER;
-  const ascentReason = shownField === 'bl-convergence' ? null : ASCENT_OFF;
-  const allMotionReason = shownField === 'bl-convergence' ? null : ALL_MOTION_OFF;
+  const shownField = rowField(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
   const linesHere = !notes.convergence ? 'No lines on this model' : notes.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
@@ -63,13 +61,11 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
       </button>
     );
   };
-  // `reason` refuses the switch; `elsewhere` lets it switch and says, while on, why nothing draws in this view.
-  const switchRow = (id: string, label: string, glyph: GlyphId, on: boolean, reason: string | null, act: () => void, elsewhere: string | null = null) => (
-    <button id={id} type="button" role="switch" class="more-row" aria-checked={on && !reason} aria-disabled={reason ? 'true' : undefined}
-      title={reason ?? (on && elsewhere ? elsewhere : undefined)} aria-description={on && elsewhere ? elsewhere : undefined}
-      onClick={() => { if (reason) commands.hint(reason); else act(); }}>
+  // Every switch shows its own state and always switches; `idle` dims the row and says why it draws nothing in this view.
+  const switchRow = (id: string, label: string, glyph: GlyphId, on: boolean, idle: string | null, act: () => void) => (
+    <button id={id} type="button" role="switch" class="more-row" aria-checked={on} data-idle={idle ? '' : undefined}
+      title={idle ?? undefined} aria-description={idle ?? undefined} onClick={act}>
       <Glyph id={glyph} width={18} height={18} /><span class="more-row-label">{label}</span>
-      {on && elsewhere ? <span class="more-row-note" aria-hidden="true">Not here</span> : null}
       <span class="switch" aria-hidden="true" />
     </button>
   );
@@ -104,7 +100,6 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
                 // A long press showed what the Field is; it does not choose it.
                 const held = press.current; press.current = null;
                 if (held?.shown && held.field === field) return;
-                // The chosen Field stays as it is: Convergence keeps its Terrain and wave switch.
                 if (selected) return;
                 commands.selectLayer(field);
               }}
@@ -124,9 +119,9 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
         </summary>
         <div class="more-pop glass" role="group" aria-label="More overlays and settings">
           {switchRow('toggle-isobars', weatherChannel('isobars').shortLabel, weatherChannel('isobars').glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
-          {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, intent.convergenceLinesVisible, null, () => commands.toggleWeatherLayer('convergenceLines'), linesHere)}
-          {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', allMotion, allMotionReason, () => commands.selectLayer(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER), available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION)}
-          {switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, ascentReason, () => commands.setAscentOnly(!intent.ascentOnly))}
+          {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
+          {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, convergenceIdle ?? (available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION), () => commands.setTerrainWave(!intent.terrainWave))}
+          {switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, convergenceIdle, () => commands.setAscentOnly(!intent.ascentOnly))}
           <div class="more-row" role="group" aria-label="Wind style">
             <span class="more-row-label">Wind</span>
             <span class="more-choices">

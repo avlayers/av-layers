@@ -154,7 +154,7 @@ function starText(frame: FrameSample): string | null {
   return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
 }
 
-export { STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor };
+export { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor };
 
 /** An hour's stars for the point card: the shown stars, or a hazard, with what caps them and the weather flags. */
 export interface PointCardStars {
