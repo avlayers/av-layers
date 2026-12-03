@@ -163,7 +163,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   // The Convergence Field with terrain flow and wave left in; it traces no lines of its own.
   'bl-w': { shortName: 'All up/down', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
-    scale: convergenceScale, veil: [120, 130, 145, 30], positiveWhenCoarse: true,
+    scale: convergenceScale, veil: { stone: CONVERGENCE_VEIL, chart: CONVERGENCE_VEIL, classic: CONVERGENCE_VEIL, slate: CONVERGENCE_VEIL }, positiveWhenCoarse: true,
     help: 'All rising and sinking air, terrain flow and wave included'
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
