@@ -233,14 +233,17 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   return {
     toggle() {
       if (planner) { close(); ops.writeUrl('push'); return; }
-      const kept = saved();
-      open(kept ? decodeRoute(kept) : null, true, true);
+      // The last route comes back only where the map already shows it: the button never moves the map.
+      const map = ctx.live.map, kept = saved(), last = kept ? decodeRoute(kept) : null;
+      open(map && last && inView(map, last) ? last : null, false, true);
       ops.writeUrl('push');
     },
     fromPoint(at) {
-      if (planner) { planner.add(at); return; }
       const map = ctx.live.map;
       if (!map) return;
+      if (planner && inView(map, planner.points())) { planner.add(at); return; }
+      // A route off screen (the map moved to another place) gives way to a new one here.
+      if (planner) close();
       const start = map.project([at.lon, at.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
       open([at, shortened(at, { lat: end.lat, lon: end.lng })], false);
       ops.writeUrl('push');
@@ -257,6 +260,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     }
   };
 };
+
+/** Whether any turnpoint of `points` is on screen. */
+function inView(map: Map, points: readonly Turnpoint[]): boolean {
+  const bounds = map.getBounds();
+  return points.some(point => bounds.contains([point.lon, point.lat]));
+}
 
 /** Fits the route between the top bar and the strip. */
 function fitRoute(map: Map, points: readonly Turnpoint[]): void {
