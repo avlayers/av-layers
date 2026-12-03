@@ -3,6 +3,7 @@ import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
+import { decodeRoutePack, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
 import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema,
   profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
@@ -71,7 +72,7 @@ export interface ApiClientOptions {
 }
 
 export interface ApiClientMetric {
-  route: 'catalog' | 'latest' | 'sample' | 'samples' | 'profile';
+  route: 'catalog' | 'latest' | 'sample' | 'samples' | 'profile' | 'route-pack';
   elapsedMs: number;
   attempts: number;
   outcome: 'success' | 'failure' | 'aborted';
@@ -210,7 +211,7 @@ function admit<T>(parse: () => T, message: string): T {
   catch (error) { throw new InvalidApiResponseError(error instanceof Error && error.message ? error.message : message); }
 }
 
-function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile'): string {
+function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile' | 'route-pack'): string {
   return `/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/${route}`;
 }
 
@@ -235,7 +236,15 @@ export class ApiClient {
     if (!(this.requestTimeoutMs > 0) || !Number.isFinite(this.requestTimeoutMs) || this.retryDelayMs < 0 || !Number.isFinite(this.retryDelayMs)) throw new RangeError('Invalid request timing budget');
   }
 
-  private async getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown) => T, priority: RequestPriority = 'foreground'): Promise<T> {
+  private getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown) => T, priority: RequestPriority = 'foreground'): Promise<T> {
+    return this.get(route, path, signal, 'application/json', async (response, aborted) => {
+      const result = await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, aborted, this.budget, priority);
+      try { return validate(result.value); } finally { result.release(); }
+    }, priority);
+  }
+
+  /** GET `path` with the client's deadline, one retry on network and 5xx failures, and a metric. */
+  private async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
     let attempts = 0, outcome: ApiClientMetric['outcome'] = 'failure';
@@ -251,10 +260,9 @@ export class ApiClient {
         let responseLease: PreparationLease | undefined;
         try {
           if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
-          const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept: 'application/json' }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
+          const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
           if (!response.ok) throw await readError(response, controller.signal, this.budget, priority);
-          const result = await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, controller.signal, this.budget, priority);
-          try { return validate(result.value); } finally { result.release(); }
+          return await read(response, controller.signal);
         } catch (error) {
           controller.signal.throwIfAborted();
           const retryable = error instanceof TypeError || (error instanceof ApiError && [502, 503, 504].includes(error.status));
@@ -386,6 +394,18 @@ export class ApiClient {
     collected.sort((left, right) => (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0));
     if (!payload) throw new RangeError('Field series requires a frame');
     return { ...payload, frames: collected };
+  }
+
+  /** Route pack `block` of `build`'s route lattice for frames `chunk * ROUTE_PACK_FRAMES` onward. */
+  async routePack(build: PinnedBuild, block: readonly [number, number], chunk: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
+    assertNotExpired(build.manifest.expiresAt, this.now());
+    const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&frames=${chunk}`, signal, 'application/octet-stream', async response => {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > MAX_ROUTE_PACK_BYTES) throw new InvalidApiResponseError('route pack is too large');
+      return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
+    }, priority);
+    if (pack.buildId !== build.manifest.buildId || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
+    return pack;
   }
 
   async samples(build: PinnedBuild, request: MultiPointSampleRequest): Promise<MultiPointSampleResponse> {

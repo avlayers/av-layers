@@ -176,6 +176,11 @@ combined byte budget. `/profile` charges each scalar or profile group's
 contiguous span from its first selected channel to its last for the nearest
 covered native cell.
 
+`/route-pack` samples up to 256 lattice points × 24 frames × the route layers
+with the `/samples` reader, under the same range byte budget, and answers at
+most [`MAX_ROUTE_PACK_BYTES`](../packages/contracts/src/route-pack.ts). Packs are
+immutable per build, so the edge and the browser serve repeats.
+
 Profile responses cap JSON at 1 MiB. The point loader uses `maxProfileFrames`
 to page the selected fields and native levels under the server's response
 estimate, partitions multi-group profile series into canonical pages of one

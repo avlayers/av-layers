@@ -121,6 +121,22 @@ function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 's
 }
 
 async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, origin: string, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[]) {
+  const values = await readSampleValues(request, bucket, ctx, m, points, frames, layers);
+  const source = servedSource(m, origin), surfaces = m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage }));
+  return points.map(({ lat, lon }, point) => ({
+    version: 5 as const, model: m.model, buildId: m.buildId, lat, lon, method: m.method, source, surfaces, expiresAt: m.expiresAt,
+    frames: frames.map(frame => ({ ...frame, layers: Object.fromEntries(layers.map(layer => {
+      const value = values[point]!.get(`${frame.id}/${layer}`)!;
+      return [layer, { ...value, status: sampleStatusName(value.status, layer) }];
+    })) }))
+  }));
+}
+
+/**
+ * Each point's samples keyed `frame/layer`, with raw status codes; every selected frame and layer is present.
+ * A layer several surfaces publish takes the sample of the last one in the manifest.
+ */
+export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[]): Promise<Map<string, Sample & { surfaceId: string }>[]> {
   const releases: (() => void)[] = [];
   try {
     const plans: PointPlan[] = [];
@@ -189,14 +205,9 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
         : { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
       values[point]!.set(`${job.frameId}/${job.layer}`, { ...value, surfaceId: surface.id });
     }
-    const source = servedSource(m, origin), surfaces = m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage }));
-    return points.map(({ lat, lon }, point) => ({
-      version: 5 as const, model: m.model, buildId: m.buildId, lat, lon, method: m.method, source, surfaces, expiresAt: m.expiresAt,
-      frames: frames.map(frame => ({ ...frame, layers: Object.fromEntries(layers.map(layer => {
-        const value = values[point]!.get(`${frame.id}/${layer}`);
-        if (!value) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
-        return [layer, { ...value, status: sampleStatusName(value.status, layer) }];
-      })) }))
-    }));
+    for (const point of values) for (const frame of frames) for (const layer of layers) {
+      if (!point.has(`${frame.id}/${layer}`)) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
+    }
+    return values;
   } finally { for (const release of releases) release(); }
 }

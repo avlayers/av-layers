@@ -26,6 +26,7 @@ import {
   type ModelId,
   type ModelPointer } from '@av/contracts';
 import { serveSample, serveSamples } from './sample';
+import { serveRoutePack } from './route-pack';
 import { serveProfile } from './profile';
 import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
@@ -111,7 +112,7 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   if (!allowed.success) fail(429, 'rate-limit-exceeded', `${kind} request rate exceeded`);
   await next();
 };
-for (const path of ['sample', 'samples', 'profile']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
+for (const path of ['sample', 'samples', 'profile', 'route-pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
 for (const path of ['data-layout', 'data/:frame', 'data/:frame/:kind/:tile']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 const problemSchema = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() });
@@ -444,6 +445,23 @@ registerJsonRoute(
   multiPointSampleResponseSchema,
   async (c, url) => serveSamples(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
 );
+
+app.openAPIRegistry.registerPath(
+  createRoute({
+    method: 'get',
+    path: '/v1/models/{model}/runs/{buildId}/route-pack',
+    request: { params: z.object({ model: param, buildId: param }), query: z.object({ block: z.string(), frames: z.string() }) },
+    responses: {
+      200: { description: 'Route layers for one block of the route lattice over 24 frames; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
+      ...problemResponses
+    }
+  })
+);
+app.get('/v1/models/:model/runs/:buildId/route-pack', async c => {
+  const url = new URL(c.req.url);
+  query(url, ['block', 'frames']);
+  return serveRoutePack(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
+});
 
 registerJsonRoute(
   '/v1/models/{model}/runs/{buildId}/profile',
