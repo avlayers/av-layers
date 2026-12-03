@@ -13,7 +13,7 @@ export default {
     'selector-disallowed-list': [[/data-chrome/], { message: 'Only tokens.css reads data-chrome' }],
     'media-feature-name-allowed-list': ['max-width', 'min-width', 'max-height', 'orientation', 'hover', 'pointer', 'prefers-reduced-motion'],
     'media-feature-name-value-allowed-list': {
-      'max-width': ['760px', '400px'], 'min-width': ['761px'], 'max-height': ['560px'], orientation: ['landscape'],
+      'max-width': ['760px', '520px', '400px'], 'min-width': ['761px'], 'max-height': ['560px'], orientation: ['landscape'],
       hover: ['hover', 'none'], pointer: ['coarse'], 'prefers-reduced-motion': ['reduce']
     }
   },

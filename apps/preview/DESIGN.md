@@ -80,6 +80,7 @@ more than the class.
 |---|---|
 | phone | `(max-width: 760px)` |
 | wide | `(min-width: 761px)` |
+| compact | `(max-width: 520px)` |
 | narrow | `(max-width: 400px)` |
 | short | `(max-height: 560px)` |
 | landscape | `(max-height: 560px) and (orientation: landscape)` |

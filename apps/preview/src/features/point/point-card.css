@@ -247,7 +247,7 @@
     }
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 520px) {
     .point-card {
       --av-wg-bar-reserve-right: 26px;
     }
