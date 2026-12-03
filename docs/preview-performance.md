@@ -173,14 +173,15 @@ additional coarse data and can delay cold refinement.
 
 [Preview build checks](../apps/preview/vite.config.ts) cap three gzip totals. The
 entry chunk (services and the first discovery request, started before the map bundle
-loads; it may not include MapLibre GL) is capped at **85,000 B** (80,226 B on 29 November
-2026, mostly `zod` and `@av/client`). The first forecast (entry plus the dynamically
-imported app: MapLibre GL, DEM/OpenFreeMap soaring basemap, raster previews, numeric wind,
-and the pinned `@deck.gl/*`/`@luma.gl/*` renderer set) is capped at **739,000 B**
-(682,657 B). The lazy chunks together (the on-demand `@av/windgram` renderer and wind
-controls, and the route planner) are capped at **140,000 B** (112,187 B before the planner). The same three groups cap the CSS
-they import at **9,930 B**, **22,770 B** and **3,390 B** (9,459 B, 21,686 B and 3,224 B
-on 3 December 2026, after the views moved onto tokens).
+loads; it may not include MapLibre GL) is capped at **83,000 B**, mostly `zod` and
+`@av/client`. The first forecast (entry plus the dynamically imported app: MapLibre GL,
+DEM/OpenFreeMap soaring basemap, raster previews, numeric wind, and the pinned
+`@deck.gl/*`/`@luma.gl/*` renderer set) is capped at **739,000 B**. The lazy chunks
+together (the on-demand `@av/windgram` renderer and wind controls, and the route planner)
+are capped at **136,000 B**. The same three groups cap the CSS they import at
+**9,850 B**, **22,100 B** and **3,300 B**. On 3 December 2026, after the design-system
+checks, they measured 82,494 B, 738,425 B and 134,701 B of JavaScript and 9,747 B,
+21,966 B and 3,231 B of CSS.
 The 16 November 2026 baseline measured 391,946 B startup and 27,336 B lazy before
 the renderer migration. The timeline
 figures below remain the 13 November capture.
