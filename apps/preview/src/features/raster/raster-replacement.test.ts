@@ -18,15 +18,20 @@ class Canvas {
 }
 const ARMENIA = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
 const WIDE = { west: -80, east: 80, south: -50, north: 50 };
+const AGL = 'usable-lift-agl';
+const live: RasterOverlay[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z'));
-  vi.stubGlobal('OffscreenCanvas', Canvas);
+  vi.stubGlobal('OffscreenCanvas', Canvas); vi.stubGlobal('createImageBitmap', vi.fn(async () => new Bitmap()));
   vi.stubGlobal('fetch', vi.fn(async () => new Response(Uint8Array.of(82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80), {
     headers: { 'content-type': 'image/webp', 'content-length': '12' }
   })));
 });
-afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  for (const overlay of live.splice(0)) overlay.destroy();
+  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+});
 
 function fixture(options: RasterOverlayOptions = {}, synchronousSourceData = false) {
   const handlers = new globalThis.Map<string, Set<(event: never) => void>>();
@@ -61,7 +66,8 @@ function fixture(options: RasterOverlayOptions = {}, synchronousSourceData = fal
     getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north })
   };
   const overlay = new RasterOverlay(map as unknown as Map, 'https://api.test', 0.7, state => states.push(state), undefined, undefined, options);
-  return { overlay, map, states, emit, reentrantUpdates: () => reentrantUpdates, displayedImage: () => installedImages.get([...opacity].find(([, value]) => value > 0)?.[0] ?? ''), setZoom: (value: number) => { zoom = value; }, setBounds: (value: typeof bounds) => { bounds = value; }, markLoaded: (id: string) => loaded.add(id) };
+  live.push(overlay);
+  return { overlay, map, states, state: () => states.at(-1), emit, reentrantUpdates: () => reentrantUpdates, displayedImage: () => installedImages.get([...opacity].find(([, value]) => value > 0)?.[0] ?? ''), setZoom: (value: number) => { zoom = value; }, setBounds: (value: typeof bounds) => { bounds = value; }, markLoaded: (id: string) => loaded.add(id) };
 }
 
 async function settle(view: ReturnType<typeof fixture>, rounds = 200) {
@@ -69,70 +75,58 @@ async function settle(view: ReturnType<typeof fixture>, rounds = 200) {
 }
 
 it('leaves a settled overview idle across repeated map render and idle events', async () => {
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => new Bitmap()));
   const protectedBytes = vi.fn(() => 0), budget = createPreparationBudget(256 * 1024 * 1024);
   const view = fixture({ budget, protectedBytes }), build = fixtureBuild(), frame = build.manifest.frames[0]!.id;
-  try {
-    view.overlay.select(build, 'usable-lift-agl', frame);
-    await settle(view);
-    expect(view.states.at(-1)).toMatchObject({ quality: 'overview', overviewReady: 8 });
-    const published = view.states.length;
-    view.map.setPaintProperty.mockClear(); protectedBytes.mockClear();
-    for (let i = 0; i < 120; i++) { view.emit('render'); view.emit('idle'); }
-    expect({ writes: view.map.setPaintProperty.mock.calls.length, preparationChecks: protectedBytes.mock.calls.length }).toEqual({ writes: 0, preparationChecks: 0 });
-    expect(view.states).toHaveLength(published);
-  } finally { view.overlay.destroy(); }
+  view.overlay.select(build, AGL, frame);
+  await settle(view);
+  expect(view.state()).toMatchObject({ quality: 'overview', overviewReady: 8 });
+  const published = view.states.length;
+  view.map.setPaintProperty.mockClear(); protectedBytes.mockClear();
+  for (let i = 0; i < 120; i++) { view.emit('render'); view.emit('idle'); }
+  expect({ writes: view.map.setPaintProperty.mock.calls.length, preparationChecks: protectedBytes.mock.calls.length }).toEqual({ writes: 0, preparationChecks: 0 });
+  expect(view.states).toHaveLength(published);
 });
 
 it('coalesces synchronous image source events after image ownership has settled', async () => {
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => new Bitmap()));
   const view = fixture({}, true), build = fixtureBuild(), [first, second] = build.manifest.frames;
-  try {
-    view.overlay.select(build, 'usable-lift-agl', first.id);
-    await settle(view);
-    view.overlay.select(build, 'usable-lift-agl', second.id);
-    await settle(view, 10);
-    expect(view.reentrantUpdates()).toBe(0);
-    expect(view.states.at(-1)).toMatchObject({ displayed: { frame: second.id }, quality: 'overview', overviewReady: 8 });
-  } finally { view.overlay.destroy(); }
+  view.overlay.select(build, AGL, first.id);
+  await settle(view);
+  view.overlay.select(build, AGL, second.id);
+  await settle(view, 10);
+  expect(view.reentrantUpdates()).toBe(0);
+  expect(view.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview', overviewReady: 8 });
 });
 
 it('replaces a same-frame overview after the viewport crop changes', async () => {
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => new Bitmap()));
   const view = fixture(), build = fixtureBuild(), frame = build.manifest.frames[0].id;
-  try {
-    view.overlay.select(build, 'usable-lift-agl', frame);
-    await settle(view);
-    const previous = view.displayedImage();
-    expect(previous).toBeDefined();
-    view.emit('movestart');
-    view.setBounds({ west: 0, east: 160, south: -50, north: 50 });
-    view.emit('moveend');
-    await settle(view);
-    expect(view.states.at(-1)).toMatchObject({ displayed: { frame }, quality: 'overview', overviewReady: 8 });
-    expect(view.displayedImage()).toBeDefined();
-    expect(view.displayedImage()).not.toBe(previous);
-  } finally { view.overlay.destroy(); }
+  view.overlay.select(build, AGL, frame);
+  await settle(view);
+  const previous = view.displayedImage();
+  expect(previous).toBeDefined();
+  view.emit('movestart');
+  view.setBounds({ west: 0, east: 160, south: -50, north: 50 });
+  view.emit('moveend');
+  await settle(view);
+  expect(view.state()).toMatchObject({ displayed: { frame }, quality: 'overview', overviewReady: 8 });
+  expect(view.displayedImage()).toBeDefined();
+  expect(view.displayedImage()).not.toBe(previous);
 });
 
 it('keeps the replacement frame axis alive through render and idle while decode is pending', async () => {
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => new Bitmap()));
   const view = fixture(), build = fixtureBuild(), frame = build.manifest.frames[0]!.id;
-  try {
-    view.overlay.select(build, 'usable-lift-agl', frame);
-    await settle(view);
-    expect(view.states.at(-1)).toMatchObject({ quality: 'overview', overviewTotal: 8 });
+  view.overlay.select(build, AGL, frame);
+  await settle(view);
+  expect(view.state()).toMatchObject({ quality: 'overview', overviewTotal: 8 });
 
-    const pending: ((bitmap: Bitmap) => void)[] = [];
-    vi.stubGlobal('createImageBitmap', vi.fn(() => new Promise<Bitmap>(resolve => { pending.push(resolve); })));
-    view.setBounds(ARMENIA); view.setZoom(10);
-    view.overlay.select(build, 'usable-lift-agl', frame);
-    await settle(view, 20);
-    expect(view.states.at(-1)).toMatchObject({ overviewTotal: 8, overviewReady: 0 });
-    for (let round = 0; round < 40 && (view.states.at(-1)?.overviewReady ?? 0) < 8; round++) {
-      for (const resolve of pending.splice(0)) resolve(new Bitmap());
-      await settle(view, 10);
-    }
-    expect(view.states.at(-1)).toMatchObject({ overviewTotal: 8, overviewReady: 8 });
-  } finally { view.overlay.destroy(); }
+  const pending: ((bitmap: Bitmap) => void)[] = [];
+  vi.stubGlobal('createImageBitmap', vi.fn(() => new Promise<Bitmap>(resolve => { pending.push(resolve); })));
+  view.setBounds(ARMENIA); view.setZoom(10);
+  view.overlay.select(build, AGL, frame);
+  await settle(view, 20);
+  expect(view.state()).toMatchObject({ overviewTotal: 8, overviewReady: 0 });
+  for (let round = 0; round < 40 && (view.state()?.overviewReady ?? 0) < 8; round++) {
+    for (const resolve of pending.splice(0)) resolve(new Bitmap());
+    await settle(view, 10);
+  }
+  expect(view.state()).toMatchObject({ overviewTotal: 8, overviewReady: 8 });
 });

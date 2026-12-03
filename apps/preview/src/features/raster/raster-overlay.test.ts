@@ -6,6 +6,8 @@ import { RasterOverlay, type OverlayState, type RasterOverlayOptions } from './r
 
 vi.mock('maplibre-gl', () => ({ addProtocol: vi.fn(), removeProtocol: vi.fn() }));
 const build = () => fixtureBuild();
+const AGL = 'usable-lift-agl', MSL = 'usable-lift-msl';
+const live: RasterOverlay[] = [];
 function fixture(coveringCount = 64, overview = false, options: RasterOverlayOptions = {}) {
   const handlers = new globalThis.Map<string, Set<(event: never) => void>>();
   const sources = new globalThis.Map<string, unknown>();
@@ -33,6 +35,7 @@ function fixture(coveringCount = 64, overview = false, options: RasterOverlayOpt
   };
   const states: OverlayState[] = [];
   const overlay = new RasterOverlay(map as unknown as Map, 'https://api.test', 0.7, state => states.push(state), undefined, undefined, options);
+  live.push(overlay);
   const emit = (name: string, event: object = {}) => {
     if (name === 'render') painted = [...sources.keys()].find(id => opacity.get(id)! > 0);
     if (name === 'movestart') moving = true;
@@ -42,7 +45,7 @@ function fixture(coveringCount = 64, overview = false, options: RasterOverlayOpt
   const stage = () => [...sources.keys()].find(id => opacity.get(id) === 0)!;
   const displayed = () => [...sources.keys()].find(id => opacity.get(id)! > 0)!;
   const complete = async (sourceId = stage()) => { loaded.add(sourceId); emit('sourcedata', { sourceId, tile: {} }); emit('render'); emit('render'); await Promise.resolve(); };
-  return { overlay, map, loaded, painted: () => painted, setCoveringCount: (value: number) => { coveringCount = value; }, setMoving: (value: boolean) => { moving = value; }, setZoom: (value: number) => { zoom = value; }, setBounds: (value: typeof bounds) => { bounds = value; }, emit, complete, stage, displayed, opacity, sources, states, markLoaded: (id: string) => loaded.add(id) };
+  return { overlay, map, loaded, state: () => states.at(-1), painted: () => painted, setCoveringCount: (value: number) => { coveringCount = value; }, setMoving: (value: boolean) => { moving = value; }, setZoom: (value: number) => { zoom = value; }, setBounds: (value: typeof bounds) => { bounds = value; }, emit, complete, stage, displayed, opacity, sources, states, markLoaded: (id: string) => loaded.add(id) };
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z'));
@@ -50,300 +53,274 @@ beforeEach(() => {
     headers: { 'content-type': 'image/webp', 'content-length': '12', 'cache-control': 'public, max-age=3600' }
   })));
 });
-afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  for (const overlay of live.splice(0)) overlay.destroy();
+  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+});
 
 it('prepares the sibling source before warming additional frames', async () => {
   const f = fixture(), b = build();
-  try {
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    expect(fetch).not.toHaveBeenCalled();
-    await f.complete();
-    expect(f.sources.size).toBe(2);
-    expect((f.sources.get(f.stage()) as { tiles: string[] }).tiles[0]).toContain('/usable-lift-msl/');
-    expect(fetch).not.toHaveBeenCalled();
-    await f.complete();
-    expect(fetch).toHaveBeenCalled();
-    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes(`/${b.manifest.frames[1].id}/`))).toBe(true);
-    const started = vi.mocked(fetch).mock.calls.length;
-    f.emit('idle'); f.emit('idle');
-    expect(fetch).toHaveBeenCalledTimes(started);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
+  expect(fetch).not.toHaveBeenCalled();
+  await f.complete();
+  expect(f.sources.size).toBe(2);
+  expect((f.sources.get(f.stage()) as { tiles: string[] }).tiles[0]).toContain('/usable-lift-msl/');
+  expect(fetch).not.toHaveBeenCalled();
+  await f.complete();
+  expect(fetch).toHaveBeenCalled();
+  expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes(`/${b.manifest.frames[1].id}/`))).toBe(true);
+  const started = vi.mocked(fetch).mock.calls.length;
+  f.emit('idle'); f.emit('idle');
+  expect(fetch).toHaveBeenCalledTimes(started);
 });
 
 it('keeps a prepared layer invisible and reuses both sources on repeated toggles', async () => {
   const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const agl = f.displayed(), msl = f.stage(), stateCount = f.states.length;
-    await f.complete(msl);
-    expect(f.states).toHaveLength(stateCount);
-    expect(f.opacity.get(msl)).toBe(0);
-    for (let i = 0; i < 10; i++) {
-      const layer = i % 2 ? 'usable-lift-agl' : 'usable-lift-msl';
-      f.overlay.select(b, layer, frame); f.emit('render'); await Promise.resolve();
-      expect(f.states.at(-1)?.displayed).toMatchObject({ layer, frame });
-      expect(f.sources.size).toBe(2);
-      expect([...f.sources.keys()]).toEqual([agl, msl]);
-      expect(f.opacity.get(i % 2 ? agl : msl)).toBe(0.7);
-      expect(f.opacity.get(i % 2 ? msl : agl)).toBe(0);
-    }
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const agl = f.displayed(), msl = f.stage(), stateCount = f.states.length;
+  await f.complete(msl);
+  expect(f.states).toHaveLength(stateCount);
+  expect(f.opacity.get(msl)).toBe(0);
+  for (let i = 0; i < 10; i++) {
+    const layer = i % 2 ? AGL : MSL;
+    f.overlay.select(b, layer, frame); f.emit('render'); await Promise.resolve();
+    expect(f.state()?.displayed).toMatchObject({ layer, frame });
+    expect(f.sources.size).toBe(2);
+    expect([...f.sources.keys()]).toEqual([agl, msl]);
+    expect(f.opacity.get(i % 2 ? agl : msl)).toBe(0.7);
+    expect(f.opacity.get(i % 2 ? msl : agl)).toBe(0);
+  }
 });
 
 it.each([1, -1])('retains the previous prepared frame at the timeline boundary when stepping %i', async direction => {
   const f = fixture(), b = build(), frames = b.manifest.frames;
   const edge = direction === 1 ? frames.length - 1 : 0, previous = edge - direction;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frames[previous].id); await f.complete();
-    const retained = f.displayed();
-    f.overlay.select(b, 'usable-lift-agl', frames[edge].id); await f.complete();
-    expect(f.stage()).toBe(retained);
-    f.overlay.select(b, 'usable-lift-agl', frames[previous].id);
-    expect(f.displayed()).toBe(retained);
-    expect(f.sources.size).toBe(2);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frames[previous].id); await f.complete();
+  const retained = f.displayed();
+  f.overlay.select(b, AGL, frames[edge].id); await f.complete();
+  expect(f.stage()).toBe(retained);
+  f.overlay.select(b, AGL, frames[previous].id);
+  expect(f.displayed()).toBe(retained);
+  expect(f.sources.size).toBe(2);
 });
 
 it('retries partially failed speculative tiles before replacing the displayed view', async () => {
   const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const displayed = f.displayed(), damaged = f.stage();
-    await f.complete(damaged);
-    f.emit('error', { sourceId: damaged, tile: {}, error: new Error('temporary tile failure') });
-    f.overlay.select(b, 'usable-lift-msl', frame);
-    expect(f.sources.has(damaged)).toBe(false);
-    expect(f.displayed()).toBe(displayed);
-    expect(f.states.at(-1)?.incomplete).toBe(false);
-    await f.complete();
-    expect(f.states.at(-1)).toMatchObject({ displayed: { layer: 'usable-lift-msl' }, incomplete: false });
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const displayed = f.displayed(), damaged = f.stage();
+  await f.complete(damaged);
+  f.emit('error', { sourceId: damaged, tile: {}, error: new Error('temporary tile failure') });
+  f.overlay.select(b, MSL, frame);
+  expect(f.sources.has(damaged)).toBe(false);
+  expect(f.displayed()).toBe(displayed);
+  expect(f.state()?.incomplete).toBe(false);
+  await f.complete();
+  expect(f.state()).toMatchObject({ displayed: { layer: MSL }, incomplete: false });
 });
 
 it('rebuilds a damaged previous source before switching back after a pan', async () => {
   const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const damaged = f.displayed();
-    f.emit('movestart');
-    f.emit('error', { sourceId: damaged, tile: {}, error: new Error('new viewport failed') });
-    f.emit('moveend'); await f.complete();
-    f.overlay.select(b, 'usable-lift-msl', frame); f.emit('render'); await Promise.resolve();
-    const healthy = f.displayed();
-    expect(f.sources.has(damaged)).toBe(false);
-    f.overlay.select(b, 'usable-lift-agl', frame);
-    expect(f.displayed()).toBe(healthy);
-    expect(f.states.at(-1)?.incomplete).toBe(false);
-    await f.complete();
-    expect(f.states.at(-1)).toMatchObject({ displayed: { layer: 'usable-lift-agl' }, incomplete: false });
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const damaged = f.displayed();
+  f.emit('movestart');
+  f.emit('error', { sourceId: damaged, tile: {}, error: new Error('new viewport failed') });
+  f.emit('moveend'); await f.complete();
+  f.overlay.select(b, MSL, frame); f.emit('render'); await Promise.resolve();
+  const healthy = f.displayed();
+  expect(f.sources.has(damaged)).toBe(false);
+  f.overlay.select(b, AGL, frame);
+  expect(f.displayed()).toBe(healthy);
+  expect(f.state()?.incomplete).toBe(false);
+  await f.complete();
+  expect(f.state()).toMatchObject({ displayed: { layer: AGL }, incomplete: false });
 });
 
 it('prepares an intended time without selecting it and follows the scrub direction', async () => {
   const f = fixture(), b = build(), [first, next, following] = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', first.id); await f.complete();
-    const displayed = f.displayed(), discarded = f.stage();
-    f.overlay.prepare('usable-lift-agl', next.id);
-    const prepared = f.stage();
-    expect(f.sources.has(discarded)).toBe(false);
-    await f.complete(prepared);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(first.id);
-    f.overlay.select(b, 'usable-lift-agl', next.id); f.emit('render'); await Promise.resolve();
-    expect(f.displayed()).toBe(prepared);
-    expect(f.sources.has(displayed)).toBe(false);
-    expect((f.sources.get(f.stage()) as { tiles: string[] }).tiles[0]).toContain(`/${following.id}/`);
-    expect(f.sources.size).toBe(2);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, first.id); await f.complete();
+  const displayed = f.displayed(), discarded = f.stage();
+  f.overlay.prepare(AGL, next.id);
+  const prepared = f.stage();
+  expect(f.sources.has(discarded)).toBe(false);
+  await f.complete(prepared);
+  expect(f.state()?.displayed?.frame).toBe(first.id);
+  f.overlay.select(b, AGL, next.id); f.emit('render'); await Promise.resolve();
+  expect(f.displayed()).toBe(prepared);
+  expect(f.sources.has(displayed)).toBe(false);
+  expect((f.sources.get(f.stage()) as { tiles: string[] }).tiles[0]).toContain(`/${following.id}/`);
+  expect(f.sources.size).toBe(2);
 });
 
 it('keeps background failures out of displayed state and retries on explicit selection', async () => {
   const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const failed = f.stage(), stateCount = f.states.length;
-    f.emit('error', { sourceId: failed, error: new Error('standby unavailable') });
-    for (let i = 0; i < 3; i++) f.emit('idle');
-    expect(f.sources.size).toBe(1);
-    expect(f.states).toHaveLength(stateCount);
-    expect(f.states.at(-1)).toMatchObject({ incomplete: false, replacementFailed: false });
-    f.overlay.select(b, 'usable-lift-msl', frame);
-    const retry = f.stage(); expect(retry).not.toBe(failed);
-    await f.complete(retry);
-    expect(f.states.at(-1)?.displayed?.layer).toBe('usable-lift-msl');
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const failed = f.stage(), stateCount = f.states.length;
+  f.emit('error', { sourceId: failed, error: new Error('standby unavailable') });
+  for (let i = 0; i < 3; i++) f.emit('idle');
+  expect(f.sources.size).toBe(1);
+  expect(f.states).toHaveLength(stateCount);
+  expect(f.state()).toMatchObject({ incomplete: false, replacementFailed: false });
+  f.overlay.select(b, MSL, frame);
+  const retry = f.stage(); expect(retry).not.toBe(failed);
+  await f.complete(retry);
+  expect(f.state()?.displayed?.layer).toBe(MSL);
 });
 
 it('keeps both sources transparent when opacity is zero through a prepared swap', async () => {
   const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const prepared = f.stage(); await f.complete(prepared);
-    f.overlay.setOpacity(0);
-    f.overlay.select(b, 'usable-lift-msl', frame); f.emit('render'); await Promise.resolve();
-    expect([...f.opacity.values()]).toEqual([0, 0]);
-    expect(f.states.at(-1)?.displayed?.layer).toBe('usable-lift-msl');
-    f.overlay.setOpacity(0.5);
-    expect(f.opacity.get(prepared)).toBe(0.5);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const prepared = f.stage(); await f.complete(prepared);
+  f.overlay.setOpacity(0);
+  f.overlay.select(b, MSL, frame); f.emit('render'); await Promise.resolve();
+  expect([...f.opacity.values()]).toEqual([0, 0]);
+  expect(f.state()?.displayed?.layer).toBe(MSL);
+  f.overlay.setOpacity(0.5);
+  expect(f.opacity.get(prepared)).toBe(0.5);
 });
 
 it('keeps a shown lift raster at lift\'s opacity when the chosen field changes', async () => {
   const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const shown = f.displayed();
-    // Climb is chosen on Classic: the intent opacity is Climb's 100%, the lift raster keeps Lift's 50%.
-    f.overlay.update({ theme: 'classic', liftVisible: true, peeking: false, opacity: 1, opacityChoices: {} } as never);
-    expect(f.opacity.get(shown)).toBe(0.5);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const shown = f.displayed();
+  // Climb is chosen on Classic: the intent opacity is Climb's 100%, the lift raster keeps Lift's 50%.
+  f.overlay.update({ theme: 'classic', liftVisible: true, peeking: false, opacity: 1, opacityChoices: {} } as never);
+  expect(f.opacity.get(shown)).toBe(0.5);
 });
 
 it.each(['supersede', 'move', 'clear', 'destroy', 'expire'] as const)('skips queued commit prefetch after %s', async action => {
   const f = fixture(), b = build();
-  try {
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    const sourceId = f.stage(); f.markLoaded(sourceId);
-    f.emit('sourcedata', { sourceId, tile: {} }); f.emit('render'); f.emit('render');
-    if (action === 'supersede') f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id);
-    else if (action === 'move') f.emit('movestart');
-    else if (action === 'clear') f.overlay.clear();
-    else if (action === 'destroy') f.overlay.destroy();
-    else vi.setSystemTime(b.expiresAtMs + 1);
-    await Promise.resolve();
-    expect(fetch).not.toHaveBeenCalled();
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
+  const sourceId = f.stage(); f.markLoaded(sourceId);
+  f.emit('sourcedata', { sourceId, tile: {} }); f.emit('render'); f.emit('render');
+  if (action === 'supersede') f.overlay.select(b, AGL, b.manifest.frames[1].id);
+  else if (action === 'move') f.emit('movestart');
+  else if (action === 'clear') f.overlay.clear();
+  else if (action === 'destroy') f.overlay.destroy();
+  else vi.setSystemTime(b.expiresAtMs + 1);
+  await Promise.resolve();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('waits beyond 150 ms and retains the committed frame until successful replacement rendering', async () => {
   const f = fixture(), b = build();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id); await f.complete();
+  f.overlay.select(b, AGL, b.manifest.frames[0].id); await f.complete();
   const old = f.displayed();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id);
+  f.overlay.select(b, AGL, b.manifest.frames[1].id);
   expect(f.opacity.get(old)).toBe(0.7); expect(f.opacity.get(f.stage())).toBe(0);
   vi.advanceTimersByTime(1000); f.emit('render');
   expect(f.sources.has(old)).toBe(true);
   await f.complete();
   expect(f.sources.has(old)).toBe(false);
-  expect(f.states.at(-1)?.displayed?.frame).toBe(b.manifest.frames[1].id);
-  f.overlay.destroy();
+  expect(f.state()?.displayed?.frame).toBe(b.manifest.frames[1].id);
 });
 
 it.each(['render', 'idle'] as const)('restores the painted frame when an unpainted %s swap is superseded', async event => {
   const f = fixture(32), b = build(), [first, second, third] = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', first.id); await f.complete();
-    const original = f.painted();
-    f.overlay.select(b, 'usable-lift-agl', second.id);
-    const replacement = sourceFor(f, 'usable-lift-agl', second.id)!;
-    f.markLoaded(replacement); f.emit('sourcedata', { sourceId: replacement, tile: {} });
-    f.emit(event);
-    expect(f.opacity.get(replacement)).toBe(0.7);
-    expect(f.painted()).toBe(original);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(first.id);
-    f.emit('idle');
-    expect(f.states.at(-1)?.displayed?.frame).toBe(first.id);
-    f.overlay.select(b, 'usable-lift-agl', third.id);
-    f.emit('render');
-    expect(f.painted()).toBe(original);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(first.id);
-    await f.complete(sourceFor(f, 'usable-lift-agl', third.id)!);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(third.id);
-    expect(f.painted()).not.toBe(replacement);
-    expect(f.sources.size).toBeLessThanOrEqual(4);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, first.id); await f.complete();
+  const original = f.painted();
+  f.overlay.select(b, AGL, second.id);
+  const replacement = sourceFor(f, AGL, second.id)!;
+  f.markLoaded(replacement); f.emit('sourcedata', { sourceId: replacement, tile: {} });
+  f.emit(event);
+  expect(f.opacity.get(replacement)).toBe(0.7);
+  expect(f.painted()).toBe(original);
+  expect(f.state()?.displayed?.frame).toBe(first.id);
+  f.emit('idle');
+  expect(f.state()?.displayed?.frame).toBe(first.id);
+  f.overlay.select(b, AGL, third.id);
+  f.emit('render');
+  expect(f.painted()).toBe(original);
+  expect(f.state()?.displayed?.frame).toBe(first.id);
+  await f.complete(sourceFor(f, AGL, third.id)!);
+  expect(f.state()?.displayed?.frame).toBe(third.id);
+  expect(f.painted()).not.toBe(replacement);
+  expect(f.sources.size).toBeLessThanOrEqual(4);
 });
 
 it.each(['movestart', 'resize'] as const)('invalidates an unpainted replacement on %s until its viewport settles', async event => {
   const f = fixture(32), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const original = f.painted(), replacement = sourceFor(f, 'usable-lift-msl', frame)!;
-    await f.complete(replacement);
-    f.overlay.select(b, 'usable-lift-msl', frame);
-    expect(f.opacity.get(replacement)).toBe(0.7);
-    expect(f.painted()).toBe(original);
-    f.emit(event);
-    const tile = {};
-    f.emit('sourcedataloading', { sourceId: replacement, tile }); f.emit('render');
-    expect(f.painted()).toBe(original);
-    expect(f.states.at(-1)?.displayed?.layer).toBe('usable-lift-agl');
-    f.emit('sourcedata', { sourceId: replacement, tile }); f.emit('render');
-    expect(f.painted()).toBe(original);
-    if (event === 'movestart') {
-      f.emit('moveend');
-      expect(f.sources.has(replacement)).toBe(false);
-      await f.complete(sourceFor(f, 'usable-lift-msl', frame)!);
-    } else f.emit('render');
-    expect(f.states.at(-1)?.displayed?.layer).toBe('usable-lift-msl');
-    expect(f.painted()).not.toBe(original);
-    expect(f.sources.size).toBeLessThanOrEqual(4);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const original = f.painted(), replacement = sourceFor(f, MSL, frame)!;
+  await f.complete(replacement);
+  f.overlay.select(b, MSL, frame);
+  expect(f.opacity.get(replacement)).toBe(0.7);
+  expect(f.painted()).toBe(original);
+  f.emit(event);
+  const tile = {};
+  f.emit('sourcedataloading', { sourceId: replacement, tile }); f.emit('render');
+  expect(f.painted()).toBe(original);
+  expect(f.state()?.displayed?.layer).toBe(AGL);
+  f.emit('sourcedata', { sourceId: replacement, tile }); f.emit('render');
+  expect(f.painted()).toBe(original);
+  if (event === 'movestart') {
+    f.emit('moveend');
+    expect(f.sources.has(replacement)).toBe(false);
+    await f.complete(sourceFor(f, MSL, frame)!);
+  } else f.emit('render');
+  expect(f.state()?.displayed?.layer).toBe(MSL);
+  expect(f.painted()).not.toBe(original);
+  expect(f.sources.size).toBeLessThanOrEqual(4);
 });
 
 it.each(['failure', 'clear', 'expire', 'build'] as const)('discards an unpainted replacement on %s', async action => {
   const f = fixture(32), b = build(), [first, second, third] = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', first.id); await f.complete();
-    const original = f.painted();
-    f.overlay.select(b, 'usable-lift-agl', second.id);
-    const pending = sourceFor(f, 'usable-lift-agl', second.id)!;
-    f.markLoaded(pending); f.emit('sourcedata', { sourceId: pending, tile: {} }); f.emit('render');
-    if (action === 'failure') f.emit('error', { sourceId: pending, error: new Error('source failed') });
-    else if (action === 'clear') f.overlay.clear();
-    else if (action === 'expire') vi.setSystemTime(b.expiresAtMs);
-    else f.overlay.select(build(), 'usable-lift-agl', third.id);
-    f.emit('render');
-    expect(f.sources.has(pending)).toBe(false);
-    expect(f.states.some(state => state.displayed?.frame === second.id)).toBe(false);
-    if (action === 'expire') f.emit('render');
-    expect(f.painted()).toBe(action === 'clear' || action === 'expire' ? undefined : original);
-    expect(f.states.at(-1)?.displayed?.frame ?? null).toBe(action === 'clear' || action === 'expire' ? null : first.id);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, first.id); await f.complete();
+  const original = f.painted();
+  f.overlay.select(b, AGL, second.id);
+  const pending = sourceFor(f, AGL, second.id)!;
+  f.markLoaded(pending); f.emit('sourcedata', { sourceId: pending, tile: {} }); f.emit('render');
+  if (action === 'failure') f.emit('error', { sourceId: pending, error: new Error('source failed') });
+  else if (action === 'clear') f.overlay.clear();
+  else if (action === 'expire') vi.setSystemTime(b.expiresAtMs);
+  else f.overlay.select(build(), AGL, third.id);
+  f.emit('render');
+  expect(f.sources.has(pending)).toBe(false);
+  expect(f.states.some(state => state.displayed?.frame === second.id)).toBe(false);
+  if (action === 'expire') f.emit('render');
+  expect(f.painted()).toBe(action === 'clear' || action === 'expire' ? undefined : original);
+  expect(f.state()?.displayed?.frame ?? null).toBe(action === 'clear' || action === 'expire' ? null : first.id);
 });
 
 it('keeps old imagery on a source failure and ignores success events from superseded sources', async () => {
   const f = fixture(), b = build();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id); await f.complete();
+  f.overlay.select(b, AGL, b.manifest.frames[0].id); await f.complete();
   const committed = f.displayed();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id); const superseded = f.stage();
-  f.overlay.select(b, 'usable-lift-msl', b.manifest.frames[1].id);
+  f.overlay.select(b, AGL, b.manifest.frames[1].id); const superseded = f.stage();
+  f.overlay.select(b, MSL, b.manifest.frames[1].id);
   await f.complete(superseded);
   expect(f.sources.has(committed)).toBe(true);
   f.emit('error', { sourceId: f.stage(), error: new Error('offline') });
   expect(f.sources.size).toBe(1); expect(f.opacity.get(committed)).toBe(0.7);
-  expect(f.states.at(-1)?.replacementFailed).toBe(true);
-  f.overlay.destroy();
+  expect(f.state()?.replacementFailed).toBe(true);
 });
 
 it('keeps partial staging imagery when one tile fails and commits it with the remaining tiles', async () => {
   const f = fixture(), b = build();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id); await f.complete();
+  f.overlay.select(b, AGL, b.manifest.frames[0].id); await f.complete();
   const committed = f.displayed();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id);
+  f.overlay.select(b, AGL, b.manifest.frames[1].id);
   const staging = f.stage(), tile = {};
   f.emit('error', { sourceId: staging, tile, error: new Error('offline') });
   expect(f.sources.has(staging)).toBe(true);
-  expect(f.states.at(-1)?.replacementFailed).toBe(false);
+  expect(f.state()?.replacementFailed).toBe(false);
   f.markLoaded(staging);
   f.emit('error', { sourceId: staging, tile: {}, error: new Error('settled empty') });
   expect(f.sources.has(staging)).toBe(false);
-  expect(f.states.at(-1)?.replacementFailed).toBe(true);
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id);
+  expect(f.state()?.replacementFailed).toBe(true);
+  f.overlay.select(b, AGL, b.manifest.frames[1].id);
   const retry = f.stage();
   f.emit('error', { sourceId: retry, tile, error: new Error('offline') });
   await f.complete(retry);
   expect(f.sources.has(committed)).toBe(false);
-  expect(f.states.at(-1)?.incomplete).toBe(true);
-  expect(f.states.at(-1)?.replacementFailed).toBe(false);
-  f.overlay.destroy();
+  expect(f.state()?.incomplete).toBe(true);
+  expect(f.state()?.replacementFailed).toBe(false);
 });
 
 it.each([false, true])('settles a stationary viewport with no tiles and retries on movement (old raster: %s)', async committed => {
   const f = fixture(), b = build();
-  if (committed) { f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id); await f.complete(); }
+  if (committed) { f.overlay.select(b, AGL, b.manifest.frames[0].id); await f.complete(); }
   const previous = committed ? f.displayed() : null;
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id);
+  f.overlay.select(b, AGL, b.manifest.frames[1].id);
   const empty = f.stage(), tile = {};
   f.markLoaded(empty);
   f.emit('render');
@@ -359,20 +336,19 @@ it.each([false, true])('settles a stationary viewport with no tiles and retries 
   f.markLoaded(settled);
   f.emit('idle');
   expect([...f.sources.keys()]).toEqual(previous ? [previous] : []);
-  expect(f.states.at(-1)?.replacementFailed).toBe(true);
+  expect(f.state()?.replacementFailed).toBe(true);
   f.emit('idle');
   expect(f.sources.has(settled)).toBe(false);
   f.emit('movestart'); f.emit('moveend');
   expect(f.stage()).not.toBe(settled);
   await f.complete();
-  expect(f.states.at(-1)?.displayed?.frame).toBe(b.manifest.frames[1].id);
-  expect(f.states.at(-1)?.replacementFailed).toBe(false);
-  f.overlay.destroy();
+  expect(f.state()?.displayed?.frame).toBe(b.manifest.frames[1].id);
+  expect(f.state()?.replacementFailed).toBe(false);
 });
 
 it('settles from the staging source idle event even while unrelated map sources remain busy', async () => {
   const f = fixture(), b = build();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
   const sourceId = f.stage();
   f.markLoaded(sourceId);
   f.emit('sourcedata', { sourceId, isSourceLoaded: true, sourceDataType: 'metadata' });
@@ -382,15 +358,14 @@ it('settles from the staging source idle event even while unrelated map sources 
   f.emit('sourcedata', { sourceId, isSourceLoaded: true, sourceDataType: 'idle' });
   await Promise.resolve();
   expect(f.sources.has(sourceId)).toBe(false);
-  expect(f.states.at(-1)?.replacementFailed).toBe(true);
-  f.overlay.destroy();
+  expect(f.state()?.replacementFailed).toBe(true);
 });
 
 it('ignores a failed staging tile that leaves the viewport during a pan', async () => {
   const f = fixture(), b = build();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
   await f.complete();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id);
+  f.overlay.select(b, AGL, b.manifest.frames[1].id);
   const sourceId = f.stage(), tile = {};
   f.emit('movestart');
   f.markLoaded(sourceId);
@@ -399,45 +374,41 @@ it('ignores a failed staging tile that leaves the viewport during a pan', async 
   f.emit('sourcedataabort', { sourceId, tile });
   f.emit('moveend');
   await f.complete();
-  expect(f.states.at(-1)).toMatchObject({
+  expect(f.state()).toMatchObject({
     displayed: { frame: b.manifest.frames[1].id }, incomplete: false, replacementFailed: false
   });
-  f.overlay.destroy();
 });
 
 it('keeps the displayed raster if the replacement only succeeded before a pan', async () => {
   const f = fixture(), b = build();
-  try {
-    const [previous, next] = b.manifest.frames;
-    f.overlay.select(b, 'usable-lift-agl', previous.id); await f.complete();
-    const displayed = f.displayed();
-    f.overlay.select(b, 'usable-lift-agl', next.id);
-    const oldViewport = f.stage(), pending = {};
-    f.emit('sourcedataloading', { sourceId: oldViewport, tile: pending });
-    f.emit('sourcedata', { sourceId: oldViewport, tile: {} });
-    f.emit('movestart');
-    f.emit('sourcedataabort', { sourceId: oldViewport, tile: pending });
-    f.emit('moveend');
-    const newViewport = f.stage();
-    expect(newViewport).not.toBe(oldViewport);
-    f.markLoaded(newViewport);
-    f.emit('error', { sourceId: newViewport, tile: {}, error: new Error('new viewport failed') });
-    f.emit('render'); await Promise.resolve();
-    expect([...f.sources.keys()]).toEqual([displayed]);
-    expect(f.states.at(-1)).toMatchObject({ displayed: { frame: previous.id }, replacementFailed: true });
-  } finally { f.overlay.destroy(); }
+  const [previous, next] = b.manifest.frames;
+  f.overlay.select(b, AGL, previous.id); await f.complete();
+  const displayed = f.displayed();
+  f.overlay.select(b, AGL, next.id);
+  const oldViewport = f.stage(), pending = {};
+  f.emit('sourcedataloading', { sourceId: oldViewport, tile: pending });
+  f.emit('sourcedata', { sourceId: oldViewport, tile: {} });
+  f.emit('movestart');
+  f.emit('sourcedataabort', { sourceId: oldViewport, tile: pending });
+  f.emit('moveend');
+  const newViewport = f.stage();
+  expect(newViewport).not.toBe(oldViewport);
+  f.markLoaded(newViewport);
+  f.emit('error', { sourceId: newViewport, tile: {}, error: new Error('new viewport failed') });
+  f.emit('render'); await Promise.resolve();
+  expect([...f.sources.keys()]).toEqual([displayed]);
+  expect(f.state()).toMatchObject({ displayed: { frame: previous.id }, replacementFailed: true });
 });
 
 it('rechecks camera readiness and expires old imagery while a new model is loading', async () => {
   const f = fixture(), b = build();
   b.expiresAtMs = Date.now() + 1000;
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id); await f.complete();
-  f.overlay.select(b, 'usable-lift-msl', b.manifest.frames[0].id);
+  f.overlay.select(b, AGL, b.manifest.frames[0].id); await f.complete();
+  f.overlay.select(b, MSL, b.manifest.frames[0].id);
   f.emit('movestart'); await f.complete();
   expect(f.sources.size).toBe(2);
   f.emit('moveend'); await f.complete(); expect(f.sources.size).toBe(2);
   vi.advanceTimersByTime(1001); expect(f.sources.size).toBe(0);
-  f.overlay.destroy();
 });
 
 it('waits until moveend when first selected while the map is already moving', async () => {
@@ -446,52 +417,48 @@ it('waits until moveend when first selected while the map is already moving', as
   f.setMoving(true);
   const states: OverlayState[] = [];
   const overlay = new RasterOverlay(f.map as unknown as Map, 'https://api.test', 0.7, state => states.push(state));
-  try {
-    overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    const midMove = f.stage();
-    await f.complete(midMove);
-    expect(states.at(-1)?.displayed).toBeNull();
-    f.emit('moveend');
-    const settled = f.stage();
-    expect(settled).not.toBe(midMove);
-    await f.complete(settled);
-    expect(states.at(-1)?.displayed?.frame).toBe(b.manifest.frames[0].id);
-  } finally { overlay.destroy(); }
+  live.push(overlay);
+  overlay.select(b, AGL, b.manifest.frames[0].id);
+  const midMove = f.stage();
+  await f.complete(midMove);
+  expect(states.at(-1)?.displayed).toBeNull();
+  f.emit('moveend');
+  const settled = f.stage();
+  expect(settled).not.toBe(midMove);
+  await f.complete(settled);
+  expect(states.at(-1)?.displayed?.frame).toBe(b.manifest.frames[0].id);
 });
 
 it('restages on idle when a clamped zoom emits no movement events', async () => {
   const f = fixture(), b = build();
-  try {
-    const [previous, next] = b.manifest.frames;
-    f.overlay.select(b, 'usable-lift-agl', previous.id);
-    await f.complete();
-    f.setMoving(true);
-    f.overlay.select(b, 'usable-lift-agl', next.id);
-    const midZoom = f.stage();
-    await f.complete(midZoom);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(previous.id);
-    f.setMoving(false);
-    f.emit('idle');
-    const settled = f.stage();
-    expect(settled).not.toBe(midZoom);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(previous.id);
-    await f.complete(settled);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(next.id);
-  } finally { f.overlay.destroy(); }
+  const [previous, next] = b.manifest.frames;
+  f.overlay.select(b, AGL, previous.id);
+  await f.complete();
+  f.setMoving(true);
+  f.overlay.select(b, AGL, next.id);
+  const midZoom = f.stage();
+  await f.complete(midZoom);
+  expect(f.state()?.displayed?.frame).toBe(previous.id);
+  f.setMoving(false);
+  f.emit('idle');
+  const settled = f.stage();
+  expect(settled).not.toBe(midZoom);
+  expect(f.state()?.displayed?.frame).toBe(previous.id);
+  await f.complete(settled);
+  expect(f.state()?.displayed?.frame).toBe(next.id);
 });
 
 it('allows a healthy replacement to finish after the displayed source reports an error', async () => {
   const f = fixture(), b = build();
-  f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id); await f.complete();
+  f.overlay.select(b, AGL, b.manifest.frames[0].id); await f.complete();
   const old = f.displayed();
-  f.overlay.select(b, 'usable-lift-msl', b.manifest.frames[0].id); const next = f.stage();
+  f.overlay.select(b, MSL, b.manifest.frames[0].id); const next = f.stage();
   f.emit('error', { sourceId: old, tile: {}, error: new Error('old viewport failed') });
   expect(f.sources.has(next)).toBe(true);
   await f.complete(next);
-  expect(f.states.at(-1)?.incomplete).toBe(false);
-  expect(f.states.at(-1)?.replacementFailed).toBe(false);
+  expect(f.state()?.incomplete).toBe(false);
+  expect(f.state()?.replacementFailed).toBe(false);
   expect(f.sources.has(old)).toBe(false);
-  f.overlay.destroy();
 });
 
 it.each(['commit', 'failure'] as const)('preserves target prefetch through selection and cancels background work on %s', async outcome => {
@@ -504,11 +471,11 @@ it.each(['commit', 'failure'] as const)('preserves target prefetch through selec
   const f = fixture(), b = build();
   let interactive: Promise<unknown> | null = null;
   try {
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id); await f.complete(); await f.complete(); f.emit('idle');
+    f.overlay.select(b, AGL, b.manifest.frames[0].id); await f.complete(); await f.complete(); f.emit('idle');
     expect(requests.length).toBeGreaterThan(0);
     const target = requests.find(request => request.url.includes(`/${b.manifest.frames[1].id}/`))!;
     expect(target).toBeDefined();
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[1].id);
+    f.overlay.select(b, AGL, b.manifest.frames[1].id);
     expect(target.signal.aborted).toBe(false);
     const [scheme, handler] = vi.mocked(addProtocol).mock.calls.at(-1)!;
     const load = handler as RasterTileProtocol['load'];
@@ -525,6 +492,17 @@ it.each(['commit', 'failure'] as const)('preserves target prefetch through selec
   } finally { f.overlay.destroy(); await interactive?.catch(() => {}); }
 });
 
+/** Lets the overview decode: a canvas and bitmaps that do nothing. */
+function stubOverviewCanvas() {
+  class Canvas {
+    context = { clearRect() {}, drawImage() {} };
+    constructor(public width: number, public height: number) {}
+    getContext() { return this.context; }
+    transferToImageBitmap() { return { close() {} }; }
+  }
+  vi.stubGlobal('OffscreenCanvas', Canvas);
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 256, height: 256, close() {} })));
+}
 function sourceFor(f: ReturnType<typeof fixture>, layer: string, frame: string): string | undefined {
   return [...f.sources].find(([, source]) => (source as { tiles: string[] }).tiles[0].includes(`/${layer}/${frame}/`))?.[0];
 }
@@ -538,281 +516,239 @@ async function completeWindow(f: ReturnType<typeof fixture>): Promise<void> {
 
 it('prepares the most likely viewport before filling a four-source window', async () => {
   const f = fixture(24), b = build(), frame = b.manifest.frames[2].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    expect(f.sources.size).toBe(2);
-    const sibling = sourceFor(f, 'usable-lift-msl', frame)!;
-    expect(f.overlay.isPrepared(b, 'usable-lift-msl', frame)).toBe(false);
-    await f.complete(sibling);
-    expect(f.sources.size).toBe(3);
-    expect(f.overlay.isPrepared(b, 'usable-lift-msl', frame)).toBe(true);
-    const next = sourceFor(f, 'usable-lift-agl', b.manifest.frames[3].id)!;
-    await f.complete(next);
-    expect(f.sources.size).toBe(4);
-    await completeWindow(f);
-    expect(f.sources.size).toBe(4);
-    expect(f.displayed()).not.toBe(sibling);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  expect(f.sources.size).toBe(2);
+  const sibling = sourceFor(f, MSL, frame)!;
+  expect(f.overlay.isPrepared(b, MSL, frame)).toBe(false);
+  await f.complete(sibling);
+  expect(f.sources.size).toBe(3);
+  expect(f.overlay.isPrepared(b, MSL, frame)).toBe(true);
+  const next = sourceFor(f, AGL, b.manifest.frames[3].id)!;
+  await f.complete(next);
+  expect(f.sources.size).toBe(4);
+  await completeWindow(f);
+  expect(f.sources.size).toBe(4);
+  expect(f.displayed()).not.toBe(sibling);
 });
 
 it('takes two ready forward steps while retaining overlapping in-flight preparation', async () => {
   const f = fixture(24), b = build(), frames = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frames[1].id); await f.complete();
-    f.overlay.select(b, 'usable-lift-agl', frames[2].id); await f.complete();
-    await completeWindow(f);
-    const first = sourceFor(f, 'usable-lift-agl', frames[3].id)!;
-    const second = sourceFor(f, 'usable-lift-agl', frames[4].id)!;
-    const previous = sourceFor(f, 'usable-lift-agl', frames[2].id)!;
-    expect(f.overlay.isPrepared(b, 'usable-lift-agl', frames[3].id)).toBe(true);
-    expect(f.overlay.isPrepared(b, 'usable-lift-agl', frames[4].id)).toBe(true);
-    f.overlay.select(b, 'usable-lift-agl', frames[3].id); f.emit('render'); await Promise.resolve();
-    expect(f.displayed()).toBe(first);
-    const warming = sourceFor(f, 'usable-lift-agl', frames[5].id)!;
-    expect(warming).toBeDefined();
-    f.overlay.select(b, 'usable-lift-agl', frames[4].id); f.emit('render'); await Promise.resolve();
-    expect(f.displayed()).toBe(second);
-    expect(sourceFor(f, 'usable-lift-agl', frames[5].id)).toBe(warming);
-    expect(f.sources.has(previous)).toBe(false);
-    expect(f.sources.size).toBeLessThanOrEqual(4);
-    f.overlay.select(b, 'usable-lift-agl', frames[3].id);
-    expect(f.displayed()).toBe(first);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frames[1].id); await f.complete();
+  f.overlay.select(b, AGL, frames[2].id); await f.complete();
+  await completeWindow(f);
+  const first = sourceFor(f, AGL, frames[3].id)!;
+  const second = sourceFor(f, AGL, frames[4].id)!;
+  const previous = sourceFor(f, AGL, frames[2].id)!;
+  expect(f.overlay.isPrepared(b, AGL, frames[3].id)).toBe(true);
+  expect(f.overlay.isPrepared(b, AGL, frames[4].id)).toBe(true);
+  f.overlay.select(b, AGL, frames[3].id); f.emit('render'); await Promise.resolve();
+  expect(f.displayed()).toBe(first);
+  const warming = sourceFor(f, AGL, frames[5].id)!;
+  expect(warming).toBeDefined();
+  f.overlay.select(b, AGL, frames[4].id); f.emit('render'); await Promise.resolve();
+  expect(f.displayed()).toBe(second);
+  expect(sourceFor(f, AGL, frames[5].id)).toBe(warming);
+  expect(f.sources.has(previous)).toBe(false);
+  expect(f.sources.size).toBeLessThanOrEqual(4);
+  f.overlay.select(b, AGL, frames[3].id);
+  expect(f.displayed()).toBe(first);
 });
 
 it('makes explicit layer intent ready before later timeline frames without changing the display', async () => {
   const f = fixture(24), b = build(), frames = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frames[1].id); await f.complete();
-    f.overlay.select(b, 'usable-lift-agl', frames[2].id); await f.complete();
-    await completeWindow(f);
-    const displayed = f.displayed();
-    f.overlay.prepare('usable-lift-msl', frames[2].id);
-    const preferred = sourceFor(f, 'usable-lift-msl', frames[2].id)!;
-    expect(preferred).toBeDefined();
-    expect(f.displayed()).toBe(displayed);
-    expect(f.sources.size).toBeLessThanOrEqual(4);
-    await f.complete(preferred);
-    expect(f.overlay.isPrepared(b, 'usable-lift-msl', frames[2].id)).toBe(true);
-    f.overlay.select(b, 'usable-lift-msl', frames[2].id);
-    expect(f.displayed()).toBe(preferred);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frames[1].id); await f.complete();
+  f.overlay.select(b, AGL, frames[2].id); await f.complete();
+  await completeWindow(f);
+  const displayed = f.displayed();
+  f.overlay.prepare(MSL, frames[2].id);
+  const preferred = sourceFor(f, MSL, frames[2].id)!;
+  expect(preferred).toBeDefined();
+  expect(f.displayed()).toBe(displayed);
+  expect(f.sources.size).toBeLessThanOrEqual(4);
+  await f.complete(preferred);
+  expect(f.overlay.isPrepared(b, MSL, frames[2].id)).toBe(true);
+  f.overlay.select(b, MSL, frames[2].id);
+  expect(f.displayed()).toBe(preferred);
 });
 
 it('releases unfinished background sources before a cold timeline selection', async () => {
   const f = fixture(24), b = build(), frames = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frames[1].id); await f.complete();
-    const displayed = f.displayed();
-    f.overlay.select(b, 'usable-lift-agl', frames[2].id);
-    const superseded = sourceFor(f, 'usable-lift-agl', frames[2].id)!;
-    f.emit('sourcedata', { sourceId: superseded, tile: {} });
-    f.emit('sourcedataloading', { sourceId: superseded, tile: {} });
-    f.overlay.select(b, 'usable-lift-agl', frames[3].id);
-    expect(f.sources.has(superseded)).toBe(false);
-    expect(f.sources.size).toBe(2);
-    expect(f.displayed()).toBe(displayed);
-    await f.complete();
-    expect(f.states.at(-1)?.displayed?.frame).toBe(frames[3].id);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frames[1].id); await f.complete();
+  const displayed = f.displayed();
+  f.overlay.select(b, AGL, frames[2].id);
+  const superseded = sourceFor(f, AGL, frames[2].id)!;
+  f.emit('sourcedata', { sourceId: superseded, tile: {} });
+  f.emit('sourcedataloading', { sourceId: superseded, tile: {} });
+  f.overlay.select(b, AGL, frames[3].id);
+  expect(f.sources.has(superseded)).toBe(false);
+  expect(f.sources.size).toBe(2);
+  expect(f.displayed()).toBe(displayed);
+  await f.complete();
+  expect(f.state()?.displayed?.frame).toBe(frames[3].id);
 });
 
 it('shrinks the prepared window on resize and admits no speculative sources over budget', async () => {
   const f = fixture(24), b = build(), frame = b.manifest.frames[2].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await completeWindow(f);
-    expect(f.sources.size).toBe(4);
-    f.setCoveringCount(64); f.emit('resize'); await completeWindow(f);
-    expect(f.sources.size).toBe(2);
-    f.setCoveringCount(140); f.emit('resize');
-    expect(f.sources.size).toBe(1);
-    expect(f.overlay.isPrepared(b, 'usable-lift-msl', frame)).toBe(false);
-    f.overlay.select(b, 'usable-lift-msl', frame);
-    expect(f.sources.size).toBe(2);
-    await f.complete();
-    expect(f.sources.size).toBe(1);
-    expect(f.states.at(-1)?.displayed?.layer).toBe('usable-lift-msl');
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await completeWindow(f);
+  expect(f.sources.size).toBe(4);
+  f.setCoveringCount(64); f.emit('resize'); await completeWindow(f);
+  expect(f.sources.size).toBe(2);
+  f.setCoveringCount(140); f.emit('resize');
+  expect(f.sources.size).toBe(1);
+  expect(f.overlay.isPrepared(b, MSL, frame)).toBe(false);
+  f.overlay.select(b, MSL, frame);
+  expect(f.sources.size).toBe(2);
+  await f.complete();
+  expect(f.sources.size).toBe(1);
+  expect(f.state()?.displayed?.layer).toBe(MSL);
 });
 
 it('does not admit a raster when even one source exceeds the viewport budget', () => {
   const f = fixture(273), b = build();
-  try {
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    expect(f.sources.size).toBe(0);
-    expect(f.states.at(-1)).toMatchObject({ displayed: null, replacementFailed: true });
-    f.emit('render'); f.emit('idle');
-    expect(f.sources.size).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
+  expect(f.sources.size).toBe(0);
+  expect(f.state()).toMatchObject({ displayed: null, replacementFailed: true });
+  f.emit('render'); f.emit('idle');
+  expect(f.sources.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it.each(['resize', 'move'] as const)('prunes sources as the viewport grows on %s and recovers later', async event => {
   const f = fixture(24), b = build(), frames = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frames[0].id); await completeWindow(f);
-    expect(f.sources.size).toBe(4);
-    if (event === 'move') f.emit('movestart');
-    f.setCoveringCount(273); f.emit(event);
-    expect(f.sources.size).toBe(0);
-    expect(f.states.at(-1)).toMatchObject({ displayed: null, replacementFailed: true });
-    f.emit('render'); f.emit('idle');
-    expect(f.sources.size).toBe(0);
-    f.setCoveringCount(64);
-    if (event === 'move') f.emit('moveend'); else f.emit('resize');
-    expect(f.sources.size).toBeGreaterThanOrEqual(1);
-    expect(f.sources.size).toBeLessThanOrEqual(2);
-    await f.complete();
-    expect(f.states.at(-1)).toMatchObject({ displayed: { frame: frames[0].id }, replacementFailed: false });
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frames[0].id); await completeWindow(f);
+  expect(f.sources.size).toBe(4);
+  if (event === 'move') f.emit('movestart');
+  f.setCoveringCount(273); f.emit(event);
+  expect(f.sources.size).toBe(0);
+  expect(f.state()).toMatchObject({ displayed: null, replacementFailed: true });
+  f.emit('render'); f.emit('idle');
+  expect(f.sources.size).toBe(0);
+  f.setCoveringCount(64);
+  if (event === 'move') f.emit('moveend'); else f.emit('resize');
+  expect(f.sources.size).toBeGreaterThanOrEqual(1);
+  expect(f.sources.size).toBeLessThanOrEqual(2);
+  await f.complete();
+  expect(f.state()).toMatchObject({ displayed: { frame: frames[0].id }, replacementFailed: false });
 });
 
 it('rejects readiness for moving, damaged, expired, and disposed prepared sources', async () => {
   const f = fixture(24), b = build(), frame = b.manifest.frames[2].id;
-  f.overlay.select(b, 'usable-lift-agl', frame); await completeWindow(f);
-  expect(f.overlay.isPrepared(b, 'usable-lift-agl', frame)).toBe(true);
+  f.overlay.select(b, AGL, frame); await completeWindow(f);
+  expect(f.overlay.isPrepared(b, AGL, frame)).toBe(true);
   f.setMoving(true);
-  expect(f.overlay.isPrepared(b, 'usable-lift-agl', frame)).toBe(false);
+  expect(f.overlay.isPrepared(b, AGL, frame)).toBe(false);
   f.setMoving(false);
   f.emit('error', { sourceId: f.displayed(), tile: {}, error: new Error('visible failure') });
-  expect(f.overlay.isPrepared(b, 'usable-lift-agl', frame)).toBe(false);
+  expect(f.overlay.isPrepared(b, AGL, frame)).toBe(false);
   b.expiresAtMs = Date.now();
-  expect(f.overlay.isPrepared(b, 'usable-lift-msl', frame)).toBe(false);
+  expect(f.overlay.isPrepared(b, MSL, frame)).toBe(false);
   f.overlay.destroy();
   expect(f.sources.size).toBe(0);
-  expect(f.overlay.isPrepared(b, 'usable-lift-agl', frame)).toBe(false);
+  expect(f.overlay.isPrepared(b, AGL, frame)).toBe(false);
 });
 
 it('recomputes memory admission after selection during camera movement', async () => {
   const f = fixture(24), b = build(), frames = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frames[1].id); await f.complete();
-    f.emit('movestart');
-    f.overlay.select(b, 'usable-lift-agl', frames[2].id);
-    f.setCoveringCount(64);
-    f.emit('moveend'); await completeWindow(f);
-    expect(f.sources.size).toBe(2);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(frames[2].id);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frames[1].id); await f.complete();
+  f.emit('movestart');
+  f.overlay.select(b, AGL, frames[2].id);
+  f.setCoveringCount(64);
+  f.emit('moveend'); await completeWindow(f);
+  expect(f.sources.size).toBe(2);
+  expect(f.state()?.displayed?.frame).toBe(frames[2].id);
 });
 
 
 it('warms remaining same-day bytes after the ready forward window', async () => {
   const f = fixture(24), b = build(), frames = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frames[1].id); await f.complete();
-    f.overlay.select(b, 'usable-lift-agl', frames[2].id); await completeWindow(f);
-    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-    expect(urls.length).toBeGreaterThan(0);
-    expect(urls[0]).toContain(`/usable-lift-agl/${frames[5].id}/`);
-    expect(urls.some(url => url.includes(`/usable-lift-agl/${frames[3].id}/`))).toBe(false);
-    expect(urls.some(url => url.includes(`/usable-lift-agl/${frames[4].id}/`))).toBe(false);
-    expect(f.sources.size).toBe(4);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frames[1].id); await f.complete();
+  f.overlay.select(b, AGL, frames[2].id); await completeWindow(f);
+  const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+  expect(urls.length).toBeGreaterThan(0);
+  expect(urls[0]).toContain(`/usable-lift-agl/${frames[5].id}/`);
+  expect(urls.some(url => url.includes(`/usable-lift-agl/${frames[3].id}/`))).toBe(false);
+  expect(urls.some(url => url.includes(`/usable-lift-agl/${frames[4].id}/`))).toBe(false);
+  expect(f.sources.size).toBe(4);
 });
 
 it('reuses the displayed source after an active viewport tile leaves without an abort', async () => {
   const f = fixture(), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame); await f.complete();
-    const active = f.displayed();
-    f.emit('movestart');
-    f.emit('sourcedataloading', { sourceId: active, tile: {} });
-    f.emit('moveend');
-    await f.complete();
-    f.overlay.select(b, 'usable-lift-msl', frame); f.emit('render'); await Promise.resolve();
-    expect(f.overlay.isPrepared(b, 'usable-lift-agl', frame)).toBe(true);
-    f.overlay.select(b, 'usable-lift-agl', frame);
-    expect(f.displayed()).toBe(active);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame); await f.complete();
+  const active = f.displayed();
+  f.emit('movestart');
+  f.emit('sourcedataloading', { sourceId: active, tile: {} });
+  f.emit('moveend');
+  await f.complete();
+  f.overlay.select(b, MSL, frame); f.emit('render'); await Promise.resolve();
+  expect(f.overlay.isPrepared(b, AGL, frame)).toBe(true);
+  f.overlay.select(b, AGL, frame);
+  expect(f.displayed()).toBe(active);
 });
 
 it('replaces a rested overview only after the camera stays outside it', async () => {
-  class Canvas {
-    context = { clearRect() {}, drawImage() {} };
-    constructor(public width: number, public height: number) {}
-    getContext() { return this.context; }
-    transferToImageBitmap() { return { close() {} }; }
-  }
-  vi.stubGlobal('OffscreenCanvas', Canvas);
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 256, height: 256, close() {} })));
+  stubOverviewCanvas();
   vi.stubGlobal('fetch', vi.fn((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
     init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new DOMException('Cancelled', 'AbortError')), { once: true });
   })));
   const f = fixture(64, true), b = build();
-  try {
-    f.setZoom(4);
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    const initialRequests = vi.mocked(fetch).mock.calls.length;
-    expect(initialRequests).toBeGreaterThan(0);
-    f.setBounds({ west: 0, east: 1, south: 32, north: 33 });
-    f.emit('movestart'); f.emit('moveend');
-    expect(fetch).toHaveBeenCalledTimes(initialRequests);
-    await vi.advanceTimersByTimeAsync(399);
-    expect(fetch).toHaveBeenCalledTimes(initialRequests);
-    f.emit('movestart'); f.emit('moveend');
-    await vi.advanceTimersByTimeAsync(399);
-    expect(fetch).toHaveBeenCalledTimes(initialRequests);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(initialRequests);
-    const expandedRequests = vi.mocked(fetch).mock.calls.length;
-    f.setBounds({ west: 0.2, east: 0.8, south: 32.2, north: 32.8 });
-    f.emit('movestart'); f.emit('moveend');
-    await vi.advanceTimersByTimeAsync(400);
-    expect(fetch).toHaveBeenCalledTimes(expandedRequests);
-  } finally { f.overlay.destroy(); }
+  f.setZoom(4);
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
+  const initialRequests = vi.mocked(fetch).mock.calls.length;
+  expect(initialRequests).toBeGreaterThan(0);
+  f.setBounds({ west: 0, east: 1, south: 32, north: 33 });
+  f.emit('movestart'); f.emit('moveend');
+  expect(fetch).toHaveBeenCalledTimes(initialRequests);
+  await vi.advanceTimersByTimeAsync(399);
+  expect(fetch).toHaveBeenCalledTimes(initialRequests);
+  f.emit('movestart'); f.emit('moveend');
+  await vi.advanceTimersByTimeAsync(399);
+  expect(fetch).toHaveBeenCalledTimes(initialRequests);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(initialRequests);
+  const expandedRequests = vi.mocked(fetch).mock.calls.length;
+  f.setBounds({ west: 0.2, east: 0.8, south: 32.2, north: 32.8 });
+  f.emit('movestart'); f.emit('moveend');
+  await vi.advanceTimersByTimeAsync(400);
+  expect(fetch).toHaveBeenCalledTimes(expandedRequests);
 });
 
 it('restores the rested overview after wind stops consuming the viewport budget', async () => {
-  class Canvas {
-    context = { clearRect() {}, drawImage() {} };
-    constructor(public width: number, public height: number) {}
-    getContext() { return this.context; }
-    transferToImageBitmap() { return { close() {} }; }
-  }
-  vi.stubGlobal('OffscreenCanvas', Canvas);
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 256, height: 256, close() {} })));
+  stubOverviewCanvas();
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
   const f = fixture(210, true), b = build();
-  try {
-    f.setZoom(4);
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    expect(fetch).not.toHaveBeenCalled();
-    f.overlay.setWindActive(false, false);
-    expect(fetch).toHaveBeenCalled();
-  } finally { f.overlay.destroy(); }
+  f.setZoom(4);
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
+  expect(fetch).not.toHaveBeenCalled();
+  f.overlay.setWindActive(false, false);
+  expect(fetch).toHaveBeenCalled();
 });
 
 it('detaches an active fine source or falls back to overview when resize lease growth fails under a shared budget', async () => {
   const mib = 1024 * 1024, budget = createPreparationBudget(30 * mib);
   const f = fixture(1, false, { budget }), b = build(), frame = b.manifest.frames[0].id;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', frame);
-    await f.complete();
-    expect(f.sources.size).toBe(1);
-    expect(budget.snapshot()['raster-renderer']).toBeGreaterThan(0);
-    f.setCoveringCount(64);
-    f.emit('resize');
-    expect(f.sources.size).toBe(0);
-    expect(budget.snapshot()['raster-renderer']).toBeUndefined();
-    expect(f.states.at(-1)).toMatchObject({ displayed: null, replacementFailed: true, limited: true });
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, frame);
+  await f.complete();
+  expect(f.sources.size).toBe(1);
+  expect(budget.snapshot()['raster-renderer']).toBeGreaterThan(0);
+  f.setCoveringCount(64);
+  f.emit('resize');
+  expect(f.sources.size).toBe(0);
+  expect(budget.snapshot()['raster-renderer']).toBeUndefined();
+  expect(f.state()).toMatchObject({ displayed: null, replacementFailed: true, limited: true });
 });
 
 it('replaces the displayed frame in an unsupported browser even when steady-state slotLimit is 1', async () => {
   vi.stubGlobal('OffscreenCanvas', undefined);
   vi.stubGlobal('createImageBitmap', undefined);
   const f = fixture(140), b = build(), [first, second] = b.manifest.frames;
-  try {
-    f.overlay.select(b, 'usable-lift-agl', first.id);
-    await f.complete();
-    expect(f.states.at(-1)?.displayed?.frame).toBe(first.id);
-    expect(f.sources.size).toBe(1);
-    f.overlay.select(b, 'usable-lift-agl', second.id);
-    expect(f.states.at(-1)?.displayed?.frame).toBe(first.id);
-    expect(f.sources.size).toBe(2);
-    await f.complete();
-    expect(f.states.at(-1)?.displayed?.frame).toBe(second.id);
-    expect(f.sources.size).toBe(1);
-  } finally { f.overlay.destroy(); }
+  f.overlay.select(b, AGL, first.id);
+  await f.complete();
+  expect(f.state()?.displayed?.frame).toBe(first.id);
+  expect(f.sources.size).toBe(1);
+  f.overlay.select(b, AGL, second.id);
+  expect(f.state()?.displayed?.frame).toBe(first.id);
+  expect(f.sources.size).toBe(2);
+  await f.complete();
+  expect(f.state()?.displayed?.frame).toBe(second.id);
+  expect(f.sources.size).toBe(1);
 });

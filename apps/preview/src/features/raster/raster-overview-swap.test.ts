@@ -17,6 +17,10 @@ interface OverviewDouble {
   warmNative(frame: string): void;
 }
 const overviews: OverviewDouble[] = [];
+const live: RasterOverlay[] = [];
+const AGL = 'usable-lift-agl', MSL = 'usable-lift-msl', MIB = 1024 * 1024;
+/** What the last render painted: one entry at 0.7 opacity. */
+const only = (frame: string, quality: Paint['quality']) => [{ frame, quality, opacity: 0.7 }];
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
   return { ...actual, createSourceRasterTileProtocol: vi.fn(actual.createSourceRasterTileProtocol) };
@@ -81,6 +85,7 @@ function fixture(coveringCount = 1, options: RasterOverlayOptions = {}) {
     getBounds: () => ({ getWest: () => -118, getEast: () => -117, getSouth: () => 32, getNorth: () => 33 })
   };
   const overlay = new RasterOverlay(map as unknown as Map, 'https://api.test', 0.7, state => states.push(state), undefined, undefined, options);
+  live.push(overlay);
   const emit = (name: string, event: object = {}) => {
     if (name === 'movestart') moving = true;
     if (name === 'moveend') moving = false;
@@ -91,27 +96,31 @@ function fixture(coveringCount = 1, options: RasterOverlayOptions = {}) {
     }));
     for (const handler of handlers.get(name) ?? []) handler(event as never);
   };
-  const fine = (frame: string, layer: LayerId = 'usable-lift-agl') => [...sources].find(([, source]) => source.tiles?.[0].includes(`/${layer}/${frame}/`))?.[0];
+  const fine = (frame: string, layer: LayerId = AGL) => [...sources].find(([, source]) => source.tiles?.[0].includes(`/${layer}/${frame}/`))?.[0];
   const complete = async (id: string) => { loaded.add(id); emit('sourcedata', { sourceId: id, tile: {} }); emit('render'); emit('render'); await Promise.resolve(); };
   const state = () => states.at(-1)!;
   const painted = () => paints.at(-1)!;
   const initial = async (build = fixtureBuild()) => {
-    overlay.select(build, 'usable-lift-agl', build.manifest.frames[0].id);
+    overlay.select(build, AGL, build.manifest.frames[0].id);
     vi.advanceTimersByTime(100);
     await complete(fine(build.manifest.frames[0].id)!);
     return build;
   };
-  return { overlay, map, handlers, sources, opacity, loaded, states, paints, emit, fine, complete, state, painted, initial, setCoveringCount: (count: number) => { coveringCount = count; }, overview: () => overviews.at(-1)! };
+  return { overlay, map, handlers, sources, opacity, loaded, states, paints, emit, fine, complete, state, painted, initial, setCoveringCount: (count: number) => { coveringCount = count; }, overview: () => overviews.at(-1)!,
+    rasters: () => [...sources.values()].filter(source => source.type === 'raster') };
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z')); overviews.length = 0;
 });
-afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+afterEach(() => {
+  for (const overlay of live.splice(0)) overlay.destroy();
+  vi.clearAllTimers(); vi.useRealTimers();
+});
 
 it.each([
   ['clear', 'overview'], ['destroy', 'overview'], ['clear', 'slot'], ['destroy', 'slot']
 ] as const)('completes %s ownership cleanup after a %s removal error', async (action, failure) => {
-  const budget = createPreparationBudget(256 * 1024 * 1024), f = fixture(1, { budget }), b = await f.initial();
+  const budget = createPreparationBudget(256 * MIB), f = fixture(1, { budget }), b = await f.initial();
   const error = new Error('Original removal failed'), later = new Error('Later removal failed');
   const protocol = f.overlay['protocol']!, overview = f.overlay['overview']!;
   const protocolDispose = vi.spyOn(protocol, 'dispose'), overviewDestroy = vi.spyOn(overview, 'destroy');
@@ -128,401 +137,354 @@ it.each([
     const off = f.map.off;
     vi.spyOn(f.map, 'off').mockImplementationOnce((event, callback) => { off(event, callback); throw later; });
   }
-  try {
-    expect(() => action === 'destroy' ? f.overlay.destroy() : f.overlay.clear(true)).toThrow(error);
+  expect(() => action === 'destroy' ? f.overlay.destroy() : f.overlay.clear(true)).toThrow(error);
+  expect(protocolDispose).toHaveBeenCalledOnce();
+  expect(overviewDestroy).toHaveBeenCalledOnce();
+  expect(removeProtocol).toHaveBeenCalledWith(protocol.scheme);
+  expect(transports.every(dispose => dispose.mock.calls.length === 1)).toBe(true);
+  expect(f.overlay['slots']).toHaveLength(0);
+  expect(f.overlay['protocol']).toBeNull();
+  expect(f.overlay['overview']).toBeNull();
+  expect(f.state()).toMatchObject({ requested: null, displayed: null });
+  expect(f.sources.size).toBe(0);
+  expect(budget.used).toBe(0);
+  const listeners = () => [...f.handlers.values()].reduce((count, callbacks) => count + callbacks.size, 0);
+  if (action === 'destroy') {
+    expect(listeners()).toBe(0);
+    expect(() => f.overlay.destroy()).not.toThrow();
     expect(protocolDispose).toHaveBeenCalledOnce();
-    expect(overviewDestroy).toHaveBeenCalledOnce();
-    expect(removeProtocol).toHaveBeenCalledWith(protocol.scheme);
-    expect(transports.every(dispose => dispose.mock.calls.length === 1)).toBe(true);
-    expect(f.overlay['slots']).toHaveLength(0);
-    expect(f.overlay['protocol']).toBeNull();
-    expect(f.overlay['overview']).toBeNull();
-    expect(f.state()).toMatchObject({ requested: null, displayed: null });
-    expect(f.sources.size).toBe(0);
-    expect(budget.used).toBe(0);
-    const listeners = () => [...f.handlers.values()].reduce((count, callbacks) => count + callbacks.size, 0);
-    if (action === 'destroy') {
-      expect(listeners()).toBe(0);
-      expect(() => f.overlay.destroy()).not.toThrow();
-      expect(protocolDispose).toHaveBeenCalledOnce();
-    } else {
-      expect(listeners()).toBeGreaterThan(0);
-      await f.initial(b);
-      expect(f.state().displayed?.frame).toBe(b.manifest.frames[0].id);
-    }
-  } finally { f.overlay.destroy(); }
+  } else {
+    expect(listeners()).toBeGreaterThan(0);
+    await f.initial(b);
+    expect(f.state().displayed?.frame).toBe(b.manifest.frames[0].id);
+  }
+  f.overlay.destroy();
   expect(budget.used).toBe(0);
 });
 
 it('reveals after a hidden upload and publishes only after the visible paint', async () => {
   const beforeReveal = vi.fn(), f = fixture(1, { beforeReveal });
-  try {
-    const b = await f.initial(), [first, second] = b.manifest.frames;
-    let canPaint = false;
-    Object.assign(f.overview(), { canPaint: () => canPaint, painted: () => true });
-    beforeReveal.mockClear(); f.overview().warm(second.id);
-    f.overlay.select(b, 'usable-lift-agl', second.id);
-    f.emit('render');
-    expect(beforeReveal).not.toHaveBeenCalled();
-    expect(f.state().displayed?.frame).toBe(first.id);
-    canPaint = true; f.emit('render');
-    expect(beforeReveal).toHaveBeenCalledOnce();
-    expect(beforeReveal).toHaveBeenCalledWith(expect.objectContaining({ frame: second.id }));
-    expect(f.state().displayed?.frame).toBe(first.id);
-    f.emit('render');
-    expect(f.state().displayed?.frame).toBe(second.id);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [first, second] = b.manifest.frames;
+  let canPaint = false;
+  Object.assign(f.overview(), { canPaint: () => canPaint, painted: () => true });
+  beforeReveal.mockClear(); f.overview().warm(second.id);
+  f.overlay.select(b, AGL, second.id);
+  f.emit('render');
+  expect(beforeReveal).not.toHaveBeenCalled();
+  expect(f.state().displayed?.frame).toBe(first.id);
+  canPaint = true; f.emit('render');
+  expect(beforeReveal).toHaveBeenCalledOnce();
+  expect(beforeReveal).toHaveBeenCalledWith(expect.objectContaining({ frame: second.id }));
+  expect(f.state().displayed?.frame).toBe(first.id);
+  f.emit('render');
+  expect(f.state().displayed?.frame).toBe(second.id);
 });
 
 it.each(['detail', 'empty'] as const)('restores the %s raster and wind boundary when an overview reveal fails', async previous => {
   const beforeReveal = vi.fn(), f = fixture(1, { beforeReveal });
-  try {
-    const b = previous === 'detail' ? await f.initial() : fixtureBuild(), [first, second] = b.manifest.frames;
-    const next = previous === 'detail' ? second : first;
-    if (previous === 'empty') f.overlay.select(b, 'usable-lift-agl', next.id);
-    const overview = f.overview() as OverviewDouble & { show(build: PinnedBuild, layer: LayerId, frame: string, opacity: number): boolean };
-    const show = overview.show.bind(overview);
-    let failed = false;
-    Object.assign(overview, { show(build: PinnedBuild, layer: LayerId, frame: string, opacity: number) {
-      if (failed) return false;
-      if (frame === next.id && opacity > 0) { failed = true; return false; }
-      return show(build, layer, frame, opacity);
-    } });
-    beforeReveal.mockClear(); overview.warm(next.id);
-    f.overlay.select(b, 'usable-lift-agl', next.id);
-    for (let paint = 0; paint < 25; paint++) f.emit('render');
-    if (previous === 'detail') {
-      expect(beforeReveal.mock.calls.map(([selection]) => selection.frame)).toEqual([next.id, first.id]);
-      expect(f.state().displayed?.frame).toBe(first.id);
-      expect(f.opacity.get(f.fine(first.id)!)).toBe(0.7);
-      expect(f.painted()).toEqual([{ frame: first.id, quality: 'detail', opacity: 0.7 }]);
-    } else {
-      expect(beforeReveal).not.toHaveBeenCalled();
-      expect(f.state().displayed).toBeNull();
-      expect(f.painted()).toEqual([]);
-    }
-  } finally { f.overlay.destroy(); }
+  const b = previous === 'detail' ? await f.initial() : fixtureBuild(), [first, second] = b.manifest.frames;
+  const next = previous === 'detail' ? second : first;
+  if (previous === 'empty') f.overlay.select(b, AGL, next.id);
+  const overview = f.overview() as OverviewDouble & { show(build: PinnedBuild, layer: LayerId, frame: string, opacity: number): boolean };
+  const show = overview.show.bind(overview);
+  let failed = false;
+  Object.assign(overview, { show(build: PinnedBuild, layer: LayerId, frame: string, opacity: number) {
+    if (failed) return false;
+    if (frame === next.id && opacity > 0) { failed = true; return false; }
+    return show(build, layer, frame, opacity);
+  } });
+  beforeReveal.mockClear(); overview.warm(next.id);
+  f.overlay.select(b, AGL, next.id);
+  for (let paint = 0; paint < 25; paint++) f.emit('render');
+  if (previous === 'detail') {
+    expect(beforeReveal.mock.calls.map(([selection]) => selection.frame)).toEqual([next.id, first.id]);
+    expect(f.state().displayed?.frame).toBe(first.id);
+    expect(f.opacity.get(f.fine(first.id)!)).toBe(0.7);
+    expect(f.painted()).toEqual(only(first.id, 'detail'));
+  } else {
+    expect(beforeReveal).not.toHaveBeenCalled();
+    expect(f.state().displayed).toBeNull();
+    expect(f.painted()).toEqual([]);
+  }
 });
 
-it.each([{ maxActive: 16, maxPrefetchActive: 12 }, { maxActive: 24, maxPrefetchActive: 20 }, { maxActive: 32, maxPrefetchActive: 28 }])('passes the request profile to the raster transport', limits => {
+it.each([
+  [{ maxActive: 16, maxPrefetchActive: 12 }], [{ maxActive: 24, maxPrefetchActive: 20 }], [{ maxActive: 32, maxPrefetchActive: 28 }],
+  [undefined, { maxActive: 24, maxPrefetchActive: 20 }]
+])('passes the request profile %j to the raster transport (24/20 by default)', (requestLimits, expected = requestLimits) => {
   vi.mocked(createSourceRasterTileProtocol).mockClear();
-  const f = fixture(1, { requestLimits: limits }), b = fixtureBuild();
-  try {
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    expect(createSourceRasterTileProtocol).toHaveBeenCalledWith('https://api.test', expect.objectContaining(limits));
-  } finally { f.overlay.destroy(); }
-});
-
-it('uses the 24/20 transport profile by default', () => {
-  vi.mocked(createSourceRasterTileProtocol).mockClear();
-  const f = fixture(), b = fixtureBuild();
-  try {
-    f.overlay.select(b, 'usable-lift-agl', b.manifest.frames[0].id);
-    expect(createSourceRasterTileProtocol).toHaveBeenCalledWith('https://api.test', expect.objectContaining({ maxActive: 24, maxPrefetchActive: 20 }));
-  } finally { f.overlay.destroy(); }
+  const f = fixture(1, { requestLimits }), b = fixtureBuild();
+  f.overlay.select(b, AGL, b.manifest.frames[0].id);
+  expect(createSourceRasterTileProtocol).toHaveBeenCalledWith('https://api.test', expect.objectContaining(expected));
 });
 
 it('holds renderer pool reservations until their sources are removed', async () => {
-  const budget = createPreparationBudget(256 * 1024 * 1024), f = fixture(1, { budget });
-  try {
-    await f.initial();
-    expect(budget.snapshot()['raster-renderer']).toBeGreaterThan(0);
-  } finally { f.overlay.destroy(); }
+  const budget = createPreparationBudget(256 * MIB), f = fixture(1, { budget });
+  await f.initial();
+  expect(budget.snapshot()['raster-renderer']).toBeGreaterThan(0);
+  f.overlay.destroy();
   expect(budget.snapshot()['raster-renderer']).toBeUndefined();
 });
 
 it('resizes the mounted renderer reservation when the viewport changes', async () => {
-  const budget = createPreparationBudget(256 * 1024 * 1024), f = fixture(1, { budget });
-  try {
-    await f.initial();
-    const initial = budget.snapshot()['raster-renderer'];
-    f.setCoveringCount(10); f.emit('move');
-    expect(budget.snapshot()['raster-renderer']).toBeGreaterThan(initial);
-    f.setCoveringCount(1); f.emit('move');
-    expect(budget.snapshot()['raster-renderer']).toBe(initial);
-  } finally { f.overlay.destroy(); }
+  const budget = createPreparationBudget(256 * MIB), f = fixture(1, { budget });
+  await f.initial();
+  const initial = budget.snapshot()['raster-renderer'];
+  f.setCoveringCount(10); f.emit('move');
+  expect(budget.snapshot()['raster-renderer']).toBeGreaterThan(initial);
+  f.setCoveringCount(1); f.emit('move');
+  expect(budget.snapshot()['raster-renderer']).toBe(initial);
+  f.overlay.destroy();
   expect(budget.used).toBe(0);
 });
 
 it('signals selected work and calls beforeReveal before exposing a different frame', async () => {
   const pending = vi.fn(), beforeReveal = vi.fn(), f = fixture(1, { onSelectedPending: pending, beforeReveal });
-  try {
-    const b = await f.initial(), [first, second] = b.manifest.frames;
-    beforeReveal.mockClear(); pending.mockClear();
-    f.overlay.select(b, 'usable-lift-agl', second.id);
-    expect(pending).toHaveBeenCalledWith(true, expect.objectContaining({ frame: second.id }));
-    expect(f.state().displayed?.frame).toBe(first.id);
-    beforeReveal.mockImplementation(() => expect(f.opacity.get(f.overview().id) ?? 0).toBe(0));
-    f.overview().warm(second.id);
-    expect(beforeReveal).toHaveBeenCalledWith(expect.objectContaining({ frame: second.id }));
-    f.emit('render');
-    expect(pending).toHaveBeenCalledWith(false, expect.objectContaining({ frame: second.id }));
-    expect(f.state().displayed?.frame).toBe(second.id);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [first, second] = b.manifest.frames;
+  beforeReveal.mockClear(); pending.mockClear();
+  f.overlay.select(b, AGL, second.id);
+  expect(pending).toHaveBeenCalledWith(true, expect.objectContaining({ frame: second.id }));
+  expect(f.state().displayed?.frame).toBe(first.id);
+  beforeReveal.mockImplementation(() => expect(f.opacity.get(f.overview().id) ?? 0).toBe(0));
+  f.overview().warm(second.id);
+  expect(beforeReveal).toHaveBeenCalledWith(expect.objectContaining({ frame: second.id }));
+  f.emit('render');
+  expect(pending).toHaveBeenCalledWith(false, expect.objectContaining({ frame: second.id }));
+  expect(f.state().displayed?.frame).toBe(second.id);
 });
 
 it('retains the displayed overview and its identity while a new layer prepares', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second, third] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    f.overlay.select(b, 'usable-lift-msl', third.id); f.emit('render');
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id, layer: 'usable-lift-agl' }, requested: { frame: third.id, layer: 'usable-lift-msl' } });
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-    f.overview().warm(third.id); f.emit('render');
-    expect(f.state().displayed).toMatchObject({ frame: third.id, layer: 'usable-lift-msl' });
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second, third] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id); f.emit('render');
+  f.overlay.select(b, MSL, third.id); f.emit('render');
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id, layer: AGL }, requested: { frame: third.id, layer: MSL } });
+  expect(f.painted()).toEqual(only(second.id, 'overview'));
+  f.overview().warm(third.id); f.emit('render');
+  expect(f.state().displayed).toMatchObject({ frame: third.id, layer: MSL });
 });
 
 it('does not create a fine source after a native-complete image is selected', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second] = b.manifest.frames;
-    f.overview().warmNative(second.id);
-    f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    vi.advanceTimersByTime(500); f.emit('render');
-    expect(f.fine(second.id)).toBeUndefined();
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail' });
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second] = b.manifest.frames;
+  f.overview().warmNative(second.id);
+  f.overlay.select(b, AGL, second.id); f.emit('render');
+  vi.advanceTimersByTime(500); f.emit('render');
+  expect(f.fine(second.id)).toBeUndefined();
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail' });
 });
 
 it('acknowledges coarse pixels on render and hands off to fine pixels without alpha overlap', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [first, second] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id);
-    expect(f.state()).toMatchObject({ displayed: { frame: first.id }, quality: 'detail' });
-    expect(f.fine(second.id)).toBeUndefined();
-    f.emit('render');
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
-    vi.advanceTimersByTime(100);
-    const detail = f.fine(second.id)!; expect(detail).toBeDefined();
-    f.loaded.add(detail); f.emit('sourcedata', { sourceId: detail, tile: {} }); f.emit('render');
-    expect(f.state().quality).toBe('overview');
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-    f.emit('render');
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'detail', opacity: 0.7 }]);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail' });
-    expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [first, second] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id);
+  expect(f.state()).toMatchObject({ displayed: { frame: first.id }, quality: 'detail' });
+  expect(f.fine(second.id)).toBeUndefined();
+  f.emit('render');
+  expect(f.painted()).toEqual(only(second.id, 'overview'));
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
+  vi.advanceTimersByTime(100);
+  const detail = f.fine(second.id)!; expect(detail).toBeDefined();
+  f.loaded.add(detail); f.emit('sourcedata', { sourceId: detail, tile: {} }); f.emit('render');
+  expect(f.state().quality).toBe('overview');
+  expect(f.painted()).toEqual(only(second.id, 'overview'));
+  f.emit('render');
+  expect(f.painted()).toEqual(only(second.id, 'detail'));
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail' });
+  expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
 });
 
 it('starts only the final cold detail after its own quiet interval', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second, third] = b.manifest.frames;
-    f.overlay.select(b, 'usable-lift-agl', second.id);
-    vi.advanceTimersByTime(60); f.overlay.select(b, 'usable-lift-agl', third.id);
-    vi.advanceTimersByTime(40);
-    expect(f.fine(second.id)).toBeUndefined(); expect(f.fine(third.id)).toBeUndefined();
-    vi.advanceTimersByTime(59); expect(f.fine(third.id)).toBeUndefined();
-    vi.advanceTimersByTime(1);
-    expect(f.fine(second.id)).toBeUndefined(); expect(f.fine(third.id)).toBeDefined();
-    await f.complete(f.fine(third.id)!);
-    expect(f.state()).toMatchObject({ displayed: { frame: third.id }, quality: 'detail' });
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second, third] = b.manifest.frames;
+  f.overlay.select(b, AGL, second.id);
+  vi.advanceTimersByTime(60); f.overlay.select(b, AGL, third.id);
+  vi.advanceTimersByTime(40);
+  expect(f.fine(second.id)).toBeUndefined(); expect(f.fine(third.id)).toBeUndefined();
+  vi.advanceTimersByTime(59); expect(f.fine(third.id)).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(f.fine(second.id)).toBeUndefined(); expect(f.fine(third.id)).toBeDefined();
+  await f.complete(f.fine(third.id)!);
+  expect(f.state()).toMatchObject({ displayed: { frame: third.id }, quality: 'detail' });
 });
 
 it('supersedes an unpainted overview without ever drawing its frame', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [first, second, third] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id);
-    f.overlay.select(b, 'usable-lift-agl', third.id); f.emit('render');
-    expect(f.painted()).toEqual([{ frame: first.id, quality: 'detail', opacity: 0.7 }]);
-    vi.advanceTimersByTime(100); expect(f.fine(second.id)).toBeUndefined();
-    vi.advanceTimersByTime(100); await f.complete(f.fine(third.id)!);
-    expect(f.state()).toMatchObject({ displayed: { frame: third.id }, quality: 'detail' });
-    expect(f.paints.flat().some(paint => paint.frame === second.id)).toBe(false);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [first, second, third] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id);
+  f.overlay.select(b, AGL, third.id); f.emit('render');
+  expect(f.painted()).toEqual(only(first.id, 'detail'));
+  vi.advanceTimersByTime(100); expect(f.fine(second.id)).toBeUndefined();
+  vi.advanceTimersByTime(100); await f.complete(f.fine(third.id)!);
+  expect(f.state()).toMatchObject({ displayed: { frame: third.id }, quality: 'detail' });
+  expect(f.paints.flat().some(paint => paint.frame === second.id)).toBe(false);
 });
 
 it('restores the painted overview when a pending fine swap is superseded', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second, third] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    vi.advanceTimersByTime(100);
-    const detail = f.fine(second.id)!;
-    f.loaded.add(detail); f.emit('sourcedata', { sourceId: detail, tile: {} }); f.emit('render');
-    f.overlay.select(b, 'usable-lift-agl', third.id); f.emit('render');
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
-    vi.advanceTimersByTime(100); await f.complete(f.fine(third.id)!);
-    expect(f.paints.flat().some(paint => paint.frame === second.id && paint.quality === 'detail')).toBe(false);
-    expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second, third] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id); f.emit('render');
+  vi.advanceTimersByTime(100);
+  const detail = f.fine(second.id)!;
+  f.loaded.add(detail); f.emit('sourcedata', { sourceId: detail, tile: {} }); f.emit('render');
+  f.overlay.select(b, AGL, third.id); f.emit('render');
+  expect(f.painted()).toEqual(only(second.id, 'overview'));
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
+  vi.advanceTimersByTime(100); await f.complete(f.fine(third.id)!);
+  expect(f.paints.flat().some(paint => paint.frame === second.id && paint.quality === 'detail')).toBe(false);
+  expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
 });
 
 it.each(['movestart', 'resize'] as const)('cancels deferred refinement on %s and resumes detail for the settled viewport', async event => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    f.emit(event); f.emit('render');
-    const afterResize = f.fine(second.id);
-    if (event === 'movestart') {
-      expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-      expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
-      expect(f.fine(second.id)).toBeUndefined();
-      f.emit('moveend'); vi.advanceTimersByTime(100);
-    } else {
-      expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-      expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
-      expect(afterResize).toBeDefined(); expect(f.fine(second.id)).toBe(afterResize);
-    }
-    const detail = f.fine(second.id)!; expect(detail).toBeDefined();
-    await f.complete(detail);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail' });
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id); f.emit('render');
+  f.emit(event); f.emit('render');
+  const afterResize = f.fine(second.id);
+  if (event === 'movestart') {
+    expect(f.painted()).toEqual(only(second.id, 'overview'));
+    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
+    expect(f.fine(second.id)).toBeUndefined();
+    f.emit('moveend'); vi.advanceTimersByTime(100);
+  } else {
+    expect(f.painted()).toEqual(only(second.id, 'overview'));
+    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
+    expect(afterResize).toBeDefined(); expect(f.fine(second.id)).toBe(afterResize);
+  }
+  const detail = f.fine(second.id)!; expect(detail).toBeDefined();
+  await f.complete(detail);
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail' });
 });
 
 it('retains a complete overview when some requested detail tiles fail', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    vi.advanceTimersByTime(100);
-    const detail = f.fine(second.id)!, good = {}, failed = {};
-    f.emit('sourcedataloading', { sourceId: detail, tile: good });
-    f.emit('sourcedataloading', { sourceId: detail, tile: failed });
-    f.emit('sourcedata', { sourceId: detail, tile: good }); f.loaded.add(detail);
-    f.emit('error', { sourceId: detail, tile: failed, error: new Error('503') });
-    f.emit('render'); f.emit('render');
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview', replacementFailed: true });
-    expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id); f.emit('render');
+  vi.advanceTimersByTime(100);
+  const detail = f.fine(second.id)!, good = {}, failed = {};
+  f.emit('sourcedataloading', { sourceId: detail, tile: good });
+  f.emit('sourcedataloading', { sourceId: detail, tile: failed });
+  f.emit('sourcedata', { sourceId: detail, tile: good }); f.loaded.add(detail);
+  f.emit('error', { sourceId: detail, tile: failed, error: new Error('503') });
+  f.emit('render'); f.emit('render');
+  expect(f.painted()).toEqual(only(second.id, 'overview'));
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview', replacementFailed: true });
+  expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
 });
 
 it.each(['build', 'layer'] as const)('retains the painted overview across %s replacement without resurrecting older fine pixels', async action => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second, third] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    if (action === 'build') f.overlay.select(fixtureBuild(), 'usable-lift-agl', third.id);
-    else f.overlay.select(b, 'usable-lift-msl', third.id);
-    f.emit('render');
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
-    vi.advanceTimersByTime(100);
-    const detail = f.fine(third.id, action === 'layer' ? 'usable-lift-msl' : 'usable-lift-agl')!;
-    await f.complete(detail);
-    expect(f.state()).toMatchObject({ displayed: { frame: third.id }, quality: 'detail' });
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second, third] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id); f.emit('render');
+  if (action === 'build') f.overlay.select(fixtureBuild(), AGL, third.id);
+  else f.overlay.select(b, MSL, third.id);
+  f.emit('render');
+  expect(f.painted()).toEqual(only(second.id, 'overview'));
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
+  vi.advanceTimersByTime(100);
+  const detail = f.fine(third.id, action === 'layer' ? MSL : AGL)!;
+  await f.complete(detail);
+  expect(f.state()).toMatchObject({ displayed: { frame: third.id }, quality: 'detail' });
 });
 
 it.each(['sourcedata', 'sourcedataabort'] as const)('keeps the active viewport loading until its outstanding tile settles via %s', async event => {
   const f = fixture();
-  try {
-    const b = await f.initial(), frame = b.manifest.frames[0].id, active = f.fine(frame)!, tile = {};
-    f.emit('movestart'); f.loaded.delete(active);
-    f.emit('sourcedataloading', { sourceId: active, tile }); f.emit('moveend'); f.emit('render');
-    expect(f.state()).toMatchObject({ displayed: { frame }, viewLoading: true });
-    f.loaded.add(active); f.emit(event, { sourceId: active, tile }); f.emit('render');
-    expect(f.state()).toMatchObject({ displayed: { frame }, viewLoading: false });
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), frame = b.manifest.frames[0].id, active = f.fine(frame)!, tile = {};
+  f.emit('movestart'); f.loaded.delete(active);
+  f.emit('sourcedataloading', { sourceId: active, tile }); f.emit('moveend'); f.emit('render');
+  expect(f.state()).toMatchObject({ displayed: { frame }, viewLoading: true });
+  f.loaded.add(active); f.emit(event, { sourceId: active, tile }); f.emit('render');
+  expect(f.state()).toMatchObject({ displayed: { frame }, viewLoading: false });
 });
 
 it.each([false, true])('keeps one fine source within a large viewport budget (overview ready: %s)', async ready => {
   const f = fixture(120);
-  try {
-    const b = await f.initial(), [first, second] = b.manifest.frames;
-    if (ready) f.overview().warm(second.id);
-    f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    if (ready) {
-      expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-      vi.advanceTimersByTime(100); f.emit('render');
-      expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-      expect([...f.sources.values()].filter(source => source.type === 'raster')).toHaveLength(1);
-    } else {
-      vi.advanceTimersByTime(100); f.emit('render');
-      expect(f.painted()).toEqual([{ frame: first.id, quality: 'detail', opacity: 0.7 }]);
-      expect(f.state()).toMatchObject({ displayed: { frame: first.id }, quality: 'detail' });
-      expect([...f.sources.values()].filter(source => source.type === 'raster')).toHaveLength(2);
-    }
-    const detail = f.fine(second.id)!; expect(detail).toBeDefined();
-    await f.complete(detail);
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'detail', opacity: 0.7 }]);
-    expect([...f.sources.values()].filter(source => source.type === 'raster')).toHaveLength(1);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [first, second] = b.manifest.frames;
+  if (ready) f.overview().warm(second.id);
+  f.overlay.select(b, AGL, second.id); f.emit('render');
+  if (ready) {
+    expect(f.painted()).toEqual(only(second.id, 'overview'));
+    vi.advanceTimersByTime(100); f.emit('render');
+    expect(f.painted()).toEqual(only(second.id, 'overview'));
+    expect(f.rasters()).toHaveLength(1);
+  } else {
+    vi.advanceTimersByTime(100); f.emit('render');
+    expect(f.painted()).toEqual(only(first.id, 'detail'));
+    expect(f.state()).toMatchObject({ displayed: { frame: first.id }, quality: 'detail' });
+    expect(f.rasters()).toHaveLength(2);
+  }
+  const detail = f.fine(second.id)!; expect(detail).toBeDefined();
+  await f.complete(detail);
+  expect(f.painted()).toEqual(only(second.id, 'detail'));
+  expect(f.rasters()).toHaveLength(1);
 });
 
 it.each(['clear', 'expire', 'build', 'layer'] as const)('invalidates an unpainted overview on %s', async action => {
   const f = fixture();
-  try {
-    const b = await f.initial(), [, second, third] = b.manifest.frames;
-    f.overview().warm(second.id); f.overlay.select(b, 'usable-lift-agl', second.id);
-    if (action === 'clear') f.overlay.clear();
-    else if (action === 'expire') { vi.setSystemTime(b.expiresAtMs); f.overlay.refresh(); }
-    else if (action === 'build') f.overlay.select(fixtureBuild(), 'usable-lift-agl', third.id);
-    else f.overlay.select(b, 'usable-lift-msl', third.id);
-    f.emit('render'); vi.advanceTimersByTime(200); f.emit('render');
-    expect(f.paints.flat().some(paint => paint.frame === second.id)).toBe(false);
-    expect(f.states.some(state => state.displayed?.frame === second.id)).toBe(false);
-    if (action === 'clear' || action === 'expire') expect(f.state().displayed).toBeNull();
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [, second, third] = b.manifest.frames;
+  f.overview().warm(second.id); f.overlay.select(b, AGL, second.id);
+  if (action === 'clear') f.overlay.clear();
+  else if (action === 'expire') { vi.setSystemTime(b.expiresAtMs); f.overlay.refresh(); }
+  else if (action === 'build') f.overlay.select(fixtureBuild(), AGL, third.id);
+  else f.overlay.select(b, MSL, third.id);
+  f.emit('render'); vi.advanceTimersByTime(200); f.emit('render');
+  expect(f.paints.flat().some(paint => paint.frame === second.id)).toBe(false);
+  expect(f.states.some(state => state.displayed?.frame === second.id)).toBe(false);
+  if (action === 'clear' || action === 'expire') expect(f.state().displayed).toBeNull();
 });
 
 it('disables overview residency when one visible fine source consumes its reserved budget', async () => {
   const f = fixture(200);
-  try {
-    const b = await f.initial(), [first, second] = b.manifest.frames;
-    expect(f.state()).toMatchObject({ overviewReady: 0, overviewTotal: 0 });
-    expect([...f.sources.values()].filter(source => source.type === 'raster')).toHaveLength(1);
-    f.overlay.select(b, 'usable-lift-agl', second.id); f.emit('render');
-    expect(f.state()).toMatchObject({ displayed: { frame: first.id }, overviewReady: 0, overviewTotal: 0 });
-    expect([...f.sources.values()].filter(source => source.type === 'raster')).toHaveLength(2);
-    const detail = f.fine(second.id)!; expect(detail).toBeDefined();
-    await f.complete(detail);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail', overviewTotal: 0 });
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'detail', opacity: 0.7 }]);
-    expect([...f.sources.values()].filter(source => source.type === 'raster')).toHaveLength(1);
-    expect(f.sources.has(f.overview().id)).toBe(false);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [first, second] = b.manifest.frames;
+  expect(f.state()).toMatchObject({ overviewReady: 0, overviewTotal: 0 });
+  expect(f.rasters()).toHaveLength(1);
+  f.overlay.select(b, AGL, second.id); f.emit('render');
+  expect(f.state()).toMatchObject({ displayed: { frame: first.id }, overviewReady: 0, overviewTotal: 0 });
+  expect(f.rasters()).toHaveLength(2);
+  const detail = f.fine(second.id)!; expect(detail).toBeDefined();
+  await f.complete(detail);
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'detail', overviewTotal: 0 });
+  expect(f.painted()).toEqual(only(second.id, 'detail'));
+  expect(f.rasters()).toHaveLength(1);
+  expect(f.sources.has(f.overview().id)).toBe(false);
 });
 
 it('retains at most two fine sources alongside the overview staging pair', async () => {
   const f = fixture();
-  try {
-    const b = await f.initial(); f.overview().warmAll();
-    for (let round = 0; round < 5; round++) {
-      for (const [id, source] of [...f.sources]) if (source.type === 'raster' && !f.loaded.has(id)) await f.complete(id);
-    }
-    expect([...f.sources.values()].filter(source => source.type === 'raster')).toHaveLength(2);
-    for (const frame of b.manifest.frames.slice(2, 6)) {
-      f.overlay.select(b, 'usable-lift-agl', frame.id); f.emit('render'); vi.advanceTimersByTime(100);
-      await f.complete(f.fine(frame.id)!);
-      expect([...f.sources.values()].filter(source => source.type === 'raster').length).toBeLessThanOrEqual(2);
-      expect(f.state().replacementFailed).toBe(false);
-    }
-    expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(); f.overview().warmAll();
+  for (let round = 0; round < 5; round++) {
+    for (const [id, source] of [...f.sources]) if (source.type === 'raster' && !f.loaded.has(id)) await f.complete(id);
+  }
+  expect(f.rasters()).toHaveLength(2);
+  for (const frame of b.manifest.frames.slice(2, 6)) {
+    f.overlay.select(b, AGL, frame.id); f.emit('render'); vi.advanceTimersByTime(100);
+    await f.complete(f.fine(frame.id)!);
+    expect(f.rasters().length).toBeLessThanOrEqual(2);
+    expect(f.state().replacementFailed).toBe(false);
+  }
+  expect(f.paints.every(paint => paint.length <= 1)).toBe(true);
 });
 
 it('waits for ImageSource tile upload before calling beforeReveal, hiding the old layer, or committing pendingOverview', async () => {
   const revealed: string[] = [];
   const f = fixture(1, { beforeReveal: selection => revealed.push(selection.frame) });
-  try {
-    const b = await f.initial(), [first, second] = b.manifest.frames;
-    expect(revealed).toEqual([first.id]);
-    const overview = f.overview() as OverviewDouble & { canPaint?: () => boolean; painted?: () => boolean };
-    let uploaded = false;
-    overview.canPaint = () => uploaded;
-    overview.painted = () => uploaded;
-    overview.warm(second.id);
-    f.overlay.select(b, 'usable-lift-agl', second.id);
-    f.emit('render');
-    expect(revealed).toEqual([first.id]);
-    expect(f.state().displayed?.frame).toBe(first.id);
-    expect(f.painted()).toEqual([{ frame: first.id, quality: 'detail', opacity: 0.7 }]);
-    uploaded = true;
-    f.emit('sourcedata', { sourceId: overview.id });
-    await vi.advanceTimersByTimeAsync(0);
-    f.emit('render');
-    expect(revealed).toEqual([first.id, second.id]);
-    expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
-    expect(f.painted()).toEqual([{ frame: second.id, quality: 'overview', opacity: 0.7 }]);
-  } finally { f.overlay.destroy(); }
+  const b = await f.initial(), [first, second] = b.manifest.frames;
+  expect(revealed).toEqual([first.id]);
+  const overview = f.overview() as OverviewDouble & { canPaint?: () => boolean; painted?: () => boolean };
+  let uploaded = false;
+  overview.canPaint = () => uploaded;
+  overview.painted = () => uploaded;
+  overview.warm(second.id);
+  f.overlay.select(b, AGL, second.id);
+  f.emit('render');
+  expect(revealed).toEqual([first.id]);
+  expect(f.state().displayed?.frame).toBe(first.id);
+  expect(f.painted()).toEqual(only(first.id, 'detail'));
+  uploaded = true;
+  f.emit('sourcedata', { sourceId: overview.id });
+  await vi.advanceTimersByTimeAsync(0);
+  f.emit('render');
+  expect(revealed).toEqual([first.id, second.id]);
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, quality: 'overview' });
+  expect(f.painted()).toEqual(only(second.id, 'overview'));
 });
