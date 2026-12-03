@@ -14,6 +14,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   readonly root: HTMLElement;
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => { lat: number; lon: number; name?: string } | null;
+  readonly launch: (at: { lat: number; lon: number }, radiusM: number) => { lat: number; lon: number; name?: string } | null;
   readonly selectFrame: (id: string) => void;
   readonly openPoint: (at: { lat: number; lon: number }) => void;
   readonly closePoint: () => void;

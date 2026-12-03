@@ -3,7 +3,9 @@ import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contra
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
-import type { RouteSample, Turnpoint } from './route-model';
+import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
+import { solarPosition } from '@av/solar';
+import type { RouteWind } from './route-winds';
 import { ceilingM, groundNear, isHazard } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
@@ -12,6 +14,8 @@ export interface RouteProfile {
   readonly cumulative: readonly number[];
   readonly startMs: number;
   readonly speedMps: number;
+  /** Each leg's ground speed (m/s): the ETAs fly at these. */
+  readonly legSpeedMps: readonly number[];
   readonly samples: readonly RouteSample[];
   readonly values: readonly (RouteSampleValues | null)[];
   /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
@@ -19,6 +23,10 @@ export interface RouteProfile {
   readonly ground: Float32Array;
   /** Ground at each turnpoint, for export. */
   readonly turnpointGround: readonly number[];
+  /** Samples still loading: the chart shows them filling in. */
+  readonly pending?: ReadonlySet<number>;
+  /** Wind at several heights along the route, once read. */
+  readonly winds?: readonly RouteWind[];
 }
 
 /** Chart heights for the half and full sheet. */
@@ -60,11 +68,14 @@ export function RouteProfileChart({ profile, units, reference, timeZone, tall, o
         return {
           atM: sample.atM, groundM: groundAt(sample.atM), covered: !!value?.covered, liftTopM: value?.liftMslM ?? null,
           thermalTopM: value?.thermalTopM ?? null, lclM: value?.lclM ?? null, cloudBaseM: value?.cloudBaseM ?? null, overdeveloped: !!value?.overdeveloped,
-          wStarMps: value?.wStarMps ?? null, windFromDeg: value?.windFromDeg ?? null, windMps: value?.windMps ?? null, hazard: isHazard(value)
+          wStarMps: value?.wStarMps ?? null, windFromDeg: value?.windFromDeg ?? null, windMps: value?.windMps ?? null, hazard: isHazard(value),
+          pending: !!profile.pending?.has(i)
         };
       }),
+      ...(profile.winds ? { winds: profile.winds } : {}),
+      sunsetAtM: sunsetAlong(profile),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
-      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: cardHour(profile.startMs + cumulative[i]! / profile.speedMps * 1000, timeZone) }))
+      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: cardHour(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone) }))
     });
   }, [section, profile, width, height, units, timeZone]);
 
@@ -85,6 +96,19 @@ export function RouteProfileChart({ profile, units, reference, timeZone, tall, o
       {scrubIndex !== null ? <p class="route-tile">{tile(samples[scrubIndex]!, values[scrubIndex] ?? null, groundNear(profile.groundAt, profile.ground, samples[scrubIndex]!.atM), units, reference, timeZone)}</p> : null}
     </div>
   );
+}
+
+/** Where along the route the pilot meets sunset, or null when the whole flight is in daylight (or none of it). */
+function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | null {
+  const lit = (atM: number) => {
+    const ms = etaAt(samples, atM), at = pointAlong(points, cumulative, atM);
+    return ms !== null && solarPosition(at.lat, at.lon, ms).isDaylight;
+  };
+  const length = cumulative.at(-1) ?? 0;
+  if (!samples.length || !lit(0) || lit(length)) return null;
+  let lo = 0, hi = length;
+  while (hi - lo > length / 200) { const mid = (lo + hi) / 2; if (lit(mid)) lo = mid; else hi = mid; }
+  return hi;
 }
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */

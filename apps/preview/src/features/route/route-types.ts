@@ -1,3 +1,4 @@
+import type { RouteWinds } from './route-winds';
 import type { ApiClient } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import type { MapChannel } from '../../channels/channel';
@@ -13,9 +14,13 @@ export interface RouteHost {
   readonly root: HTMLElement;
   readonly store: PreviewStore;
   readonly api: Pick<ApiClient, 'samples'>;
+  /** Wind at several heights along the route. */
+  readonly winds: RouteWinds;
   /** The launch at a dropped point, or null. */
   snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
   hint(text: string): void;
+  /** A fresh route for the map in view: from the launch nearest its middle where one is in view. */
+  fresh(): Turnpoint[];
   /** The route changed: the URL follows. */
   changed(): void;
   /** ✕ closed the planner. */
@@ -38,6 +43,8 @@ export interface RoutePlanner extends MapChannel {
   add(point: Turnpoint): void;
   /** Replaces the route from a link or Back: clears undo and leaves the URL to the caller. */
   replace(points: readonly Turnpoint[]): void;
+  /** An edit one Undo takes back. */
+  edit(points: readonly Turnpoint[]): void;
   consumes(point: { x: number; y: number }): boolean;
   /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
   escape(): boolean;
@@ -70,6 +77,8 @@ interface RouteSessionDeps {
   readonly root: HTMLElement;
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => At | null;
+  /** The known launch nearest `at` within `radiusM` metres: a fresh route starts there. */
+  readonly launch: (at: { lat: number; lon: number }, radiusM: number) => At | null;
   readonly selectFrame: (id: string) => void;
   readonly openPoint: (at: { lat: number; lon: number }) => void;
   readonly closePoint: () => void;

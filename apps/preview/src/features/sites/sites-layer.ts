@@ -52,6 +52,11 @@ export class SitesChannel implements MapChannel {
     return radius > 0 ? this.catalog.nearest(point, radius) : null;
   }
 
+  /** The loaded launch nearest `point` within `radiusM` metres, or null: where a fresh route starts. */
+  launch(point: GeoPoint, radiusM: number): Site | null {
+    return this.catalog.nearest(point, radiusM);
+  }
+
   update(view: ChannelView): void {
     if (view.theme === this.theme && view.peeking === this.peeking) return;
     const repaint = view.theme !== this.theme;

@@ -46,7 +46,7 @@
   border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
 .route-pop > .route-send { font-weight: 750; }
-.route-pop > .route-reset { color: var(--av-hazard); }
+.route-pop > .route-clear { color: var(--av-hazard); }
 .route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
 @media (hover: hover) { .route-pop > button:hover, .route-pop-action:hover { background: var(--av-surface-hover); } }
 .route-row { display: flex; gap: 2px; }
@@ -64,20 +64,24 @@
 /* Draw sits in the head on a wide screen and in ⋯ on a narrow one; a mouse adds by right-click, so Add is for fingers. */
 .route-tool.route-touch { display: none; }
 @media (pointer: coarse) { .route-tool.route-touch { display: grid; } }
-.route-row > .route-narrow { display: none; }
+.route-row > .route-narrow, .route-pop > .route-narrow { display: none; }
 /* Recent routes: each its outline over its length. */
 .route-recent > button { flex: 0 0 64px; display: grid; justify-items: center; gap: 1px; padding: 4px 2px; font-size: 11px; }
 .route-recent path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-/* The sheet's handle: a bar across the top, its target reaching up over the map. */
-.route-grab { position: relative; display: block; width: 100%; height: 12px; padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none; }
-.route-grab::before { inset: -32px 0 0; }
-.route-grab::after { content: ""; position: absolute; left: 50%; top: 4px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--av-border); }
+/* Undo top-left; close top-right, as on the app's other cards. */
+.route-top { display: flex; justify-content: space-between; height: 26px; margin: 0 -4px; }
+.route-close { position: relative; display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
+.route-close::before { content: ""; position: absolute; inset: -9px -7px; }
+.route-close:disabled { opacity: var(--av-disabled); cursor: default; }
+@media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-hover); } }
 @media (max-width: 760px) {
   .route-tool.route-wide { display: none; }
   /* Finger-sized targets beside the rail's own. */
   .route-tool { min-width: 44px; height: 44px; }
   .route-speed button { width: 44px; height: 40px; }
   .route-row > .route-narrow { display: block; }
+  .route-pop > .route-narrow { display: flex; }
+  .route-pop > hr.route-narrow { display: block; }
   /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
   .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
   [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
@@ -86,7 +90,7 @@
 @media (max-height: 560px) and (orientation: landscape) {
   [data-route] .route-strip {
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
-    width: 360px; transform: none;
+    width: 380px; transform: none;
   }
   .route-strip[data-sheet="full"] .route-profile { height: 124px; }
   /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
@@ -96,12 +100,14 @@
   .route-times { flex: none; }
   .route-tool { min-width: 44px; height: 44px; }
   .route-row > .route-narrow { display: block; }
+  .route-pop > .route-narrow { display: flex; }
+  .route-pop > hr.route-narrow { display: block; }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
   [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
 }
 /* A phone keeps the verdict and distance whole; the hour row and the profile carry the times. */
-@media (max-width: 520px) { .route-start { display: none; } .route-times { flex: none; } }
+@media (max-width: 520px) { .route-start { display: none; } .route-times { flex: none; } .route-tools { gap: 0; } .route-tool { min-width: 40px; } }
 @media (max-width: 400px) {
   .route-distance { font-size: 14px; }
   .route-summary { gap: 6px; }
@@ -138,8 +144,8 @@
 .route-body[hidden] { display: none; }
 /* Over the profile, so arming Draw adds no row. */
 .route-note {
-  position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0;
-  border-radius: 8px; background: var(--av-surface-glass); font-weight: 650;
+  position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: 8px; background: var(--av-surface-glass); color: inherit; cursor: pointer;
 }
 
 .route-profile { position: relative; height: 124px; margin-top: 2px; touch-action: none; user-select: none; }
@@ -155,7 +161,7 @@
 }
 
 /* Map pieces: the Draw layer, the selected turnpoint's tools, add mode's aim. */
-.route-draw { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
+.route-draw { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .route-draw path { fill: none; stroke: var(--av-ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .route-bubble {
   position: absolute; z-index: 2; left: 0; top: 0; display: flex; gap: 2px; padding: 2px;

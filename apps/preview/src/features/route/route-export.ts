@@ -36,6 +36,11 @@ export function xctrackQrSvg(points: readonly Waypoint[]): string | null {
   try { return renderSVG(xctrackQrText(points), { border: 2 }); } catch { return null; }
 }
 
+/** A QR code of `url`, the page with the route in it, for handing the route to a phone at launch. */
+export function linkQrSvg(url: string): string | null {
+  try { return renderSVG(url, { border: 2 }); } catch { return null; }
+}
+
 /** XCTrack's planner link, which opens the route in the app on a phone. */
 export function xctrackLink(points: readonly Waypoint[]): string {
   const params = new URLSearchParams({ route: points.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(':') });
