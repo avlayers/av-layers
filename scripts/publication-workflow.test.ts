@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { canonicalGridJson, createSparseCoverage, readerDigest, encodeSparseCoverage, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
@@ -38,12 +38,13 @@ import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, do
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
-let manifest: ManifestV5;
+const F = 'output/failure.json', B = 'output/builds/gfs/build/';
+let manifest: ManifestV5, cached: ManifestV5 | undefined;
 beforeEach(() => {
   fake.reader.mockReset().mockImplementation(async (_url: URL, model: string) => readerDigest(getProduct(model)!));
   vi.clearAllMocks();
   for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
-  ({ manifest } = v5ResumeFixture());
+  manifest = structuredClone(cached ??= v5ResumeFixture().manifest);
   fake.storage.mockReturnValue({});
   fake.write.mockResolvedValue(undefined);
   fake.fineCoverage.mockResolvedValue({ mask: { coverage: { fixture: true } }, bytes: Uint8Array.of(1) });
@@ -52,7 +53,10 @@ beforeEach(() => {
   fake.readPlan.mockResolvedValue({ model: 'gfs', buildId: manifest.buildId, createdAt: new Date().toISOString() });
   fake.verifyServing.mockResolvedValue(undefined);
   fake.shard.mockResolvedValue('output/shards/0/receipt.json');
-  fake.finalize.mockImplementation(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
+  fake.finalize.mockImplementation(async (_plan, { onValidated }) => {
+    await onValidated({ root: 'output', manifest, hash: 'a'.repeat(64) }, `${B}manifest.json`);
+    return 'manifest.json';
+  });
   fake.discover.mockResolvedValue({ cycle: manifest.cycle });
   fake.pointer.mockResolvedValue({ pointer: null });
   fake.gh.mockResolvedValue({ stdout: revision + '\n' });
@@ -64,28 +68,52 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
+const quiet = (level: 'log' | 'error') => vi.spyOn(console, level).mockImplementation(() => {});
+const none = (...calls: Mock[]) => { for (const call of calls) expect(call).not.toHaveBeenCalled(); };
+const wrote = (path: string, text: string) => expect(fake.write).toHaveBeenCalledWith(path, expect.stringContaining(text));
+const sigterm = () => { process.emit('SIGTERM'); };
+const sha = (stdout: string) => ({ stdout });
+const validated = (built: ManifestV5) => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => {
+  await onValidated({ root: 'output', manifest: built, hash: 'a'.repeat(64) }, `${B}manifest.json`);
+  return 'manifest.json';
+});
+const serve = (files: Map<string, Buffer>) => fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path))
+  ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
 const retainedPointer = (cycles: string[], model = 'gfs'): ModelPointer => ({
   version: 1, model, latestBuildId: 'build-0',
   retained: cycles.map((cycle, i) => ({ buildId: `build-${i}`, manifestKey: `builds/${model}/build-${i}/manifest.json`, cycle, expiresAt: '2020-01-01T00:00:00Z' }))
 });
+const published = (m: ManifestV5, cycle = m.cycle) => ({ version: 1, model: m.model, latestBuildId: m.buildId,
+  retained: [{ buildId: m.buildId, cycle, expiresAt: m.expiresAt, manifestKey: `builds/${m.model}/${m.buildId}/manifest.json` }] });
 
-it.each(MODEL_IDS.flatMap(model => ['schedule', 'workflow_dispatch'].map(event => ({ model, event }))))(
-  'skips an already-published $model cycle for $event before building or writing anything', async ({ model, event }) => {
-    vi.stubEnv('MODEL', model); vi.stubEnv('GITHUB_EVENT_NAME', event);
+/** One refusal: arrange the fakes, expect the run to reject, then check what was written, never called, or called once. */
+type Refusal = { name: string; arrange: () => unknown; error?: string | RegExp | Error; writes?: [string, string][];
+  idle?: Mock[]; once?: Mock[]; silent?: boolean; then?: () => void };
+async function refuses(run: () => Promise<unknown>, { arrange, error, writes = [], idle = [], once = [], silent, then }: Refusal) {
+  const before = process.listenerCount('SIGTERM'), log = quiet('log');
+  arrange();
+  if (error instanceof Error) await expect(run()).rejects.toBe(error);
+  else await expect(run()).rejects.toThrow(error);
+  for (const [path, text] of writes) wrote(path, text);
+  none(...idle, ...(silent ? [log as unknown as Mock] : []));
+  for (const call of once) expect(call).toHaveBeenCalledOnce();
+  then?.();
+  expect(process.listenerCount('SIGTERM')).toBe(before);
+}
+
+for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['schedule', 'workflow_dispatch'].map(event => ({ model, event, explicit: false,
+  name: `skips an already-published ${model} cycle for ${event} before building or writing anything` }))),
+{ model: 'gfs', event: 'workflow_dispatch', explicit: true, name: 'skips an explicitly selected published cycle without discovering or rebuilding it' }]) {
+  it(name, async () => {
+    vi.stubEnv('MODEL', model); vi.stubEnv('GITHUB_EVENT_NAME', event); if (explicit) vi.stubEnv('CYCLE', manifest.cycle);
     fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle], model) });
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const log = quiet('log');
     await expect(planForecast()).resolves.toBeNull();
     expect(fake.pointer).toHaveBeenCalledWith({}, model, expect.any(AbortSignal));
     expect(log).toHaveBeenCalledWith(expect.stringContaining('No new build was produced'));
-    for (const call of [fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write]) expect(call).not.toHaveBeenCalled();
-  }
-);
-it('skips an explicitly selected published cycle without discovering or rebuilding it', async () => {
-  vi.stubEnv('CYCLE', manifest.cycle);
-  fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle]) });
-  await expect(planForecast()).resolves.toBeNull();
-  for (const call of [fake.discover, fake.plan, fake.publish, fake.cleanup, fake.write]) expect(call).not.toHaveBeenCalled();
-});
+    none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, ...(explicit ? [fake.discover] : []));
+  });
+}
 it.each(['schedule', 'workflow_dispatch'])('permits an intentional same-cycle replacement for %s', async event => {
   vi.stubEnv('GITHUB_EVENT_NAME', event); vi.stubEnv('ALLOW_SAME_CYCLE', 'true'); vi.stubEnv('CYCLE', manifest.cycle);
   fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle]) });
@@ -98,12 +126,20 @@ it.each(['schedule', 'workflow_dispatch'])('permits an intentional same-cycle re
 it.each([null, retainedPointer(['2026-10-29T18:00:00Z'])])('plans a discovered new cycle once using the inventory cache', async pointer => {
   fake.pointer.mockResolvedValue({ pointer });
   await expect(planForecast()).resolves.toEqual({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
-  expect(fake.discover).toHaveBeenCalledOnce();
-  expect(fake.discover).toHaveBeenCalledWith({ cacheDir: '.cache/gfs', signal: expect.any(AbortSignal) });
+  expect(fake.discover).toHaveBeenCalledExactlyOnceWith({ cacheDir: '.cache/gfs', signal: expect.any(AbortSignal) });
   expect(fake.pointer).toHaveBeenCalledWith({}, 'gfs', expect.any(AbortSignal));
   expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
 });
-
+it('uses all retained cycles after rollback, including expired entries', async () => {
+  fake.pointer.mockResolvedValue({ pointer: retainedPointer(['2026-10-29T18:00:00Z', manifest.cycle]) });
+  vi.stubEnv('GITHUB_EVENT_NAME', 'schedule');
+  quiet('log');
+  await planForecast();
+  expect(fake.plan).not.toHaveBeenCalled();
+  vi.stubEnv('CYCLE', '2026-10-29T18:00:00Z'); vi.stubEnv('ALLOW_SAME_CYCLE', 'true');
+  await expect(planForecast()).rejects.toThrow('Older cycle cannot be published');
+  none(fake.plan, fake.publish);
+});
 it.each([
   { wind: 'true', coarse: 'true', capable: true, expected: { numericWind: true, coarseRaster: true }, probed: true },
   { wind: 'true', coarse: 'true', capable: false, expected: { numericWind: true }, probed: true },
@@ -130,12 +166,10 @@ it.each([[undefined, 'unreachable or reports no reader for gfs'], ['f'.repeat(64
 });
 it('refuses to publish coarse raster archives to an API that does not serve them', async () => {
   const coarse = { ...manifest, artifacts: manifest.artifacts.map(artifact => ({ ...artifact, maxZoom: 0 })) };
-  fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: coarse, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
-  fake.capability.mockReset().mockResolvedValue(false);
+  validated(coarse); fake.capability.mockReset().mockResolvedValue(false);
   await expect(finalizeAndPublish()).rejects.toThrow('does not serve coarse raster archives');
   expect(fake.publish).not.toHaveBeenCalled();
-  fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest: coarse, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
-  fake.capability.mockResolvedValue(true);
+  validated(coarse); fake.capability.mockResolvedValue(true);
   await finalizeAndPublish();
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', coarse, expect.anything());
 });
@@ -147,77 +181,65 @@ it.each(MODEL_IDS)('passes the same global catalog pin for configured %s zones',
 });
 it.each(MODEL_IDS)('prepares reusable %s terrain before any forecast cycle is selected', async model => {
   vi.stubEnv('MODEL', model);
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const log = quiet('log');
   await prepareForecastTerrain();
   expect(fake.fineCoverage).toHaveBeenCalledWith(getProduct(model), expect.objectContaining({ k: getProduct(model)!.terrainSubdivisionFactor }));
   expect(fake.terrain).toHaveBeenCalledWith({ catalogRef, storage: {}, sourceCacheDir: `.cache/terrain-source/${model}`, grid: expect.any(Object), coverage: { fixture: true }, coverageDescriptor: Uint8Array.of(1), signal: expect.any(AbortSignal), reuseFrom: expect.any(Function) });
   expect(log).toHaveBeenCalledWith(expect.stringContaining('terrain-ready'));
-  for (const call of [fake.discover, fake.pointer, fake.plan, fake.publish]) expect(call).not.toHaveBeenCalled();
+  none(fake.discover, fake.pointer, fake.plan, fake.publish);
 });
-it('reads the published fine terrain reference only when a missing cache requests reuse', async () => {
-  const { manifest } = v5ResumeFixture(), terrain = manifest.surfaces.find(surface => surface.id === 'fine')!.terrain!;
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(manifest.expiresAt) - 1);
-  const key = `builds/${manifest.model}/${manifest.buildId}/manifest.json`;
-  const get = vi.fn(async () => ({ bytes: Buffer.from(JSON.stringify(manifest)), etag: 'published' })), storage = { get };
+/** Publishes `m` as latest, sets the clock `offsetMs` from its expiry, and serves its manifest through `get`. */
+function publishedTerrain(m: ManifestV5, offsetMs: number, get: () => Promise<unknown>, cycle = m.cycle) {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(m.expiresAt) + offsetMs);
+  const storage = { get: vi.fn(get) };
   fake.storage.mockReturnValue(storage);
-  fake.pointer.mockResolvedValue({ pointer: { version: 1, model: manifest.model, latestBuildId: manifest.buildId,
-    retained: [{ buildId: manifest.buildId, cycle: manifest.cycle, expiresAt: manifest.expiresAt, manifestKey: key }] } });
+  fake.pointer.mockResolvedValue({ pointer: published(m, cycle) });
+  return storage;
+}
+it('reads the published fine terrain reference only when a missing cache requests reuse', async () => {
+  const terrain = manifest.surfaces.find(surface => surface.id === 'fine')!.terrain!;
+  const storage = publishedTerrain(manifest, -1, async () => ({ bytes: Buffer.from(JSON.stringify(manifest)), etag: 'published' }));
   fake.terrain.mockImplementationOnce(async ({ reuseFrom, signal }) => {
-    expect(fake.pointer).not.toHaveBeenCalled();
-    expect(get).not.toHaveBeenCalled();
+    none(fake.pointer, storage.get);
     expect(await reuseFrom(signal)).toEqual({ key: terrain.key, sha256: terrain.sha256 });
     return { key: terrain.key };
   });
   await prepareForecastTerrain();
   expect(fake.pointer).toHaveBeenCalledWith(storage, 'gfs', expect.any(AbortSignal));
-  expect(get).toHaveBeenCalledWith(key, undefined, 512 * 1024, expect.any(AbortSignal));
+  expect(storage.get).toHaveBeenCalledWith(`builds/${manifest.model}/${manifest.buildId}/manifest.json`, undefined, 512 * 1024, expect.any(AbortSignal));
   expect(fake.discover).not.toHaveBeenCalled();
 });
-it.each([
-  { version: 5, age: 0 }, { version: 5, age: 86400000 }
-])('cold prepares terrain without reading expired v$version latest ($age ms after expiry)', async ({ version, age }) => {
-  const { manifest: v5 } = v5ResumeFixture();
-  const manifest = { ...v5, version };
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(manifest.expiresAt) + age);
-  const key = `builds/${manifest.model}/${manifest.buildId}/manifest.json`;
-  const get = vi.fn(async () => ({ bytes: Buffer.from(JSON.stringify(manifest)), etag: 'expired' }));
-  fake.storage.mockReturnValue({ get });
-  fake.pointer.mockResolvedValue({ pointer: { version: 1, model: manifest.model, latestBuildId: manifest.buildId,
-    retained: [{ buildId: manifest.buildId, cycle: manifest.cycle, expiresAt: manifest.expiresAt, manifestKey: key }] } });
+it.each([0, 86400000])('cold prepares terrain without reading expired v5 latest (%i ms after expiry)', async age => {
+  const { get } = publishedTerrain(manifest, age, async () => ({ bytes: Buffer.from(JSON.stringify(manifest)), etag: 'expired' }));
   fake.terrain.mockImplementationOnce(async ({ reuseFrom, signal }) => {
     expect(await reuseFrom(signal)).toBeUndefined();
     return { key: 'terrain/prepared/cold/manifest.json' };
   });
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const log = quiet('log');
   await expect(prepareForecastTerrain()).resolves.toBeUndefined();
   expect(get).not.toHaveBeenCalled();
   expect(fake.terrain).toHaveBeenCalledOnce();
   expect(log).toHaveBeenCalledWith(expect.stringContaining('terrain/prepared/cold/manifest.json'));
-  for (const call of [fake.plan, fake.publish, fake.write]) expect(call).not.toHaveBeenCalled();
+  none(fake.plan, fake.publish, fake.write);
 });
 it.each([
-  { defect: 'missing', expired: false },
-  { defect: 'different cycle', expired: false },
-  { defect: 'invalid schema', expired: false }
-])('fails terrain reuse discovery for a $defect published manifest (expired=$expired)', async ({ defect, expired }) => {
-  const { manifest } = v5ResumeFixture(), cycle = manifest.cycle;
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(manifest.expiresAt) + (expired ? 86400000 : -1));
+  { defect: 'missing', error: 'Published terrain manifest is missing' },
+  { defect: 'different cycle', error: 'Published terrain manifest identity mismatch' },
+  { defect: 'invalid schema', error: 'Invalid input' }
+])('fails terrain reuse discovery for a $defect published manifest (expired=false)', async ({ defect, error }) => {
+  const cycle = manifest.cycle;
   if (defect === 'different cycle') manifest.cycle = '2020-01-01T00:00:00Z';
-  fake.storage.mockReturnValue({ get: vi.fn(async () => defect === 'missing' ? null : {
-    bytes: Buffer.from(JSON.stringify(defect === 'invalid schema' ? { ...manifest, version: 0 } : manifest)), etag: 'published'
-  }) });
-  fake.pointer.mockResolvedValue({ pointer: { version: 1, model: manifest.model, latestBuildId: manifest.buildId,
-    retained: [{ buildId: manifest.buildId, cycle, expiresAt: manifest.expiresAt, manifestKey: `builds/${manifest.model}/${manifest.buildId}/manifest.json` }] } });
+  publishedTerrain(manifest, -1, async () => defect === 'missing' ? null
+    : { bytes: Buffer.from(JSON.stringify(defect === 'invalid schema' ? { ...manifest, version: 0 } : manifest)), etag: 'published' }, cycle);
   fake.terrain.mockImplementationOnce(async ({ reuseFrom, signal }) => reuseFrom(signal));
-  await expect(prepareForecastTerrain()).rejects.toThrow(defect === 'missing' ? 'Published terrain manifest is missing'
-    : defect === 'invalid schema' ? 'Invalid input' : 'Published terrain manifest identity mismatch');
+  await expect(prepareForecastTerrain()).rejects.toThrow(error);
   expect(fake.terrain).toHaveBeenCalledOnce();
 });
 it('preserves terrain preparation failures for workflow diagnostics', async () => {
   fake.terrain.mockRejectedValueOnce(new Error('terrain unavailable'));
   await expect(prepareForecastTerrain()).rejects.toThrow('terrain unavailable');
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('terrain unavailable'));
-  for (const call of [fake.discover, fake.plan, fake.publish]) expect(call).not.toHaveBeenCalled();
+  wrote(F, 'terrain unavailable');
+  none(fake.discover, fake.plan, fake.publish);
 });
 it.each([
   { reason: 'operation deadline', error: new Error('Terrain preparation deadline exceeded') },
@@ -229,7 +251,7 @@ it.each([
   { reason: 'R2 server failure', error: Object.assign(new Error('service unavailable'), { $metadata: { httpStatusCode: 503 } }) }
 ])('resumes checkpointed terrain after a $reason with a fresh operation lifetime', async ({ error }) => {
   fake.terrain.mockRejectedValueOnce(error);
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const log = quiet('error');
   await prepareForecastTerrain();
   expect(fake.terrain).toHaveBeenCalledTimes(2);
   expect(fake.terrain.mock.calls[1][0]).toEqual(fake.terrain.mock.calls[0][0]);
@@ -239,26 +261,24 @@ it.each([
   expect(fake.write).not.toHaveBeenCalled();
 });
 it('bounds terrain preparation at three attempts and preserves the final failure', async () => {
-  const first = Object.assign(new Error('source timed out'), { name: 'TimeoutError' });
-  const last = new Error('Terrain preparation deadline exceeded');
+  const first = Object.assign(new Error('source timed out'), { name: 'TimeoutError' }), last = new Error('Terrain preparation deadline exceeded');
   fake.terrain.mockRejectedValueOnce(first).mockRejectedValueOnce(first).mockRejectedValueOnce(last);
-  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const log = quiet('error');
   await expect(prepareForecastTerrain()).rejects.toBe(last);
   expect(fake.terrain).toHaveBeenCalledTimes(3);
   const events = log.mock.calls.map(([entry]) => JSON.parse(entry));
   expect(events.filter(event => event.phase === 'terrain-retry')).toHaveLength(2);
-  expect(events.at(-1)).toMatchObject({ event: 'forecast-failure', phase: 'terrain', model: 'gfs',
-    runId: '123', publication: 'not-attempted', cancelled: false });
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining(last.message));
+  expect(events.at(-1)).toMatchObject({ event: 'forecast-failure', phase: 'terrain', model: 'gfs', runId: '123', publication: 'not-attempted', cancelled: false });
+  wrote(F, last.message);
 });
 it.each(['timeout', 'deadline'] as const)('honors outer cancellation before retrying a terrain %s', async kind => {
   fake.terrain.mockImplementationOnce(async () => {
-    process.emit('SIGTERM');
+    sigterm();
     throw kind === 'deadline' ? new Error('Terrain preparation deadline exceeded') : Object.assign(new Error('timed out'), { name: 'TimeoutError' });
   });
   await expect(prepareForecastTerrain()).rejects.toThrow('Publication interrupted');
   expect(fake.terrain).toHaveBeenCalledOnce();
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"cancelled": true'));
+  wrote(F, '"cancelled": true');
 });
 it.each([
   new Error('Terrain checkpoint payload hash mismatch'),
@@ -270,6 +290,7 @@ it.each([
   await expect(prepareForecastTerrain()).rejects.toBe(error);
   expect(fake.terrain).toHaveBeenCalledOnce();
 });
+
 it.each(MODEL_IDS)('requires a pinned catalog for configured %s scheduled and manual builds', async model => {
   vi.stubEnv('MODEL', model);
   for (const event of ['schedule', 'workflow_dispatch']) {
@@ -279,45 +300,104 @@ it.each(MODEL_IDS)('requires a pinned catalog for configured %s scheduled and ma
     expect(fake.plan).not.toHaveBeenCalled();
   }
 });
-it('rejects a malformed catalog pin before preparing a whole-domain build', async () => {
-  vi.stubEnv('TERRAIN_CATALOG_REF', 'not JSON');
-  await expect(planForecast()).rejects.toThrow();
-  expect(fake.plan).not.toHaveBeenCalled();
+const notAttempted: [string, string] = [F, '"publication": "not-attempted"'];
+for (const row of [
+  { name: 'rejects a malformed catalog pin before preparing a whole-domain build', arrange: () => vi.stubEnv('TERRAIN_CATALOG_REF', 'not JSON'),
+    idle: [fake.plan] },
+  { name: 'rejects an unpinned catalog before preparing a whole-domain build', arrange: () => vi.stubEnv('TERRAIN_CATALOG_REF', '{}'), idle: [fake.plan] },
+  ...(['discover', 'pointer'] as const).map(stage => ({ name: `does not plan or publish when ${stage} fails`,
+    arrange: () => fake[stage].mockRejectedValueOnce(new Error(`${stage} unavailable`)),
+    error: `${stage} unavailable`, idle: [fake.plan, fake.publish], writes: [notAttempted] })),
+  { name: 'records planning failure without claiming publication', arrange: () => fake.plan.mockRejectedValueOnce(new Error('Plan does not fit budget')),
+    error: 'Plan does not fit budget', writes: [notAttempted], idle: [fake.publish] },
+  { name: 'rejects malformed explicit cycles before comparison instead of silently skipping them',
+    arrange: () => { vi.stubEnv('CYCLE', '2026-10-30'); vi.stubEnv('GITHUB_EVENT_NAME', 'schedule'); },
+    error: 'Cycle must', idle: [fake.discover, fake.pointer, fake.plan] },
+  { name: 'does not report a successful skip after cancellation during the pointer read', error: 'interrupted', idle: [fake.plan], silent: true,
+    arrange: () => {
+      vi.stubEnv('GITHUB_EVENT_NAME', 'schedule');
+      fake.pointer.mockImplementationOnce(async () => { sigterm(); return { pointer: retainedPointer([manifest.cycle]) }; });
+    } }
+] satisfies Refusal[]) it(row.name, () => refuses(planForecast, row));
+
+const cleanupSummary = { version: 1, prefix: 'builds/gfs/', observedAt: '2026-11-01T00:00:00Z', status: 'failed',
+  listed: { objects: 30, knownBytes: 1000, unknownSizeObjects: 1 }, protected: null, unreferenced: null, eligible: null, deleted: null };
+const changedMain = ['b'.repeat(40), '', 'apps/batch/src/render.ts\n'].map(sha);
+for (const row of [
+  { name: 'refuses local or non-main invocation before building or publishing', arrange: () => vi.stubEnv('GITHUB_ACTIONS', 'false'), error: 'workflow on main',
+    idle: [fake.finalize, fake.publish] },
+  { name: 'stops a finalizer that is already superseded before downloading receipts or assembling',
+    arrange: () => { for (const out of changedMain) fake.gh.mockResolvedValueOnce(out); },
+    error: 'superseded on main', idle: [fake.stageControl, fake.finalize, fake.publish, fake.pointer, fake.cleanup] },
+  { name: 'reports a failed main fetch as itself before publication',
+    arrange: () => fake.gh.mockResolvedValueOnce(sha('b'.repeat(40))).mockRejectedValueOnce(new Error('fetch timed out')),
+    error: 'fetch timed out', idle: [fake.finalize, fake.publish] },
+  { name: 'reports a main fetch failure at publication time without publishing', error: 'fetch timed out', once: [fake.finalize], idle: [fake.publish],
+    arrange: () => fake.gh.mockResolvedValueOnce(sha(revision)).mockResolvedValueOnce(sha('b'.repeat(40))).mockRejectedValueOnce(new Error('fetch timed out')) },
+  // Only the entry check runs; the budget fails before the publication-time check.
+  { name: 'refuses a build that exceeds resource budgets before publication', arrange: () => { manifest.metrics.peakRssBytes = 10 * 1024 ** 3; },
+    error: 'Performance budget failed', once: [fake.gh], idle: [fake.publish] },
+  { name: 'refuses an expired plan before publication',
+    arrange: () => fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: '2000-01-01T00:00:00.000Z' }),
+    error: 'deadline exceeded', idle: [fake.publish] },
+  { name: 'never publishes or cleans up an incomplete shard set', arrange: () => fake.stageControl.mockRejectedValueOnce(new Error('Missing forecast shard')),
+    error: 'Missing forecast shard',
+    idle: [fake.publish, fake.cleanup], writes: [notAttempted] },
+  { name: 'records cancellation before commit without publishing or leaking signal handlers', error: 'interrupted', idle: [fake.publish],
+    writes: [[F, '"cancelled": true']],
+    arrange: () => fake.finalize.mockImplementationOnce(async (_model, { signal }) => { sigterm(); signal.throwIfAborted(); }) },
+  { name: 'never starts cleanup after publication fails', arrange: () => fake.publish.mockRejectedValueOnce(new Error('CAS failed')), error: 'CAS failed',
+    idle: [fake.cleanup] },
+  { name: 'keeps an ambiguous publication rejection unconfirmed until authoritative reconciliation succeeds',
+    arrange: () => fake.publish.mockRejectedValueOnce(new Error('CAS outcome cannot be read')),
+    error: 'cannot be read', writes: [[F, '"publication": "unconfirmed"']] },
+  { name: 'records an ambiguous commit reconciled by publish before deferring cleanup after cancellation',
+    arrange: () => fake.publish.mockImplementationOnce(async () => sigterm()), error: 'interrupted',
+    writes: [[`${B}publication.json`, '"status": "committed"'], [`${B}maintenance.json`, 'cancelled-after-commit'], [F, '"publication": "committed"']], idle: [fake.cleanup] },
+  { name: 'records a committed CAS when its deadline expires before cleanup',
+    writes: [[`${B}publication.json`, '"status": "committed"'], [F, '"publication": "committed"']], idle: [fake.cleanup],
+    arrange: () => {
+      fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(Date.now() + 20).toISOString() });
+      fake.publish.mockImplementationOnce(() => new Promise(done => setTimeout(done, 40)));
+    } },
+  { name: 'reports cancellation during cleanup after retaining the completed maintenance receipt',
+    arrange: () => fake.cleanup.mockImplementationOnce(async () => { sigterm(); return 3; }), error: 'interrupted',
+    writes: [[`${B}maintenance.json`, '"status": "complete"'], [F, '"publication": "committed"']] },
+  { name: 'reports committed publication separately when serialized cleanup fails', arrange: () => fake.cleanup.mockRejectedValueOnce(new Error('cleanup unavailable')),
+    error: 'Publication committed; maintenance failed', writes: [[`${B}maintenance.json`, '"publication": "committed"'], [F, 'cleanup unavailable']] },
+  { name: 'persists cleanup cost observations and preserves unknown deletion progress on maintenance failure', error: 'maintenance failed',
+    arrange: () => fake.cleanup.mockImplementationOnce(async (_store, _model, _authority, _now, report) => {
+      report(cleanupSummary);
+      throw new Error('delete status unknown');
+    }),
+    then: () => expect(JSON.parse(fake.write.mock.calls.filter(([path]) => path.endsWith('/maintenance.json')).at(-1)![1]))
+      .toMatchObject({ status: 'failed', publication: 'committed', summary: cleanupSummary }) },
+  { name: 'records a serving check cut short by cancellation as not attempted and defers cleanup', error: 'interrupted', idle: [fake.cleanup],
+    arrange: () => fake.verifyServing.mockImplementationOnce(async ({ signal }) => { sigterm(); signal.throwIfAborted(); }),
+    writes: [[`${B}serving.json`, '"status": "not-attempted"'], [`${B}maintenance.json`, '"status": "deferred"'], [F, '"phase": "serving"']] },
+  { name: 'preserves committed publication when the API cannot serve the new build',
+    arrange: () => fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build')),
+    error: 'Publication committed; serving verification failed', writes: [[`${B}serving.json`, '"publication": "committed"'], [F, '"publication": "committed"']] }
+] satisfies Refusal[]) it(row.name, () => refuses(finalizeAndPublish, row));
+it('still verifies serving when cleanup fails, and records both outcomes when both fail', async () => {
+  fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
+  await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; maintenance failed');
+  expect(fake.verifyServing).toHaveBeenCalledOnce();
+  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/serving.json', expect.stringContaining('"status": "verified"'));
+  fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build'));
+  fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
+  await expect(finalizeAndPublish()).rejects.toThrow(/serving verification failed.*; maintenance failed/);
+  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "failed"'));
 });
-it('rejects an unpinned catalog before preparing a whole-domain build', async () => {
-  vi.stubEnv('TERRAIN_CATALOG_REF', '{}');
-  await expect(planForecast()).rejects.toThrow();
-  expect(fake.plan).not.toHaveBeenCalled();
-});
-it('uses all retained cycles after rollback, including expired entries', async () => {
-  fake.pointer.mockResolvedValue({ pointer: retainedPointer(['2026-10-29T18:00:00Z', manifest.cycle]) });
-  vi.stubEnv('GITHUB_EVENT_NAME', 'schedule');
-  await planForecast();
-  expect(fake.plan).not.toHaveBeenCalled();
-  vi.stubEnv('CYCLE', '2026-10-29T18:00:00Z'); vi.stubEnv('ALLOW_SAME_CYCLE', 'true');
-  await expect(planForecast()).rejects.toThrow('Older cycle cannot be published');
-  expect(fake.plan).not.toHaveBeenCalled();
+
+it('rejects missing or invalid serving destinations before publishing', async () => {
+  for (const url of ['', 'http://api.example', 'https://api.example/path']) {
+    vi.stubEnv('API_BASE_URL', url);
+    await expect(finalizeAndPublish()).rejects.toThrow('API_BASE_URL');
+  }
   expect(fake.publish).not.toHaveBeenCalled();
 });
-it.each(['discover', 'pointer'] as const)('does not plan or publish when %s fails', async stage => {
-  fake[stage].mockRejectedValueOnce(new Error(`${stage} unavailable`));
-  await expect(planForecast()).rejects.toThrow(`${stage} unavailable`);
-  expect(fake.plan).not.toHaveBeenCalled();
-  expect(fake.publish).not.toHaveBeenCalled();
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "not-attempted"'));
-});
-it('rejects malformed explicit cycles before comparison instead of silently skipping them', async () => {
-  vi.stubEnv('CYCLE', '2026-10-30'); vi.stubEnv('GITHUB_EVENT_NAME', 'schedule');
-  await expect(planForecast()).rejects.toThrow('Cycle must');
-  expect(fake.discover).not.toHaveBeenCalled(); expect(fake.pointer).not.toHaveBeenCalled(); expect(fake.plan).not.toHaveBeenCalled();
-});
-it('does not report a successful skip after cancellation during the pointer read', async () => {
-  vi.stubEnv('GITHUB_EVENT_NAME', 'schedule');
-  fake.pointer.mockImplementationOnce(async () => { process.emit('SIGTERM'); return { pointer: retainedPointer([manifest.cycle]) }; });
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-  await expect(planForecast()).rejects.toThrow('interrupted');
-  expect(log).not.toHaveBeenCalled(); expect(fake.plan).not.toHaveBeenCalled();
-});
+
 it('keeps a main-revision check between the completed build and publication', async () => {
   await finalizeAndPublish();
   expect(fake.finalize).toHaveBeenCalledWith('output/plan.json', expect.objectContaining({ out: 'output', signal: expect.any(AbortSignal), onValidated: expect.any(Function) }));
@@ -329,35 +409,35 @@ it('keeps a main-revision check between the completed build and publication', as
   expect(fake.gh.mock.invocationCallOrder[1]).toBeLessThan(fake.publish.mock.invocationCallOrder[0]);
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.objectContaining({ authority: expect.objectContaining({ group: 'forecast-staging-gfs' }), signal: expect.any(AbortSignal) }));
   expect(fake.cleanup.mock.invocationCallOrder[0]).toBeGreaterThan(fake.publish.mock.invocationCallOrder[0]);
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/publication.json', expect.stringContaining('"validationReused": true'));
+  wrote(`${B}publication.json`, '"validationReused": true');
+});
+it('verifies the committed build and hour listing through the live API before cleanup', async () => {
+  await finalizeAndPublish();
+  expect(fake.verifyServing).toHaveBeenCalledWith({ baseUrl: 'https://api.example', manifest, signal: expect.any(AbortSignal) });
+  expect(fake.verifyServing.mock.invocationCallOrder[0]).toBeLessThan(fake.cleanup.mock.invocationCallOrder[0]);
+  const record = JSON.parse(fake.write.mock.calls.find(([path]) => String(path).endsWith('/serving.json'))![1]);
+  expect(record).toMatchObject({ status: 'verified', model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers });
 });
 it('persists an unconfirmed intent before publishing and records committed stage timings', async () => {
+  const receipts = () => fake.write.mock.calls.filter(([path]) => String(path).endsWith('/publication.json'));
   fake.publish.mockImplementationOnce(async (_store, _root, _manifest, options) => {
-    const receipt = fake.write.mock.calls.find(([path]) => String(path).endsWith('/publication.json'));
-    expect(JSON.parse(receipt![1])).toMatchObject({ status: 'publishing', publication: 'unconfirmed', buildId: manifest.buildId });
+    expect(JSON.parse(receipts()[0][1])).toMatchObject({ status: 'publishing', publication: 'unconfirmed', buildId: manifest.buildId });
     Object.assign(options.timings, { r2UploadWallMs: 12, casCommitWallMs: 3 });
   });
   await finalizeAndPublish();
-  const receipts = fake.write.mock.calls.filter(([path]) => String(path).endsWith('/publication.json'));
-  expect(receipts).toHaveLength(2);
-  expect(JSON.parse(receipts[1][1])).toMatchObject({ status: 'committed', publication: 'committed', r2UploadWallMs: 12, casCommitWallMs: 3 });
-});
-it('refuses local or non-main invocation before building or publishing', async () => {
-  vi.stubEnv('GITHUB_ACTIONS', 'false');
-  await expect(finalizeAndPublish()).rejects.toThrow('workflow on main');
-  expect(fake.finalize).not.toHaveBeenCalled();
-  expect(fake.publish).not.toHaveBeenCalled();
+  expect(receipts()).toHaveLength(2);
+  expect(JSON.parse(receipts()[1][1])).toMatchObject({ status: 'committed', publication: 'committed', r2UploadWallMs: 12, casCommitWallMs: 3 });
 });
 it('assembles a frozen forecast after main advances and refuses publication with original provenance intact', async () => {
   for (const [key, value] of Object.entries({ RESUME_RUN_ID: undefined, GITHUB_RUN_ATTEMPT: '1', CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32), R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret' })) vi.stubEnv(key, value);
-  const original = structuredClone(manifest), path = 'output/builds/gfs/build/manifest.json';
+  const original = structuredClone(manifest), path = `${B}manifest.json`;
   fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => {
     await fake.write(path, JSON.stringify(manifest));
     await onValidated({ root: 'output', manifest, hash: 'a'.repeat(64) }, path);
     return path;
   });
   // Main is current at finalizer entry and advances while the build assembles.
-  fake.gh.mockResolvedValueOnce({ stdout: revision }).mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: 'apps/batch/src/render.ts\n' });
+  for (const out of [sha(revision), ...changedMain]) fake.gh.mockResolvedValueOnce(out);
   await expect(runOperation('forecast')).rejects.toThrow('superseded on main; rerun the latest revision (changed: apps/batch/src/render.ts)');
   expect(fake.stageControl).toHaveBeenCalledOnce();
   expect(fake.finalize).toHaveBeenCalledOnce();
@@ -370,91 +450,272 @@ it('assembles a frozen forecast after main advances and refuses publication with
   expect(fake.write.mock.invocationCallOrder[sealed]).toBeLessThan(fake.gh.mock.invocationCallOrder[1]);
   expect(JSON.parse(fake.write.mock.calls.find(([file]) => file === 'output/workflow.json')![1])).toMatchObject({ runId: '123', attempt: 1, revision });
   expect(manifest).toEqual(original);
-  for (const call of [fake.publish, fake.pointer, fake.cleanup, fake.verifyServing]) expect(call).not.toHaveBeenCalled();
+  none(fake.publish, fake.pointer, fake.cleanup, fake.verifyServing);
 });
-it('stops a finalizer that is already superseded before downloading receipts or assembling', async () => {
-  fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: 'apps/batch/src/render.ts\n' });
-  await expect(finalizeAndPublish()).rejects.toThrow('superseded on main');
-  for (const call of [fake.stageControl, fake.finalize, fake.publish, fake.pointer, fake.cleanup]) expect(call).not.toHaveBeenCalled();
-});
-it('publishes a frozen build across main commits that leave the producer unchanged', async () => {
-  fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: '' });
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+for (const { name, outputs, assembly } of [
+  { name: 'publishes a frozen build across main commits that leave the producer unchanged', outputs: ['b'.repeat(40), '', ''], assembly: false },
+  { name: 'publishes when main advances without producer changes during assembly', outputs: [revision, 'b'.repeat(40), '', ''], assembly: true }
+]) it(name, async () => {
+  for (const out of outputs) fake.gh.mockResolvedValueOnce(sha(out));
+  const log = quiet('log');
   await finalizeAndPublish();
+  if (assembly) expect(fake.gh).toHaveBeenCalledTimes(4);
+  if (assembly) expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.gh.mock.invocationCallOrder[1]);
   expect(fake.publish).toHaveBeenCalledOnce();
   expect(log).toHaveBeenCalledWith(expect.stringContaining('without producer changes'));
 });
-it('publishes when main advances without producer changes during assembly', async () => {
-  fake.gh.mockResolvedValueOnce({ stdout: revision }).mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockResolvedValueOnce({ stdout: '' }).mockResolvedValueOnce({ stdout: '' });
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-  await finalizeAndPublish();
-  expect(fake.gh).toHaveBeenCalledTimes(4);
-  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.gh.mock.invocationCallOrder[1]);
-  expect(fake.publish).toHaveBeenCalledOnce();
-  expect(log).toHaveBeenCalledWith(expect.stringContaining('without producer changes'));
-});
-it('reports a main fetch failure at publication time without publishing', async () => {
-  fake.gh.mockResolvedValueOnce({ stdout: revision }).mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockRejectedValueOnce(new Error('fetch timed out'));
-  await expect(finalizeAndPublish()).rejects.toThrow('fetch timed out');
-  expect(fake.finalize).toHaveBeenCalledOnce();
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-it('reports a failed main fetch as itself before publication', async () => {
-  fake.gh.mockResolvedValueOnce({ stdout: 'b'.repeat(40) }).mockRejectedValueOnce(new Error('fetch timed out'));
-  await expect(finalizeAndPublish()).rejects.toThrow('fetch timed out');
-  expect(fake.finalize).not.toHaveBeenCalled();
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-it('refuses a build that exceeds resource budgets before publication', async () => {
-  manifest.metrics.peakRssBytes = 10 * 1024 ** 3;
-  await expect(finalizeAndPublish()).rejects.toThrow('Performance budget failed');
-  // Only the entry check ran; the budget fails before the publication-time check.
-  expect(fake.gh).toHaveBeenCalledOnce();
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-
-it('reports committed publication separately when serialized cleanup fails', async () => {
-  fake.cleanup.mockRejectedValueOnce(new Error('cleanup unavailable'));
-  await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; maintenance failed');
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"publication": "committed"'));
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('cleanup unavailable'));
-});
-it('never starts cleanup after publication fails', async () => {
-  fake.publish.mockRejectedValueOnce(new Error('CAS failed'));
-  await expect(finalizeAndPublish()).rejects.toThrow('CAS failed');
-  expect(fake.cleanup).not.toHaveBeenCalled();
-});
-
 it.each(['mkdir', 'write'] as const)('preserves the original failure when journal %s fails', async operation => {
   const primary = new Error('source acquisition failed');
   fake[operation].mockRejectedValueOnce(new Error('journal unavailable'));
   await expect(publicationWorkflow('plan', async () => { throw primary; })).rejects.toBe(primary);
 });
 
-it('records cancellation before commit without publishing or leaking signal handlers', async () => {
-  const before = process.listenerCount('SIGTERM');
-  fake.finalize.mockImplementationOnce(async (_model, { signal }) => { process.emit('SIGTERM'); signal.throwIfAborted(); });
-  await expect(finalizeAndPublish()).rejects.toThrow('interrupted');
+function mockResumePlan(plan: BuildPlan, now = Date.parse(plan.createdAt) + 1000) {
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  fake.readPlan.mockResolvedValue(plan);
+}
+/** A v5 resume fixture whose local files back `readLocalFile`. */
+function resume(...args: Parameters<typeof v5ResumeFixture>) {
+  const fixture = v5ResumeFixture(...args);
+  serve(fixture.files);
+  return fixture;
+}
+it('validates matching v5 frozen plan, coverage, terrain and shard bytes', async () => {
+  const { manifest, plan } = resume();
+  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).resolves.toBeUndefined();
+  expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'gfs' }), plan.wholeDomain!.nativeCoverageHash,
+    { wholeDomain: expect.objectContaining({ k: 10, fineCoverageHash: plan.wholeDomain!.fineCoverage.hash }) });
+  expect(fake.identity.mock.calls[0][0]).toBe(getProduct('gfs'));
+});
+it.each([8, 9])('resumes receipt-only z%i output using the frozen execution and a z10 master', async zoom => {
+  const { manifest, plan } = resume(undefined, { zoom, workers: 1, masterZoom: 10 });
+  await expect(assertV5ResumeIdentity(manifest, plan, 'output', undefined, true)).resolves.toBeUndefined();
+  expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ maxNativeZoom: zoom, execution: expect.objectContaining({ workers: 1 }) }),
+    plan.wholeDomain!.nativeCoverageHash, { wholeDomain: expect.anything() });
+  expect(fake.readLocal.mock.calls.some(([path]) => path.includes('/samples/'))).toBe(false);
+});
+it('keeps exact zoom binding for legacy plans without injecting execution defaults', async () => {
+  const { manifest, plan } = resume(undefined, { zoom: 9, workers: 1, masterZoom: 10 });
+  delete plan.execution;
+  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).rejects.toThrow('coverage or terrain identity differs');
+  expect(fake.identity).not.toHaveBeenCalled();
+});
+it.each(['zoom', 'tile bytes'])('rejects nonnumeric resume coverage %s despite a matching descriptor digest', async defect => {
+  const { manifest, plan, files } = resume(undefined, { zoom: 9, workers: 1, masterZoom: 10 });
+  const descriptor = JSON.parse(files.get(localPath('output', manifest.surfaces[0].coverage.maskKey))!.toString());
+  if (defect === 'zoom') descriptor.maxZoom = '10';
+  else descriptor.files.tiles.bytes = String(descriptor.files.tiles.bytes);
+  const bytes = Buffer.from(JSON.stringify(descriptor)), hash = digest(bytes), key = `coverage/${hash}/manifest.json`;
+  for (const surface of manifest.surfaces) {
+    surface.coverage.hash = hash; surface.coverage.maskKey = key; surface.samples.coverageHash = hash;
+    if (surface.terrain) surface.terrain.coverageHash = hash;
+  }
+  plan.wholeDomain!.nativeCoverageHash = hash;
+  Object.assign(plan.wholeDomain!.fineCoverage, { hash, maskKey: key });
+  files.set(localPath('output', key), bytes);
+  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).rejects.toThrow();
+  expect(fake.identity).toHaveBeenCalledOnce();
+});
+type Fixture = ReturnType<typeof v5ResumeFixture>;
+const other = 'e'.repeat(64), corrupt = (f: Fixture, key: (surface: ManifestV5['surfaces'][number]) => string,
+  bytes: Buffer) => { f.files.set(localPath('output', key(f.manifest.surfaces[1]!)), bytes); };
+it.each<[string, RegExp, (f: Fixture) => unknown]>([
+  ['rejects altered v5 frozen factor identity before publication', /differs|identity/, f => { f.plan.wholeDomain!.k = 5; }],
+  ['rejects altered v5 frozen native-coverage identity before publication', /differs|identity/, f => { f.plan.wholeDomain!.nativeCoverageHash = other; }],
+  ['rejects altered v5 frozen fine-coverage identity before publication', /differs|identity/, f => { f.plan.wholeDomain!.fineCoverage.hash = other; }],
+  ['rejects altered v5 frozen fine-grid identity before publication', /differs|identity/, f => { f.plan.wholeDomain!.fineCoverage.gridHash = other; }],
+  ['rejects altered v5 frozen fine-mask identity before publication', /differs|identity/, f => { f.plan.wholeDomain!.fineCoverage.maskKey = `coverage/${other}/manifest.json`; }],
+  ['rejects altered v5 frozen terrain-ref identity before publication', /differs|identity/, f => { f.plan.wholeDomain!.terrain.sha256 = other; }],
+  ['rejects altered v5 frozen recipe identity before publication', /differs|identity/, () => fake.identity.mockResolvedValueOnce({ recipe: { hash: other } })],
+  ['rejects corrupted v5 local coverage-descriptor bytes before publication', /hash|binding/, f => corrupt(f, s => s.coverage.maskKey, Buffer.from('corrupt'))],
+  ['rejects corrupted v5 local sparse bytes before publication', /hash|binding/, f => corrupt(f, s => `coverage/${s.coverage.hash}/sparse.bin`, Buffer.from([9]))],
+  ['rejects corrupted v5 local tiles bytes before publication', /hash|binding/, f => corrupt(f, s => `coverage/${s.coverage.hash}/tiles.bin`, Buffer.from([9]))],
+  ['rejects corrupted v5 local shard bytes before publication', /hash|binding/, f => corrupt(f, s => s.samples.shards[0]!.key, Buffer.alloc(f.manifest.surfaces[1]!.samples.shards[0]!.bytes, 2))],
+  ['rejects corrupted v5 local terrain-file bytes before publication', /hash|binding/, f => corrupt(f, s => s.terrain!.key, Buffer.from('{"dataId":"other"}'))]
+])('%s', async (_name, error, change) => {
+  const fixture = resume();
+  change(fixture);
+  await expect(assertV5ResumeIdentity(fixture.manifest, fixture.plan, 'output')).rejects.toThrow(error);
   expect(fake.publish).not.toHaveBeenCalled();
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"cancelled": true'));
+});
+it('resumes matching v5 artifacts with measured metrics within budget', async () => {
+  const { manifest, plan } = resume();
+  mockResumePlan(plan);
+  await resumePublication(revision);
+  expect(fake.publish).toHaveBeenCalledOnce();
+  wrote(`output/builds/gfs/${manifest.buildId}/publication.json`, '"resumedFromRun": "100"');
+});
+it.each([true, false].flatMap(committed => [true, false].map(explicit => ({ committed, explicit }))))(
+  'allows expired legacy recovery only for a committed build (committed=$committed, explicit deadline=$explicit)', async ({ committed, explicit }) => {
+    const { manifest, plan } = resume(), deadline = Date.parse(plan.createdAt) + LEGACY_FORECAST_ELAPSED_MS;
+    if (explicit) plan.deadlineAt = new Date(deadline).toISOString();
+    mockResumePlan(plan, deadline + 1000);
+    if (committed) {
+      fake.pointer.mockResolvedValueOnce({ etag: 'committed', pointer: published(manifest) });
+      await resumePublication(revision);
+      expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ committedOnly: true }));
+    } else {
+      await expect(resumePublication(revision)).rejects.toThrow('deadline exceeded');
+      expect(fake.publish).not.toHaveBeenCalled();
+    }
+  }
+);
+it('delegates frame-group receipt validation to publication without an earlier duplicate pass', async () => {
+  const { manifest, plan, files } = resume();
+  for (const surface of manifest.surfaces) files.delete(localPath('output', surface.samples.shards[0]!.key));
+  mockResumePlan(plan);
+  await resumePublication(revision);
+  none(fake.verifyReceipts, fake.verifyDependencies);
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ receiptsOnly: true }));
+  fake.publish.mockClear();
+  fake.publish.mockRejectedValueOnce(new Error('receipt mismatch'));
+  await expect(resumePublication(revision)).rejects.toThrow('receipt mismatch');
+  expect(fake.verifyReceipts).not.toHaveBeenCalled();
+  expect(fake.publish).toHaveBeenCalledOnce();
+});
+it('rejects a prebranch grouped artifact at the recipe guard before receipt or numeric reads', async () => {
+  const { plan } = resume();
+  fake.identity.mockResolvedValueOnce({ recipe: { hash: 'b'.repeat(64) } });
+  mockResumePlan(plan);
+  await expect(resumePublication(revision)).rejects.toThrow('Resume recipe differs from current code/configuration');
+  none(fake.verifyReceipts, fake.publish);
+  expect(fake.readLocal.mock.calls.some(args => args.length > 1 && args[0].includes('/samples/'))).toBe(false);
+});
+it('resumes frame-group local payloads without remote shard receipts', async () => {
+  const { manifest, plan, files } = resume();
+  plan.groups = [plan.groups[0].slice(0, 3), plan.groups[0].slice(3)];
+  for (const surface of manifest.surfaces) {
+    const old = surface.samples.shards[0]!, original = files.get(localPath('output', old.key))!;
+    files.delete(localPath('output', old.key));
+    const counts = [3, manifest.frames.length - 3], shards: typeof surface.samples.shards = [];
+    let firstFrame = 0;
+    for (const [group, frameCount] of counts.entries()) {
+      const channels = frameCount * surface.layers.length, bytes = Buffer.alloc(old.storedCells * channels * 5);
+      for (let cell = 0; cell < old.storedCells; cell++) original.copy(bytes, cell * channels * 5,
+        (cell * surface.samples.channelCount + firstFrame * surface.layers.length) * 5,
+        (cell * surface.samples.channelCount + firstFrame * surface.layers.length + channels) * 5);
+      const key = `builds/${manifest.model}/${manifest.buildId}/surfaces/${surface.id}/samples/g${group}-b0.bin`;
+      files.set(localPath('output', key), bytes);
+      shards.push({ ...old, group, firstFrame, frameCount, blockShard: 0, key, bytes: bytes.length, sha256: digest(bytes) });
+      firstFrame += frameCount;
+    }
+    surface.samples = { ...surface.samples, format: 'frame-group-block-shards-v1', shards };
+  }
+  files.set(localPath('output', `builds/${manifest.model}/${manifest.buildId}/manifest.json`), Buffer.from(JSON.stringify(manifest)));
+  mockResumePlan(plan);
+  fake.verifyReceipts.mockRejectedValueOnce(new Error('missing shard receipts'));
+  await resumePublication(revision);
+  expect(fake.verifyReceipts).not.toHaveBeenCalled();
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.objectContaining({ version: 5 }), expect.objectContaining({ receiptsOnly: false }));
+});
+it.each([
+  { defect: 'elapsed', metrics: { elapsedMs: BUILD_BUDGETS.elapsedMs + 1, peakRssBytes: 100_000_000, tiles: [1, 1, 1, 1, 1, 1, 1, 1] }, message: 'elapsedMs' },
+  { defect: 'rss', metrics: { elapsedMs: 1000, peakRssBytes: BUILD_BUDGETS.peakRssBytes + 1, tiles: [1, 1, 1, 1, 1, 1, 1, 1] }, message: 'peakRssBytes' },
+  { defect: 'invalid', metrics: { elapsedMs: -1, peakRssBytes: 0 }, message: 'missing or invalid' }
+] as const)('rejects v5 publication with $defect budget metrics', async ({ metrics, message }) => {
+  mockResumePlan(resume(metrics).plan);
+  await expect(resumePublication(revision)).rejects.toThrow(message);
+  expect(fake.publish).not.toHaveBeenCalled();
+  wrote(F, message);
+});
+const manifestReadDenied = Object.assign(new Error('manifest read denied'), { code: 'EACCES' });
+for (const row of [
+  { name: 'reports incomplete retained shard output without rebuilding or publishing it', error: 'Resume artifact is incomplete: missing manifest.json',
+    arrange: () => fake.readLocal.mockRejectedValueOnce(Object.assign(new Error('missing manifest'), { code: 'ENOENT' })),
+    idle: [fake.identity, fake.plan, fake.shard, fake.finalize, fake.publish, fake.cleanup], writes: [[F, 'start a fresh forecast without resume-run-id']] },
+  { name: 'preserves unrelated retained manifest read failures', arrange: () => fake.readLocal.mockRejectedValueOnce(manifestReadDenied),
+    error: manifestReadDenied, idle: [fake.publish] },
+  { name: 'refuses ambiguous downloaded build sets before any publication', error: 'exactly one', idle: [fake.publish],
+    arrange: () => fake.directories.mockResolvedValueOnce([{ name: manifest.buildId, isDirectory: () => true }, { name: 'another', isDirectory: () => true }]) }
+] satisfies Refusal[]) it(row.name, () => refuses(() => resumePublication(revision), row));
+
+const repository = 'owner/repo';
+const run = { id: 123, run_attempt: 2, path: '.github/workflows/forecast.yml', head_branch: 'main', head_sha: revision, event: 'schedule', status: 'completed', repository: { full_name: repository }, head_repository: { full_name: repository } };
+it('accepts completed main publisher runs and returns their immutable source revision', () => {
+  for (const event of ['schedule', 'workflow_dispatch', 'repository_dispatch']) expect(forecastArtifactRevision({ ...run, event }, repository, '123')).toBe(revision);
+});
+it('rejects lookalike artifacts from forks, other workflows, refs or uncompleted runs', () => {
+  for (const patch of [{ event: 'pull_request' }, { head_branch: 'feature' }, { head_repository: { full_name: 'fork/repo' } }, { path: '.github/workflows/ci.yml' }, { status: 'in_progress' }, { id: 124 }]) {
+    expect(() => forecastArtifactRevision({ ...run, ...patch }, repository, '123')).toThrow();
+  }
+});
+it('verifies the completed source workflow before downloading a retained forecast', async () => {
+  fake.gh.mockResolvedValueOnce(sha(JSON.stringify(run)));
+  fake.readLocal.mockResolvedValueOnce(Buffer.from(JSON.stringify({ runId: '123', attempt: 2, model: 'gfs', environment: 'staging', revision })));
+  await expect(downloadForecastArtifact('123')).resolves.toBe(revision);
+  expect(fake.gh).toHaveBeenNthCalledWith(1, 'gh', ['api', 'repos/owner/repo/actions/runs/123'], { timeout: 15_000, maxBuffer: 1024 * 1024 });
+  expect(fake.gh).toHaveBeenNthCalledWith(2, 'gh', ['run', 'download', '123', '--repo', 'owner/repo', '--name', 'forecast-gfs-123', '--dir', 'output'], { timeout: 300_000, maxBuffer: 1024 * 1024 });
+  fake.gh.mockClear();
+  fake.gh.mockResolvedValueOnce(sha(JSON.stringify({ ...run, head_branch: 'feature' })));
+  await expect(downloadForecastArtifact('123')).rejects.toThrow('authorized main forecast');
+  expect(fake.gh).toHaveBeenCalledTimes(1);
+});
+it('rejects a stale artifact from a previous run attempt', async () => {
+  fake.gh.mockResolvedValueOnce(sha(JSON.stringify(run)));
+  fake.readLocal.mockResolvedValueOnce(Buffer.from(JSON.stringify({ runId: '123', attempt: 1, model: 'gfs', environment: 'staging', revision })));
+  await expect(downloadForecastArtifact('123')).rejects.toThrow('run attempt');
+});
+
+const shardStorage = () => ({ get: vi.fn(), head: vi.fn(), put: vi.fn(), list: vi.fn(), delete: vi.fn() });
+it('restricts shard writes to conditional immutable build objects', async () => {
+  const storage = shardStorage();
+  fake.shard.mockImplementationOnce(async (_plan, _shard, { store }) => {
+    await expect(store.put('catalog/gfs/latest.json', new Uint8Array(1), { ifNoneMatch: '*' })).rejects.toThrow('immutable build key');
+    await expect(store.put(`builds/gfs/${manifest.buildId}/a`, new Uint8Array(1), {})).rejects.toThrow('immutable build key');
+    expect(() => store.get('catalog/gfs/latest.json')).toThrow('cannot read');
+    await expect(store.delete(['x'])).rejects.toThrow('cannot delete');
+    await store.put(`builds/gfs/${manifest.buildId}/a`, new Uint8Array(1), { ifNoneMatch: '*' });
+  });
+  await runForecastShard(0, storage);
+  expect(storage.put).toHaveBeenCalledTimes(1);
+});
+it('permits only the configured source cycle when a public model has a separate producer identity', async () => {
+  const product = getProduct('av-wrf')!, cycle = '2026-11-13T00:00:00.000Z';
+  const sourcePrefix = privateUpstreamPrefix(sourceModelId(product), sourceCycleParts(cycle));
+  const plan = { model: product.modelId, buildId: manifest.buildId, cycle, createdAt: new Date().toISOString(),
+    sourcePin: { key: `${sourcePrefix}_ready.json`, bytes: 55, sha256: 'a'.repeat(64) } };
+  vi.stubEnv('MODEL', product.modelId);
+  fake.readLocal.mockResolvedValue(Buffer.from(JSON.stringify(plan)));
+  fake.readPlan.mockResolvedValue(plan);
+  const storage = shardStorage();
+  fake.shard.mockImplementationOnce(async (_plan, _shard, { store }) => {
+    await store.get(plan.sourcePin.key);
+    for (const key of [`upstream/${product.modelId}/20261113/00/_ready.json`, 'upstream/other-source/20261113/00/_ready.json', `${sourcePrefix}../_ready.json`]) {
+      expect(() => store.get(key)).toThrow('cannot read');
+    }
+  });
+  await runForecastShard(0, storage);
+  expect(storage.get).toHaveBeenCalledExactlyOnceWith(plan.sourcePin.key);
+});
+it('runs a worker without constructing publication storage or resolving another cycle', async () => {
+  vi.stubEnv('TERRAIN_CATALOG_REF', 'not JSON');
+  await runForecastShard(2);
+  expect(fake.shard).toHaveBeenCalledWith('output/plan.json', 2, { out: 'output', cacheDir: '.cache/gfs', signal: expect.any(AbortSignal), store: undefined });
+  none(fake.storage, fake.discover, fake.publish);
+});
+it('logs shard phase timings from the completed receipt', async () => {
+  const log = quiet('log'), phasesMs = { acquireMs: 10, deriveMs: 20, packMs: 3, renderMs: 40 };
+  fake.readLocal.mockImplementation(async (path: string) => Buffer.from(JSON.stringify(path === 'output/shards/2/receipt.json'
+    ? { metrics: { phasesMs, acquisition: { downloads: 4, downloadMs: 12.6, source: 'hpfx', transport: { bytes: 7, hosts: ['a'] } } } } : manifest)));
+  await runForecastShard(2);
+  const entry = JSON.parse(log.mock.calls.map(([line]) => String(line)).find(line => line.includes('"forecast-stage"'))!);
+  expect(entry).toMatchObject({ phase: 'shard', shard: 2, outcome: 'complete', phasesMs, acquisition: { downloads: 4, downloadMs: 13, 'transport.bytes': 7 } });
+  expect(entry.acquisition).not.toHaveProperty('source');
+});
+it('cancels the shard and removes its signal handlers', async () => {
+  const before = process.listenerCount('SIGTERM');
+  fake.shard.mockImplementationOnce(async (_plan, _shard, { signal }) => { sigterm(); signal.throwIfAborted(); });
+  await expect(runForecastShard(0)).rejects.toThrow('Forecast shard interrupted');
   expect(process.listenerCount('SIGTERM')).toBe(before);
+  expect(fake.storage).not.toHaveBeenCalled();
 });
-it('records an ambiguous commit reconciled by publish before deferring cleanup after cancellation', async () => {
-  fake.publish.mockImplementationOnce(async () => { process.emit('SIGTERM'); });
-  await expect(finalizeAndPublish()).rejects.toThrow('interrupted');
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/publication.json', expect.stringContaining('"status": "committed"'));
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('cancelled-after-commit'));
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "committed"'));
-  expect(fake.cleanup).not.toHaveBeenCalled();
+it('rejects a plan for another workflow model before worker computation or finalization', async () => {
+  fake.readLocal.mockResolvedValue(Buffer.from(JSON.stringify({ model: 'other-model' })));
+  await expect(runForecastShard(0)).rejects.toThrow('workflow model');
+  await expect(finalizeAndPublish()).rejects.toThrow('workflow model');
+  none(fake.shard, fake.finalize, fake.publish);
 });
-it('records a committed CAS when its deadline expires before cleanup', async () => {
-  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(Date.now() + 20).toISOString() });
-  fake.publish.mockImplementationOnce(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
-  await expect(finalizeAndPublish()).rejects.toThrow();
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/publication.json', expect.stringContaining('"status": "committed"'));
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "committed"'));
-  expect(fake.cleanup).not.toHaveBeenCalled();
-});
+
 function digest(data: Uint8Array | string): string { return createHash('sha256').update(data).digest('hex'); }
 
 function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: number; workers: number; masterZoom: number }): { manifest: ManifestV5; plan: BuildPlan; files: Map<string, Buffer> } {
@@ -514,373 +775,3 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
   ]);
   return { manifest, plan, files };
 }
-
-it('validates matching v5 frozen plan, coverage, terrain and shard bytes', async () => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).resolves.toBeUndefined();
-  expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'gfs' }), plan.wholeDomain!.nativeCoverageHash,
-    { wholeDomain: expect.objectContaining({ k: 10, fineCoverageHash: plan.wholeDomain!.fineCoverage.hash }) });
-  expect(fake.identity.mock.calls[0][0]).toBe(getProduct('gfs'));
-});
-
-it.each([8, 9])('resumes receipt-only z%i output using the frozen execution and a z10 master', async zoom => {
-  const { manifest, plan, files } = v5ResumeFixture(undefined, { zoom, workers: 1, masterZoom: 10 });
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output', undefined, true)).resolves.toBeUndefined();
-  expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ maxNativeZoom: zoom, execution: expect.objectContaining({ workers: 1 }) }),
-    plan.wholeDomain!.nativeCoverageHash, { wholeDomain: expect.anything() });
-  expect(fake.readLocal.mock.calls.some(([path]) => path.includes('/samples/'))).toBe(false);
-});
-
-it('keeps exact zoom binding for legacy plans without injecting execution defaults', async () => {
-  const { manifest, plan, files } = v5ResumeFixture(undefined, { zoom: 9, workers: 1, masterZoom: 10 });
-  delete plan.execution;
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).rejects.toThrow('coverage or terrain identity differs');
-  expect(fake.identity).not.toHaveBeenCalled();
-});
-
-it.each(['zoom', 'tile bytes'])('rejects nonnumeric resume coverage %s despite a matching descriptor digest', async defect => {
-  const { manifest, plan, files } = v5ResumeFixture(undefined, { zoom: 9, workers: 1, masterZoom: 10 });
-  const descriptor = JSON.parse(files.get(localPath('output', manifest.surfaces[0].coverage.maskKey))!.toString());
-  if (defect === 'zoom') descriptor.maxZoom = '10';
-  else descriptor.files.tiles.bytes = String(descriptor.files.tiles.bytes);
-  const bytes = Buffer.from(JSON.stringify(descriptor)), hash = digest(bytes), key = `coverage/${hash}/manifest.json`;
-  for (const surface of manifest.surfaces) {
-    surface.coverage.hash = hash; surface.coverage.maskKey = key; surface.samples.coverageHash = hash;
-    if (surface.terrain) surface.terrain.coverageHash = hash;
-  }
-  plan.wholeDomain!.nativeCoverageHash = hash;
-  Object.assign(plan.wholeDomain!.fineCoverage, { hash, maskKey: key });
-  files.set(localPath('output', key), bytes);
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).rejects.toThrow();
-  expect(fake.identity).toHaveBeenCalledOnce();
-});
-
-function mockResumePlan(plan: BuildPlan, now = Date.parse(plan.createdAt) + 1000) {
-  vi.spyOn(Date, 'now').mockReturnValue(now);
-  fake.readPlan.mockResolvedValue(plan);
-}
-
-it('resumes matching v5 artifacts with measured metrics within budget', async () => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  mockResumePlan(plan);
-  fake.directories.mockResolvedValue([{ name: manifest.buildId, isDirectory: () => true }]);
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await resumePublication(revision);
-  expect(fake.publish).toHaveBeenCalledOnce();
-  expect(fake.write).toHaveBeenCalledWith(`output/builds/gfs/${manifest.buildId}/publication.json`, expect.stringContaining('"resumedFromRun": "100"'));
-});
-
-it.each([true, false].flatMap(committed => [true, false].map(explicit => ({ committed, explicit }))))(
-  'allows expired legacy recovery only for a committed build (committed=$committed, explicit deadline=$explicit)', async ({ committed, explicit }) => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  const deadline = Date.parse(plan.createdAt) + LEGACY_FORECAST_ELAPSED_MS;
-  if (explicit) plan.deadlineAt = new Date(deadline).toISOString();
-  mockResumePlan(plan, deadline + 1000);
-  fake.directories.mockResolvedValue([{ name: manifest.buildId, isDirectory: () => true }]);
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  if (committed) fake.pointer.mockResolvedValueOnce({ etag: 'committed', pointer: { version: 1, model: manifest.model, latestBuildId: manifest.buildId,
-    retained: [{ buildId: manifest.buildId, cycle: manifest.cycle, expiresAt: manifest.expiresAt, manifestKey: `builds/${manifest.model}/${manifest.buildId}/manifest.json` }] } });
-  if (committed) {
-    await resumePublication(revision);
-    expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ committedOnly: true }));
-  } else {
-    await expect(resumePublication(revision)).rejects.toThrow('deadline exceeded');
-    expect(fake.publish).not.toHaveBeenCalled();
-  }
-});
-
-it('delegates frame-group receipt validation to publication without an earlier duplicate pass', async () => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  for (const surface of manifest.surfaces) files.delete(localPath('output', surface.samples.shards[0]!.key));
-  mockResumePlan(plan);
-  fake.directories.mockResolvedValue([{ name: manifest.buildId, isDirectory: () => true }]);
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await resumePublication(revision);
-  expect(fake.verifyReceipts).not.toHaveBeenCalled();
-  expect(fake.verifyDependencies).not.toHaveBeenCalled();
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ receiptsOnly: true }));
-  fake.publish.mockClear();
-  fake.publish.mockRejectedValueOnce(new Error('receipt mismatch'));
-  await expect(resumePublication(revision)).rejects.toThrow('receipt mismatch');
-  expect(fake.verifyReceipts).not.toHaveBeenCalled();
-  expect(fake.publish).toHaveBeenCalledOnce();
-});
-
-it('rejects a prebranch grouped artifact at the recipe guard before receipt or numeric reads', async () => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  fake.identity.mockResolvedValueOnce({ recipe: { hash: 'b'.repeat(64) } });
-  mockResumePlan(plan);
-  fake.directories.mockResolvedValue([{ name: manifest.buildId, isDirectory: () => true }]);
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(resumePublication(revision)).rejects.toThrow('Resume recipe differs from current code/configuration');
-  expect(fake.verifyReceipts).not.toHaveBeenCalled();
-  expect(fake.publish).not.toHaveBeenCalled();
-  expect(fake.readLocal.mock.calls.some(args => args.length > 1 && args[0].includes('/samples/'))).toBe(false);
-});
-
-it('resumes frame-group local payloads without remote shard receipts', async () => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  plan.groups = [plan.groups[0].slice(0, 3), plan.groups[0].slice(3)];
-  for (const surface of manifest.surfaces) {
-    const old = surface.samples.shards[0]!, original = files.get(localPath('output', old.key))!;
-    files.delete(localPath('output', old.key));
-    const counts = [3, manifest.frames.length - 3], shards: typeof surface.samples.shards = [];
-    let firstFrame = 0;
-    for (const [group, frameCount] of counts.entries()) {
-      const channels = frameCount * surface.layers.length, bytes = Buffer.alloc(old.storedCells * channels * 5);
-      for (let cell = 0; cell < old.storedCells; cell++) original.copy(bytes, cell * channels * 5,
-        (cell * surface.samples.channelCount + firstFrame * surface.layers.length) * 5,
-        (cell * surface.samples.channelCount + firstFrame * surface.layers.length + channels) * 5);
-      const key = `builds/${manifest.model}/${manifest.buildId}/surfaces/${surface.id}/samples/g${group}-b0.bin`;
-      files.set(localPath('output', key), bytes);
-      shards.push({ ...old, group, firstFrame, frameCount, blockShard: 0, key, bytes: bytes.length, sha256: digest(bytes) });
-      firstFrame += frameCount;
-    }
-    surface.samples = { ...surface.samples, format: 'frame-group-block-shards-v1', shards };
-  }
-  files.set(localPath('output', `builds/${manifest.model}/${manifest.buildId}/manifest.json`), Buffer.from(JSON.stringify(manifest)));
-  mockResumePlan(plan);
-  fake.directories.mockResolvedValue([{ name: manifest.buildId, isDirectory: () => true }]);
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  fake.verifyReceipts.mockRejectedValueOnce(new Error('missing shard receipts'));
-  await resumePublication(revision);
-  expect(fake.verifyReceipts).not.toHaveBeenCalled();
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.objectContaining({ version: 5 }), expect.objectContaining({ receiptsOnly: false }));
-});
-
-it.each([
-  { defect: 'elapsed', metrics: { elapsedMs: BUILD_BUDGETS.elapsedMs + 1, peakRssBytes: 100_000_000, tiles: [1, 1, 1, 1, 1, 1, 1, 1] }, message: 'elapsedMs' },
-  { defect: 'rss', metrics: { elapsedMs: 1000, peakRssBytes: BUILD_BUDGETS.peakRssBytes + 1, tiles: [1, 1, 1, 1, 1, 1, 1, 1] }, message: 'peakRssBytes' },
-  { defect: 'invalid', metrics: { elapsedMs: -1, peakRssBytes: 0 }, message: 'missing or invalid' }
-] as const)('rejects v5 publication with $defect budget metrics', async ({ metrics, message }) => {
-  const { manifest, plan, files } = v5ResumeFixture(metrics);
-  mockResumePlan(plan);
-  fake.directories.mockResolvedValue([{ name: manifest.buildId, isDirectory: () => true }]);
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(resumePublication(revision)).rejects.toThrow(message);
-  expect(fake.publish).not.toHaveBeenCalled();
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining(message));
-});
-
-it.each(['factor', 'native-coverage', 'fine-coverage', 'fine-grid', 'fine-mask', 'terrain-ref', 'recipe'] as const)('rejects altered v5 frozen %s identity before publication', async defect => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  const frozen = plan.wholeDomain!;
-  if (defect === 'factor') frozen.k = 5;
-  else if (defect === 'native-coverage') frozen.nativeCoverageHash = 'e'.repeat(64);
-  else if (defect === 'fine-coverage') frozen.fineCoverage.hash = 'e'.repeat(64);
-  else if (defect === 'fine-grid') frozen.fineCoverage.gridHash = 'e'.repeat(64);
-  else if (defect === 'fine-mask') frozen.fineCoverage.maskKey = `coverage/${'e'.repeat(64)}/manifest.json`;
-  else if (defect === 'terrain-ref') frozen.terrain.sha256 = 'e'.repeat(64);
-  else fake.identity.mockResolvedValueOnce({ recipe: { hash: 'e'.repeat(64) } });
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).rejects.toThrow(/differs|identity/);
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-
-it.each(['coverage-descriptor', 'sparse', 'tiles', 'shard', 'terrain-file'] as const)('rejects corrupted v5 local %s bytes before publication', async defect => {
-  const { manifest, plan, files } = v5ResumeFixture();
-  const surface = manifest.surfaces[1]!, prefix = `coverage/${surface.coverage.hash}`;
-  if (defect === 'coverage-descriptor') files.set(localPath('output', surface.coverage.maskKey), Buffer.from('corrupt'));
-  else if (defect === 'sparse') files.set(localPath('output', `${prefix}/sparse.bin`), Buffer.from([9]));
-  else if (defect === 'tiles') files.set(localPath('output', `${prefix}/tiles.bin`), Buffer.from([9]));
-  else if (defect === 'shard') files.set(localPath('output', surface.samples.shards[0]!.key), Buffer.alloc(surface.samples.shards[0]!.bytes, 2));
-  else files.set(localPath('output', surface.terrain!.key), Buffer.from('{"dataId":"other"}'));
-  fake.readLocal.mockImplementation(async (path: string) => files.get(path) ?? files.get(resolve(path)) ?? Promise.reject(Object.assign(new Error('missing'), { code: 'ENOENT' })));
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).rejects.toThrow(/hash|binding/);
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-it('reports incomplete retained shard output without rebuilding or publishing it', async () => {
-  fake.readLocal.mockRejectedValueOnce(Object.assign(new Error('missing manifest'), { code: 'ENOENT' }));
-  await expect(resumePublication(revision)).rejects.toThrow('Resume artifact is incomplete: missing manifest.json');
-  for (const call of [fake.identity, fake.plan, fake.shard, fake.finalize, fake.publish, fake.cleanup]) expect(call).not.toHaveBeenCalled();
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('start a fresh forecast without resume-run-id'));
-});
-it('preserves unrelated retained manifest read failures', async () => {
-  const error = Object.assign(new Error('manifest read denied'), { code: 'EACCES' });
-  fake.readLocal.mockRejectedValueOnce(error);
-  await expect(resumePublication(revision)).rejects.toBe(error);
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-it('refuses ambiguous downloaded build sets before any publication', async () => {
-  fake.directories.mockResolvedValueOnce([{ name: manifest.buildId, isDirectory: () => true }, { name: 'another', isDirectory: () => true }]);
-  await expect(resumePublication(revision)).rejects.toThrow('exactly one');
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-
-it('keeps an ambiguous publication rejection unconfirmed until authoritative reconciliation succeeds', async () => {
-  fake.publish.mockRejectedValueOnce(new Error('CAS outcome cannot be read'));
-  await expect(finalizeAndPublish()).rejects.toThrow('cannot be read');
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "unconfirmed"'));
-});
-it('reports cancellation during cleanup after retaining the completed maintenance receipt', async () => {
-  fake.cleanup.mockImplementationOnce(async () => { process.emit('SIGTERM'); return 3; });
-  await expect(finalizeAndPublish()).rejects.toThrow('interrupted');
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "complete"'));
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "committed"'));
-});
-
-it('persists cleanup cost observations and preserves unknown deletion progress on maintenance failure', async () => {
-  const summary = { version: 1, prefix: 'builds/gfs/', observedAt: '2026-11-01T00:00:00Z', status: 'failed', listed: { objects: 30, knownBytes: 1000, unknownSizeObjects: 1 }, protected: null, unreferenced: null, eligible: null, deleted: null };
-  fake.cleanup.mockImplementationOnce(async (_store, _model, _authority, _now, report) => { report(summary); throw new Error('delete status unknown'); });
-  await expect(finalizeAndPublish()).rejects.toThrow('maintenance failed');
-  const maintenance = fake.write.mock.calls.filter(([path]) => path.endsWith('/maintenance.json')).at(-1);
-  expect(JSON.parse(maintenance![1])).toMatchObject({ status: 'failed', publication: 'committed', summary });
-});
-
-const repository = 'owner/repo';
-const run = { id: 123, run_attempt: 2, path: '.github/workflows/forecast.yml', head_branch: 'main', head_sha: revision, event: 'schedule', status: 'completed', repository: { full_name: repository }, head_repository: { full_name: repository } };
-it('accepts completed main publisher runs and returns their immutable source revision', () => {
-  expect(forecastArtifactRevision(run, repository, '123')).toBe(revision);
-  expect(forecastArtifactRevision({ ...run, event: 'workflow_dispatch' }, repository, '123')).toBe(revision);
-  expect(forecastArtifactRevision({ ...run, event: 'repository_dispatch' }, repository, '123')).toBe(revision);
-});
-it('rejects lookalike artifacts from forks, other workflows, refs or uncompleted runs', () => {
-  for (const patch of [{ event: 'pull_request' }, { head_branch: 'feature' }, { head_repository: { full_name: 'fork/repo' } }, { path: '.github/workflows/ci.yml' }, { status: 'in_progress' }, { id: 124 }]) {
-    expect(() => forecastArtifactRevision({ ...run, ...patch }, repository, '123')).toThrow();
-  }
-});
-it('verifies the completed source workflow before downloading a retained forecast', async () => {
-  fake.gh.mockResolvedValueOnce({ stdout: JSON.stringify(run) });
-  fake.readLocal.mockResolvedValueOnce(Buffer.from(JSON.stringify({ runId: '123', attempt: 2, model: 'gfs', environment: 'staging', revision })));
-  await expect(downloadForecastArtifact('123')).resolves.toBe(revision);
-  expect(fake.gh).toHaveBeenNthCalledWith(1, 'gh', ['api', 'repos/owner/repo/actions/runs/123'], { timeout: 15_000, maxBuffer: 1024 * 1024 });
-  expect(fake.gh).toHaveBeenNthCalledWith(2, 'gh', ['run', 'download', '123', '--repo', 'owner/repo', '--name', 'forecast-gfs-123', '--dir', 'output'], { timeout: 300_000, maxBuffer: 1024 * 1024 });
-  fake.gh.mockClear();
-  fake.gh.mockResolvedValueOnce({ stdout: JSON.stringify({ ...run, head_branch: 'feature' }) });
-  await expect(downloadForecastArtifact('123')).rejects.toThrow('authorized main forecast');
-  expect(fake.gh).toHaveBeenCalledTimes(1);
-});
-
-it('rejects a stale artifact from a previous run attempt', async () => {
-  fake.gh.mockResolvedValueOnce({ stdout: JSON.stringify(run) });
-  fake.readLocal.mockResolvedValueOnce(Buffer.from(JSON.stringify({ runId: '123', attempt: 1, model: 'gfs', environment: 'staging', revision })));
-  await expect(downloadForecastArtifact('123')).rejects.toThrow('run attempt');
-});
-
-it('refuses an expired plan before publication', async () => {
-  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: '2000-01-01T00:00:00.000Z' });
-  await expect(finalizeAndPublish()).rejects.toThrow('deadline exceeded');
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-
-it('restricts shard writes to conditional immutable build objects', async () => {
-  const storage = { get: vi.fn(), head: vi.fn(), put: vi.fn(), list: vi.fn(), delete: vi.fn() };
-  fake.shard.mockImplementationOnce(async (_plan, _shard, { store }) => {
-    await expect(store.put('catalog/gfs/latest.json', new Uint8Array(1), { ifNoneMatch: '*' })).rejects.toThrow('immutable build key');
-    await expect(store.put(`builds/gfs/${manifest.buildId}/a`, new Uint8Array(1), {})).rejects.toThrow('immutable build key');
-    expect(() => store.get('catalog/gfs/latest.json')).toThrow('cannot read');
-    await expect(store.delete(['x'])).rejects.toThrow('cannot delete');
-    await store.put(`builds/gfs/${manifest.buildId}/a`, new Uint8Array(1), { ifNoneMatch: '*' });
-  });
-  await runForecastShard(0, storage);
-  expect(storage.put).toHaveBeenCalledTimes(1);
-});
-
-it('permits only the configured source cycle when a public model has a separate producer identity', async () => {
-  const product = getProduct('av-wrf')!, cycle = '2026-11-13T00:00:00.000Z';
-  const sourcePrefix = privateUpstreamPrefix(sourceModelId(product), sourceCycleParts(cycle));
-  const plan = { model: product.modelId, buildId: manifest.buildId, cycle, createdAt: new Date().toISOString(),
-    sourcePin: { key: `${sourcePrefix}_ready.json`, bytes: 55, sha256: 'a'.repeat(64) } };
-  vi.stubEnv('MODEL', product.modelId);
-  fake.readLocal.mockResolvedValue(Buffer.from(JSON.stringify(plan)));
-  fake.readPlan.mockResolvedValue(plan);
-  const storage = { get: vi.fn(), head: vi.fn(), put: vi.fn(), list: vi.fn(), delete: vi.fn() };
-  fake.shard.mockImplementationOnce(async (_plan, _shard, { store }) => {
-    await store.get(plan.sourcePin.key);
-    for (const key of [`upstream/${product.modelId}/20261113/00/_ready.json`,
-      'upstream/other-source/20261113/00/_ready.json', `${sourcePrefix}../_ready.json`]) {
-      expect(() => store.get(key)).toThrow('cannot read');
-    }
-  });
-  await runForecastShard(0, storage);
-  expect(storage.get).toHaveBeenCalledExactlyOnceWith(plan.sourcePin.key);
-});
-
-it('records planning failure without claiming publication', async () => {
-  fake.plan.mockRejectedValueOnce(new Error('Plan does not fit budget'));
-  await expect(planForecast()).rejects.toThrow('Plan does not fit budget');
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "not-attempted"'));
-  expect(fake.publish).not.toHaveBeenCalled();
-});
-it('runs a worker without constructing publication storage or resolving another cycle', async () => {
-  vi.stubEnv('TERRAIN_CATALOG_REF', 'not JSON');
-  await runForecastShard(2);
-  expect(fake.shard).toHaveBeenCalledWith('output/plan.json', 2, { out: 'output', cacheDir: '.cache/gfs', signal: expect.any(AbortSignal), store: undefined });
-  expect(fake.storage).not.toHaveBeenCalled(); expect(fake.discover).not.toHaveBeenCalled(); expect(fake.publish).not.toHaveBeenCalled();
-});
-it('logs shard phase timings from the completed receipt', async () => {
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-  fake.readLocal.mockImplementation(async (path: string) => {
-    return Buffer.from(JSON.stringify(path === 'output/shards/2/receipt.json' ? { metrics: { phasesMs: { acquireMs: 10, deriveMs: 20, packMs: 3, renderMs: 40 }, acquisition: { downloads: 4, downloadMs: 12.6, source: 'hpfx', transport: { bytes: 7, hosts: ['a'] } } } } : manifest));
-  });
-  await runForecastShard(2);
-  const entry = JSON.parse(log.mock.calls.map(([line]) => String(line)).find(line => line.includes('"forecast-stage"'))!);
-  expect(entry).toMatchObject({ phase: 'shard', shard: 2, outcome: 'complete', phasesMs: { acquireMs: 10, deriveMs: 20, packMs: 3, renderMs: 40 }, acquisition: { downloads: 4, downloadMs: 13, 'transport.bytes': 7 } });
-  expect(entry.acquisition).not.toHaveProperty('source');
-});
-it('cancels the shard and removes its signal handlers', async () => {
-  const before = process.listenerCount('SIGTERM');
-  fake.shard.mockImplementationOnce(async (_plan, _shard, { signal }) => { process.emit('SIGTERM'); signal.throwIfAborted(); });
-  await expect(runForecastShard(0)).rejects.toThrow('Forecast shard interrupted');
-  expect(process.listenerCount('SIGTERM')).toBe(before);
-  expect(fake.storage).not.toHaveBeenCalled();
-});
-it('never publishes or cleans up an incomplete shard set', async () => {
-  fake.stageControl.mockRejectedValueOnce(new Error('Missing forecast shard'));
-  await expect(finalizeAndPublish()).rejects.toThrow('Missing forecast shard');
-  expect(fake.publish).not.toHaveBeenCalled(); expect(fake.cleanup).not.toHaveBeenCalled();
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "not-attempted"'));
-});
-it('rejects a plan for another workflow model before worker computation or finalization', async () => {
-  fake.readLocal.mockResolvedValue(Buffer.from(JSON.stringify({ model: 'other-model' })));
-  await expect(runForecastShard(0)).rejects.toThrow('workflow model');
-  await expect(finalizeAndPublish()).rejects.toThrow('workflow model');
-  expect(fake.shard).not.toHaveBeenCalled(); expect(fake.finalize).not.toHaveBeenCalled(); expect(fake.publish).not.toHaveBeenCalled();
-});
-
-it('verifies the committed build and hour listing through the live API before cleanup', async () => {
-  await finalizeAndPublish();
-  expect(fake.verifyServing).toHaveBeenCalledWith({ baseUrl: 'https://api.example', manifest, signal: expect.any(AbortSignal) });
-  expect(fake.verifyServing.mock.invocationCallOrder[0]).toBeLessThan(fake.cleanup.mock.invocationCallOrder[0]);
-  const record = JSON.parse(fake.write.mock.calls.find(([path]) => String(path).endsWith('/serving.json'))![1]);
-  expect(record).toMatchObject({ status: 'verified', model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers });
-});
-
-it('still verifies serving when cleanup fails, and records both outcomes when both fail', async () => {
-  fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
-  await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; maintenance failed');
-  expect(fake.verifyServing).toHaveBeenCalledOnce();
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/serving.json', expect.stringContaining('"status": "verified"'));
-  fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build'));
-  fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
-  await expect(finalizeAndPublish()).rejects.toThrow(/serving verification failed.*; maintenance failed/);
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "failed"'));
-});
-
-it('records a serving check cut short by cancellation as not attempted and defers cleanup', async () => {
-  fake.verifyServing.mockImplementationOnce(async ({ signal }) => { process.emit('SIGTERM'); signal.throwIfAborted(); });
-  await expect(finalizeAndPublish()).rejects.toThrow('interrupted');
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/serving.json', expect.stringContaining('"status": "not-attempted"'));
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "deferred"'));
-  expect(fake.cleanup).not.toHaveBeenCalled();
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"phase": "serving"'));
-});
-
-it('preserves committed publication when the API cannot serve the new build', async () => {
-  fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build'));
-  await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; serving verification failed');
-  expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/serving.json', expect.stringContaining('"publication": "committed"'));
-  expect(fake.write).toHaveBeenCalledWith('output/failure.json', expect.stringContaining('"publication": "committed"'));
-});
-
-it('rejects missing or invalid serving destinations before publishing', async () => {
-  for (const url of ['', 'http://api.example', 'https://api.example/path']) {
-    vi.stubEnv('API_BASE_URL', url);
-    await expect(finalizeAndPublish()).rejects.toThrow('API_BASE_URL');
-  }
-  expect(fake.publish).not.toHaveBeenCalled();
-});
