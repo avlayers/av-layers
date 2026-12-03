@@ -569,6 +569,17 @@ it('keeps the ⋯ switches for every Field, through Back, and draws Convergence 
   expect(intent().requestedLayer).toBe('bl-w');
 });
 
+it('leaves a Back entry as it was when a drag takes over before Auto settles', async () => {
+  const test = await harness(true);
+  test.location.search = '?model=auto&lat=42.5&lon=-98.25&z=11&layer=thermal-velocity';
+  window.dispatchEvent(new Event('popstate'));
+  await until(() => expect(test.requests.length).toBeGreaterThan(1));
+  map.fire('movestart', {});
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(test.writes.filter(write => write.mode === 'replace')).toEqual([]);
+});
+
 it('falls back to the raster within one selection when the build has no readable map-data', async () => {
   const test = await harness(true);
   const layer = mocks.liftSelect.mock.calls.at(-1)?.[1] as string, frame = test.frames[0]!.id;

@@ -56,8 +56,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         writer.intent({
           reference: urlState.reference, requestedLayer,
           customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== cur.model)),
-          // The entry's opacity is keyed to its theme, so it applies only while that theme shows.
-          opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
+          // The entry's opacity is keyed to its theme and layer, so it applies only while both show.
+          opacityChoices: display.theme === cur.theme && requestedLayer === linked ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
         });
         ops.syncChannels();
@@ -79,9 +79,11 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           ops.updateTimeUi(); ops.updateOverlay();
         }
       } finally {
+        // Only a restore still in charge, with a build shown, rewrites its entry; a drag or a newer entry took over otherwise.
+        const own = history.restoring() && history.revision() === change && ctx.build() !== null;
         ops.openPendingSite(); history.endRestore(change);
-        // The entry now carries the ⋯ settings the view kept, so a reload or a shared link shows what is on screen.
-        ops.writeUrl('replace');
+        // The entry then carries the ⋯ settings the view kept, so a reload or a shared link shows what is on screen.
+        if (own) ops.writeUrl('replace');
       }
     }
   };
