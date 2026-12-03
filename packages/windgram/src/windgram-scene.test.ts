@@ -8,6 +8,7 @@ import { formatWindgramReading } from './windgram-readout.ts';
 import { elevationTickMeters, roundedElevationLabel } from './windgram-format.ts';
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
+import { dayView, merged } from '../../../tests/windgram-harness.ts';
 
 it('uses one temperature datum when a native level coincides with the 2 m observation', () => {
   const { forecast, profile, sample } = fixture([1]);
@@ -29,16 +30,11 @@ it('labels heights on a regular step instead of each model level', () => {
   expect(elevationTickMeters(1500, 2500, 'metric', 420).map(height => roundedElevationLabel(height, 'metric'))).toEqual([
     '1,600', '1,700', '1,800', '1,900', '2,000', '2,100', '2,200', '2,300', '2,400'
   ]);
-  const { profile, sample, forecast } = fixture([14, 15, 16, 17, 18, 19, 20]);
-  const frames = profile.frames.map((frame, index) => ({ ...frame, layers: { ...frame.layers, ...sample.frames[index].layers } }));
-  const site = forecast(frames);
-  const svg = renderWindgramSvg(buildWindgramView(site, {
-    unitSystem: 'metric', compact: true, heightRange: 'soaring', timeZone: site.site.timeZone, hours: site.hours, widthPx: 620,
-  }));
+  const fix = fixture([14, 15, 16, 17, 18, 19, 20]);
+  const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { compact: true, heightRange: 'soaring', widthPx: 620 }));
   const heights = [...svg.matchAll(/y="([^"]+)"[^>]*class="wg-axis-feet"/g)].map(match => Number(match[1]));
   const gaps = heights.slice(1).map((y, index) => Math.abs(y - heights[index]));
-  expect(svg).toContain('>1,600<');
-  expect(svg).toContain('>2,000<');
+  for (const label of ['>1,600<', '>2,000<']) expect(svg).toContain(label);
   expect(svg).not.toContain('1,258');
   expect(gaps.length).toBeGreaterThan(3);
   expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.5);
@@ -46,21 +42,17 @@ it('labels heights on a regular step instead of each model level', () => {
 });
 
 it('crops a wide soaring chart to the same height band as the phone', () => {
-  const { profile, sample, forecast } = fixture([20]);
-  const frames = profile.frames.map((frame, index) => ({ ...frame, layers: { ...frame.layers, ...sample.frames[index].layers } }));
-  const site = forecast(frames);
-  const options = { unitSystem: 'metric' as const, timeZone: site.site.timeZone, hours: site.hours };
-  const full = buildWindgramView(site, { ...options, compact: false });
-  const wide = buildWindgramView(site, { ...options, compact: false, heightRange: 'soaring' });
-  const phone = buildWindgramView(site, { ...options, compact: true });
+  const fix = fixture([20]);
+  const site = fix.forecast(merged(fix));
+  const [full, wide, phone] = [{}, { heightRange: 'soaring' as const }, { compact: true }].map(over => dayView(site, over));
   expect(wide.topM).toBe(phone.topM);
   expect(wide.topM).toBeLessThan(full.topM);
 });
 
 describe('Windgram scene', () => {
   it.each([false, true])('shows the sampled ceiling below native ground (compact=%s)', compact => {
-    const { sample, profile, forecast, view } = fixture([20, 21, 22, 23]);
-    const frames = profile.frames.map((frame, i) => ({ ...frame, layers: { ...frame.layers, ...sample.frames[i].layers } }));
+    const fix = fixture([20, 21, 22, 23]);
+    const { forecast, view } = fix, frames = merged(fix);
     const [low, calm, missing, outside] = frames;
     low.layers['usable-lift-msl'] = { ...low.layers['usable-lift-msl'], value: 1300, interpolated: true, support: SUPPORT_CUMULUS };
     low.layers['usable-lift-agl'] = { ...low.layers['usable-lift-agl'], value: 350, interpolated: true, support: SUPPORT_CUMULUS };
@@ -78,9 +70,9 @@ describe('Windgram scene', () => {
     expect(formatPointMapLift(lift[0], 'metric')).toBe('MSL 1,300 m · AGL 350 m · Surface elevation unknown · Map Cu');
     expect(lift[0].agl).toMatchObject({ value: 350, interpolated: true, surfaceId: 'gfs-fine' });
     expect(lift[1].agl).toMatchObject({ value: 0, status: 'no-usable-lift' });
-    expect(formatPointMapLift(lift[1], 'metric')).toContain('AGL no usable lift');
-    expect(formatPointMapLift(lift[2], 'metric')).toContain('AGL unavailable');
-    expect(formatPointMapLift(lift[3], 'metric')).toContain('AGL outside coverage');
+    for (const [i, text] of [[1, 'AGL no usable lift'], [2, 'AGL unavailable'], [3, 'AGL outside coverage']] as const) {
+      expect(formatPointMapLift(lift[i], 'metric')).toContain(text);
+    }
     expect(frames.every(frame => frame.derived.usableLiftTopV2M === 2500)).toBe(true);
 
     const scene = view(frames, compact);
@@ -111,9 +103,7 @@ describe('Windgram scene', () => {
   it('fits the plot and axes within the panel height budget', () => {
     const { profile, forecast } = fixture([20, 21, 22]);
     const site = forecast(profile.frames);
-    const scene = buildWindgramView(site, {
-      unitSystem: 'metric', compact: true, timeZone: site.site.timeZone, hours: site.hours, widthPx: 420, heightPx: 286
-    });
+    const scene = dayView(site, { compact: true, widthPx: 420, heightPx: 286 });
     expect(scene.height).toBe(286);
     expect(scene.hours.map(hour => hour.validAt)).toEqual(site.hours.map(hour => hour.validAt));
     expect(renderWindgramSvg(scene)).toContain('width="420" height="286" viewBox="0 0 420 286"');
@@ -148,22 +138,10 @@ describe('Windgram scene', () => {
   it('keeps Day 1 hourly column width unchanged when 3-hourly later days are present', () => {
     const dayOneHours = [14, 15, 16, 17, 18];
     const mixedHours = [...dayOneHours, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54];
-    const singleDay = fixture(dayOneHours);
-    const multiDay = fixture(mixedHours);
-    const singleSite = singleDay.forecast(singleDay.profile.frames);
-    const multiSite = multiDay.forecast(multiDay.profile.frames);
-    const dayKey = singleSite.hours[0].validAt.slice(0, 10);
-    const singleView = buildWindgramView(singleSite, {
-      unitSystem: 'metric',
-      timeZone: singleSite.site.timeZone,
-      hours: { timeZone: singleSite.site.timeZone, dateKey: dayKey }
-    });
-    const multiView = buildWindgramView(multiSite, {
-      unitSystem: 'metric',
-      timeZone: multiSite.site.timeZone,
-      hours: { timeZone: multiSite.site.timeZone, dateKey: dayKey }
-    });
-    expect(multiView.columnWidth).toBeCloseTo(singleView.columnWidth, 5);
+    const [single, multi] = [dayOneHours, mixedHours].map(hours => { const fix = fixture(hours); return fix.forecast(fix.profile.frames); });
+    const dayKey = single.hours[0].validAt.slice(0, 10);
+    const columnWidth = (site: typeof single) => dayView(site, { hours: { timeZone: site.site.timeZone, dateKey: dayKey } }).columnWidth;
+    expect(columnWidth(multi)).toBeCloseTo(columnWidth(single), 5);
   });
 
   it('reads gust and precipitation classes from the published descriptors', () => {
@@ -179,8 +157,7 @@ describe('Windgram scene', () => {
     const metric = renderWindgramKey('metric'), imperial = renderWindgramKey('imperial');
     expect(metric).toContain('Green &lt; 23.2 km/h · yellow 32 km/h+ · red 51 km/h+ · magenta 88 km/h+');
     expect(metric).toContain('Cu / OD');
-    expect(metric).not.toContain('Cb');
-    expect(metric).not.toContain('⚡');
+    for (const text of ['Cb', '⚡']) expect(metric).not.toContain(text);
     expect(metric).not.toMatch(/amber\/red strong/i);
     expect(imperial).toContain('Green &lt; 14.4 mph · yellow 20 mph+ · red 32 mph+ · magenta 55 mph+');
     expect(imperial).not.toMatch(/amber\/red strong/i);
@@ -196,12 +173,10 @@ describe('Windgram scene', () => {
       const reading = { ...readWindgram(scene, 0, 1800), capeJkg: 500, gustKt: 10 };
       return formatWindgramReading(sceneData(scene), reading, 'surface').join(' · ');
     };
-    expect(read()).toContain('CAPE 500 J/kg');
-    expect(read()).toContain('gust sample');
+    for (const text of ['CAPE 500 J/kg', 'gust sample']) expect(read()).toContain(text);
     build.manifest.descriptors.layers['cape-jkg'].label = 'Retained CAPE';
     build.manifest.descriptors.layers['wind-gust-10m'].timeSupport = 'interval-maximum';
-    expect(read()).toContain('Retained CAPE 500 J/kg');
-    expect(read()).toContain('hour-max gust');
+    for (const text of ['Retained CAPE 500 J/kg', 'hour-max gust']) expect(read()).toContain(text);
   });
 
   it('converts only changed hours as sample and profile pages arrive', () => {

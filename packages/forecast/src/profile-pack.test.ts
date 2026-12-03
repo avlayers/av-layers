@@ -3,10 +3,8 @@ import { PROFILE_OMEGA_UNITS_PER_PA_S, STATUS_OUTSIDE, STATUS_UNAVAILABLE } from
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
 import { profileRecordBytes, readProfileRecord, validateProfileRecord, writeProfileRecord, type NativeProfileInput, type ProfileLevelInput } from './profile-pack.js';
 
-const level = (heightM = 1000, pressureHpa = 900): ProfileLevelInput => ({
-  pressureHpa, heightM, temperatureC: 12.345, dewPointC: 5.678,
-  uWindMps: -12.345, vWindMps: 8.765, omegaPaS: -0.1234
-});
+const level = (heightM = 1000, pressureHpa = 900): ProfileLevelInput =>
+  ({ pressureHpa, heightM, temperatureC: 12.345, dewPointC: 5.678, uWindMps: -12.345, vWindMps: 8.765, omegaPaS: -0.1234 });
 const profile = (levels: readonly ProfileLevelInput[] = [level()]): NativeProfileInput => ({ modelTerrainM: 123.4, status: 'valid', levels });
 
 it('writes the versioned little-endian column header and quantized levels into a borrowed record', () => {
@@ -14,20 +12,11 @@ it('writes the versioned little-endian column header and quantized levels into a
   writeProfileRecord(bytes, profile());
   expect([...bytes.subarray(0, 8)]).toEqual([123, 0, 1, 0, 0, 1, 0, 0]);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  expect(view.getUint16(8, true)).toBe(9000);
-  expect(view.getInt16(10, true)).toBe(1000);
-  expect(view.getInt16(12, true)).toBe(1235);
-  expect(view.getInt16(14, true)).toBe(568);
-  expect(view.getInt16(16, true)).toBe(-1234);
-  expect(view.getInt16(18, true)).toBe(877);
-  expect(view.getInt16(20, true)).toBe(-1);
+  expect([view.getUint16(8, true), ...[10, 12, 14, 16, 18, 20].map(offset => view.getInt16(offset, true))]).toEqual([9000, 1000, 1235, 568, -1234, 877, -1]);
   expect([...bytes.subarray(22)]).toEqual(Array(14).fill(0));
-  expect([...buffer.subarray(0, 3)]).toEqual([255, 255, 255]);
-  expect([...buffer.subarray(-4)]).toEqual([255, 255, 255, 255]);
-  expect(readProfileRecord(bytes)).toEqual({ modelTerrainM: 123, surfacePressureHpa: null, status: 'valid', levels: [{
-    pressureHpa: 900, heightM: 1000, temperatureC: 12.35, dewPointC: 5.68,
-    uWindMps: -12.34, vWindMps: 8.77, omegaPaS: -0.1
-  }] });
+  expect([[...buffer.subarray(0, 3)], [...buffer.subarray(-4)]]).toEqual([[255, 255, 255], [255, 255, 255, 255]]);
+  expect(readProfileRecord(bytes)).toEqual({ modelTerrainM: 123, surfacePressureHpa: null, status: 'valid',
+    levels: [{ pressureHpa: 900, heightM: 1000, temperatureC: 12.35, dewPointC: 5.68, uWindMps: -12.34, vWindMps: 8.77, omegaPaS: -0.1 }] });
   expect(() => validateProfileRecord(bytes)).not.toThrow();
 });
 
@@ -51,8 +40,7 @@ it('retains row slots and independent values when pressure, height or temperatur
     { pressureHpa: 800, heightM: 1300, temperatureC: 12.35, dewPointC: null, uWindMps: null, vWindMps: null, omegaPaS: null }
   ] });
   const view = new DataView(bytes.buffer);
-  expect(view.getUint16(8, true)).toBe(0);
-  for (const offset of [24, 40, 56, 58, 60, 62]) expect(view.getInt16(offset, true)).toBe(-32768);
+  expect([view.getUint16(8, true), ...[24, 40, 56, 58, 60, 62].map(offset => view.getInt16(offset, true))]).toEqual([0, ...Array(6).fill(-32768)]);
   expect(() => validateProfileRecord(bytes)).not.toThrow();
   const missing = { pressureHpa: null, heightM: null, temperatureC: null, dewPointC: null, uWindMps: null, vWindMps: null, omegaPaS: null };
   writeProfileRecord(bytes, profile([missing]));
@@ -70,8 +58,7 @@ it('retains independent rows and measured pressure when model ground is unavaila
 it.each(['outside-domain', 'unavailable'] as const)('encodes %s independently of valid columns', status => {
   const bytes = new Uint8Array(profileRecordBytes(1)).fill(255);
   writeProfileRecord(bytes, { modelTerrainM: null, status, levels: [] });
-  expect(new DataView(bytes.buffer).getInt16(0, true)).toBe(-32768);
-  expect(bytes[4]).toBe(status === 'outside-domain' ? STATUS_OUTSIDE : STATUS_UNAVAILABLE);
+  expect([new DataView(bytes.buffer).getInt16(0, true), bytes[4]]).toEqual([-32768, status === 'outside-domain' ? STATUS_OUTSIDE : STATUS_UNAVAILABLE]);
   expect(readProfileRecord(bytes)).toEqual({ modelTerrainM: null, surfacePressureHpa: null, status, levels: [] });
 });
 
@@ -97,15 +84,9 @@ it('rejects overflow and invalid order rather than clipping physical data', () =
 });
 
 it('rejects malformed headers, levels, padding and record widths on both read paths', () => {
-  for (const mutate of [
-    (view: DataView) => view.setUint8(4, 1),
-    (view: DataView) => view.setUint8(5, 2),
-    (view: DataView) => view.setUint16(2, 3, true),
-    (view: DataView) => view.setUint16(2, 0, true),
-    (view: DataView) => view.setInt16(0, -32768, true),
-    (view: DataView) => view.setInt16(10, 122, true),
-    (view: DataView) => view.setUint8(22, 1)
-  ]) {
+  for (const mutate of [(view: DataView) => view.setUint8(4, 1), (view: DataView) => view.setUint8(5, 2), (view: DataView) => view.setUint16(2, 3, true),
+    (view: DataView) => view.setUint16(2, 0, true), (view: DataView) => view.setInt16(0, -32768, true), (view: DataView) => view.setInt16(10, 122, true),
+    (view: DataView) => view.setUint8(22, 1)]) {
     const bytes = new Uint8Array(profileRecordBytes(2));
     writeProfileRecord(bytes, profile());
     mutate(new DataView(bytes.buffer));
@@ -116,18 +97,15 @@ it('rejects malformed headers, levels, padding and record widths on both read pa
   for (const length of [0, 8, 21, 23, 4096]) expect(() => readProfileRecord(new Uint8Array(length))).toThrow();
 });
 
-
 it('preserves measured surface pressure in the fixed-width header', () => {
   const bytes = new Uint8Array(profileRecordBytes(1));
   writeProfileRecord(bytes, { ...profile(), surfacePressureHpa: 999.94 });
-  expect(new DataView(bytes.buffer).getUint16(6, true)).toBe(9999);
-  expect(readProfileRecord(bytes).surfacePressureHpa).toBe(999.9);
+  expect([new DataView(bytes.buffer).getUint16(6, true), readProfileRecord(bytes).surfacePressureHpa]).toEqual([9999, 999.9]);
   for (const surfacePressureHpa of [0, -1, NaN, 6553.6]) {
     expect(() => writeProfileRecord(bytes, { ...profile(), surfacePressureHpa })).toThrow('encoded range');
   }
   expect(() => writeProfileRecord(bytes, { modelTerrainM: null, surfacePressureHpa: 1000, status: 'outside-domain', levels: [] })).toThrow('status or terrain');
 });
-
 
 it('retains strong resolved drafts within source-supported omega precision', () => {
   expect(PROFILE_OMEGA_UNITS_PER_PA_S).toBe(10);

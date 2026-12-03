@@ -94,12 +94,8 @@ describe('model configuration', () => {
 
   it('publishes the Virginia 1 km WRF product on its 12Z cycle for leads 1 through 24', () => {
     const product = getProduct('wrf-va-1km')!;
-    expect(product.id).toBe('wrf-va-1km-soaring');
-    expect(product.forecast.cycleHoursUtc).toEqual([12]);
-    expect(product.frameHours).toEqual(Array.from({ length: 24 }, (_, hour) => hour + 1));
-    expect(product.execution.shards).toBe(12);
-    expect(product.execution.schedule).toEqual([]);
-    expect(product.expectedRunsPerDay).toBe(1);
+    expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.execution.schedule, product.expectedRunsPerDay])
+      .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 24 }, (_, hour) => hour + 1), 12, [], 1]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 18, maxEarlyHours: 3 });
     expect(product.monitoring).toEqual({ environments: [], maxCycleAgeHours: 30, minHorizonHours: 0 });
     for (const [modelId, monitoring] of [
@@ -111,8 +107,7 @@ describe('model configuration', () => {
     ] as const) {
       const existing = getProduct(modelId)!;
       expect(existing.monitoring).toEqual(monitoring);
-      expect(existing.freshness.maxCycleAgeHours).toBe(monitoring.maxCycleAgeHours);
-      expect(existing.freshness.minHorizonHours).toBe(monitoring.minHorizonHours);
+      expect([existing.freshness.maxCycleAgeHours, existing.freshness.minHorizonHours]).toEqual([monitoring.maxCycleAgeHours, monitoring.minHorizonHours]);
     }
     expect(product.grid).toMatchObject({
       width: 156, height: 114, dxM: 1000, dyM: 1000, x0M: -77500, y0M: -56500,
@@ -123,18 +118,13 @@ describe('model configuration', () => {
 
   it('publishes the Southern Alps 1.5 km WRF product on its 12Z cycle for leads 1 through 48', () => {
     const product = getProduct('wrf-nz-alps-1p5km')!;
-    expect(product.forecast.cycleHoursUtc).toEqual([12]);
-    expect(product.frameHours).toEqual(Array.from({ length: 48 }, (_, hour) => hour + 1));
-    expect(product.execution.shards).toBe(24);
+    expect([product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards])
+      .toEqual([[12], Array.from({ length: 48 }, (_, hour) => hour + 1), 24]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 18, minHorizonHours: 30 });
     expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-nz-alps-1p5km' });
     // PROJ 9.5.1 +proj=lcc +R=6370000 +lon_0=169.18 +lat_0=-44.35 +lat_1=-46 +lat_2=-42.5.
-    const omarama = geographicToGrid(product.grid, -44.488, 169.968)!;
-    expect(omarama.x).toBeCloseTo(174.6463904402, 6);
-    expect(omarama.y).toBeCloseTo(91.0765313105, 6);
-    const northEast = gridToGeographic(product.grid, 266, 203)!;
-    expect(northEast.lat).toBeCloseTo(-42.9532233295, 8);
-    expect(northEast.lon).toBeCloseTo(171.6325822525, 8);
+    expect(geographicToGrid(product.grid, -44.488, 169.968)).toEqual({ x: expect.closeTo(174.6463904402, 6), y: expect.closeTo(91.0765313105, 6) });
+    expect(gridToGeographic(product.grid, 266, 203)).toEqual({ lat: expect.closeTo(-42.9532233295, 8), lon: expect.closeTo(171.6325822525, 8) });
   });
 
   it('leaves every configured model to av-clock or external cycle events, with no GitHub cron', () => {
@@ -153,13 +143,10 @@ describe('model configuration', () => {
   it('keeps the map prefix and source intervals independent of sparse output hours', () => {
     const hours = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 120 }, (_, i) => 27 + i * 3)];
     const product = defineProduct({ ...raw, forecast: { ...raw.forecast, hours, mapEndHour: 24, intervalHours: 1, intervalChange: { fromHour: 123, hours: 3 } } });
-    expect(product.frameHours).toHaveLength(144);
-    expect(product.frameHours.at(-1)).toBe(384);
-    expect(mapFrameCount(product)).toBe(24);
+    expect([product.frameHours.length, product.frameHours.at(-1), mapFrameCount(product)]).toEqual([144, 384, 24]);
     expect([24, 27, 120, 123, 384].map(hour => sourceIntervalHours(product, hour))).toEqual([1, 1, 1, 3, 3]);
     expect(sourceIntervalHours(product.forecast, 27)).toBe(1);
-    expect(mapFrameCount({ frameHours: [3, 6, 9], mapEndHour: 6 })).toBe(2);
-    expect(mapFrameCount({ frameHours: [3, 6, 9] })).toBe(3);
+    expect([mapFrameCount({ frameHours: [3, 6, 9], mapEndHour: 6 }), mapFrameCount({ frameHours: [3, 6, 9] })]).toEqual([2, 3]);
     expect(() => defineProduct({ ...raw, forecast: { ...raw.forecast, hours: [24, 27], mapEndHour: 23 } })).toThrow('Map window');
     expect(() => defineProduct({ ...raw, forecast: { ...raw.forecast, intervalChange: { fromHour: 3, hours: 4 } } })).toThrow('Source interval');
   });
@@ -199,10 +186,7 @@ describe('model configuration', () => {
       upstream: { protocol: 'regional-source' }
     };
     const product = defineProduct(settings, 1);
-    expect(product.layers).toEqual(['usable-lift-agl']);
-    expect(product.frameHours).toEqual([3, 6]);
-    expect(product.forecast.cycleHoursUtc).toEqual([1, 8, 19]);
-    expect(product.maxNativeZoom).toBe(2);
+    expect([product.layers, product.frameHours, product.forecast.cycleHoursUtc, product.maxNativeZoom]).toEqual([['usable-lift-agl'], [3, 6], [1, 8, 19], 2]);
     expect(product.execution).toEqual({ shards: 24, parallelism: 2, workers: 1, schedule: ['37 8,20 * * *'] });
     expect(defineProduct({ ...settings, execution: { ...settings.execution, workers: 0 } }, 1).execution.workers).toBe(0);
   });

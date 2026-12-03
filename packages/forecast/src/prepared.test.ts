@@ -13,6 +13,24 @@ const samplingPolicies = [...representativeLayers.values()].map(layer => ({ laye
 function outcome<T>(fn: () => T): T | { error: string } {
   try { return fn(); } catch (error) { return { error: (error as Error).message }; }
 }
+/** Samples every (x, y) of each prepared binding and compares all outcomes with the scalar reference in one assertion. */
+function expectParity(pairs: [(x: number, y: number, out: Sample) => void, (lat: number, lon: number) => Sample][],
+  lats: Float64Array, lons: Float64Array, catching = true, start: Sample = { value: null, status: 3, support: 0, interpolated: false }) {
+  const actual: unknown[] = [], expected: unknown[] = [];
+  for (const [sample, reference] of pairs) {
+    const out = { ...start };
+    for (let y = 0; y < lats.length; y++) for (let x = 0; x < lons.length; x++) {
+      if (catching) {
+        actual.push(outcome(() => { sample(x, y, out); return { ...out }; }));
+        expected.push(outcome(() => reference(lats[y]!, lons[x]!)));
+      } else {
+        sample(x, y, out);
+        actual.push({ ...out }); expected.push(reference(lats[y]!, lons[x]!));
+      }
+    }
+  }
+  expect(actual).toEqual(expected);
+}
 function maskFor(grid: Grid, output = 255): CoverageMask {
   return { grid, bounds: [-180, -55, 180, 65], output: new Uint8Array(Math.ceil(grid.width * grid.height / 8)).fill(output), halo: new Uint8Array(Math.ceil(grid.width * grid.height / 8)), tiles: Uint8Array.of(1), maxZoom: 0 };
 }
@@ -30,13 +48,8 @@ describe('prepared grid sampling parity', () => {
     }
     expect([...prepared.contributors]).toEqual([...expected]);
     const field = { values: Float32Array.from({ length: 16 }, (_, index) => index * 137.25), flags: new Uint8Array(16) };
-    for (const { layer } of samplingPolicies) {
-      const sample = prepared.bind(field, layer), out: Sample = { value: null, status: 3, support: 0, interpolated: false };
-      for (let y = 0; y < latitudes.length; y++) for (let x = 0; x < longitudes.length; x++) {
-        sample(x, y, out);
-        expect({ ...out }).toEqual(sampleGrid(grid, field, latitudes[y], longitudes[x], layer, mask));
-      }
-    }
+    expectParity(samplingPolicies.map(({ layer }) => [prepared.bind(field, layer), (lat, lon) => sampleGrid(grid, field, lat, lon, layer, mask)]),
+      latitudes, longitudes, false);
   });
 
   it('preserves exact four-valid-cell arithmetic across float32 exponents and support flags', () => {
@@ -50,12 +63,8 @@ describe('prepared grid sampling parity', () => {
         return seed & 0xfeffffff; // exclude the all-ones exponent (NaN/infinity)
       });
       const field = { values: new Float32Array(bits.buffer), flags: Uint8Array.from(n % 2 ? [4, 8, 16, 28] : [0, 0, 0, 0]) };
-      for (const { layer } of samplingPolicies) {
-        const sample = prepared.bind(field, layer), out: Sample = { value: null, status: 3, support: 0, interpolated: false };
-        for (let y = 0; y < latitudes.length; y++) for (let x = 0; x < longitudes.length; x++) {
-          expect(outcome(() => { sample(x, y, out); return { ...out }; })).toEqual(outcome(() => sampleGrid(grid, field, latitudes[y], longitudes[x], layer, mask)));
-        }
-      }
+      expectParity(samplingPolicies.map(({ layer }) => [prepared.bind(field, layer), (lat, lon) => sampleGrid(grid, field, lat, lon, layer, mask)]),
+        latitudes, longitudes);
     }
   });
 
@@ -90,14 +99,8 @@ describe('prepared grid sampling parity', () => {
       const lons = Float64Array.from([-180, 180, -180 + 1e-11, -180 - 1e-9, ...Array.from({ length: 10 }, (_, i) => grid.lon0 + (i % 3 === 0 ? Math.floor(random() * width) : random() * (width + 2) - 1) * grid.dx)]);
       const prepared = prepareGridSampling(mask, lats, lons);
       expect(prepared.byteLength).toBe((lats.length + lons.length) * 24 + Math.ceil(lats.length * lons.length / 8) + prepared.contributors.byteLength);
-      for (const { layer } of samplingPolicies) {
-        const sample = prepared.bind(field, layer), out: Sample = { value: 99, status: 0, support: 255, interpolated: true };
-        for (let i = 0; i < lats.length * lons.length; i++) {
-          const x = i % lons.length, y = (i - x) / lons.length;
-          const expected = outcome(() => sampleGrid(grid, field, lats[y], lons[x], layer, mask));
-          expect(outcome(() => { sample(x, y, out); return { ...out }; })).toEqual(expected);
-        }
-      }
+      expectParity(samplingPolicies.map(({ layer }) => [prepared.bind(field, layer), (lat, lon) => sampleGrid(grid, field, lat, lon, layer, mask)]),
+        lats, lons, true, { value: 99, status: 0, support: 255, interpolated: true });
     }
   }, 30000);
 
@@ -111,13 +114,8 @@ describe('prepared grid sampling parity', () => {
       for (let combination = 0; combination < 256; combination++) {
         const field = { values: Float32Array.from({ length: grid.width * grid.height }, (_, i) => i % 2 ? -0 : 300), flags: Uint8Array.from({ length: grid.width * grid.height }, (_, i) => (combination >> (i * 2)) & 3) };
         const prepared = prepareGridSampling(mask, lats, lons);
-        for (const { layer } of samplingPolicies) {
-          const sample = prepared.bind(field, layer), out = { value: null, status: 3, support: 0, interpolated: false } as Sample;
-          for (let i = 0; i < lats.length * lons.length; i++) {
-            const x = i % lons.length, y = (i - x) / lons.length;
-            expect(outcome(() => { sample(x, y, out); return { ...out }; })).toEqual(outcome(() => sampleGrid(grid, field, lats[y], lons[x], layer, mask)));
-          }
-        }
+        expectParity(samplingPolicies.map(({ layer }) => [prepared.bind(field, layer), (lat, lon) => sampleGrid(grid, field, lat, lon, layer, mask)]),
+          lats, lons);
       }
     }
   }, 30000);

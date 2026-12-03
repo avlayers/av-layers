@@ -1,6 +1,6 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
+import { encodeJson, r2Object, requestMetrics, sha256Hex } from '../../../tests/api-env';
 import * as contracts from '@av/contracts';
 import { canonicalGridJson, gridSchema, sparseCoverageFromDense, type ForecastSurfaceV5, type Grid } from '@av/contracts';
 import { resolveSparseCoverage } from '../src/coverage';
@@ -8,27 +8,26 @@ import { describeSparseCoverage } from '../../batch/src/coverage';
 import { inFlightAllocationBytes, reserveAllocation } from '../src/resources';
 
 const now = Date.parse('2026-11-01T00:00:00Z');
-const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
-const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 const regular: Grid = gridSchema.parse({ kind: 'regular-latlon', width: 3, height: 3, lon0: -1, lat0: 1, dx: 1, dy: -1, wrapLongitude: false, earthRadiusM: 6371229 });
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); vi.stubGlobal('caches', { default: { match: async () => undefined, put: async () => undefined } }); });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it('lazily verifies sparse coverage and binds its canonical sample layout', async () => {
-  const gridHash = hash(new TextEncoder().encode(canonicalGridJson(regular)));
+function sparseBlobFixture() {
+  const gridHash = sha256Hex(canonicalGridJson(regular));
   const coverage = sparseCoverageFromDense({ width: 3, height: 3, wrapLongitude: false, gridHash, output: Uint8Array.of(16, 0), halo: Uint8Array.of(239, 1) });
   const mask = { grid: regular, coverage, maxZoom: 0, tiles: Uint8Array.of(1) }, description = describeSparseCoverage(mask, INDEXED_PRODUCT);
   const prefix = `coverage/${description.hash}`;
   const objects = new Map<string, Uint8Array>([[`${prefix}/manifest.json`, description.bytes], [`${prefix}/sparse.bin`, description.sparseBytes], [`${prefix}/tiles.bin`, mask.tiles]]);
-  const get = vi.fn(async (key: string) => {
-    const bytes = objects.get(key);
-    return bytes ? { size: bytes.length, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }) } : null;
-  });
-  const bucket = { get } as unknown as R2Bucket;
   const surface: ForecastSurfaceV5 = {
     id: 'fine', kind: 'fine', grid: regular, gridHash, coverage: { id: description.descriptor.id, hash: description.hash, maskKey: `${prefix}/manifest.json`, maxZoom: 0, gridHash }, layers: ['usable-lift-msl'],
     samples: { format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer', channelCount: 1, blockCount: 1, storedCells: 9, coverageHash: description.hash, shards: [{ group: 0, firstFrame: 0, frameCount: 1, blockShard: 0, firstBlock: 0, blockCount: 1, storedCells: 9, bytes: 45, key: 'unused', sha256: 'a'.repeat(64) }] }
   };
+  const get = vi.fn(async (key: string) => r2Object(objects.get(key)));
+  return { coverage, mask, description, prefix, objects, surface, get, bucket: { get } as unknown as R2Bucket };
+}
+
+it('lazily verifies sparse coverage and binds its canonical sample layout', async () => {
+  const { coverage, mask, description, prefix, objects, surface, get, bucket } = sparseBlobFixture();
   const binding = vi.spyOn(contracts, 'assertSampleLayoutBindingV5');
   const results = await Promise.all([resolveSparseCoverage(bucket, surface), resolveSparseCoverage(bucket, surface)]);
   expect(binding).toHaveBeenCalledTimes(1);
@@ -41,32 +40,18 @@ it('lazily verifies sparse coverage and binds its canonical sample layout', asyn
   expect(binding).toHaveBeenCalledTimes(1);
   await expect(resolveSparseCoverage(bucket, surface, undefined, [-1, -1, 1, 1])).rejects.toThrow('disagrees');
   await expect(resolveSparseCoverage(bucket, { ...surface, gridHash: '0'.repeat(64) })).rejects.toThrow('disagrees');
-  await expect(resolveSparseCoverage(bucket, { ...surface, samples: { ...surface.samples, shards: [{ ...surface.samples.shards[0], bytes: 44 }] } })).rejects.toThrow('disagrees');
+  const shortShard = { ...surface, samples: { ...surface.samples, shards: [{ ...surface.samples.shards[0]!, bytes: 44 }] } };
+  await expect(resolveSparseCoverage(bucket, shortShard)).rejects.toThrow('disagrees');
   const corrupted = new Map(objects); corrupted.set(`${prefix}/sparse.bin`, Uint8Array.from(description.sparseBytes, (value, i) => i ? value : value ^ 1));
-  const badBucket = { get: async (key: string) => { const bytes = corrupted.get(key); return bytes ? { size: bytes.length, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }) } : null; } } as unknown as R2Bucket;
-  await expect(resolveSparseCoverage(badBucket, surface)).rejects.toThrow('hash mismatch');
-  const oversized = json({ ...description.descriptor, files: { ...description.descriptor.files, sparse: { ...description.descriptor.files.sparse, bytes: 60 + 72 * 400000 } } });
-  const oversizedHash = hash(oversized), oversizedKey = `coverage/${oversizedHash}/manifest.json`;
-  const oversizedGet = vi.fn(async (key: string) => { const data = key === oversizedKey ? oversized : mask.tiles; return { size: data.length, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(data); controller.close(); } }) }; });
+  await expect(resolveSparseCoverage({ get: async (key: string) => r2Object(corrupted.get(key)) } as unknown as R2Bucket, surface)).rejects.toThrow('hash mismatch');
+  const { files } = description.descriptor;
+  const oversized = encodeJson({ ...description.descriptor, files: { ...files, sparse: { ...files.sparse, bytes: 60 + 72 * 400000 } } });
+  const oversizedHash = sha256Hex(oversized), oversizedKey = `coverage/${oversizedHash}/manifest.json`;
+  const oversizedGet = vi.fn(async (key: string) => r2Object(key === oversizedKey ? oversized : mask.tiles));
   const oversizedSurface = { ...surface, coverage: { ...surface.coverage, hash: oversizedHash, maskKey: oversizedKey }, samples: { ...surface.samples, coverageHash: oversizedHash } };
   await expect(resolveSparseCoverage({ get: oversizedGet } as unknown as R2Bucket, oversizedSurface)).rejects.toThrow('serving byte budget');
   expect(oversizedGet).toHaveBeenCalledTimes(2);
 });
-
-function sparseBlobFixture() {
-  const gridHash = hash(new TextEncoder().encode(canonicalGridJson(regular)));
-  const coverage = sparseCoverageFromDense({ width: 3, height: 3, wrapLongitude: false, gridHash, output: Uint8Array.of(16, 0), halo: Uint8Array.of(239, 1) });
-  const mask = { grid: regular, coverage, maxZoom: 0, tiles: Uint8Array.of(1) }, description = describeSparseCoverage(mask, INDEXED_PRODUCT);
-  const prefix = `coverage/${description.hash}`;
-  const objects = new Map<string, Uint8Array>([[`${prefix}/manifest.json`, description.bytes], [`${prefix}/sparse.bin`, description.sparseBytes], [`${prefix}/tiles.bin`, mask.tiles]]);
-  const stream = (bytes: Uint8Array) => ({ size: bytes.length, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }) });
-  const surface: ForecastSurfaceV5 = {
-    id: 'fine', kind: 'fine', grid: regular, gridHash, coverage: { id: description.descriptor.id, hash: description.hash, maskKey: `${prefix}/manifest.json`, maxZoom: 0, gridHash }, layers: ['usable-lift-msl'],
-    samples: { format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer', channelCount: 1, blockCount: 1, storedCells: 9, coverageHash: description.hash, shards: [{ group: 0, firstFrame: 0, frameCount: 1, blockShard: 0, firstBlock: 0, blockCount: 1, storedCells: 9, bytes: 45, key: 'unused', sha256: 'a'.repeat(64) }] }
-  };
-  const get = vi.fn(async (key: string) => { const bytes = objects.get(key); return bytes ? stream(bytes) : null; });
-  return { coverage, surface, get, bucket: { get } as unknown as R2Bucket };
-}
 
 it('reuses verified sparse coverage blobs from the Cache API on a cold isolate', async () => {
   const stored = new Map<string, Uint8Array>();
@@ -79,14 +64,14 @@ it('reuses verified sparse coverage blobs from the Cache API on a cold isolate',
   } });
   const { coverage, surface, get, bucket } = sparseBlobFixture();
   const waited: Promise<unknown>[] = [];
-  const ctx = { waitUntil: (promise: Promise<unknown>) => { waited.push(promise); }, metrics: { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 } };
+  const ctx = { waitUntil: (promise: Promise<unknown>) => { waited.push(promise); }, metrics: requestMetrics() };
   (await resolveSparseCoverage(bucket, surface, ctx)).release();
   await Promise.all(waited);
   expect(get).toHaveBeenCalledTimes(3);
   expect(ctx.metrics).toMatchObject({ r2Reads: 3, cacheHits: 0 });
   expect(stored.size).toBe(3);
   const secondGet = vi.fn(get.getMockImplementation()!);
-  const second = { waitUntil() {}, metrics: { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 } };
+  const second = { waitUntil() {}, metrics: requestMetrics() };
   const hit = await resolveSparseCoverage({ get: secondGet } as unknown as R2Bucket, surface, second);
   hit.release();
   expect(secondGet).not.toHaveBeenCalled();
@@ -94,7 +79,7 @@ it('reuses verified sparse coverage blobs from the Cache API on a cold isolate',
   expect(hit.coverage.mask.coverage).toEqual(coverage);
   for (const key of stored.keys()) stored.set(key, Uint8Array.of(1));
   const thirdGet = vi.fn(get.getMockImplementation()!);
-  const third = { waitUntil() {}, metrics: { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 } };
+  const third = { waitUntil() {}, metrics: requestMetrics() };
   const recovered = await resolveSparseCoverage({ get: thirdGet } as unknown as R2Bucket, surface, third);
   recovered.release();
   expect(third.metrics.r2Reads).toBeGreaterThan(0);

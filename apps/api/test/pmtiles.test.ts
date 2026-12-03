@@ -9,7 +9,11 @@ vi.mock('pmtiles', async importOriginal => {
   } };
 });
 
-import { readTile } from '../src/pmtiles';
+import { gzipSync } from 'node:zlib';
+import { Compression, EtagMismatch } from 'pmtiles';
+import { DirectoryCache, decompress, R2Source, readTile } from '../src/pmtiles';
+import { inFlightAllocationBytes, reserveAllocation } from '../src/resources';
+import { requestMetrics } from '../../../tests/api-env';
 afterEach(() => { state.load = undefined; });
 
 describe('PMTiles tile admission', () => {
@@ -67,9 +71,6 @@ describe('PMTiles tile admission', () => {
 });
 
 it('bounds archive reads, decompression and retained directory bytes', async () => {
-  const { R2Source, DirectoryCache, decompress } = await import('../src/pmtiles');
-  const { Compression } = await import('pmtiles');
-  const { gzipSync } = await import('node:zlib');
   const get = vi.fn();
   await expect(new R2Source({ get } as unknown as R2Bucket, 'archive').getBytes(0, 1024 * 1024 + 1)).rejects.toThrow('oversized');
   expect(get).not.toHaveBeenCalled();
@@ -84,8 +85,6 @@ it('bounds archive reads, decompression and retained directory bytes', async () 
 });
 
 it.each([4, 20])('keeps maximum-sized archive reads inside the shared pool with %s MiB already held', async heldMiB => {
-  const { R2Source } = await import('../src/pmtiles');
-  const { reserveAllocation, inFlightAllocationBytes } = await import('../src/resources');
   const size = 1024 * 1024, release = reserveAllocation(heldMiB * size);
   let finish!: () => void, active = 0, peak = 0, peakBytes = 0;
   const gate = new Promise<void>(resolve => { finish = resolve; });
@@ -119,8 +118,6 @@ it.each([4, 20])('keeps maximum-sized archive reads inside the shared pool with 
 });
 
 it('shares archive ranges without binding their lifetime to the initiating waiter', async () => {
-  const { R2Source } = await import('../src/pmtiles');
-  const { inFlightAllocationBytes } = await import('../src/resources');
   let started!: () => void, finish!: () => void;
   const reading = new Promise<void>(resolve => { started = resolve; });
   const gate = new Promise<void>(resolve => { finish = resolve; });
@@ -128,7 +125,7 @@ it('shares archive ranges without binding their lifetime to the initiating waite
     started(); await gate; controller.enqueue(Uint8Array.of(1, 2, 3)); controller.close();
   } }, { highWaterMark: 0 }) }));
   const bucket = { get } as unknown as R2Bucket, abort = new AbortController();
-  const metrics = { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 };
+  const metrics = requestMetrics();
   const owners: Promise<unknown>[] = [], ctx = { metrics, waitUntil(promise: Promise<unknown>) { owners.push(promise); } };
   const first = new R2Source(bucket, 'archive', ctx, abort.signal).getBytes(0, 3);
   const second = new R2Source(bucket, 'archive', ctx).getBytes(0, 3);
@@ -150,7 +147,6 @@ it('shares archive ranges without binding their lifetime to the initiating waite
 });
 
 it('keeps archive identities, ranges and conditional etags separate and retries failures', async () => {
-  const { R2Source } = await import('../src/pmtiles');
   const get = vi.fn(async (_key: string, options: { range: { offset: number; length: number }; onlyIf?: { etagMatches: string } }) => ({
     size: 100, etag: options.onlyIf?.etagMatches,
     body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array(options.range.length)); controller.close(); } })
@@ -169,8 +165,6 @@ it('keeps archive identities, ranges and conditional etags separate and retries 
 });
 
 it('rejects conditional archive reads when R2 reports an etag mismatch', async () => {
-  const { R2Source } = await import('../src/pmtiles');
-  const { EtagMismatch } = await import('pmtiles');
   const source = new R2Source({ get: async () => ({ etag: 'new' }) } as unknown as R2Bucket, 'archive');
   await expect(source.getBytes(0, 3, undefined, 'old')).rejects.toBeInstanceOf(EtagMismatch);
 });

@@ -1,31 +1,18 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { ObjectStorage } from '../storage.js';
 import { encodeJson, parseJson, sha256, terrainCatalogSchema } from './contract.js';
 import { finalizeTerrainCatalog, syncTerrainShard, terrainImportId } from './ingest.js';
 import { parseSourceInventory } from './source.js';
+import { TerrainTestStorage } from './test-fixtures.js';
 
+/** Import storage that refuses bucket-wide listing and deletion. */
+class ImportStorage extends TerrainTestStorage {
+  override async list(): Promise<never> { throw new Error('Terrain import must not list the entire bucket'); }
+  override async delete(): Promise<never> { throw new Error('Terrain import must not delete objects'); }
+}
 function memoryStorage() {
-  const objects = new Map<string, Uint8Array>();
-  const etag = (bytes: Uint8Array) => `"${createHash('md5').update(bytes).digest('hex')}"`;
-  const store: ObjectStorage = {
-    async get(key, range, maxBytes, signal) {
-      signal?.throwIfAborted();
-      const object = objects.get(key);
-      if (!object) return null;
-      const bytes = range ? object.slice(range.offset, range.offset + range.length) : object;
-      if (maxBytes !== undefined && bytes.length > maxBytes) throw new Error('read byte budget');
-      return { bytes, etag: etag(object) };
-    },
-    async head(key) { const bytes = objects.get(key); return bytes ? { size: bytes.length, etag: etag(bytes) } : null; },
-    async put(key, bytes, condition) {
-      if (condition.ifNoneMatch && objects.has(key)) throw new Error('exists');
-      objects.set(key, Uint8Array.from(bytes));
-    },
-    async list() { throw new Error('Terrain import must not list the entire bucket'); },
-    async delete() { throw new Error('Terrain import must not delete objects'); }
-  };
-  return { store, objects };
+  const store: ObjectStorage = new ImportStorage();
+  return { store, objects: (store as ImportStorage).objects };
 }
 
 function fixture(count = 3) {
@@ -115,7 +102,7 @@ describe('global terrain ingestion', () => {
   it.each(['sync', 'finalize'] as const)('identifies a failed tile receipt read during %s without retrying it', async command => {
     const { store, objects } = memoryStorage(), input = fixture(1), cause = new Error('aborted');
     objects.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
-    const read = store.get;
+    const read = store.get.bind(store);
     store.get = vi.fn(async (...args: Parameters<ObjectStorage['get']>) => {
       if (args[0].includes('/imports/')) throw cause;
       return read(...args);
@@ -133,7 +120,7 @@ describe('global terrain ingestion', () => {
   it.each(['sync', 'finalize'] as const)('preserves caller cancellation during %s', async command => {
     const { store, objects } = memoryStorage(), input = fixture(1), controller = new AbortController(), reason = new Error('caller stopped import');
     objects.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
-    const read = store.get;
+    const read = store.get.bind(store);
     store.get = async (...args: Parameters<ObjectStorage['get']>) => {
       if (args[0].includes('/imports/')) { controller.abort(reason); throw new Error('read interrupted'); }
       return read(...args);

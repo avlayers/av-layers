@@ -23,47 +23,47 @@ class ControlStorage extends TerrainTestStorage {
   }
 }
 
-it('finalizes only verified receipts for the immutable plan and reuses a completed shard', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'av-forecast-control-'));
-  const store = new ControlStorage(), signal = new AbortController().signal;
-  const plan = { model: 'gfs', buildId: '20261111T080000Z-00000000-0000-4000-8000-000000000000',
-    createdAt: new Date().toISOString(), groups: [[1], [2]] } as BuildPlan;
+const testPlan = (groups: number[][]) => ({ model: 'gfs', buildId: '20261111T080000Z-00000000-0000-4000-8000-000000000000',
+  createdAt: new Date().toISOString(), groups }) as BuildPlan;
+
+async function inTemp(prefix: string, run: (root: string) => Promise<void>) {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  try { await run(root); } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+it('finalizes only verified receipts for the immutable plan and reuses a completed shard', () => inTemp('av-forecast-control-', async root => {
+  const store = new ControlStorage(), signal = new AbortController().signal, plan = testPlan([[1], [2]]);
   const source = join(root, 'source'), destination = join(root, 'destination');
-  const control = `builds/${plan.model}/${plan.buildId}/_control`;
   const payloads = ['{"shard":0}', '{"shard":1}'];
-  try {
-    await mkdir(source);
-    await mkdir(destination);
-    await writeFile(join(source, 'plan.json'), JSON.stringify(plan));
-    await writeFile(join(destination, 'plan.json'), JSON.stringify(plan));
-    await uploadForecastControlPlan(store, source, plan);
-    const build = vi.fn(async (shard: number) => {
-      const file = join(source, `receipt-${shard}.json`);
-      await writeFile(file, payloads[shard]);
-      return file;
-    });
-    const first = join(source, 'first.json');
-    await completeForecastControlShard(store, plan, 0, first, () => build(0), signal);
-    await completeForecastControlShard(store, plan, 0, first, () => build(0), signal);
-    expect(build).toHaveBeenCalledOnce();
-    expect(await readFile(first, 'utf8')).toBe(payloads[0]);
-    await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('Missing forecast shard receipt');
-    await rm(join(destination, 'shards'), { recursive: true, force: true });
-    await completeForecastControlShard(store, plan, 1, join(source, 'second.json'), () => build(1), signal);
-    const key = `${control}/shards/1/receipt.json`;
-    const bytes = store.objects.get(key)!;
-    store.objects.set(key, Buffer.from('{"shard":0}'));
-    await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('integrity mismatch');
-    await rm(join(destination, 'shards'), { recursive: true, force: true });
-    store.objects.set(key, bytes);
-    await downloadForecastControlReceipts(store, destination, plan, signal);
-    for (const shard of [0, 1]) expect(await readFile(join(destination, 'shards', String(shard), 'receipt.json'), 'utf8')).toBe(payloads[shard]);
-    await writeFile(join(destination, 'plan.json'), '{}');
-    await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('differs from the workflow plan');
-  } finally {
-    await rm(root, { recursive: true, force: true });
+  for (const dir of [source, destination]) {
+    await mkdir(dir);
+    await writeFile(join(dir, 'plan.json'), JSON.stringify(plan));
   }
-});
+  await uploadForecastControlPlan(store, source, plan);
+  const build = vi.fn(async (shard: number) => {
+    const file = join(source, `receipt-${shard}.json`);
+    await writeFile(file, payloads[shard]);
+    return file;
+  });
+  const first = join(source, 'first.json');
+  await completeForecastControlShard(store, plan, 0, first, () => build(0), signal);
+  await completeForecastControlShard(store, plan, 0, first, () => build(0), signal);
+  expect(build).toHaveBeenCalledOnce();
+  expect(await readFile(first, 'utf8')).toBe(payloads[0]);
+  await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('Missing forecast shard receipt');
+  await rm(join(destination, 'shards'), { recursive: true, force: true });
+  await completeForecastControlShard(store, plan, 1, join(source, 'second.json'), () => build(1), signal);
+  const key = `builds/${plan.model}/${plan.buildId}/_control/shards/1/receipt.json`;
+  const bytes = store.objects.get(key)!;
+  store.objects.set(key, Buffer.from('{"shard":0}'));
+  await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('integrity mismatch');
+  await rm(join(destination, 'shards'), { recursive: true, force: true });
+  store.objects.set(key, bytes);
+  await downloadForecastControlReceipts(store, destination, plan, signal);
+  for (const shard of [0, 1]) expect(await readFile(join(destination, 'shards', String(shard), 'receipt.json'), 'utf8')).toBe(payloads[shard]);
+  await writeFile(join(destination, 'plan.json'), '{}');
+  await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('differs from the workflow plan');
+}));
 
 function payloadReceipt(plan: BuildPlan, objects: readonly ObjectReceipt[]) {
   const prefix = `builds/${plan.model}/${plan.buildId}`;
@@ -75,9 +75,7 @@ function payloadReceipt(plan: BuildPlan, objects: readonly ObjectReceipt[]) {
 }
 
 async function payloadFixture() {
-  const store = new ControlStorage(), signal = new AbortController().signal;
-  const plan = { model: 'gfs', buildId: '20261111T080000Z-00000000-0000-4000-8000-000000000000',
-    createdAt: new Date().toISOString(), groups: [[1]] } as BuildPlan;
+  const store = new ControlStorage(), signal = new AbortController().signal, plan = testPlan([[1]]);
   const prefix = `builds/${plan.model}/${plan.buildId}`;
   const objects = [await putImmutableReceipt(store, `${prefix}/usable-lift-agl/f001.pmtiles`, Uint8Array.of(1, 2), 'application/octet-stream', signal),
     await putImmutableReceipt(store, `${prefix}/provenance/f001.json`, Buffer.from('{"ok":true}'), 'application/json', signal)];
@@ -86,29 +84,25 @@ async function payloadFixture() {
   return { store, plan, objects, receipt, signal, seed };
 }
 
-it('restores complete payload files from a reusable receipt only for full-artifact retries', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'av-forecast-payload-'));
+it('restores complete payload files from a reusable receipt only for full-artifact retries', () => inTemp('av-forecast-payload-', async root => {
   const { store, plan, objects, signal, seed } = await payloadFixture();
   const build = vi.fn<() => Promise<string>>(), ordinary = join(root, 'ordinary.json'), full = join(root, 'full.json');
-  try {
-    await seed();
-    const get = vi.spyOn(store, 'get');
-    await completeForecastControlShard(store, plan, 0, ordinary, build, signal);
-    expect(get).toHaveBeenCalledOnce();
-    await expect(readFile(join(root, objects[0]!.key))).rejects.toMatchObject({ code: 'ENOENT' });
-    get.mockClear();
-    await completeForecastControlShard(store, plan, 0, full, build, signal, root);
-    expect(build).not.toHaveBeenCalled();
-    expect(await readFile(full)).toEqual(await readFile(ordinary));
-    for (const [index, object] of objects.entries()) {
-      expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.objects.get(object.key)!));
-      expect(get).toHaveBeenNthCalledWith(index + 2, object.key, undefined, object.bytes, signal, undefined, object);
-    }
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
+  await seed();
+  const get = vi.spyOn(store, 'get');
+  await completeForecastControlShard(store, plan, 0, ordinary, build, signal);
+  expect(get).toHaveBeenCalledOnce();
+  await expect(readFile(join(root, objects[0]!.key))).rejects.toMatchObject({ code: 'ENOENT' });
+  get.mockClear();
+  await completeForecastControlShard(store, plan, 0, full, build, signal, root);
+  expect(build).not.toHaveBeenCalled();
+  expect(await readFile(full)).toEqual(await readFile(ordinary));
+  for (const [index, object] of objects.entries()) {
+    expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.objects.get(object.key)!));
+    expect(get).toHaveBeenNthCalledWith(index + 2, object.key, undefined, object.bytes, signal, undefined, object);
+  }
+}));
 
-it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloads with %s receipt metadata', async mode => {
-  const root = await mkdtemp(join(tmpdir(), 'av-forecast-wind-retry-'));
+it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloads with %s receipt metadata', mode => inTemp('av-forecast-wind-retry-', async root => {
   const { store, plan, receipt, signal, seed } = await payloadFixture();
   const prefix = `builds/${plan.model}/${plan.buildId}/map-data`;
   const numeric = await Promise.all(['f001.json', 'f001/wind/0.idx', 'f001/wind/0.bin'].map((path, i) =>
@@ -116,22 +110,20 @@ it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloa
   const objects = numeric.map(object => mode === 'missing-etag' ? { ...object, etag: undefined }
     : mode === 'oversize' ? { ...object, bytes: MAX_V5_SHARD_BYTES + 1 } : object);
   const destination = join(root, 'receipt.json');
-  try {
-    const retryReceipt = { ...receipt, numeric: { frames: [{ id: 'f001', bytes: numeric[0]!.bytes, sha256: numeric[0]!.sha256 }], objects } };
-    await seed(retryReceipt);
-    const build = vi.fn<() => Promise<string>>(), get = vi.spyOn(store, 'get');
-    const restore = completeForecastControlShard(store, plan, 0, destination, build, signal, root);
-    if (mode === 'valid') {
-      await restore;
-      for (const object of numeric) expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.objects.get(object.key)!));
-    } else {
-      await expect(restore).rejects.toThrow(mode === 'missing-etag' ? 'no stored payload' : 'Too big');
-      expect(get).toHaveBeenCalledOnce();
-      await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' });
-    }
-    expect(build).not.toHaveBeenCalled();
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
+  const retryReceipt = { ...receipt, numeric: { frames: [{ id: 'f001', bytes: numeric[0]!.bytes, sha256: numeric[0]!.sha256 }], objects } };
+  await seed(retryReceipt);
+  const build = vi.fn<() => Promise<string>>(), get = vi.spyOn(store, 'get');
+  const restore = completeForecastControlShard(store, plan, 0, destination, build, signal, root);
+  if (mode === 'valid') {
+    await restore;
+    for (const object of numeric) expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.objects.get(object.key)!));
+  } else {
+    await expect(restore).rejects.toThrow(mode === 'missing-etag' ? 'no stored payload' : 'Too big');
+    expect(get).toHaveBeenCalledOnce();
+    await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' });
+  }
+  expect(build).not.toHaveBeenCalled();
+}));
 
 it.each([
   ['plan', 'receipt identity mismatch', 1],
@@ -145,30 +137,27 @@ it.each([
   ['etag', 'payload integrity mismatch', 2],
   ['length', 'payload integrity mismatch', 2]
 ] as const)(
-  'rejects %s before writing the final retry receipt', async (failure, expected, reads) => {
-    const root = await mkdtemp(join(tmpdir(), 'av-forecast-payload-invalid-'));
+  'rejects %s before writing the final retry receipt', (failure, expected, reads) => inTemp('av-forecast-payload-invalid-', async root => {
     const { store, plan, objects, receipt, signal, seed } = await payloadFixture(), object = objects[0]!;
     const destination = join(root, 'receipt.json');
-    try {
-      if (failure === 'plan') receipt.planHash = '0'.repeat(64);
-      if (failure === 'other-build') receipt.objects = [{ ...object, key: object.key.replace('/gfs/', '/rrfs/') }];
-      if (failure === 'traversal') receipt.objects = [{ ...object, key: object.key.replace('/usable-lift-agl/', '/../') }];
-      if (failure === 'duplicate') receipt.objects = [object, object];
-      if (failure === 'oversize') receipt.objects = [{ ...object, bytes: BUILD_BUDGETS.samplePackBytes + 1 }];
-      if (failure === 'numeric-oversize') receipt.objects = [{ ...object, key: receipt.surfaces[0]!.shards[0]!.key, bytes: MAX_V5_SHARD_BYTES + 1 }];
-      if (failure === 'map-data-oversize') receipt.objects = [{ ...object, key: `builds/${plan.model}/${plan.buildId}/map-data/f001/wind-0.bin`, bytes: MAX_V5_SHARD_BYTES + 1 }];
-      await seed(receipt);
-      const original = store.get.bind(store);
-      const get = vi.spyOn(store, 'get').mockImplementation(async (key, ...args) => {
-        const value = await original(key, ...args);
-        if (!value || key !== object.key) return value;
-        if (failure === 'digest') return { ...value, bytes: Uint8Array.of(0, 0) };
-        if (failure === 'etag') return { ...value, etag: 'changed' };
-        if (failure === 'length') return { ...value, bytes: Uint8Array.of(0) };
-        return value;
-      });
-      await expect(completeForecastControlShard(store, plan, 0, destination, vi.fn(), signal, root)).rejects.toThrow(expected);
-      expect(get).toHaveBeenCalledTimes(reads);
-      await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' });
-    } finally { await rm(root, { recursive: true, force: true }); }
-  });
+    if (failure === 'plan') receipt.planHash = '0'.repeat(64);
+    if (failure === 'other-build') receipt.objects = [{ ...object, key: object.key.replace('/gfs/', '/rrfs/') }];
+    if (failure === 'traversal') receipt.objects = [{ ...object, key: object.key.replace('/usable-lift-agl/', '/../') }];
+    if (failure === 'duplicate') receipt.objects = [object, object];
+    if (failure === 'oversize') receipt.objects = [{ ...object, bytes: BUILD_BUDGETS.samplePackBytes + 1 }];
+    if (failure === 'numeric-oversize') receipt.objects = [{ ...object, key: receipt.surfaces[0]!.shards[0]!.key, bytes: MAX_V5_SHARD_BYTES + 1 }];
+    if (failure === 'map-data-oversize') receipt.objects = [{ ...object, key: `builds/${plan.model}/${plan.buildId}/map-data/f001/wind-0.bin`, bytes: MAX_V5_SHARD_BYTES + 1 }];
+    await seed(receipt);
+    const original = store.get.bind(store);
+    const get = vi.spyOn(store, 'get').mockImplementation(async (key, ...args) => {
+      const value = await original(key, ...args);
+      if (!value || key !== object.key) return value;
+      if (failure === 'digest') return { ...value, bytes: Uint8Array.of(0, 0) };
+      if (failure === 'etag') return { ...value, etag: 'changed' };
+      if (failure === 'length') return { ...value, bytes: Uint8Array.of(0) };
+      return value;
+    });
+    await expect(completeForecastControlShard(store, plan, 0, destination, vi.fn(), signal, root)).rejects.toThrow(expected);
+    expect(get).toHaveBeenCalledTimes(reads);
+    await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' });
+  }));

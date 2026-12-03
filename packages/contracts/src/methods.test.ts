@@ -9,13 +9,10 @@ describe('implemented method snapshots', () => {
     const product = { ...INDEXED_PRODUCT, layers: [...INDEXED_PRODUCT.layers, 'wind-gust-10m' as const],
       upstream: { ...INDEXED_PRODUCT.upstream, auxSurface: { gust10mMps: { statistic: 2 } } } };
     const maximum = createProductDescriptors(product), gust = maximum.layers['wind-gust-10m']!;
-    expect(gust.timeSupport).toBe('interval-maximum');
-    expect(maximum.methods[gust.methodId]!.inputs.gust10mMps!.timeSupport).toBe('interval-maximum');
-    const instantProduct = { ...product, upstream: { ...product.upstream, auxSurface: {} } };
-    const instant = createProductDescriptors(instantProduct);
-    expect(instant.layers['wind-gust-10m']!.timeSupport).toBe('valid-time');
-    expect(instant.methods[gust.methodId]!.inputs.gust10mMps!.timeSupport).toBe('valid-time');
-    expect(NORMALIZED_INPUTS.gust10mMps.timeSupport).toBe('valid-time');
+    const instantProduct = { ...product, upstream: { ...product.upstream, auxSurface: {} } }, instant = createProductDescriptors(instantProduct);
+    expect([gust.timeSupport, maximum.methods[gust.methodId]!.inputs.gust10mMps!.timeSupport, instant.layers['wind-gust-10m']!.timeSupport,
+      instant.methods[gust.methodId]!.inputs.gust10mMps!.timeSupport, NORMALIZED_INPUTS.gust10mMps.timeSupport])
+      .toEqual(['interval-maximum', 'interval-maximum', 'valid-time', 'valid-time', 'valid-time']);
   });
 
   it.each([INDEXED_PRODUCT, SPLIT_PRODUCT])('publishes $modelId whole-domain layers with their actual methods and ground references', product => {
@@ -65,9 +62,7 @@ describe('implemented method snapshots', () => {
     expect(lift.parameters).toMatchObject({ sinkRateMps: 1.2, dryLapseRateKperM: 0.0098, gravityMps2: 9.80665, saturationRelativeTolerance: 1e-6, maximumProfileGapM: 1000, maximumBisectionIterations: 60 });
     expect(lift.inputs.sensibleHeatFluxWm2).toMatchObject({ quantity: 'upward-sensible-heat-flux', units: 'W/m2', timeSupport: 'interval-mean' });
     expect(lift.inputs.tempK).toMatchObject({ units: 'K', dimensions: 'level-cell', timeSupport: 'valid-time' });
-    expect(Object.isFrozen(LIFT_METHOD_PARAMETERS)).toBe(true);
-    expect(Object.isFrozen(LIFT_METHOD.requiredInputs)).toBe(true);
-    expect(Object.isFrozen(LIFT_METHOD.inputs.terrainM)).toBe(true);
+    expect([LIFT_METHOD_PARAMETERS, LIFT_METHOD.requiredInputs, LIFT_METHOD.inputs.terrainM].map(value => Object.isFrozen(value))).toEqual([true, true, true]);
   });
 
   it('describes per-column model-level pressure and omits precipitation for ICON-EU lift-only product', () => {
@@ -76,15 +71,8 @@ describe('implemented method snapshots', () => {
     expect(Object.keys(descriptors.methods)).toEqual(['dry-lenschow-1p2-model-levels-v2']);
     const lift = descriptors.methods[MODEL_LEVEL_LIFT_METHOD.id]!;
     expect(lift.requiredInputs).toEqual(['terrainM', 'surfacePressurePa', 'temp2mK', 'specificHumidity2mKgKg', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'pressurePa', 'hgtM', 'tempK']);
-    expect(lift.inputs.pressurePa).toEqual({
-      id: 'pressurePa',
-      quantity: 'air-pressure',
-      units: 'Pa',
-      dimensions: 'level-cell',
-      verticalReference: 'terrain-following model levels',
-      timeSupport: 'valid-time',
-      missingness: 'explicit-cell-mask'
-    });
+    expect(lift.inputs.pressurePa).toEqual({ id: 'pressurePa', quantity: 'air-pressure', units: 'Pa', dimensions: 'level-cell',
+      verticalReference: 'terrain-following model levels', timeSupport: 'valid-time', missingness: 'explicit-cell-mask' });
     expect(Object.isFrozen(MODEL_LEVEL_LIFT_METHOD.requiredInputs)).toBe(true);
   });
 
@@ -121,15 +109,12 @@ describe('implemented method snapshots', () => {
 
   it('reads a retained definition without requiring current constants, normalization or an executable kernel', () => {
     const stored = createProductDescriptors(INDEXED_PRODUCT), previous = stored.methods[LIFT_METHOD.id];
-    previous.parameters.sinkRateMps = 1.3;
-    previous.parameters.kelvinOffset = 0;
-    previous.inputs.temp2mK.units = 'degC';
-    previous.inputs.temp2mK.quantity = 'historical-temperature-convention';
+    Object.assign(previous.parameters, { sinkRateMps: 1.3, kelvinOffset: 0 });
+    Object.assign(previous.inputs.temp2mK, { units: 'degC', quantity: 'historical-temperature-convention' });
     previous.id = 'retained-dry-column-v0';
     delete stored.methods[LIFT_METHOD.id];
     stored.methods[previous.id] = previous;
-    stored.layers['usable-lift-msl'].methodId = previous.id;
-    stored.layers['usable-lift-agl'].methodId = previous.id;
+    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) stored.layers[layer].methodId = previous.id;
     expect(descriptorSchema.parse(stored).methods[previous.id]).toEqual(previous);
     expect(LIFT_METHOD_PARAMETERS.sinkRateMps).toBe(1.2);
   });
@@ -161,19 +146,16 @@ describe('native method metadata', () => {
     { model: 'icon-eu', pressure: 'pressurePa', otherPressure: 'pressureLevelsHpa', gust: 'interval-maximum' },
     { model: 'rrfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time' }
   ] as const)('binds the full production $model registry to its physical inputs', ({ model, pressure, otherPressure, gust }) => {
-    const product = getProduct(model);
-    if (!product) throw new Error(`Missing production product: ${model}`);
-    const descriptors = createWholeDomainDescriptors(product);
+    const product = getProduct(model)!, descriptors = createWholeDomainDescriptors(product);
     expect(product.layers).toHaveLength(26);
     for (const layer of ['thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const) {
       const method = descriptors.methods[descriptors.layers[layer]!.methodId]!;
       expect(method.requiredInputs).toContain(pressure);
       expect(method.requiredInputs).not.toContain(otherPressure);
     }
-    const layer = descriptors.layers['wind-gust-10m']!;
-    expect(layer.timeSupport).toBe(gust);
-    expect(descriptors.methods[layer.methodId]!.inputs.gust10mMps!.timeSupport).toBe(gust);
-    expect(descriptors.methods[descriptors.layers['star-rating']!.methodId]!.inputs.gust10mMps!.timeSupport).toBe(gust);
+    const layer = descriptors.layers['wind-gust-10m']!, rating = descriptors.layers['star-rating']!;
+    expect([layer.timeSupport, descriptors.methods[layer.methodId]!.inputs.gust10mMps!.timeSupport,
+      descriptors.methods[rating.methodId]!.inputs.gust10mMps!.timeSupport]).toEqual([gust, gust, gust]);
     expect(descriptorSchema.safeParse(descriptors).success).toBe(true);
   });
 
@@ -198,24 +180,22 @@ describe('native method metadata', () => {
   });
 
   it('publishes the exact thresholds used by native physical decisions', () => {
-    expect(NATIVE_METHOD_PARAMETERS).toMatchObject({
-      nearSaturationSpreadC: 0.5, overdevelopmentRelativeHumidityPercent: 85,
-      minimumLevelAglM: 20, mixedLayerPoissonExponent: 0.2854,
-      cloudCapSinkRateMps: 1, lenschowScale: 4, lenschowShape: 0.8, lenschowPeakZeta: 0.3125
-    });
+    expect(NATIVE_METHOD_PARAMETERS).toMatchObject({ nearSaturationSpreadC: 0.5, overdevelopmentRelativeHumidityPercent: 85, minimumLevelAglM: 20,
+      mixedLayerPoissonExponent: 0.2854, cloudCapSinkRateMps: 1, lenschowScale: 4, lenschowShape: 0.8, lenschowPeakZeta: 0.3125 });
     expect(NATIVE_METHOD_PARAMETERS).not.toHaveProperty('sourceWindHeightAglM');
     expect(NATIVE_METHOD_PARAMETERS).not.toHaveProperty('boundaryLayerWindAnchorAglM');
     expect(nativeMethodForLayer('bl-mean-wind-u', 'isobaric')!.caveats.join(' ')).toContain('10 m vector anchored at ground');
     for (const [key, parameter] of Object.entries(NATIVE_DIAGNOSTIC_PARAMETERS)) expect(NATIVE_METHOD_PARAMETERS).toHaveProperty(key, parameter);
     const basis = { thermalTopM: 2000, mixedLayerLclM: 1500, thermalVelocityMps: 1 };
-    expect(deriveSoaringViews({ ...basis, thermalTopRhPercent: NATIVE_METHOD_PARAMETERS.overdevelopmentRelativeHumidityPercent - 0.01 }).overdeveloped).toBe(false);
-    expect(deriveSoaringViews({ ...basis, thermalTopRhPercent: NATIVE_METHOD_PARAMETERS.overdevelopmentRelativeHumidityPercent }).overdeveloped).toBe(true);
+    const threshold = NATIVE_METHOD_PARAMETERS.overdevelopmentRelativeHumidityPercent;
+    expect([threshold - 0.01, threshold].map(thermalTopRhPercent => deriveSoaringViews({ ...basis, thermalTopRhPercent }).overdeveloped))
+      .toEqual([false, true]);
   });
 
   it('retains exact wind height, pressure and source parcel meanings', () => {
     expect(NORMALIZED_INPUTS.u10mMps).toMatchObject({ quantity: 'eastward-wind', verticalReference: '10 m model AGL', timeSupport: 'valid-time' });
-    expect(NORMALIZED_INPUTS.gust10mMps.timeSupport).toBe('valid-time');
-    expect(NORMALIZED_INPUTS.capeJkg.verticalReference).toBe('source parcel declared in provenance');
+    expect([NORMALIZED_INPUTS.gust10mMps.timeSupport, NORMALIZED_INPUTS.capeJkg.verticalReference])
+      .toEqual(['valid-time', 'source parcel declared in provenance']);
   });
 
   it('declares the all-hour precipitation method', () => {
@@ -241,17 +221,16 @@ it.each([INDEXED_PRODUCT, SPLIT_PRODUCT])('includes native cloud support on the 
 describe('flux time support', () => {
   it('describes HRDPS instantaneous fluxes as valid-time snapshots end to end and leaves other models alone', () => {
     const hrdps = getProduct('hrdps')!, descriptors = createWholeDomainDescriptors(hrdps);
-    for (const layer of ['sensible-heat-flux', 'latent-heat-flux', 'thermal-velocity', 'thermal-top-msl', 'usable-lift-msl', 'usable-lift-agl'] as const) {
-      expect(descriptors.layers[layer]!.timeSupport).toBe('valid-time');
-    }
+    const fluxLayers = ['sensible-heat-flux', 'latent-heat-flux', 'thermal-velocity', 'thermal-top-msl', 'usable-lift-msl', 'usable-lift-agl'] as const;
+    expect(fluxLayers.map(layer => descriptors.layers[layer]!.timeSupport)).toEqual(fluxLayers.map(() => 'valid-time'));
     for (const method of Object.values(descriptors.methods)) {
       for (const input of ['sensibleHeatFluxWm2', 'latentHeatFluxWm2']) if (method.inputs[input]) expect(method.inputs[input]!.timeSupport).toBe('valid-time');
     }
     for (const model of ['gfs', 'icon-eu', 'rrfs'] as const) {
       const other = createWholeDomainDescriptors(getProduct(model)!);
-      expect(other.layers['sensible-heat-flux']!.timeSupport).toBe('interval-mean');
-      expect(other.layers['thermal-velocity']!.timeSupport).toBe('interval-flux-endpoint-profile');
-      expect(other.methods[other.layers['usable-lift-msl']!.methodId]!.inputs.sensibleHeatFluxWm2!.timeSupport).toBe('interval-mean');
+      expect([other.layers['sensible-heat-flux']!.timeSupport, other.layers['thermal-velocity']!.timeSupport,
+        other.methods[other.layers['usable-lift-msl']!.methodId]!.inputs.sensibleHeatFluxWm2!.timeSupport])
+        .toEqual(['interval-mean', 'interval-flux-endpoint-profile', 'interval-mean']);
     }
   });
 });

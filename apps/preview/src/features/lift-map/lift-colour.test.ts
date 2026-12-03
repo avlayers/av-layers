@@ -67,16 +67,21 @@ it('colours a crop of the mosaic at each pixel centre', () => {
   expect(target.data[3]).toBe(255);
 });
 
-it('takes the nearest texel when the picture is nearest, so a hazard never lowers its neighbour', () => {
-  const picture = { values: Uint16Array.of(100, 0), flags: Uint8Array.of(STATUS_VALID, STATUS_NO_LIFT), width: 2, height: 1, offset: 0, scale: 20,
+it('blends stars smoothly over rated cells only, so a hazard never lowers its neighbour', () => {
+  const picture = { values: Uint16Array.of(100, 0, 200), flags: Uint8Array.of(STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID), width: 3, height: 1, offset: 0, scale: 20,
     rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba };
   const out = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
+  // A plain picture counts the hazard as zero; a star picture leaves it out.
   sampleTexel(picture, 0.9, 0.5, out);
   expect(out.value).toBeLessThan(100);
-  sampleTexel({ ...picture, nearest: true }, 0.9, 0.5, out);
-  expect(out).toMatchObject({ value: 100, noLiftWeight: 0 });
-  sampleTexel({ ...picture, nearest: true }, 1.1, 0.5, out);
-  expect(out.noLiftWeight).toBe(1);
+  sampleTexel({ ...picture, hazardShare: true }, 0.9, 0.5, out);
+  expect(out).toMatchObject({ value: 100, noLiftWeight: expect.closeTo(0.4) });
+  sampleTexel({ ...picture, hazardShare: true }, 1.1, 0.5, out);
+  expect(out.noLiftWeight).toBeGreaterThan(0.5);
+  // Between two rated cells the value blends, so band edges follow a smooth line.
+  const rated = { ...picture, values: Uint16Array.of(100, 200), flags: Uint8Array.of(STATUS_VALID, STATUS_VALID), width: 2, hazardShare: true };
+  sampleTexel(rated, 1.25, 0.5, out);
+  expect(out.value).toBeCloseTo(175);
 });
 
 it('ignores a gap the blend gives no weight, so a row of texel centres still blends along the row', () => {
@@ -93,11 +98,12 @@ it('ignores a gap the blend gives no weight, so a row of texel centres still ble
 it('hatches hazards: lines over a coarse star cell\'s band, lines over a faint wash on a hazard cell', () => {
   const ramp = new Uint8Array(1024 * 4).fill(200), line: Rgba = [122, 31, 43, 170];
   const picture = { values: Uint16Array.of(80, 0), flags: Uint8Array.of(STATUS_VALID | (3 << 2), STATUS_NO_LIFT), width: 2, height: 1, offset: 0, scale: 20,
-    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: line, nearest: true, hazardShare: true };
+    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: line, hazardShare: true };
   const at = (x: number, px: number, py: number) => { const out = new Uint8Array(4); colourTexel(picture, x, 0.5, ramp, out, 0, px, py); return [...out]; };
   expect(hatchLine(0, 0) && hatchLine(9, 7) && !hatchLine(3, 0) && !hatchLine(4, 2)).toBe(true);
-  // Coarse cell: the band between lines, the line over it on one.
+  // Coarse cell: the band between lines, the line over it on one. Toward the hazard cell the band holds, not dimmed by it.
   expect(at(0.5, 3, 0)).toEqual([200, 200, 200, 200]);
+  expect(at(0.9, 3, 0)).toEqual([200, 200, 200, 200]);
   const onLine = at(0.5, 0, 0);
   expect(onLine[1]).toBeLessThan(200);
   expect(onLine[3]).toBeGreaterThan(200);

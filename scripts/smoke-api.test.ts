@@ -31,6 +31,24 @@ function inlineProvenance(manifest: ManifestV5, input?: RequestInfo | URL): Resp
   });
 }
 
+const webp = (body = 'RIFF1234WEBP0000000000000000', headers: Record<string, string> = {}) =>
+  new Response(body, { headers: { 'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60', ...headers } });
+/** A fake API serving `manifest`: health, catalog, retained runs and provenance, with `tile(path)` answering the rest. */
+const servedApi = (manifest: ManifestV5, tile: (path: string) => Response = () => webp(), marker: { deploymentId?: string } = {}) => vi.fn<typeof fetch>(async input => {
+  const path = new URL(String(input)).pathname;
+  if (path === '/healthz') return Response.json({ ok: true, ...marker });
+  if (path === '/v1/catalog') return Response.json({ models: [{ model: manifest.model, available: true }], ...marker });
+  if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
+  if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
+  return tile(path);
+});
+/** Pins `manifest` as the latest build every `ApiClient` returns. */
+function latestBuild(manifest: ManifestV5) {
+  const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} as PinnedBuild['templates'] };
+  vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
+  return build;
+}
+
 describe('Worker deployment identity smoke check', () => {
   it('requires the exact current deployment when CI supplies a marker', () => {
     expect(() => validateHealthContract({ ok: true, deploymentId }, deploymentId)).not.toThrow();
@@ -166,15 +184,10 @@ it('uses one pinned build for the shared sample/tile probe and propagates servin
   const sample = vi.spyOn(ApiClient.prototype, 'sample').mockResolvedValue({ version: 5, model: manifest.model, buildId: manifest.buildId, lat: 32.9, lon: -117.25, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
     frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(manifest.layers.map(layer => [layer, sampleLayer()])) }] });
   let corruptTile = false;
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
-    if (path === '/healthz') return Response.json({ ok: true, deploymentId });
-    if (path === '/v1/catalog') return Response.json({ models: [{ model: manifest.model, available: true }], deploymentId });
-    if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
-    if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
+  const fetchImpl = servedApi(manifest, path => {
     expect(path).toBe(`/tiles/${manifest.model}/${manifest.buildId}/${manifest.layers[0]}/${manifest.frames[0].id}/0/0/0.webp`);
-    return new Response(corruptTile ? 'corrupt' : 'RIFF1234WEBP0000000000000000', { headers: { 'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60' } });
-  });
+    return webp(corruptTile ? 'corrupt' : undefined);
+  }, { deploymentId });
   const options = { baseUrl: 'https://api.example', model: manifest.model, expectedDeploymentId: deploymentId, fetchImpl };
   expect(await probeApi(options)).toBe(manifest);
   await expect(probeApi({ ...options, expectedBuild: { ...manifest, buildId: 'newer-build' } })).rejects.toThrow('Latest API build');
@@ -221,12 +234,22 @@ describe('deployment publication readiness', () => {
       if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
       if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
       expect(path).toMatch(/^\/tiles\//);
-      return new Response('RIFF1234WEBP0000000000000000', { headers: {
-        'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60',
-        'cf-cache-status': 'HIT', age: '0', 'x-av-response-cache': 'not-applicable'
-      } });
+      return webp(undefined, { 'cf-cache-status': 'HIT', age: '0', 'x-av-response-cache': 'not-applicable' });
     });
     return { latest, sample, options: { baseUrl: 'https://api.example', expectedDeploymentId: deploymentId, availableBefore: new Map<string, string | undefined>(), fetchImpl } };
+  }
+  /** Routes each front-cache tile GET (one without a `cache` option) through `change` and runs the deployment check on fake timers. */
+  async function verifyCachedTiles(change: (response: Response, init?: RequestInit) => Response | void, ms: number) {
+    vi.useFakeTimers();
+    const { options } = fixture(), original = options.fetchImpl.getMockImplementation()!;
+    options.fetchImpl.mockImplementation(async (input, init) => {
+      const response = await original(input, init);
+      return String(input).includes('/tiles/') && init?.cache === undefined ? change(response, init) ?? response : response;
+    });
+    const result = verifyApiDeployment(options);
+    result.catch(() => {});
+    await vi.advanceTimersByTimeAsync(ms);
+    return result;
   }
 
   it.each(['publication-unavailable', 'not-retained', true] as const)('probes published models when the event-driven model status is %s', async state => {
@@ -240,20 +263,11 @@ describe('deployment publication readiness', () => {
   });
 
   it('fills the front cache with ordinary GETs and waits for its hit', async () => {
-    vi.useFakeTimers();
-    const { options } = fixture(), original = options.fetchImpl.getMockImplementation()!;
     let cacheRequests = 0;
-    options.fetchImpl.mockImplementation(async (input, init) => {
-      const response = await original(input, init);
-      if (String(input).includes('/tiles/') && init?.cache === undefined) {
-        expect(init?.headers).toEqual({ accept: 'image/webp' });
-        if (++cacheRequests === 1) response.headers.set('cf-cache-status', 'MISS');
-      }
-      return response;
-    });
-    const result = expect(verifyApiDeployment(options)).resolves.toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1000);
-    await result;
+    await expect(verifyCachedTiles((response, init) => {
+      expect(init?.headers).toEqual({ accept: 'image/webp' });
+      if (++cacheRequests === 1) response.headers.set('cf-cache-status', 'MISS');
+    }, 1000)).resolves.toBeUndefined();
     expect(cacheRequests).toBe(PRODUCTS.filter(product => product.modelId !== eventModel).length + 1);
   });
 
@@ -263,39 +277,17 @@ describe('deployment publication readiness', () => {
     { edge: 'HIT', application: 'not-applicable', age: 'invalid' },
     { edge: 'HIT', application: 'not-applicable', age: '9007199254740992' }
   ])('rejects an unproven front-cache hit: $edge/$application/$age', async ({ edge, application, age }) => {
-    vi.useFakeTimers();
-    const { options } = fixture(), original = options.fetchImpl.getMockImplementation()!;
     let cacheRequests = 0;
-    options.fetchImpl.mockImplementation(async (input, init) => {
-      const response = await original(input, init);
-      if (String(input).includes('/tiles/') && init?.cache === undefined) {
-        cacheRequests++;
-        response.headers.set('cf-cache-status', edge);
-        response.headers.set('x-av-response-cache', application);
-        response.headers.set('age', age);
-      }
-      return response;
-    });
-    const result = expect(verifyApiDeployment(options)).rejects.toThrow('Tile was not served by the front cache');
-    await vi.advanceTimersByTimeAsync(2000);
-    await result;
+    await expect(verifyCachedTiles(response => {
+      cacheRequests++;
+      for (const [name, value] of [['cf-cache-status', edge], ['x-av-response-cache', application], ['age', age]] as const) response.headers.set(name, value);
+    }, 2000)).rejects.toThrow('Tile was not served by the front cache');
     expect(cacheRequests).toBe(3);
   });
 
   it.each([206, 503, 200])('rejects a partial, failing or corrupt cached tile: HTTP %s', async status => {
-    vi.useFakeTimers();
-    const { options } = fixture(), original = options.fetchImpl.getMockImplementation()!;
-    options.fetchImpl.mockImplementation(async (input, init) => {
-      const response = await original(input, init);
-      if (String(input).includes('/tiles/') && init?.cache === undefined) {
-        return new Response(status === 200 ? 'invalid'.repeat(5) : response.body,
-          { status, headers: response.headers });
-      }
-      return response;
-    });
-    const result = expect(verifyApiDeployment(options)).rejects.toThrow('Tile edge cache returned an invalid tile');
-    await vi.advanceTimersByTimeAsync(2000);
-    await result;
+    await expect(verifyCachedTiles(response => new Response(status === 200 ? 'invalid'.repeat(5) : response.body, { status, headers: response.headers }), 2000))
+      .rejects.toThrow('Tile edge cache returned an invalid tile');
   });
 
   it.each(['publication-invalid', 'publication-incomplete', undefined])('warns and skips an event-driven model with publication error %s', async error => {
@@ -386,21 +378,13 @@ describe('deployment publication readiness', () => {
 it('samples every v5 surface through one, listed and all frame selections', async () => {
   const manifest = fixtureManifestV5({ layers: ['precip-rate', 'usable-lift-msl', 'usable-lift-agl'] });
   const { surfaces } = manifest;
-  const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} as PinnedBuild['templates'] };
-  vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
+  latestBuild(manifest);
   const sample = vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => {
     const ids = Array.isArray(request.frames) ? request.frames : manifest.frames.map(frame => frame.id), value = (layer: string, surfaceId: string) => ({ value: 1, status: 'valid' as const, support: 0, interpolated: false, surfaceId });
     return { version: 5 as const, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, expiresAt: manifest.expiresAt, surfaces: [],
       frames: ids.map(id => ({ ...manifest.frames.find(frame => frame.id === id)!, layers: Object.fromEntries(request.layers!.map(layer => [layer, value(layer, surfaces.find(surface => surface.layers.includes(layer))!.id)])) })) };
   });
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
-    if (path === '/healthz') return Response.json({ ok: true });
-    if (path === '/v1/catalog') return Response.json({ models: [{ model: manifest.model, available: true }] });
-    if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
-    if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
-    return new Response('RIFF1234WEBP0000000000000000', { headers: { 'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60' } });
-  });
+  const fetchImpl = servedApi(manifest);
   await probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl });
   const frames = manifest.frames.map(frame => frame.id);
   expect(sample.mock.calls.map(([, request]) => [request.layers, request.frames])).toEqual([
@@ -412,22 +396,14 @@ it('samples every v5 surface through one, listed and all frame selections', asyn
 it('uses a bounded covered land candidate when the descriptor center is outside coverage', async () => {
   const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   manifest.descriptors.bounds = [-180, -55, 180, 65];
-  const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} as PinnedBuild['templates'] };
-  vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
+  latestBuild(manifest);
   const sample = vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => {
     const covered = request.lat === 40.5 && request.lon === 44.5;
     return { version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
       frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(manifest.layers.map(layer => [layer, {
         surfaceId: manifest.surfaces[0]!.id, value: covered ? 1 : null, status: covered ? 'valid' : 'outside-domain', support: 0, interpolated: false }])) }] };
   });
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
-    if (path === '/healthz') return Response.json({ ok: true });
-    if (path === '/v1/catalog') return Response.json({ models: [{ model: manifest.model, available: true }] });
-    if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
-    if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
-    return new Response('RIFF1234WEBP0000000000000000', { headers: { 'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60' } });
-  });
+  const fetchImpl = servedApi(manifest);
   await probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl });
   expect(sample.mock.calls.slice(0, 2).map(([, request]) => [request.lat, request.lon])).toEqual([[5, 0], [40.5, 44.5]]);
 });
@@ -435,22 +411,13 @@ it('uses a bounded covered land candidate when the descriptor center is outside 
 it('fails clearly when every bounded candidate is outside coverage', async () => {
   const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   manifest.descriptors.bounds = [-180, -55, 180, 65];
-  const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} as PinnedBuild['templates'] };
-  vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
+  latestBuild(manifest);
   vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => ({
     version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
     frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(manifest.layers.map(layer => [layer, { value: null, surfaceId: manifest.surfaces[0]!.id, status: 'outside-domain', support: 0, interpolated: false }])) }]
   }));
   const tileRequests: string[] = [];
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
-    if (path === '/healthz') return Response.json({ ok: true });
-    if (path === '/v1/catalog') return Response.json({ models: [{ model: manifest.model, available: true }] });
-    if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
-    if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
-    tileRequests.push(path);
-    return new Response('RIFF1234WEBP0000000000000000', { headers: { 'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60' } });
-  });
+  const fetchImpl = servedApi(manifest, path => { tileRequests.push(path); return webp(); });
   await expect(probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl })).rejects.toThrow('did not reach output coverage');
   expect(tileRequests).toEqual([]);
 });
@@ -462,8 +429,7 @@ it.each([false, true])('pages native profiles and records tile metrics with fron
   const manifest = { ...legacy, version: 5, layers: product.layers, descriptors: createWholeDomainDescriptors(product), frames, mapFrameCount: 24,
     surfaces: [{ id: 'native', kind: 'native', layers: nativeLayers, profiles: { levelCount: 21 } },
       { id: 'fine', kind: 'fine', layers: ['usable-lift-msl', 'usable-lift-agl'] }] } as unknown as ManifestV5;
-  const build: PinnedBuild = { manifest, expiresAtMs: Date.parse(manifest.expiresAt), templates: {} };
-  vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue(build);
+  const build = latestBuild(manifest);
   const sample = vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => ({ version: 5, model: manifest.model, buildId: manifest.buildId,
     lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, expiresAt: manifest.expiresAt, surfaces: [],
     frames: [{ ...frames[0]!, layers: Object.fromEntries(request.layers!.map(layer => [layer, { value: 1, status: 'valid' as const, support: 0, interpolated: false, surfaceId: layerSurface(layer) }])) }] }));
@@ -471,16 +437,9 @@ it.each([false, true])('pages native profiles and records tile metrics with fron
     frames: (request.frames as string[]).map(id => ({ id, profile: { status: 'valid', levels: [{}] } })) } as unknown as ProfileResponse));
   const samples = vi.spyOn(ApiClient.prototype, 'samples').mockResolvedValue({ version: 1, model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, points: [] });
   const observeProbe = vi.fn();
-  await probeApi({ baseUrl: 'https://api.example', model: manifest.model, observeProbe, fetchImpl: async input => {
-    const path = new URL(String(input)).pathname;
-    if (path === '/healthz') return Response.json({ ok: true });
-    if (path === '/v1/catalog') return Response.json({ models: [{ model: manifest.model, available: true }] });
-    if (path.endsWith('/runs')) return Response.json({ retained: [{ buildId: manifest.buildId }] });
-    if (path.endsWith('/provenance')) return inlineProvenance(manifest, input);
-    return new Response('RIFF1234WEBP0000000000000000', { headers: { 'content-type': 'image/webp', 'access-control-allow-origin': '*', 'cache-control': 'public,max-age=60',
-      'server-timing': 'worker;dur=18.25, admit;dur=2.00, r2;dur=7.50', 'x-av-r2-reads': '2',
-      'x-av-response-cache': frontHit ? 'not-applicable' : 'miss', 'cf-cache-status': frontHit ? 'HIT' : 'MISS', age: '4' } });
-  } });
+  await probeApi({ baseUrl: 'https://api.example', model: manifest.model, observeProbe, fetchImpl: servedApi(manifest, () => webp(undefined, {
+    'server-timing': 'worker;dur=18.25, admit;dur=2.00, r2;dur=7.50', 'x-av-r2-reads': '2',
+    'x-av-response-cache': frontHit ? 'not-applicable' : 'miss', 'cf-cache-status': frontHit ? 'HIT' : 'MISS', age: '4' })) });
   if (frontHit) {
     const reading = observeProbe.mock.calls.find(([route]) => route === 'tile')![1];
     expect(reading).toMatchObject({ responseCache: 'not-applicable', edgeCache: 'HIT', ageSeconds: 4 });

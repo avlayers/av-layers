@@ -19,39 +19,34 @@ function fixture(product: ProductDefinition = DEFAULT_PRODUCT, cycle = '2026-12-
   }));
   return manifest;
 }
-function observe(manifest: ManifestV5, now: number) {
+type ProbeOptions = Parameters<typeof serving.probeApi>[0];
+/** Monitors `manifest` at `now`; `during` reports more observations after the manifest and may throw. */
+function observe(manifest: ManifestV5, now: number, during?: (options: ProbeOptions) => void) {
   vi.spyOn(Date, 'now').mockReturnValue(now);
-  vi.spyOn(serving, 'probeApi').mockImplementation(async options => { options.observeManifest?.(manifest); return manifest; });
+  vi.spyOn(serving, 'probeApi').mockImplementation(async options => { options.observeManifest?.(manifest); during?.(options); return manifest; });
   return monitor('https://api.example', manifest.model);
 }
+const text = (result: { findings: string[] }) => result.findings.join(';');
 afterEach(() => vi.restoreAllMocks());
 
 it('keeps identity and expiry findings when a later serving probe fails', async () => {
   const manifest = fixture(); manifest.expiresAt = new Date(0).toISOString();
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(manifest.cycle));
-  vi.spyOn(serving, 'probeApi').mockImplementation(async options => {
-    options.observeManifest?.(manifest);
+  const result = await observe(manifest, Date.parse(manifest.cycle), options => {
     options.observeClient?.({ route: 'sample', attempts: 2, elapsedMs: 250, outcome: 'failure' });
     throw new Error('sample unavailable');
   });
-  const result = await monitor('https://api.example');
   expect(result).toMatchObject({ healthy: false, model: DEFAULT_PRODUCT.modelId, buildId: manifest.buildId, sourceRevision: manifest.recipe.sourceRevision });
-  expect(result.findings.join(';')).toContain('expired-publication');
-  expect(result.findings.join(';')).toContain('sample unavailable');
+  for (const finding of ['expired-publication', 'sample unavailable']) expect(text(result)).toContain(finding);
   expect(result.clientRequests.sample).toEqual({ count: 1, retries: 1, failed: 1, maxElapsedMs: 250 });
 });
 
 it('reports the first successful response when a probe retries', async () => {
   const manifest = fixture();
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(manifest.cycle));
-  vi.spyOn(serving, 'probeApi').mockImplementation(async options => {
-    options.observeManifest?.(manifest);
-    options.observeProbe?.('latest', { status: 503, elapsedMs: 20 });
-    options.observeProbe?.('latest', { status: 200, elapsedMs: 8, responseCache: 'hit' });
-    options.observeProbe?.('latest', { status: 200, elapsedMs: 11 });
-    return manifest;
+  const result = await observe(manifest, Date.parse(manifest.cycle), options => {
+    for (const reading of [{ status: 503, elapsedMs: 20 }, { status: 200, elapsedMs: 8, responseCache: 'hit' as const }, { status: 200, elapsedMs: 11 }]) {
+      options.observeProbe?.('latest', reading);
+    }
   });
-  const result = await monitor('https://api.example');
   expect(result.healthy).toBe(true);
   expect(result.probes.latest).toMatchObject({ status: 200, elapsedMs: 8, responseCache: 'hit' });
 });
@@ -63,9 +58,7 @@ it.each(PRODUCTS)('uses monitoring age, horizon and expiry for $modelId', async 
   expect((await observe(manifest, deadline)).healthy).toBe(true);
   const staleAt = cycle + (product.monitoring.maxCycleAgeHours + product.frameHours.at(-1)! + 1) * HOUR;
   const stale = await observe(manifest, staleAt);
-  expect(stale.findings.join(';')).toContain('upstream-lag');
-  expect(stale.findings.join(';')).toContain('shrinking-horizon');
-  expect(stale.findings.join(';')).toContain('exhausted-horizon');
+  for (const finding of ['upstream-lag', 'shrinking-horizon', 'exhausted-horizon']) expect(text(stale)).toContain(finding);
   expect(stale.findings.some(finding => finding.startsWith('expired-publication'))).toBe(staleAt >= Date.parse(manifest.expiresAt));
 });
 
@@ -91,7 +84,7 @@ it('keeps a delivered Virginia cycle healthy until the next 12Z', async () => {
   expect((await observe(manifest, Date.parse('2026-11-18T11:00:00.000Z'))).findings).toEqual([]);
   const exhausted = await observe(manifest, Date.parse('2026-11-18T12:00:00.000Z'));
   expect(exhausted.healthy).toBe(false);
-  expect(exhausted.findings.join(';')).toContain('exhausted-horizon');
+  expect(text(exhausted)).toContain('exhausted-horizon');
   expect(exhausted.findings.some(finding => finding.startsWith('upstream-lag'))).toBe(false);
 });
 
@@ -99,8 +92,7 @@ it.each(['No publication for wrf-va-1km', 'corrupt publication'])('fails health 
   vi.spyOn(serving, 'probeApi').mockRejectedValue(new Error(defect));
   const result = await monitor('https://api.example', 'wrf-va-1km');
   expect(result.healthy).toBe(false);
-  expect(result.findings.join(';')).toContain('serving-integrity');
-  expect(result.findings.join(';')).toContain(defect);
+  for (const finding of ['serving-integrity', defect]) expect(text(result)).toContain(finding);
 });
 
 it('fails an expired Virginia publication inside its monitoring age', async () => {
@@ -108,18 +100,18 @@ it('fails an expired Virginia publication inside its monitoring age', async () =
   manifest.expiresAt = '2026-11-17T13:00:00.000Z';
   const result = await observe(manifest, Date.parse('2026-11-17T14:00:00.000Z'));
   expect(result.healthy).toBe(false);
-  expect(result.findings.join(';')).toContain('expired-publication');
+  expect(text(result)).toContain('expired-publication');
   expect(result.findings.some(finding => finding.startsWith('upstream-lag'))).toBe(false);
 });
 
 it('reports an unknown model before probing', async () => {
   const probe = vi.spyOn(serving, 'probeApi');
-  expect((await monitor('https://api.example', 'unknown')).findings.join(';')).toContain('Unknown forecast model');
+  expect(text(await monitor('https://api.example', 'unknown'))).toContain('Unknown forecast model');
   expect(probe).not.toHaveBeenCalled();
 });
 
 it('finds an exhausted map prefix even when later native samples remain', async () => {
   const retained = fixture(DEFAULT_PRODUCT, '2026-11-06T00:00:00Z', [1, 24, 72, 384]);
   const manifest = { ...retained, mapFrameCount: 2 };
-  expect((await observe(manifest, Date.parse(manifest.cycle) + 25 * HOUR)).findings.join(';')).toContain('exhausted-horizon');
+  expect(text(await observe(manifest, Date.parse(manifest.cycle) + 25 * HOUR))).toContain('exhausted-horizon');
 });

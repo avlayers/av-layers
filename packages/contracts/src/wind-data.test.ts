@@ -16,9 +16,8 @@ const frame = { version: 4, frame: 'f001', levels: 21, tileSize: 16, fineTileSiz
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 it('stops the overview pyramid at one chunk', () => {
-  expect(overviewStrides({ width: 204, height: 174 })).toEqual([2, 4, 8]);
-  expect(overviewStrides({ width: 1440, height: 721 })).toEqual([2, 4, 8, 16, 32, 64]);
-  expect(overviewStrides({ width: 2, height: 2 })).toEqual([2]);
+  expect([[204, 174], [1440, 721], [2, 2]].map(([width, height]) => overviewStrides({ width: width!, height: height! })))
+    .toEqual([[2, 4, 8], [2, 4, 8, 16, 32, 64], [2]]);
   for (const grid of [{ width: 204, height: 174 }, { width: 1440, height: 721 }, { width: 1377, height: 657 }, { width: 1799, height: 1059 }]) {
     const strides = overviewStrides(grid);
     const last = windOverviewLayout(grid, strides.at(-1)!);
@@ -33,9 +32,7 @@ it('admits the largest current model frame inventory within the shared byte and 
 });
 
 it('rejects old target codecs and inventory excess before accepting a frame', () => {
-  expect(() => parseWindFrame(bytes({ ...frame, version: 2 }))).toThrow();
-  expect(() => parseWindFrame(bytes({ ...frame, version: 3 }))).toThrow();
-  expect(() => parseWindFrame(bytes({ ...frame, version: 6 }))).toThrow();
+  for (const version of [2, 3, 6]) expect(() => parseWindFrame(bytes({ ...frame, version }))).toThrow();
   expect(parseWindFrame(bytes({ ...frame, version: 5 })).version).toBe(5);
   const fields = [{ layer: 'precip-rate', scale: 100, offset: 0, levels: [{ stride: 1 }], shards: [shard] }];
   expect(parseWindFrame(bytes({ ...frame, version: 5, fields })).fields).toEqual(fields);
@@ -80,12 +77,8 @@ it('encodes, decodes, and binds sparse windMask and fineMask bitsets', () => {
   const grids = { native: { width: 16 * 10, height: 16 }, fine: { width: 64 * 10, height: 64 } };
   const present = Uint8Array.of(0b0000_0101, 0b0000_0010); // tiles 0, 2, 9 out of 10
   const mask = btoa(String.fromCharCode(...present));
-  const sparse: WindFrame = {
-    version: 4, frame: 'f001', levels: 2, tileSize: 16, fineTileSize: 64,
-    windMask: mask, fineMask: mask, lift: lift(grids.fine, 3),
-    wind: [{ ...shard, count: 3, bytes: 3 * (12 + 256 * (9 + 26)) }],
-    fine: [{ ...shard, count: 3, bytes: 3 * 40960 }]
-  };
+  const sparse: WindFrame = { version: 4, frame: 'f001', levels: 2, tileSize: 16, fineTileSize: 64, windMask: mask, fineMask: mask, lift: lift(grids.fine, 3),
+    wind: [{ ...shard, count: 3, bytes: 3 * (12 + 256 * (9 + 26)) }], fine: [{ ...shard, count: 3, bytes: 3 * 40960 }] };
   expect(() => assertWindFrameLayout(parseWindFrame(bytes(sparse)), grids)).not.toThrow();
   expect(() => assertWindFrameLayout({ ...sparse, fine: [{ ...shard, count: 2, bytes: 2 * 40960 }] }, grids)).toThrow('shard layout mismatch');
   // Trailing bits outside totalTiles (bit 10 set when totalTiles = 10) must fail.
@@ -97,12 +90,8 @@ it('encodes, decodes, and binds sparse windMask and fineMask bitsets', () => {
 });
 
 it('stores lift in metres offset by 1000 and rejects values outside uint16', () => {
-  expect(encodeLift(-1000)).toBe(0);
-  expect(encodeLift(64535)).toBe(65535);
-  expect(decodeLift(encodeLift(1234.4))).toBe(1234);
-  expect(() => encodeLift(-1001)).toThrow(RangeError);
-  expect(() => encodeLift(64536)).toThrow(RangeError);
-  expect(() => encodeLift(Number.NaN)).toThrow(RangeError);
+  expect([encodeLift(-1000), encodeLift(64535), decodeLift(encodeLift(1234.4))]).toEqual([0, 65535, 1234]);
+  for (const metres of [-1001, 64536, Number.NaN]) expect(() => encodeLift(metres)).toThrow(RangeError);
 });
 
 it('ends each model lift pyramid at one tile', () => {
@@ -172,11 +161,7 @@ it('rejects malformed overview chunks', () => {
 });
 
 it('maps wind heights to modes and gives each mode a consecutive run of chunk ids', () => {
-  expect(overviewMode('surface')).toBe(0);
-  expect(overviewMode(20)).toBe(1);
-  expect(overviewMode(4000)).toBe(10);
-  expect(overviewMode('lift')).toBe(WIND_OVERVIEW_MODES - 1);
-  expect(overviewMode(123)).toBe(-1);
+  expect((['surface', 20, 4000, 'lift', 123] as const).map(height => overviewMode(height))).toEqual([0, 1, 10, WIND_OVERVIEW_MODES - 1, -1]);
   const ids = new Set<number>();
   for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) for (let tile = 0; tile < 3; tile++) ids.add(overviewChunkId(mode, tile, 3));
   expect([...ids]).toEqual(Array.from({ length: 3 * WIND_OVERVIEW_MODES }, (_, id) => id));
@@ -194,8 +179,7 @@ it('stores cells as byte planes and reads them back unchanged', async () => {
 });
 
 it('encodes calm wind as exactly zero and keeps the rendered range within half a step', () => {
-  expect(decodeWindByte(encodeWindByte(0))).toBe(0);
-  expect(decodeWindByte(encodeWindByte(-0.2))).toBe(0);
+  expect([decodeWindByte(encodeWindByte(0)), decodeWindByte(encodeWindByte(-0.2))]).toEqual([0, 0]);
   for (const v of [-100, -37.3, -0.5, 0.5, 12.25, 100]) expect(Math.abs(decodeWindByte(encodeWindByte(v)) - v)).toBeLessThanOrEqual(50 / 127);
   expect([encodeWindByte(-500), encodeWindByte(500)]).toEqual([1, 255]);
 });

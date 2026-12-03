@@ -29,6 +29,7 @@ async function buildReceiptFixture() {
 let receiptFixture: Awaited<ReturnType<typeof buildReceiptFixture>>;
 beforeAll(async () => { receiptFixture = await buildReceiptFixture(); }, 60_000);
 afterEach(cleanupTemporaryRoots);
+afterEach(() => { vi.restoreAllMocks(); });
 afterAll(async () => { if (sealedRoot) await rm(sealedRoot, { recursive: true, force: true }); });
 
 it('uses persisted upload receipts and hashes when the record is missing', async () => {
@@ -44,7 +45,7 @@ it('uses persisted upload receipts and hashes when the record is missing', async
   await verifyBuildReceipts(out, manifest, store, undefined, inputs);
   expect(get.mock.calls.filter(([key]) => keys.has(key))).toHaveLength(keys.size);
   const key = [...keys][0]!, original = store.objects.get(key)!;
-  const bytes = original.bytes.slice(); bytes[0] ^= 1;
+  const bytes = Uint8Array.from(original.bytes); bytes[0] ^= 1;
   store.objects.set(key, { ...original, bytes, etag: 'tampered' });
   await expect(verifyBuildReceipts(out, manifest, store, undefined, inputs)).rejects.toThrow('Remote object hash mismatch');
   get.mockRestore();
@@ -54,7 +55,7 @@ it('rejects changed serving object identity against a persisted receipt', async 
   const { inputs, manifest } = receiptFixture, store = new PublicationStore();
   store.objects = new Map(inputs.store.objects);
   const key = manifest.surfaces[0].samples.shards[0].key, original = store.objects.get(key)!;
-  const bytes = original.bytes.slice(); bytes[0] ^= 1;
+  const bytes = Uint8Array.from(original.bytes); bytes[0] ^= 1;
   store.objects.set(key, { ...original, bytes, etag: 'tampered' });
   await expect(verifyBuildReceipts(inputs.out, manifest, store, undefined, inputs)).rejects.toThrow('Remote object receipt mismatch');
 }, 60_000);
@@ -115,26 +116,24 @@ it('resumes identical producer receipts across commits while workers and finaliz
   const originalManifest = structuredClone(manifest), originalIdentity = identity.buildIdentity;
   const currentRevision = 'b'.repeat(40);
   expect(currentRevision).not.toBe(plan.recipe.sourceRevision);
-  const current = vi.spyOn(identity, 'buildIdentity').mockImplementation(async (...args) => {
+  vi.spyOn(identity, 'buildIdentity').mockImplementation(async (...args) => {
     const result = await originalIdentity(...args);
     return { ...result, recipe: { ...result.recipe, sourceRevision: currentRevision } };
   });
   const open = vi.spyOn(inputs.provider, 'open'), put = vi.spyOn(inputs.store, 'put');
-  try {
-    await expect(verifyBuildReceipts(inputs.out, manifest, inputs.store, undefined, inputs)).resolves.not.toHaveLength(0);
-    expect(manifest).toEqual(originalManifest);
-    expect(await readFile(join(inputs.out, 'plan.json'))).toEqual(originalPlan);
-    expect(await readManifest(join(inputs.out, 'builds', plan.model, plan.buildId, 'manifest.json'))).toEqual(originalManifest);
-    await expect(buildShard({ ...inputs, plan, shard: 0 })).rejects.toThrow('recipe or source revision changed');
-    await expect(finalizeBuild({ ...inputs, plan })).rejects.toThrow('recipe or source revision changed');
-    expect(open).not.toHaveBeenCalled();
-    expect(put).not.toHaveBeenCalled();
-  } finally { current.mockRestore(); open.mockRestore(); put.mockRestore(); }
+  await expect(verifyBuildReceipts(inputs.out, manifest, inputs.store, undefined, inputs)).resolves.not.toHaveLength(0);
+  expect(manifest).toEqual(originalManifest);
+  expect(await readFile(join(inputs.out, 'plan.json'))).toEqual(originalPlan);
+  expect(await readManifest(join(inputs.out, 'builds', plan.model, plan.buildId, 'manifest.json'))).toEqual(originalManifest);
+  await expect(buildShard({ ...inputs, plan, shard: 0 })).rejects.toThrow('recipe or source revision changed');
+  await expect(finalizeBuild({ ...inputs, plan })).rejects.toThrow('recipe or source revision changed');
+  expect(open).not.toHaveBeenCalled();
+  expect(put).not.toHaveBeenCalled();
 });
 
 it.each(['hash', 'sourceDirty', 'lockHash', 'id', 'source'] as const)('rejects changed producer %s during cross-commit receipt resume', async field => {
   const { inputs, manifest } = receiptFixture, originalIdentity = identity.buildIdentity;
-  const current = vi.spyOn(identity, 'buildIdentity').mockImplementation(async (...args) => {
+  vi.spyOn(identity, 'buildIdentity').mockImplementation(async (...args) => {
     const result = await originalIdentity(...args), recipe = { ...result.recipe, sourceRevision: 'b'.repeat(40) };
     if (field === 'sourceDirty') recipe.sourceDirty = !recipe.sourceDirty;
     else if (field === 'source') recipe.source = { ...recipe.source, configurationId: `${recipe.source.configurationId}-changed` };
@@ -143,10 +142,8 @@ it.each(['hash', 'sourceDirty', 'lockHash', 'id', 'source'] as const)('rejects c
     return { ...result, recipe };
   });
   const put = vi.spyOn(inputs.store, 'put');
-  try {
-    await expect(verifyBuildReceipts(inputs.out, manifest, inputs.store, undefined, inputs)).rejects.toThrow('recipe or source revision changed');
-    expect(put).not.toHaveBeenCalled();
-  } finally { current.mockRestore(); put.mockRestore(); }
+  await expect(verifyBuildReceipts(inputs.out, manifest, inputs.store, undefined, inputs)).rejects.toThrow('recipe or source revision changed');
+  expect(put).not.toHaveBeenCalled();
 });
 
 it('rejects prebranch g-key receipts during finalize and receipt-only resume before payload mutation', async () => {

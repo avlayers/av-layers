@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
-import { sparseCoverageFromDense, type RegularLatLonGrid } from '@av/contracts';
+import { sparseCoverageFromDense } from '@av/contracts';
+import { latlon } from '../../../tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { prepareNativeProfiles } from './native-fields.js';
 import { profileRecordBytes, readProfileRecord, writeProfileRecord } from './profile-pack.js';
 import { nativeColumnCloudDiagnostics, nativeColumnWindAtHeight } from '@av/soaring';
 
 function fixture(width = 4, height = 3) {
-  const grid: RegularLatLonGrid = { kind: 'regular-latlon', width, height, wrapLongitude: false, earthRadiusM: 6371229, lon0: -100, lat0: 50, dx: 0.01, dy: -0.01 };
+  const grid = latlon({ width, height, lon0: -100, lat0: 50, dx: 0.01, dy: -0.01 });
   const cells = width * height, active = Uint32Array.from({ length: cells }, (_, i) => i);
   const frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00.000Z', 12, 1);
   const output = new Uint8Array(Math.ceil(cells / 8)).fill(255), halo = new Uint8Array(output.length);
@@ -67,8 +68,7 @@ it.each(['temperature', 'pressure', 'height'] as const)('preserves dependent int
   const decoded = readProfileRecord(bytes), restored = { ...input,
     levels: decoded.levels.map(level => ({ pressureHpa: level.pressureHpa, heightM: level.heightM ?? NaN, temperatureC: level.temperatureC ?? NaN,
       dewPointC: level.dewPointC, uMps: level.uWindMps, vMps: level.vWindMps })) };
-  expect(decoded.levels).toHaveLength(3);
-  expect(decoded.levels[1]!.uWindMps).toBe(20);
+  expect([decoded.levels.length, decoded.levels[1]!.uWindMps]).toEqual([3, 20]);
   expect(nativeColumnCloudDiagnostics(restored, 700).mixedLayerLclM).toBeNull();
   expect(nativeColumnCloudDiagnostics(restored, 700)).toEqual(nativeColumnCloudDiagnostics(input, 700));
   const wind = nativeColumnWindAtHeight(restored, 700);
@@ -78,56 +78,28 @@ it.each(['temperature', 'pressure', 'height'] as const)('preserves dependent int
 
 it('drops sub-unit quantization ties and marks non-hydrostatic pressure/height reversals as gaps instead of throwing', () => {
   const { frame: base, coverage } = fixture();
-  const pressurePa = [
-    new Float32Array(base.activeIndices.length).fill(95000),
-    new Float32Array(base.activeIndices.length).fill(90000),
-    new Float32Array(base.activeIndices.length).fill(85000),
-  ];
+  const pressurePa = [95000, 90000, 85000].map(pa => new Float32Array(base.activeIndices.length).fill(pa));
   const { pressureLevelsHpa: _unusedLevels, ...rest } = base;
-  const frame = {
-    ...rest,
-    pressurePa,
-    missing: { ...base.missing, pressure: pressurePa.map(() => new Uint8Array(base.activeIndices.length)) },
-  };
-
+  const frame = { ...rest, pressurePa, missing: { ...base.missing, pressure: pressurePa.map(() => new Uint8Array(base.activeIndices.length)) } };
+  const column = (cell: number, heights: number[], pressures?: number[]) => heights.forEach((height, level) => {
+    frame.hgtM[level]![cell] = height;
+    if (pressures) pressurePa[level]![cell] = pressures[level]!;
+  });
   // Cell 0: strictly monotonic float heights < 0.5 m apart (quantize to 600 m twice) -> drops duplicate sub-resolution row
-  frame.hgtM[0]![0] = 600.2;
-  frame.hgtM[1]![0] = 600.4;
-  frame.hgtM[2]![0] = 1100;
-
+  column(0, [600.2, 600.4, 1100]);
   // Cell 1: non-hydrostatic rotor pressure perturbation reversal (level 1 pressure > level 0 pressure) -> nulls offending pressure coordinate
-  pressurePa[0]![1] = 95000;
-  pressurePa[1]![1] = 95040;
-  pressurePa[2]![1] = 85000;
-
+  column(1, [frame.hgtM[0]![1]!, frame.hgtM[1]![1]!, frame.hgtM[2]![1]!], [95000, 95040, 85000]);
   // Cell 2: geopotential height reversal -> nulls offending height coordinate
-  frame.hgtM[0]![2] = 650;
-  frame.hgtM[1]![2] = 640;
-  frame.hgtM[2]![2] = 1100;
-
-  const profiles = prepareNativeProfiles(frame, coverage);
-  const subStep = readProfileRecord(Uint8Array.from(profiles.readRecord(0)));
-  expect(subStep.status).toBe('valid');
-  expect(subStep.levels.map(l => l.heightM)).toEqual([600, 1100]);
-
-  const rotorP = readProfileRecord(Uint8Array.from(profiles.readRecord(1)));
-  expect(rotorP.status).toBe('valid');
-  expect(rotorP.levels.map(l => l.pressureHpa)).toEqual([950, null, 850]);
-
-  const revH = readProfileRecord(Uint8Array.from(profiles.readRecord(2)));
-  expect(revH.status).toBe('valid');
-  expect(revH.levels.map(l => l.heightM)).toEqual([650, null, 1100]);
-
-  // Cell 3: quantized 0.1 hPa pressure tie at distinct ascending heights keeps the level with null pressure
-  pressurePa[0]![3] = 95002;
-  pressurePa[1]![3] = 94998; // both quantize to 950.0 hPa
-  pressurePa[2]![3] = 85000;
-  frame.hgtM[0]![3] = 600;
-  frame.hgtM[1]![3] = 635;
-  frame.hgtM[2]![3] = 1100;
-  const subStepP = readProfileRecord(Uint8Array.from(profiles.readRecord(3)));
+  column(2, [650, 640, 1100]);
+  const profiles = prepareNativeProfiles(frame, coverage), read = (cell: number) => readProfileRecord(Uint8Array.from(profiles.readRecord(cell)));
+  const subStep = read(0), rotorP = read(1), revH = read(2);
+  expect([subStep.status, rotorP.status, revH.status]).toEqual(['valid', 'valid', 'valid']);
+  expect([subStep.levels.map(l => l.heightM), rotorP.levels.map(l => l.pressureHpa), revH.levels.map(l => l.heightM)])
+    .toEqual([[600, 1100], [950, null, 850], [650, null, 1100]]);
+  // Cell 3: quantized 0.1 hPa pressure tie (both quantize to 950.0 hPa) at distinct ascending heights keeps the level with null pressure
+  column(3, [600, 635, 1100], [95002, 94998, 85000]);
+  const subStepP = read(3);
   expect(subStepP.levels).toHaveLength(3);
-  expect(subStepP.levels.map(l => l.heightM)).toEqual([600, 635, 1100]);
-  expect(subStepP.levels.map(l => l.pressureHpa)).toEqual([950, null, 850]);
+  expect([subStepP.levels.map(l => l.heightM), subStepP.levels.map(l => l.pressureHpa)]).toEqual([[600, 635, 1100], [950, null, 850]]);
 });
 

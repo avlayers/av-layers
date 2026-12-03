@@ -41,7 +41,7 @@ function syntheticField(): FieldMosaic {
   return { buildId: 'check', frame: 'f', layer: 'thermal-velocity', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
 }
 
-/** Stars from 0 to 5 in steps, drawn nearest, with hazard, hazard-share, unavailable and outside blocks. */
+/** Stars from 0 to 5 in steps, blended over rated cells, with hazard, hazard-share, unavailable and outside blocks. */
 function syntheticStars(): FieldMosaic {
   const n = SIZE * SIZE, { scale, offset } = FIELD_ENCODINGS['star-rating']!, values = new Uint16Array(n), flags = new Uint8Array(n);
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
@@ -71,6 +71,9 @@ function starCheck() {
   return check(mosaic.layer, mosaic, kind.picture(mosaic, 'star-rating', null, 'stone'), kind.ramp('star-rating', 'stone'));
 }
 
+/** Texel offsets around a sample that find an edge within about a pixel. */
+const EDGE_PROBES = [[0.06, 0], [-0.06, 0], [0, 0.06], [0, -0.06]] as const;
+
 async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: NumericPicture, ramp: Uint8Array): Promise<LiftMapCheck> {
   const parent = document.createElement('div');
   parent.style.cssText = `position:absolute;left:0;top:0;width:${CANVAS}px;height:${CANVAS}px`;
@@ -94,7 +97,7 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
   });
   const viewport = new MapView({ repeat: false }).makeViewport({ width: CANVAS, height: CANVAS, viewState });
   if (!viewport) throw new Error('Missing viewport');
-  const expected = new Uint8Array(4);
+  const expected = new Uint8Array(4), probe = new Uint8Array(4);
   let compared = 0, mismatched = 0, maxDiff = 0, sample: LiftMapCheck['sample'];
   const near = (value: number) => { const f = value - Math.floor(value); return f < 0.1 || f > 0.9; };
   for (let py = 1; py < CANVAS; py += 3) for (let px = 1; px < CANVAS; px += 3) {
@@ -102,6 +105,8 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
     const tx = (lon - grid.lon0) / grid.dx - mosaic.originX + 0.5, ty = (lat - grid.lat0) / grid.dy - mosaic.originY + 0.5;
     if (tx < 0.5 || ty < 0.5 || tx > SIZE - 0.5 || ty > SIZE - 0.5 || near(tx) || near(ty) || near(tx - 0.5) || near(ty - 0.5)) continue;
     colourTexel(picture, tx, ty, ramp, expected, 0, px, CANVAS - 1 - py);
+    // A band or hazard edge crossing this pixel: float32 on the GPU may land on either side, so only interiors compare.
+    if (EDGE_PROBES.some(([dx, dy]) => { colourTexel(picture, tx + dx, ty + dy, ramp, probe, 0, px, CANVAS - 1 - py); return probe.some((value, channel) => Math.abs(value - expected[channel]!) > TOLERANCE); })) continue;
     const a = expected[3]!, premultiplied = [expected[0]! * a / 255, expected[1]! * a / 255, expected[2]! * a / 255, a];
     const offset = ((CANVAS - 1 - py) * CANVAS + px) * 4, actual = [...pixels.subarray(offset, offset + 4)];
     const diff = Math.max(...premultiplied.map((value, channel) => Math.abs(value - actual[channel]!)));

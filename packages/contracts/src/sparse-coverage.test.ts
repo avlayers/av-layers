@@ -1,19 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createSparseCoverage, decodeSparseCoverage, encodeSparseCoverage, sparseCoverageFromDense, sparseCoverageLookup, type SparseCoverage } from './sparse-coverage.js';
+import { denseCoverage } from '../../../tests/science-fixtures.js';
 
 const gridHash = 'a1'.repeat(32);
 
-function dense(width: number, height: number, wrapLongitude: boolean, points: [number, number][]) {
-  const output = new Uint8Array(Math.ceil(width * height / 8)), halo = new Uint8Array(output.length);
-  const set = (bits: Uint8Array, x: number, y: number) => { const index = y * width + x; bits[Math.floor(index / 8)] |= 1 << (index % 8); };
-  const has = (bits: Uint8Array, x: number, y: number) => { const index = y * width + x; return (bits[Math.floor(index / 8)] & (1 << (index % 8))) !== 0; };
-  for (const [x, y] of points) set(output, x, y);
-  for (const [x, y] of points) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-    const px = wrapLongitude ? ((x + dx) % width + width) % width : x + dx, py = y + dy;
-    if (px >= 0 && px < width && py >= 0 && py < height && !has(output, px, py)) set(halo, px, py);
-  }
-  return { width, height, wrapLongitude, gridHash, output, halo, has };
-}
+const dense = (...args: Parameters<typeof denseCoverage>) => ({ ...denseCoverage(...args), gridHash });
 
 function clone(value: SparseCoverage): SparseCoverage {
   return { ...value, blockIds: value.blockIds.slice(), offsets: value.offsets.slice(), output: value.output.slice(), halo: value.halo.slice() };

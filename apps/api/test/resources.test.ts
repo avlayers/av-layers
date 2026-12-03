@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ByteCache, MaterializedReads, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead, MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
+import { ByteCache, MaterializedReads, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
+  MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson } from '../src/resources';
+import { cached, finish, gzipOnSend, response } from '../src/http';
+import { requestMetrics } from '../../../tests/api-env';
 
 describe('serving resource bounds', () => {
   it('admits five distinct point pages while bounding their combined reads', async () => {
@@ -31,7 +34,7 @@ describe('serving resource bounds', () => {
     try {
       const completions: Array<() => void> = [];
       const bucket = { get: () => new Promise<null>(resolve => completions.push(() => resolve(null))) } as unknown as R2Bucket;
-      const metrics = { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 };
+      const metrics = requestMetrics();
       const ctx = { metrics, waitUntil() {} };
       const first = getR2Object(bucket, 'first', ctx);
       time = 5;
@@ -97,7 +100,6 @@ describe('serving resource bounds', () => {
 });
 
 it('bounds JSON nesting and structural allocation while ignoring punctuation in strings', async () => {
-  const { parseBoundedJson } = await import('../src/resources');
   const bytes = (value: string) => new TextEncoder().encode(value);
   expect(parseBoundedJson(bytes(JSON.stringify({ text: '[]{}:,\\"'.repeat(5000) })))).toHaveProperty('text');
   expect(() => parseBoundedJson(bytes('['.repeat(33) + '0' + ']'.repeat(33)))).toThrow('nesting');
@@ -165,7 +167,6 @@ it('holds admission after a deadline until an uncancellable owner actually settl
 });
 
 it('rejects large flat object graphs before parsing and admits bounded realistic receipt structure', async () => {
-  const { parseBoundedJson } = await import('../src/resources');
   const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
   expect(() => parseBoundedJson(encode(Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`field${i}`, i]))), 65_536)).toThrow('property');
   const receipt = { version: 1, model: 'gfs', buildId: 'build-1', cycle: '2026-11-01T00:00:00Z', frames: Array.from({ length: 8 }, () => ({ fields: Array.from({ length: 53 }, () => ({ records: Array.from({ length: 13 }, () => ({ offset: 1, length: 2, field: 'TMP', level: 850 })) })) })) };
@@ -175,7 +176,6 @@ it('rejects large flat object graphs before parsing and admits bounded realistic
 });
 
 it('holds outgoing body permits until consumption or cancellation', async () => {
-  const { boundResponse } = await import('../src/resources');
   const responses = Array.from({ length: 4 }, () => boundResponse(new Response(new Uint8Array(1024 * 1024), { headers: { 'content-length': String(1024 * 1024) } })));
   expect(() => boundResponse(new Response('x'))).toThrow('Outgoing response');
   await responses[0].arrayBuffer();
@@ -185,7 +185,6 @@ it('holds outgoing body permits until consumption or cancellation', async () => 
 });
 
 it('admits a text response before allocating its encoded UTF-8 body', async () => {
-  const { response } = await import('../src/http');
   const holding = response(new Uint8Array(4 * 1024 * 1024), 'application/octet-stream');
   const encode = vi.spyOn(TextEncoder.prototype, 'encode');
   try {
@@ -201,7 +200,6 @@ it('admits a text response before allocating its encoded UTF-8 body', async () =
 });
 
 it('reserves cache-owned body sizes after Content-Length is stripped and rejects corrupt metadata', async () => {
-  const { boundCachedResponse, createBoundedResponse, forkResponseForCache } = await import('../src/resources');
   const size = 20 * 1024;
   const branches = forkResponseForCache(createBoundedResponse(size, () => new Response(new Uint8Array(size))));
   const bytes = await branches.cache.arrayBuffer();
@@ -216,9 +214,7 @@ it('reserves cache-owned body sizes after Content-Length is stripped and rejects
   }
 });
 
-
 it('reserves before body allocation and holds a stalled Cache API branch after its client finishes', async () => {
-  const { createBoundedResponse, forkResponseForCache } = await import('../src/resources');
   const size = 1024 * 1024;
   const branches = Array.from({ length: 4 }, () => forkResponseForCache(createBoundedResponse(size, () => new Response(new Uint8Array(size), { headers: { 'content-length': String(size) } }))));
   const allocate = vi.fn(() => new Response('x'));
@@ -231,7 +227,6 @@ it('reserves before body allocation and holds a stalled Cache API branch after i
 });
 
 it('reclaims a stalled cache branch at its deadline without releasing an active sibling early', async () => {
-  const { createBoundedResponse, forkResponseForCache } = await import('../src/resources');
   const size = 1024 * 1024;
   const branches = Array.from({ length: 4 }, () => forkResponseForCache(createBoundedResponse(size, () => new Response(new Uint8Array(size), { headers: { 'content-length': String(size) } })), 30));
   await Promise.all(branches.map(({ client }) => client.arrayBuffer()));
@@ -242,7 +237,6 @@ it('reclaims a stalled cache branch at its deadline without releasing an active 
 });
 
 it('releases outgoing body permits immediately when both forked branches complete without waiting for the deadline', async () => {
-  const { createBoundedResponse, forkResponseForCache } = await import('../src/resources');
   const size = 1024 * 1024;
   const branches = Array.from({ length: 4 }, () => forkResponseForCache(createBoundedResponse(size, () => new Response(new Uint8Array(size), { headers: { 'content-length': String(size) } })), 15_000));
   await Promise.all(branches.flatMap(({ client, cache }) => [client.arrayBuffer(), cache.arrayBuffer()]));
@@ -251,15 +245,12 @@ it('releases outgoing body permits immediately when both forked branches complet
 });
 
 it('keeps the original cache sibling readable when its client is forked again', async () => {
-  const { createBoundedResponse, forkResponseForCache } = await import('../src/resources');
   const first = forkResponseForCache(createBoundedResponse(3, () => new Response('abc')));
   const next = forkResponseForCache(first.client);
   expect(await Promise.all([first.cache.text(), next.client.text(), next.cache.text()])).toEqual(['abc', 'abc', 'abc']);
 });
 
 it('cancels a failed cache clone and returns its outgoing permit', async () => {
-  const { createBoundedResponse, forkResponseForCache } = await import('../src/resources');
-  const { finish } = await import('../src/http');
   const size = 1024 * 1024, cancel = vi.fn();
   for (let i = 0; i < 4; i++) {
     const bounded = createBoundedResponse(size, () => new Response(new ReadableStream({ cancel })));
@@ -272,7 +263,6 @@ it('cancels a failed cache clone and returns its outgoing permit', async () => {
 });
 
 it('cancels constructed responses and reclaims outgoing permits when expiry is discovered during finish', async () => {
-  const { finish, response } = await import('../src/http');
   const size = 1024 * 1024;
   for (let i = 0; i < 4; i++) {
     const future = new Date(Date.now() + 60_000).toISOString();
@@ -283,7 +273,6 @@ it('cancels constructed responses and reclaims outgoing permits when expiry is d
 });
 
 it('cancels an already constructed body when the build expires while awaiting its producer', async () => {
-  const { cached, finish, response } = await import('../src/http');
   const size = 1024 * 1024, start = Date.now(), clock = vi.spyOn(Date, 'now').mockReturnValue(start);
   const bodies: Response[] = [];
   try {
@@ -312,7 +301,6 @@ it('cancels an already constructed body when the build expires while awaiting it
   }
 });
 
-
 it('caps total coalesced waiters across keys and reclaims all permits after completion', async () => {
   const reads = new MaterializedReads<number>(16, 15_000, 32);
   let release!: (value: number) => void;
@@ -340,7 +328,6 @@ it('cancels one waiter without aborting the shared owner or its admission', asyn
   expect(await Promise.all([second, replacement])).toEqual([9, 9]);
   expect(await reads.run('other', async () => 1)).toBe(1);
 });
-
 
 it('aborts sibling reads when a coalesced loader fails and permits a clean retry', async () => {
   const reads = new MaterializedReads<Uint8Array[]>(1), cancel = vi.fn();
@@ -396,8 +383,8 @@ it('keeps queued deadlines absolute and does not release an active timed-out own
 
     // Queue-wait expiration increments metrics.queueTimeouts while active I/O timeout does not
     let finishActive!: (value: number) => void;
-    const ownerMetrics = { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 };
-    const waiterMetrics = { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 };
+    const ownerMetrics = requestMetrics();
+    const waiterMetrics = requestMetrics();
     const active = reads.run('active-timeout', () => new Promise(resolve => { finishActive = resolve; }), { waitUntil() {}, metrics: ownerMetrics }).catch(e => e);
     const waiting = reads.run('queue-timeout', async () => 5, { waitUntil() {}, metrics: waiterMetrics }).catch(e => e);
     await vi.advanceTimersByTimeAsync(100);
@@ -407,4 +394,17 @@ it('keeps queued deadlines absolute and does not release an active timed-out own
     expect(waiterMetrics).toMatchObject({ queueTimeouts: 1 });
     finishActive(4);
   } finally { vi.useRealTimers(); }
+});
+
+it('marks a 200 body for gzip and drops the plain length', () => {
+  const res = gzipOnSend(new Response(new Uint8Array(8), { headers: { 'content-length': '8', vary: 'Origin' } }));
+  expect(res.headers.get('content-encoding')).toBe('gzip');
+  expect(res.headers.has('content-length')).toBe(false);
+  expect(res.headers.get('vary')).toBe('Origin, Accept-Encoding');
+});
+
+it('leaves bodiless and non-200 responses alone', () => {
+  for (const res of [new Response(null, { status: 304 }), new Response(null), new Response('x', { status: 404 })]) {
+    expect(gzipOnSend(res).headers.has('content-encoding')).toBe(false);
+  }
 });

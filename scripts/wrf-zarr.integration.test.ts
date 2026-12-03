@@ -1,7 +1,6 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { gridToGeographic, manifestV5Schema, profileResponseSchema, sampleResponseV5Schema } from '@av/contracts';
 import { buildForecast } from '../apps/batch/src/build.js';
@@ -10,6 +9,7 @@ import { WRF_ZARR_CYCLE, WRF_ZARR_FIXTURE } from './fixtures/wrf-zarr-product.js
 import { createWrfFixtureStore } from './fixtures/wrf-zarr-store.js';
 import { denseFixtureMask, syntheticWholeDomain } from './fixtures/whole-domain.js';
 import { seedLocalBuild } from './sample-preview.js';
+import { okReader, startFixtureWorker } from '../tests/scripts-wrangler.js';
 import contract from '../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 
 it('builds producer-encoded Zarr into v5 and serves its tiles, samples and model-level profiles', async () => {
@@ -22,20 +22,9 @@ it('builds producer-encoded Zarr into v5 and serves its tiles, samples and model
     expect(manifest.frames).toHaveLength(2);
     const persistTo = join(root, 'state');
     await seedLocalBuild({ manifestPath, persistTo, trustedProduct: product });
-    const { unstable_dev } = await import('wrangler');
-    const worker = await unstable_dev(fileURLToPath(new URL('../apps/api/test/wrf-zarr-fixture-worker.ts', import.meta.url)), {
-      config: fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url)),
-      local: true, ip: '127.0.0.1', port: 0, inspectorPort: 0, persist: true, persistTo,
-      vars: { AV_LOCAL_DEVELOPMENT: 'true' }, envFiles: [], logLevel: 'error',
-      experimental: { disableExperimentalWarning: true, disableDevRegistry: true, watch: false, enableContainers: false }
-    });
+    const worker = await startFixtureWorker('wrf-zarr-fixture-worker.ts', persistTo);
     try {
-      const origin = `http://${worker.address}:${worker.port}`, pinned = `/v1/models/${product.modelId}/runs/${manifest.buildId}`;
-      const read = async (path: string) => {
-        const response = await fetch(origin + path, { signal: AbortSignal.timeout(5000) });
-        expect(response.status, response.ok ? path : await response.clone().text()).toBe(200);
-        return response;
-      };
+      const read = okReader(`http://${worker.address}:${worker.port}`), pinned = `/v1/models/${product.modelId}/runs/${manifest.buildId}`;
       await read(`/v1/models/${product.modelId}/latest?expand=manifest`);
       expect(await (await read('/v1/catalog')).json()).toMatchObject({ models: [expect.objectContaining({ model: product.modelId, available: true })] });
       expect(await (await read(`${pinned}/provenance?frame=f001`)).json()).toMatchObject({ receipt: {
@@ -44,9 +33,8 @@ it('builds producer-encoded Zarr into v5 and serves its tiles, samples and model
       } });
       const point = gridToGeographic(product.grid, 2, 1)!, query = `lat=${point.lat}&lon=${point.lon}&frame=f001`;
       const sample = sampleResponseV5Schema.parse(await (await read(`${pinned}/sample?${query}&layers=precip-rate,sfc-temp-c,usable-lift-agl`)).json());
-      expect(sample.frames[0]!.layers['precip-rate']).toMatchObject({ value: 1.75, status: 'valid' });
-      expect(sample.frames[0]!.layers['sfc-temp-c'].value).toBeCloseTo(20.725, 1);
-      expect(sample.frames[0]!.layers['usable-lift-agl'].surfaceId).toBe('fine');
+      expect(sample.frames[0]!.layers).toMatchObject({ 'precip-rate': { value: 1.75, status: 'valid' },
+        'sfc-temp-c': { value: expect.closeTo(20.725, 1) }, 'usable-lift-agl': { surfaceId: 'fine' } });
       const profile = profileResponseSchema.parse(await (await read(`${pinned}/profile?${query}`)).json());
       const column = profile.frames[0]!.profile;
       expect(column.modelTerrainM).toBe(107);

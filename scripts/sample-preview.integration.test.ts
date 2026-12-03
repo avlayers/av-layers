@@ -1,9 +1,9 @@
-import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
 import { frameProvenanceSchema, multiPointSampleResponseSchema, profileResponseSchema, sampleResponseV5Schema } from '@av/contracts';
 import { offlinePreviewFixture } from './fixtures/offline-preview.js';
 import { openLocalPreviewStore, seedLocalBuild } from './sample-preview.js';
 import { probeApi } from './smoke-api.js';
+import { okReader, startFixtureWorker } from '../tests/scripts-wrangler.js';
 
 it('persists a v5 build across local Worker sessions and serves its pinned artifacts', async () => {
   const fixture = await offlinePreviewFixture();
@@ -17,21 +17,10 @@ it('persists a v5 build across local Worker sessions and serves its pinned artif
       expect((await reopened.head(shard.key))?.size).toBe(shard.bytes);
     } finally { await reopened.dispose(); }
 
-    const { unstable_dev } = await import('wrangler');
-    const worker = await unstable_dev(fileURLToPath(new URL('../apps/api/test/fixture-worker.ts', import.meta.url)), {
-      config: fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url)),
-      local: true, ip: '127.0.0.1', port: 0, inspectorPort: 0, persist: true, persistTo: local.persistTo,
-      vars: { AV_LOCAL_DEVELOPMENT: 'true' }, envFiles: [], logLevel: 'error',
-      experimental: { disableExperimentalWarning: true, disableDevRegistry: true, watch: false, enableContainers: false }
-    });
+    const worker = await startFixtureWorker('fixture-worker.ts', local.persistTo);
     try {
-      const origin = `http://${worker.address}:${worker.port}`, { model, buildId } = local.manifest;
+      const origin = `http://${worker.address}:${worker.port}`, read = okReader(origin), { model, buildId } = local.manifest;
       const pinned = `/v1/models/${model}/runs/${buildId}`;
-      const read = async (path: string) => {
-        const response = await fetch(origin + path, { signal: AbortSignal.timeout(5000) });
-        expect(response.status, response.ok ? path : await response.clone().text()).toBe(200);
-        return response;
-      };
       expect(await (await read('/v1/catalog')).json()).toMatchObject({ models: [expect.objectContaining({ model })] });
       expect(await (await read(`/v1/models/${model}/latest?expand=manifest`)).json()).toMatchObject({ manifest: { buildId, version: 5 } });
       const sample = sampleResponseV5Schema.parse(await (await read(`${pinned}/sample?lat=40&lon=-100&frame=all&layers=usable-lift-agl,precip-rate`)).json());

@@ -1,8 +1,9 @@
 import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
-import { LAYERS, prepareGridGeometry, setBit, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid } from '@av/contracts';
-import { cellsFromRange, MAX_PREPARED_SAMPLES, packCells, planSample, prepareGridSampling, preparePointSampling, publishedReduction, sampleCells, sampleGrid, samplingCovered, unpackCells } from './sampler.js';
-const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: 2, height: 2, lon0: 0, lat0: 1, dx: 1, dy: -1, wrapLongitude: false };
+import { LAYERS, prepareGridGeometry, setBit, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid, type LambertConformalGrid } from '@av/contracts';
+import { cellsFromRange, MAX_PREPARED_SAMPLES, packCells, planSample, prepareGridSampling, preparePointSampling, publishedReduction, sampleCells, sampleGrid, samplingCovered, unpackCells, type Sample } from './sampler.js';
+import { cellMask, emptySample, latlon } from '../../../tests/science-fixtures.js';
+const grid: Grid = latlon({ width: 2, height: 2, lat0: 1 });
 describe('scalar sampling', () => {
   it('interpolates physical no-lift with terrain as MSL reference', () => {
     const flags = Uint8Array.of(SUPPORT_PARCEL_CROSSING, STATUS_NO_LIFT | SUPPORT_PROFILE_TOP, STATUS_NO_LIFT, STATUS_NO_LIFT);
@@ -13,7 +14,7 @@ describe('scalar sampling', () => {
     expect(sampleGrid(grid, msl, 0, 0.5, 'usable-lift-msl')).toMatchObject({ value: null, status: STATUS_NO_LIFT });
   });
   it.each(['dense-grid', 'packed-grid', 'dense-points', 'packed-points'])('retains terrain MSL for rendering while preserving statuses and public samples (%s)', mode => {
-    const mask = { grid, output: Uint8Array.of(15), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+    const mask = cellMask(grid);
     const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
     const field = { values: Float32Array.of(100, 300, 200, 400), flags: Uint8Array.of(5, 0, 1, 0),
       ...(mode.startsWith('packed') ? { coverage } : {}) };
@@ -54,7 +55,7 @@ describe('scalar sampling', () => {
     expect(sampleGrid(grid, field, 1, 0, spec).value).toBe(17);
     expect(sampleGrid(grid, field, 1, 0.5, spec).value).toBe(150);
     expect(sampleGrid(grid, field, 1, 0.5, 'usable-lift-msl').value).toBe(200);
-    const mask = { grid, output: Uint8Array.of(15), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+    const mask = cellMask(grid);
     const prepared = prepareGridSampling(mask, Float64Array.of(1), Float64Array.of(0.5));
     const result = { value: null as number | null, status: 3, support: 0, interpolated: false };
     prepared.bind(field, spec)(0, 0, result);
@@ -66,7 +67,7 @@ describe('scalar sampling', () => {
       for (const [lat, lon, expected] of [[0.5, 0.5, 0.5 * sign], [0.9, 0.1, 0.5 * sign], [0.1, 0.9, null]] as const) {
         const sample = sampleGrid(grid, field, lat, lon, 'bl-convergence');
         expect(sample).toMatchObject({ value: expected, status: expected === null ? STATUS_NO_LIFT : STATUS_VALID, interpolated: false });
-        const mask = { grid, output: Uint8Array.of(15), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+        const mask = cellMask(grid);
         const result = { value: null as number | null, status: 3, support: 0, interpolated: false };
         prepareGridSampling(mask, Float64Array.of(lat), Float64Array.of(lon)).bind(field, 'bl-convergence')(0, 0, result);
         expect(result).toEqual(sample);
@@ -163,12 +164,27 @@ describe('scalar sampling', () => {
   });
 });
 
+/** Grid and paired point samplers agree with the scalar reference at every pair; one assertion per comparison kind. */
+function expectPairedParity(sample: (x: number, y: number, out: Sample) => void, point: (x: number, y: number, out: Sample) => void, width: number,
+  lats: Float64Array, lons: Float64Array, reference: (lat: number, lon: number) => Sample) {
+  const grid: Sample[] = [], pairs: Sample[] = [];
+  for (let i = 0; i < lats.length; i++) {
+    const actual = emptySample(), pair = emptySample();
+    sample(i % width, Math.floor(i / width), actual); point(i, 0, pair);
+    grid.push(actual); pairs.push(pair);
+  }
+  expect(grid).toEqual(Array.from(lats, (lat, i) => reference(lat, lons[i]!)));
+  expect(pairs).toEqual(grid);
+}
+
 describe('point sampling', () => {
   const coverage = (target: Grid): CoverageMask => {
     const bytes = Math.ceil(target.width * target.height / 8);
     return { grid: target, output: new Uint8Array(bytes).fill(255), halo: new Uint8Array(bytes), tiles: Uint8Array.of(1), maxZoom: 0 };
   };
-  const result = () => ({ value: null as number | null, status: 3, support: 0, interpolated: false });
+  const result = emptySample;
+  const lambert8 = (): LambertConformalGrid => ({ kind: 'lambert-conformal', earthRadiusM: 6371229, width: 8, height: 8, centralMeridianDeg: 10,
+    latitudeOfOriginDeg: 40, standardParallel1Deg: 38, standardParallel2Deg: 42, x0M: 0, y0M: 0, dxM: 1000, dyM: -1000, wrapLongitude: false });
   it('uses stored MSL elevations at the center and continuously up to a cell edge when the build opts in', () => {
     const mask = coverage(grid), layer = 'usable-lift-msl';
     const field = { values: Float32Array.of(410, 100, 300, 200), flags: Uint8Array.of(0, STATUS_NO_LIFT | SUPPORT_PROFILE_TOP, 0, 0) };
@@ -200,8 +216,7 @@ describe('point sampling', () => {
     const latitudes = Float64Array.of(1, 0, 1, 0.25, 1.5, -0.1);
     const longitudes = Float64Array.of(0, 1, 1, 0.5, 0, 0.5);
     const prepared = preparePointSampling(mask, latitudes, longitudes);
-    expect(prepared.width).toBe(latitudes.length);
-    expect(prepared.height).toBe(1);
+    expect([prepared.width, prepared.height]).toEqual([latitudes.length, 1]);
     for (let i = 0; i < latitudes.length; i++) {
       const out = result();
       prepared.bind(field, layer)(i, 0, out);
@@ -218,7 +233,7 @@ describe('point sampling', () => {
     expect(() => preparePointSampling({ ...mask, output: new Uint8Array(0) }, lats, lons)).toThrow('Coverage size');
   });
   it('matches scalar sampling through Lambert geometry', () => {
-    const lambert: Grid = { kind: 'lambert-conformal', earthRadiusM: 6371229, width: 8, height: 8, centralMeridianDeg: 10, latitudeOfOriginDeg: 40, standardParallel1Deg: 38, standardParallel2Deg: 42, x0M: 0, y0M: 0, dxM: 1000, dyM: -1000, wrapLongitude: false };
+    const lambert = lambert8();
     const geometry = prepareGridGeometry(lambert), mask = coverage(lambert);
     const latitudes: number[] = [], longitudes: number[] = [];
     for (const [x, y] of [[2.25, 2.25], [5.5, 4.5], [7, 7], [3, 6.75]]) {
@@ -234,9 +249,7 @@ describe('point sampling', () => {
     }
   });
   it('refreshes Lambert geometry when the grid origin changes', () => {
-    const lambert: Grid = { kind: 'lambert-conformal', earthRadiusM: 6371229, width: 8, height: 8,
-      centralMeridianDeg: 10, latitudeOfOriginDeg: 40, standardParallel1Deg: 38, standardParallel2Deg: 42,
-      x0M: 0, y0M: 0, dxM: 1000, dyM: -1000, wrapLongitude: false };
+    const lambert = lambert8();
     const { lat, lon } = prepareGridGeometry(lambert).gridToGeographic(3, 3)!;
     const latitudes = Float64Array.of(lat), longitudes = Float64Array.of(lon);
     const dense = coverage(lambert);
@@ -289,18 +302,14 @@ describe('point sampling', () => {
         const sample = prepared.bind(field, layer), point = paired.bind(field, layer);
         for (let round = 0; round < 2; round++) {
           field.values[8] += 1;
-          for (let i = 0; i < pairedLatitudes.length; i++) {
-            const actual = result(), pair = result();
-            sample(i % longitudes.length, Math.floor(i / longitudes.length), actual); point(i, 0, pair);
-            expect(actual).toEqual(sampleGrid(grid, field, pairedLatitudes[i], pairedLongitudes[i], layer, samplingMask));
-            expect(pair).toEqual(actual);
-          }
+          expectPairedParity(sample, point, longitudes.length, pairedLatitudes, pairedLongitudes,
+            (lat, lon) => sampleGrid(grid, field, lat, lon, layer, samplingMask));
         }
       }
     }
   });
   it('matches projected and point sampling at exact half-cell coordinates and the wrapped seam tie', () => {
-    const lambert: Grid = { kind: 'lambert-conformal', earthRadiusM: 6371229, width: 8, height: 8, centralMeridianDeg: 10, latitudeOfOriginDeg: 40, standardParallel1Deg: 38, standardParallel2Deg: 42, x0M: 0, y0M: 0, dxM: 1000, dyM: -1000, wrapLongitude: false };
+    const lambert = lambert8();
     const geometry = prepareGridGeometry(lambert), mask = coverage(lambert);
     const field = { values: Float32Array.from({ length: 64 }, (_, i) => i * 10), flags: new Uint8Array(64) };
     for (const [column, row] of [[0, 0], [2, 3], [6, 6], [7, 7]]) {
@@ -311,7 +320,7 @@ describe('point sampling', () => {
       expect(projected).toEqual(paired);
       expect(paired).toEqual(sampleGrid(lambert, field, point.lat, point.lon, 'precip-rate', mask));
     }
-    const wrap: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: 4, height: 4, lon0: 0, lat0: 3, dx: 1, dy: -1, wrapLongitude: true };
+    const wrap = latlon({ width: 4, height: 4, lat0: 3, wrapLongitude: true });
     const wrapMask = coverage(wrap), wrapField = { values: Float32Array.from({ length: 16 }, (_, i) => i + 1), flags: new Uint8Array(16) };
     wrapMask.output.fill(0); for (const index of [0, 4]) setBit(wrapMask.output, index);
     for (const [lat, lon] of [[2.5, 0.5], [1.5, 3.5]]) {
@@ -323,11 +332,8 @@ describe('point sampling', () => {
     }
   });
   it('matches grid, point and scalar sampling on rotated-latlon grids and refreshes cached geometry on mutation', () => {
-    const rotated: Grid = {
-      kind: 'rotated-latlon', width: 6, height: 6, earthRadiusM: 6371229,
-      lon0: -14.82, lat0: -12.3025, dx: 0.0225, dy: 0.0225,
-      southPoleLatDeg: -36.0885, southPoleLonDeg: -114.695, wrapLongitude: false
-    };
+    const rotated: Grid = { kind: 'rotated-latlon', width: 6, height: 6, earthRadiusM: 6371229, lon0: -14.82, lat0: -12.3025, dx: 0.0225, dy: 0.0225,
+      southPoleLatDeg: -36.0885, southPoleLonDeg: -114.695, wrapLongitude: false };
     const geometry = prepareGridGeometry(rotated), mask = coverage(rotated);
     mask.output.fill(0);
     for (let i = 0; i < 36; i++) setBit(i % 5 ? mask.output : mask.halo, i);
@@ -344,13 +350,8 @@ describe('point sampling', () => {
         flags: Uint8Array.from({ length: 36 }, (_, i) => i % 7 === 0 ? STATUS_UNAVAILABLE : i % 11 === 0 ? STATUS_NO_LIFT : 0),
         ...('coverage' in samplingMask ? { coverage: samplingMask.coverage } : {}) };
       const sample = prepared.bind(field, 'usable-lift-msl'), point = paired.bind(field, 'usable-lift-msl');
-      for (let i = 0; i < pairedLatitudes.length; i++) {
-        const actual = result(), pair = result();
-        sample(i % longitudes.length, Math.floor(i / longitudes.length), actual);
-        point(i, 0, pair);
-        expect(actual).toEqual(sampleGrid(rotated, field, pairedLatitudes[i], pairedLongitudes[i], 'usable-lift-msl', samplingMask));
-        expect(pair).toEqual(actual);
-      }
+      expectPairedParity(sample, point, longitudes.length, pairedLatitudes, pairedLongitudes,
+        (lat, lon) => sampleGrid(rotated, field, lat, lon, 'usable-lift-msl', samplingMask));
     }
     const { lat, lon } = geometry.gridToGeographic(3, 3)!;
     expect(planSample(rotated, lat, lon)?.contributors.map(cell => cell.index)).toEqual([21]);
@@ -364,9 +365,9 @@ describe('point sampling', () => {
 describe('stored weather scalars', () => {
   it('returns the stored cloud and CAPE value at a native grid node', () => {
     const field = { values: Float32Array.of(0, 100, 250, Number.NaN), flags: Uint8Array.of(0, 0, 0, STATUS_UNAVAILABLE) };
-    expect(sampleGrid(grid, field, 1 - 1e-11, 1e-11, 'cloud-cover-total')).toMatchObject({ value: 0, status: STATUS_VALID, interpolated: false });
-    expect(sampleGrid(grid, field, 1 - 1e-11, 1 - 1e-11, 'cloud-cover-low')).toMatchObject({ value: 100, status: STATUS_VALID, interpolated: false });
-    expect(sampleGrid(grid, field, 1e-11, 1e-11, 'cape-jkg')).toMatchObject({ value: 250, status: STATUS_VALID, interpolated: false });
-    expect(sampleGrid(grid, field, 1e-11, 1 - 1e-11, 'cape-jkg')).toMatchObject({ value: null, status: STATUS_UNAVAILABLE });
+    expect([sampleGrid(grid, field, 1 - 1e-11, 1e-11, 'cloud-cover-total'), sampleGrid(grid, field, 1 - 1e-11, 1 - 1e-11, 'cloud-cover-low'),
+      sampleGrid(grid, field, 1e-11, 1e-11, 'cape-jkg'), sampleGrid(grid, field, 1e-11, 1 - 1e-11, 'cape-jkg')]).toMatchObject([
+      { value: 0, status: STATUS_VALID, interpolated: false }, { value: 100, status: STATUS_VALID, interpolated: false },
+      { value: 250, status: STATUS_VALID, interpolated: false }, { value: null, status: STATUS_UNAVAILABLE }]);
   });
 });

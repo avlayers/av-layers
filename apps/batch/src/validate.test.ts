@@ -1,7 +1,6 @@
 import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures.js';
 import { loadCoverage } from './coverage.js';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, validateSampleFlags, type CoverageMask, type ProductDefinition } from '@av/contracts';
@@ -14,6 +13,9 @@ import { forecastFrame } from './frame-build.js';
 import { createShardedSamplePackWriter } from './sample-pack-v5.js';
 import { runConcurrent, sha256, validateBuild, validateSampleGroup } from './validate.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+
+const tempRoot = temporaryRoots();
 
 describe('build provenance validation', () => {
   async function fixture(registered: ProductDefinition = INDEXED_PRODUCT, useAllHours = false) {
@@ -24,7 +26,7 @@ describe('build provenance validation', () => {
       descriptors: createWholeDomainDescriptors(product), recipe: createRecipeIdentity(product, 'a'.repeat(64)),
       frames: hours.map(hour => forecastFrame(cycle, hour, product.intervalHours)), layers: [...product.layers] });
     for (const surface of manifest.surfaces) surface.coverage.maxZoom = mask.maxZoom;
-    const root = await mkdtemp(join(tmpdir(), 'av-validate-'));
+    const root = await tempRoot('validate');
     const key = `builds/${manifest.model}/${manifest.buildId}/provenance.json`;
     const frames = await Promise.all(manifest.frames.map(async frame => {
       const hour = Number(frame.id.slice(1)), frameKey = `builds/${manifest.model}/${manifest.buildId}/provenance/${frame.id}.json`;
@@ -45,70 +47,56 @@ describe('build provenance validation', () => {
 
   it.each(['missing key', 'missing hash', 'wrong key', 'invalid hash'])('rejects an invalid reference: %s', async defect => {
     const { root, manifest, mask, product } = await fixture();
-    try {
-      if (defect === 'missing key') delete (manifest.source as Record<string, unknown>).provenanceKey;
-      if (defect === 'missing hash') delete (manifest.source as Record<string, unknown>).provenanceSha256;
-      if (defect === 'wrong key') manifest.source.provenanceKey = 'builds/gfs/another/provenance.json';
-      if (defect === 'invalid hash') manifest.source.provenanceSha256 = 'invalid';
-      await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(defect === 'wrong key' ? { message: 'Invalid provenance reference' } : { name: 'ZodError' });
-    } finally { await rm(root, { recursive: true, force: true }); }
+    if (defect === 'missing key') delete (manifest.source as Record<string, unknown>).provenanceKey;
+    if (defect === 'missing hash') delete (manifest.source as Record<string, unknown>).provenanceSha256;
+    if (defect === 'wrong key') manifest.source.provenanceKey = 'builds/gfs/another/provenance.json';
+    if (defect === 'invalid hash') manifest.source.provenanceSha256 = 'invalid';
+    await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(defect === 'wrong key' ? { message: 'Invalid provenance reference' } : { name: 'ZodError' });
   });
 
   it.each(['missing', 'corrupt'])('rejects the %s receipt itself, not a missing forecast artifact', async defect => {
     const { root, manifest, mask, product, key } = await fixture();
-    try {
-      if (defect === 'missing') await rm(join(root, key));
-      else await writeFile(join(root, key), 'corrupt receipt');
-      await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(defect === 'missing'
-        ? { code: 'ENOENT', path: join(root, key) }
-        : { message: `Invalid provenance hash ${key}` });
-    } finally { await rm(root, { recursive: true, force: true }); }
+    if (defect === 'missing') await rm(join(root, key));
+    else await writeFile(join(root, key), 'corrupt receipt');
+    await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(defect === 'missing'
+      ? { code: 'ENOENT', path: join(root, key) }
+      : { message: `Invalid provenance hash ${key}` });
   });
 
   it.each(['cycle', 'model', 'buildId', 'version'] as const)('rejects a hash-valid wrong %s before reading artifacts', async field => {
     const { root, manifest, mask, product, key, receipt } = await fixture();
-    try {
-      const values = { cycle: '2026-10-29T00:00:00.000Z', model: 'hrrr', buildId: 'another', version: 99 };
-      const bytes = Buffer.from(JSON.stringify({ ...receipt, [field]: values[field] }));
-      manifest.source.provenanceSha256 = sha256(bytes);
-      await writeFile(join(root, key), bytes);
-      const expected = field === 'version'
-        ? { name: 'ZodError', issues: expect.arrayContaining([expect.objectContaining({ path: ['version'] })]) }
-        : { message: 'Provenance does not match manifest' };
-      await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(expected);
-    } finally { await rm(root, { recursive: true, force: true }); }
+    const values = { cycle: '2026-10-29T00:00:00.000Z', model: 'hrrr', buildId: 'another', version: 99 };
+    const bytes = Buffer.from(JSON.stringify({ ...receipt, [field]: values[field] }));
+    manifest.source.provenanceSha256 = sha256(bytes);
+    await writeFile(join(root, key), bytes);
+    const expected = field === 'version'
+      ? { name: 'ZodError', issues: expect.arrayContaining([expect.objectContaining({ path: ['version'] })]) }
+      : { message: 'Provenance does not match manifest' };
+    await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(expected);
   });
 
   it('rejects hash-valid invalid JSON before artifact reads', async () => {
     const { root, manifest, mask, product, key } = await fixture();
-    try {
-      const bytes = Buffer.from('not JSON');
-      manifest.source.provenanceSha256 = sha256(bytes);
-      await writeFile(join(root, key), bytes);
-      await expect(validateBuild(root, manifest, mask, product)).rejects.toBeInstanceOf(SyntaxError);
-    } finally { await rm(root, { recursive: true, force: true }); }
+    const bytes = Buffer.from('not JSON');
+    manifest.source.provenanceSha256 = sha256(bytes);
+    await writeFile(join(root, key), bytes);
+    await expect(validateBuild(root, manifest, mask, product)).rejects.toBeInstanceOf(SyntaxError);
   });
 
   it('admits valid sidecar provenance and continues to artifact validation', async () => {
     const { root, manifest, mask, product } = await fixture();
-    try {
-      await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject({ code: 'ENOENT', path: join(root, manifest.surfaces[0]!.coverage.maskKey) });
-    } finally { await rm(root, { recursive: true, force: true }); }
+    await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject({ code: 'ENOENT', path: join(root, manifest.surfaces[0]!.coverage.maskKey) });
   });
 
   it('rejects unfiltered night frames for a regional-daylight product', async () => {
     const { root, manifest, mask, product } = await fixture(SPLIT_PRODUCT, true);
-    try {
-      await expect(validateBuild(root, manifest, mask, product)).rejects.toThrow('Incomplete frame set');
-    } finally { await rm(root, { recursive: true, force: true }); }
+    await expect(validateBuild(root, manifest, mask, product)).rejects.toThrow('Incomplete frame set');
   });
 
   it('rejects legacy inline provenance without the required immutable sidecar', async () => {
     const { root, manifest, mask, product, receipt } = await fixture();
-    try {
-      const raw = { ...manifest, source: { provider: 'noaa', frames: receipt.frames } };
-      await expect(validateBuild(root, raw, mask, product)).rejects.toMatchObject({ name: 'ZodError' });
-    } finally { await rm(root, { recursive: true, force: true }); }
+    const raw = { ...manifest, source: { provider: 'noaa', frames: receipt.frames } };
+    await expect(validateBuild(root, raw, mask, product)).rejects.toMatchObject({ name: 'ZodError' });
   });
 });
 
@@ -153,58 +141,54 @@ describe('packed sample and concurrent archive validation', () => {
       if (outside < 0 && !getBit(mask.output, i) && !getBit(mask.halo, i)) outside = i;
     }
     expect(outside).toBeGreaterThanOrEqual(0);
-    const dir = await mkdtemp(join(tmpdir(), 'av-validate-'));
-    try {
-      const path = join(dir, 'samples.bin');
-      await writeFile(path, packCells(field));
-      const bytes = await readFile(path);
-      expect(bytes.length).toBe(width * height * CELL_BYTES);
-      expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).not.toThrow();
-      const restored = unpackCells(bytes), lat = INDEXED_GRID.lat0 + Math.floor(output / width) * INDEXED_GRID.dy, lon = INDEXED_GRID.lon0 + (output % width) * INDEXED_GRID.dx;
-      expect(isCovered(mask, lat, lon + 0.1)).toBe(true);
-      const sample = sampleGrid(INDEXED_GRID, restored, lat, lon + 0.1, 'precip-rate', mask);
-      expect(sample).toMatchObject({ status: STATUS_VALID, interpolated: true });
-      expect(sample.value).toBeCloseTo(2.8);
-      expect(isCovered(mask, lat, lon + 0.25)).toBe(false);
-      expect(sampleGrid(INDEXED_GRID, restored, lat, lon + 0.25, 'precip-rate', mask).status).toBe(STATUS_OUTSIDE);
-      bytes[outside * CELL_BYTES + 4] = STATUS_VALID;
-      expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).toThrow('Sample coverage mismatch');
-      bytes[outside * CELL_BYTES + 4] = STATUS_OUTSIDE;
-      bytes[output * CELL_BYTES + 4] = STATUS_OUTSIDE;
-      expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).toThrow('Sample coverage mismatch');
-      expect([mask.output, mask.halo, mask.tiles].map(sha256)).toEqual(hashes);
-      expect(describeCoverage(mask, INDEXED_PRODUCT).hash).toBe(coverageHash);
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    const dir = await tempRoot('validate');
+    const path = join(dir, 'samples.bin');
+    await writeFile(path, packCells(field));
+    const bytes = await readFile(path);
+    expect(bytes.length).toBe(width * height * CELL_BYTES);
+    expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).not.toThrow();
+    const restored = unpackCells(bytes), lat = INDEXED_GRID.lat0 + Math.floor(output / width) * INDEXED_GRID.dy, lon = INDEXED_GRID.lon0 + (output % width) * INDEXED_GRID.dx;
+    expect(isCovered(mask, lat, lon + 0.1)).toBe(true);
+    const sample = sampleGrid(INDEXED_GRID, restored, lat, lon + 0.1, 'precip-rate', mask);
+    expect(sample).toMatchObject({ status: STATUS_VALID, interpolated: true });
+    expect(sample.value).toBeCloseTo(2.8);
+    expect(isCovered(mask, lat, lon + 0.25)).toBe(false);
+    expect(sampleGrid(INDEXED_GRID, restored, lat, lon + 0.25, 'precip-rate', mask).status).toBe(STATUS_OUTSIDE);
+    bytes[outside * CELL_BYTES + 4] = STATUS_VALID;
+    expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).toThrow('Sample coverage mismatch');
+    bytes[outside * CELL_BYTES + 4] = STATUS_OUTSIDE;
+    bytes[output * CELL_BYTES + 4] = STATUS_OUTSIDE;
+    expect(() => validateSampleFlags(bytes, width * height * CELL_BYTES, 'precip-rate', mask, path)).toThrow('Sample coverage mismatch');
+    expect([mask.output, mask.halo, mask.tiles].map(sha256)).toEqual(hashes);
+    expect(describeCoverage(mask, INDEXED_PRODUCT).hash).toBe(coverageHash);
   });
 
   it('checks sparse records for invalid flags, coverage, length and digest', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'av-validate-pack-'));
-    try {
-      const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 3, lon0: -180, lat0: 1, dx: 90, dy: -1, wrapLongitude: false };
-      const mask: CoverageMask = { grid, output: new Uint8Array(2), halo: new Uint8Array(2), tiles: Uint8Array.of(1), maxZoom: 0 };
-      setBit(mask.output, 0); setBit(mask.halo, 3);
-      const coverage = nativeSparseMask(mask).coverage;
-      const layout = prepareShardedSamplePackLayout(grid, coverage.blockIds, 1);
-      const writer = createShardedSamplePackWriter(layout, coverage, { root, model: 'gfs', buildId: 'test', surfaceId: 'native' });
-      const flags = new Uint8Array(12).fill(STATUS_OUTSIDE); flags[0] = 0; flags[3] = 0;
-      await writer.writeChannel(0, { values: new Float32Array(12).fill(2), flags });
-      const [shard] = await writer.finish();
-      const path = join(root, shard!.key), original = await readFile(path);
-      const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT);
-      const validate = (sha256 = shard!.sha256, channels = 1) => validateSampleGroup(root, { grid, layers: ['precip-rate'] }, coverage, descriptors,
-        { channels, shards: [{ ...shard!, sha256 }] });
-      await expect(validate()).resolves.toBeUndefined();
-      for (const [offset, flag, message] of [[4, 1, 'lift flags'], [9, 0, 'coverage'], [4, 128, 'lift flags']] as const) {
-        const corrupt = Buffer.from(original); corrupt[offset] = flag; await writeFile(path, corrupt);
-        await expect(validate(sha256(corrupt))).rejects.toThrow(message);
-      }
-      const corrupt = Buffer.from(original); corrupt.writeFloatLE(NaN, 0); await writeFile(path, corrupt);
-      await expect(validate(sha256(corrupt))).rejects.toThrow('non-finite');
-      await writeFile(path, original.subarray(0, -1));
-      await expect(validate()).rejects.toThrow('changed length');
-      await writeFile(path, original);
-      await expect(validate('0'.repeat(64))).rejects.toThrow('hash');
-      await expect(validate(undefined, 2)).rejects.toThrow('layout');
-    } finally { await rm(root, { recursive: true, force: true }); }
+    const root = await tempRoot('validate-pack');
+    const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 3, lon0: -180, lat0: 1, dx: 90, dy: -1, wrapLongitude: false };
+    const mask: CoverageMask = { grid, output: new Uint8Array(2), halo: new Uint8Array(2), tiles: Uint8Array.of(1), maxZoom: 0 };
+    setBit(mask.output, 0); setBit(mask.halo, 3);
+    const coverage = nativeSparseMask(mask).coverage;
+    const layout = prepareShardedSamplePackLayout(grid, coverage.blockIds, 1);
+    const writer = createShardedSamplePackWriter(layout, coverage, { root, model: 'gfs', buildId: 'test', surfaceId: 'native' });
+    const flags = new Uint8Array(12).fill(STATUS_OUTSIDE); flags[0] = 0; flags[3] = 0;
+    await writer.writeChannel(0, { values: new Float32Array(12).fill(2), flags });
+    const [shard] = await writer.finish();
+    const path = join(root, shard!.key), original = await readFile(path);
+    const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT);
+    const validate = (sha256 = shard!.sha256, channels = 1) => validateSampleGroup(root, { grid, layers: ['precip-rate'] }, coverage, descriptors,
+      { channels, shards: [{ ...shard!, sha256 }] });
+    await expect(validate()).resolves.toBeUndefined();
+    for (const [offset, flag, message] of [[4, 1, 'lift flags'], [9, 0, 'coverage'], [4, 128, 'lift flags']] as const) {
+      const corrupt = Buffer.from(original); corrupt[offset] = flag; await writeFile(path, corrupt);
+      await expect(validate(sha256(corrupt))).rejects.toThrow(message);
+    }
+    const corrupt = Buffer.from(original); corrupt.writeFloatLE(NaN, 0); await writeFile(path, corrupt);
+    await expect(validate(sha256(corrupt))).rejects.toThrow('non-finite');
+    await writeFile(path, original.subarray(0, -1));
+    await expect(validate()).rejects.toThrow('changed length');
+    await writeFile(path, original);
+    await expect(validate('0'.repeat(64))).rejects.toThrow('hash');
+    await expect(validate(undefined, 2)).rejects.toThrow('layout');
   });
 });

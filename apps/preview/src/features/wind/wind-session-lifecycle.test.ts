@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPreparationBudget, type PreparationBudget, type PreparationLease } from '@av/client';
 import { WindCapacityError, type WindPreparedGrid } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
@@ -80,6 +80,8 @@ vi.mock('@av/client/wind', () => {
 import { createWindSession, type WindSession } from './wind-session';
 
 const opened: WindSession[] = [];
+const run = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => {
   for (const session of opened.splice(0)) session.destroy();
   vi.useRealTimers(); wind.sources.length = 0; wind.preparations.length = 0;
@@ -108,18 +110,25 @@ function harness(budget?: PreparationBudget) {
   return { session, state, field, cache, publish, setBounds(value: number[]) { bounds = value; } };
 }
 
+/** A session whose 40-frame horizon has loaded and prepared, optionally under an 18 kB budget. */
+async function settled(budgeted = true) {
+  const budget = createPreparationBudget(18_000), f = harness(budgeted ? budget : undefined);
+  f.session.update(); await run(1000);
+  return { budget, f };
+}
+
 async function resolveHorizon() {
   for (let wave = 0; wave < 12; wave++) {
     for (const source of wind.sources) if (!source.request?.finerThan && !source.settled) source.resolve?.('ready');
-    await vi.advanceTimersByTimeAsync(10);
+    await run(10);
   }
 }
 
 it.each(['numeric', 'preparation'] as const)('continues the coarse horizon after an optional %s upgrade fails', async resource => {
-  vi.useFakeTimers(); wind.overview = wind.deferredLoads = true;
+  wind.overview = wind.deferredLoads = true;
   const budget = createPreparationBudget(20000), held = budget.reserve('other', 10000)!;
   const f = harness(budget); f.session.update(); wind.sources[0]!.resolve!('ready');
-  await vi.advanceTimersByTimeAsync(150);
+  await run(150);
   const upgrade = wind.sources.find(source => source.request?.finerThan)!;
   expect(upgrade).toBeDefined();
   upgrade.reject!(new WindCapacityError(undefined, resource));
@@ -128,15 +137,15 @@ it.each(['numeric', 'preparation'] as const)('continues the coarse horizon after
   expect(wind.sources.filter(source => source.request?.finerThan)).toHaveLength(1);
   if (resource === 'numeric') { f.cache.allocatedBytes--; f.cache.onRelease?.(); }
   else held.release();
-  await vi.advanceTimersByTimeAsync(200);
+  await run(200);
   expect(wind.sources.filter(source => source.request?.finerThan)).toHaveLength(2);
   held.release();
 });
 
 it.each(['time', 'view', 'build', 'height'] as const)('cancels an upgrade on %s change and ignores its late failure', async change => {
-  vi.useFakeTimers(); wind.overview = wind.deferredLoads = true;
+  wind.overview = wind.deferredLoads = true;
   const f = harness(); f.session.update(); wind.sources[0]!.resolve!('ready');
-  await vi.advanceTimersByTimeAsync(150);
+  await run(150);
   const upgrade = wind.sources.find(source => source.request?.finerThan)!;
   if (change === 'time') f.state.selectedFrame = 'f1';
   else if (change === 'view') f.setBounds([46, 40, 47, 41]);
@@ -152,56 +161,54 @@ it.each(['time', 'view', 'build', 'height'] as const)('cancels an upgrade on %s 
 });
 
 it('keeps only the latest pending height eligible for installation', async () => {
-  vi.useFakeTimers(); const f = harness();
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  const { f } = await settled(false);
   wind.deferredHeights.add(500); wind.deferredHeights.add(1000);
   f.state.height = 500; f.session.heightChanged('surface');
   const old = wind.preparations[0]!;
   f.state.height = 1000; f.session.heightChanged(500);
   const current = wind.preparations[1]!;
   expect(old.signal.aborted).toBe(true);
-  current.resolve(); await vi.advanceTimersByTimeAsync(0);
+  current.resolve(); await run(0);
   expect(f.session.installed?.height).toBe(1000);
-  old.resolve(); await vi.advanceTimersByTimeAsync(0);
+  old.resolve(); await run(0);
   expect(f.session.installed?.height).toBe(1000);
   expect(f.session.ready.get('f0')?.has(500)).toBe(false);
 });
 
 it('cancels an upgrade preparation when the height changes and ignores its late grid', async () => {
-  vi.useFakeTimers(); wind.overview = true;
-  const f = harness(); f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  wind.overview = true;
+  const { f } = await settled(false);
   const upgrade = wind.sources.find(source => source.request?.finerThan)!;
   wind.deferredHeights.add('surface');
-  upgrade.resolve!('ready'); await vi.advanceTimersByTimeAsync(0);
+  upgrade.resolve!('ready'); await run(0);
   const preparation = wind.preparations.find(item => item.source === upgrade)!;
   expect(preparation).toBeDefined();
   f.state.height = 500; f.session.heightChanged('surface');
   expect(preparation.signal.aborted).toBe(true);
   expect(upgrade.disposed).toBeGreaterThan(0);
-  preparation.resolve(); await vi.advanceTimersByTimeAsync(1000);
+  preparation.resolve(); await run(1000);
   expect(f.session.installed?.source).not.toBe(upgrade);
   expect(f.session.installed?.height).toBe(500);
   expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
 });
 
 it('cancels a parked viewport preparation before its late completion', async () => {
-  vi.useFakeTimers(); const f = harness(); f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  const { f } = await settled(false);
   wind.deferredHeights.add(500);
   f.state.height = 500; f.session.heightChanged('surface'); const old = wind.preparations[0]!;
   wind.deferredHeights.clear(); f.setBounds([46, 40, 47, 41]); f.session.update();
   expect(old.signal.aborted).toBe(true);
-  await vi.advanceTimersByTimeAsync(1000); const current = f.session.installed?.source;
-  old.resolve(); await vi.advanceTimersByTimeAsync(0);
+  await run(1000); const current = f.session.installed?.source;
+  old.resolve(); await run(0);
   expect(f.session.installed?.source).toBe(current);
   expect(f.session.installed?.source).not.toBe(old.source);
 });
 
 it('trims historical heights under pressure while preserving every active-height frame', async () => {
-  vi.useFakeTimers(); const budget = createPreparationBudget(18000), f = harness(budget);
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
-  f.state.height = 500; f.session.heightChanged('surface'); await vi.advanceTimersByTimeAsync(1000);
+  const { budget, f } = await settled();
+  f.state.height = 500; f.session.heightChanged('surface'); await run(1000);
   expect(budget.used).toBe(16000);
-  f.state.height = 1000; f.session.heightChanged(500); await vi.advanceTimersByTimeAsync(1000);
+  f.state.height = 1000; f.session.heightChanged(500); await run(1000);
   expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
   expect(wind.sources).toHaveLength(40);
   expect(wind.sources.every(source => source.disposed === 0)).toBe(true);
@@ -210,22 +217,21 @@ it('trims historical heights under pressure while preserving every active-height
 });
 
 it('completes source disposal and unsubscription when clearing the field throws', async () => {
-  vi.useFakeTimers(); const budget = createPreparationBudget(18000), f = harness(budget);
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  const { budget, f } = await settled();
   f.field.clear.mockImplementation(() => { throw new Error('lost graphics context'); });
   expect(() => f.session.destroy()).toThrow('lost graphics context');
   expect(wind.sources.every(source => source.disposed > 0)).toBe(true);
   expect(budget.used).toBe(0);
   expect(f.cache.onRelease).toBeNull();
   const count = wind.sources.length;
-  await vi.advanceTimersByTimeAsync(1000); f.session.update();
+  await run(1000); f.session.update();
   expect(wind.sources).toHaveLength(count);
 });
 
 it('contains an async display failure, keeps healthy data and retries on the next intent', async () => {
-  vi.useFakeTimers(); const f = harness();
+  const f = harness();
   f.field.install.mockImplementationOnce(() => { throw new Error('GPU installation failed'); });
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  f.session.update(); await run(1000);
   expect(f.field.install).toHaveBeenCalledOnce();
   expect(f.session.installed).toBeNull();
   expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
@@ -238,9 +244,9 @@ it('contains an async display failure, keeps healthy data and retries on the nex
 });
 
 it('contains a clear failure while an async selected frame replaces the installed frame', async () => {
-  vi.useFakeTimers(); wind.deferredLoads = true;
+  wind.deferredLoads = true;
   const f = harness(); f.session.update(); wind.sources[0]!.resolve!('ready');
-  await vi.advanceTimersByTimeAsync(10);
+  await run(10);
   expect(f.session.installed?.frame).toBe('f0');
   f.state.selectedFrame = 'f1'; f.session.update();
   f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed'); });
@@ -256,13 +262,12 @@ it('contains a clear failure while an async selected frame replaces the installe
 });
 
 it('keeps an outgoing viewport source owned when clearing its graphics fails', async () => {
-  vi.useFakeTimers(); const budget = createPreparationBudget(18000), f = harness(budget);
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  const { budget, f } = await settled();
   const previous = f.session.installed!.source;
   f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed during pan'); });
   f.setBounds([46, 40, 47, 41]);
   expect(() => f.session.update()).not.toThrow();
-  await vi.advanceTimersByTimeAsync(1000);
+  await run(1000);
   expect(f.session.installed?.source).not.toBe(previous);
   expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
   f.session.destroy();
@@ -271,13 +276,12 @@ it('keeps an outgoing viewport source owned when clearing its graphics fails', a
 });
 
 it('installs an adopted upgrade when clearing the outgoing graphics fails', async () => {
-  vi.useFakeTimers(); wind.overview = true;
-  const budget = createPreparationBudget(18000), f = harness(budget);
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  wind.overview = true;
+  const { budget, f } = await settled();
   const upgrade = wind.sources.find(source => source.request?.finerThan)!;
   expect(f.session.installed?.frame).toBe('f0');
   f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed during upgrade'); });
-  upgrade.resolve!('ready'); await vi.advanceTimersByTimeAsync(0);
+  upgrade.resolve!('ready'); await run(0);
   expect(f.session.installed?.source).toBe(upgrade);
   expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
   f.session.destroy();
@@ -285,15 +289,15 @@ it('installs an adopted upgrade when clearing the outgoing graphics fails', asyn
 });
 
 it.each(['numeric', 'preparation'] as const)('retries %s admission when the first cache eviction frees capacity', async resource => {
-  vi.useFakeTimers(); wind.deferredLoads = true;
-  const budget = createPreparationBudget(18000), cached = budget.reserve('unreferenced-wind', 1024)!;
+  wind.deferredLoads = true;
+  const budget = createPreparationBudget(18_000), cached = budget.reserve('unreferenced-wind', 1024)!;
   const f = harness(budget);
   f.cache.evictUnreferenced.mockImplementationOnce(() => {
     f.cache.allocatedBytes = 0; cached.release(); return 1024;
   });
   f.session.update();
   wind.sources[0]!.reject!(new WindCapacityError(undefined, resource));
-  await vi.advanceTimersByTimeAsync(0);
+  await run(0);
   expect(f.session.preparation.limited).toBe(false);
   expect(wind.sources.filter(source => source.frame === 'f0')).toHaveLength(2);
   await resolveHorizon();
@@ -303,14 +307,14 @@ it.each(['numeric', 'preparation'] as const)('retries %s admission when the firs
 });
 
 it('keeps a cleared session idle when a completed preparation finalizer is still queued', async () => {
-  vi.useFakeTimers(); wind.deferredHeights.add('surface');
-  const budget = createPreparationBudget(18000), f = harness(budget);
-  f.session.update(); await vi.advanceTimersByTimeAsync(0);
+  wind.deferredHeights.add('surface');
+  const budget = createPreparationBudget(18_000), f = harness(budget);
+  f.session.update(); await run(0);
   expect(wind.preparations).toHaveLength(1);
   wind.preparations[0]!.resolve();
   await Promise.resolve();
   f.session.clear();
-  await vi.advanceTimersByTimeAsync(1000);
+  await run(1000);
   expect(f.session.resident).toBe(false);
   expect(wind.sources).toHaveLength(1);
   expect(wind.sources[0]!.disposed).toBeGreaterThan(0);
@@ -318,8 +322,7 @@ it('keeps a cleared session idle when a completed preparation finalizer is still
 });
 
 it.each(['height', 'raster'] as const)('contains a graphics clear failure during a %s transition', async transition => {
-  vi.useFakeTimers(); const budget = createPreparationBudget(18000), f = harness(budget);
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
+  const { budget, f } = await settled();
   f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed during transition'); });
   if (transition === 'height') f.state.height = 1500;
   else f.state.selectedFrame = 'f1';
@@ -327,7 +330,7 @@ it.each(['height', 'raster'] as const)('contains a graphics clear failure during
     ? f.session.heightChanged('surface')
     : f.session.showHour({ build: f.state.build, frame: f.state.selectedFrame });
   expect(change).not.toThrow();
-  await vi.advanceTimersByTimeAsync(1000);
+  await run(1000);
   expect(f.session.installed).toBeNull();
   expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
   f.session.update();
@@ -337,12 +340,10 @@ it.each(['height', 'raster'] as const)('contains a graphics clear failure during
 });
 
 it.each(['clear', 'destroy'] as const)('does not revive a session when graphics installation calls %s', async action => {
-  vi.useFakeTimers(); const budget = createPreparationBudget(18000), f = harness(budget);
+  const budget = createPreparationBudget(18_000), f = harness(budget);
   f.field.install.mockImplementationOnce(() => f.session[action]());
-  f.session.update(); await vi.advanceTimersByTimeAsync(1000);
-  expect(f.session.installed === null).toBe(true);
-  expect(f.session.displayed).toBe(false);
-  expect(f.session.resident).toBe(false);
+  f.session.update(); await run(1000);
+  expect([f.session.installed === null, f.session.displayed, f.session.resident]).toEqual([true, false, false]);
   expect(f.publish.displayed).toHaveBeenLastCalledWith(false);
   expect(f.publish.status).toHaveBeenLastCalledWith('unavailable');
   expect(wind.sources).toHaveLength(1);

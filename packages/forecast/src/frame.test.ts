@@ -1,12 +1,16 @@
 import { expect, it } from 'vitest';
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid } from '@av/contracts';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP } from '@av/contracts';
+import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame, FRAME_BRANCH, type FrameDiagnostics } from './frame.js';
 import { validateNormalizedFrame, type ModelLevelFrame, type NormalizedFrame } from './inputs.js';
 
-const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: 1, height: 1, lon0: 0, lat0: 0, dx: 1, dy: -1, wrapLongitude: false };
-const mask: CoverageMask = { grid, output: Uint8Array.of(1), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
+const grid = latlon(), mask = cellMask(grid);
 const layers = ['usable-lift-msl', 'usable-lift-agl'] as const;
+/** [flags, value] of the first cell of each lift layer. */
+const firstCells = (fields: ReturnType<typeof deriveFrame>) => layers.map(layer => [fields[layer]!.flags[0], fields[layer]!.values[0]]);
+/** [branch, ceiling, buoyancy] of the first cell. */
+const firstDiagnostics = (diagnostic: FrameDiagnostics) => [diagnostic.branch[0], diagnostic.ceilingMslM[0], diagnostic.buoyancyM2S3[0]];
 
 function inversionFrame(): ModelLevelFrame {
   const frame = normalizedFixtureFrame(grid, Uint32Array.of(0), '2026-06-21T00:00:00Z', 12, 1);
@@ -29,11 +33,8 @@ it.each([undefined, 'invalid'])('rejects %s time for daylight-gated lift only', 
 it.each([100, 500])('preserves a Float32-neutral column with its first level at %s m', firstLevel => {
   const frame = normalizedFixtureFrame(grid, Uint32Array.of(0), '2026-06-21T00:00:00Z', 12, 1);
   const heights = [firstLevel, ...[500, 1000, 1500, 2000, 2500, 3000, 3500, 4000].filter(height => height > firstLevel)];
-  frame.terrainM[0] = 0;
-  frame.temp2mK[0] = 293.15;
-  frame.specificHumidity2mKgKg[0] = 0.005;
-  frame.sensibleHeatFluxWm2[0] = 250;
-  frame.latentHeatFluxWm2[0] = 50;
+  [frame.terrainM[0], frame.temp2mK[0], frame.specificHumidity2mKgKg[0], frame.sensibleHeatFluxWm2[0], frame.latentHeatFluxWm2[0]] =
+    [0, 293.15, 0.005, 250, 50];
   frame.pressureLevelsHpa = heights.map((_, i) => 990 - i * 40);
   frame.hgtM = heights.map(height => Float32Array.of(height));
   frame.tempK = heights.map(height => Float32Array.of(293.15 - 0.0098 * height));
@@ -44,22 +45,14 @@ it.each([100, 500])('preserves a Float32-neutral column with its first level at 
   for (const deltaK of [0, 2 ** -15]) {
     frame.temp2mK[0] = surfaceK + deltaK;
     const fields = deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
-    expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.profileTop);
-    expect(diagnostic.ceilingMslM[0]).toBe(4000);
-    for (const layer of layers) {
-      expect(fields[layer]!.flags[0]).toBe(STATUS_VALID | SUPPORT_PROFILE_TOP);
-      expect(fields[layer]!.values[0]).toBe(4000);
-    }
+    expect(firstDiagnostics(diagnostic).slice(0, 2)).toEqual([FRAME_BRANCH.profileTop, 4000]);
+    expect(firstCells(fields)).toEqual(layers.map(() => [STATUS_VALID | SUPPORT_PROFILE_TOP, 4000]));
   }
-
   frame.temp2mK[0] = surfaceK;
   frame.tempK[0][0] += 0.001;
   const stable = deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
   expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.surfaceStable);
-  for (const layer of layers) {
-    expect(stable[layer]!.flags[0]).toBe(STATUS_NO_LIFT);
-    expect(stable[layer]!.values[0]).toBe(0);
-  }
+  expect(firstCells(stable)).toEqual(layers.map(() => [STATUS_NO_LIFT, 0]));
 });
 
 it('preserves a missing pressure observation instead of bridging an inversion into valid lift', () => {
@@ -67,14 +60,9 @@ it('preserves a missing pressure observation instead of bridging an inversion in
   const complete = deriveFrame(frame, mask, { layers });
   expect(complete['usable-lift-agl']!.flags[0]).toBe(STATUS_VALID | SUPPORT_PARCEL_CROSSING);
   expect(complete['usable-lift-agl']!.values[0]).toBeCloseTo(135.53, 2);
-
   frame.missing.pressure![1][0] = 1;
   expect(() => validateNormalizedFrame(frame, frame.activeIndices, grid, 3, layers, 'model-levels')).not.toThrow();
-  const missing = deriveFrame(frame, mask, { layers });
-  for (const layer of layers) {
-    expect(missing[layer]!.flags[0]).toBe(STATUS_UNAVAILABLE);
-    expect(missing[layer]!.values[0]).toBeNaN();
-  }
+  expect(firstCells(deriveFrame(frame, mask, { layers }))).toEqual(layers.map(() => [STATUS_UNAVAILABLE, NaN]));
 });
 
 it.each([0, -1, NaN])('keeps invalid above-ground pressure %s unavailable', pressure => {
@@ -108,8 +96,7 @@ it('exposes the level-screening jump at model terrain', () => {
   const diagnostic = diagnostics();
   frame.terrainM[0] = 499;
   deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.surfaceStable);
-  expect(diagnostic.ceilingMslM[0] - 499).toBe(0);
+  expect([diagnostic.branch[0], diagnostic.ceilingMslM[0] - 499]).toEqual([FRAME_BRANCH.surfaceStable, 0]);
   frame.terrainM[0] = 500;
   deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
   expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.parcelCrossing);
@@ -128,15 +115,12 @@ function diagnostics(cells = 1): FrameDiagnostics {
   return { ceilingMslM: new Float32Array(cells), buoyancyM2S3: new Float32Array(cells), branch: new Uint8Array(cells) };
 }
 
-function isobaricFrame(): NormalizedFrame {
-  return normalizedFixtureFrame(grid, Uint32Array.of(0), '2026-06-21T00:00:00Z', 12, 1);
-}
+const isobaricFrame = (): NormalizedFrame => normalizedFixtureFrame(grid, Uint32Array.of(0), '2026-06-21T00:00:00Z', 12, 1);
 
 it.each(['isobaric', 'model-levels'] as const)('keeps %s layer bytes unchanged with diagnostics enabled', coordinate => {
   const frame = coordinate === 'isobaric' ? isobaricFrame() : inversionFrame();
   const before = structuredClone(frame);
-  const without = deriveFrame(frame, mask, { layers });
-  const diagnostic = diagnostics();
+  const without = deriveFrame(frame, mask, { layers }), diagnostic = diagnostics();
   const withDiagnostics = deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
   for (const layer of layers) {
     expect(Buffer.from(withDiagnostics[layer]!.values.buffer)).toEqual(Buffer.from(without[layer]!.values.buffer));
@@ -166,21 +150,14 @@ it('distinguishes non-convective, profile-top and surface-stable depth diagnosti
   const diagnostic = diagnostics();
   frame.tempK.forEach((values, i) => { values[0] = 273.15 + [17, 12, 7][i]; });
   deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.surfaceStable);
-  expect(diagnostic.ceilingMslM[0]).toBe(frame.terrainM[0]);
-  expect(diagnostic.buoyancyM2S3[0]).toBe(0);
-
+  expect(firstDiagnostics(diagnostic)).toEqual([FRAME_BRANCH.surfaceStable, frame.terrainM[0], 0]);
   frame.tempK.forEach((values, i) => { values[0] = 273.15 + [10, 0, -10][i]; });
   deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.profileTop);
-  expect(diagnostic.ceilingMslM[0]).toBe(1600);
-
+  expect(firstDiagnostics(diagnostic).slice(0, 2)).toEqual([FRAME_BRANCH.profileTop, 1600]);
   frame.sensibleHeatFluxWm2[0] = 0;
   frame.latentHeatFluxWm2[0] = 0;
   deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.nonConvective);
-  expect(diagnostic.ceilingMslM[0]).toBe(frame.terrainM[0]);
-  expect(diagnostic.buoyancyM2S3[0]).toBe(0);
+  expect(firstDiagnostics(diagnostic)).toEqual([FRAME_BRANCH.nonConvective, frame.terrainM[0], 0]);
 });
 
 it('clears unavailable and outside slots when caller-owned diagnostics are reused', () => {
@@ -192,10 +169,8 @@ it('clears unavailable and outside slots when caller-owned diagnostics are reuse
   diagnostic.buoyancyM2S3.fill(999);
   diagnostic.branch.fill(99);
   deriveFrame(frame, largerMask, { layers, diagnostics: diagnostic });
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.parcelCrossing);
-  expect(diagnostic.ceilingMslM[1]).toBeNaN();
-  expect(diagnostic.buoyancyM2S3[1]).toBeNaN();
-  expect(diagnostic.branch[1]).toBe(FRAME_BRANCH.unavailable);
+  expect([diagnostic.branch[0], diagnostic.branch[1], diagnostic.ceilingMslM[1], diagnostic.buoyancyM2S3[1]])
+    .toEqual([FRAME_BRANCH.parcelCrossing, FRAME_BRANCH.unavailable, NaN, NaN]);
   frame.missing.temp2m[0] = 1;
   const without = deriveFrame(frame, largerMask, { layers });
   const withDiagnostics = deriveFrame(frame, largerMask, { layers, diagnostics: diagnostic });
@@ -209,26 +184,16 @@ it('records skipped darkness without physics and preserves published outcomes', 
   const frame = normalizedFixtureFrame(grid, Uint32Array.of(0), '2026-06-21T00:00:00Z', 0, 1);
   const diagnostic = diagnostics();
   expect(deriveFrame(frame, mask, { layers, diagnostics: diagnostic })).toEqual(deriveFrame(frame, mask, { layers }));
-  const dark = deriveFrame(frame, mask, { layers, diagnostics: diagnostic });
-  expect(dark['usable-lift-msl']!.values[0]).toBe(frame.terrainM[0]);
-  expect(dark['usable-lift-agl']!.values[0]).toBe(0);
-  for (const layer of layers) expect(dark[layer]!.flags[0]).toBe(STATUS_NO_LIFT);
-  expect(diagnostic.ceilingMslM[0]).toBeNaN();
-  expect(diagnostic.buoyancyM2S3[0]).toBeNaN();
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.skippedDark);
+  expect(firstCells(deriveFrame(frame, mask, { layers, diagnostics: diagnostic }))).toEqual([[STATUS_NO_LIFT, frame.terrainM[0]], [STATUS_NO_LIFT, 0]]);
+  expect(firstDiagnostics(diagnostic)).toEqual([FRAME_BRANCH.skippedDark, NaN, NaN]);
   frame.missing.terrain[0] = 1;
   expect(deriveFrame(frame, mask, { layers, diagnostics: diagnostic })).toEqual(deriveFrame(frame, mask, { layers }));
-  expect(diagnostic.ceilingMslM[0]).toBeNaN();
-  expect(diagnostic.buoyancyM2S3[0]).toBeNaN();
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.skippedDark);
-
+  expect(firstDiagnostics(diagnostic)).toEqual([FRAME_BRANCH.skippedDark, NaN, NaN]);
   const day = isobaricFrame();
   day.tempK[0][0] = 290.15;
   day.missing.temp[0][0] = 1;
   expect(deriveFrame(day, mask, { layers, diagnostics: diagnostic })).toEqual(deriveFrame(day, mask, { layers }));
-  expect(diagnostic.ceilingMslM[0]).toBeNaN();
-  expect(diagnostic.buoyancyM2S3[0]).toBeNaN();
-  expect(diagnostic.branch[0]).toBe(FRAME_BRANCH.unavailable);
+  expect(firstDiagnostics(diagnostic)).toEqual([FRAME_BRANCH.unavailable, NaN, NaN]);
 });
 
 it('rejects invalid diagnostics before modifying caller arrays or source data', () => {

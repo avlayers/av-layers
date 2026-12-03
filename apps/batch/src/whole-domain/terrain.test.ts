@@ -1,6 +1,5 @@
 import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, sparseCoverageFromDense, type CoverageMask, type ProductDefinition, type RegularLatLonGrid } from '@av/contracts';
@@ -10,6 +9,9 @@ import { createTerrainReader } from '../terrain/reader.js';
 import { seedTerrainCatalog, TerrainTestStorage } from '../terrain/test-fixtures.js';
 import { prepareWholeDomain } from './prepare.js';
 import { ensureWholeDomainTerrain, loadWholeDomainTerrain } from './terrain.js';
+import { temporaryRoots } from '../../../../tests/batch-fixtures.js';
+
+const tempRoot = temporaryRoots();
 
 vi.mock('../terrain/source.js', async importOriginal => ({ ...await importOriginal<typeof import('../terrain/source.js')>(), verifyTerrainCatalogInventory: async () => {} }));
 vi.mock('../terrain/reader.js', async importOriginal => ({
@@ -22,12 +24,11 @@ vi.mock('../terrain/reader.js', async importOriginal => ({
   }))
 }));
 
-const temporary: string[] = [];
 beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
-afterEach(async () => { vi.restoreAllMocks(); await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 async function fixture() {
-  const out = await mkdtemp(join(tmpdir(), 'av-whole-domain-terrain-')); temporary.push(out);
+  const out = await tempRoot('whole-domain-terrain');
   const native: RegularLatLonGrid = { kind: 'regular-latlon', width: 3, height: 2, earthRadiusM: 6371229,
     lon0: 0.25, lat0: 0.75, dx: 0.25, dy: -0.25, wrapLongitude: false };
   const product: ProductDefinition = { ...INDEXED_PRODUCT, grid: native, terrainSubdivisionFactor: 2,

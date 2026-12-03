@@ -82,8 +82,10 @@ describe('declarative workflows', () => {
         if (typeof step.run === 'string') expect(step.run).not.toMatch(/operations forecast|operations deploy|pnpm forecast/);
       }
     }
-    const verification = list(record(record(workflow('ci.yml').jobs).verify).steps).map(record);
-    expect(verification.some(step => step.run === 'pnpm verify')).toBe(true);
+    const ci = record(workflow('ci.yml').jobs);
+    const verification = list(record(ci.verify).steps).map(record);
+    expect(verification.some(step => step.run === 'pnpm verify:ci')).toBe(true);
+    expect(list(record(ci.integration).steps).map(record).some(step => step.run === 'pnpm test:integration')).toBe(true);
     expect(verification.some(step => typeof step.run === 'string' && step.run.includes('--with rasterio==1.4.3 --with numpy==2.2.6'))).toBe(true);
   });
 

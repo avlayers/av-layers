@@ -1,24 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CoverageMask } from '@av/contracts';
 import { validateArchive } from './validate.js';
 import { encodeWebp } from './webp.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+
+const tempRoot = temporaryRoots();
 
 const mask: CoverageMask = {
   grid: { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 1, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, wrapLongitude: false },
   output: new Uint8Array([1]), halo: new Uint8Array(1), tiles: new Uint8Array([1]), maxZoom: 0
 };
-const temporary: string[] = [];
-afterEach(async () => { await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
 async function archiveWithTile(bytes: Uint8Array): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'av-archive-'));
-  temporary.push(root);
+  const root = await tempRoot('archive');
   const input = join(root, 'fixture.mbtiles'), output = join(root, 'fixture.pmtiles');
   const db = new DatabaseSync(input);
   try {

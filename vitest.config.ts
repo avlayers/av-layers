@@ -5,7 +5,7 @@ const include = ['{packages,apps,scripts,tests}/**/*.test.{ts,tsx}'];
 const integration = [
   '{packages,apps,scripts,tests}/**/*.integration.test.ts',
   'apps/api/test/{runtime,wind-data}.test.ts',
-  'apps/batch/src/{archive,raster-pool,render,whole-domain-v5}.test.ts',
+  'apps/batch/src/{archive,cli,raster-pool,render,whole-domain-v5,wind-data}.test.ts',
   'scripts/sample-preview.test.ts'
 ];
 

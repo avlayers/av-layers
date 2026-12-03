@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/index';
 import { reserveAllocation } from '../src/resources';
+import { apiRequest, encodeJson, narrowBounds, waitContext, workerEnv } from '../../../tests/api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 type Fixture = ReturnType<typeof createV5Fixture>;
@@ -28,17 +29,15 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW)
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function call(fixture: Fixture, path: string, options: { app?: ReturnType<typeof createApp>; cache?: 'off'; method?: string; deploymentId?: string } = {}): Promise<Response> {
-  const pending: Promise<unknown>[] = [];
-  const response = await (options.app ?? fixture.app).fetch(new Request(`https://api.test${path}`, { method: options.method, headers: { 'cf-connecting-ip': '192.0.2.1' } }), {
-    BUCKET: fixture.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) }, AV_RESPONSE_CACHE: options.cache, AV_DEPLOYMENT_ID: options.deploymentId
-  }, { waitUntil(promise) { pending.push(promise); } });
+  const owners = waitContext(), env = workerEnv(fixture.bucket, { AV_RESPONSE_CACHE: options.cache, AV_DEPLOYMENT_ID: options.deploymentId });
+  const response = await (options.app ?? fixture.app).fetch(apiRequest(path, { method: options.method }), env, owners.ctx);
   const bytes = await response.arrayBuffer();
-  await Promise.all(pending);
+  await Promise.all(owners.owners);
   return new Response(response.status === 304 ? null : bytes, { status: response.status, headers: response.headers });
 }
 const metadata = ['/v1/catalog', '/v1/models/gfs/latest', '/v1/models/gfs/latest?expand=manifest', '/v1/models/gfs/runs'];
 const pointer = (fixture: Fixture) => JSON.parse(new TextDecoder().decode(fixture.objects.get('catalog/gfs/latest.json')!));
-const writePointer = (fixture: Fixture, value: unknown) => fixture.objects.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify(value)));
+const writePointer = (fixture: Fixture, value: unknown) => fixture.objects.set('catalog/gfs/latest.json', encodeJson(value));
 
 it.each(metadata)('reuses bounded edge responses while browsers revalidate: %s', async path => {
   const fixture = createV5Fixture();
@@ -123,7 +122,7 @@ it('validates deployed products before hits and separates compatible configurati
   const fixture = createV5Fixture();
   await call(fixture, '/v1/models/gfs/latest?expand=manifest');
   const matches = cache.matches;
-  const invalid = createApp({ products: { gfs: { ...fixture.product, bounds: [fixture.product.bounds[0], fixture.product.bounds[1], fixture.product.bounds[2] - 1, fixture.product.bounds[3]] } } });
+  const invalid = createApp({ products: { gfs: narrowBounds(fixture.product) } });
   const rejected = await call(fixture, '/v1/models/gfs/latest?expand=manifest', { app: invalid });
   expect(rejected.status).toBe(503);
   expect(rejected.headers.get('cache-control')).toBe('no-store');
@@ -169,7 +168,7 @@ it.each(['publication-invalid', 'publication-incomplete', 'not-retained'] as con
   else {
     const current = JSON.parse(new TextDecoder().decode(other.objects.get(pointerKey)!));
     current.retained[0].expiresAt = new Date(NOW).toISOString();
-    fixture.objects.set(pointerKey, new TextEncoder().encode(JSON.stringify(current)));
+    fixture.objects.set(pointerKey, encodeJson(current));
   }
   const first = await call(fixture, '/v1/catalog', { app });
   expect(first.status).toBe(200);
@@ -191,7 +190,7 @@ it('marks only the catalog build expiring during edge lookup unavailable', async
   const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
   const expiry = new Date(NOW + 2000).toISOString();
   writePointer(fixture, { ...pointer(fixture), retained: [{ ...pointer(fixture).retained[0], expiresAt: expiry }] });
-  fixture.objects.set(`builds/gfs/${fixture.buildId}/manifest.json`, new TextEncoder().encode(JSON.stringify({ ...fixture.manifest, expiresAt: expiry })));
+  fixture.objects.set(`builds/gfs/${fixture.buildId}/manifest.json`, encodeJson({ ...fixture.manifest, expiresAt: expiry }));
   for (const [key, value] of other.objects) fixture.objects.set(key, value);
   const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } });
   expect((await call(fixture, '/v1/catalog', { app })).status).toBe(200);

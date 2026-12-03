@@ -6,6 +6,7 @@ import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, s
   type LayerId, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { deriveSoaringViews } from '@av/soaring';
 import { profileRecordBytes } from '@av/forecast';
+import { jsonResponse } from '../../../tests/client-fetch.js';
 
 const expiresAt = '2026-11-02T00:00:00.000Z';
 const created = '2026-11-01T00:00:00.000Z';
@@ -120,7 +121,6 @@ function samplePayload() {
   });
 }
 
-const jsonResponse = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
 interface ExtendedManifest {
   frames: Array<Record<string, unknown> & { id: string }>;
@@ -196,9 +196,13 @@ function extendedFetch(payload: { manifest: ExtendedManifest }, profile?: Return
   });
 }
 
+const apiWith = (fetchImpl: typeof fetch, options: { retryDelayMs?: number } = {}) => new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created), ...options });
+/** Answers `/latest` with `payload` and every other request with `body()`. */
+const latestOr = (payload: unknown, body: () => unknown) => vi.fn<typeof fetch>(async input => jsonResponse(String(input).includes('/latest') ? payload : body()));
+const request = { lat: 0.5, lon: 0.5, frames: ['h001'] as const, layers: ['precip-rate'] as const };
 function client(payload: () => unknown = latestPayload) {
   const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(payload()));
-  return { fetchImpl, client: new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) }) };
+  return { fetchImpl, client: apiWith(fetchImpl) };
 }
 
 describe('ApiClient v5 pinning', () => {
@@ -214,7 +218,7 @@ describe('ApiClient v5 pinning', () => {
     const payload = appendScalar(mode === 'own' ? profileLatestPayload() : latestPayload(), mode);
     const profile = mode === 'own' ? extendedProfile(payload.manifest) : undefined;
     const fetchImpl = extendedFetch(payload, profile);
-    const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
+    const api = apiWith(fetchImpl);
     const catalog = await api.catalog();
     expect(JSON.stringify(catalog)).not.toContain('cloud-cover-mid');
     const build = await api.latest('gfs');
@@ -225,7 +229,6 @@ describe('ApiClient v5 pinning', () => {
       expect(build.publication?.method.id).toContain('native-middle-cloud-v1');
       expect(build.manifest.method.id).not.toContain('native-middle-cloud-v1');
     } else expect(build.publication?.method.id).toBe(build.manifest.method.id);
-    const request = { lat: 0.5, lon: 0.5, frames: ['h001'] as const, layers: ['precip-rate'] as const };
     expect((await api.sample(build, request)).frames[0]?.layers['precip-rate']).toMatchObject({ value: 7, surfaceId: 'native' });
     expect((await api.samples(build, { points: [{ lat: 0.5, lon: 0.5 }], frames: ['h001'], layers: ['precip-rate'] })).points[0]?.sample.frames[0]?.layers['precip-rate']?.value).toBe(7);
     expect((await api.fieldSeries(build, request)).frames.map(frame => frame.id)).toEqual(['h001']);
@@ -237,29 +240,22 @@ describe('ApiClient v5 pinning', () => {
   it('rejects an extended sample whose published method, surfaces, or build differ', async () => {
     const payload = appendScalar(latestPayload(), 'own');
     let body = extendedSample(payload.manifest, ['precip-rate']);
-    const fetchImpl = vi.fn<typeof fetch>(async input => jsonResponse(String(input).includes('/latest') ? payload : body));
-    const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await api.latest('gfs');
-    const request = { lat: 0.5, lon: 0.5, frames: ['h001'] as const, layers: ['precip-rate'] as const };
-    body = { ...extendedSample(payload.manifest, ['precip-rate']), method: build.manifest.method };
-    await expect(api.sample(build, request)).rejects.toThrow(/method/);
-    body = extendedSample(payload.manifest, ['precip-rate']);
-    body.method = { ...body.method, hash: hash('9') };
-    await expect(api.sample(build, request)).rejects.toThrow(/method/);
-    body = extendedSample(payload.manifest, ['precip-rate']);
-    body.surfaces[0]!.coverage.maxZoom = 1;
-    await expect(api.sample(build, request)).rejects.toThrow(/surfaces/);
-    body = extendedSample(payload.manifest, ['precip-rate']);
-    body.buildId = 'other-build';
-    await expect(api.sample(build, request)).rejects.toThrow(/pinned build/);
+    const api = apiWith(latestOr(payload, () => body)), build = await api.latest('gfs');
+    const edits: [(sample: typeof body) => void, RegExp][] = [
+      [sample => { sample.method = build.manifest.method; }, /method/], [sample => { sample.method = { ...sample.method, hash: hash('9') }; }, /method/],
+      [sample => { sample.surfaces[0]!.coverage.maxZoom = 1; }, /surfaces/], [sample => { sample.buildId = 'other-build'; }, /pinned build/]
+    ];
+    for (const [edit, error] of edits) {
+      body = extendedSample(payload.manifest, ['precip-rate']); edit(body);
+      await expect(api.sample(build, request)).rejects.toThrow(error);
+    }
     body = extendedSample(payload.manifest, ['precip-rate']);
     expect((await api.sample(build, request)).frames[0]?.layers['precip-rate']?.value).toBe(7);
   });
 
   it('rejects an extended publication whose original dimensions or method identity are wrong', async () => {
     const payload = appendScalar(latestPayload(), 'own');
-    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(payload));
-    const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
+    const api = apiWith(vi.fn(async () => jsonResponse(payload)));
     expect((await api.latest('gfs')).publication?.surfaces.find(surface => surface.kind === 'native')?.layers).toContain('cloud-cover-mid');
     const fine = payload.manifest.surfaces.find(surface => surface.kind === 'fine')!;
     fine.samples.channelCount = 999999;
@@ -287,22 +283,18 @@ describe('ApiClient v5 pinning', () => {
     ];
     const shared = appendScalar(latestPayload(), 'shared');
     shared.manifest.method.id = `${shared.manifest.method.id}+bogus`;
-    await expect(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: vi.fn<typeof fetch>(async () => jsonResponse(shared)), now: () => Date.parse(created) }).latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
+    await expect(apiWith(vi.fn(async () => jsonResponse(shared))).latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
     for (const mutate of cases) {
       const payload = appendScalar(latestPayload(), 'own');
       mutate(payload.manifest);
-      const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: vi.fn<typeof fetch>(async () => jsonResponse(payload)), now: () => Date.parse(created) });
-      await expect(api.latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
+      await expect(apiWith(vi.fn(async () => jsonResponse(payload))).latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
     }
   });
 
   it('rejects a sample whose extra-field layout differs from the pinned publication', async () => {
     const payload = appendScalar(latestPayload(), 'shared');
     let body = extendedSample(payload.manifest, ['precip-rate']);
-    const fetchImpl = vi.fn<typeof fetch>(async input => jsonResponse(String(input).includes('/latest') ? payload : body));
-    const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await api.latest('gfs');
-    const request = { lat: 0.5, lon: 0.5, frames: ['h001'] as const, layers: ['precip-rate'] as const };
+    const api = apiWith(latestOr(payload, () => body)), build = await api.latest('gfs');
     const native = () => body.surfaces.find(surface => surface.kind === 'native')!;
     const fine = () => body.surfaces.find(surface => surface.kind === 'fine')!;
     native().layers.push('totally-unpublished-field');
@@ -321,12 +313,10 @@ describe('ApiClient v5 pinning', () => {
 
   it('reports a malformed catalog or batch container without retrying', async () => {
     const catalogFetch = vi.fn<typeof fetch>(async () => jsonResponse({ models: [{ model: 'gfs', available: true, surfaces: { layers: ['precip-rate'] } }] }));
-    const catalogApi = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: catalogFetch, now: () => Date.parse(created), retryDelayMs: 0 });
-    await expect(catalogApi.catalog()).rejects.toBeInstanceOf(InvalidApiResponseError);
+    await expect(apiWith(catalogFetch, { retryDelayMs: 0 }).catalog()).rejects.toBeInstanceOf(InvalidApiResponseError);
     expect(catalogFetch).toHaveBeenCalledTimes(1);
     const payload = appendScalar(latestPayload(), 'shared');
-    const batchFetch = vi.fn<typeof fetch>(async input => jsonResponse(String(input).includes('/latest') ? payload : { points: [null] }));
-    const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: batchFetch, now: () => Date.parse(created), retryDelayMs: 0 });
+    const batchFetch = latestOr(payload, () => ({ points: [null] })), api = apiWith(batchFetch, { retryDelayMs: 0 });
     const build = await api.latest('gfs');
     await expect(api.samples(build, { points: [{ lat: 0.5, lon: 0.5 }], frames: ['h001'], layers: ['precip-rate'] })).rejects.toBeInstanceOf(InvalidApiResponseError);
     expect(batchFetch).toHaveBeenCalledTimes(2);

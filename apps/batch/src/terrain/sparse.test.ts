@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, sparseCoverageFromDense } from '@av/contracts';
+import { sparseTerrainTarget } from '../../../../tests/sources-terrain.js';
 import { dataIdentity, sha256 } from './contract.js';
 import { createTerrainReader, type TerrainReadStats } from './reader.js';
 import { prepareSparseTerrain, type SparseTerrainProgress } from './sparse.js';
@@ -31,25 +32,13 @@ vi.mock('./reader.js', async importOriginal => ({
 beforeEach(() => { vi.clearAllMocks(); hooks.sourceBlocks = undefined; hooks.sampleBatch = undefined; });
 afterEach(() => { vi.restoreAllMocks(); });
 
-const baseFixtures = new Map<string, Omit<ReturnType<typeof buildBaseFixture>, 'never'>>();
-function buildBaseFixture(width: number, height: number, dy: number) {
-  const grid = { kind: 'regular-latlon' as const, width, height, earthRadiusM: 6371229, lon0: 0, lat0: 0.75, dx: 1 / width, dy, wrapLongitude: false };
-  const cells = width * height, output = new Uint8Array(Math.ceil(cells / 8)).fill(255);
-  if (cells % 8) output[output.length - 1] = (1 << (cells % 8)) - 1;
-  const gridHash = sha256(canonicalGridJson(grid));
-  const coverage = sparseCoverageFromDense({ width, height, wrapLongitude: false, gridHash, output, halo: new Uint8Array(output.length) });
-  const encoded = encodeSparseCoverage(coverage), coverageDescriptor = Buffer.from(JSON.stringify({
-    version: 2, id: 'fixture', grid, gridHash, bounds: [0, -1, 1, 1], policy: 'fixture', maxZoom: 0, supportHaloCells: 1,
-    sampleLayout: { format: 'cell-major-block-shards-v1', blockSize: 16 },
-    files: { sparse: { bytes: encoded.length, sha256: sha256(encoded) }, tiles: { bytes: 1, sha256: sha256(Uint8Array.of(1)) } }
-  }));
-  return { catalog: terrainCatalogFixture(), grid, coverage, coverageDescriptor };
-}
+// Coverage is a read-only build output, so each grid's target is built once; every fixture gets fresh storage, catalog and descriptor bytes.
+const targets = new Map<string, ReturnType<typeof sparseTerrainTarget>>();
 function fixture(width = 3, height = 2, dy = -1 / height) {
   const key = `${width}:${height}:${dy}`;
-  let base = baseFixtures.get(key);
-  if (!base) { base = buildBaseFixture(width, height, dy); baseFixtures.set(key, base); }
-  return { ...base, coverageDescriptor: Buffer.from(base.coverageDescriptor), storage: new TerrainTestStorage() };
+  if (!targets.has(key)) targets.set(key, sparseTerrainTarget({ width, height, lon0: 0, lat0: 0.75, dx: 1 / width, dy }, { bounds: [0, -1, 1, 1] }));
+  const { grid, coverage, coverageDescriptor } = targets.get(key)!;
+  return { catalog: terrainCatalogFixture(), grid, coverage, coverageDescriptor: Buffer.from(coverageDescriptor), storage: new TerrainTestStorage() };
 }
 
 function changedMetadata(input: ReturnType<typeof fixture>, coverage = input.coverage) {
@@ -239,7 +228,9 @@ describe('sparse terrain metadata reuse', () => {
 
 describe('sparse terrain window checkpoints', () => {
   const checkpointKeys = (storage: TerrainTestStorage) => [...storage.objects.keys()].filter(key => /^terrain\/checkpoints\/[a-f0-9]{64}\/w\d+\.bin$/.test(key)).sort();
-  const preparedObjects = (storage: TerrainTestStorage) => [...storage.objects].filter(([key]) => key.startsWith('terrain/prepared/')).sort(([a], [b]) => a.localeCompare(b));
+  // Digests stand in for the bytes: comparing megabyte arrays with toEqual dominated this file's run time.
+  const preparedObjects = (storage: TerrainTestStorage) => [...storage.objects].filter(([key]) => key.startsWith('terrain/prepared/'))
+    .map(([key, bytes]) => [key, sha256(bytes)]).sort(([a], [b]) => a!.localeCompare(b!));
   const samples = (points: readonly { latitude: number; longitude: number }[]) => points.map(point =>
     Math.round(point.longitude * 1024) % 23 === 0 ? null : { elevationM: point.latitude * 123.456789 + point.longitude * 31.234567, source: 'dem' as const });
 
@@ -256,13 +247,13 @@ describe('sparse terrain window checkpoints', () => {
     await expect(prepareSparseTerrain({ ...input, checkpoints: true })).rejects.toBe(timeout);
     expect(checkpointKeys(input.storage)).toHaveLength(1);
     expect(preparedObjects(input.storage)).toHaveLength(0);
-    const completed = input.storage.objects.get(checkpointKeys(input.storage)[0])!.slice();
+    const completed = sha256(input.storage.objects.get(checkpointKeys(input.storage)[0])!);
     let sampled = 0;
     hooks.sampleBatch = points => { sampled += points.length; return samples(points); };
     expect(await prepareSparseTerrain({ ...input, checkpoints: true })).toEqual(expected);
     expect(sampled).toBe(1024 * 130 - 65_536);
     expect(checkpointKeys(input.storage)).toHaveLength(3);
-    expect(input.storage.objects.get(checkpointKeys(input.storage)[0])).toEqual(completed);
+    expect(sha256(input.storage.objects.get(checkpointKeys(input.storage)[0])!)).toBe(completed);
     expect(preparedObjects(input.storage)).toEqual(preparedObjects(baseline.storage));
   });
 

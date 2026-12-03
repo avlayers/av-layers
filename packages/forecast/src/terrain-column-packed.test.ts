@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { canonicalGridJson, planWholeDomainGrid, setBit, sparseCoverageFromDense, sparseCoverageLookup, CLOUD_SUPPORT_MASK, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, STATUS_NO_LIFT, STATUS_OUTSIDE, TERRAIN_CLEARANCE_METHOD,
-  type CoverageMask, type Grid, type RegularLatLonGrid } from '@av/contracts';
+import { canonicalGridJson, planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, CLOUD_SUPPORT_MASK, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, STATUS_NO_LIFT, STATUS_OUTSIDE, TERRAIN_CLEARANCE_METHOD,
+  type Grid, type SparseCoverage } from '@av/contracts';
+import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { ReconstructedProfileWorkspace } from '@av/soaring';
 import { deriveFrame, FRAME_BRANCH } from './frame.js';
@@ -11,9 +12,8 @@ const day = { intervalStart: '2026-03-20T11:00:00Z', validTime: '2026-03-20T12:0
 const gridHash = (grid: Grid) => createHash('sha256').update(canonicalGridJson(grid)).digest('hex');
 
 it('carries positive-weight native cloud support through fine columns without changing lift values', () => {
-  const native: Grid = { kind: 'regular-latlon', width: 2, height: 2, earthRadiusM: 6371229,
-    lon0: 0, lat0: 1, dx: 0.1, dy: -0.1, wrapLongitude: false };
-  const plan = planWholeDomainGrid(native, 2), source = mask(native, () => 1), target = mask(plan.fine, () => 1);
+  const native = latlon({ width: 2, height: 2, lat0: 1, dx: 0.1, dy: -0.1 });
+  const plan = planWholeDomainGrid(native, 2), source = cellMask(native, () => 1), target = cellMask(plan.fine, () => 1);
   const active = Uint32Array.of(0, 1, 2, 3), frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);
   const diagnostics = { ceilingMslM: new Float32Array(4), buoyancyM2S3: new Float32Array(4), branch: new Uint8Array(4) };
   const flags = deriveFrame(frame, source, { daylightOnly: false, diagnostics })['usable-lift-msl']!.flags;
@@ -27,19 +27,24 @@ it('carries positive-weight native cloud support through fine columns without ch
     expect(new Uint8Array(enriched.fields[layer].values.buffer)).toEqual(new Uint8Array(baseline.fields[layer].values.buffer));
     expect(enriched.fields[layer].flags[0]! & CLOUD_SUPPORT_MASK).toBe(SUPPORT_CUMULUS);
     expect(enriched.fields[layer].flags[4]! & CLOUD_SUPPORT_MASK).toBe(CLOUD_SUPPORT_MASK);
-    for (let i = 0; i < 9; i++) expect(enriched.fields[layer].flags[i]! & ~CLOUD_SUPPORT_MASK).toBe(baseline.fields[layer].flags[i]);
+    expect(enriched.fields[layer].flags.map(flag => flag & ~CLOUD_SUPPORT_MASK)).toEqual(baseline.fields[layer].flags);
   }
 });
 
-function mask(grid: Grid, selected: (index: number) => number): CoverageMask {
-  const bytes = Math.ceil(grid.width * grid.height / 8);
-  const result = { grid, output: new Uint8Array(bytes), halo: new Uint8Array(bytes), tiles: Uint8Array.of(1), maxZoom: 0 };
-  for (let i = 0; i < grid.width * grid.height; i++) {
-    const value = selected(i);
-    if (value === 1) setBit(result.output, i);
-    if (value === 2) setBit(result.halo, i);
+type LiftFields = Record<'usable-lift-msl' | 'usable-lift-agl', { values: Float32Array; flags: Uint8Array }>;
+/** Compares every packed cell with its dense cell (value, optionally its bits, and flags) in one assertion. */
+function expectCells(coverage: SparseCoverage, count: number, width: number, packed: LiftFields, dense: LiftFields, bits = false) {
+  const actual: unknown[] = [], expected: unknown[] = [];
+  for (let i = 0; i < count; i++) {
+    const cell = sparseCoverageLookup(coverage, i % width, Math.floor(i / width));
+    if (cell) for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+      const cells = [[packed[layer], cell.offset, actual], [dense[layer], i, expected]] as const;
+      for (const [field, at, into] of cells) {
+        into.push([i, layer, field.values[at], ...bits ? [new Uint32Array(field.values.buffer)[at]] : [], field.flags[at]]);
+      }
+    }
   }
-  return result;
+  expect(actual).toEqual(expected);
 }
 
 it.each([
@@ -50,10 +55,9 @@ it.each([
   const native: Grid = projected ? { kind: 'lambert-conformal', width: 5, height: 3, earthRadiusM: 6371229,
     centralMeridianDeg: -97.5, latitudeOfOriginDeg: 38.5, standardParallel1Deg: 38.5, standardParallel2Deg: 38.5,
     x0M: -6000, y0M: -3000, dxM: 3000, dyM: 3000, wrapLongitude: false }
-    : { kind: 'regular-latlon', width: wrap ? 4 : 5, height: 3, earthRadiusM: 6371229,
-      lon0: wrap ? -180 : -1.1, lat0: 1.1, dx: wrap ? 90 : 0.7, dy: -0.7, wrapLongitude: wrap };
-  const plan = planWholeDomainGrid(native, 5), source = mask(native, () => 1);
-  const target = mask(plan.fine, index => index % 11 === 0 ? 0 : index % 7 === 0 ? 2 : 1);
+    : latlon({ width: wrap ? 4 : 5, height: 3, lon0: wrap ? -180 : -1.1, lat0: 1.1, dx: wrap ? 90 : 0.7, dy: -0.7, wrapLongitude: wrap });
+  const plan = planWholeDomainGrid(native, 5), source = cellMask(native, () => 1);
+  const target = cellMask(plan.fine, index => index % 11 === 0 ? 0 : index % 7 === 0 ? 2 : 1);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const active = Uint32Array.from({ length: native.width * native.height }, (_, i) => i);
   const sourceFrame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);
@@ -131,17 +135,8 @@ it.each([
         : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, approximate(child)])) : value;
     const probes = [...expected.probes].sort((a, b) => packedOffset(a.index) - packedOffset(b.index));
     expect(actual.probes).toEqual(projected ? approximate(probes) : probes);
-    for (let i = 0; i < count; i++) {
-      const cell = sparseCoverageLookup(coverage, i % plan.fine.width, Math.floor(i / plan.fine.width));
-      if (!cell) continue;
-      for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
-        expect(actual.fields[layer].values[cell.offset], `${i} ${layer}`).toBe(expected.fields[layer].values[i]);
-        expect(new Uint32Array(actual.fields[layer].values.buffer)[cell.offset], `${i} ${layer} bits`)
-          .toBe(new Uint32Array(expected.fields[layer].values.buffer)[i]);
-        expect(actual.fields[layer].flags[cell.offset], `${i} ${layer}`).toBe(expected.fields[layer].flags[i]);
-        expect(actual.fields[layer].coverage).toBe(coverage);
-      }
-    }
+    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) expect(actual.fields[layer].coverage).toBe(coverage);
+    expectCells(coverage, count, plan.fine.width, actual.fields, expected.fields, true);
     return actual;
   };
   const result = await compare(false);
@@ -159,11 +154,10 @@ it.each([
 });
 
 it('ignores absent zero-weight neighbors and rejects absent positive donors', () => {
-  const native: RegularLatLonGrid = { kind: 'regular-latlon', width: 2, height: 2, earthRadiusM: 6371229,
-    lon0: 0, lat0: 1, dx: 1, dy: -1, wrapLongitude: false };
+  const native = latlon({ width: 2, height: 2, lat0: 1 });
   const plan = planWholeDomainGrid(native, 2), active = Uint32Array.of(0);
-  const source = mask(native, index => index === 0 ? 1 : 0);
-  const target = mask(plan.fine, index => index === 0 ? 1 : 0);
+  const source = cellMask(native, index => index === 0 ? 1 : 0);
+  const target = cellMask(plan.fine, index => index === 0 ? 1 : 0);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);
   const options = { maxBytes: 1_000_000, expectedGridHash: gridHash(plan.fine) };
@@ -173,7 +167,7 @@ it('ignores absent zero-weight neighbors and rejects absent positive donors', ()
     { elevationM: new Float32Array(9).fill(100), valid: new Uint8Array(9).fill(1) }, day, { daylightOnly: false });
   expect(actual.fields['usable-lift-agl'].values[0]).toBe(reference.fields['usable-lift-agl'].values[0]);
   expect(actual.fields['usable-lift-agl'].flags[0]).toBe(reference.fields['usable-lift-agl'].flags[0]);
-  const middle = mask(plan.fine, index => index === 1 ? 1 : 0);
+  const middle = cellMask(plan.fine, index => index === 1 ? 1 : 0);
   const incomplete = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: middle.output, halo: middle.halo });
   expect(() => preparePackedTerrainColumns(plan, incomplete, active, 3, options)).toThrow(/donor 1/);
   expect(() => preparePackedTerrainColumns(plan, coverage, active, 3, { ...options, maxBytes: 1 })).toThrow(/byte budget/);
@@ -184,9 +178,8 @@ it('ignores absent zero-weight neighbors and rejects absent positive donors', ()
 });
 
 it.each([5, 10])('bounds knot rebuilds by native quads at k=%i', k => {
-  const native: RegularLatLonGrid = { kind: 'regular-latlon', width: 5, height: 5, earthRadiusM: 6371229,
-    lon0: 0, lat0: 4, dx: 1, dy: -1, wrapLongitude: false };
-  const plan = planWholeDomainGrid(native, k), target = mask(plan.fine, () => 1);
+  const native = latlon({ width: 5, height: 5, lat0: 4 });
+  const plan = planWholeDomainGrid(native, k), target = cellMask(plan.fine, () => 1);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const active = Uint32Array.from({ length: 25 }, (_, i) => i);
   const frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);
@@ -207,9 +200,8 @@ it.each([5, 10])('bounds knot rebuilds by native quads at k=%i', k => {
 });
 
 it('admits a large native frame and small output under a bounded donor-workspace budget', () => {
-  const native: RegularLatLonGrid = { kind: 'regular-latlon', width: 256, height: 256, earthRadiusM: 6371229,
-    lon0: -1, lat0: 1, dx: 0.001, dy: -0.001, wrapLongitude: false };
-  const plan = planWholeDomainGrid(native, 2), target = mask(plan.fine, index => index === 0 ? 1 : 0);
+  const native = latlon({ width: 256, height: 256, lon0: -1, lat0: 1, dx: 0.001, dy: -0.001 });
+  const plan = planWholeDomainGrid(native, 2), target = cellMask(plan.fine, index => index === 0 ? 1 : 0);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const active = Uint32Array.from({ length: native.width * native.height }, (_, index) => index);
   const prepared = preparePackedTerrainColumns(plan, coverage, active, 25, { maxBytes: 1024 * 1024, expectedGridHash: gridHash(plan.fine) });
@@ -218,11 +210,10 @@ it('admits a large native frame and small output under a bounded donor-workspace
 });
 
 it('groups native edges without requiring a missing diagonal donor', () => {
-  const native: RegularLatLonGrid = { kind: 'regular-latlon', width: 3, height: 3, earthRadiusM: 6371229,
-    lon0: 0, lat0: 2, dx: 1, dy: -1, wrapLongitude: false };
+  const native = latlon({ width: 3, height: 3, lat0: 2 });
   const plan = planWholeDomainGrid(native, 10), active = Uint32Array.of(0, 1, 3);
-  const source = mask(native, index => active.includes(index) ? 1 : 0);
-  const target = mask(plan.fine, index => {
+  const source = cellMask(native, index => active.includes(index) ? 1 : 0);
+  const target = cellMask(plan.fine, index => {
     const x = index % plan.fine.width, y = Math.floor(index / plan.fine.width);
     return (y === 0 && x < 10) || (x === 0 && y < 10) ? 1 : 0;
   });
@@ -235,20 +226,12 @@ it('groups native edges without requiring a missing diagonal donor', () => {
   const packed = preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: 1_000_000, expectedGridHash: gridHash(plan.fine) }).derive(frame,
     { elevationM: new Float32Array(packedCount).fill(100), valid: new Uint8Array(packedCount).fill(1) }, day, { daylightOnly: false });
   expect(packed.metrics).toEqual(dense.metrics);
-  for (let index = 0; index < count; index++) {
-    const cell = sparseCoverageLookup(coverage, index % plan.fine.width, Math.floor(index / plan.fine.width));
-    if (!cell) continue;
-    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
-      expect(packed.fields[layer].values[cell.offset]).toBe(dense.fields[layer].values[index]);
-      expect(packed.fields[layer].flags[cell.offset]).toBe(dense.fields[layer].flags[index]);
-    }
-  }
+  expectCells(coverage, count, plan.fine.width, packed.fields, dense.fields);
 });
 
 it('delivers next-macrotask cancellation before a fine frame completes', async () => {
-  const native: RegularLatLonGrid = { kind: 'regular-latlon', width: 11, height: 11, earthRadiusM: 6371229,
-    lon0: 0, lat0: 10, dx: 1, dy: -1, wrapLongitude: false };
-  const plan = planWholeDomainGrid(native, 10), target = mask(plan.fine, () => 1);
+  const native = latlon({ width: 11, height: 11, lat0: 10 });
+  const plan = planWholeDomainGrid(native, 10), target = cellMask(plan.fine, () => 1);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const active = Uint32Array.from({ length: 121 }, (_, i) => i);
   const frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);

@@ -7,8 +7,8 @@ const deriveColumn = (input: ColumnInput) => deriveCountedColumn(input, input.le
 
 describe('dry column science', () => {
   it('admits zero and positive normalized rain and marks negative or non-finite rates unavailable', () => {
-    for (const rate of [0, -0, 0.001, 27.5]) expect(precipitationRateStatus(rate)).toBe(STATUS_VALID);
-    for (const rate of [-0.001, -1, NaN, Infinity, -Infinity]) expect(precipitationRateStatus(rate)).toBe(STATUS_UNAVAILABLE);
+    expect([0, -0, 0.001, 27.5, -0.001, -1, NaN, Infinity, -Infinity].map(rate => precipitationRateStatus(rate)))
+      .toEqual([...Array(4).fill(STATUS_VALID), ...Array(5).fill(STATUS_UNAVAILABLE)]);
   });
   it('uses only the explicit active level count and rejects invalid scratch counts', () => {
     const levels = [...base.levels.map(level => ({ ...level })), { heightM: NaN, temperatureC: NaN }];
@@ -32,21 +32,16 @@ describe('dry column science', () => {
     };
     let seed = 0x6352e7;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
-    for (const depth of [Number.MIN_VALUE, 1, 10_000, Number.MAX_VALUE, NaN, -1]) {
-      for (const velocity of [0, 1.2 / LENSCHOW_F_MAX, (1.2 / LENSCHOW_F_MAX) * (1 + Number.EPSILON), 1.5, 10, NaN]) {
-        expect(usableLiftDepthM(depth, velocity)).toBe(reference(depth, velocity));
-      }
-    }
-    for (let i = 0; i < 10_000; i++) {
-      const depth = 10 ** (random() * 8 - 3), velocity = 0.5 + random() * 1.2;
-      expect(usableLiftDepthM(depth, velocity)).toBe(reference(depth, velocity));
+    const thresholds = [Number.MIN_VALUE, 1, 10_000, Number.MAX_VALUE, NaN, -1].flatMap(depth =>
+      [0, 1.2 / LENSCHOW_F_MAX, (1.2 / LENSCHOW_F_MAX) * (1 + Number.EPSILON), 1.5, 10, NaN].map(velocity => [depth, velocity] as const));
+    const seeded = Array.from({ length: 10_000 }, () => [10 ** (random() * 8 - 3), 0.5 + random() * 1.2] as const);
+    for (const cases of [thresholds, seeded]) {
+      expect(cases.map(([depth, velocity]) => usableLiftDepthM(depth, velocity))).toEqual(cases.map(([depth, velocity]) => reference(depth, velocity)));
     }
   });
   it('validates upper levels even when crossing or non-convection could return early', () => {
     const levels = [{ heightM: 500, temperatureC: 20 }, { heightM: 400, temperatureC: 0 }];
-    for (const sensibleHeatFluxWm2 of [-100, 250]) {
-      expect(deriveColumn({ ...base, sensibleHeatFluxWm2, levels }).branch).toBe('unavailable');
-    }
+    for (const sensibleHeatFluxWm2 of [-100, 250]) expect(deriveColumn({ ...base, sensibleHeatFluxWm2, levels }).branch).toBe('unavailable');
   });
   it('resolves a parcel crossing', () => {
     const a = deriveColumn(base);
@@ -108,13 +103,11 @@ describe('dry column science', () => {
   it('applies the same 1 ppm threshold to both representations across the boundary', () => {
     const saturation = 6.112 * Math.exp(17.67 * 20 / (20 + 243.5));
     for (const [relativeExcess, expected] of [[0.9e-6, STATUS_VALID], [1.1e-6, STATUS_UNAVAILABLE]] as const) {
-      const vaporPressure = saturation * (1 + relativeExcess);
-      const logarithm = Math.log(vaporPressure / 6.112);
-      const dewPointC = 243.5 * logarithm / (17.67 - logarithm);
+      const vaporPressure = saturation * (1 + relativeExcess), logarithm = Math.log(vaporPressure / 6.112);
       const r = 0.622 * vaporPressure / (1000 - vaporPressure);
-      const specificHumidityKgKg = r / (1 + r);
-      expect(deriveColumn({ ...base, humidity: { dewPointC } }).msl.flags & STATUS_MASK).toBe(expected);
-      expect(deriveColumn({ ...base, humidity: { specificHumidityKgKg } }).msl.flags & STATUS_MASK).toBe(expected);
+      for (const humidity of [{ dewPointC: 243.5 * logarithm / (17.67 - logarithm) }, { specificHumidityKgKg: r / (1 + r) }]) {
+        expect(deriveColumn({ ...base, humidity }).msl.flags & STATUS_MASK).toBe(expected);
+      }
     }
     const r = dewPointMixingRatioKgKg(20, 1000)!;
     expect(deriveColumn({ ...base, humidity: { specificHumidityKgKg: Math.fround(r / (1 + r)) } }).msl.flags & STATUS_MASK).toBe(STATUS_VALID);
@@ -122,8 +115,7 @@ describe('dry column science', () => {
   it('rejects missing and invalid humidity without a dry-air fallback', () => {
     for (const humidity of [{ specificHumidityKgKg: -0.01 }, { specificHumidityKgKg: 1 }, { specificHumidityKgKg: Infinity }, { specificHumidityKgKg: NaN }, { dewPointC: -101 }, { dewPointC: 61 }, { dewPointC: NaN }]) {
       const result = deriveColumn({ ...base, humidity });
-      expect(result.msl.flags & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
-      expect(result.agl.flags & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
+      expect([result.msl.flags & STATUS_MASK, result.agl.flags & STATUS_MASK]).toEqual([STATUS_UNAVAILABLE, STATUS_UNAVAILABLE]);
     }
     expect(deriveColumn({ ...base, humidity: undefined as unknown as ColumnInput['humidity'] }).branch).toBe('unavailable');
   });

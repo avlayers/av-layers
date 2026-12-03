@@ -75,7 +75,14 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false) {
   const emit = (name: string) => { if (name === 'movestart') moving = true; if (name === 'moveend') moving = false; for (const handler of handlers.get(name) ?? []) handler(); };
   /** The latest load of `frame`. */
   const of = (frame: string | undefined) => pending.findLast(item => item.request.frame === frame)!;
-  return { of, failHost: () => { hosted = false; }, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
+  /** Selects frame 0 of the MSL lift layer and draws a fresh mosaic for it. */
+  const start = async () => {
+    overlay.select(build, 'usable-lift-msl', frames[0]!);
+    const item = mosaic(frames[0]!);
+    pending[0]!.resolve(item); await settle(); await draw();
+    return item;
+  };
+  return { of, start, failHost: () => { hosted = false; }, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
 }
 
 let build: PinnedBuild, frames: string[];
@@ -115,8 +122,7 @@ it('calls beforeReveal before the displayed frame changes and marks pending unti
 
 it('keeps a scene its own field\'s opacity until the other field draws', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   const view = { liftVisible: true, peeking: false, theme: 'classic', opacityChoices: {} } as const;
   f.overlay.update({ ...view, opacity: 0.5 } as never);
   expect(f.last()!.opacity).toBe(0.5);
@@ -127,9 +133,7 @@ it('keeps a scene its own field\'s opacity until the other field draws', async (
 
 it('changes theme, opacity and MSL/AGL without loading', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  const shown = mosaic(frames[0]!);
-  f.pending[0]!.resolve(shown); await f.settle(); await f.draw();
+  const shown = await f.start();
   const before = f.last()!;
   f.overlay.setTheme('slate');
   expect(f.last()!.rampSerial).toBe(before.rampSerial + 1);
@@ -146,9 +150,7 @@ it('changes theme, opacity and MSL/AGL without loading', async () => {
 
 it('reloads after a camera move past the padded view and keeps the old scene until the new one draws', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  const old = mosaic(frames[0]!);
-  f.pending[0]!.resolve(old); await f.settle(); await f.draw();
+  const old = await f.start();
   // A small pan stays inside the padded box: no reload.
   f.setBounds({ west: -117.9, east: -116.9, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
   expect(f.source.load).toHaveBeenCalledTimes(1);
@@ -269,8 +271,7 @@ it('relieves pressure from retained mosaics but never the one on screen', async 
 
 it('keeps at most the retained cap of mosaics', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   const made: ReturnType<typeof mosaic>[] = [];
   for (const frame of frames.slice(1, LIFT_RETAINED_MOSAICS + 3)) {
     f.overlay.prepare('usable-lift-msl', frame);
@@ -305,8 +306,7 @@ it('gives up on every build when the map cannot host the layer', async () => {
 
 it('keeps a view reload running when the frame on screen is selected again', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.overlay.select(build, 'usable-lift-agl', frames[0]!);
@@ -349,9 +349,7 @@ it('reveals an empty view at once', async () => {
 
 it('releases everything on clear and disposes the source on destroy', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  const shown = mosaic(frames[0]!);
-  f.pending[0]!.resolve(shown); await f.settle(); await f.draw();
+  const shown = await f.start();
   f.overlay.clear();
   expect(shown.released).toBe(1);
   expect(f.last()).toBeNull();
@@ -389,9 +387,7 @@ it('crops the visible box in texel space, across the seam on wrapped grids', () 
 
 it('holds the scene on screen and stops its loads while another surface takes over', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  const shown = mosaic(frames[0]!);
-  f.pending[0]!.resolve(shown); await f.settle(); await f.draw();
+  const shown = await f.start();
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
   f.overlay.hold();
   expect(f.pending[1]!.request.signal.aborted).toBe(true);
@@ -402,8 +398,7 @@ it('holds the scene on screen and stops its loads while another surface takes ov
 it('starts nothing while held, even after a pan or a late draw', async () => {
   const f = fixture();
   f.overlay.preferPreviewFrames([frames[2]!]);
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   f.pending[1]!.resolve(mosaic(frames[2]!)); await f.settle();
   // Frame 2 is retained, so it reveals at once; the hold lands before deck reports the draw.
   f.overlay.select(build, 'usable-lift-msl', frames[2]!);
@@ -422,8 +417,7 @@ it('starts nothing while held, even after a pan or a late draw', async () => {
 
 it('keeps the loaded view through a small pan while held, so the next pan past it still reloads', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   f.overlay.hold();
   f.setBounds({ west: -117.9, east: -116.9, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
   // Inside the padding of the replaced view, but past the view the mosaic was loaded for.
@@ -436,8 +430,7 @@ it('keeps the loaded view through a small pan while held, so the next pan past i
 it('restarts the horizon when the frame on screen is selected again after a hold', async () => {
   const f = fixture();
   f.overlay.preferPreviewFrames([frames[1]!]);
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   expect(f.pending[1]!.request.frame).toBe(frames[1]);
   f.overlay.hold();
   expect(f.pending[1]!.request.signal.aborted).toBe(true);
@@ -499,8 +492,7 @@ it('loads only the near frames at full detail and the rest at the preview level'
 it('shows a distant hour coarse first, as an overview, then swaps in detail', async () => {
   const f = fixture();
   f.overlay.preferPreviewFrames(frames.slice(0, 3), 1);
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   const coarse = mosaic(frames[2]!, 4);
   f.pending.find(item => item.request.frame === frames[1])!.resolve(mosaic(frames[1]!, 4)); await f.settle();
   f.pending.find(item => item.request.frame === frames[2])!.resolve(coarse); await f.settle();
@@ -526,8 +518,7 @@ it('warms nothing while lift is hidden and resumes when it shows again', async (
   const view = (liftVisible: boolean) => ({ liftVisible, peeking: false, opacity: 1, theme: 'classic' }) as never;
   f.overlay.update(view(false));
   f.overlay.preferPreviewFrames(frames.slice(0, 3));
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   expect(f.source.load).toHaveBeenCalledTimes(1);
   f.overlay.update(view(true));
   expect(f.of(frames[1]).request).toMatchObject({ frame: frames[1], priority: 'background' });
@@ -617,8 +608,7 @@ it('keeps loading the other near hours when one fails', async () => {
 it('stops the coarse fill after memory pressure evicts previews', async () => {
   const f = fixture();
   f.overlay.preferPreviewFrames(frames.slice(0, 4), 1);
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  await f.start();
   f.pending.at(-1)!.resolve(mosaic(frames[1]!, 4)); await f.settle();
   const next = f.pending.at(-1)!;
   expect(f.overlay.relievePressure(1)).toBe(true);
@@ -667,9 +657,7 @@ it('draws a scalar field layer from its own mosaics on the native grid, with its
 
 it('loads again on a switch between lift and a scalar field, keeping the old scene until the new one draws', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  const lift = mosaic(frames[0]!);
-  f.pending[0]!.resolve(lift); await f.settle(); await f.draw();
+  const lift = await f.start();
   f.overlay.select(build, 'thermal-velocity', frames[0]!);
   expect(f.pending).toHaveLength(2);
   expect(f.last()!.mosaic).toBe(lift);
@@ -684,9 +672,7 @@ it('loads again on a switch between lift and a scalar field, keeping the old sce
 
 it('clears another layer kept on screen when the newly selected layer cannot load, so its legend never sits over the old picture', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  const lift = mosaic(frames[0]!);
-  f.pending[0]!.resolve(lift); await f.settle(); await f.draw();
+  const lift = await f.start();
   f.overlay.select(build, 'thermal-velocity', frames[0]!);
   f.pending[1]!.resolve('unavailable'); await f.settle();
   expect(f.last()).toBeNull();
@@ -697,9 +683,7 @@ it('clears another layer kept on screen when the newly selected layer cannot loa
 
 it('clears another layer kept on screen when the newly selected layer fails to load', async () => {
   const f = fixture();
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  const lift = mosaic(frames[0]!);
-  f.pending[0]!.resolve(lift); await f.settle(); await f.draw();
+  const lift = await f.start();
   f.overlay.select(build, 'thermal-velocity', frames[0]!);
   f.pending[1]!.reject(new TypeError('Failed to fetch')); await f.settle();
   expect(f.last()).toBeNull();

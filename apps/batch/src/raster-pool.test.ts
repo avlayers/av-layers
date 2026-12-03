@@ -1,6 +1,5 @@
 import { INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures.js';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, expectedTiles, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_NO_LIFT, type CoverageMask, type LayerId } from '@av/contracts';
@@ -11,9 +10,11 @@ import { createRenderer } from './render.js';
 import { decodeWebp } from './webp.js';
 import { admitWholeDomain } from './whole-domain/capacity.js';
 import { loadBundledFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
-const temporary: string[] = [];
-afterEach(async () => { await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
+const tempRoot = temporaryRoots();
+afterEach(() => { vi.restoreAllMocks(); });
+
 const cachedFine = new Map<string, ReturnType<typeof loadBundledFineCoverage>>();
 function sharedFineCoverage(product: typeof INDEXED_PRODUCT) {
   const plan = wholeDomainPlan(product)!;
@@ -111,19 +112,17 @@ describe('bounded per-frame raster workers', () => {
   });
 
   it('falls back inline when whole-domain worker headroom is exhausted', async () => {
-    const { mask, targets } = fixture(), directory = await mkdtemp(join(tmpdir(), 'av-raster-headroom-')); temporary.push(directory);
-    const rss = vi.spyOn(process.memoryUsage, 'rss').mockReturnValue(BUILD_BUDGETS.workingSetBytes);
+    const { mask, targets } = fixture(), directory = await tempRoot('raster-headroom');
+    vi.spyOn(process.memoryUsage, 'rss').mockReturnValue(BUILD_BUDGETS.workingSetBytes);
+    const renderer = createRenderer(mask, { rasterWorkers: 3, rasterSharedInputBytes: 1000 });
+    const path = join(directory, 'inline.pmtiles');
+    await renderer.renderArchives([{ ...targets[0], path }]);
+    expect(renderer.metrics()).toMatchObject({ rasterWorkers: 0, workerStarts: 0, peakSharedInputBytes: 0, geometryBytes: 0 });
+    const archive = await openArchive(path);
     try {
-      const renderer = createRenderer(mask, { rasterWorkers: 3, rasterSharedInputBytes: 1000 });
-      const path = join(directory, 'inline.pmtiles');
-      await renderer.renderArchives([{ ...targets[0], path }]);
-      expect(renderer.metrics()).toMatchObject({ rasterWorkers: 0, workerStarts: 0, peakSharedInputBytes: 0, geometryBytes: 0 });
-      const archive = await openArchive(path);
-      try {
-        const encoded = await archive.reader.getZxy(0, 0, 0);
-        expect(Buffer.from((await decodeWebp(new Uint8Array(encoded!.data))).data)).toEqual(Buffer.from(createRenderer(mask, { rasterWorkers: 0 }).renderTileRgba(targets[0].field, targets[0].layer, 0, 0, 0)));
-      } finally { await archive.close(); }
-    } finally { rss.mockRestore(); }
+      const encoded = await archive.reader.getZxy(0, 0, 0);
+      expect(Buffer.from((await decodeWebp(new Uint8Array(encoded!.data))).data)).toEqual(Buffer.from(createRenderer(mask, { rasterWorkers: 0 }).renderTileRgba(targets[0].field, targets[0].layer, 0, 0, 0)));
+    } finally { await archive.close(); }
   }, 20_000);
 
   it.skipIf(rasterWorkerCount() === 0)('keeps a fitting derive-only pair at the worker budget boundary', async () => {
@@ -151,7 +150,7 @@ describe('bounded per-frame raster workers', () => {
   });
 
   it('matches inline archives exactly while sharing one total queue/cache budget', async () => {
-    const { mask, targets } = fixture(), directory = await mkdtemp(join(tmpdir(), 'av-worker-proof-')); temporary.push(directory);
+    const { mask, targets } = fixture(), directory = await tempRoot('worker-proof');
     const inline = createRenderer(mask, { rasterWorkers: 0 }), workers = createRenderer(mask, { rasterWorkers: 3, encodeConcurrency: 4, geometryCacheBytes: 180_000 });
     await workers.renderArchives(targets.map((target, index) => ({ ...target, path: join(directory, `${index}.pmtiles`) })));
     for (let index = 0; index < targets.length; index++) {
@@ -211,7 +210,7 @@ describe('bounded per-frame raster workers', () => {
   }, 20_000);
 
   it('cleans failed archive workers and releases the renderer for a retry', async () => {
-    const { mask, targets } = fixture(), directory = await mkdtemp(join(tmpdir(), 'av-worker-retry-')); temporary.push(directory);
+    const { mask, targets } = fixture(), directory = await tempRoot('worker-retry');
     const target = { ...targets[2], path: join(directory, 'retry.pmtiles') }, renderer = createRenderer(mask, { rasterWorkers: 2, encodeConcurrency: 2 });
     target.field.values[0] = NaN;
     await expect(renderer.renderArchives([target])).rejects.toThrow('non-finite');

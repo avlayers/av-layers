@@ -98,6 +98,6 @@ it('draws stars stronger with each star in every theme, and the hazard veil hatc
       expect(Math.hypot(...bands[i]!.lab.map((v, k) => v - bands[i - 1]!.lab[k]!))).toBeGreaterThanOrEqual(15);
     }
     const picture = fields.picture(climb([3], 'star-rating'), 'star-rating', null, theme);
-    expect(picture).toMatchObject({ zeroNoLift: true, hazardShare: true, nearest: true });
+    expect(picture).toMatchObject({ zeroNoLift: true, hazardShare: true });
   }
 });
