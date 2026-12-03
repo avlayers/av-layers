@@ -84,6 +84,12 @@ more than the class.
 
 [`app/dismiss-stack.ts`](src/app/dismiss-stack.ts) keeps one stack: Escape or
 a press outside closes the top popover (`details.pop`) and returns focus.
+Opening a popover closes the others outside it, and a control marked
+`data-dismiss` closes the popover holding it. A layer that is no `<details>`
+(the Field hover card, the launch search) joins with `register(el, close)`.
+Document `keydown` and `pointerdown` listeners live only there and in
+[`app/shortcuts.ts`](src/app/shortcuts.ts), which also hands the open route
+planner its undo and delete keys.
 
 ## Models, views, commands
 

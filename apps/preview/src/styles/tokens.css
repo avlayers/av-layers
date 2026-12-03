@@ -67,6 +67,7 @@
   --av-text-lg: 13px;
   --av-weight-strong: 700;
   --av-disabled: 0.45;
+  --av-hit: 44px;
 
   /* @av/windgram chrome, mapped onto the tokens above. */
   --av-wg-seg-bg: var(--av-surface-subtle);

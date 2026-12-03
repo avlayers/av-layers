@@ -41,7 +41,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     const node = card();
     if (!node) return;
     if (!point || isPhoneLayout(node.ownerDocument?.defaultView)) {
-      node.style.removeProperty('transform'); node.removeAttribute('data-side'); node.removeAttribute('data-offscreen');
+      node.style.removeProperty('--card-at'); node.removeAttribute('data-side'); node.removeAttribute('data-offscreen');
       return;
     }
     const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight;
@@ -54,7 +54,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     node.dataset.side = side;
     if (!place) { node.dataset.offscreen = ''; return; }
     node.removeAttribute('data-offscreen');
-    node.style.transform = `translate(${place.left}px, ${place.top}px)`;
+    node.style.setProperty('--card-at', `translate(${place.left}px, ${place.top}px)`);
     node.style.setProperty('--tail-y', `${place.tail}px`);
   };
   return {

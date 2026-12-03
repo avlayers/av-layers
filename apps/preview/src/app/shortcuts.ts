@@ -27,8 +27,8 @@ interface ShortcutOptions {
   readonly zoom?: { in(): void; out(): void; owns(target: Node): boolean };
   /** Whether single-character keys are on; Escape, the arrows and Page Up/Down always work. */
   readonly singleKeys?: () => boolean;
-  /** Escape in the route planner: cancels a drag or stroke, then clears the selected turnpoint. */
-  readonly route?: { escape(): boolean };
+  /** The route planner's keys: Escape cancels a drag or stroke, then clears the selected turnpoint; `key` takes undo and delete while it is open. */
+  readonly route?: { escape(): boolean; key(event: KeyboardEvent): boolean };
 }
 
 /** A pressed Latin letter, upper case, by its character, or by its key position on a non-Latin layout. */
@@ -123,6 +123,7 @@ export function installShortcuts(options: ShortcutOptions): void {
         }
       }
     }
+    if (!event.defaultPrevented && options.route?.key(event)) { event.preventDefault(); return; }
     const target = event.target as HTMLElement | null;
     // AltGr arrives as Ctrl+Alt: it types `[`, `]` and `?` on many layouts, but never a letter shortcut.
     const altGr = event.ctrlKey && event.altKey && event.key.length === 1 && !/^[a-z]$/i.test(event.key);

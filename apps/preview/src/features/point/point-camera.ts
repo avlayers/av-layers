@@ -1,6 +1,5 @@
 import type { GeoPoint } from '@av/client';
-import { prefersReducedMotion } from '../../platform/motion';
-import { PHONE_MAX_WIDTH } from '../../platform/layout';
+import { PHONE_MAX_WIDTH, prefersReducedMotion } from '../../platform/layout';
 import { cardRoom, lastRightFit } from './point-anchor';
 
 interface ScreenBox {

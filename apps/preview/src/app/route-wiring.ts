@@ -28,6 +28,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     fromPoint: at => later(route => route.fromPoint(at)),
     consumes: point => session?.consumes(point) ?? false,
     escape: () => session?.escape() ?? false,
+    key: event => session?.key(event) ?? false,
     encoded: () => session?.encoded() ?? null,
     restore(encoded, fit) {
       if (session) session.restore(encoded, fit);

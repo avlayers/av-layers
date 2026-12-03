@@ -6,9 +6,9 @@ function details(popover = true) {
   const summary = { nodeType: 1, focus: vi.fn(), closest: (selector: string) => selector === 'summary' ? summary : null };
   const inner = { nodeType: 1, closest: () => null };
   const node = {
-    nodeType: 1, tagName: 'DETAILS', open: false, isConnected: true, summary, inner,
+    nodeType: 1, tagName: 'DETAILS', open: false, isConnected: true, summary, inner, holds: [] as unknown[],
     matches: () => popover,
-    contains: (other: unknown) => other === node || other === inner || other === summary,
+    contains: (other: unknown): boolean => other === node || other === inner || other === summary || node.holds.includes(other),
     querySelector: () => summary
   };
   return node;
@@ -36,6 +36,7 @@ function setup() {
 it('closes the most recent popover first, and returns focus to its summary only from inside it', () => {
   const { stack, toggle } = setup();
   const models = details(), more = details(), inline = details(false);
+  models.holds.push(more);
   toggle(models, true); toggle(more, true); toggle(inline, true);
   expect(stack.open).toEqual([models, more]);
   expect(stack.closeTop(more.inner as never)).toBe(true);
@@ -67,3 +68,43 @@ it('closes the top popover on a press outside it and swallows that press\'s clic
   expect(stack.pressOutside(map as never)).toBe(false);
   expect(click(map).swallowed).toBe(false);
 });
+
+it('closes the open popovers outside one that opens', () => {
+  const { stack, toggle } = setup();
+  const models = details(), key = details(), inner = details();
+  key.holds.push(inner);
+  toggle(models, true); toggle(key, true);
+  expect(models.open).toBe(false);
+  toggle(inner, true);
+  expect(stack.open).toEqual([key, inner]);
+});
+
+it('stacks registered layers: Escape closes the top one, a press outside closes each it misses and lets the click through', () => {
+  const { stack, toggle, click } = setup();
+  const more = details(), card = { nodeType: 1, contains: (other: unknown) => other === card }, map = { nodeType: 1, closest: () => null };
+  const close = vi.fn();
+  toggle(more, true);
+  const off = stack.register(card as never, close);
+  expect(stack.closeTop(null)).toBe(true);
+  expect(close).toHaveBeenCalledOnce();
+  expect(more.open).toBe(true);
+  stack.register(card as never, close);
+  expect(stack.pressOutside(card as never)).toBe(true);
+  expect(close).toHaveBeenCalledOnce();
+  expect(more.open).toBe(false);
+  off();
+  const unseen = vi.fn();
+  stack.register(card as never, unseen);
+  expect(stack.pressOutside(map as never)).toBe(false);
+  expect(unseen).toHaveBeenCalledOnce();
+  expect(click(map).swallowed).toBe(false);
+});
+
+it('closes the popover holding a clicked [data-dismiss] control', () => {
+  const { toggle, click } = setup();
+  const models = details(), choice = { nodeType: 1, closest: (selector: string) => selector === '[data-dismiss]' ? { closest: () => models } : null };
+  toggle(models, true);
+  click(choice);
+  expect(models.open).toBe(false);
+});
+

@@ -23,14 +23,10 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
       <div id="models" class="models glass" role="toolbar" aria-label="Forecast model">
         {modelChoices(chip, fixture).map(choice => (
           <button
-            key={choice.modelId} type="button" class="model-button" value={choice.modelId}
+            key={choice.modelId} type="button" class="model-button" value={choice.modelId} data-dismiss
             aria-pressed={fixture !== null || choice.modelId === intent.model}
             disabled={forecast.mapFailed || forecast.pendingModel !== null}
-            onClick={event => {
-              const details = (event.currentTarget as HTMLElement).closest('details');
-              if (details) details.open = false;
-              commands.selectModel(choice.modelId);
-            }}
+            onClick={() => commands.selectModel(choice.modelId)}
           >
             <span class="model-choice-lead">
               <Glyph id={choice.auto ? 'model-auto' : 'model'} class={choice.auto ? 'model-emblem model-emblem-auto' : 'model-emblem'} />

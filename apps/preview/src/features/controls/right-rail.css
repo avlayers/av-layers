@@ -22,8 +22,6 @@
     background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     color: var(--av-text); cursor: pointer;
   }
-  /* 44 px tall targets; neighbours 6 px apart split the gap. */
-  .rail-button::before { content: ''; position: absolute; inset: -5px -1px; }
   .rail-button::-webkit-details-marker { display: none; }
   @media (hover: hover) { .rail-button:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
   .rail-button[aria-pressed="true"], [open] > .rail-button:not(.wind-chip) { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }

@@ -47,6 +47,8 @@
     width: 350px;
     height: 106px;
     box-sizing: border-box;
+    /* Beside the point: point-anchor.ts writes the offset. */
+    transform: var(--card-at, none);
     padding: 6px 8px 8px 10px;
     border-radius: 14px;
     background: var(--av-surface);
@@ -79,8 +81,10 @@
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
   }
-  /* A 44 px target around the 30 px button. */
-  .point-close::before { content: ''; position: absolute; inset: -7px -2px; }
+  /* Neighbours 4 px apart split the gap; the row's ends pad outward. */
+  .point-head-tools > .point-close::before { left: -2px; right: -2px; }
+  .point-head-tools > :first-child::before { left: -7px; }
+  .point-head-tools > :last-child::before { right: -7px; }
   .point-card-close { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
   .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
@@ -106,7 +110,10 @@
     position: relative; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
     border: 0; border-radius: 8px; background: var(--av-surface-hover); color: var(--av-text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
   }
-  .point-action::before { content: ''; position: absolute; inset: -3px -2px; }
+  /* Stacked 6 px apart: neighbours split the gap, the ends pad outward. */
+  .point-action::before { top: -3px; bottom: -3px; }
+  .point-action:first-child::before { top: -8px; }
+  .point-action:last-child::before { bottom: -8px; }
   .point-action[aria-disabled="true"], .point-close[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
   .point-body {
     flex: 1 1 auto;
@@ -226,7 +233,7 @@
       width: auto;
       height: 108px;
       padding-top: 6px;
-      transform: none !important;
+      transform: none;
     }
     .point-summary .point-summary-tail { display: none; }
     .point-card {
@@ -240,7 +247,7 @@
     }
   }
 
-  @media (max-width: 520px) {
+  @media (max-width: 760px) {
     .point-card {
       --av-wg-bar-reserve-right: 26px;
     }

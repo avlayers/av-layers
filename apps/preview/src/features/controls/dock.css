@@ -96,7 +96,6 @@
   }
   .capsule-key-trigger:hover, [open] > .capsule-key-trigger { background: var(--av-surface-hover); }
   .capsule-key-trigger:focus-visible { outline-offset: var(--av-focus-inset); }
-  .capsule-key-trigger::before { content: ''; position: absolute; inset: -9px -3px; }
   /* The layer's colour ramp, drawn as a small legend bar, is the Key button's icon. */
   .capsule-key-swatch { display: inline-block; width: 22px; height: 12px; border-radius: 3px; background: var(--swatch-bg); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
   /* AGL | MSL: both visible, the active one filled; off the Lift field it stays in place, dimmed, and says why. */
@@ -125,7 +124,7 @@
   .capsule-ref-option:disabled { cursor: default; }
   @media (max-width: 400px) { .capsule-ref-option { min-width: 32px; padding: 0 6px; } }
 
-  @media (max-height: 560px) and (min-width: 600px) {
+  @media (max-height: 560px) {
     .map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }
     /* Readout and controls beside the rail and days, as on desktop: two rows instead of three. */
     .map-dock { grid-template-columns: 228px minmax(0, 1fr); grid-template-areas: "readout rail" "key days"; column-gap: 14px; }

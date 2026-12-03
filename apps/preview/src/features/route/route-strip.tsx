@@ -3,6 +3,7 @@ import { FORECAST_DISCLAIMER } from '@av/contracts/safety';
 import { useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour } from '../point/point-card';
+import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { triangleKind, type Turnpoint } from './route-model';
 import { RouteProfileChart, type RouteProfile } from './route-profile';
@@ -43,7 +44,6 @@ async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void>
   const points = actions.waypoints(), { download, routeFile } = await import('./route-export');
   download(routeFile(format, await points));
 }
-const closeMenu = (event: Event) => { const menu = (event.currentTarget as HTMLElement).closest('details'); if (menu) menu.open = false; };
 const distanceText = (m: number, units: UnitSystem) => units === 'imperial' ? `${(m / 1609.344).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / 1.609344)} mph` : `${kmh} km/h`;
 
@@ -80,8 +80,8 @@ export function RouteStrip(props: StripProps) {
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop">
               <div class="route-row route-narrow">
-                <button type="button" disabled={!props.canUndo} onClick={event => { closeMenu(event); actions.undo(); }}>Undo</button>
-                <button type="button" onClick={event => { closeMenu(event); actions.draw(); }}>Draw</button>
+                <button type="button" disabled={!props.canUndo} data-dismiss onClick={actions.undo}>Undo</button>
+                <button type="button" data-dismiss onClick={actions.draw}>Draw</button>
               </div>
               <div class="route-speed">
                 <button type="button" aria-label="Slower" onClick={() => actions.speed(-1)}>−</button>
@@ -89,18 +89,17 @@ export function RouteStrip(props: StripProps) {
                 <button type="button" aria-label="Faster" onClick={() => actions.speed(1)}>+</button>
               </div>
               <div class="route-row">
-                <button type="button" onClick={event => { closeMenu(event); actions.closeLoop(); }}>Close loop</button>
-                <button type="button" onClick={event => { closeMenu(event); actions.reverse(); }}>Reverse</button>
-                <button type="button" onClick={event => { closeMenu(event); actions.reset(); }}>Reset</button>
+                <button type="button" data-dismiss onClick={actions.closeLoop}>Close loop</button>
+                <button type="button" data-dismiss onClick={actions.reverse}>Reverse</button>
+                <button type="button" data-dismiss onClick={actions.reset}>Reset</button>
               </div>
               <hr />
               <div class="route-row" role="group" aria-label="Download">
                 {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
-                  <button key={format} type="button" title={`Download .${format}`} onClick={event => { closeMenu(event); void saveAs(format, actions); }}>{`.${format}`}</button>
+                  <button key={format} type="button" title={`Download .${format}`} data-dismiss onClick={() => void saveAs(format, actions)}>{`.${format}`}</button>
                 ))}
               </div>
-              <button type="button" onClick={event => {
-                closeMenu(event);
+              <button type="button" data-dismiss onClick={() => {
                 void navigator.clipboard?.writeText(actions.link()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
               }}>Copy link</button>
             </div>
@@ -115,7 +114,7 @@ export function RouteStrip(props: StripProps) {
 /** XCTrack: on a desktop the QR to scan; on a phone the app link and the file first, the QR on request. */
 function XcTrack({ actions }: { actions: RouteActions }) {
   const [qr, setQr] = useState<string | null>(null), [link, setLink] = useState<string | null>(null);
-  const fine = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
+  const fine = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches;
   const prepare = async (withQr: boolean) => {
     const waypoints = actions.waypoints(), { xctrackLink, xctrackQrSvg } = await import('./route-export'), points = await waypoints;
     setLink(xctrackLink(points));

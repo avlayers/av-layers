@@ -22,16 +22,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       </button>
       <div id="point-body" class="point-body" tabindex={-1} />
       <p class="point-status" role="status" hidden={!point.status}>{point.status}</p>
-      <details
-        id="point-settings"
-        class="point-settings pop point-info-tip"
-        onToggle={event => {
-          const target = event.currentTarget as HTMLDetailsElement;
-          if (!target.open) return;
-          const keyPop = target.closest('#point-card')?.querySelector<HTMLDetailsElement>('.av-windgram-key-pop[open]');
-          if (keyPop) keyPop.open = false;
-        }}
-      >
+      <details id="point-settings" class="point-settings pop point-info-tip">
         <summary id="point-info-trigger" class="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
           <span class="point-info-coords">{point.location}</span>
           <span class="point-info-glyph" aria-hidden="true">ⓘ</span>

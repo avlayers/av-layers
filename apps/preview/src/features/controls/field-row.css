@@ -4,7 +4,6 @@
     align-items: center;
     gap: 3px;
     padding: 3px;
-    overflow: hidden;
     border: 1px solid var(--av-border);
     border-radius: 7px;
     background: var(--av-surface-subtle);
@@ -163,7 +162,7 @@
     .field-row-card { top: auto; bottom: calc(100% + 6px); }
     .topbar:has(.more-menu[open]), .topbar:has(.field-row-card) { z-index: 7; }
   }
-  @media (max-width: 360px) {
+  @media (max-width: 400px) {
     .field-row .row-toggle { width: 36px; }
   }
 }

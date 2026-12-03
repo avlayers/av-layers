@@ -7,7 +7,6 @@
     align-items: center;
     gap: 4px;
     min-height: 34px;
-    overflow: hidden;
     cursor: pointer;
     border-radius: 7px;
     padding: 4px 6px 4px 6px;
@@ -75,7 +74,6 @@
     gap: 2px;
     min-width: 236px;
     padding: 4px;
-    overflow: hidden;
     border: 1px solid var(--av-border);
     border-radius: 8px;
     background: var(--av-surface-glass);

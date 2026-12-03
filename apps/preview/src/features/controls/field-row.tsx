@@ -6,6 +6,7 @@ import { liftLayerFor } from '../../layers/registry';
 import { THEME_OPTIONS } from '../../themes/registry';
 import { controlsDisabled } from '../forecast/forecast-model';
 import type { PreviewCommands } from '../../app/preview-commands';
+import { register } from '../../app/dismiss-stack';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, type WindHeight, type WindStatus } from '../wind/wind-model';
@@ -34,15 +35,9 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearLeave = () => { if (leave.current !== null) clearTimeout(leave.current); leave.current = null; };
   useEffect(() => () => { clearLeave(); if (press.current) clearTimeout(press.current.timer); }, []);
-  useEffect(() => {
-    if (inspected === null) return;
-    const close = (event: Event) => { if (event.type === 'pointerdown' && (event.target as Element | null)?.closest?.('#layer-picker')) return; setInspected(null); };
-    // Escape closes only the card: it goes first, so the point card stays open.
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setInspected(null); } };
-    document.addEventListener('pointerdown', close, true);
-    document.addEventListener('keydown', onKey, true);
-    return () => { document.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', onKey, true); };
-  }, [inspected]);
+  const picker = useRef<HTMLDivElement>(null);
+  // On the stack, Escape closes the card first and a press outside the Fields closes it.
+  useEffect(() => inspected === null || !picker.current ? undefined : register(picker.current, () => setInspected(null)), [inspected]);
 
   const available = (field: Field) => forecast.layers.some(option => option.id === field);
   const card = inspected ? fieldButton(inspected) : null;
@@ -81,7 +76,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
 
   return (
     <div id="field-row" class="field-row" role="group" aria-label="Forecast field and overlays">
-      <div id="layer-picker" class="layer-picker glass" role="group" aria-label="Forecast field">
+      <div id="layer-picker" ref={picker} class="layer-picker glass" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shownField, away = selected && !has;
           const legend = has && forecast.build ? legendModel(forecast.build, field === 'lift' ? liftLayerFor(intent.reference) : field, intent.units, intent.theme) : null;
