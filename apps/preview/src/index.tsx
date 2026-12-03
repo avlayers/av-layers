@@ -20,14 +20,17 @@ function showError(error: unknown): void {
 }
 
 // Discovery starts before the map bundle downloads; the forecast session consumes the handoff.
+// Read before the app rewrites the URL.
+const search = location.search;
 try {
   const services = createServices();
-  const handoff = startDiscovery(services, initialModel(queryModel(new URLSearchParams(location.search), offlineFixture)));
+  const handoff = startDiscovery(services, initialModel(queryModel(new URLSearchParams(search), offlineFixture)));
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
   const app = createPreviewApp({ services, handoff });
   activeApp = app;
   render(<App store={app.store} commands={app.commands} offline={offlineFixture} fixtureModel={fixtureModel} />, root);
   app.start(root);
+  if (new URLSearchParams(search).has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
 } catch (error) { showError(error); }
 
 if (import.meta.hot) {

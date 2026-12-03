@@ -1,9 +1,9 @@
 /** Readiness marks the preview bench pairs by `detail`; docs/preview-performance.md lists them. */
-type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented';
+type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented' | 'av:settled' | 'av:cleared';
 
 interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null }
 
-const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:painted', 'av:presented'];
+const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:painted', 'av:presented', 'av:settled', 'av:cleared'];
 // Read at load: the app rewrites the URL without the bench parameter. The bench keeps every mark.
 const BENCH = new URLSearchParams(globalThis.location?.search ?? '').has('benchObserver');
 /** Marks kept outside the bench before the oldest batch is cleared, so long sessions stay bounded. */
@@ -24,15 +24,16 @@ export function traceMark(name: TraceMark, detail: TraceDetail): void {
 
 interface TracedSelection { build: { manifest: { buildId: string } }; layer: string; frame: string }
 
-/** Marks each readiness stage once per selection; `av:presented` lands on the first `idle()` after `av:uploaded`. */
+/** Marks each readiness stage once per selection and view; `av:presented` lands on the first `idle()` after `av:uploaded`. */
 export class SelectionTrace {
   private key = '';
   private readonly done = new Set<TraceMark>();
   private uploaded: TraceDetail | null = null;
 
-  mark(name: Exclude<TraceMark, 'av:presented' | 'av:painted'>, selection: TracedSelection): void {
+  /** `view` names the loaded area, so the same hour marks again after a pan or zoom reloads it. */
+  mark(name: Exclude<TraceMark, 'av:presented' | 'av:painted' | 'av:settled' | 'av:cleared'>, selection: TracedSelection, view = ''): void {
     const detail = { frame: selection.frame, layer: selection.layer, buildId: selection.build.manifest.buildId };
-    const key = `${detail.buildId}|${detail.layer}|${detail.frame}`;
+    const key = `${detail.buildId}|${detail.layer}|${detail.frame}|${view}`;
     if (key !== this.key) { this.key = key; this.done.clear(); this.uploaded = null; }
     // A later upload of the same selection (detail after overview) still presents on the next idle.
     if (name === 'av:uploaded') this.uploaded = detail;

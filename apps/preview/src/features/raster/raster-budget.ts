@@ -13,6 +13,10 @@ export const WIND_TRAIL_WIDTH = 1.45;
 export const WIND_DISPLAY_BYTES = 8 * 1024 * 1024;
 export const WIND_FRAME_PREPARED_BYTES = WIND_PREPARED_GRID_BYTES + WIND_FIELD_SAMPLER_BYTES;
 export const WIND_CACHE_CAPACITY_BYTES = 32 * 1024 * 1024;
+/** Chunks of the numeric map (lift, Field, lines, rain), in their own cache so wind's horizon cannot evict them. */
+export const MAP_CACHE_CAPACITY_BYTES = 16 * 1024 * 1024;
+/** Entry cap of each numeric chunk cache. */
+export const NUMERIC_CACHE_ENTRIES = 4096;
 export const VIEWPORT_BYTES = 120 * 1024 * 1024;
 const WIND_RESERVE_BYTES = WIND_NUMERIC_BYTES + WIND_DISPLAY_BYTES;
 const OVERVIEW_BYTES = 12 * 1024 * 1024;

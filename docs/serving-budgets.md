@@ -97,13 +97,19 @@ combined work across all grids selected by a request.
   that build's cache. Palette responses stay revalidatable. Build-specific tile,
   manifest, provenance, and TileJSON responses stay immutable until `expiresAt`.
 - **Lift map:** one lift view fetches at most 1 MiB of fine or `lift-{stride}`
-  chunks (`LIFT_VIEW_MAX_BYTES`) and builds a mosaic of at most 2 MiB; a view
+  chunks (`MOSAIC_VIEW_MAX_BYTES`) and builds a mosaic of at most 2 MiB; a view
   that needs more uses a coarser level. Each mosaic holds a `lift-mosaic` lease in
   the shared preparation budget. The preview keeps up to 8 mosaics, the selected
-  one included, for the current build and view, plus up to 16 coarse day-preview
-  mosaics; it loads 3 horizon frames as mosaics and only warms the rest. Under
-  memory pressure it frees preview mosaics, then those of an earlier view, then
-  retained ones, never the one on screen. Chunks share the numeric wind cache.
+  one included, for the current build and view, plus up to 64 coarse day-preview
+  mosaics; it loads 3 horizon frames as mosaics and only warms the rest, 4 hours
+  at a time. A view is the camera padded 20% and snapped to a lattice and a
+  quarter zoom level; the two views before the current one stay parked, each
+  with up to the same counts of mosaics. Under memory pressure it frees parked
+  views, then preview mosaics, then those awaiting release, then retained ones,
+  never the one on screen. Convergence lines fetch the next 3 intended hours'
+  chunks. Chunks have their own 16 MiB, 4,096-entry cache
+  (`MAP_CACHE_CAPACITY_BYTES`) beside the numeric wind cache, leased from the
+  same preparation budget.
 - **Numeric wind metadata & rate limits:** verified root/frame descriptors and digest indexes
   share a 128-entry, 4 MiB cache in
   [wind-data.ts](../apps/api/src/wind-data.ts). Cold metadata and chunk reads use

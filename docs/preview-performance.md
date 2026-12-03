@@ -7,6 +7,41 @@ painted for the hour selected. Every `av:uploaded` mark is followed by
 `av:painted` two animation frames later, about when it reaches the screen (later
 in a background tab).
 
+With `--gestures` it then drags the map away, zooms in, zooms out and drags
+back, and reports per gesture the forecast requests by chunk kind, the hours
+they covered, the time from the gesture's start until each layer painted, and
+any layer that lost its picture (`av:cleared`). A gesture ends when the camera
+stops (`av:settled`) and requests go quiet. `?perf=1` shows first picture, the
+paint times, requests and cleared layers after the last move, long tasks and
+p95 frame time on the page, for a real device.
+
+## 3 December 2026 pan and zoom
+
+A pan past the loaded box, or a zoom past a 25% scale change, dropped all 40
+hours' mosaics and warmed them again one at a time. Wind cleared on leaving its
+box, lines hid and reloaded in the background, and nothing loaded until
+`moveend`. Views are now snapped and the last two stay parked, wind and lines
+stay until the same hour is ready for the new view, the horizon warms in
+parallel, and loads start when a pan pauses
+([budgets](serving-budgets.md)).
+
+`bench:scrub --gestures`, headless SwiftShader, GFS over Virginia with barbs and
+lines, both builds served from one machine against production data. Requests
+are forecast data requests.
+
+| Gesture | Before | After |
+| --- | --- | --- |
+| Pan away | 92 requests, 40 hours | 20, 10 hours |
+| Zoom in one level | 103 | 99 |
+| Zoom back out | 110 | 0 |
+| Pan back | 244 | 0 |
+
+After, wind and lines report no `av:cleared` on any gesture; the build before
+has no such mark to compare. p95 frame time while the input ran (183–400 ms
+before, 183–300 ms after, software GL) did not move beyond run-to-run noise.
+Memory was not measured; parked views give way before the current view's loads
+are refused.
+
 ## 2 December 2026 sky warming
 
 Clouds and isobars read `/samples`, about 80 R2 ranges for one hour of the
@@ -161,7 +196,8 @@ Automated browsers draw wind with the reduced particle profile. Pass
 profile; the report records `renderQuality` and the effective particle count, trail
 steps and prewarm steps. The preview marks each selection with
 [`traceMark`](../apps/preview/src/platform/trace.ts) (`av:requested`,
-`av:metadata-ready`, `av:bytes-ready`, `av:prepared`, `av:uploaded`, `av:presented`);
+`av:metadata-ready`, `av:bytes-ready`, `av:prepared`, `av:uploaded`, `av:painted`,
+`av:presented`, `av:settled` when the camera stops, `av:cleared` when a layer loses its picture);
 `presentedLatency` reports p50/p95 of `av:presented − av:requested` for each variant (`all`)
 and for each page, keyed by the summary scenarios that page produced. `particles` is the
 profile the variant's own wind layer chose (null for a revision without it).
