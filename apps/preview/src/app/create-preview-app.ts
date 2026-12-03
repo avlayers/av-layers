@@ -98,13 +98,14 @@ export function createPreviewApp(options: {
     });
 
     const { forecastScheduler, preparationBudget } = services;
+    let sites: SitesChannel | null = null;
     const wind = live.wind = createWindWiring({
       root, map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
       lowMemory: preparationBudget.limit <= 128 * 1024 * 1024,
       raster: () => live.overlay,
       shownHour: (): ShownHour | null => clock.displayed,
       selectedPending: pending => { state.windPending = pending; ops.syncSelectedAdmission(); },
-      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); },
+      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); },
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
     // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
@@ -181,7 +182,7 @@ export function createPreviewApp(options: {
       return response.json();
     }));
     // A point opened before its site's tile arrived takes the site's name once it does.
-    const sites = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units));
+    sites = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units), () => wind.launchWind());
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 

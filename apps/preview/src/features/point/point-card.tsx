@@ -7,6 +7,7 @@ import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
+import { sectorLevel } from '../sites/launch-fit';
 
 interface PointCardProps {
   readonly open: boolean;
@@ -79,7 +80,7 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
       <circle cx="32" cy="32" r="24" class="rose-face" data-hazard={hazard ? '' : undefined} />
       {[0, 2, 4, 6].map(i => <path key={i} class="rose-tick" data-north={i === 0 ? '' : undefined} transform={`rotate(${i * 45} 32 32)`} d="M32 8v3.5" />)}
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
-        const level = sectors >> (2 * i) & 3;
+        const level = sectorLevel(sectors, i);
         return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? '#2f9e57' : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
       }) : null}
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 19 L26.5 8.5 L37.5 8.5 Z" style={{ '--swatch-bg': windSwatch(mps)?.bg }} />}

@@ -6,6 +6,12 @@ click at z8 and above opens the point at the nearest launch within 24 px
 (36 px on touch screens), at most 2 km away, and the card names it. Alt-click
 keeps the clicked point.
 
+While the wind layer is on, launches with known wind directions read the
+ground wind of the hour on screen ([launch-fit.ts](launch-fit.ts) holds the
+rules): a green disc for a good direction, a green ring for a possible or
+terrain-estimated one, faded for a tailwind, strong wind, rough air aloft or
+lee 750 m up. Calm wind, all-round launches and unknown directions stay plain.
+
 The search button on the right rail (or `/`) finds launches, ignoring case
 and accents. Every typed word must be in the launch's name, its English
 name, or its region or country; `st` and `mt` also stand for their long

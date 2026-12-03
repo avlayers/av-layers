@@ -59,7 +59,7 @@ vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
   want(at: unknown) { mocks.siteWanted = at; }
-  update() {} clear() {} destroy() {}
+  update() {} clear() {} destroy() {} refit() {}
 } }));
 vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
   at(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? { name: 'Test launch', ...at, wind: 6, ref: 77 } : null; }
