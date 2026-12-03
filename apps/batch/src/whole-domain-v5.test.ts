@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, afterAll, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
 import { LAYER_IDS, LIFT_METHOD, MAX_METADATA_JSON_TOKENS, PRECIPITATION_ALL_HOURS_METHOD, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, TERRAIN_COLUMN_METHOD, canonicalGridJson, coverageIndices, createProductDescriptors, createProductMethodId, getBit, manifestV5Schema, modelPointerSchema, storedModelPointerSchema, parseBoundedJson, planWholeDomainGrid, sampleResponseV5Schema, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_MASK, surfaceFrameCount, wholeDomainDonorSupport, type CoverageMask, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
 import { deriveTerrainM } from '@av/client';
@@ -28,12 +28,12 @@ import { frozenWholeDomain, loadFrozenWholeDomain, loadWholeDomainTerrain, prepa
 import { prepareWholeDomainTerrain } from './whole-domain/terrain.js';
 import { buildWholeDomainFrames } from './whole-domain/frames.js';
 import { assertValidatedBuild, sha256, validateBuild, validateSampleGroup, type ValidatedBuild } from './validate.js';
-import { workflowAuthority } from './authority.js';
 import { assertUsefulHorizon, cleanup, publish, rollback, type CleanupSummary } from './publication.js';
 import { forecastObjects } from './publication-objects.js';
 import { createLocalFileReader, readLocalFile } from './local-file.js';
 import type { ArchiveTarget } from './render.js';
 import { openArchive } from './archive-reader.js';
+import { temporaryRoots, testAuthority } from '../../../tests/batch-fixtures.js';
 
 const publicationPolicy = vi.hoisted(() => ({ minHorizonHours: 6 }));
 vi.mock('@av/contracts/models', async importOriginal => {
@@ -89,11 +89,9 @@ vi.mock('./terrain/reader.js', async importOriginal => ({
 }));
 
 const CYCLE = '2026-06-21T00:00:00.000Z';
-const temporary: string[] = [];
-const sharedRoots: string[] = [];
-afterEach(async () => { await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
+const root = temporaryRoots(), sharedRoots: string[] = [];
+afterEach(() => { vi.restoreAllMocks(); });
 afterAll(async () => { await Promise.all(sharedRoots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
-async function root(name: string): Promise<string> { const path = await mkdtemp(join(tmpdir(), `av-${name}-`)); temporary.push(path); return path; }
 async function sharedRoot(name: string): Promise<string> { const path = await mkdtemp(join(tmpdir(), `av-${name}-`)); sharedRoots.push(path); return path; }
 
 async function sampleReader(store: PublicationStore, manifest: Awaited<ReturnType<typeof readV5>>, configured: ProductDefinition) {
@@ -161,6 +159,13 @@ async function fixture(configured = product) {
   return { storage, catalogRef, fine: { mask, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } };
 }
 
+async function preparedFixture(name: string, options?: Parameters<typeof fixtureProvider>[0]) {
+  const out = await root(name), source = fixtureProvider(options), setup = await fixture();
+  const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+  return { out, source, setup, prepared };
+}
+/** Frame-loop identity for a direct `buildWholeDomainFrames` run. */
+const run = (buildId: string, journalPrefix = `${buildId}-journal`) => ({ buildId, createdAt: new Date().toISOString(), journalPrefix });
 async function readV5(path: string) { return manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8'))); }
 function surface(manifest: ReturnType<typeof manifestV5Schema.parse>, id: 'native' | 'fine') { const found = manifest.surfaces.find(item => item.id === id); if (!found) throw new Error(`Missing ${id}`); return found; }
 async function surfaceBytes(root: string, manifest: ReturnType<typeof manifestV5Schema.parse>, id: 'native' | 'fine'): Promise<Buffer[]> {
@@ -350,7 +355,7 @@ describe('whole-domain v5 production', () => {
     const mask = { ...nativeMask, maxZoom: 1, tiles: Uint8Array.of(31) }, fine = { ...setup.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     setup.fine = { mask: fine, ...describeSparseCoverage(fine, configured) };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const authority = workflowAuthority({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', MODEL: 'gfs' });
+    const authority = testAuthority();
     const path = await buildForecast({ out, cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true,
       onValidated: result => publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }) });
     const manifest = await readV5(path), key = 'catalog/gfs/latest.json';
@@ -402,7 +407,7 @@ describe('whole-domain v5 production', () => {
     const masterFine = { ...setup.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     setup.fine = { mask: masterFine, ...describeSparseCoverage(masterFine, publishedProduct) };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const authority = workflowAuthority({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', MODEL: 'gfs' });
+    const authority = testAuthority();
     let published = false, sealed: ValidatedBuild | undefined;
     const path = await buildForecast({ out, cycle, product: publishedProduct, mask: masterMask, provider: fixtureProvider().provider, wholeDomain: setup,
       onValidated: async result => { sealed = result; await publish(store, out, result.manifest, { authority, validated: result }); published = true; } });
@@ -628,7 +633,7 @@ describe('whole-domain v5 production', () => {
     let sealed: ValidatedBuild | undefined;
     const path = await finalizeBuild({ plan, out, product: configured, mask: nativeMask, provider: source.provider, store, onValidated: async result => { sealed = result; } });
     if (!sealed) throw new Error('Missing remote validation seal');
-    const manifest = await readV5(path), authority = workflowAuthority({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', MODEL: 'gfs' });
+    const manifest = await readV5(path), authority = testAuthority();
     const other = new PublicationStore(), foreignRead = vi.spyOn(other, 'get');
     await expect(publish(other, out, manifest, { authority, validated: sealed, receiptsOnly: true })).rejects.toThrow('does not cover this remote store');
     expect(foreignRead).not.toHaveBeenCalled();
@@ -639,46 +644,54 @@ describe('whole-domain v5 production', () => {
     await verifySampleServing(store, manifest, configured);
   }, 60_000);
 
+  // Both rows build shard 0 from one read-only plan; each copies its directory and store first.
+  const rssProduct: ProductDefinition = { ...product, modelId: 'gfs', frameHours: [2], layers: [...product.layers, 'sfc-temp-c'] };
+  let rssPlan: Promise<{ out: string; plan: BuildPlan; objects: PublicationStore['objects'] }> | undefined;
+  const plannedRss = () => rssPlan ??= (async () => {
+    const out = await sharedRoot('wd-upload-rss-plan'), store = new PublicationStore();
+    const plan = await createBuildPlan({ out, cycle: CYCLE, product: rssProduct, mask: nativeMask, provider: fixtureProvider().provider,
+      wholeDomain: await fixture(), shards: 1, store });
+    return { out, plan, objects: store.objects };
+  })();
   it.each([false, true])('seals the full post-upload shard RSS peak and rejects excess=%s', async excess => {
-    const setup = await fixture(), out = await root('wd-upload-rss'), store = new PublicationStore(), source = fixtureProvider();
-    const configured: ProductDefinition = { ...product, modelId: 'gfs', frameHours: [2], layers: [...product.layers, 'sfc-temp-c'] };
-    const plan = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 1, store });
+    const planned = await plannedRss(), out = await root('wd-upload-rss'), store = new PublicationStore(), source = fixtureProvider();
+    await cp(planned.out, out, { recursive: true });
+    for (const [key, value] of planned.objects) store.objects.set(key, { ...value, bytes: Buffer.from(value.bytes) });
+    const configured = rssProduct, plan = structuredClone(planned.plan);
     vi.mocked(createLocalFileReader).mockClear(); vi.mocked(validateSampleGroup).mockClear();
     const usage = process.resourceUsage(), core = 128 * 1024 ** 2, peak = excess ? BUILD_BUDGETS.peakRssBytes + 1024 : BUILD_BUDGETS.workingSetBytes + 512 * 1024 ** 2;
     const buffers: ArrayBufferLike[] = [], hashes = new Set<string>();
     let measured = core;
-    const rss = vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: measured / 1024 }));
+    vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: measured / 1024 }));
     const put = store.put.bind(store), upload = vi.spyOn(store, 'put').mockImplementation(async (...args) => {
       await put(...args);
       if (args[0].startsWith('builds/')) measured = peak;
       if (args[0].endsWith('.bin')) { buffers.push(args[1].buffer); hashes.add(sha256(args[1])); }
     });
-    try {
-      const pending = buildShard({ plan, shard: 0, out, product: configured, mask: nativeMask, provider: source.provider, store });
-      if (excess) {
-        await expect(pending).rejects.toThrow('peakRssBytes');
-        await expect(readFile(join(out, 'shards/0/receipt.json'))).rejects.toThrow();
-        const failure = JSON.parse(await readFile(join(out, 'shards/0/worker-failure.json'), 'utf8'));
-        expect(failure.error.message).toContain('peakRssBytes');
-        expect(failure.error.message).toContain(String(peak));
-      } else {
-        const receipt = JSON.parse(await readFile(await pending, 'utf8'));
-        expect(receipt.metrics.peakRssBytes).toBe(peak);
-        expect(receipt.objects.length).toBeGreaterThan(0);
-        for (const object of receipt.objects) expect(sha256(store.objects.get(object.key)!.bytes)).toBe(object.sha256);
-      }
-      expect(upload.mock.calls.some(([key]) => key.startsWith('builds/'))).toBe(true);
-      expect(measured).toBe(peak);
-      expect(createLocalFileReader).toHaveBeenCalledExactlyOnceWith(MAX_V5_SHARD_BYTES);
-      const reader = vi.mocked(createLocalFileReader).mock.results[0].value;
-      const validations = vi.mocked(validateSampleGroup).mock.calls, profiles = validations.filter(args => args[4].recordBytes !== undefined);
-      expect(validations.length).toBeGreaterThan(1); expect(profiles.length).toBeGreaterThan(0);
-      expect(validations.every(args => args[5]?.reader === reader)).toBe(true);
-      const uploaded = new Set(upload.mock.calls.map(([key]) => key));
-      expect(profiles.every(args => args[4].shards.every(shard => uploaded.has(shard.key)))).toBe(true);
-      expect(buffers.length).toBeGreaterThan(1); expect(hashes.size).toBeGreaterThan(1);
-      expect(buffers.every(buffer => buffer === buffers[0])).toBe(true);
-    } finally { upload.mockRestore(); rss.mockRestore(); }
+    const pending = buildShard({ plan, shard: 0, out, product: configured, mask: nativeMask, provider: source.provider, store });
+    if (excess) {
+      await expect(pending).rejects.toThrow('peakRssBytes');
+      await expect(readFile(join(out, 'shards/0/receipt.json'))).rejects.toThrow();
+      const failure = JSON.parse(await readFile(join(out, 'shards/0/worker-failure.json'), 'utf8'));
+      expect(failure.error.message).toContain('peakRssBytes');
+      expect(failure.error.message).toContain(String(peak));
+    } else {
+      const receipt = JSON.parse(await readFile(await pending, 'utf8'));
+      expect(receipt.metrics.peakRssBytes).toBe(peak);
+      expect(receipt.objects.length).toBeGreaterThan(0);
+      for (const object of receipt.objects) expect(sha256(store.objects.get(object.key)!.bytes)).toBe(object.sha256);
+    }
+    expect(upload.mock.calls.some(([key]) => key.startsWith('builds/'))).toBe(true);
+    expect(measured).toBe(peak);
+    expect(createLocalFileReader).toHaveBeenCalledExactlyOnceWith(MAX_V5_SHARD_BYTES);
+    const reader = vi.mocked(createLocalFileReader).mock.results[0].value;
+    const validations = vi.mocked(validateSampleGroup).mock.calls, profiles = validations.filter(args => args[4].recordBytes !== undefined);
+    expect(validations.length).toBeGreaterThan(1); expect(profiles.length).toBeGreaterThan(0);
+    expect(validations.every(args => args[5]?.reader === reader)).toBe(true);
+    const uploaded = new Set(upload.mock.calls.map(([key]) => key));
+    expect(profiles.every(args => args[4].shards.every(shard => uploaded.has(shard.key)))).toBe(true);
+    expect(buffers.length).toBeGreaterThan(1); expect(hashes.size).toBeGreaterThan(1);
+    expect(buffers.every(buffer => buffer === buffers[0])).toBe(true);
   }, 60_000);
 
   it.each([
@@ -753,7 +766,7 @@ describe('whole-domain v5 production', () => {
       await expect(verifyBuildReceipts(out, manifest, store, undefined, inputs)).resolves.not.toHaveLength(0);
       for (const surface of manifest.surfaces) for (const shard of surface.samples.shards) expect(head.mock.calls.filter(([key]) => key === shard.key)).toHaveLength(1);
     } finally { get.mockRestore(); head.mockRestore(); }
-    const authority = workflowAuthority({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', MODEL: 'gfs' });
+    const authority = testAuthority();
     let maintenance: CleanupSummary | undefined;
     const manifestKey = `builds/gfs/${manifest.buildId}/manifest.json`, manifestObject = store.objects.get(manifestKey)!;
     const deletes = vi.spyOn(store, 'delete'), maintenanceReads = vi.spyOn(store, 'get');
@@ -933,8 +946,7 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it('emits lazy native clearance fallback for bridge-exceeded fine cells', async () => {
-    const setup = await fixture(), out = await root('wd-fallback'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-fallback');
     const terrain = await loadWholeDomainTerrain({ ref: prepared.terrain, out, grid: prepared.plan.fine, coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes });
     const session = await source.provider.open({ cycle: CYCLE, activeIndices: prepared.acquisitionActive, cacheDir: out });
     const frame = await session.acquire(2); await session.close();
@@ -964,7 +976,7 @@ describe('whole-domain v5 production', () => {
     expect(expected.fields['usable-lift-agl'].flags[target]).toBe(reference.fields['usable-lift-agl'].flags[targetIndex]);
     expect(expected.fields['usable-lift-agl'].values[target]).toBe(reference.fields['usable-lift-agl'].values[targetIndex]);
     const result = await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
-      buildId: 'fallback-test', createdAt: new Date().toISOString(), journalPrefix: 'fallback-journal', hours: [2], deriveOptions: { daylightOnly: false } });
+      ...run('fallback-test', 'fallback-journal'), hours: [2], deriveOptions: { daylightOnly: false } });
     const fine = result.surfaces.find(item => item.id === 'fine')!, coverage = prepared.fine.mask.coverage;
     let checked = false;
     for (let ordinal = 0; ordinal < fine.layout.blockCount; ordinal++) {
@@ -989,8 +1001,7 @@ describe('whole-domain v5 production', () => {
   });
 
   it('preserves pinned descriptor bytes through frozen loading and terrain identity', async () => {
-    const setup = await fixture(), out = await root('wd-descriptor-bytes'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, setup, prepared } = await preparedFixture('wd-descriptor-bytes');
     const variant = (coverage: typeof prepared.fine) => {
       const entries = Object.entries(coverage.descriptor).reverse();
       const bytes = Buffer.from(JSON.stringify(Object.fromEntries(entries), null, 2) + '\n');
@@ -1009,8 +1020,7 @@ describe('whole-domain v5 production', () => {
   });
 
   it('rejects frozen fine policy mismatches even when the frozen reference matches', async () => {
-    const setup = await fixture(), out = await root('wd-frozen-policy'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-frozen-policy');
     const descriptors: Array<typeof prepared.fine.descriptor> = [
       { ...prepared.fine.descriptor, id: 'wrong-policy' },
       { ...prepared.fine.descriptor, bounds: [-179, 70, 180, 72] }
@@ -1028,10 +1038,9 @@ describe('whole-domain v5 production', () => {
   });
 
   it('admits before opening and closes unfinished writers without removing preexisting shards', async () => {
-    const setup = await fixture(), out = await root('wd-cleanup'), source = fixtureProvider({ failHour: 4 });
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-cleanup', { failHour: 4 });
     const common = { out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
-      buildId: 'cleanup-test', createdAt: new Date().toISOString(), journalPrefix: 'cleanup-journal', hours: [2, 4] };
+      ...run('cleanup-test', 'cleanup-journal'), hours: [2, 4] };
     await expect(buildWholeDomainFrames({ ...common, prepared: { ...prepared, terrain: { ...prepared.terrain, arrayBytes: BUILD_BUDGETS.workingSetBytes + 1 } } })).rejects.toThrow('exceeds capacity');
     expect(source.open).not.toHaveBeenCalled();
     const directory = join(out, 'builds', product.modelId, common.buildId, 'surfaces', 'native', 'samples');
@@ -1045,12 +1054,11 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it('aborts the provider and preserves the original fine derivation error', async () => {
-    const setup = await fixture(), out = await root('wd-derive-failure'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-derive-failure');
     const failure = new Error('fine derivation failed');
     const columns = { ...prepared.columns, deriveAsync: async () => { throw failure; } };
     await expect(buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider,
-      prepared: { ...prepared, columns }, buildId: 'derive-error', createdAt: new Date().toISOString(), journalPrefix: 'derive-error-journal', hours: [2] })).rejects.toBe(failure);
+      prepared: { ...prepared, columns }, ...run('derive-error'), hours: [2] })).rejects.toBe(failure);
     const signal = source.open.mock.calls[0]![0].signal!;
     expect(signal.aborted).toBe(true);
     expect(signal.reason).toBe(failure);
@@ -1058,8 +1066,7 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it('aborts and drains a blocked next acquisition before returning a derive failure', async () => {
-    const setup = await fixture(), out = await root('wd-prefetch-failure'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-prefetch-failure');
     const failure = new Error('fine derivation failed'), events: string[] = [];
     let release!: () => void;
     const drained = new Promise<void>(resolve => { release = resolve; });
@@ -1077,7 +1084,7 @@ describe('whole-domain v5 production', () => {
     const columns = { ...prepared.columns, deriveAsync: async () => { expect(events).toEqual(['prefetch']); throw failure; } };
     let settled = false;
     const pending = buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider, prepared: { ...prepared, columns },
-      buildId: 'prefetch-error', createdAt: new Date().toISOString(), journalPrefix: 'prefetch-error-journal', hours: [2, 4] })
+      ...run('prefetch-error'), hours: [2, 4] })
       .catch(error => { settled = true; return error; });
     await vi.waitFor(() => expect(events).toContain('abort'));
     expect(settled).toBe(false); release();
@@ -1086,8 +1093,7 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it('aborts current derivation when the next acquisition fails', async () => {
-    const setup = await fixture(), out = await root('wd-prefetch-error'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-prefetch-error');
     const failure = new Error('next frame unavailable'), controller = new AbortController();
     const originalOpen = source.provider.open;
     const provider: ForecastProvider = { ...source.provider, async open(options) {
@@ -1102,15 +1108,14 @@ describe('whole-domain v5 production', () => {
     const timer = setTimeout(() => controller.abort(new Error('prefetch failure did not cancel derivation')), 1_000);
     try {
       await expect(buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider, prepared: { ...prepared, columns },
-        buildId: 'prefetch-error', createdAt: new Date().toISOString(), journalPrefix: 'prefetch-error-journal', hours: [2, 4], signal: controller.signal })).rejects.toBe(failure);
+        ...run('prefetch-error'), hours: [2, 4], signal: controller.signal })).rejects.toBe(failure);
       expect(columns.deriveAsync).toHaveBeenCalledTimes(1);
       expect(source.close).toHaveBeenCalledTimes(1);
     } finally { clearTimeout(timer); }
   }, 60_000);
 
   it('passes the frame-loop signal to the active numeric write when prefetch fails', async () => {
-    const setup = await fixture(), out = await root('wd-prefetch-numeric'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-prefetch-numeric');
     const failure = new Error('next frame unavailable');
     let fail!: (error: Error) => void;
     const next = new Promise<never>((_resolve, reject) => { fail = reject; });
@@ -1126,17 +1131,16 @@ describe('whole-domain v5 production', () => {
       signal.throwIfAborted();
     });
     await expect(buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider, prepared,
-      buildId: 'prefetch-numeric', createdAt: new Date().toISOString(), journalPrefix: 'prefetch-numeric-journal', hours: [2, 4], onNumericFrame })).rejects.toBe(failure);
+      ...run('prefetch-numeric'), hours: [2, 4], onNumericFrame })).rejects.toBe(failure);
     expect(onNumericFrame).toHaveBeenCalledOnce();
     expect(source.close).toHaveBeenCalledOnce();
   }, 60_000);
 
   it('hands map-data fields to the writer packed on the native coverage or dense on the native grid', async () => {
-    const setup = await fixture(), out = await root('wd-field-layout'), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const { out, source, prepared } = await preparedFixture('wd-field-layout');
     const seen: Partial<Record<string, { values: Float32Array; coverage?: unknown }>>[] = [];
     await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
-      buildId: 'field-layout', createdAt: new Date().toISOString(), journalPrefix: 'field-layout-journal', hours: [2],
+      ...run('field-layout'), hours: [2],
       onNumericFrame: async (_frame, _id, _lift, _prepared, _terrain, _signal, native) => { seen.push(native ?? {}); } });
     const coverage = prepared.native.mask.coverage, grid = prepared.plan.native, stored = coverage.offsets[coverage.offsets.length - 1]!;
     const published = Object.keys(FIELD_ENCODINGS).filter(layer => seen[0]?.[layer]);
@@ -1149,13 +1153,19 @@ describe('whole-domain v5 production', () => {
     }
   }, 60_000);
 
+  // Both modes read one prepared k=8 state; each writes its own build id, so neither sees the other's files.
+  const midFine: ProductDefinition = { ...product, terrainSubdivisionFactor: 8 };
+  let midFinePrepared: Promise<{ out: string; prepared: Awaited<ReturnType<typeof prepareWholeDomain>> }> | undefined;
+  const preparedMidFine = () => midFinePrepared ??= (async () => {
+    const out = await sharedRoot('wd-midfine');
+    const wholeDomain = await fixture(midFine);
+    return { out, prepared: await prepareWholeDomain({ product: midFine, mask: nativeMask, out, maxLevels: fixtureProvider().provider.maxLevels, wholeDomain }) };
+  })();
   it.each(['abort', 'deadline'] as const)('cleans up after %s during an asynchronous fine chunk', async mode => {
-    const configured: ProductDefinition = { ...product, terrainSubdivisionFactor: 8 };
-    const setup = await fixture(configured), out = await root(`wd-midfine-${mode}`), source = fixtureProvider();
-    const prepared = await prepareWholeDomain({ product: configured, mask: nativeMask, out, maxLevels: source.provider.maxLevels, wholeDomain: setup });
+    const configured = midFine, { out, prepared } = await preparedMidFine(), source = fixtureProvider(), buildId = `midfine-${mode}`;
     const createdAt = new Date().toISOString();
     const controller = new AbortController(), clock = vi.spyOn(Date, 'now'), sort = vi.spyOn(Float64Array.prototype, 'sort');
-    const samples = (surface: string) => join(out, 'builds', configured.modelId, 'midfine-test', 'surfaces', surface, 'samples');
+    const samples = (surface: string) => join(out, 'builds', configured.modelId, buildId, 'surfaces', surface, 'samples');
     resources.writers.length = 0; resources.renderers.length = 0;
     let calls = 0, yields = 0, nativeChannels = false, fineChannels = false;
     const deriveAsync = prepared.columns.deriveAsync;
@@ -1180,21 +1190,19 @@ describe('whole-domain v5 production', () => {
       }
       return deriveAsync(...args);
     } };
-    try {
-      await expect(buildWholeDomainFrames({ out, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider,
-        prepared: { ...prepared, columns }, buildId: 'midfine-test', createdAt, journalPrefix: 'midfine-journal',
-        hours: [2, 4], signal: controller.signal, deriveOptions: { daylightOnly: false } })).rejects.toThrow(mode === 'abort' ? 'cancel during fine chunk' : 'Terrain column deadline exceeded');
-      expect(calls).toBe(2); expect(yields).toBe(2); expect(sort.mock.calls.length).toBeGreaterThan(0);
-      expect(nativeChannels).toBe(true); expect(fineChannels).toBe(true);
-      expect(resources.writers.map(writer => writer.surface)).toEqual(['native', 'fine']);
-      for (const writer of resources.writers) expect(writer.close).toHaveBeenCalledTimes(1);
-      // Only the fine surface publishes image tiles, so there is one renderer.
-      expect(resources.renderers).toHaveLength(1);
-      expect(resources.renderers.map(renderer => vi.mocked(renderer.renderArchives).mock.calls.length)).toEqual([1]);
-      expect(source.close).toHaveBeenCalledTimes(1);
-      expect(await readdir(samples('native'))).toEqual([]);
-      expect(await readdir(samples('fine'))).toEqual([]);
-    } finally { clock.mockRestore(); sort.mockRestore(); }
+    await expect(buildWholeDomainFrames({ out, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider,
+      prepared: { ...prepared, columns }, buildId, createdAt, journalPrefix: `${buildId}-journal`,
+      hours: [2, 4], signal: controller.signal, deriveOptions: { daylightOnly: false } })).rejects.toThrow(mode === 'abort' ? 'cancel during fine chunk' : 'Terrain column deadline exceeded');
+    expect(calls).toBe(2); expect(yields).toBe(2); expect(sort.mock.calls.length).toBeGreaterThan(0);
+    expect(nativeChannels).toBe(true); expect(fineChannels).toBe(true);
+    expect(resources.writers.map(writer => writer.surface)).toEqual(['native', 'fine']);
+    for (const writer of resources.writers) expect(writer.close).toHaveBeenCalledTimes(1);
+    // Only the fine surface publishes image tiles, so there is one renderer.
+    expect(resources.renderers).toHaveLength(1);
+    expect(resources.renderers.map(renderer => vi.mocked(renderer.renderArchives).mock.calls.length)).toEqual([1]);
+    expect(source.close).toHaveBeenCalledTimes(1);
+    expect(await readdir(samples('native'))).toEqual([]);
+    expect(await readdir(samples('fine'))).toEqual([]);
   }, 60_000);
 
   it('rejects frozen fine coverage tampering before opening the provider', async () => {

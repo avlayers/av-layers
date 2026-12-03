@@ -1,8 +1,7 @@
 import { INDEXED_GRID, INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage, writeCoverage, writeSparseCoverage } from './coverage.js';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
@@ -11,6 +10,9 @@ import { resolveProductFrameHours } from '@av/forecast';
 import { validateBuild } from './validate.js';
 
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+
+const tempRoot = temporaryRoots();
 
 let cachedIndexedCoverage: Promise<CoverageMask> | undefined;
 const indexedCoverage = () => cachedIndexedCoverage ??= loadCoverage(INDEXED_PRODUCT);
@@ -21,20 +23,18 @@ describe('coverage integrity', () => {
     const bundled = await readFile(new URL('../../../packages/contracts/coverage/manifest.json', import.meta.url));
     expect(bundled.equals(description.bytes)).toBe(true);
     const source = JSON.parse(await readFile(new URL('../../../packages/contracts/coverage/source.json', import.meta.url), 'utf8'));
-    const root = await mkdtemp(join(tmpdir(), 'av-coverage-format-'));
-    try {
-      const hash = await writeCoverage(root, mask, INDEXED_PRODUCT);
-      expect(hash).toBe(description.hash);
-      expect(await writeCoverage(root, mask, INDEXED_PRODUCT)).toBe(hash);
-      for (const name of ['output', 'halo', 'tiles'] as const) {
-        expect(description.descriptor.files[name].sha256).toBe(source[name].sha256);
-        const path = join(root, 'coverage', hash, `${name}.bin`), changed = Uint8Array.from(mask[name]);
-        changed[0] ^= 1;
-        await writeFile(path, changed);
-        await expect(writeCoverage(root, mask, INDEXED_PRODUCT)).rejects.toThrow();
-        await writeFile(path, mask[name]);
-      }
-    } finally { await rm(root, { recursive: true, force: true }); }
+    const root = await tempRoot('coverage-format');
+    const hash = await writeCoverage(root, mask, INDEXED_PRODUCT);
+    expect(hash).toBe(description.hash);
+    expect(await writeCoverage(root, mask, INDEXED_PRODUCT)).toBe(hash);
+    for (const name of ['output', 'halo', 'tiles'] as const) {
+      expect(description.descriptor.files[name].sha256).toBe(source[name].sha256);
+      const path = join(root, 'coverage', hash, `${name}.bin`), changed = Uint8Array.from(mask[name]);
+      changed[0] ^= 1;
+      await writeFile(path, changed);
+      await expect(writeCoverage(root, mask, INDEXED_PRODUCT)).rejects.toThrow();
+      await writeFile(path, mask[name]);
+    }
   });
   it('rejects incompatible grids, domains and targets above the coverage ceiling', async () => {
     const mask = await indexedCoverage();
@@ -77,18 +77,16 @@ it('writes and verifies sparse coverage artifacts without changing dense descrip
   const grid = { ...INDEXED_GRID, width: 3, height: 3, wrapLongitude: false }, gridHash = createHash('sha256').update(canonicalGridJson(grid)).digest('hex');
   const coverage = sparseCoverageFromDense({ width: 3, height: 3, wrapLongitude: false, gridHash, output: Uint8Array.of(0x10, 0), halo: Uint8Array.of(0xef, 1) });
   const mask = { grid, coverage, tiles: Uint8Array.of(1), maxZoom: 0 };
-  const root = await mkdtemp(join(tmpdir(), 'av-sparse-coverage-'));
-  try {
-    const description = describeSparseCoverage(mask, INDEXED_PRODUCT), hash = await writeSparseCoverage(root, mask, INDEXED_PRODUCT);
-    expect(hash).toBe(description.hash);
-    expect(await writeSparseCoverage(root, mask, INDEXED_PRODUCT)).toBe(hash);
-    expect(await readSparseCoverage(root, hash)).toEqual({ descriptor: description.descriptor, bytes: description.bytes, mask: { ...mask, bounds: INDEXED_PRODUCT.bounds } });
-    for (const name of ['sparse', 'tiles'] as const) {
-      const path = join(root, 'coverage', hash, `${name}.bin`), data = await readFile(path), changed = Buffer.from(data);
-      changed[0] ^= 1; await writeFile(path, changed);
-      await expect(readSparseCoverage(root, hash)).rejects.toThrow(`Coverage ${name} hash mismatch`);
-      await writeFile(path, data);
-    }
-    await expect(writeSparseCoverage(root, { ...mask, coverage: { ...coverage, gridHash: '0'.repeat(64) } }, INDEXED_PRODUCT)).rejects.toThrow('grid mismatch');
-  } finally { await rm(root, { recursive: true, force: true }); }
+  const root = await tempRoot('sparse-coverage');
+  const description = describeSparseCoverage(mask, INDEXED_PRODUCT), hash = await writeSparseCoverage(root, mask, INDEXED_PRODUCT);
+  expect(hash).toBe(description.hash);
+  expect(await writeSparseCoverage(root, mask, INDEXED_PRODUCT)).toBe(hash);
+  expect(await readSparseCoverage(root, hash)).toEqual({ descriptor: description.descriptor, bytes: description.bytes, mask: { ...mask, bounds: INDEXED_PRODUCT.bounds } });
+  for (const name of ['sparse', 'tiles'] as const) {
+    const path = join(root, 'coverage', hash, `${name}.bin`), data = await readFile(path), changed = Buffer.from(data);
+    changed[0] ^= 1; await writeFile(path, changed);
+    await expect(readSparseCoverage(root, hash)).rejects.toThrow(`Coverage ${name} hash mismatch`);
+    await writeFile(path, data);
+  }
+  await expect(writeSparseCoverage(root, { ...mask, coverage: { ...coverage, gridHash: '0'.repeat(64) } }, INDEXED_PRODUCT)).rejects.toThrow('grid mismatch');
 });

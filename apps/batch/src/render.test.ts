@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, open, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,9 +12,11 @@ import { validateArchive } from './validate.js';
 import { decodeWebp } from './webp.js';
 import * as codec from './webp.js';
 import * as rasterPools from './raster-pool.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
-const temporary: string[] = [];
-afterEach(async () => { await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
+const tempRoot = temporaryRoots();
+afterEach(() => { vi.restoreAllMocks(); });
+
 
 function maskFor(grid: Grid, maxZoom: number): CoverageMask {
   return { grid, output: new Uint8Array(Math.ceil(grid.width * grid.height / 8)), halo: new Uint8Array(Math.ceil(grid.width * grid.height / 8)), tiles: new Uint8Array(Math.ceil(((4 ** (maxZoom + 1) - 1) / 3) / 8)), maxZoom };
@@ -84,7 +85,7 @@ describe('rendered WebP and PMTiles fixtures', () => {
     const coverage = sparseCoverageFromDense({ width: grid.width, height: grid.height, wrapLongitude: grid.wrapLongitude, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
     const before = sourceHash(), layout = prepareShardedSamplePackLayout(grid, coverage.blockIds, 1);
     const pack = async () => {
-      const directory = await mkdtemp(join(tmpdir(), 'av-render-pack-')); temporary.push(directory);
+      const directory = await tempRoot('render-pack');
       const writer = createShardedSamplePackWriter(layout, coverage, { root: directory, model: 'gfs', buildId: '20261104T000000Z', surfaceId: 'native' });
       await writer.writeChannel(0, lift);
       return (await writer.finish())[0]!.sha256;
@@ -153,11 +154,9 @@ describe('rendered WebP and PMTiles fixtures', () => {
     setBit(mask.halo, 3);
     const field: GridField = { values: new Float32Array([100, 400, 700, 1000]), flags: new Uint8Array(4) };
     const parse = vi.spyOn(globalThis, 'parseInt');
-    try {
-      const image = await decodeWebp(await renderTile(field, mask, 'usable-lift-agl', 5, 16, 16));
-      expect(pixel(image, 30, 30)).toEqual([138, 70, 128, 191]);
-      expect(parse).not.toHaveBeenCalled();
-    } finally { parse.mockRestore(); }
+    const image = await decodeWebp(await renderTile(field, mask, 'usable-lift-agl', 5, 16, 16));
+    expect(pixel(image, 30, 30)).toEqual([138, 70, 128, 191]);
+    expect(parse).not.toHaveBeenCalled();
   });
 
   it('maps interpolated scalar values to bins before averaging quarter-point colors', async () => {
@@ -189,7 +188,7 @@ describe('rendered WebP and PMTiles fixtures', () => {
     for (let i = 0; i < 12; i++) setBit(mask.output, i);
     for (const bit of [0, 1, 3]) setBit(mask.tiles, bit);
     const field: GridField = { values: new Float32Array([400,400,400,400, 400,400,400,400, 2000,2000,2000,2000]), flags: new Uint8Array(12) };
-    const dir = await mkdtemp(join(tmpdir(), 'av-render-')); temporary.push(dir);
+    const dir = await tempRoot('render');
     const path = join(dir, 'fixture.pmtiles');
     await renderArchive(path, field, mask, 'usable-lift-agl');
     await validateArchive(path, mask);
@@ -211,7 +210,7 @@ describe('rendered WebP and PMTiles fixtures', () => {
     for (let i = 0; i < 12; i++) setBit(mask.output, i);
     for (let bit = 0; bit < 21; bit++) setBit(mask.tiles, bit);
     const field: GridField = { values: new Float32Array(12), flags: new Uint8Array(12).fill(STATUS_NO_LIFT) };
-    const dir = await mkdtemp(join(tmpdir(), 'av-render-')); temporary.push(dir);
+    const dir = await tempRoot('render');
     const path = join(dir, 'blank.pmtiles');
     await renderArchive(path, field, mask, 'usable-lift-agl');
     await validateArchive(path, mask);
@@ -250,7 +249,7 @@ describe('build-owned prepared renderer', () => {
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 3, lon0: -180, lat0: 60, dx: 90, dy: -60, wrapLongitude: true }, mask = maskFor(grid, 1);
     for (let i = 0; i < 12; i++) setBit(mask.output, i);
     for (let i = 0; i < 5; i++) setBit(mask.tiles, i);
-    const dir = await mkdtemp(join(tmpdir(), 'av-grouped-')); temporary.push(dir);
+    const dir = await tempRoot('grouped');
     const layers: LayerId[] = ['usable-lift-msl', 'usable-lift-agl', 'usable-lift-agl'];
     const targets = layers.map((layer, i) => ({ layer, path: join(dir, `${layer}-${i}.pmtiles`), field: { values: Float32Array.from({ length: 12 }, (_, cell) => (cell + 1) * [100, 0.5, 250][i]!), flags: Uint8Array.from({ length: 12 }, (_, cell) => cell === 4 && i < 2 ? STATUS_NO_LIFT : STATUS_VALID) } }));
     const renderer = createRenderer(mask, { encodeConcurrency: 2, geometryCacheBytes: 60_000, rasterWorkers: 0 });
@@ -311,16 +310,14 @@ describe('build-owned prepared renderer', () => {
     const field = { values: new Float32Array(12), flags: new Uint8Array(12).fill(STATUS_NO_LIFT) };
     const renderer = createRenderer(mask, { encodeConcurrency: 2, rasterWorkers: 0 });
     const spy = vi.spyOn(codec, 'encodeWebp');
-    const dir = await mkdtemp(join(tmpdir(), 'av-render-')); temporary.push(dir);
-    try {
-      const a = await renderer.renderTile(field, 'usable-lift-agl', 0, 0, 0);
-      const b = await renderer.renderTile(field, 'usable-lift-agl', 1, 0, 0);
-      expect(a).toBe(b);
-      await renderer.renderArchive(join(dir, 'blank.pmtiles'), field, 'usable-lift-agl');
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(renderer.metrics()).toMatchObject({ peakPendingTiles: 2, blankTiles: 23 });
-      await validateArchive(join(dir, 'blank.pmtiles'), mask);
-    } finally { spy.mockRestore(); }
+    const dir = await tempRoot('render');
+    const a = await renderer.renderTile(field, 'usable-lift-agl', 0, 0, 0);
+    const b = await renderer.renderTile(field, 'usable-lift-agl', 1, 0, 0);
+    expect(a).toBe(b);
+    await renderer.renderArchive(join(dir, 'blank.pmtiles'), field, 'usable-lift-agl');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(renderer.metrics()).toMatchObject({ peakPendingTiles: 2, blankTiles: 23 });
+    await validateArchive(join(dir, 'blank.pmtiles'), mask);
   });
 
   it.each([0, 2])('drains already-started encodes before rejecting a failed archive (%i raster workers)', async rasterWorkers => {
@@ -336,7 +333,7 @@ describe('build-owned prepared renderer', () => {
     const spy = vi.spyOn(codec, 'encodeWebp')
       .mockImplementationOnce(async () => { startedEncode(); await failure; throw new Error('encode failed'); })
       .mockImplementationOnce(async (...args) => { startedEncode(); await completion; const result = await original(...args); drained = true; return result; });
-    const dir = await mkdtemp(join(tmpdir(), 'av-render-')); temporary.push(dir);
+    const dir = await tempRoot('render');
     const work = renderer.renderArchive(join(dir, 'failed.pmtiles'), field, 'usable-lift-agl').then(() => { settled = true; }, error => { settled = true; return error; });
     let startupTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -372,7 +369,7 @@ describe('build-owned prepared renderer', () => {
         async render() { return { rgba: new Uint8Array(256 * 256 * 4), blank: true }; },
         async close() { draining(); await closed; } };
     });
-    const directory = await mkdtemp(join(tmpdir(), 'av-render-owner-')); temporary.push(directory);
+    const directory = await tempRoot('render-owner');
     const work = renderer.renderArchive(join(directory, 'blank.pmtiles'), field, 'usable-lift-msl');
     try {
       await initialized;

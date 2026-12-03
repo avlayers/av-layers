@@ -1,6 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
@@ -12,7 +11,11 @@ vi.mock('./build.js', () => ({ buildProduct: fake.build }));
 vi.mock('./local-file.js', () => ({ readLocalFile: fake.read }));
 vi.mock('./storage.js', () => ({ r2Storage: fake.storage }));
 import { runBatch } from './cli.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
+const tempRoot = temporaryRoots();
+
+const readRealFiles = async () => { fake.read.mockImplementation((await vi.importActual<typeof import('./local-file.js')>('./local-file.js')).readLocalFile); };
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -22,6 +25,8 @@ beforeEach(() => {
   fake.storage.mockReturnValue({});
 });
 afterEach(() => vi.restoreAllMocks());
+/** Each mock asserted separately, so a failure names the one that ran. */
+const untouched = (...mocks: Mock[]) => { for (const mock of mocks) expect(mock).not.toHaveBeenCalled(); };
 
 it.each(['constructor', 'toString', 'unknown'])('rejects unknown command %s', async command => {
   await expect(runBatch([command])).rejects.toThrow('Usage:');
@@ -37,13 +42,11 @@ it('passes a pinned global catalog to the build and opens one terrain store', as
 
 it('requires a catalog before loading a terrain store', async () => {
   await expect(runBatch(['build'])).rejects.toThrow('--terrain-catalog-ref is required');
-  expect(fake.build).not.toHaveBeenCalled();
-  expect(fake.storage).not.toHaveBeenCalled();
-  expect(fake.read).not.toHaveBeenCalled();
+  untouched(fake.build, fake.storage, fake.read);
 });
 
 it('uses the local terrain store without constructing R2 storage', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'av-cli-terrain-'));
+  const directory = await tempRoot('cli-terrain');
   const key = 'terrain/test.bin', bytes = Uint8Array.of(1, 2, 3);
   fake.storage.mockImplementation(() => { throw new Error('R2 must not be opened'); });
   fake.build.mockImplementationOnce(async (_model: string, { wholeDomain }: BuildOptions) => {
@@ -53,11 +56,9 @@ it('uses the local terrain store without constructing R2 storage', async () => {
     expect((await wholeDomain.storage.get(key, undefined, bytes.length))?.bytes).toEqual(Buffer.from(bytes));
     return 'output/manifest.json';
   });
-  try {
-    await runBatch(['build', '--terrain-catalog-ref', 'catalog.json', '--terrain-store-dir', directory]);
-    expect(await readFile(join(directory, key))).toEqual(Buffer.from(bytes));
-    expect(fake.storage).not.toHaveBeenCalled();
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  await runBatch(['build', '--terrain-catalog-ref', 'catalog.json', '--terrain-store-dir', directory]);
+  expect(await readFile(join(directory, key))).toEqual(Buffer.from(bytes));
+  expect(fake.storage).not.toHaveBeenCalled();
 });
 
 it('passes a local WRF source and local terrain to the normal build without opening R2', async () => {
@@ -73,8 +74,7 @@ it('passes a local WRF source and local terrain to the normal build without open
 it.each(['build', 'input-proof'])('rejects a local source for a non-Zarr %s', async command => {
   await expect(runBatch([command, '--model', 'gfs', '--source-store-dir', 'producer',
     ...(command === 'build' ? ['--terrain-catalog-ref', 'catalog.json'] : [])])).rejects.toThrow('--source-store-dir requires');
-  expect(fake.build).not.toHaveBeenCalled();
-  expect(fake.storage).not.toHaveBeenCalled();
+  untouched(fake.build, fake.storage);
 });
 
 it.each([
@@ -84,33 +84,27 @@ it.each([
   ['--terrain-catalog-ref', '']
 ])('rejects unusable terrain options %j before starting work', async (...options) => {
   await expect(runBatch(['build', ...options])).rejects.toThrow(/--terrain-/);
-  expect(fake.storage).not.toHaveBeenCalled();
-  expect(fake.build).not.toHaveBeenCalled();
-  expect(fake.read).not.toHaveBeenCalled();
+  untouched(fake.storage, fake.build, fake.read);
 });
 
 it('rejects the retired native-grid terrain option', async () => {
   await expect(runBatch(['build', '--terrain-ref', 'prepared.json'])).rejects.toThrow('Unknown option');
-  expect(fake.storage).not.toHaveBeenCalled();
-  expect(fake.build).not.toHaveBeenCalled();
+  untouched(fake.storage, fake.build);
 });
 
 it('rejects malformed catalog metadata before opening storage or starting a build', async () => {
   fake.read.mockResolvedValue(Buffer.from('{}'));
   await expect(runBatch(['build', '--terrain-catalog-ref', 'catalog.json'])).rejects.toThrow();
-  expect(fake.storage).not.toHaveBeenCalled();
-  expect(fake.build).not.toHaveBeenCalled();
+  untouched(fake.storage, fake.build);
 });
 
 it.each(['terrain-catalog-ref', 'terrain-store-dir'])('accepts %s only for the build command', async option => {
   await expect(runBatch(['capacity', `--${option}`, 'terrain'])).rejects.toThrow(/command-specific options/);
-  expect(fake.read).not.toHaveBeenCalled();
-  expect(fake.storage).not.toHaveBeenCalled();
+  untouched(fake.read, fake.storage);
 });
 
 it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrain store', async model => {
-  const { readLocalFile } = await vi.importActual<typeof import('./local-file.js')>('./local-file.js');
-  fake.read.mockImplementation(readLocalFile);
+  await readRealFiles();
   await runBatch(['capacity', '--model', model]);
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
   const product = getProduct(model)!, plan = planWholeDomainGrid(product.grid as RegularLatLonGrid, product.terrainSubdivisionFactor!);
@@ -135,8 +129,7 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
 });
 
 it('accepts retention overrides and rejects geometry overrides for whole-domain capacity reports', async () => {
-  const { readLocalFile } = await vi.importActual<typeof import('./local-file.js')>('./local-file.js');
-  fake.read.mockImplementation(readLocalFile);
+  await readRealFiles();
   await runBatch(['capacity', '--model', 'av-wrf', '--cadence-hours', '12', '--retention-days', '3']);
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
   expect(report.retention).toEqual({ cadenceHours: 12, retentionDays: 3, retainedPerModel: 6,
