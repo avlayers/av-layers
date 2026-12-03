@@ -65,13 +65,7 @@ export function planSamples(points: readonly Turnpoint[], options: {
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
   const hours = Math.max(1, Math.ceil(length / options.speedMps / 3600));
   const count = Math.max(2, Math.min(Math.floor(length / options.minSpacingM) + 1, options.perFrame * hours));
-  const nearest = (ms: number): string | null => {
-    const frames = options.frames, last = frames.at(-1)!;
-    if (ms > last.validMs + 1_800_000) return null;
-    let best = frames[0]!;
-    for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
-    return best.id;
-  };
+  const nearest = (ms: number) => nearestFrame(options.frames, ms);
   const samples: RouteSample[] = [];
   for (let i = 0; i < count; i++) {
     const atM = (length * i) / (count - 1), at = pointAlong(points, cumulative, atM), etaMs = options.startMs + (atM / options.speedMps) * 1000;
@@ -79,6 +73,15 @@ export function planSamples(points: readonly Turnpoint[], options: {
     samples.push({ atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame: nearest(etaMs) });
   }
   return samples;
+}
+
+/** The frame nearest `ms`, or null past half an hour after the run's last frame. */
+export function nearestFrame(frames: readonly { readonly id: string; readonly validMs: number }[], ms: number): string | null {
+  const last = frames.at(-1);
+  if (!last || ms > last.validMs + 1_800_000) return null;
+  let best = frames[0]!;
+  for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
+  return best.id;
 }
 
 /** Splits `samples` into requests of one frame and at most `perRequest` points. */

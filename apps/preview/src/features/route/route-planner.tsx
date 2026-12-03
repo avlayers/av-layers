@@ -46,7 +46,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   });
   const hours = computed(() => startHours(runFrames.value, frame.value ?? '', ms => timeZoneOffsetMinutesAt(ms, timeZone.value)));
   /** The worst condition from each start hour, for the hours they were read for. */
-  const hourScores = signal<{ frames: string; conditions: Condition[] } | null>(null);
+  const hourScores = signal<{ frames: string; conditions: { condition: Condition; hazard: boolean }[] } | null>(null);
+  const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   const verdict = computed(() => {
     const p = profile.value;
     return p ? routeVerdict(p.samples, p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values), p.cumulative.at(-1) ?? 0) : null;
@@ -123,18 +124,21 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     timer = setTimeout(() => { controller = new AbortController(); void load(p, speed, pinned, at, controller.signal); }, 250);
   });
 
-  // The hour row reads once the profile (and its ground) is in, and only while the row shows.
-  let hourController: AbortController | null = null;
+  // The hour row reads once the profile (and its ground) is in, and only while the row shows. A new profile for the
+  // same route (another start hour) keeps the read in flight.
+  let hourController: AbortController | null = null, hourRun = '';
   const stopHours = effect(() => {
-    const p = profile.value, open = sheet.value !== 'peek', starts = hours.value.hours.map(item => item.frame), pinned = build.value;
+    const p = profile.value, open = sheet.value !== 'peek', key = startKey.value, pinned = build.value;
+    const run = p && open && pinned && key ? `${key}|${encodeRoute(p.points)}|${p.speedMps}|${pinned.manifest.buildId}` : '';
+    if (run === hourRun) return;
+    hourRun = run;
     hourController?.abort();
-    if (!p || !open || !pinned || !starts.length) return;
-    const key = starts.join(), controller = hourController = new AbortController();
-    if (hourScores.peek()?.frames !== key) hourScores.value = null;
+    if (!run || !p || !pinned) return;
+    const controller = hourController = new AbortController(), starts = key.split(',');
     const { samples, byStart } = hourSamples(p.points, starts, runFrames.peek(), p.speedMps);
-    forecast.read(pinned, samples, controller.signal).then(values => {
+    forecast.read(pinned, samples, controller.signal, 'background').then(values => {
       hourScores.value = { frames: key, conditions: hourConditions(byStart, values, atM => groundNear(p.groundAt, p.ground, atM), samples) };
-    }, () => { /* aborted by the next edit or hour */ });
+    }, () => { hourRun = ''; /* aborted: the next run reads again */ });
   });
 
   async function load(p: readonly Turnpoint[], speed: number, build: PinnedBuild, frame: string, signal: AbortSignal): Promise<void> {
@@ -168,7 +172,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
       points={points.value} profile={profile.value} verdict={verdict.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
       units={view.intent.value.units as UnitSystem} reference={view.intent.value.reference} timeZone={timeZone.value}
       drawing={drawing.value} canUndo={canUndo.value} actions={actions}
-      hours={hours.value} selectedFrame={frame.value} hourConditions={hourScores.value?.frames === hours.value.hours.map(item => item.frame).join() ? hourScores.value.conditions : null}
+      hours={hours.value} selectedFrame={frame.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
     />
   );
   render(<Strip />, host.root);

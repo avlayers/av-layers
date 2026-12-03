@@ -12,7 +12,10 @@ const WEAK_CLIMB_MPS = 1;
 /** A leg's mean along-track wind below minus this (15 km/h) is a headwind worth naming. */
 const HEADWIND_MPS = 15 / 3.6;
 
-/** Line and chip colours per condition, worst first; `none` keeps the route's own ink. */
+/** The conditions, worst first. */
+export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'weak', 'good', 'none'];
+
+/** Line and chip colours per condition; `none` keeps the route's own ink. */
 export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
   hazard: '#e5484d', nolift: '#8a94a3', low: '#f58220', weak: '#f2c12e', good: '#2bb673'
 };

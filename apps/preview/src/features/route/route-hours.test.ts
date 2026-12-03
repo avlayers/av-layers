@@ -11,7 +11,7 @@ describe('route start hours', () => {
     expect(day).toBe('1970-01-01');
     expect(days.map(item => item.frame)).toEqual(['f13', 'f37']);
     expect(hours.map(item => item.hour)).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
-    expect(startHours(frames, 'f3', () => 0).hours[0]).toEqual({ frame: 'f3', hour: 3 });
+    expect(startHours(frames, 'f3', () => 0).hours[0]).toEqual({ frame: 'f6', hour: 6 });
     expect(startHours(frames, 'missing', () => 0).hours).toEqual([]);
   });
 
@@ -25,6 +25,8 @@ describe('route start hours', () => {
     expect(hourSamples(points, ['f10', 'f10'], frames, 10).samples).toHaveLength(3);
     const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, windFromDeg: null, windMps: null, hazard: null };
     const values = samples.map((_, i) => i === 5 ? { ...value, hazard: 'storm' as const } : value);
-    expect(hourConditions(byStart, values, () => 0, samples)).toEqual(['good', 'hazard']);
+    expect(hourConditions(byStart, values, () => 0, samples)).toEqual([{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true }]);
+    // A start whose route runs past the forecast meets no lift there.
+    expect(hourConditions([[0, -1]], values, () => 0, samples)).toEqual([{ condition: 'nolift', hazard: false }]);
   });
 });

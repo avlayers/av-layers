@@ -50,7 +50,7 @@ interface StripProps {
   readonly hours: Hours;
   readonly selectedFrame: string | null;
   /** The worst condition from each start hour, or null while it loads. */
-  readonly hourConditions: readonly Condition[] | null;
+  readonly hourConditions: readonly { condition: Condition; hazard: boolean }[] | null;
   readonly actions: RouteActions;
 }
 
@@ -162,7 +162,7 @@ export function RouteStrip(props: StripProps) {
 }
 
 /** The start hour: the day, then the day's hours coloured by the worst the route meets from each. */
-function HourRow({ hours, selected, conditions, onStart }: { hours: Hours; selected: string | null; conditions: readonly Condition[] | null; onStart(id: string): void }) {
+function HourRow({ hours, selected, conditions, onStart }: { hours: Hours; selected: string | null; conditions: StripProps['hourConditions']; onStart(id: string): void }) {
   const row = useRef<HTMLDivElement>(null);
   const day = hours.days.find(item => item.key === hours.day);
   // The chosen hour stays in view as the day or route changes.
@@ -180,11 +180,11 @@ function HourRow({ hours, selected, conditions, onStart }: { hours: Hours; selec
       </details>
       <div class="route-hour-chips" ref={row}>
         {hours.hours.map((item, i) => {
-          const met = conditions?.[i];
+          const met = conditions?.[i]?.condition, hazard = conditions?.[i]?.hazard;
           return (
             <button key={item.frame} type="button" class="route-hour-chip" aria-pressed={item.frame === selected}
-              data-condition={met ?? undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
-              aria-label={`Start ${String(item.hour).padStart(2, '0')}:00${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}`}
+              data-condition={met ?? undefined} data-hazard={hazard && met !== 'hazard' ? '' : undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
+              aria-label={`Start ${String(item.hour).padStart(2, '0')}:00${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}${hazard && met !== 'hazard' ? ', hazard on part' : ''}`}
               onClick={() => onStart(item.frame)}>{String(item.hour).padStart(2, '0')}</button>
           );
         })}

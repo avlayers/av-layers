@@ -232,6 +232,15 @@ export function createPreviewApp(options: {
     // Previews follow the view once it settles; repainting every card on each move frame costs more than it shows.
     map.on('moveend', () => live.timeline?.refreshPreviews?.());
 
+    /** Selects frame `id` (the Windgram's hours, the route's start hour), ending a timeline drag first. */
+    const selectFrameById = (id: string) => {
+      const cancelled = live.timeline?.cancelGesture();
+      const current = ctx.build();
+      const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
+      if (index >= 0) { ops.selectIndex(index, 'push'); return; }
+      if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
+      if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+    };
     const point = live.point = createPointWiring({
       root, map, store, series: services.pointSeries, build: ctx.build, selectedFrame: ctx.selectedFrame,
       mapOffsetMinutes: () => {
@@ -245,14 +254,7 @@ export function createPreviewApp(options: {
       wind: () => wind.pointWind(),
       ensureLive: () => ctx.forecastSession.ensureLive(),
       timeline: () => live.timeline,
-      selectFrameById: id => {
-        const cancelled = live.timeline?.cancelGesture();
-        const current = ctx.build();
-        const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
-        if (index >= 0) { ops.selectIndex(index, 'push'); return; }
-        if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
-        if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
-      },
+      selectFrameById,
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => commands.selectModel(model),
@@ -320,12 +322,7 @@ export function createPreviewApp(options: {
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
         root, hint: commands.hint, snap, load: options.routePlanner,
-        selectFrame: id => {
-          const current = ctx.build(), index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
-          if (index < 0 || !ctx.forecastSession.ensureLive()) return;
-          ops.selectIndex(index, 'replace');
-          if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
-        }
+        selectFrame: selectFrameById
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
       // A shared route opens with the sender's view, or fits the map when the link has none.
