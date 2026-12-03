@@ -1,5 +1,5 @@
 import { MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_POINTS, sampleStatusName, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
-import { packedCellsFromRange, planShardedPackedSample, planSample, publishedReduction, sampleCells, samplingCovered, type Cell, type PackedSamplePlan, type Sample } from '@av/forecast';
+import { packedChannelCellsFromRange, planShardedPackedSample, planSample, publishedReduction, sampleCells, samplingCovered, type Cell, type PackedSamplePlan, type Sample } from '@av/forecast';
 import { resolveSparseCoverage } from './coverage';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, waitFor, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { servedSource } from './publication';
@@ -198,17 +198,20 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
       for (const part of range.parts) {
         const selected = part.packed.byteRange, offset = selected.offset - range.offset;
         const contents = bytes.subarray(offset, offset + selected.length);
-        for (const channel of part.packed.channels) {
+        const decoded = packedChannelCellsFromRange(part.packed, contents), count = part.plan.plan!.contributors.length;
+        for (let at = 0; at < decoded.length; at++) {
+          const channel = part.packed.channels[at]!;
+          // A part holding every contributor is the sample's cells as decoded.
+          if (part.contributors.length === count) { part.plan.cells.set(channel, decoded[at]!); continue; }
           let cells = part.plan.cells.get(channel);
-          if (!cells) { cells = new Array(part.plan.plan!.contributors.length); part.plan.cells.set(channel, cells); }
-          const decoded = packedCellsFromRange(part.packed, contents, channel);
-          for (const [index, contributor] of part.contributors.entries()) cells[contributor] = decoded[index]!;
+          if (!cells) { cells = new Array(count); part.plan.cells.set(channel, cells); }
+          for (const [index, contributor] of part.contributors.entries()) cells[contributor] = decoded[at]![index]!;
         }
       }
     }, maxBytes);
     for (const { point, surface, jobs, plan, packed, cells } of plans) for (const job of jobs) {
       const contributors = cells.get(job.channel);
-      if (packed && (!contributors || packed.contributorRanks.some((_, index) => !contributors[index]))) fail(503, 'publication-invalid', 'Sample range lacks a contributor');
+      if (packed && (!contributors || contributors.includes(undefined as never))) fail(503, 'publication-invalid', 'Sample range lacks a contributor');
       const value = plan && contributors ? sampleCells(plan, contributors, publishedReduction(job.layer, m.descriptors.layers[job.layer]), read.retainNoLiftValue)
         : { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
       put(point, job.frameId, job.layer, value, surface.id);

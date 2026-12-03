@@ -23,6 +23,18 @@ export function packedCellsFromRange(plan: PackedSamplePlan, bytes: Uint8Array, 
   });
 }
 
+/** Decode every selected channel, in `plan.channels` order, as `packedCellsFromRange` decodes one. */
+export function packedChannelCellsFromRange(plan: PackedSamplePlan, bytes: Uint8Array): Cell[][] {
+  if (plan.recordBytes !== CELL_BYTES) throw new RangeError('Scalar decoding requires five-byte records');
+  if (bytes.byteLength !== plan.byteRange.length) throw new RangeError('Unexpected packed range byte count');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return plan.channels.map(channel => plan.contributorRanks.map(rank => {
+    const offset = (rank * plan.channelCount + channel) * CELL_BYTES - plan.byteRange.offset;
+    if (offset < 0 || offset + CELL_BYTES > bytes.byteLength) throw new RangeError('Cell outside packed range');
+    return { value: view.getFloat32(offset, true), flags: view.getUint8(offset + 4) };
+  }));
+}
+
 /** Borrow one record per contributor in the original sample order. */
 export function packedRecordsFromRange(plan: PackedSamplePlan, bytes: Uint8Array, channel: number): Uint8Array[] {
   assertRecordBytes(plan.recordBytes);
