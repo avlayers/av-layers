@@ -5,7 +5,7 @@ import type { DismissStack } from './dismiss-stack';
 import { ALL_MOTION_LAYER, ASCENT_OFF, NO_WIND, REFERENCE_OFF, rowField } from '../features/controls/field-overlays';
 
 /** Focus inside these takes every key itself. */
-const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"],[role="radio"]';
+const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"]';
 const OPACITY_STEP = 0.1;
 
 interface ShortcutOptions {

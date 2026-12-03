@@ -11,7 +11,7 @@ it('reads Lift behind the Windgram\'s TOL badge and the wind on its barb colour,
   const parts = reticleParts(reading('usable-lift-agl', 2150), southWest, 'surface', 'metric');
   expect(parts.field).toBe('<span class="tol-badge">▲ TOL</span>2,150 m');
   // 19 km/h is 10 kt: the green barb tier.
-  expect(parts.wind).toBe('<span class="tier-pill" style="background:#78ff78;color:#0f172a">19 km/h</span><span>SW</span>');
+  expect(parts.wind).toBe('<span class="tier-pill" style="--swatch-bg:#78ff78;--swatch-ink:#0f172a">19 km/h</span><span>SW</span>');
   expect(parts).toMatchObject({ tag: '', fromDeg: 225, arrow: '#78ff78' });
 });
 
@@ -28,7 +28,7 @@ it('says no lift plainly, gives stars as a star and number, puts climb on its co
   expect(reticleParts(reading('usable-lift-agl', null, 'no-lift'), null, 'surface', 'metric').field).toContain('No lift');
   expect(reticleParts(reading('star-rating', 3.4), null, 'surface', 'metric').field).toMatch(/<svg .*<\/svg><span>3<\/span>$/);
   // w* 1.5 m/s peaks near 1.9 m/s net climb in the Windgram, its Moderate band; w* 0.5 m/s never beats glider sink.
-  expect(reticleParts(reading('thermal-velocity', 1.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill" style="background:#f2c12e;color:#0f172a">1.5 m/s</span>');
+  expect(reticleParts(reading('thermal-velocity', 1.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill" style="--swatch-bg:#f2c12e;--swatch-ink:#0f172a">1.5 m/s</span>');
   expect(reticleParts(reading('thermal-velocity', 0.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill">0.5 m/s</span>');
   expect(reticleParts(null, { u: 0.5, v: 0.5 }, 'surface', 'metric')).toMatchObject({ field: '', fromDeg: null });
 });

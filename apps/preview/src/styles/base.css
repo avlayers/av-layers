@@ -7,12 +7,12 @@
 :where(#app) button { font: 13px/1 ui-sans-serif, system-ui, sans-serif; }
 :where(#app) button:disabled { opacity: var(--av-disabled); cursor: default; }
 :where(#app) table { width: 100%; border-collapse: collapse; font-size: 11px; }
-:where(#app) :is(th, td) { padding: 3px 4px; border-bottom: 1px solid #e6ebf0; text-align: left; white-space: nowrap; }
-:where(#app) th { color: #6b7785; font-weight: 650; }
+:where(#app) :is(th, td) { padding: 3px 4px; border-bottom: 1px solid var(--av-border-subtle); text-align: left; white-space: nowrap; }
+:where(#app) th { color: var(--av-text-muted); font-weight: 650; }
 /* <kbd> names a key in the shortcut list, the legend and the Field card. */
 :where(#app) kbd { font: 600 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--av-border); border-radius: 4px; background: var(--av-surface-subtle); color: var(--av-text); }
 /* MapLibre keeps its own attribution link colour. */
-:where(#app) a:where(:not(.maplibregl-ctrl-attrib a)) { color: #1c6b8a; }
+:where(#app) a:where(:not(.maplibregl-ctrl-attrib a)) { color: var(--av-link); }
 
 @media (prefers-reduced-motion: reduce) {
   /* Important reverses layer order, so this beats every later layer. */

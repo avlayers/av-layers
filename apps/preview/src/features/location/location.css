@@ -1,5 +1,5 @@
 @layer features {
-  .location-pulse { position: absolute; left: 0; top: 0; z-index: 2; will-change: transform; width: 14px; height: 14px; border: 2px solid white; border-radius: 50%; background: #287bd2; box-shadow: 0 0 0 7px #287bd233; pointer-events: none; }
-  .location-pulse::after { content: ''; position: absolute; inset: -9px; border: 2px solid #287bd288; border-radius: 50%; animation: location-ring 1s ease-out 2; }
+  .location-pulse { position: absolute; left: 0; top: 0; z-index: 2; will-change: transform; width: 14px; height: 14px; border: 2px solid var(--av-halo); border-radius: 50%; background: var(--av-location); box-shadow: 0 0 0 7px color-mix(in srgb, var(--av-location) 20%, transparent); pointer-events: none; }
+  .location-pulse::after { content: ''; position: absolute; inset: -9px; border: 2px solid color-mix(in srgb, var(--av-location) 53%, transparent); border-radius: 50%; animation: location-ring 1s ease-out 2; }
   @keyframes location-ring { to { transform: scale(1.7); opacity: 0; } }
 }

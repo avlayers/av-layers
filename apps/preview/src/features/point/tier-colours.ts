@@ -26,4 +26,4 @@ export const climbSwatch = (thermalVelocityMps: number | null): Swatch | null =>
 
 /** A value on its swatch, as markup for the imperative reticle and readout. */
 export const swatchHtml = (text: string, swatch: Swatch | null): string =>
-  swatch ? `<span class="tier-pill" style="background:${swatch.bg};color:${swatch.ink}">${text}</span>` : `<span class="tier-pill">${text}</span>`;
+  swatch ? `<span class="tier-pill" style="--swatch-bg:${swatch.bg};--swatch-ink:${swatch.ink}">${text}</span>` : `<span class="tier-pill">${text}</span>`;

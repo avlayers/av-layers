@@ -54,7 +54,7 @@ function pointHazard(stars: PointCardStars | null | undefined): { word: string; 
 
 /** A value on the Windgram's colour for it. */
 const Pill = ({ text, swatch }: { text: string; swatch: Swatch | null }) =>
-  <span class="tier-pill" style={swatch ? { background: swatch.bg, color: swatch.ink } : undefined}>{text}</span>;
+  <span class="tier-pill" style={swatch ? { '--swatch-bg': swatch.bg, '--swatch-ink': swatch.ink } : undefined}>{text}</span>;
 
 /** Arc of one launch sector on the rose's rim, `index` 0 (N) to 7 clockwise. */
 function sectorPath(index: number): string {
@@ -74,13 +74,13 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
       <defs>
         <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill="#2f9e57" /></pattern>
       </defs>
-      <circle cx="32" cy="32" r="24" class={hazard ? 'rose-face is-hazard' : 'rose-face'} />
-      {[0, 2, 4, 6].map(i => <path key={i} class={i === 0 ? 'rose-tick is-north' : 'rose-tick'} transform={`rotate(${i * 45} 32 32)`} d="M32 8v3.5" />)}
+      <circle cx="32" cy="32" r="24" class="rose-face" data-hazard={hazard ? '' : undefined} />
+      {[0, 2, 4, 6].map(i => <path key={i} class="rose-tick" data-north={i === 0 ? '' : undefined} transform={`rotate(${i * 45} 32 32)`} d="M32 8v3.5" />)}
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
         const level = sectors >> (2 * i) & 3;
         return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? '#2f9e57' : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
       }) : null}
-      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 19 L26.5 8.5 L37.5 8.5 Z" style={{ fill: windSwatch(mps)?.bg }} />}
+      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 19 L26.5 8.5 L37.5 8.5 Z" style={{ '--swatch-bg': windSwatch(mps)?.bg }} />}
       <text x="32" y="36" class="rose-dir">{point ?? ''}</text>
     </svg>
   );
@@ -102,7 +102,7 @@ export function PointCard(props: PointCardProps) {
           <Glyph id="launch" class="point-launch" width={16} height={16} />
         ) : null}
         {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
-        <span class={props.place ? 'point-summary-sub' : 'point-summary-sub is-lead'}>{sub}</span>
+        <span class="point-summary-sub" data-lead={props.place ? undefined : ''}>{sub}</span>
         {hazard ? <span class="point-hazard" title={hazard.why ? `Hazard: ${hazard.why}` : undefined}>{hazard.word}</span> : null}
         <span class="point-head-tools">
           {POINT_ACTIONS.filter(action => action.inHead).map(action => (

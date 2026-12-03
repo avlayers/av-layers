@@ -145,7 +145,7 @@ export function FieldRow(props: FieldRowProps) {
               }}
             >
               {field === 'star-rating' ? <Glyph id="star" class="star-glyph" width={20} height={20} /> : record.glyph && <Glyph id={record.glyph} width={20} height={20} />}
-              {legend ? <span class="field-ramp" style={{ background: spectrumGradientCss(legend.stops) }} aria-hidden="true" /> : null}
+              {legend ? <span class="field-ramp" style={{ '--swatch-bg': spectrumGradientCss(legend.stops) }} aria-hidden="true" /> : null}
             </button>
           );
         })}
@@ -181,7 +181,7 @@ export function FieldRow(props: FieldRowProps) {
             <span class="more-swatches">
               {THEME_OPTIONS.map(option => (
                 <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === props.theme} aria-label={option.label} title={option.label}
-                  style={{ background: option.swatch }} onClick={() => props.onTheme(option.id)} />
+                  style={{ '--swatch-bg': option.swatch }} onClick={() => props.onTheme(option.id)} />
               ))}
             </span>
           </div>

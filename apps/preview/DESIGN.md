@@ -42,7 +42,7 @@ islands write the same markup. A primitive lands with its first caller.
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
 
 `ui/glyphs.ts` owns every chrome glyph: `<Glyph id="close" width={12} height={12} />`
-in TSX, `glyphHtml('eye', { width: 14, height: 11 })` in islands. Records name
+in TSX, `glyphHtml('tol', { width: 11, height: 11 })` in islands. Records name
 glyph ids. Windgram chart glyphs stay in `@av/windgram`.
 
 A TSX component wraps a primitive once two TSX callers share it.

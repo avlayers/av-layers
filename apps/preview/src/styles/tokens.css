@@ -24,12 +24,16 @@
   --av-accent: #16324f;
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
-  --av-knob: #ffffff;
   --av-ramp-edge: transparent;
   --av-focus: #2563eb;
   --av-highlight: #2563eb;
-  --av-track-ink: #16324f;
-  --av-track-halo: #ffffff;
+  --av-ink: #16324f;
+  --av-halo: #ffffff;
+  --av-scrim: #0b1b2880;
+  --av-text-faint: #a5b0be;
+  --av-link: #1c6b8a;
+  --av-location: #287bd2;
+  --av-marker: #f97316;
   --av-playhead: #f97316;
   --av-focus-inset: -2px;
   --av-hazard: #d03a2f;
@@ -41,6 +45,7 @@
   --av-shadow-raised: 0 1px 3px #0b1b2838;
   --av-shadow-card: 0 8px 24px #0b1b282e;
   --av-shadow-popover: 0 10px 28px #0b1b2840;
+  --av-shadow-marker: 0 0 0 1.5px #0f172a, 0 0 0 6px #f9731640, 0 2px 6px #00000055;
 
   --av-space-1: 2px;
   --av-space-3: 8px;
@@ -72,9 +77,11 @@
   --av-ramp-edge: #0f172a;
   --av-focus: #60a5fa;
   --av-highlight: #f59e0b;
+  --av-marker: #fbbf24;
   --av-hazard: #ef4444;
   --av-shadow-card: 0 8px 24px #00000070;
   --av-shadow-popover: 0 10px 28px #00000080;
+  --av-shadow-marker: 0 0 0 1.5px #f8fafc, 0 0 0 6px #fbbf2440, 0 2px 6px #00000080;
 
   /* Bridge dark-chrome tokens to @av/windgram without coupling packages/windgram to #app */
   --av-wg-seg-bg: #162231;

@@ -158,7 +158,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     controls?.destroy();
     const cur = intent();
     controls = factory(host, {
-      showTrigger: false,
       initial: { style: cur.windStyle, visible: cur.windVisible, paused: cur.windPaused, height: cur.windHeight },
       onChange: state => set(state, false),
       onCommit: options.writeUrl

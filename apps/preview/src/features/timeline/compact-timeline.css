@@ -151,8 +151,8 @@
   /* Night folds to a moon; its gap keeps it clear of the hour label after it. */
   .ct-moon { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; padding-right: var(--av-space-1); }
   .ct-moon-icon { display: block; width: 13px; height: 13px; }
-  .ct-coarse { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--av-track-ink) 14%, transparent); }
-  .ct-coarse-bar { position: absolute; top: 0; bottom: 0; width: 1.5px; margin-left: -0.75px; background: color-mix(in srgb, var(--av-track-ink) 45%, transparent); }
+  .ct-coarse { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--av-ink) 14%, transparent); }
+  .ct-coarse-bar { position: absolute; top: 0; bottom: 0; width: 1.5px; margin-left: -0.75px; background: color-mix(in srgb, var(--av-ink) 45%, transparent); }
   .ct-hatch {
     position: absolute;
     z-index: 1;
@@ -165,8 +165,8 @@
     position: absolute;
     top: 0;
     transform: translateX(-50%);
-    --halo: var(--av-track-halo);
-    color: var(--av-track-ink);
+    --halo: var(--av-halo);
+    color: var(--av-ink);
     font-size: 11px;
     font-weight: 700;
     line-height: 12px;
@@ -194,7 +194,7 @@
     bottom: 1px;
     width: 2px;
     margin-left: -1px;
-    background: color-mix(in srgb, var(--av-track-ink) 45%, transparent);
+    background: color-mix(in srgb, var(--av-ink) 45%, transparent);
   }
   .ct-snap-ghost[hidden] { display: none; }
   .ct-snap-ghost::after {
@@ -204,9 +204,9 @@
     top: 64%;
     width: 9px;
     height: 9px;
-    border: 1.5px dashed var(--av-track-ink);
+    border: 1.5px dashed var(--av-ink);
     border-radius: 50%;
-    background: color-mix(in srgb, var(--av-track-halo) 45%, transparent);
+    background: color-mix(in srgb, var(--av-halo) 45%, transparent);
     transform: translate(-50%, -50%);
   }
 
@@ -216,7 +216,7 @@
     bottom: 0;
     width: 2px;
     margin-left: -1px;
-    background: var(--av-track-ink);
+    background: var(--av-ink);
     transition: left 0.13s cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: none;
   }
@@ -231,7 +231,7 @@
     top: 64%;
     width: 9px;
     height: 9px;
-    border: 1.5px solid var(--av-track-ink);
+    border: 1.5px solid var(--av-ink);
     border-radius: 50%;
     background: var(--av-playhead);
     box-shadow: var(--av-shadow-raised);
@@ -278,7 +278,7 @@
     height: 2px;
     border-radius: 0 0 7px 7px;
     overflow: hidden;
-    background: color-mix(in srgb, var(--av-track-ink) 14%, transparent);
+    background: color-mix(in srgb, var(--av-ink) 14%, transparent);
   }
   .ct-progress[hidden] { display: none; }
   .ct-progress-bar {
