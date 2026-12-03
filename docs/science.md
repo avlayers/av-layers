@@ -322,7 +322,7 @@ shown as the half star at or below.
 bits and the flags storm nearby (1), unstable (2) and wet (4) above them.
 Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
-as hazard, and any other share tints the cell with the hazard colour.
+as hazard, and any other share draws the hazard hatch over the cell.
 
 ## Algorithm sources
 
