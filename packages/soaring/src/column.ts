@@ -28,6 +28,18 @@ const {
 } = DEFAULT_SOARING_PARAMETERS;
 const DELTA = (1 - EPSILON) / EPSILON;
 
+/**
+ * The parcel excess (K) within which a level counts as neutral: the rounding the normalized Float32
+ * Kelvin temperatures and MSL heights carry, or a few double-precision ulps. Native and strict lift
+ * share it, so one neutral layer gets one answer.
+ */
+export function parcelExcessTolerance(surfaceTemperatureK: number, parcelTemperatureC: number, levelTemperatureC: number,
+  terrainM: number, levelHeightM: number, dryLapseRateKperM: number = DRY_LAPSE_RATE, epsilonMultiplier: number = CROSSING_EPSILON_MULTIPLIER): number {
+  const inputRounding = CROSSING_FLOAT32_UNIT_ROUNDOFF * (Math.abs(surfaceTemperatureK) + Math.abs(levelTemperatureC + KELVIN_OFFSET) +
+    Math.abs(dryLapseRateKperM) * (Math.abs(terrainM) + Math.abs(levelHeightM)));
+  return Math.max(inputRounding, Number.EPSILON * epsilonMultiplier * Math.max(1, Math.abs(parcelTemperatureC), Math.abs(levelTemperatureC)));
+}
+
 export interface DryParcelOptions {
   /** Dry-adiabatic lapse rate Γ_d in K/m (default: 0.0098 K/m). */
   readonly dryLapseRateKperM?: number;
@@ -199,11 +211,8 @@ function deriveLiftInternal(
   let branch: Exclude<DepthBranch, 'unavailable' | 'non-convective'> = 'profile-top';
   const groundEnvironment = input.surfaceEnvironmentTemperatureC;
   const groundExcess = groundEnvironment === undefined ? undefined : parcelSurfaceTempC - groundEnvironment;
-  const groundTolerance = groundEnvironment === undefined ? 0 : Math.max(
-    CROSSING_FLOAT32_UNIT_ROUNDOFF * (Math.abs(tk) + Math.abs(groundEnvironment + KELVIN_OFFSET) +
-      Math.abs(dryLapseRate) * (2 * Math.abs(terrainM))),
-    Number.EPSILON * epsMultiplier * Math.max(1, Math.abs(parcelSurfaceTempC), Math.abs(groundEnvironment))
-  );
+  const groundTolerance = groundEnvironment === undefined ? 0
+    : parcelExcessTolerance(tk, parcelSurfaceTempC, groundEnvironment, terrainM, terrainM, dryLapseRate, epsMultiplier);
   if (groundExcess !== undefined && groundExcess < -groundTolerance) {
     depth = 0;
     branch = 'surface-stable';
@@ -219,13 +228,7 @@ function deriveLiftInternal(
       dryLapseRate
     );
     const excess = parcelTemperature - levelTemperature;
-    // Propagate rounding from the normalized Float32 Kelvin temperatures and MSL heights.
-    const inputRounding = CROSSING_FLOAT32_UNIT_ROUNDOFF * (
-      Math.abs(tk) + Math.abs(levelTemperature + KELVIN_OFFSET) +
-      Math.abs(dryLapseRate) * (Math.abs(terrainM) + Math.abs(levelHeight))
-    );
-    const eps = Math.max(inputRounding, Number.EPSILON * epsMultiplier *
-      Math.max(1, Math.abs(parcelTemperature), Math.abs(levelTemperature)));
+    const eps = parcelExcessTolerance(tk, parcelTemperature, levelTemperature, terrainM, levelHeight, dryLapseRate, epsMultiplier);
     if (excess >= -eps) {
       continue;
     }
