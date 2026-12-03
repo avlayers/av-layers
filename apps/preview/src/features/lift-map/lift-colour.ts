@@ -27,17 +27,16 @@ export interface NumericPicture {
   /** Values at or below zero draw nothing (`hideNonPositiveValues`). */
   readonly hideNonPositive: boolean;
   readonly noLift: Rgba;
-  /** Each point takes its nearest texel (stepped values and codes). */
-  readonly nearest?: boolean;
   /**
    * No-lift texels draw `noLift` as a cross-hatch (`hatchLine`) over a faint wash of it, and valid texels carry a
-   * hazard share in flag bits 2–5 (`STAR_HAZARD_SHIFT`), drawn as the hatch's lines over the band.
+   * hazard share in flag bits 2–5 (`STAR_HAZARD_SHIFT`), drawn as the hatch's lines over the band. The value blends
+   * over valid texels only, so a hazard never lowers its neighbours' rating.
    */
   readonly hazardShare?: boolean;
 }
 
-/** A hazard share's line alpha as a fraction of the hatch's own: at least half, full from half. */
-const hazardLineFraction = (share: number): number => Math.max(0.5, Math.min(1, share / 0.5));
+/** A texel's hazard line alpha as a fraction of the hatch's own: none without a share, else at least half, full from half. */
+const texelLines = (flag: number): number => { const share = ((flag >> STAR_HAZARD_SHIFT) & 15) / 15; return share > 0 ? Math.max(0.5, Math.min(1, share / 0.5)) : 0; };
 /** Hatch wash between the lines, as a fraction of the line alpha. */
 export const HATCH_WASH = 0.2;
 /** Both diagonals, 2 px lines every 8 CSS px, at CSS pixel (`x`, `y`) counted from the bottom left as `gl_FragCoord` is. */
@@ -80,14 +79,14 @@ export interface TexelSample {
   value: number; noLiftWeight: number;
   /** The nearest texel's status where a gap leaves nothing. */
   status: number;
-  /** The nearest valid texel's hazard share, 0–1, on a `hazardShare` picture; else 0. */
+  /** Hazard line alpha as a fraction of the hatch's, blended over valid texels, on a `hazardShare` picture; else 0. */
   share: number;
 }
 
 /**
  * The value the numeric map draws at texel coordinate (`x`, `y`), where texel centres sit at
  * k + 0.5: the bilinear blend of the four nearest texels, or the nearest texel where one of them
- * is a gap or the picture is `nearest`. No-lift texels count as zero when `zeroNoLift` is set. Returns false, with the
+ * is a gap. No-lift texels count as zero when `zeroNoLift` is set, and not at all on a `hazardShare` picture. Returns false, with the
  * nearest texel's status in `out.status`, where the map draws nothing for want of data.
  * It allocates nothing, since day previews call it per pixel.
  */
@@ -96,7 +95,7 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
   out.share = 0;
   if (!width || !height) { out.status = STATUS_OUTSIDE; return false; }
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
-  let value = 0, noLiftWeight = 0, gap = !!picture.nearest;
+  let value = 0, noLiftWeight = 0, validWeight = 0, lines = 0, gap = false;
   for (let corner = 0; corner < 4; corner++) {
     const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
     const status = flags[i]! & STATUS_MASK, weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
@@ -104,9 +103,11 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
     if (weight === 0) continue;
     if (status >= STATUS_UNAVAILABLE) { gap = true; continue; }
     let texelValue = raw[i]! - picture.offset;
-    if (status === STATUS_NO_LIFT) { noLiftWeight += weight; if (zeroNoLift) texelValue = 0; }
+    if (status === STATUS_NO_LIFT) { noLiftWeight += weight; if (picture.hazardShare) continue; if (zeroNoLift) texelValue = 0; }
+    else if (picture.hazardShare) { validWeight += weight; lines += weight * texelLines(flags[i]!); }
     value += weight * texelValue;
   }
+  if (!gap && validWeight > 0) { value /= validWeight; out.share = lines / validWeight; }
   if (gap) {
     const i = clampIndex(Math.floor(y), height) * width + clampIndex(Math.floor(x), width), status = flags[i]! & STATUS_MASK;
     out.status = status;
@@ -114,7 +115,7 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
     const noLiftNearest = status === STATUS_NO_LIFT;
     value = noLiftNearest && zeroNoLift ? 0 : raw[i]! - picture.offset;
     noLiftWeight = noLiftNearest ? 1 : 0;
-    if (picture.hazardShare && status === STATUS_VALID) out.share = ((flags[i]! >> STAR_HAZARD_SHIFT) & 15) / 15;
+    out.share = picture.hazardShare && status === STATUS_VALID ? texelLines(flags[i]!) : 0;
   }
   out.value = value; out.noLiftWeight = noLiftWeight;
   return true;
@@ -144,7 +145,7 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
   const alpha = ramp[low * 4 + 3]! + (ramp[high * 4 + 3]! - ramp[low * 4 + 3]!) * t;
   if (share > 0 && hatchLine(px, py)) {
     // The hatch line over the band, straight alpha.
-    const veil = noLift[3] / 255 * hazardLineFraction(share), band = alpha / 255, total = veil + band * (1 - veil);
+    const veil = noLift[3] / 255 * share, band = alpha / 255, total = veil + band * (1 - veil);
     for (let channel = 0; channel < 3; channel++) {
       const bandColour = (ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t) / 255;
       out[offset + channel] = Math.round((noLift[channel]! / 255 * veil + bandColour * band * (1 - veil)) / total * 255);
