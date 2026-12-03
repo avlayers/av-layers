@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, sampleRequests, simplify, withRecent
+  pathBetween, planSamples, pointAlong, sampleRequests, simplify, withRecent, distanceText, nearestFrame
 } from './route-model';
 
 const HOUR = 3_600_000;
@@ -107,5 +107,19 @@ describe('withRecent', () => {
   it('puts the newest first, drops repeats and keeps five', () => {
     expect(withRecent(['a', 'b', 'c'], 'b')).toEqual(['b', 'a', 'c']);
     expect(withRecent(['a', 'b', 'c', 'd', 'e'], 'f')).toEqual(['f', 'a', 'b', 'c', 'd']);
+  });
+});
+
+describe('distanceText and nearestFrame', () => {
+  it('shows one decimal under 100 and whole above, in the chosen units', () => {
+    expect(distanceText(54_800, 'metric')).toBe('54.8 km');
+    expect(distanceText(154_800, 'metric')).toBe('155 km');
+    expect(distanceText(16_093.44, 'imperial')).toBe('10.0 mi');
+  });
+  it('picks the frame nearest a time, or none past the run', () => {
+    const frames = [{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3_600_000 }];
+    expect(nearestFrame(frames, 2_000_000)).toBe('b');
+    expect(nearestFrame(frames, 1_000_000)).toBe('a');
+    expect(nearestFrame(frames, 9_000_000)).toBeNull();
   });
 });

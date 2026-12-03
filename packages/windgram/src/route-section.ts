@@ -61,7 +61,7 @@ export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): 
 }
 
 /** The section's vertical scale: ground to above the highest lift or cloud base. */
-export function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' | 'ground'>): WindgramScale {
+function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' | 'ground'>): WindgramScale {
   let low = Infinity, high = -Infinity;
   for (const { m } of input.ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
   for (const column of input.columns) for (const m of [column.liftTopM, column.cloudBaseM, column.cloudBaseM === null ? null : column.thermalTopM]) if (m !== null) high = Math.max(high, m);
@@ -74,10 +74,11 @@ export function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'col
 /** The section as an SVG document in the Windgram's classes and colours. */
 export function routeSectionSvg(input: RouteSectionInput): string {
   const { width, height, lengthM, columns, system } = input, { left, right } = ROUTE_SECTION_MARGIN;
+  const unitM = system === 'imperial' ? 1609.344 : 1000, unit = system === 'imperial' ? 'mi' : 'km';
   const scale = routeSectionScale(input), plotRight = width - right, plotW = plotRight - left;
   const x = (atM: number) => left + (lengthM > 0 ? atM / lengthM : 0) * plotW, y = (m: number) => heightToY(scale, m);
   const parts: string[] = [
-    `<svg class="windgram windgram-hybrid route-section" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / (system === 'imperial' ? 1609.344 : 1000))} ${system === 'imperial' ? 'mi' : 'km'} of route">`,
+    `<svg class="windgram windgram-hybrid route-section" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,
     '<defs>',
     `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(scale.bottom - scale.top)}"/></clipPath>`,
     missingDataPattern('route-section-missing'),
@@ -176,10 +177,10 @@ export function routeSectionSvg(input: RouteSectionInput): string {
         : `<circle r="6.5" class="route-section-tp"/>${text(0, 3.2, String(i), 'text-anchor="middle" class="route-section-tp-label"')}`;
     parts.push(`<g transform="translate(${fmt(Math.min(plotRight - 7, Math.max(left + 7, at)))} ${scale.top + 7})">${mark}</g>`);
   });
-  const km = system === 'imperial' ? 1609.344 : 1000, total = lengthM / km;
+  const total = lengthM / unitM;
   const stepKm = [1, 2, 5, 10, 20, 50, 100].find(candidate => total / candidate <= Math.max(1, Math.floor(plotW / 70))) ?? 100;
-  for (let d = stepKm; d < total - stepKm * 0.4; d += stepKm) parts.push(text(x(d * km), height - 3, `${d}`, 'text-anchor="middle" class="wg-axis-unit"'));
-  parts.push(text(plotRight, height - 3, system === 'imperial' ? 'mi' : 'km', 'text-anchor="end" class="wg-axis-unit"'));
+  for (let d = stepKm; d < total - stepKm * 0.4; d += stepKm) parts.push(text(x(d * unitM), height - 3, `${d}`, 'text-anchor="middle" class="wg-axis-unit"'));
+  parts.push(text(plotRight, height - 3, unit, 'text-anchor="end" class="wg-axis-unit"'));
   parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(scale.bottom - scale.top)}" fill="none" stroke="#eeebff" stroke-width="1"/>`, '</svg>');
   return parts.join('');
 }
