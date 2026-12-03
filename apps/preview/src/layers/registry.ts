@@ -42,9 +42,7 @@ export interface ScalarLayerRecord {
   readonly bandLabels?: readonly string[];
   /** Word for veiled cells in the legend and readout; 'not evaluated' when absent. */
   readonly veilLabel?: string;
-  /** Draw each texel's own value, never a blend (stepped ratings). */
-  readonly nearest?: true;
-  /** No-lift draws as a hatch, and coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as its lines over the band. */
+  /** No-lift draws as a hatch, coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as its lines over the band, and values blend over rated cells only. */
   readonly hazardShare?: true;
 }
 
@@ -168,7 +166,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS_DARK }, bands: STAR_BANDS,
-    bandLabels: ['1★', '2★', '3★', '4★', '5★'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★'
+    bandLabels: ['1★', '2★', '3★', '4★', '5★'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, help: 'Experimental thermal rating, ½–5★'
   } },
   'star-rating-reason': { hidden: true }
 };
