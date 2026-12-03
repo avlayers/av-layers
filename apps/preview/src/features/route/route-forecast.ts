@@ -2,7 +2,8 @@ import { routeSampleValues, ROUTE_SAMPLE_LAYERS, type ApiClient, type PinnedBuil
 import { gridSpacingM } from '@av/contracts/geometry';
 import { sampleRequests, type RouteSample } from './route-model';
 
-const CACHE_SIZE = 48;
+/** The profile's requests and the hour row's, about a day of frames. */
+const CACHE_SIZE = 96;
 
 /** Reads route samples from `/samples`, one request per hour and points chunk, cached per request. */
 export class RouteForecast {

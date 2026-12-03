@@ -24,7 +24,7 @@
 .route-verdict[data-tone="weak"] { color: var(--av-text-warn); }
 .route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
 .route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.route-times { min-width: 0; overflow: hidden; text-overflow: clip; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+.route-times { flex: none; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .route-tool {
   display: grid; place-items: center; min-width: 40px; height: 36px; padding: 0 6px; list-style: none;
@@ -82,6 +82,30 @@
   .route-summary { gap: 6px; }
 }
 .route-body { position: relative; }
+/* The start hour: a day picker, then hour chips that scroll sideways. */
+.route-hours { display: flex; align-items: center; gap: 6px; height: 44px; }
+.route-day { position: relative; flex: none; }
+.route-day-button {
+  display: grid; place-items: center; min-width: 48px; height: 32px; padding: 0 8px; list-style: none;
+  border: 1px solid var(--av-border); border-radius: 8px; background: var(--av-surface-subtle); font-weight: 750; cursor: pointer;
+}
+.route-day-button::-webkit-details-marker { display: none; }
+.route-day-pop {
+  position: absolute; z-index: 9; left: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; min-width: 72px; padding: 4px;
+  border: 1px solid var(--av-border); border-radius: 10px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
+}
+.route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: 650 13px/1 var(--av-font-sans); text-align: left; cursor: pointer; }
+.route-day-pop > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+.route-hour-chips { display: flex; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 2px; }
+.route-hour-chip {
+  position: relative; flex: none; width: 34px; height: 28px; padding: 0;
+  border: 0; border-radius: 6px; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-ink);
+  font: 700 12px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
+}
+/* Chips 3 px apart split the gap; the 44 px target runs up and down. */
+.route-hour-chip::before { inset: -8px -1.5px; }
+.route-hour-chip:not([data-condition]) { color: var(--av-text); }
+.route-hour-chip[aria-pressed="true"] { outline: 2.5px solid var(--av-accent); outline-offset: 1px; }
 .route-body[hidden] { display: none; }
 /* Over the profile, so arming Draw adds no row. */
 .route-note {

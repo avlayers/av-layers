@@ -14,6 +14,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   readonly root: HTMLElement;
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => { lat: number; lon: number; name?: string } | null;
+  readonly selectFrame: (id: string) => void;
   /** Loads the planner chunk; the entry passes it, so the startup graph never reaches the planner's TSX. */
   readonly load: () => Promise<RoutePlannerModule>;
 }): RouteWiring {

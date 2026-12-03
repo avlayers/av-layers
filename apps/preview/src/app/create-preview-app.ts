@@ -318,7 +318,15 @@ export function createPreviewApp(options: {
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
     if (options.routePlanner) {
-      const route = live.route = createRouteWiring(ctx, ops, { root, hint: commands.hint, snap, load: options.routePlanner });
+      const route = live.route = createRouteWiring(ctx, ops, {
+        root, hint: commands.hint, snap, load: options.routePlanner,
+        selectFrame: id => {
+          const current = ctx.build(), index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
+          if (index < 0 || !ctx.forecastSession.ensureLive()) return;
+          ops.selectIndex(index, 'replace');
+          if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+        }
+      });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
       // A shared route opens with the sender's view, or fits the map when the link has none.
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);

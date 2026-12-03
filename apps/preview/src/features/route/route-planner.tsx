@@ -1,13 +1,14 @@
 import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import type { PinnedBuild, UnitSystem } from '@av/client';
+import { timeZoneOffsetMinutesAt, type PinnedBuild, type UnitSystem } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import { RouteEditor } from './route-editor';
 import { RouteForecast } from './route-forecast';
 import { groundAlong, releaseGround } from './route-ground';
 import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, planSamples, pointAlong, type Turnpoint } from './route-model';
-import { groundNear, legWinds, verdict as routeVerdict } from './route-reading';
+import { hourConditions, hourSamples, startHours } from './route-hours';
+import { groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
 import { RouteStrip, type RouteProfile, type Sheet } from './route-strip';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
@@ -39,6 +40,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
   const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
   const timeZone = computed(() => view.forecast.value.timeZone);
+  const runFrames = computed(() => {
+    const pinned = build.value;
+    return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime) }] : []) : [];
+  });
+  const hours = computed(() => startHours(runFrames.value, frame.value ?? '', ms => timeZoneOffsetMinutesAt(ms, timeZone.value)));
+  /** The worst condition from each start hour, for the hours they were read for. */
+  const hourScores = signal<{ frames: string; conditions: Condition[] } | null>(null);
   const verdict = computed(() => {
     const p = profile.value;
     return p ? routeVerdict(p.samples, p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values), p.cumulative.at(-1) ?? 0) : null;
@@ -91,6 +99,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     close() { host.closed(); },
     hint: host.hint,
     link: host.link,
+    startAt(id: string) { host.selectFrame(id); },
     async waypoints() {
       const p = points.value, ready = profile.value?.points === p ? profile.value.turnpointGround : null;
       // Ground heights already loaded, or what arrives in time; a slow connection sends the route without them.
@@ -114,8 +123,22 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     timer = setTimeout(() => { controller = new AbortController(); void load(p, speed, pinned, at, controller.signal); }, 250);
   });
 
+  // The hour row reads once the profile (and its ground) is in, and only while the row shows.
+  let hourController: AbortController | null = null;
+  const stopHours = effect(() => {
+    const p = profile.value, open = sheet.value !== 'peek', starts = hours.value.hours.map(item => item.frame), pinned = build.value;
+    hourController?.abort();
+    if (!p || !open || !pinned || !starts.length) return;
+    const key = starts.join(), controller = hourController = new AbortController();
+    if (hourScores.peek()?.frames !== key) hourScores.value = null;
+    const { samples, byStart } = hourSamples(p.points, starts, runFrames.peek(), p.speedMps);
+    forecast.read(pinned, samples, controller.signal).then(values => {
+      hourScores.value = { frames: key, conditions: hourConditions(byStart, values, atM => groundNear(p.groundAt, p.ground, atM), samples) };
+    }, () => { /* aborted by the next edit or hour */ });
+  });
+
   async function load(p: readonly Turnpoint[], speed: number, build: PinnedBuild, frame: string, signal: AbortSignal): Promise<void> {
-    const frames = renderedFrames(build.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime) }] : []);
+    const frames = runFrames.peek();
     const start = frames.find(item => item.id === frame);
     if (!start) { loading.value = false; return; }
     const speedMps = speed / 3.6;
@@ -145,6 +168,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
       points={points.value} profile={profile.value} verdict={verdict.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
       units={view.intent.value.units as UnitSystem} reference={view.intent.value.reference} timeZone={timeZone.value}
       drawing={drawing.value} canUndo={canUndo.value} actions={actions}
+      hours={hours.value} selectedFrame={frame.value} hourConditions={hourScores.value?.frames === hours.value.hours.map(item => item.frame).join() ? hourScores.value.conditions : null}
     />
   );
   render(<Strip />, host.root);
@@ -177,8 +201,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     update: viewState => editor.update(viewState),
     clear() {},
     destroy() {
-      clearTimeout(timer); controller?.abort();
-      stopEditor(); stopProfile();
+      clearTimeout(timer); controller?.abort(); hourController?.abort();
+      stopEditor(); stopProfile(); stopHours();
       render(null, host.root);
       editor.destroy();
       releaseGround();
@@ -222,6 +246,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
       changed: () => { remember(planner?.points() ?? points); ops.writeUrl('replace'); },
+      selectFrame: deps.selectFrame,
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); },
       link: () => window.location.href
     }, points);

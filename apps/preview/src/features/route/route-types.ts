@@ -22,6 +22,8 @@ export interface RouteHost {
   closed(): void;
   /** The current view URL. */
   link(): string;
+  /** Moves the app to frame `id` (the route's start hour). */
+  selectFrame(id: string): void;
 }
 
 export interface RoutePlanner extends MapChannel {
@@ -62,6 +64,7 @@ interface RouteSessionDeps {
   readonly root: HTMLElement;
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => At | null;
+  readonly selectFrame: (id: string) => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;
 }

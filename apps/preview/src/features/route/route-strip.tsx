@@ -7,7 +7,7 @@ import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import type { Turnpoint } from './route-model';
 import { RouteProfileChart, type RouteProfile } from './route-profile';
-import type { Verdict } from './route-reading';
+import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
 
 export type { RouteProfile };
@@ -26,6 +26,8 @@ interface RouteActions {
   speed(step: number): void;
   scrub(atM: number | null): void;
   sheet(next: Sheet): void;
+  /** Starts the route at frame `id`. */
+  startAt(id: string): void;
   close(): void;
   hint(text: string): void;
   link(): string;
@@ -45,8 +47,19 @@ interface StripProps {
   readonly drawing: boolean;
   readonly canUndo: boolean;
   readonly sheet: Sheet;
+  readonly hours: Hours;
+  readonly selectedFrame: string | null;
+  /** The worst condition from each start hour, or null while it loads. */
+  readonly hourConditions: readonly Condition[] | null;
   readonly actions: RouteActions;
 }
+
+interface Hours {
+  readonly day: string | null;
+  readonly days: readonly { key: string; weekday: number; frame: string }[];
+  readonly hours: readonly { frame: string; hour: number }[];
+}
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Downloads the route as `format`, loading the export chunk on first use. */
 async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void> {
@@ -95,6 +108,7 @@ export function RouteStrip(props: StripProps) {
         {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full'} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true" />}
         {props.drawing ? <p class="route-note" role="status">Draw the route with one stroke</p> : null}
+        <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} onStart={actions.startAt} />
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
@@ -146,6 +160,39 @@ export function RouteStrip(props: StripProps) {
     </section>
   );
 }
+
+/** The start hour: the day, then the day's hours coloured by the worst the route meets from each. */
+function HourRow({ hours, selected, conditions, onStart }: { hours: Hours; selected: string | null; conditions: readonly Condition[] | null; onStart(id: string): void }) {
+  const row = useRef<HTMLDivElement>(null);
+  const day = hours.days.find(item => item.key === hours.day);
+  // The chosen hour stays in view as the day or route changes.
+  useEffect(() => { row.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [selected, hours]);
+  if (!hours.hours.length) return null;
+  return (
+    <div class="route-hours" role="group" aria-label="Start time">
+      <details class="pop route-day">
+        <summary class="route-day-button" title="Day">{day ? WEEKDAYS[day.weekday] : '…'}</summary>
+        <div class="route-day-pop">
+          {hours.days.map(item => (
+            <button key={item.key} type="button" aria-pressed={item === day} data-dismiss onClick={() => onStart(item.frame)}>{WEEKDAYS[item.weekday]}</button>
+          ))}
+        </div>
+      </details>
+      <div class="route-hour-chips" ref={row}>
+        {hours.hours.map((item, i) => {
+          const met = conditions?.[i];
+          return (
+            <button key={item.frame} type="button" class="route-hour-chip" aria-pressed={item.frame === selected}
+              data-condition={met ?? undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
+              aria-label={`Start ${String(item.hour).padStart(2, '0')}:00${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}`}
+              onClick={() => onStart(item.frame)}>{String(item.hour).padStart(2, '0')}</button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', weak: 'weak lift', good: 'workable lift' };
 
 /** The sheet's handle: a tap opens it or toggles half and full, a drag up or down moves one height that way, arrows step. */
 function Grabber({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void }) {
