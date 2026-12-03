@@ -1,0 +1,2 @@
+/* <section class="card">: a raised glass surface. */
+.card { border: 1px solid var(--av-border); border-radius: var(--av-radius-lg); background: var(--av-surface-glass); box-shadow: var(--av-shadow-card); }

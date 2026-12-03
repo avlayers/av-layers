@@ -1,5 +1,6 @@
 import './wind-controls.css';
 import { prefersReducedMotion } from '../../platform/motion';
+import { glyphHtml } from '../../ui/glyphs';
 import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
   WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS as STOPS,
@@ -25,21 +26,17 @@ export interface WindControls {
   destroy(): void;
 }
 
-const svg = (w: number, h: number, vw: number, vh: number, attrs: string, body: string) =>
-  `<svg viewBox="0 0 ${vw} ${vh}" width="${w}" height="${h}" ${attrs}>${body}</svg>`;
-const stroke = 'fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"';
-const eyeBase = '<path d="M1.5 6s2.6-4.2 6.5-4.2S14.5 6 14.5 6s-2.6 4.2-6.5 4.2S1.5 6 1.5 6Z"/><circle cx="8" cy="6" r="1.8"/>';
 const ICONS = {
-  trails: svg(18, 15, 20, 16, stroke, '<path d="M2 4.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 8.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 12.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4"/>'),
-  barbs: svg(18, 15, 20, 16, stroke, '<circle cx="4.5" cy="13" r="1.4"/><path d="M5.5 11.8 14.8 2.5m0 0 3.2 2.6m-5.8 0 2.6 2.1"/>'),
-  hybrid: svg(18, 15, 20, 16, stroke, '<path d="M1.8 5c2.8-2.2 5.2 2.2 8.2 0s4.4-1.6 6.5.3M1.8 10.2c2.4-1.8 4.4 1.6 7 0"/><path d="M11.2 13.8 17 5.6m0 0 2.2 2"/>'),
-  windMini: svg(11, 9, 16, 12, stroke, '<path d="M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2"/>'),
-  tol: svg(11, 11, 16, 16, stroke, '<path d="M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10"/>'),
-  sfc: svg(12, 11, 16, 15, stroke, '<path d="M2 6.5c2.2-1.8 4.2 1.8 6.4 0s3.4-1.4 5.6.3"/><path d="M1.5 11h13M4.5 11l-1.5 2.4M8.8 11l-1.5 2.4M13.1 11l-1.5 2.4"/>'),
-  eye: svg(14, 11, 16, 12, 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"', eyeBase),
-  'eye-off': svg(14, 11, 16, 12, 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"', `${eyeBase}<path d="m2 1.2 12 9.6"/>`),
-  pause: svg(9, 11, 10, 12, 'fill="currentColor"', '<rect x="1" y="1" width="3" height="10" rx="0.8"/><rect x="6" y="1" width="3" height="10" rx="0.8"/>'),
-  play: svg(9, 11, 10, 12, 'fill="currentColor"', '<path d="M1.5 1.2v9.6L9.2 6z"/>')
+  trails: glyphHtml('style-trails', { width: 18, height: 15 }),
+  barbs: glyphHtml('style-barbs', { width: 18, height: 15 }),
+  hybrid: glyphHtml('style-hybrid', { width: 18, height: 15 }),
+  windMini: glyphHtml('wind-mini', { width: 11, height: 9 }),
+  tol: glyphHtml('tol', { width: 11, height: 11 }),
+  sfc: glyphHtml('ground', { width: 12, height: 11 }),
+  eye: glyphHtml('eye', { width: 14, height: 11 }),
+  'eye-off': glyphHtml('eye-off', { width: 14, height: 11 }),
+  pause: glyphHtml('pause', { width: 9, height: 11 }),
+  play: glyphHtml('play', { width: 9, height: 11 })
 } as const;
 type IconName = keyof typeof ICONS;
 

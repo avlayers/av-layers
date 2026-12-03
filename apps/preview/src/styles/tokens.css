@@ -23,6 +23,7 @@
   --av-hover: #16324f14;
   --av-pressed: #16324f24;
   --av-hazard: #d03a2f;
+  --av-info: #7dd3fc;
   --av-warn: #fbbf24;
   --av-error: #f87171;
   --av-elsewhere: color-mix(in srgb, var(--av-accent-on) 30%, transparent);

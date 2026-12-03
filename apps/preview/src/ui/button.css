@@ -1,0 +1,19 @@
+/* <button class="btn" data-variant="quiet|accent" data-size="sm|lg">; solid and md by default. On: aria-pressed="true". */
+.btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--av-space-2);
+  min-height: var(--av-ctl-md); padding: 0 var(--av-space-4);
+  border: 1px solid var(--av-border); border-radius: var(--av-radius-md);
+  background: var(--av-surface-glass); color: var(--av-text);
+  font: inherit; font-size: var(--av-text-lg); font-weight: var(--av-weight-strong); line-height: 1;
+  cursor: pointer; transition: background-color var(--av-dur) var(--av-ease), color var(--av-dur) var(--av-ease);
+}
+.btn::before { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, var(--av-hit)); height: max(100%, var(--av-hit)); transform: translate(-50%, -50%); }
+.btn:hover:not(:disabled) { background: var(--av-surface-hover); }
+.btn:active:not(:disabled) { background: var(--av-pressed); }
+.btn[data-variant="quiet"] { border-color: transparent; background: transparent; }
+.btn[data-variant="quiet"]:hover:not(:disabled) { background: var(--av-hover); }
+.btn[data-variant="accent"], .btn[aria-pressed="true"] { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
+.btn[data-size="sm"] { min-height: var(--av-ctl-sm); padding: 0 var(--av-space-3); font-size: var(--av-text-md); }
+.btn[data-size="lg"] { min-height: var(--av-ctl-lg); padding: 0 var(--av-space-5); }
+.btn:disabled { opacity: var(--av-disabled); cursor: default; }
+.btn[aria-busy="true"] { cursor: progress; }

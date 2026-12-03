@@ -1,0 +1,116 @@
+import { h, type VNode } from 'preact';
+
+/**
+ * Every chrome glyph the preview draws, by id: `<Glyph id="close" width={12} height={12} />` in TSX,
+ * `glyphHtml('eye', { width: 14, height: 11 })` in imperative islands. Attributes override the glyph's
+ * paint; both add `class="glyph"` and `aria-hidden`. Windgram chart glyphs live in `@av/windgram`.
+ */
+interface Shape { readonly tag: 'circle' | 'g' | 'path' | 'polygon' | 'rect'; readonly attrs: Readonly<Record<string, string>>; readonly children?: readonly Shape[] }
+interface GlyphRecord { readonly viewBox: string; readonly paint: Readonly<Record<string, string>>; readonly shapes: readonly Shape[] }
+type Attrs = Readonly<Record<string, string | number | undefined>>;
+
+const path = (d: string, attrs: Record<string, string> = {}): Shape => ({ tag: 'path', attrs: { d, ...attrs } });
+const circle = (cx: string, cy: string, r: string, attrs: Record<string, string> = {}): Shape => ({ tag: 'circle', attrs: { cx, cy, r, ...attrs } });
+const stroke = (width: string, linejoin = true) => ({ fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', ...(linejoin ? { 'stroke-linejoin': 'round' } : {}) });
+const glyph = (viewBox: string, paint: Record<string, string>, ...shapes: Shape[]): GlyphRecord => ({ viewBox, paint, shapes });
+/** A 24×24 row glyph: Field and overlay buttons, the point card, the readout. */
+const row = (...shapes: Shape[]) => glyph('0 0 24 24', stroke('1.9'), ...shapes);
+const wind = (...shapes: Shape[]) => glyph('0 0 20 16', stroke('1.65'), ...shapes);
+const eye = [path('M1.5 6s2.6-4.2 6.5-4.2S14.5 6 14.5 6s-2.6 4.2-6.5 4.2S1.5 6 1.5 6Z'), circle('8', '6', '1.8')];
+const convergence = row(path('M2.5 15h5.5M5.8 12.8 8 15l-2.2 2.2M21.5 15H16m2.2-2.2L16 15l2.2 2.2'), path('M12 18V4.5M8.8 7.7 12 4.5l3.2 3.2'));
+/** The Stars Field's filled star; the readout draws it too. */
+const STAR_POINTS = '12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07';
+
+const GLYPHS = {
+  // Row: stacked map sheets, the forecast field drawn over the base map.
+  field: row(path('M12 4.2 3.5 8.6 12 13l8.5-4.4L12 4.2Z'), path('m3.5 12.6 8.5 4.4 8.5-4.4M3.5 16.4l8.5 4.4 8.5-4.4')),
+  // Up from the ground to the ceiling: how high.
+  lift: row(path('M5 4.5h14'), path('M12 20V8.5M8 12.5l4-4 4 4'), path('M7 20h10')),
+  // A glider corkscrewing up in a thermal: how strong.
+  climb: row(
+    path('M6.5 19.5c0 .9 2.5 1.5 5.5 1.5s5.5-.6 5.5-1.5-2.5-1.5-5.5-1.5-5.5-.7-5.5-1.6 2.5-1.5 5.5-1.5 5.5-.6 5.5-1.5-2.5-1.5-5.5-1.5-5.5-.7-5.5-1.6 2.5-1.5 5.5-1.5'),
+    path('M12 8.8V3.5M9.2 6.3 12 3.5l2.8 2.8')
+  ),
+  // Two flows meeting from either side and rising where they meet.
+  convergence,
+  // Two contour lines, one bold.
+  'convergence-lines': row(path('M3 16c3-4.5 6-4.5 9-1s6 3.5 9-1', { 'stroke-width': '2.4' }), path('M3 9.5c3-3.5 6-3.5 9-.8s6 2.7 9-.8')),
+  ascent: row(path('M12 20V4M5 11l7-7 7 7')),
+  // Wave over a ridge: the Terrain and wave switch.
+  'terrain-wave': row(path('M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8')),
+  'star-outline': row(path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')),
+  star: glyph('0 0 24 24', {}, { tag: 'polygon', attrs: { points: STAR_POINTS, fill: '#ffc83d', stroke: '#e0a106', 'stroke-width': '2.2', 'stroke-linejoin': 'round' } }),
+  wind: row(path('M3 7.2h12.2a2.4 2.4 0 1 0-2.1-3.5M3 12h15.2a2.4 2.4 0 1 1-2.1 3.5M3 16.8h8.8')),
+  'wind-barbs': row(circle('5.5', '17.5', '1.7'), path('M6.8 16.2 17.8 4.8m0 0 3.7 3m-6.8 0 3 2.5')),
+  'wind-hybrid': row(path('M3 7c3.2-2.4 5.8 2.4 9.2 0s4.8-1.8 7.3.4M3 13c2.8-2 5 1.8 8 0'), path('M13.5 18.2 19.5 9.5m0 0 2.5 2.2')),
+  clouds: row(path('M6.4 17.8h11.1a3.8 3.8 0 0 0 .5-7.56A5.3 5.3 0 0 0 7.5 8.9a3.6 3.6 0 0 0-1.1 8.9Z')),
+  rain: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')),
+  isobars: row(
+    path('M2.6 13.8C3.5 7 8.4 3.2 16 3.4c2.3.1 4.1.7 5.4 1.8'),
+    path('M5.2 19C6.2 11.8 10.4 8.2 17.2 8.4c1.6.1 2.9.5 4 1.3', { 'stroke-width': '1.65' }),
+    path('M14.2 13.5v6.4M19.2 13.5v6.4M14.2 16.7h5', { 'stroke-width': '2.0' })
+  ),
+  // Point card actions and tools.
+  launch: glyph('0 0 24 24', {}, path('M3 10c2-5 16-5 18 0', { fill: 'none', stroke: '#c4421a', 'stroke-width': '2.2', 'stroke-linecap': 'round' }), path('M4 10l8 9 8-9M12 10v9', { fill: 'none', stroke: '#c4421a', 'stroke-width': '1.4' })),
+  copy: glyph('0 0 24 24', stroke('2.2'), { tag: 'rect', attrs: { x: '8.5', y: '8.5', width: '12', height: '12', rx: '2.5' } }, path('M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5')),
+  windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
+  models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
+  close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
+  // Right rail and row.
+  locate: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7' }, circle('12', '12', '6.8'), circle('12', '12', '2.2'), path('M12 2v3.5m0 13V22M2 12h3.5m13 0H22')),
+  search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
+  peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
+  more: glyph('0 0 18 4', { fill: 'currentColor' }, circle('2', '2', '2'), circle('9', '2', '2'), circle('16', '2', '2')),
+  'pause-bars': glyph('0 0 10 12', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '1', width: '3', height: '12', rx: '1' } }, { tag: 'rect', attrs: { x: '6', width: '3', height: '12', rx: '1' } }),
+  terrain: glyph('0 0 16 9', stroke('1.6', false), path('M1 7.5 5.5 2l3 3.5L11 3l4 4.5')),
+  // Toast tones.
+  info: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('M8 7.2v3.6M8 5h.01')),
+  warn: glyph('0 0 16 16', stroke('1.8'), path('M8 1.8 15 14H1zM8 6.5v3.2M8 11.8h.01')),
+  error: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('m5.6 5.6 4.8 4.8m0-4.8-4.8 4.8')),
+  busy: glyph('0 0 16 16', stroke('1.8'), path('M8 1.5a6.5 6.5 0 1 0 6.5 6.5')),
+  // Model picker: Auto's crosshair and spark, and a model's ridge line.
+  'model-auto': glyph('0 0 24 24', stroke('1.75'),
+    circle('10.5', '13', '6.8'), path('M10.5 3.8v2.4M10.5 19.8v2.2M1.5 13h2.2M17.3 13h2.2'),
+    circle('10.5', '13', '1.8', { fill: 'currentColor', stroke: 'none' }),
+    path('m18.5 2.4.95 2.35L21.8 5.7l-2.35.95-.95 2.35-.95-2.35L15.2 5.7l2.35-.95Z', { fill: 'currentColor', stroke: 'none' })),
+  model: glyph('0 0 32 32', {}, path('M2 24 11 8l5 8 5-12 9 20M2 29h28')),
+  moon: glyph('0 0 16 16', {}, path('M9.6 1.6a6.2 6.2 0 1 0 4.6 10.6A6.8 6.8 0 1 1 9.6 1.6z', { fill: '#f6f1e4' })),
+  // The touch reticle: ring, north tick and a downwind arrow drawn twice, a dark edge under the barb colour.
+  reticle: glyph('0 0 44 44', {}, circle('22', '22', '17'), path('M22 3v6', { class: 'reticle-north' }), {
+    tag: 'g', attrs: { class: 'reticle-arrow' },
+    children: [path('M22 33V12m-5 5 5-5 5 5', { class: 'reticle-arrow-edge' }), path('M22 33V12m-5 5 5-5 5 5', { class: 'reticle-arrow-fill' })]
+  }),
+  // Wind controls.
+  'style-trails': wind(path('M2 4.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 8.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4M2 12.2c3-2.4 5.5 2.4 8.8 0s4.8-1.8 7.2.4')),
+  'style-barbs': wind(circle('4.5', '13', '1.4'), path('M5.5 11.8 14.8 2.5m0 0 3.2 2.6m-5.8 0 2.6 2.1')),
+  'style-hybrid': wind(path('M1.8 5c2.8-2.2 5.2 2.2 8.2 0s4.4-1.6 6.5.3M1.8 10.2c2.4-1.8 4.4 1.6 7 0'), path('M11.2 13.8 17 5.6m0 0 2.2 2')),
+  'wind-mini': glyph('0 0 16 12', stroke('1.65'), path('M1.5 3.5h9.2a1.8 1.8 0 1 0-1.6-2.6M1.5 7h11.5a1.8 1.8 0 1 1-1.6 2.6M1.5 10.2h6.2')),
+  tol: glyph('0 0 16 16', stroke('1.65'), path('M8 13.5V3.5m0 0-3 3m3-3 3 3M3 2h10')),
+  ground: glyph('0 0 16 15', stroke('1.65'), path('M2 6.5c2.2-1.8 4.2 1.8 6.4 0s3.4-1.4 5.6.3'), path('M1.5 11h13M4.5 11l-1.5 2.4M8.8 11l-1.5 2.4M13.1 11l-1.5 2.4')),
+  eye: glyph('0 0 16 12', stroke('1.5', false), ...eye),
+  'eye-off': glyph('0 0 16 12', stroke('1.5', false), ...eye, path('m2 1.2 12 9.6')),
+  pause: glyph('0 0 10 12', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '1', y: '1', width: '3', height: '10', rx: '0.8' } }, { tag: 'rect', attrs: { x: '6', y: '1', width: '3', height: '10', rx: '0.8' } }),
+  play: glyph('0 0 10 12', { fill: 'currentColor' }, path('M1.5 1.2v9.6L9.2 6z'))
+} satisfies Record<string, GlyphRecord>;
+
+export type GlyphId = keyof typeof GLYPHS;
+
+function svgAttrs(id: GlyphId, attrs: Attrs): Record<string, string | number> {
+  const { class: extra, ...rest } = attrs;
+  const all = { class: extra ? `glyph ${extra}` : 'glyph', viewBox: GLYPHS[id].viewBox, ...GLYPHS[id].paint, 'aria-hidden': 'true', ...rest };
+  return Object.fromEntries(Object.entries(all).filter(entry => entry[1] !== undefined)) as Record<string, string | number>;
+}
+
+const attrHtml = (attrs: Readonly<Record<string, string | number>>) => Object.entries(attrs).map(([key, value]) => ` ${key}="${value}"`).join('');
+const shapeHtml = (shape: Shape): string => `<${shape.tag}${attrHtml(shape.attrs)}${shape.children ? `>${shape.children.map(shapeHtml).join('')}</${shape.tag}>` : '/>'}`;
+const shapeNode = (shape: Shape, key: number): VNode => h(shape.tag, { key, ...shape.attrs } as Record<string, string | number>, shape.children?.map(shapeNode));
+
+/** Glyph markup for imperative islands. */
+export function glyphHtml(id: GlyphId, attrs: Attrs = {}): string {
+  return `<svg${attrHtml(svgAttrs(id, attrs))}>${GLYPHS[id].shapes.map(shapeHtml).join('')}</svg>`;
+}
+
+/** The same glyph as a Preact node. */
+export function Glyph({ id, ...attrs }: Attrs & { id: GlyphId }): VNode {
+  return h('svg', svgAttrs(id, attrs), GLYPHS[id].shapes.map(shapeNode));
+}

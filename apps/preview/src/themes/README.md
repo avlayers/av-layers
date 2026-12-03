@@ -2,7 +2,7 @@
 
 A theme is a data record (`ThemeRecord` in `theme.ts`): basemap paint tokens,
 lift and rain colour ramps and encodings, cloud style, isobar and rain-edge
-colours, legend swatches, picker glyph, and `remap` (false draws the published
+colours, legend swatches, and `remap` (false draws the published
 server palette unchanged).
 
 - One file per theme: `stone.ts`, `slate.ts`, `chart.ts`, `classic.ts`.

@@ -50,9 +50,5 @@ export const classic: ThemeRecord<'classic'> = {
     aeroText: 'hsl(209, 100%, 36%)', peakText: 'hsl(115, 100%, 20%)',
     waterText: '#2280dd', waterHalo: '#ffffff',
     placeText: '#000000', poiText: '#666666', siteMarker: '#c2410c', textHalo: '#ffffff'
-  },
-  glyph: [
-    { tag: 'path', attrs: { d: 'M2.5 9.5 12 5.5l9.5 4-9.5-1.6-9.5 1.6Z' } },
-    { tag: 'path', attrs: { d: 'M4 14.5h16M6 18h12' } }
-  ]
+  }
 };

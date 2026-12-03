@@ -4,6 +4,7 @@ import { monotonicStops, ribbonGradient } from './solar-day';
 import type { FrameWindow } from './timeline-frame-window';
 import type { DayTarget } from './timeline-gesture';
 import type { PreviewDraw } from '../raster/raster-overview';
+import { glyphHtml } from '../../ui/glyphs';
 import './compact-timeline.css';
 
 /**
@@ -63,7 +64,7 @@ const SNAP_GHOST_MIN_PX = 3.5;
 const LOUPE_HALF_PX = 44;
 const WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short' };
 const LONG_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' };
-const MOON_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="#f6f1e4" d="M9.6 1.6a6.2 6.2 0 1 0 4.6 10.6A6.8 6.8 0 1 1 9.6 1.6z"/></svg>';
+const MOON_SVG = glyphHtml('moon', { width: 13, height: 13 });
 
 function dayButtonLabel(day: string): string {
   const weekday = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', WEEKDAY);

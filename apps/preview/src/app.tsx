@@ -11,28 +11,21 @@ import { drawable } from './features/forecast/forecast-model';
 import { convergenceLinesTraceable } from './features/lift-map/convergence-lines-channel';
 import { convergenceLinesNote } from './features/controls/legend-model';
 import { fieldName } from './layers/channels';
-import { ModelEmblem } from './features/controls/topbar-icons';
 import { FieldRow, PeekButton, WindChip } from './features/controls/field-row';
 import { REFERENCE_OFF, rowField } from './features/controls/field-overlays';
 import { SiteSearch } from './features/sites/site-search-box';
-import { cardHour, CloseGlyph, PointCard } from './features/point/point-card';
+import { cardHour, PointCard } from './features/point/point-card';
+import { Glyph } from './ui/glyphs';
 import { ShortcutHelp } from './features/controls/shortcut-help';
 import { formatWind } from './features/sites/site-search';
 import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
-const TOAST_GLYPHS = {
-  info: <><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v3.6M8 5h.01" /></>,
-  warn: <path d="M8 1.8 15 14H1zM8 6.5v3.2M8 11.8h.01" />,
-  error: <><circle cx="8" cy="8" r="6.5" /><path d="m5.6 5.6 4.8 4.8m0-4.8-4.8 4.8" /></>,
-  busy: <path d="M8 1.5a6.5 6.5 0 1 0 6.5 6.5" />
-} as const;
-
 /** One notice: hidden while `text` is empty; children replace the text when it needs a button. */
-function Toast({ id, kind, text, title, children }: { id?: string; kind: keyof typeof TOAST_GLYPHS; text?: string; title?: string; children?: ComponentChildren }) {
+function Toast({ id, kind, text, title, children }: { id?: string; kind: 'info' | 'warn' | 'error' | 'busy'; text?: string; title?: string; children?: ComponentChildren }) {
   const error = kind === 'error';
   return (
     <p id={id} class={`toast glass is-${kind}`} role={error ? 'alert' : 'status'} hidden={text !== undefined && !text} title={title || undefined}>
-      <svg class="toast-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{TOAST_GLYPHS[kind]}</svg>
+      <Glyph id={kind} class="toast-glyph" width={16} height={16} />
       <span class="toast-text">{children ?? text}</span>
     </p>
   );
@@ -127,7 +120,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
               data-auto={isAutoModel ? 'true' : 'false'}
               title={activeModelKm ? `${name} · ${activeModelKm}` : name}
             >
-              {isAutoModel ? <ModelEmblem isAuto /> : null}
+              {isAutoModel ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
               <span class="model-copy">
                 <span id="model-name">{name}</span>
                 {notices.runAge ? <span id="model-run">{notices.runAge}</span> : null}
@@ -152,7 +145,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
                     }}
                   >
                     <span class="model-choice-lead">
-                      <ModelEmblem isAuto={Boolean(choice.isAuto)} />
+                      <Glyph id={choice.isAuto ? 'model-auto' : 'model'} class={choice.isAuto ? 'model-emblem model-emblem-auto' : 'model-emblem'} />
                       <span class="model-choice-copy">
                         <span class="model-choice-title">{choice.label}</span>
                         {choice.subtitle ? <span class="model-choice-sub">{choice.subtitle}</span> : null}
@@ -207,9 +200,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           id="locate" class="glass" type="button" aria-label="Go to current location"
           aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}
         >
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-            <circle cx="12" cy="12" r="6.8" /><circle cx="12" cy="12" r="2.2" /><path d="M12 2v3.5m0 13V22M2 12h3.5m13 0H22" />
-          </svg>
+          <Glyph id="locate" width={19} height={19} />
         </button>
         <PeekButton peeking={intent.peeking} disabled={controlsDisabled} onPeek={commands.setPeeking} />
         <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
@@ -290,7 +281,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         aria-busy={point.busy}
       >
         <button type="button" id="point-card-close" class="point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
-          <CloseGlyph />
+          <Glyph id="close" width={12} height={12} />
         </button>
         <div id="point-body" tabindex={-1} />
         <p id="point-status" role="status" hidden={!point.status}>{point.status}</p>

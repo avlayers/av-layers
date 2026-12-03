@@ -1,0 +1,11 @@
+/* <details class="pop" data-side="down|up|start|end"><summary>…</summary><div class="pop-body">…</div></details>; down by default. */
+.pop { position: relative; }
+.pop > summary { list-style: none; cursor: pointer; }
+.pop > summary::-webkit-details-marker { display: none; }
+.pop-body {
+  position: absolute; z-index: var(--av-z-pop); top: calc(100% + var(--av-space-2)); left: 0; min-width: 100%; padding: var(--av-space-3);
+  border: 1px solid var(--av-border); border-radius: var(--av-radius-lg); background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
+}
+.pop[data-side="up"] > .pop-body { top: auto; bottom: calc(100% + var(--av-space-2)); }
+.pop[data-side="start"] > .pop-body { top: 0; left: auto; right: calc(100% + var(--av-space-2)); }
+.pop[data-side="end"] > .pop-body { top: 0; left: calc(100% + var(--av-space-2)); }

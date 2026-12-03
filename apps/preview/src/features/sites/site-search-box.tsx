@@ -1,5 +1,6 @@
 import type { GeoPoint, UnitSystem } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Glyph } from '../../ui/glyphs';
 import { formatAway, formatPlace, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
@@ -72,9 +73,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
         id="site-search-open" class="glass" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
         onPointerEnter={prepare} onFocus={prepare} onClick={() => { prepare(); if (open) close(false); else setOpen(true); }}
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-          <circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" />
-        </svg>
+        <Glyph id="search" width={18} height={18} />
       </button>
       {open ? (
         <div id="site-search-panel" class="glass">

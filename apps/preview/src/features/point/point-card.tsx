@@ -1,7 +1,7 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import { fieldButton, weatherChannel } from '../../layers/channels';
-import { Glyph } from '../controls/field-row';
+import { weatherChannel } from '../../layers/channels';
+import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
@@ -43,10 +43,6 @@ export function cardHour(validMs: number, timeZone: string): string {
 }
 
 /** The ✕ of both point close buttons. */
-export function CloseGlyph() {
-  return <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" /></svg>;
-}
-
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
 /** A hazard the stars name as a short word and its full reason, or null. */
@@ -103,19 +99,17 @@ export function PointCard(props: PointCardProps) {
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
         {props.place ? (
-          <svg class="point-launch" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 10c2-5 16-5 18 0" fill="none" stroke="#c4421a" stroke-width="2.2" stroke-linecap="round" /><path d="M4 10l8 9 8-9M12 10v9" fill="none" stroke="#c4421a" stroke-width="1.4" />
-          </svg>
+          <Glyph id="launch" class="point-launch" width={16} height={16} />
         ) : null}
         {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
         <span class={props.place ? 'point-summary-sub' : 'point-summary-sub is-lead'}>{sub}</span>
         {hazard ? <span class="point-hazard" title={hazard.why ? `Hazard: ${hazard.why}` : undefined}>{hazard.word}</span> : null}
         <span class="point-head-tools">
           <button type="button" id="point-copy" class="point-close" aria-label="Copy coordinates" title="Copy coordinates" onClick={props.onCopy}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5" /><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5" /></svg>
+            <Glyph id="copy" width={14} height={14} />
           </button>
           <button type="button" id="point-close" class="point-close" aria-label="Close point forecast" onClick={props.onClose}>
-            <CloseGlyph />
+            <Glyph id="close" width={12} height={12} />
           </button>
         </span>
       </header>
@@ -126,7 +120,7 @@ export function PointCard(props: PointCardProps) {
         ) : (
           <div class="point-summary-lines">
             <div class="point-line">
-              <span class="point-line-lead" title="Ground wind"><Glyph shapes={weatherChannel('wind').glyph} size={15} /><span class="sr-only">Ground wind</span></span>
+              <span class="point-line-lead" title="Ground wind"><Glyph id={weatherChannel('wind').glyph} width={15} height={15} /><span class="sr-only">Ground wind</span></span>
               <Pill text={`${speed(windMps, units)} ${windSpeedUnitLabel(units)}`} swatch={windSwatch(windMps)} />
               <Pill text={`G ${speed(gust, units)}`} swatch={windSwatch(gust)} />
             </div>
@@ -136,7 +130,7 @@ export function PointCard(props: PointCardProps) {
                 : <span>{formatAltitude(lift, units).replace('—', '–')} <span class="point-ref">{props.reference.toUpperCase()}</span></span>}
             </div>
             <div class="point-line">
-              <span class="point-line-lead" title="Climb"><Glyph shapes={fieldButton('thermal-velocity').glyph} size={15} /><span class="sr-only">Climb</span></span>
+              <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
           </div>
@@ -146,7 +140,7 @@ export function PointCard(props: PointCardProps) {
             <button key={action.id} type="button" class="point-action" data-point-action={action.id}
               aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
               onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={action.glyph} /></svg>{action.label}
+              <Glyph id={action.glyph} width={13} height={13} />{action.label}
             </button>
           ))}
         </div>
