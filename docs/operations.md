@@ -35,10 +35,9 @@ Provision the same lock and lifecycle rules for production. Prepare checks the e
 bucket lock through the Cloudflare API before issuing credentials; it never
 changes the rule. Keep the rule enabled throughout each build and its retention.
 
-For a new environment, run the Forecast workflow (which commits to R2 before
-the serving check), deploy the API and
-Pages, then [resume that build](#resume-a-build) to complete serving
-verification.
+For a new environment, [deploy the API and Pages](#deploy-the-api-and-clients)
+first, then run the Forecast workflow: publication waits for the deployed API's
+reader for the model.
 
 ## Publish a forecast
 
@@ -228,8 +227,9 @@ belong to the health monitor, not to code deploys. The catalog names the
 Worker deployment that built it (`deploymentId`), so a catalog from an old
 isolate that still answers after `/healthz` reports the new deployment is
 retried for about two minutes. Deployment fails if the new deployment never
-answers, if its catalog omits a registered model, or if no model has a
-publication.
+answers, if its catalog omits a registered model, or if a model the catalog
+served before the deploy has no publication after it. A new environment has
+none, so deploy it first and publish forecasts after.
 Hourly health checks only models enrolled for that environment, so a
 new model can stay registered before its first publication. Every available
 model is verified through its latest build, retained list, point, provenance and

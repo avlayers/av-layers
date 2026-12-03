@@ -295,11 +295,13 @@ async function verifyTileCache(baseUrl: string, manifest: ManifestV5, request: t
  * old isolate still answering after /healthz reports the new deployment is retried, not mistaken for a
  * missing model. Once the expected deployment answers, a registered model it omits fails the check. A
  * model without a servable publication (absent, expired, invalid or incomplete) is a forecast-data problem
- * the health monitor reports, so it only warns here. Worker readiness, the catalog contract and every
- * published model's serving path stay strict.
+ * the health monitor reports, so it only warns here, unless the model was available before the deploy
+ * (`availableBefore`): losing it then is the deploy's regression. An environment with no publication before
+ * the deploy may deploy with none, so a new environment can deploy first and publish after. Worker readiness,
+ * the catalog contract and every published model's serving path stay strict.
  */
 export async function verifyApiDeployment(options: {
-  baseUrl: string; expectedDeploymentId: string; signal?: AbortSignal; fetchImpl?: typeof fetch;
+  baseUrl: string; expectedDeploymentId: string; availableBefore: ReadonlySet<string>; signal?: AbortSignal; fetchImpl?: typeof fetch;
   catalogRetries?: number; catalogRetryDelayMs?: number;
 }): Promise<void> {
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
@@ -329,10 +331,25 @@ export async function verifyApiDeployment(options: {
     }
     return false;
   });
-  invariant(published.length > 0, 'Catalog reports no publication for any forecast model');
+  const lost = [...options.availableBefore].filter(model => !published.some(product => product.modelId === model));
+  invariant(lost.length === 0, `Deployment lost the publication of ${lost.join(', ')}, available before it`);
+  if (published.length === 0) console.log('Deployment: no model has a publication yet; publish forecasts to this environment next');
   for (const product of published) {
     const manifest = await probeApi({ ...options, baseUrl, model: product.modelId, allowSupersededMapData: true });
     await verifyTileCache(baseUrl, manifest, options.fetchImpl ?? fetch, options.signal);
+  }
+}
+
+/** Models the deployed API serves now, taken before a deploy; an API that cannot answer serves none. */
+export async function availableModels(options: { baseUrl: string; signal?: AbortSignal; fetchImpl?: typeof fetch }): Promise<Set<string>> {
+  try {
+    const client = new ApiClient({ baseUrl: options.baseUrl.replace(/\/+$/, ''), fetchImpl: options.fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS });
+    const { models } = await client.catalogResponse({ signal: options.signal });
+    return new Set(models.filter(entry => entry.available).map(entry => entry.model));
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    console.warn(`Deployment: no catalog before the deploy (${String(error)}); no model is held to its earlier availability`);
+    return new Set();
   }
 }
 
