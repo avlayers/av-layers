@@ -1,5 +1,5 @@
-import { CELL_BYTES, coverageAtZoom, rasterZoomFor, isConvergenceLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
-import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
+import { CELL_BYTES, coverageAtZoom, rasterZoomFor, isConvergenceLayer, isStarRatingLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
+import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, starRatingWorkingBytes, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
 import type { PreparedPackedTerrainColumns } from '@av/forecast/refinement';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from '../capacity.js';
 import { rasterWorkerCount, RASTER_WORKER_RESERVE_BYTES } from '../raster-pool.js';
@@ -143,7 +143,9 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     nativeFields,
     packedNativeFields: nativeActive * (nativeLayers - denseNativeLayers) * CELL_BYTES,
     profiles: profiled ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
-    convergence: input.product.layers.some(isConvergenceLayer) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
+    // The star rating shares the convergence pass's cached grid neighbourhood.
+    convergence: input.product.layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
+    starRating: input.product.layers.some(isStarRatingLayer) ? starRatingWorkingBytes(nativeActive) : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,

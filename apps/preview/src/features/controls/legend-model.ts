@@ -75,6 +75,7 @@ function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: n
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
 function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
+  if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer);
   if (bands) return bandLegend(build, layer, bands, help, units, ascentOnly);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
   const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
@@ -90,6 +91,17 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
     reference: help,
     noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : `Clear: ≤ ${text(low)} ${shown.unit}`,
     cutoff: timeNote(descriptor)
+  };
+}
+
+/** A stepped layer with labelled bands (stars): a swatch per visible band, then the veil and its word. */
+function labelledBandLegend(build: PinnedBuild, layer: LayerId): LegendModel {
+  const { bands, bandLabels, veil, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
+  const css = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 255).toFixed(2)})`;
+  const stops = bands!.slice(1).map((band, i) => ({ color: band.color, label: bandLabels![i]! }));
+  return {
+    title: name, unitLabel: name, reference: help, noLift: '', cutoff: '',
+    stops: veil ? [...stops, { color: css(veil), label: veilLabel ?? 'not evaluated' }] : stops
   };
 }
 

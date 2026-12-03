@@ -9,6 +9,8 @@ interface SiteSection {
   readonly lon: readonly number[];
   /** Tiles: wind directions, see `Site.wind`. */
   readonly wind?: readonly number[];
+  /** Tiles: 1 where the wind directions are estimated from terrain. */
+  readonly est?: readonly number[];
   /** Tiles: the launch's ParaglidingEarth site number, or 0. */
   readonly ref?: readonly number[];
   /** Index: row of the file's `regions`, or -1. */
@@ -33,6 +35,7 @@ interface SiteTile {
   readonly lat: Float64Array;
   readonly lon: Float64Array;
   readonly wind: Uint16Array;
+  readonly est: Uint8Array;
   readonly ref: Uint32Array;
 }
 
@@ -40,6 +43,8 @@ export interface Site extends GeoPoint {
   readonly name: string;
   /** From a loaded tile: two bits per compass sector from N clockwise, 2 good and 1 possible; 0 or absent where unknown. */
   readonly wind?: number;
+  /** From a loaded tile: `wind` is the slope the launch faces, estimated from terrain. */
+  readonly windEstimated?: true;
   /** From a loaded tile: the launch's ParaglidingEarth site number, where it has one. */
   readonly ref?: number;
   /** From the search index: the first-level division (state, canton, département), its English name where that differs, and the ISO 3166-1 alpha-2 country code. */
@@ -103,11 +108,11 @@ function eachRow(section: SiteSection, row: (i: number, lat: number, lon: number
 
 function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
   const sections = [body.pge, body.osm].filter(sound), size = sections.reduce((sum, section) => sum + section.name.length, 0);
-  const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), ref: new Uint32Array(size) };
+  const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), est: new Uint8Array(size), ref: new Uint32Array(size) };
   for (const section of sections) {
     eachRow(section, (i, lat, lon) => {
       const row = tile.name.push(section.name[i]!) - 1;
-      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = section.wind?.[i] ?? 0; tile.ref[row] = section.ref?.[i] ?? 0;
+      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = section.wind?.[i] ?? 0; tile.est[row] = section.est?.[i] ? 1 : 0; tile.ref[row] = section.ref?.[i] ?? 0;
     });
   }
   return tile;
@@ -131,7 +136,7 @@ function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
 }
 
 const siteAt = (tile: SiteTile, i: number): Site =>
-  ({ name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, ...(tile.wind[i] ? { wind: tile.wind[i] } : {}), ...(tile.ref[i] ? { ref: tile.ref[i] } : {}) });
+  ({ name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, ...(tile.wind[i] ? { wind: tile.wind[i] } : {}), ...(tile.wind[i] && tile.est[i] ? { windEstimated: true as const } : {}), ...(tile.ref[i] ? { ref: tile.ref[i] } : {}) });
 
 function* sitesIn(tile: SiteTile): Generator<Site> {
   for (let i = 0; i < tile.name.length; i++) yield siteAt(tile, i);

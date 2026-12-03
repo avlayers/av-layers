@@ -21,6 +21,12 @@ export function legacyRainTileDescriptors(model: ManifestV5['model'] = 'gfs'): P
   return { descriptors: createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!, { legacyRainTiles: true }) };
 }
 
+/** Block ranges whose shards stay within the 64 MiB shard limit. */
+function blockShards(blockCount: number, blockBytes: number): { firstBlock: number; blocks: number }[] {
+  const perShard = Math.max(1, Math.floor(64 * 1024 * 1024 / blockBytes));
+  return Array.from({ length: Math.ceil(blockCount / perShard) }, (_, i) => ({ firstBlock: i * perShard, blocks: Math.min(perShard, blockCount - i * perShard) }));
+}
+
 /** Whole-domain publication metadata for browser and discovery tests. */
 export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): ManifestV5 {
   const model = overrides.model ?? 'gfs';
@@ -45,8 +51,9 @@ export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): Manifest
       samples: {
         format: 'frame-group-block-shards-v1' as const, blockSize: SAMPLE_BLOCK_SIZE, channelOrder: 'frame-then-layer' as const,
         channelCount, coverageHash: hash, blockCount, storedCells: blockCount,
-        shards: [{ group: 0, firstFrame: 0, frameCount: surfaceFrames, blockShard: 0, firstBlock: 0, blockCount, storedCells: blockCount,
-          bytes: blockCount * channelCount * CELL_BYTES, key: `${prefix}/surfaces/${id}/samples/g0-b0.bin`, sha256: hash }]
+        shards: blockShards(blockCount, channelCount * CELL_BYTES).map(({ firstBlock, blocks }, index) => ({
+          group: 0, firstFrame: 0, frameCount: surfaceFrames, blockShard: index, firstBlock, blockCount: blocks, storedCells: blocks,
+          bytes: blocks * channelCount * CELL_BYTES, key: `${prefix}/surfaces/${id}/samples/g0-b${index}.bin`, sha256: hash }))
       },
       ...(kind === 'fine' ? { terrain: { dataId: hash, key: `terrain/prepared/${hash}/manifest.json`, sha256: hash,
         verticalDatum: 'EGM2008', surface: 'DSM', gridHash: hash, coverageHash: hash, layoutVersion: 1 as const } } : {})

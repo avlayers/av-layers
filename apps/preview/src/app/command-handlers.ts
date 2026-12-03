@@ -1,3 +1,4 @@
+import { overlaysOf, rowField } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { drawable } from '../features/forecast/forecast-model';
@@ -42,16 +43,17 @@ export const withSite = (list: readonly Site[], site: Site): Site[] => [{ name: 
 /** `list` without the launch at `site`. */
 const withoutSite = (list: readonly Site[], site: GeoPoint): Site[] => list.filter(other => !sameSpot(other, site));
 
-/** The commands the UI calls; each updates intent, then the channels, preferences and URL. */
-/** Focuses the open point card, or `fallback` when no card is showing. */
+/** Focuses the open point: the Windgram when expanded, else the card. */
 function focusPointOr(fallback?: HTMLElement): void {
-  const body = document.querySelector<HTMLElement>('#point-body');
-  (body && !body.closest('[hidden]') ? body : fallback)?.focus();
+  const shown = [...document.querySelectorAll<HTMLElement>('#point-body, #point-summary')].find(node => !node.closest('[hidden], [inert]'));
+  (shown ?? fallback)?.focus();
 }
 
+/** The commands the UI calls; each updates intent, then the channels, preferences and URL. */
 export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCommands {
   const { writer } = ctx.store, { live, history, state } = ctx, preferences = ctx.startup.preferences;
   const opacity = createOpacityGesture();
+  let hintTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
@@ -60,11 +62,19 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     ops.writeUrl('replace');
   };
 
+  /** Stores the shown overlays as the shown Field's set. */
+  const saveOverlays = (): void => {
+    const field = rowField(ctx.intent().customLayer);
+    if (!field) return;
+    const stored = preferences.fields();
+    preferences.setFields({ sets: { ...stored.sets, [field]: overlaysOf(ctx.intent(), field) }, last: field });
+  };
+
   const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>): void => {
     live.timeline?.cancelGesture();
     writer.intent({ ...patch, liftVisible: true, peeking: false });
-    ops.syncChannels();
-    ops.updateOverlay(); ops.writeUrl('push');
+    // Select first, so a Field shown again loads the new layer, not the one it hid with.
+    ops.updateOverlay(); ops.syncChannels(); ops.writeUrl('push');
     if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
   };
 
@@ -74,13 +84,27 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       live.timeline?.cancelGesture();
       if (ctx.intent().model === AUTO_MODEL_ID) history.cancelRestore();
       void ctx.forecastSession.load(model);
-      ops.focusRegion(model);
+      // A model that covers the view keeps it; one that doesn't brings its region into view.
+      ops.focusRegion(model, true);
     },
     selectReference(reference) { showLayer({ reference, customLayer: null, requestedLayer: null }); },
     selectLayer(selected) {
-      const layer = selected === 'lift' ? null : selected;
-      // Convergence comes with its lines, as it always drew them as a Field; the pilot can turn them off.
-      showLayer({ customLayer: layer, requestedLayer: layer, ...(layer === 'bl-convergence' ? { convergenceLinesVisible: true } : {}) });
+      const layer = selected === 'lift' ? null : selected, cur = ctx.intent();
+      const from = rowField(cur.customLayer), to = rowField(layer);
+      if (to !== from) { state.previousField = from; saveOverlays(); }
+      showLayer({ customLayer: layer, requestedLayer: layer });
+      // Each Field brings back the overlays it had when the pilot last left it.
+      if (to !== from) ops.showFieldOverlays(to);
+      if (to) preferences.setFields({ ...preferences.fields(), last: to });
+    },
+    hint(text) {
+      writer.notices({ hint: text });
+      if (hintTimer !== null) clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => { hintTimer = null; if (ctx.store.view.notices.value.hint === text) writer.notices({ hint: '' }); }, 3000);
+    },
+    selectPreviousField() {
+      const previous = state.previousField;
+      if (previous && (previous === 'lift' || ctx.forecast().layers.some(option => option.id === previous))) commands.selectLayer(previous);
     },
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
@@ -103,17 +127,20 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const cur = ctx.intent();
       if (channel === 'wind') {
         live.wind?.set({ style: cur.windStyle, visible: cur.peeking ? true : !cur.windVisible, paused: cur.windPaused, height: cur.windHeight });
+        saveOverlays();
         return;
       }
       const key = `${channel}Visible` as const;
       writer.intent({ [key]: !cur[key], peeking: false });
       ops.syncChannels();
       ops.writeUrl('replace');
+      if (channel !== 'lift') saveOverlays();
     },
     setAscentOnly(ascentOnly) {
       writer.intent({ ascentOnly });
       ops.syncChannels();
       ops.writeUrl('replace');
+      saveOverlays();
     },
     setPeeking(peeking) {
       if (ctx.intent().peeking === peeking) return;
@@ -130,7 +157,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     beginOpacityGesture() { opacity.begin(); },
     resetOpacityGesture() { if (opacity.reset()) saveOpacity(); },
     setUnits: units => ops.setUnits(units),
-    setWind(state) { live.wind?.set(state); },
+    setWind(state) {
+      const visible = ctx.intent().windVisible;
+      live.wind?.set(state);
+      if (ctx.intent().windVisible !== visible) saveOverlays();
+    },
     setPointHorizon(horizon) {
       const next = horizon as PointHorizon;
       if (ctx.intent().pointHorizon === next) return;
@@ -146,14 +177,16 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       preferences.setPointViewMode(mode);
       if (horizonChanged) void live.point?.feature.setHorizon(nextHorizon);
       else live.point?.feature.syncViewMode?.();
+      // 1 and 3 on the card open the Windgram in that view.
+      if (live.point?.isOpen() && !ctx.store.view.point.value.expanded && !ctx.forecast().expired && ctx.forecast().pendingModel === null) live.point.expand();
     },
     selectFrame(index, mode) { ops.selectIndex(index, mode); },
     updateRun() {
       // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
       // and give focus a visible home because the notice holding the Update button hides.
-      const point = live.point?.feature.current?.point, before = ctx.build();
+      const point = live.point?.feature.current?.point, before = ctx.build(), shown = live.point?.shownAs() ?? 'card';
       void ctx.forecastSession.updateRun().then(async () => {
-        if (point && live.point && ctx.build() !== before) await live.point.feature.open(point);
+        if (point && live.point && ctx.build() !== before) await live.point.open(point, shown);
         if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) focusPointOr(live.map?.getCanvas());
       }).catch(() => {});
     },
@@ -161,7 +194,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const map = live.map;
       if (!map || ctx.mapFailed() || !live.point) return;
       const center = map.getCenter(), feature = live.point.feature;
-      void feature.open(normalizePoint(center.lat, center.lng)).then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
+      void live.point.open(normalizePoint(center.lat, center.lng), 'windgram').then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
     },
     locate() { live.locationController?.locate(); },
     prepareSiteSearch: async () => {
@@ -203,11 +236,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (!map || ctx.mapFailed() || !live.point) return;
       const at = { lat: site.lat, lon: site.lon };
       live.point.close();
-      state.pendingSite = at;
+      state.pendingSite = at; state.arriving = true;
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
       if (ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
+    pointAction(id) { live.point?.expand(id === 'models'); },
     closePoint() { live.point?.close(); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

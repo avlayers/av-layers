@@ -27,7 +27,8 @@ export function windFromComponents(u: number | null | undefined, v: number | nul
   return { speedMps, directionDeg: speedMps === 0 ? null : (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360 };
 }
 
-function ceiling(input: SoaringViewInput, sinkRateMps: number, cloudCap: boolean): number | null {
+/** Usable lift top (m MSL) for `sinkRateMps`, capped at the cloud limit when `cloudCap`; null without usable lift. */
+export function usableLiftTopM(input: SoaringViewInput, sinkRateMps: number, cloudCap: boolean): number | null {
   const { terrainM, thermalTopM, thermalVelocityMps, effectiveCloudLimitM } = input;
   if (!finite(terrainM) || !finite(thermalTopM) || !finite(thermalVelocityMps)) return null;
   const depth = thermalTopM - terrainM;
@@ -62,9 +63,9 @@ export function deriveSoaringViews(input: SoaringViewInput) {
   const mean = windFromComponents(input.blMeanWindU, input.blMeanWindV), top = windFromComponents(input.blTopWindU, input.blTopWindV);
   const shear = finite(input.blTopWindU) && finite(input.blTopWindV) && finite(input.wind10mU) && finite(input.wind10mV)
     ? Math.hypot(input.blTopWindU - input.wind10mU, input.blTopWindV - input.wind10mV) : null;
-  const dryHcritM = ceiling(input, 1, false), usableLiftTopV2M = ceiling(input, 1, true);
+  const dryHcritM = usableLiftTopM(input, 1, false), usableLiftTopV2M = usableLiftTopM(input, 1, true);
   return {
-    usableLiftTopV2M, hcritWxtoflyM: ceiling(input, WXTOFLY_SINK_MPS, true), dryHcritM,
+    usableLiftTopV2M, hcritWxtoflyM: usableLiftTopM(input, WXTOFLY_SINK_MPS, true), dryHcritM,
     ...deriveCloudRegime(input),
     wind10mSpeedMps: w10.speedMps, wind10mDirDeg: w10.directionDeg,
     blMeanWindSpeedMps: mean.speedMps, blMeanWindDirDeg: mean.directionDeg,

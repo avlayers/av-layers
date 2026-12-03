@@ -238,3 +238,41 @@ it('keeps a layer without raster tiles on the numeric map, even when it cannot d
   // Lift layers on builds without map-data still draw from the raster.
   expect(f.router.targetFor(older, 'usable-lift-msl')).toBe('raster');
 });
+
+it('loads nothing while the Field is hidden, and selects the latest hour when it shows again', () => {
+  const f = fixture(), [f0, f1] = [f.frame, f.v4.manifest.frames[1]!.id], view = (liftVisible: boolean) => ({ liftVisible, peeking: false }) as never;
+  const shown = { build: f.v4, layer: 'usable-lift-msl' as const, frame: f0 };
+  f.router.select(f.v4, 'usable-lift-msl', f0);
+  f.lift.emit({ displayed: shown, requested: shown });
+  f.router.update(view(false));
+  expect(f.log.at(-1)).toBe('lift.hold');
+  expect(f.states.at(-1)).toEqual(emptyOverlay);
+  expect(f.app.onSelectedPending).toHaveBeenLastCalledWith(false, null);
+  f.log.length = 0; f.lift.stub.preferPreviewFrames.mockClear();
+  f.router.select(f.v4, 'usable-lift-msl', f1);
+  f.router.prepare('usable-lift-msl', f0);
+  f.router.preferPreviewFrames([f1, f0]);
+  f.lift.callbacks().beforeReveal(shown);
+  f.lift.callbacks().onSelectedPending(true, shown);
+  f.lift.emit({ displayed: shown, requested: shown });
+  expect(f.log).toEqual([]);
+  expect(f.lift.stub.prepare).not.toHaveBeenCalled();
+  expect(f.lift.stub.preferPreviewFrames).not.toHaveBeenCalled();
+  expect(f.app.beforeReveal).not.toHaveBeenCalled();
+  expect(f.app.onSelectedPending).toHaveBeenLastCalledWith(false, null);
+  expect(f.states.at(-1)).toEqual(emptyOverlay);
+  // Peeking is not hidden.
+  f.router.update({ liftVisible: true, peeking: true } as never);
+  expect(f.log).toEqual([`lift.select usable-lift-msl ${f1}`]);
+  expect(f.app.onSelectedPending).toHaveBeenLastCalledWith(true, shown);
+  expect(f.states.at(-1)?.displayed).toBe(shown);
+});
+
+it('lets the raster go while the Field is hidden', () => {
+  const f = fixture();
+  f.router.select(f.v4, 'precip-rate', f.frame);
+  f.router.update({ liftVisible: false, peeking: false } as never);
+  expect(f.log.at(-1)).toBe('raster.clear');
+  f.router.update({ liftVisible: true, peeking: false } as never);
+  expect(f.log.at(-1)).toBe(`raster.select precip-rate ${f.frame}`);
+});

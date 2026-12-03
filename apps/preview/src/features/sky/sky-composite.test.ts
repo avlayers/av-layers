@@ -20,10 +20,10 @@ const sampler = {
   },
   current: null, pauseWarming() {}, warmHorizon() {}, resetActive() {}, dispose() {}
 };
-const clouds = { painted: [] as string[], visible: false, paint(field: SynopticField) { this.painted.push(field.frame); }, syncVisibilityAndStyle(_s: unknown, _o: number, visible: boolean) { this.visible = visible; }, clear() {} };
+const clouds = { painted: [] as string[], visible: false, fade: 1, setFade(fade: number) { this.fade = fade; }, paint(field: SynopticField) { this.painted.push(field.frame); }, syncVisibilityAndStyle(_s: unknown, _o: number, visible: boolean) { this.visible = visible; }, clear() {} };
 const isobars = { painted: [] as string[], visible: false, paint(field: SynopticField) { this.painted.push(field.frame); }, syncStyleAndVisibility(_s: unknown, visible: boolean) { this.visible = visible; }, clear() {} };
 const rain = {
-  cached: new Set<string>(), refreshes: [] as Deferred<boolean>[], visible: false,
+  cached: new Set<string>(), refreshes: [] as Deferred<boolean>[], visible: false, fill: 1, setFill(fill: number) { rain.fill = fill; },
   tryPaintCached: (build: PinnedBuild, frame: string) => rain.cached.has(`${build.manifest.buildId}:${frame}`),
   refresh() { const d = deferred<boolean>(); rain.refreshes.push(d); return d.promise; },
   findCachedField: () => null, syncStyleAndVisibility(_s: unknown, _o: number, visible: boolean) { rain.visible = visible; },
@@ -161,6 +161,21 @@ describe('SkyComposite selection identity', () => {
     sky.setVisibility({ cloudsVisible: true });
     expect(clouds.visible).toBe(true);
     expect(sampler.loads.size).toBe(0);
+  });
+
+  it('draws clouds and rain lighter over a drawn Field, without rain fill over Convergence, and as usual while peeking', () => {
+    const { sky } = create();
+    const view = { theme: 'stone', opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, customLayer: null, reference: 'agl', liftVisible: true, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, windVisible: false, windStyle: 'trails', windPaused: false } as const;
+    sky.update(view);
+    expect([clouds.fade, rain.fill]).toEqual([0.5, 0.3]);
+    sky.update({ ...view, customLayer: 'bl-convergence' });
+    expect([clouds.fade, rain.fill]).toEqual([0.5, 0]);
+    sky.update({ ...view, theme: 'slate' });
+    expect(clouds.fade).toBeCloseTo(0.4);
+    sky.update({ ...view, peeking: true });
+    expect([clouds.fade, rain.fill]).toEqual([1, 1]);
+    sky.update({ ...view, liftVisible: false });
+    expect([clouds.fade, rain.fill]).toEqual([1, 1]);
   });
 
   it('reports a layer the build does not publish as unavailable from the cache too', () => {

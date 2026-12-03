@@ -129,5 +129,6 @@ it('describes where a launch is and which winds it takes', () => {
   expect(formatPlace(SITES[4]!, 'metric')).toBe('');
   expect(formatWind(2 | 1 << 2 | 2 << 14)).toBe('Good wind N, NW · possible NE');
   expect(formatWind(2)).toBe('Good wind N');
+  expect(formatWind(2 << 8, true)).toBe('Good wind S (from terrain)');
   expect(formatWind(1 << 8)).toBe('Possible wind S');
 });

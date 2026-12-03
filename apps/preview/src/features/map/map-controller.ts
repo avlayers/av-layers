@@ -13,6 +13,8 @@ interface MapOptions {
   readonly offlineFixture: boolean;
   readonly camera: { center: [number, number]; zoom: number } | null;
   readonly theme?: MapTheme;
+  /** Hide DEM terrain until `showTerrain`, so the first forecast's requests go first. */
+  readonly terrainHidden?: boolean;
 }
 
 /**
@@ -51,7 +53,7 @@ function createMapInstance(options: MapOptions): maplibregl.Map {
     maxTileCacheZoomLevels: 2,
     style: options.offlineFixture
       ? { version: 8, sources: {}, layers: [{ id: 'neutral-background', type: 'background', paint: { 'background-color': '#d5dde3' } }] }
-      : compositeBasemapStyle(options.theme ?? DEFAULT_THEME)
+      : compositeBasemapStyle(options.theme ?? DEFAULT_THEME, options.terrainHidden)
   });
 }
 
@@ -74,7 +76,8 @@ export interface MapCamera {
   readonly zoneReady: Promise<void>;
   followsPlace(): boolean;
   sync(): { changed: boolean; center: { lat: number; lng: number } };
-  focusRegion(bounds: readonly [number, number, number, number] | undefined): void;
+  /** Fits the map to a model's region; with `keepView`, only when the map centre lies outside it. */
+  focusRegion(bounds: readonly [number, number, number, number] | undefined, keepView?: boolean): void;
   scale(units: 'metric' | 'imperial'): { width: number; text: string };
 }
 
@@ -106,8 +109,11 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
       zone = next;
       return { changed, center: { lat: center.lat, lng: center.lng } };
     },
-    focusRegion(bounds) {
-      if (bounds && bounds[2] - bounds[0] < 360) map.fitBounds([[bounds[0], bounds[1]], [bounds[0] <= bounds[2] ? bounds[2] : bounds[2] + 360, bounds[3]]], { padding: 32, duration: 0 });
+    focusRegion(bounds, keepView = false) {
+      if (!bounds || bounds[2] - bounds[0] >= 360) return;
+      const { lng, lat } = map.getCenter(), east = bounds[0] <= bounds[2] ? bounds[2] : bounds[2] + 360, lon = lng < bounds[0] ? lng + 360 : lng;
+      if (keepView && lat >= bounds[1] && lat <= bounds[3] && lon >= bounds[0] && lon <= east) return;
+      map.fitBounds([[bounds[0], bounds[1]], [east, bounds[3]]], { padding: 32, duration: 0 });
     },
     scale(units) {
       const metres = 80 * 2 * Math.PI * 6371000 * Math.cos(Math.min(85, Math.abs(map.getCenter().lat)) * Math.PI / 180) / (512 * 2 ** map.getZoom());

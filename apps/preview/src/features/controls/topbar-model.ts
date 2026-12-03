@@ -1,12 +1,11 @@
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { WIND_STYLE_LABELS, type WindStyle } from '../wind/wind-model';
 
-const THEME_INFO_STORAGE_KEY = 'av.preview.themeInfoOpen';
 
 export const WIND_ENCODING_OPTIONS: ReadonlyArray<{ readonly id: WindStyle; readonly label: string; readonly summary: string }> = [
-  { id: 'trails', label: 'Flow', summary: WIND_STYLE_LABELS.trails },
+  { id: 'trails', label: 'Trails', summary: WIND_STYLE_LABELS.trails },
   { id: 'barbs', label: 'Barbs', summary: WIND_STYLE_LABELS.barbs },
-  { id: 'hybrid', label: 'Mix', summary: WIND_STYLE_LABELS.hybrid }
+  { id: 'hybrid', label: 'Both', summary: WIND_STYLE_LABELS.hybrid }
 ];
 
 export function modelApproxKm(modelId: string | null | undefined): number | null {
@@ -46,18 +45,3 @@ export function cleanModelDisplayLabel(label: string): string {
     .trim();
 }
 
-export function readThemeInfoOpen(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(THEME_INFO_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function writeThemeInfoOpen(open: boolean): void {
-  try {
-    globalThis.localStorage?.setItem(THEME_INFO_STORAGE_KEY, open ? '1' : '0');
-  } catch {
-    // Ignore restricted storage environments.
-  }
-}

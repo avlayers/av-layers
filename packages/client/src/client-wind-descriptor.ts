@@ -1,12 +1,12 @@
 import type { Grid } from '@av/contracts/geometry';
-import { WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, windLayout, type TileMask, type WindFrame } from '@av/contracts/wind-data';
+import { WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, parseFrameLayout, windLayout, type TileMask, type WindFrame, type FrameLayout } from '@av/contracts/wind-data';
 import type { CachedBytes, WindDataCache } from './client-wind-cache.ts';
 import type { WindTransport } from './client-wind-transport.ts';
 
-/** A validated frame descriptor with its tile layouts and the cache entry that holds its bytes. */
+/** A validated frame layout with its tile layouts and the cache entry that holds its bytes. */
 interface WindFrameLayout {
   readonly entry: CachedBytes;
-  readonly descriptor: WindFrame;
+  readonly descriptor: FrameLayout;
   readonly windMask?: TileMask;
   readonly fineMask?: TileMask;
   readonly windBytes: number;
@@ -21,35 +21,77 @@ export class WindFormatError extends Error {
   }
 }
 
-const validate = (bytes: Uint8Array, frame: string, grids: { native: Grid; fine: Grid }): WindFrame => {
+const validate = (bytes: Uint8Array, frame: string | null, grids: { native: Grid; fine: Grid }): FrameLayout => {
   try {
-    const parsed = parseWindFrame(bytes);
-    if (parsed.frame !== frame) throw new Error('Numeric frame mismatch');
+    const parsed = frame === null ? parseFrameLayout(bytes) : parseWindFrame(bytes);
+    if (frame !== null && (parsed as WindFrame).frame !== frame) throw new Error('Numeric frame mismatch');
     assertWindFrameLayout(parsed, grids);
     return parsed;
   } catch (error) { throw new WindFormatError(error); }
 };
 
-/**
- * Load the descriptor at `root` through the shared cache and check it against the manifest grids.
- * Returns `null` when the frame is missing or the build's product is unavailable, which it records.
- */
-export async function loadWindFrame(transport: WindTransport, cache: WindDataCache, request: { root: string; frame: string; buildId: string; expiresAtMs: number; native: Grid; fine: Grid; signal: AbortSignal }): Promise<WindFrameLayout | null> {
-  const { root, frame, native, fine } = request, grids = { native, fine };
-  const entry = transport.hold(cache.take(root, WIND_FRAME_LIMIT, request.expiresAtMs, transport.foreground));
+type Read = { entry: CachedBytes; layout: FrameLayout } | 'product-unavailable' | null;
+
+/** Read one JSON descriptor at `url` through the shared cache; `frame` null reads a build layout. */
+async function readDescriptor(transport: WindTransport, cache: WindDataCache, url: string, frame: string | null, request: LoadRequest): Promise<Read> {
+  const grids = { native: request.native, fine: request.fine };
+  const entry = transport.hold(cache.take(url, WIND_FRAME_LIMIT, request.expiresAtMs, transport.foreground));
   const pending = entry.used === null ? entry.pending ?? cache.start([entry], async owner => {
-    const used = await transport.read(root, 'application/json', [entry], owner);
+    const used = await transport.read(url, 'application/json', [entry], owner);
     if (typeof used === 'number') {
       validate(entry.bytes.subarray(0, used), frame, grids);
       entry.used = used;
     }
     return used;
   }, cache.reserveResponse(WIND_FRAME_LIMIT, transport.foreground)) : undefined;
-  const used = entry.used ?? await transport.wait(pending!, request.signal);
-  if (used === 'product-unavailable') { cache.markBuildUnavailable(request.buildId); return null; }
-  if (typeof used !== 'number') return null;
-  const descriptor = validate(entry.bytes.subarray(0, used), frame, grids);
-  entry.used = used;
+  try {
+    const used = entry.used ?? await transport.wait(pending!, request.signal);
+    if (used === 'product-unavailable') return used;
+    if (typeof used !== 'number') { transport.release(entry); return null; }
+    const layout = validate(entry.bytes.subarray(0, used), frame, grids);
+    entry.used = used;
+    return { entry, layout };
+  } catch (error) { transport.release(entry); throw error; }
+}
+
+interface LoadRequest { root: string; frame: string; buildId: string; expiresAtMs: number; native: Grid; fine: Grid; signal: AbortSignal }
+
+/**
+ * Load the layout for the frame at `root` through the shared cache and check it against the
+ * manifest grids. Every frame of a build normally shares one layout, served once per build. A
+ * loaded layout wins; otherwise a loaded frame descriptor; otherwise background loads wait for the
+ * layout and foreground loads, or background loads promoted while waiting, read the frame's own
+ * descriptor rather than wait on a cold layout. A build without a shared layout falls back to frame
+ * descriptors.
+ * Returns `null` when the frame is missing or the build's product is unavailable, which it records.
+ */
+export async function loadWindFrame(transport: WindTransport, cache: WindDataCache, request: LoadRequest): Promise<WindFrameLayout | null> {
+  const { native, fine } = request, layoutUrl = request.root.replace(/\/data\/[^/]+$/, '/data-layout');
+  let read: Read = null;
+  if (cache.hasReady(layoutUrl, WIND_FRAME_LIMIT) || (!transport.foreground && !cache.isLayoutMissing(request.buildId) && !cache.hasReady(request.root, WIND_FRAME_LIMIT))) {
+    let unsubscribe = () => {};
+    try {
+      const layout = readDescriptor(transport, cache, layoutUrl, null, request);
+      const promoted = cache.hasReady(layoutUrl, WIND_FRAME_LIMIT) ? null : new Promise<'promoted'>(resolve => { unsubscribe = transport.onPromote(() => resolve('promoted')); });
+      const first = promoted ? await Promise.race([layout, promoted]) : await layout;
+      if (first === 'promoted') {
+        // The layout keeps loading for later frames; the transport holds it until its next releaseAll.
+        void layout.then(result => { if (result === null) cache.markLayoutMissing(request.buildId); }, error => { if (error instanceof WindFormatError) cache.markLayoutMissing(request.buildId); });
+        read = null;
+      } else {
+        read = first;
+        if (read === null) cache.markLayoutMissing(request.buildId);
+      }
+    } catch (error) {
+      request.signal.throwIfAborted();
+      if (error instanceof WindFormatError) cache.markLayoutMissing(request.buildId);
+      read = null;
+    } finally { unsubscribe(); }
+  }
+  read ??= await readDescriptor(transport, cache, request.root, request.frame, request);
+  if (read === 'product-unavailable') { cache.markBuildUnavailable(request.buildId); return null; }
+  if (!read) return null;
+  const { entry, layout: descriptor } = read;
   const windTotal = windLayout(native.width, native.height, descriptor.tileSize, descriptor.levels);
   const fineTotal = windLayout(fine.width, fine.height, descriptor.fineTileSize);
   return {

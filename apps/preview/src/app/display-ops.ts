@@ -1,7 +1,9 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, type PinnedBuild, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, type UnitSystem } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { localMinuteOfDay } from '../features/timeline/arrival-hour';
+import { DEFAULT_OVERLAYS, overlayIntent, rowField, type RowField } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import type { PreviewContext } from './context';
@@ -12,11 +14,13 @@ import { traceMark } from '../platform/trace';
 /** The operations the wiring modules call on each other, resolved at call time. */
 export interface PreviewOps {
   syncChannels(): void;
-  syncSky(revealing?: { build: PinnedBuild; frame: string } | null): void;
+  syncSky(): void;
   clearForecast(): void;
   /** Drops the frame-intent hint; the timeline sends a fresh one for the next build. */
   clearFrameIntent(): void;
   syncLayers(): void;
+  /** Shows `field`'s remembered overlays (or its defaults), wind included; null keeps the current ones. */
+  showFieldOverlays(field: RowField | null): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;
   updatePreparation(): void;
@@ -30,7 +34,7 @@ export interface PreviewOps {
   prepareFrame(frameId: string, channel?: 'clouds' | 'rain' | 'isobars'): void;
   prepareFrameIndex(index: number): void;
   selectIndex(index: number, mode: 'none' | 'push' | 'replace', fromTimeline?: boolean): void;
-  focusRegion(model: ModelId): void;
+  focusRegion(model: ModelId, keepView?: boolean): void;
   setUnits(units: UnitSystem): void;
   writeUrl(mode: 'push' | 'replace'): void;
   applyHistory(): Promise<void>;
@@ -41,28 +45,23 @@ export interface PreviewOps {
 /** Keeps the store's notices, the timeline and every map channel in step with the selected build and frame. */
 export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer, view } = ctx.store, { live, state } = ctx;
-  // The raster selection on screen: the latest reveal (which can precede the overlay state commit) or the committed display.
-  let onScreen: { build: PinnedBuild; frame: string } | null = null;
   return {
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
       for (const channel of live.channels) channel.update(ctx.intent());
       live.wind?.syncHostVisibility();
-      if (!state.selectingOverlay) ops.syncSky();
+      // The Field shown or hidden decides which hour leads.
+      if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
     },
 
     /**
-     * Sky (clouds, isobars, rain) shows the hour of the visible lift raster, which the timeline reports, and
-     * warms the selected hour meanwhile. Call it with the raster selection about to appear, or with `null`
-     * when the committed display changed. With lift hidden or nothing on screen, sky follows the selection.
+     * Sky (clouds, isobars, rain) shows the clock's hour and warms the selected hour meanwhile. While
+     * peeking, or before the Field shows anything, it follows the selection.
      */
-    syncSky(revealing) {
-      if (revealing !== undefined) onScreen = revealing ?? view.overlay.value.displayed;
-      // A raster cleared with nothing requested (page hide, forecast cleared) must not restart sky.
-      if (revealing === null && !view.overlay.value.requested) return;
-      const current = ctx.build(), frame = ctx.selectedFrame(), intent = ctx.intent();
+    syncSky() {
+      const current = ctx.build(), frame = ctx.selectedFrame();
       if (!live.sky || !current || !frame) return;
-      const shown = intent.liftVisible && !intent.peeking ? onScreen : null;
+      const shown = ctx.intent().peeking ? null : live.clock?.displayed ?? null;
       if (!shown) { live.sky.select(current, frame); return; }
       live.sky.select(shown.build, shown.frame);
       if (shown.build !== current || shown.frame !== frame) live.sky.prepare(current, frame);
@@ -85,7 +84,18 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       writer.forecast({ layers: layerOptions(current) });
       // The pilot's field where this build has it, else Lift; the request stays for the next build. Falling back to lift also moves opacity to lift's.
       const customLayer = validatedCustomLayer(current, ctx.intent().requestedLayer);
-      if (customLayer !== ctx.intent().customLayer) { writer.intent({ customLayer }); ops.syncChannels(); }
+      if (customLayer === ctx.intent().customLayer) return;
+      // The Field drawn instead keeps its own look, so the request's look never lands in its set.
+      writer.intent({ customLayer });
+      ops.showFieldOverlays(rowField(customLayer));
+      ops.syncChannels();
+    },
+
+    showFieldOverlays(field) {
+      if (!field) return;
+      const overlays = ctx.startup.preferences.fields().sets[field] ?? DEFAULT_OVERLAYS[field], cur = ctx.intent();
+      writer.intent(overlayIntent(overlays));
+      if (overlays.wind !== cur.windVisible && live.wind && view.wind.value.supported) live.wind.set({ style: cur.windStyle, visible: overlays.wind, paused: cur.windPaused, height: cur.windHeight });
     },
 
     syncSelectedAdmission() {
@@ -98,8 +108,10 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const current = ctx.build(), raster = view.overlay.value;
       const frames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();
-      const previews = new Set(compatible ? raster.previewReadyFrames ?? [] : []);
-      const details = new Set(compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []);
+      // A hidden Field holds no hour back.
+      const all = ctx.intent().liftVisible ? null : frames.map(frame => frame.id);
+      const previews = new Set(all ?? (compatible ? raster.previewReadyFrames ?? [] : []));
+      const details = new Set(all ?? (compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []));
       const readiness = preparedAxisReadiness(frames, previews, details, live.wind?.readyFrames() ?? null);
       writer.notices({ ...readiness, preparationLimited: Boolean(raster.limited || live.wind?.limited()) });
       live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, raster.viewLoading);
@@ -149,6 +161,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         // Before select: the raster may reveal the new hour synchronously and advance sky through beforeReveal.
         ops.syncSky();
         live.overlay!.select(current, selected, frame);
+        live.clock?.sync();
         ops.syncChannels();
         ops.refreshSeam();
       } catch (error) { ops.showError(`Overlay failed: ${error instanceof Error ? error.message : String(error)}`); }
@@ -176,6 +189,9 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (!frame) return;
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = renderedFrames(current!.manifest).findIndex(item => item.id === ctx.selectedFrame());
+      // A new hour of day counts as setting the hour; a day pick keeps the hour, so it does not.
+      const before = renderedFrames(current!.manifest)[previous], zone = ctx.forecast().timeZone;
+      if (before && localMinuteOfDay(before.validTime, zone) !== localMinuteOfDay(frame.validTime, zone)) state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
@@ -186,8 +202,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       }
     },
 
-    focusRegion(model) {
-      live.camera?.focusRegion(MODEL_OPTIONS.find(choice => choice.modelId === model)?.bounds);
+    focusRegion(model, keepView) {
+      live.camera?.focusRegion(MODEL_OPTIONS.find(choice => choice.modelId === model)?.bounds, keepView);
     },
 
     setUnits(units) {
@@ -212,7 +228,7 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
     effect(() => { root.dataset.chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light'; }),
     effect(() => {
       const { pendingModel, resolving, expired, timeZone } = view.forecast.value;
-      const notices = overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone });
+      const notices = overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone, fieldHidden: !view.intent.value.liftVisible });
       untracked(() => writer.notices(notices));
     }),
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '' })); }),

@@ -1,6 +1,6 @@
 import preact from '@preact/preset-vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -18,10 +18,47 @@ function apiPreconnect(base: string | undefined) {
   };
 }
 
+/**
+ * The entry imports the map and app chunks dynamically, so the browser would only find them once
+ * the entry has run. Preload them, and everything they import, from the HTML, and prefetch the
+ * MapLibre worker into the HTTP cache: all download while discovery waits on the API.
+ */
+function preloadFirstForecast(): Plugin {
+  let base = '/';
+  return {
+    name: 'preload-first-forecast',
+    apply: 'build',
+    configResolved(config) { base = config.base; },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle, chunk }) {
+        if (!bundle || chunk?.facadeModuleId !== fileURLToPath(new URL('index.html', import.meta.url))) return [];
+        const chunks = new Map(Object.values(bundle).flatMap(item => item.type === 'chunk' ? [[item.fileName, item] as const] : []));
+        const loaded = new Set<string>(), visit = (file: string) => {
+          if (loaded.has(file)) return;
+          loaded.add(file);
+          for (const next of chunks.get(file)?.imports ?? []) visit(next);
+        };
+        visit(chunk.fileName);
+        const eager = new Set(loaded), preload = new Set<string>();
+        for (const file of chunk.dynamicImports) visit(file);
+        for (const file of loaded) if (!eager.has(file)) preload.add(file);
+        const worker = Object.keys(bundle).find(file => /\/maplibre-gl-worker-[\w-]+\.js$/.test(file));
+        const styles = new Set([...preload].flatMap(file => [...chunks.get(file)?.viteMetadata?.importedCss ?? []]));
+        return [
+          ...[...preload].map(file => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `${base}${file}` }, injectTo: 'head' as const })),
+          ...[...styles].map(file => ({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: `${base}${file}` }, injectTo: 'head' as const })),
+          ...(worker ? [{ tag: 'link', attrs: { rel: 'prefetch', href: `${base}${worker}` }, injectTo: 'head' as const }] : [])
+        ];
+      }
+    }
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 735_000, lazy: 120_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/ }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 735_000, lazy: 120_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/ }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

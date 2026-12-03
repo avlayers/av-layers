@@ -44,7 +44,7 @@ function harness() {
   const framesA = renderedFrames(buildA.manifest), framesB = renderedFrames(buildB.manifest);
   const statuses: WindStatus[] = [], qualities: boolean[] = [], fields: WindHeight[] = [], modes: string[] = [], displayed: boolean[] = [];
   let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', failed = false;
-  let displayedRaster: { build: typeof buildA; frame: string } | null = null;
+  let shownHour: { build: typeof buildA; frame: string } | null = null;
   let bounds = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
   const clear = vi.fn(), prepared = vi.fn(), install = vi.fn();
   const session = createWindSession({
@@ -59,14 +59,14 @@ function harness() {
       displayed: value => displayed.push(value), reservation: vi.fn(), pointWind: vi.fn()
     },
     state: () => ({ build, selectedFrame: frame, height, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
-    displayedRaster: () => displayedRaster,
+    shownHour: () => shownHour,
     replacementFailed: () => failed
   });
   opened.push(session);
   return {
     session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, clear, prepared, install,
     setBuild: (value: typeof buildA) => { build = value; }, setFrame: (value: string) => { frame = value; },
-    setDisplayed: (value: typeof displayedRaster) => { displayedRaster = value; }, setFailed: (value: boolean) => { failed = value; },
+    setDisplayed: (value: typeof shownHour) => { shownHour = value; }, setFailed: (value: boolean) => { failed = value; },
     setHeight: (value: WindHeight) => { height = value; }, setBounds: (value: typeof bounds) => { bounds = value; }
   };
 }

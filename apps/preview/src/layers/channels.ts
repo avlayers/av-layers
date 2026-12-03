@@ -7,7 +7,6 @@ import type { CloudStyleId, ThemeRecord } from '../themes/theme';
 import { WIND_STYLE_LABELS, windStopLabel, type WindHeight, type WindStyle } from '../features/wind/wind-model';
 
 export type WeatherChannelKey = 'lift' | 'convergenceLines' | 'wind' | 'clouds' | 'rain' | 'isobars';
-export type DockChannelKey = WeatherChannelKey | 'peek';
 type GlyphShape = ThemeRecord['glyph'][number];
 
 interface ChannelDetailContext {
@@ -19,7 +18,7 @@ interface ChannelDetailContext {
 }
 
 /** A dock button: copy, shortcut and 24×24 stroked glyph. */
-interface ChannelRecord<Key extends DockChannelKey = DockChannelKey> {
+interface ChannelRecord<Key extends WeatherChannelKey = WeatherChannelKey> {
   readonly key: Key;
   readonly id: string;
   readonly shortLabel: string;
@@ -40,7 +39,7 @@ interface WeatherChannelRecord extends ChannelRecord<WeatherChannelKey> {
 }
 
 export function formatWindLevelLabel(height: WindHeight, units: UnitSystem = 'metric'): string {
-  if (height === 'surface') return 'SFC';
+  if (height === 'surface') return 'ground';
   if (height === 'lift') return 'TOL';
   return `${windStopLabel(height, units)} ${units === 'imperial' ? 'ft' : 'm'} AGL`;
 }
@@ -147,18 +146,6 @@ export const WEATHER_CHANNELS: readonly WeatherChannelRecord[] = [
   }
 ];
 
-export const PEEK_CHANNEL: ChannelRecord<'peek'> = {
-  key: 'peek',
-  id: 'peek-toggle',
-  shortLabel: 'Peek',
-  title: 'Bare Terrain Peek',
-  shortcut: 'Space / P',
-  detail: () => 'Hold to hide overlays, click to latch',
-  glyph: [path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')]
-};
-
-/** Every dock button in order: the weather overlays, then peek. */
-export const DOCK_CHANNELS: readonly ChannelRecord[] = [...WEATHER_CHANNELS, PEEK_CHANNEL];
 
 export const weatherChannel = (key: WeatherChannelKey): WeatherChannelRecord => WEATHER_CHANNELS.find(channel => channel.key === key)!;
 
@@ -174,7 +161,9 @@ interface FieldButtonRecord {
 const FIELD_GLYPHS: Partial<Record<LayerId, readonly GlyphShape[]>> = {
   // A glider circling up in a thermal.
   'thermal-velocity': [path('M5 19.5c2.6 1.4 11.4 1.4 14 0M6.5 15.5c2.2 1.2 8.8 1.2 11 0M8 11.5c1.8 1 6.2 1 8 0'), path('M12 9V3.5m0 0-2.6 2.6M12 3.5l2.6 2.6')],
-  'bl-convergence': CONVERGENCE_GLYPH
+  'bl-convergence': CONVERGENCE_GLYPH,
+  // A five-point star.
+  'star-rating': [path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')],
 };
 
 /** Field buttons with a key, in picker order: Lift, Climb, Convergence. */

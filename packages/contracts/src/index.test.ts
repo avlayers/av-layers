@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask } from './index.js';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { methodDescriptorSchema } from './method-schemas.js';
+import { NATIVE_METHODS_BY_VERTICAL_COORDINATE } from './methods.js';
 
 describe('contracts', () => {
   it('names a convergence layer\'s no-lift code not-evaluated, and only that', () => {
@@ -11,6 +13,21 @@ describe('contracts', () => {
     expect(sampleStatusName(STATUS_UNAVAILABLE, 'bl-convergence')).toBe('unavailable');
     expect(sampleStatusName(STATUS_OUTSIDE, 'bl-convergence')).toBe('outside-domain');
     expect(sampleStatusSchema.parse('not-evaluated')).toBe('not-evaluated');
+  });
+
+  it('names the star rating\'s no-lift code hazard, and only on the rating', () => {
+    expect(sampleStatusName(STATUS_NO_LIFT, 'star-rating')).toBe('hazard');
+    expect(sampleStatusName(STATUS_NO_LIFT, 'star-rating-reason')).toBe('no-usable-lift');
+    expect(sampleStatusName(STATUS_VALID, 'star-rating')).toBe('valid');
+    expect(sampleStatusSchema.parse('hazard')).toBe('hazard');
+  });
+
+  it('parses the star rating method for both vertical coordinates', () => {
+    for (const coordinate of ['isobaric', 'model-levels'] as const) {
+      const method = methodDescriptorSchema.parse(NATIVE_METHODS_BY_VERTICAL_COORDINATE[coordinate]['star-rating']);
+      expect(method.outputs).toEqual(['star-rating', 'star-rating-reason']);
+      expect(method.parameters.climb5Score).toBe(5);
+    }
   });
 
 

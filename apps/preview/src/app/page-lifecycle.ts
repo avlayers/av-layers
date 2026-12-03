@@ -37,13 +37,13 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
       if (!event.persisted) { disposePermanently(); return; }
       const pointInterrupted = live.point?.feature.pending;
       cleanup([
-        () => { resumeModel = ctx.forecastSession.suspend(); },
+        () => { resumeModel = ctx.forecastSession.suspend(); }, () => live.clock?.cancel(),
         () => live.wind?.session.clear(), () => services.windCache.clear(), () => live.locationController?.reset(),
         () => {
           live.point?.marker.clear();
           if (!pointInterrupted) return;
           try { live.point?.feature.suspend(); }
-          finally { writer.point({ open: true, busy: false, status: 'Point failed. Click again.' }); }
+          finally { writer.point({ open: true, busy: false, status: 'Point failed. Click again.', card: null, failed: true }); }
         },
         ...[...live.channels].reverse().map(channel => () => channel.clear(true))
       ]);

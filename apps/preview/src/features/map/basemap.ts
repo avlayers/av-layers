@@ -5,7 +5,7 @@ import type { BasemapTokens } from '../../themes/theme';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 
 const DEM_TILES = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'];
-const DEM_MAX_ZOOM = 12;
+const DEM_MAX_ZOOM = 11;
 const VECTOR_SOURCE_ID = 'openmaptiles';
 const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
 const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
@@ -13,6 +13,7 @@ const SPRITE_URL = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
 const TERRAIN_BG_ID = 'terrain-background';
 const TERRAIN_RELIEF_ID = 'terrain-relief';
 const TERRAIN_HILLSHADE_BASE_ID = 'terrain-hillshade-base';
+const TERRAIN_SOURCE_ID = 'terrain-dem';
 const WATER_FILL_ID = 'water';
 
 const NAME_EXPR: ExpressionSpecification = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
@@ -113,11 +114,11 @@ function placeLayer(
 function terrainLayers(t: BasemapTokens): LayerSpecification[] {
   return [
     { id: TERRAIN_BG_ID, type: 'background', paint: { 'background-color': t.ocean } },
-    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: 'terrain-dem', paint: { 'color-relief-color': t.relief as never, 'color-relief-opacity': 1 } },
+    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: TERRAIN_SOURCE_ID, paint: { 'color-relief-color': t.relief as never, 'color-relief-opacity': 1 } },
     {
       id: TERRAIN_HILLSHADE_BASE_ID,
       type: 'hillshade',
-      source: 'terrain-dem',
+      source: TERRAIN_SOURCE_ID,
       paint: {
         'hillshade-method': 'multidirectional',
         'hillshade-illumination-direction': [315, 270, 355, 30] as never,
@@ -139,7 +140,7 @@ function terrainLayers(t: BasemapTokens): LayerSpecification[] {
     {
       id: WEATHER_CEILING_ID,
       type: 'hillshade',
-      source: 'terrain-dem',
+      source: TERRAIN_SOURCE_ID,
       paint: {
         'hillshade-method': 'standard',
         'hillshade-illumination-direction': 315,
@@ -473,15 +474,19 @@ const THEME_PAINT_KEYS = [
   'text-halo-color'
 ] as const;
 
-/** Builds the MapLibre style specification for a soaring theme over DEM terrain and OpenFreeMap vectors. */
-export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME): StyleSpecification {
+/**
+ * Builds the MapLibre style specification for a soaring theme over DEM terrain and OpenFreeMap vectors.
+ * `terrainHidden` leaves the DEM layers hidden, so no DEM tile loads until `showTerrain`.
+ */
+export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME, terrainHidden = false): StyleSpecification {
   const t = themeOption(theme).basemap;
+  const layers = [...terrainLayers(t), ...buildOverlayLayers(t)];
   return {
     version: 8,
     glyphs: GLYPHS_URL,
     sprite: SPRITE_URL,
     sources: {
-      'terrain-dem': {
+      [TERRAIN_SOURCE_ID]: {
         type: 'raster-dem',
         tiles: DEM_TILES,
         tileSize: 256,
@@ -494,8 +499,17 @@ export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME): StyleSpe
         url: VECTOR_TILEJSON_URL
       }
     },
-    layers: [...terrainLayers(t), ...buildOverlayLayers(t)]
+    layers: terrainHidden ? layers.map(layer => 'source' in layer && layer.source === TERRAIN_SOURCE_ID ? { ...layer, layout: { ...layer.layout, visibility: 'none' } } as LayerSpecification : layer) : layers
   };
+}
+
+/** Shows the DEM layers `compositeBasemapStyle` hid; false while the style has not added them yet. */
+export function showTerrain(map: { getLayer(id: string): unknown; setLayoutProperty(layerId: string, name: string, value: unknown): void }): boolean {
+  let shown = false;
+  for (const layer of terrainLayers(themeOption(DEFAULT_THEME).basemap)) {
+    if ('source' in layer && layer.source === TERRAIN_SOURCE_ID && map.getLayer(layer.id)) { map.setLayoutProperty(layer.id, 'visibility', 'visible'); shown = true; }
+  }
+  return shown;
 }
 
 /** Updates terrain, hillshade, water, road, border, and label paint properties in place for `theme`. */

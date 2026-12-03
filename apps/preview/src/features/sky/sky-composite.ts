@@ -6,12 +6,15 @@ import {
 import { resolveChannelStyles, type ResolvedChannelStyles } from '../map/channel-styles';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import type { MapTheme } from '../../themes/registry';
+import type { LayerId } from '@av/contracts/layers';
+import { liftLayerFor, skyOverField } from '../../layers/registry';
 import { canRemapTiles } from '../raster/tile-remap';
 import { CloudLayerController } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
 import { RainLayerController, type LiveRainRenderState } from './rain-layer';
 import { hasRain } from './rain-field-source';
 import { rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
+import { SelectionTrace } from '../../platform/trace';
 
 /** Clouds and rain keep one strength; the opacity slider and its per-theme defaults belong to Lift and Climb. */
 const SKY_OPACITY = 0.72;
@@ -46,6 +49,7 @@ export class SkyComposite implements MapChannel {
   private rainVisible: boolean;
   private isobarsVisible: boolean;
   private peeking = false;
+  private fadeKey = '1:1';
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
   private synopticSeq = 0;
@@ -53,6 +57,7 @@ export class SkyComposite implements MapChannel {
   private disposed = false;
   /** `buildId:frame` each channel currently draws; a channel whose key differs from the selection stays hidden. */
   private readonly painted: Record<SkyChannel, string | null> = { clouds: null, isobars: null, rain: null };
+  private readonly traces: Record<SkyChannel, SelectionTrace> = { clouds: new SelectionTrace(), isobars: new SelectionTrace(), rain: new SelectionTrace() };
   private readonly pending: Record<SkyChannel, 'loading' | 'unavailable' | null> = { clouds: null, isobars: null, rain: null };
   private lastStatus = '';
   private readonly onStatus: (status: SkyStatus) => void;
@@ -148,7 +153,19 @@ export class SkyComposite implements MapChannel {
 
   update(view: ChannelView): void {
     this.setTheme(view.theme);
+    this.setFieldUnder(view.liftVisible && !view.peeking ? view.customLayer ?? liftLayerFor(view.reference) : null);
     this.setVisibility(view);
+  }
+
+  /** Clouds and rain draw lighter over a drawn Field, so it reads through them. */
+  private setFieldUnder(layer: LayerId | null): void {
+    if (!this.supported || this.disposed) return;
+    const sky = skyOverField(layer, this.theme), key = `${sky.cloud}:${sky.rainFill}`;
+    if (key === this.fadeKey) return;
+    this.fadeKey = key;
+    this.clouds.setFade(sky.cloud);
+    this.rain.setFill(sky.rainFill);
+    this.syncShown();
   }
 
   setTheme(theme: MapTheme): void {
@@ -251,6 +268,7 @@ export class SkyComposite implements MapChannel {
     for (const channel of SKY_CHANNELS) {
       if (!this.wanted(channel) || !this.selection()) continue;
       status[channel] = this.painted[channel] === this.selection() ? 'ready' : this.pending[channel] ?? 'loading';
+      if (status[channel] === 'ready' && this.build && this.frame) this.traces[channel].mark('av:uploaded', { build: this.build, layer: channel, frame: this.frame });
     }
     const key = JSON.stringify(status);
     if (key === this.lastStatus) return;
@@ -280,7 +298,8 @@ export class SkyComposite implements MapChannel {
           needMslp: this.isobarsVisible
         });
       }
-      if (this.rainVisible) {
+      // Rain restarts its walk, aborting what is in flight, so it waits until the selected hour has drawn.
+      if (this.rainVisible && this.painted.rain === this.selection()) {
         this.rain.warmHorizon(build, frame, raw);
       }
     }, WARM_IDLE_MS);
@@ -309,17 +328,14 @@ export class SkyComposite implements MapChannel {
     const showIso = this.wanted('isobars');
     const raw = rawMapViewBounds(this.map);
 
-    let synopticReady = !(showClouds || showIso);
     if (showClouds || showIso) {
       const seq = ++this.synopticSeq;
       const cached = this.sampler.findCached(build, frame, raw, {
         needClouds: showClouds,
         needMslp: showIso
       });
-      if (cached) {
-        this.paintSynopticField(cached);
-        synopticReady = true;
-      } else {
+      if (cached) this.paintSynopticField(cached);
+      else {
         if (showClouds) this.awaitChannel('clouds');
         if (showIso) this.awaitChannel('isobars');
         void this.refreshSynoptic(build, frame, raw, seq);
@@ -328,15 +344,13 @@ export class SkyComposite implements MapChannel {
       this.synopticSeq++;
     }
 
-    let rainReady = !this.wanted('rain');
     if (this.wanted('rain')) {
       if (!hasRain(build)) {
         this.rain.clear();
         this.painted.rain = null;
         this.pending.rain = 'unavailable';
-        rainReady = true;
       } else {
-        rainReady = this.rain.tryPaintCached(build, frame, raw, {
+        const rainReady = this.rain.tryPaintCached(build, frame, raw, {
           styles: this.styles,
           opacity: SKY_OPACITY,
           visible: true
@@ -353,9 +367,8 @@ export class SkyComposite implements MapChannel {
 
     this.syncShown();
     this.emitStatus();
-    if (synopticReady && rainReady) {
-      this.scheduleHorizonWarm();
-    }
+    // Warm the next hours now, not after this one lands: a cold hour of sky takes over a second to read.
+    this.scheduleHorizonWarm();
   }
 
   private recomputeStyles(): void {

@@ -63,7 +63,7 @@ describe('Windgram interaction', () => {
     });
 
     // Initial selection defaults onto cloud-capped Top of Lift (2100 m < 2500 m thermal top) with concise badge, cardinal wind, TOL climb, and cloud %.
-    expect(badge.textContent).toBe('★ TOP OF LIFT');
+    expect(badge.textContent).toBe('▲ TOP OF LIFT');
     expect(badge.textContent).not.toContain('drag');
     expect(agl.textContent).toBe('600 m AGL');
     expect(agl.textContent).not.toContain('model AGL');
@@ -79,7 +79,7 @@ describe('Windgram interaction', () => {
     host.dispatchEvent(Object.assign(new Event('pointermove'), {
       pointerType: 'mouse', pointerId: 1, clientX: scene.hours[0].x, clientY: tolY - 11,
     }));
-    expect(badge.textContent).toBe('★ TOP OF LIFT');
+    expect(badge.textContent).toBe('▲ TOP OF LIFT');
     expect(agl.textContent).toBe('600 m AGL');
     expect(tolRing.getAttribute('visibility')).toBe('hidden');
 
@@ -112,7 +112,7 @@ describe('Windgram interaction', () => {
 
     // Tapping the ↺ TOL chip action snaps right back onto Top of Lift.
     chart.snapToTol();
-    expect(badge.textContent).toBe('★ TOP OF LIFT');
+    expect(badge.textContent).toBe('▲ TOP OF LIFT');
     expect(agl.textContent).toBe('600 m AGL');
     expect(tolRing.getAttribute('visibility')).toBe('hidden');
     expect(telemetries.at(-1)?.snappedToTol).toBe(true);

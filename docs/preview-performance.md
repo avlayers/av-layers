@@ -1,5 +1,45 @@
 # Preview timeline performance
 
+`pnpm bench:scrub --url <preview>` steps the hour on a live preview and reports,
+for each press, the requests it started and the milliseconds until each traced
+layer (the map layer, `wind`, `clouds`, `isobars`, `rain`, `conv-lines`) was
+painted for the hour selected. Every `av:uploaded` mark is followed by
+`av:painted` two animation frames later, about when it reaches the screen (later
+in a background tab).
+
+## 2 December 2026 sky warming
+
+Clouds and isobars read `/samples`, about 80 R2 ranges for one hour of the
+sample grid: 1.7 s cold at the API, and 1.2–4 s in the browser behind other
+forecast reads. Warming asked for one hour at a time, and every hour step
+aborted the request for the next hour and started over. It now keeps three
+requests in flight, starts with the selection instead of after it draws, and lets
+requests in flight finish across steps. Drawing an hour costs 7–18 ms
+(headless), so it stays on the selection.
+
+`bench:scrub`, GFS with clouds and isobars, each run at a new view so `/samples`
+is cold at the API:
+
+| | Steps 3.5 s apart | Fast presses 150 ms apart |
+| --- | --- | --- |
+| Before (3 views) | sky up to 2.7 s after lift on 4 of 18 steps | sky missing on 2–3 of 6 presses, up to 2.3 s late on the last |
+| After (3 views) | sky with lift on every step | sky with lift on every press |
+
+## 2 December 2026 hidden Field
+
+`bench:scrub`, headless SwiftShader, GFS over Virginia with barbs (`field=0`):
+production after #201 against this change on a local build reading the
+production API. Steps are 3.5 s apart, fast presses 150 ms apart.
+
+| | Requests per step | Wind painted after the key |
+| --- | ---: | ---: |
+| Before | 8 (the hidden Field's lift) | 590–760 ms; nothing during a fast scrub |
+| After | 0 | 130–300 ms, every fast press |
+
+With HRRR and convergence lines, a hidden Field costs 2 requests per step (the
+lines' own convergence hour). The Field shown is unchanged: wind and lift paint
+together.
+
 ## 29 November 2026 forecast bytes
 
 `pnpm bytes --url <preview> [--view default|gfs-alps|icon-alps]` loads the map

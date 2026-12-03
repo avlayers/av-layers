@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, type WindFrame } from '@av/contracts/wind-data';
 import { encodeWindColumns } from '@av/forecast/wind';
 import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
 import { LiftMapSource } from './client-lift-map.ts';
@@ -72,13 +72,14 @@ function mapData(fine: Grid, options: { fineTiles?: number[]; version?: number; 
     const url = String(input), path = new URL(url).pathname;
     requests.push(path);
     if (path.endsWith(`/data/${frame}`)) return new Response(JSON.stringify(descriptor), { headers: { 'content-type': 'application/json' } });
+    if (path.endsWith('/data-layout')) return new Response(JSON.stringify(windFrameLayout(descriptor as WindFrame)), { headers: { 'content-type': 'application/json' } });
     const [kind, tile] = path.split('/').slice(-2) as [string, string];
     const cells = kind === 'wind' ? windChunk : kind === 'fine' ? fineChunk(Number(tile)) : liftChunk(Number(kind.slice(5)), Number(tile));
     // Version 5 serves fine and lift chunks as byte planes.
     const bytes = kind !== 'wind' && (options.version ?? 4) >= 5 ? toBytePlanes(cells, kind === 'fine' ? WIND_FINE_CELL_BYTES : LIFT_OVERVIEW_CELL_BYTES) : cells;
     return new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'application/octet-stream' } });
   });
-  return { pinned, frame, fetchImpl, requests, chunkRequests: () => requests.filter(path => !path.endsWith(`/data/${frame}`)) };
+  return { pinned, frame, fetchImpl, requests, chunkRequests: () => requests.filter(path => !path.endsWith(`/data/${frame}`) && !path.endsWith('/data-layout')) };
 }
 
 const view = (fixture: ReturnType<typeof mapData>, bounds: readonly [number, number, number, number], metresPerPixel: number) =>

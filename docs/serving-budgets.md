@@ -56,7 +56,8 @@ combined work across all grids selected by a request.
   [lease](../apps/preview/src/features/wind/wind-deck.ts) in the preparation
   budget, and hiding wind keeps any warm 8 MiB numeric cache charged until cleared.
   Numeric wind skips outside tiles via `windMask`/`fineMask` before admission,
-  aligns multi-tile span requests to canonical 8-tile stripes (`<= 1 MiB`), and
+  aligns multi-tile span requests to canonical 64-tile stripes (`<= 1 MiB`), keeps
+  up to 12 foreground or 4 background requests in flight per load, and
   falls back to overview data if a detail chunk is unavailable.
   An overview holds one wind height at a time: a height change fetches that
   height's `5,120`-byte chunks and returns the previous height's to the cache,
@@ -114,6 +115,8 @@ combined work across all grids selected by a request.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
   admission reserves 17,140 B for the configured GFS coverage (the written
   descriptor is about 14 KB); a dense GFS frame would need about 36 KiB.
+  The build layout reads every map frame descriptor once per isolate, 8 at a
+  time, and keeps the result (or that frames differ) in a 32-entry, 512 KiB cache.
 - **Manifest cache:** 64 entries, 8 MiB max, bounded by `expiresAt`; 4
   concurrent cold loads. Validated manifest bytes also use the Cache API through
   build expiry. Shared storage entries are scoped to the API origin; each read
@@ -177,12 +180,12 @@ concurrently. See [point-products.ts](../packages/contracts/src/point-products.t
 
 The preview loads [site tiles](../apps/preview/src/features/sites/README.md)
 for the view and half a view around it, at most 24 per move, nearest the
-centre first. A tile is at most 28 KB gzip (the largest is 26.3 KB)
+centre first. A tile is at most 28 KB gzip (the largest is 27.6 KB)
 ([site-catalog.test.ts](../apps/preview/src/features/sites/site-catalog.test.ts))
 and immutable in the browser cache. The page keeps the names and 16 bytes of
 coordinates per launch of the tiles it has loaded. Launch search loads its
 index once, when the pointer or focus reaches its button: at most 280 KB gzip
-(272 KB measured: 14,627 named launches with region, altitude and English
+(273 KB measured: 14,627 named launches with region, altitude and English
 name, 1,614 regions, 2,100 towns), immutable like the tiles.
 
 ## Memory envelope

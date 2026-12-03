@@ -5,8 +5,8 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
-import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, windFromComponents } from '@av/soaring';
+import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
+import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
 import { AUTO_MODEL_ID } from './client-auto.js';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
@@ -130,6 +130,80 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
   return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}${cause}`;
 }
 
+/** What limits an hour's stars, or its hazard, in a pilot's words. */
+const STAR_WHY: Readonly<Record<StarFactor, string>> = {
+  night: 'night', 'no-thermals': 'no thermals', 'cloud-too-low': 'cloud too low', climb: 'limited by climb', height: 'limited by height',
+  'strong-thermals': 'strong, rough thermals', 'wind-aloft': 'strong wind aloft', gusts: 'gusts', storms: 'storm risk',
+  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'no storm or rain data',
+  'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
+};
+
+/** The hour's stars and what limits them, or the hazard, then storm, unstable and rain warnings; null when not published. */
+function starText(frame: FrameSample): string | null {
+  const cell = frame.layers['star-rating'];
+  if (!cell || cell.status === 'outside-domain') return null;
+  const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
+  const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, why = factor ? STAR_WHY[factor] : null;
+  const stormy = factor === 'storm' || factor === 'storms' || factor === 'storm-nearby' || factor === 'showers';
+  const warnings = [...(flags & STAR_FLAG_STORM && !stormy ? ['storm nearby'] : []), ...(flags & STAR_FLAG_UNSTABLE ? ['unstable air'] : []),
+    ...(flags & STAR_FLAG_WET && factor !== 'rain' ? ['rain'] : [])].map(text => ` · ${text}`).join('');
+  if (cell.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
+  if (cell.status !== 'valid' || cell.value === null) return 'Stars unavailable';
+  // Nothing limits a 5 star hour.
+  const stars = shownStars(cell.value);
+  return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
+}
+
+export { STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor };
+
+/** An hour's stars for the point card: the shown stars, or a hazard, with what caps them and the weather flags. */
+export interface PointCardStars {
+  readonly status: 'valid' | 'hazard' | 'unavailable';
+  /** Shown stars, to the half star; null for a hazard or without a value. */
+  readonly stars: number | null;
+  /** What caps the stars (never on 5 stars), or the hazard. */
+  readonly factor: StarFactor | null;
+  /** `STAR_FLAG_*` bits. */
+  readonly flags: number;
+  /** The same in words, for a label or tooltip. */
+  readonly text: string;
+}
+
+/** One hour at a point as the point card shows it; null where the hour lacks a value. */
+export interface PointCardValues {
+  /** The 10 m wind: the bearing it blows from, its speed and the gust. */
+  readonly windFromDeg: number | null;
+  readonly windMps: number | null;
+  readonly gustMps: number | null;
+  readonly liftAglM: number | null;
+  readonly liftMslM: number | null;
+  readonly climbMps: number | null;
+  /** The model finds no usable lift here: a forecast, not missing data. */
+  readonly noLift: boolean;
+  /** Null on a build without the star rating. */
+  readonly stars: PointCardStars | null;
+}
+
+export function pointCardValues(frame: PointFrame): PointCardValues {
+  const read = (layer: LayerId) => validValue(frame, layer);
+  // The Windgram's surface row prefers the profile's 10 m wind too.
+  const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
+  const wind = derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? sampled.directionDeg } : sampled;
+  const cell = frame.layers['star-rating'], text = starText(frame);
+  let stars: PointCardStars | null = null;
+  if (cell && cell.status !== 'outside-domain' && text !== null) {
+    const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
+    const status = cell.status === 'hazard' ? 'hazard' : cell.status === 'valid' && cell.value !== null ? 'valid' : 'unavailable';
+    const shown = status === 'valid' ? shownStars(cell.value!) : null;
+    stars = { status, stars: shown, factor: shown === 5 ? null : decoded?.factor ?? null, flags: decoded?.flags ?? 0, text };
+  }
+  return {
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
+    liftAglM: read('usable-lift-agl'), liftMslM: read('usable-lift-msl'), climbMps: read('thermal-velocity'),
+    noLift: frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift', stars
+  };
+}
+
 export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
   const read = (layer: LayerId) => validValue(frame, layer);
   const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
@@ -142,6 +216,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const regime = cloudRegime(nativeSupport);
   const thermalText = formatClimbRate(thermal, units);
   const summary = [
+    ...[starText(frame)].filter(text => text !== null),
     formatPointMapLift(lift, units),
     `w* ${thermalText}`, `LCL ${formatAltitude(lclM, units)}`,
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,
@@ -234,6 +309,7 @@ export function formatSampleStatus(sample: FrameSampleLayer): string {
   if (sample.status === 'valid') return sample.value === null ? '—' : String(sample.value);
   if (sample.status === 'no-usable-lift') return 'no lift';
   if (sample.status === 'not-evaluated') return 'not evaluated';
+  if (sample.status === 'hazard') return 'hazard';
   if (sample.status === 'unavailable') return 'unavailable';
   return 'outside coverage';
 }

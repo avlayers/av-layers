@@ -1,3 +1,4 @@
+import type { RowField } from '../features/controls/field-overlays';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
@@ -12,6 +13,7 @@ import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
 import type { PointWiring } from './point-wiring';
+import type { PresentationClock } from './presentation-clock';
 import { createStartup, safeStorage } from './startup';
 import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
@@ -21,6 +23,7 @@ interface LiveParts {
   map: maplibregl.Map | null;
   camera: MapCamera | null;
   overlay: LiftSurface | null;
+  clock: PresentationClock | null;
   sky: SkyComposite | null;
   seam: CoverageSeam | null;
   sites: SiteCatalog | null;
@@ -48,7 +51,7 @@ export function createPreviewContext(given?: Services) {
   const services = given ?? createServices();
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
-    map: null, camera: null, overlay: null, sky: null, seam: null, sites: null,
+    map: null, camera: null, overlay: null, clock: null, sky: null, seam: null, sites: null,
     wind: null, point: null, timeline: null, locationController: null, channels: []
   };
   const state = {
@@ -57,6 +60,12 @@ export function createPreviewContext(given?: Services) {
     urlReady: false, selectingOverlay: false, destroyed: false,
     /** A flying site from a link or the search, opened once a build for its view is in. */
     pendingSite: null as GeoPoint | null,
+    /** The pending site came from a search or saved-launch pick, so opening it moves the clock to midday. */
+    arriving: false,
+    /** The pilot chose an hour of day in this visit, so a pick keeps it; a link's hour is the sender's. */
+    hourSet: false,
+    /** The Field shown before this one, for V. */
+    previousField: null as RowField | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
     scrubDirection: 1 as -1 | 1
   };

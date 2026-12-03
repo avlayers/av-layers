@@ -2,6 +2,298 @@
   "components": {
     "parameters": {},
     "schemas": {
+      "NumericFrameLayout": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "layer": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}[a-z0-9]$",
+                  "type": "string"
+                },
+                "levels": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "mask": {
+                        "maxLength": 8192,
+                        "minLength": 4,
+                        "type": "string"
+                      },
+                      "stride": {
+                        "maximum": 65536,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "stride"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 17,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "offset": {
+                  "maximum": 65535,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "scale": {
+                  "exclusiveMinimum": true,
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "shards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bytes": {
+                        "exclusiveMinimum": true,
+                        "maximum": 268435456,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "count": {
+                        "exclusiveMinimum": true,
+                        "maximum": 512,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "bytes",
+                      "count"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 128,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "layer",
+                "scale",
+                "offset",
+                "levels",
+                "shards"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "fine": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "exclusiveMinimum": true,
+                  "maximum": 268435456,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "count": {
+                  "exclusiveMinimum": true,
+                  "maximum": 512,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bytes",
+                "count"
+              ],
+              "type": "object"
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "type": "array"
+          },
+          "fineMask": {
+            "maxLength": 8192,
+            "minLength": 4,
+            "type": "string"
+          },
+          "fineTileSize": {
+            "enum": [
+              64
+            ],
+            "type": "number"
+          },
+          "levels": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "lift": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "mask": {
+                  "maxLength": 8192,
+                  "minLength": 4,
+                  "type": "string"
+                },
+                "shards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bytes": {
+                        "exclusiveMinimum": true,
+                        "maximum": 268435456,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "count": {
+                        "exclusiveMinimum": true,
+                        "maximum": 512,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "bytes",
+                      "count"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 128,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "stride": {
+                  "maximum": 65536,
+                  "minimum": 2,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "stride",
+                "shards"
+              ],
+              "type": "object"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "overview": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "shards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bytes": {
+                        "exclusiveMinimum": true,
+                        "maximum": 268435456,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "count": {
+                        "exclusiveMinimum": true,
+                        "maximum": 512,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "bytes",
+                      "count"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 128,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "stride": {
+                  "maximum": 65536,
+                  "minimum": 2,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "stride",
+                "shards"
+              ],
+              "type": "object"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "tileSize": {
+            "maximum": 16,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "enum": [
+                  4
+                ],
+                "type": "number"
+              },
+              {
+                "enum": [
+                  5
+                ],
+                "type": "number"
+              }
+            ]
+          },
+          "wind": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "exclusiveMinimum": true,
+                  "maximum": 268435456,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "count": {
+                  "exclusiveMinimum": true,
+                  "maximum": 512,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bytes",
+                "count"
+              ],
+              "type": "object"
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "type": "array"
+          },
+          "windMask": {
+            "maxLength": 8192,
+            "minLength": 4,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "levels",
+          "tileSize",
+          "fineTileSize",
+          "wind",
+          "fine",
+          "lift"
+        ],
+        "type": "object"
+      },
       "PublishedManifest": {
         "additionalProperties": false,
         "properties": {
@@ -36,7 +328,9 @@
                     "bl-mean-wind-v",
                     "bl-convergence",
                     "bl-terrain-w",
-                    "bl-wind-convergence"
+                    "bl-wind-convergence",
+                    "star-rating",
+                    "star-rating-reason"
                   ],
                   "type": "string"
                 },
@@ -183,7 +477,9 @@
                         "bl-mean-wind-v",
                         "bl-convergence",
                         "bl-terrain-w",
-                        "bl-wind-convergence"
+                        "bl-wind-convergence",
+                        "star-rating",
+                        "star-rating-reason"
                       ],
                       "type": "string"
                     },
@@ -374,7 +670,7 @@
                         "pattern": "^[a-z][A-Za-z0-9_-]{0,63}$",
                         "type": "string"
                       },
-                      "maxItems": 16,
+                      "maxItems": 32,
                       "minItems": 1,
                       "type": "array"
                     },
@@ -529,11 +825,13 @@
                 "bl-mean-wind-v",
                 "bl-convergence",
                 "bl-terrain-w",
-                "bl-wind-convergence"
+                "bl-wind-convergence",
+                "star-rating",
+                "star-rating-reason"
               ],
               "type": "string"
             },
-            "maxItems": 23,
+            "maxItems": 25,
             "minItems": 1,
             "type": "array"
           },
@@ -983,11 +1281,13 @@
                       "bl-mean-wind-v",
                       "bl-convergence",
                       "bl-terrain-w",
-                      "bl-wind-convergence"
+                      "bl-wind-convergence",
+                      "star-rating",
+                      "star-rating-reason"
                     ],
                     "type": "string"
                   },
-                  "maxItems": 23,
+                  "maxItems": 25,
                   "minItems": 1,
                   "type": "array"
                 },
@@ -2339,11 +2639,13 @@
                                       "bl-mean-wind-v",
                                       "bl-convergence",
                                       "bl-terrain-w",
-                                      "bl-wind-convergence"
+                                      "bl-wind-convergence",
+                                      "star-rating",
+                                      "star-rating-reason"
                                     ],
                                     "type": "string"
                                   },
-                                  "maxItems": 23,
+                                  "maxItems": 25,
                                   "minItems": 1,
                                   "type": "array"
                                 }
@@ -3440,6 +3742,194 @@
         }
       }
     },
+    "/v1/models/{model}/runs/{buildId}/data-layout": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "buildId",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NumericFrameLayout"
+                }
+              }
+            },
+            "description": "Numeric frame layout shared by every frame of the build"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unknown or not-retained resource"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Product unavailable in this retained build"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Sample selection or request rate exceeds limits"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Publication, coverage, archive or rate limiter unavailable"
+          }
+        }
+      }
+    },
     "/v1/models/{model}/runs/{buildId}/data/{frame}": {
       "get": {
         "parameters": [
@@ -4337,7 +4827,8 @@
                                     "no-usable-lift",
                                     "unavailable",
                                     "outside-domain",
-                                    "not-evaluated"
+                                    "not-evaluated",
+                                    "hazard"
                                   ],
                                   "type": "string"
                                 },
@@ -5146,7 +5637,8 @@
                                     "no-usable-lift",
                                     "unavailable",
                                     "outside-domain",
-                                    "not-evaluated"
+                                    "not-evaluated",
+                                    "hazard"
                                   ],
                                   "type": "string"
                                 },
@@ -5314,11 +5806,13 @@
                                 "bl-mean-wind-v",
                                 "bl-convergence",
                                 "bl-terrain-w",
-                                "bl-wind-convergence"
+                                "bl-wind-convergence",
+                                "star-rating",
+                                "star-rating-reason"
                               ],
                               "type": "string"
                             },
-                            "maxItems": 23,
+                            "maxItems": 25,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -5625,7 +6119,8 @@
                                               "no-usable-lift",
                                               "unavailable",
                                               "outside-domain",
-                                              "not-evaluated"
+                                              "not-evaluated",
+                                              "hazard"
                                             ],
                                             "type": "string"
                                           },
@@ -5793,11 +6288,13 @@
                                           "bl-mean-wind-v",
                                           "bl-convergence",
                                           "bl-terrain-w",
-                                          "bl-wind-convergence"
+                                          "bl-wind-convergence",
+                                          "star-rating",
+                                          "star-rating-reason"
                                         ],
                                         "type": "string"
                                       },
-                                      "maxItems": 23,
+                                      "maxItems": 25,
                                       "minItems": 1,
                                       "type": "array"
                                     }

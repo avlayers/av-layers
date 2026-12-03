@@ -6,7 +6,7 @@ function initial(): PreviewInitialState {
   return {
     intent: {
       model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: { 'stone:lift': 0.5 }, units: 'metric',
-      windStyle: 'trails', windVisible: true, windVisibleOverride: null, windPaused: false,
+      windStyle: 'trails', windVisible: true, windPaused: false,
       windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null
     },
     forecast: {

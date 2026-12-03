@@ -1,6 +1,7 @@
 import {
   getBit,
   isConvergenceLayer,
+  isStarRatingLayer,
   LIFT_METHOD_PARAMETERS,
   PRECIPITATION_METHOD_PARAMETERS,
   STATUS_NO_LIFT,
@@ -21,7 +22,7 @@ import {
 } from './science.js';
 import type { GridField } from './sampler.js';
 import type { NormalizedFrame } from './inputs.js';
-import type { DepthBranch } from '@av/soaring';
+import type { DepthBranch, StarModel } from '@av/soaring';
 import { createNativeColumnScratch, readNativeColumn } from './column-input.js';
 import { prepareNativeFields } from './native-fields.js';
 
@@ -72,6 +73,8 @@ export interface DeriveFrameOptions extends ColumnDerivationOptions {
   readonly minimumRateMmPerHour?: number;
   readonly diagnostics?: FrameDiagnostics;
   readonly nativeCoverage?: SparseCoverage;
+  /** The product's star model at this frame (`starRatingModel`); the star rating layers need it. */
+  readonly starModel?: StarModel;
   /** Finite output cells rejected by a physical bound, keyed by layer. */
   readonly scalarRejections?: Partial<Record<LayerId, number>>;
 }
@@ -185,8 +188,8 @@ export function deriveFrame(
     layer => layer === 'usable-lift-msl' || layer === 'usable-lift-agl'
   );
   const requiresPrecip = activeLayers.includes('precip-rate');
-  // Lift and the convergence gate both read daylight, so it never depends on which other layers are asked for.
-  const timestampsMs = (requiresLift || activeLayers.some(isConvergenceLayer)) && options?.daylightOnly !== false ? buildDaylightTimestampsMs(frame) : [];
+  // Lift, the convergence gate and the star rating read daylight, so it never depends on which other layers are asked for.
+  const timestampsMs = (requiresLift || activeLayers.some(isConvergenceLayer) || activeLayers.some(isStarRatingLayer)) && options?.daylightOnly !== false ? buildDaylightTimestampsMs(frame) : [];
   const diagnostics = options?.diagnostics;
   if (diagnostics) {
     if (!requiresLift) {
@@ -211,7 +214,7 @@ export function deriveFrame(
   if (liftAgl) result['usable-lift-agl'] = liftAgl;
   if (precipitation) result['precip-rate'] = precipitation;
   const nativeLayers = activeLayers.filter(layer => !DENSE_FRAME_LAYERS.includes(layer));
-  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage) : undefined;
+  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel) : undefined;
   if (native) Object.assign(result, native.fields);
 
   const read = (values: Float32Array, missing: Uint8Array, i: number): number =>

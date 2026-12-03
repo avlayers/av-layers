@@ -26,7 +26,8 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   installShortcuts({
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,
-    point: { isOpen: () => open, close: () => { open = false; }, dismiss() {} },
+    popovers: { closeTop: () => false, pressOutside: () => false },
+    point: { isOpen: () => open, back: () => { open = false; } },
     stepFrame: () => false
   });
   const key = (value: string, target: unknown = doc.activeElement, repeat = false) => {
@@ -58,7 +59,7 @@ it('opens the point forecast at the map center with F or the button, and Escape 
 it('toggles fields, layers and settings by key, also from a focused button, and says why a key cannot act', () => {
   class Element extends EventTarget {
     id = ''; isConnected = true; focus = vi.fn(); tag = 'div';
-    matches(selector: string) { return selector === 'button' ? this.tag === 'button' : selector.split(',').includes(this.tag); }
+    matches(selector: string) { return selector === 'button, summary' ? this.tag === 'button' || this.tag === 'summary' : selector.split(',').includes(this.tag); }
     contains() { return false; }
   }
   const doc = Object.assign(new EventTarget(), { activeElement: null as Element | null });
@@ -71,17 +72,20 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   const commands = {
     selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
   };
-  const hint = vi.fn();
+  const hint = vi.fn(), zoomIn = vi.fn(), zoomOut = vi.fn();
   let singleKeys = true;
-  const linesButton = Object.assign(new Element(), { id: 'toggle-convergence-lines' });
+  const linesButton = Object.assign(new Element(), { id: 'toggle-convergence-lines', title: '', getAttribute: (name: string) => name === 'aria-disabled' ? linesOff : null });
+  let linesOff: string | null = null;
   const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#toggle-convergence-lines' ? linesButton : null });
   const controller = new AbortController();
   installShortcuts({
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: intent }, forecast: { value: { layers } }, wind: { value: { supported: true } } } } as unknown as PreviewStore,
     commands: commands as unknown as PreviewCommands,
-    point: { isOpen: () => false, close() {}, dismiss() {} },
-    stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys
+    popovers: { closeTop: () => false, pressOutside: () => false },
+    point: { isOpen: () => false, back() {} },
+    stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys,
+    zoom: { in: zoomIn, out: zoomOut, owns: target => (target as unknown) === canvas }
   });
   const key = (value: string, options: { target?: Element; code?: string; shiftKey?: boolean; altGr?: boolean } = {}) => {
     const event = Object.assign(new Event('keydown', { cancelable: true }), { key: value, code: options.code ?? '', repeat: false, shiftKey: !!options.shiftKey, altKey: !!options.altGr, ctrlKey: !!options.altGr, metaKey: false });
@@ -90,6 +94,12 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
     return event;
   };
   const button = Object.assign(new Element(), { tag: 'button' }), input = Object.assign(new Element(), { tag: 'input' });
+  const canvas = new Element();
+  // + and − zoom from anywhere but the map canvas, which zooms itself; = is + without Shift.
+  key('+'); key('='); key('-', { target: button });
+  expect([zoomIn.mock.calls.length, zoomOut.mock.calls.length]).toEqual([2, 1]);
+  expect(key('+', { target: canvas }).defaultPrevented).toBe(false);
+  expect(zoomIn).toHaveBeenCalledTimes(2);
 
   key('l'); key('T', { target: button });
   expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
@@ -99,6 +109,12 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(hint).toHaveBeenLastCalledWith('This model has no Convergence');
   key('n'); key('o'); key('r'); key('h');
   expect(commands.toggleWeatherLayer.mock.calls).toEqual([['convergenceLines'], ['clouds'], ['rain'], ['lift']]);
+  // Off on this build: N says why, as the switch's title does.
+  linesOff = 'true'; linesButton.title = 'This model has no convergence lines';
+  key('n');
+  expect(hint).toHaveBeenLastCalledWith('This model has no convergence lines');
+  expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);
+  linesOff = null;
   key('a'); key('u'); key('.');
   expect(commands.selectReference).toHaveBeenCalledWith('msl');
   expect(commands.setUnits).toHaveBeenCalledWith('imperial');

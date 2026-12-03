@@ -1,9 +1,9 @@
-/** Readiness marks the preview bench pairs by `detail` to time `av:requested` → `av:presented`. */
-type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:presented';
+/** Readiness marks the preview bench pairs by `detail`; docs/preview-performance.md lists them. */
+type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented';
 
 interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null }
 
-const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:presented'];
+const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:painted', 'av:presented'];
 // Read at load: the app rewrites the URL without the bench parameter. The bench keeps every mark.
 const BENCH = new URLSearchParams(globalThis.location?.search ?? '').has('benchObserver');
 /** Marks kept outside the bench before the oldest batch is cleared, so long sessions stay bounded. */
@@ -19,6 +19,7 @@ export function traceMark(name: TraceMark, detail: TraceDetail): void {
     }
     performance.mark(name, { detail });
   } catch { /* marks are diagnostics */ }
+  if (name === 'av:uploaded' && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => traceMark('av:painted', detail)));
 }
 
 interface TracedSelection { build: { manifest: { buildId: string } }; layer: string; frame: string }
@@ -29,7 +30,7 @@ export class SelectionTrace {
   private readonly done = new Set<TraceMark>();
   private uploaded: TraceDetail | null = null;
 
-  mark(name: Exclude<TraceMark, 'av:presented'>, selection: TracedSelection): void {
+  mark(name: Exclude<TraceMark, 'av:presented' | 'av:painted'>, selection: TracedSelection): void {
     const detail = { frame: selection.frame, layer: selection.layer, buildId: selection.build.manifest.buildId };
     const key = `${detail.buildId}|${detail.layer}|${detail.frame}`;
     if (key !== this.key) { this.key = key; this.done.clear(); this.uploaded = null; }

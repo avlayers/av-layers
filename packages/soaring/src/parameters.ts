@@ -55,3 +55,64 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   aloftReachCells: 1,
   maximumAloftRemovalSpacingM: 4500
 } as const);
+
+/**
+ * Star rating anchors, each `[x, score]` and piecewise-linear between, constant beyond the ends.
+ * Speeds are km/h, heights m, CAPE J/kg, rain mm/h. Sources and rationale: docs/science.md "Star rating".
+ */
+export const STAR_RATING_ANCHORS = /* @__PURE__ */ Object.freeze({
+  climb: [[0.8, 0], [1.2, 1], [1.6, 2], [2, 3], [2.6, 4], [3.4, 5]],
+  height: [[200, 0], [500, 1], [800, 2], [1200, 3], [1700, 4], [2400, 5]],
+  strongThermal: [[3.6, 5], [4.2, 4], [5, 3]],
+  wind: [[15, 5], [20, 4], [25, 2.5], [30, 1], [36, 0.5]],
+  gust: [[24, 5], [30, 3], [36, 1.5]],
+  gustSupport: [[0, 0], [1, 3], [3, 6]],
+  stormCape: [[200, 5], [400, 3], [800, 1.5], [1200, 1]],
+  stormCapeWeight: [[600, 0], [1200, 0.4]],
+  spreadingHumidity: [[80, 5], [90, 2]],
+  rainParameterised: [[0.2, 5], [0.5, 2], [1, 1]],
+  rainResolving: [[0.1, 5], [0.3, 2], [0.6, 1]],
+  lowCloud: [[60, 5], [80, 2], [95, 1]],
+  saturatedLayer: [[300, 1], [1000, 5]]
+} as const);
+
+export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
+  sinkRateMps: 1.2,
+  minimumStars: 0.5,
+  cloudBonusStars: 0.25,
+  cloudScaleM: 300,
+  cloudBonusFullHeightM: 1000,
+  cloudBonusRampM: 400,
+  mountainReliefStartM: 200,
+  mountainReliefRampM: 200,
+  galeKmh: 45,
+  mountainGaleReductionKmh: 9,
+  lowWindHazardKmh: 45,
+  gustHazardKmh: 44,
+  convectiveGustKmhPerMps: 4.3,
+  maximumConvectiveGustKmh: 8,
+  stormCuOffsetM: 500,
+  stormCuRampM: 800,
+  stormGrowthMinimum: 0.6,
+  stormCapeJkg: 1200,
+  stormRainMmPerHour: 0.3,
+  stormMoistRainMmPerHour: 0.1,
+  stormTopHumidityPercent: 85,
+  showersCapeJkg: 400,
+  showersRainMmPerHour: 0.5,
+  rainHazardMmPerHour: 1,
+  unstableStars: 1.5,
+  wetStars: 1,
+  spreadingOffsetM: 200,
+  spreadingRampM: 400,
+  blueCuRampM: 200,
+  weakThermalMps: 1.4,
+  weakThermalRampMps: 0.4,
+  lowCloudMinimumSurfacePressureHpa: 820,
+  missingHazardDataStars: 3,
+  rainRadiusM: 5000,
+  stormDilationRadiusM: 15000,
+  stormRingRadiusM: 30000,
+  stormRingStars: 1,
+  mixedLayerCapeFactor: 1.5
+} as const);

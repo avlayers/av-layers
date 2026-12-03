@@ -43,8 +43,12 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  * How a layer is stored as a scalar field: stored = round(value × scale) + offset, as uint16.
  * `aggregate` reduces 2×2 valid children to one coarser cell: `mean`, or `max`, the most positive
  * valid child, so a thin line of ascent survives zooming out and a sink beside it cannot hide it.
+ * `stars` reads the native cells under each coarser cell: the second-best valid value, and the
+ * hazard (no-lift) share of rated cells in flag bits 2–5 as fifteenths (`STAR_HAZARD_SHIFT`).
  */
-export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' }
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' }
+/** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
+export const STAR_HAZARD_SHIFT = 2;
 
 /** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
 export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {
@@ -53,14 +57,16 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   // 0.01 m/s, −10 … 645.35 m/s.
   'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' },
   // 1 mm/s, ±32.768 m/s; `max` keeps a thin line of ascent when zoomed out.
-  'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' }
+  'bl-convergence': { scale: 1000, offset: 32768, aggregate: 'max' },
+  // 0.05 stars, exact steps of the stored rating.
+  'star-rating': { scale: 20, offset: 0, aggregate: 'stars' }
 };
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
 
 /** True when a descriptor's fine and lift chunks are stored as byte planes (version 5). */
-export const planarChunks = (frame: Pick<WindFrame, 'version'>): boolean => frame.version >= 5;
+export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;
 
 /**
  * Cells of `cellBytes` bytes as byte planes: byte 0 of every cell, then byte 1 of every cell, and
@@ -174,13 +180,14 @@ const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive(
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
   frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256)
 });
-export const windFrameSchema = z.strictObject({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), frame: z.string(), levels: z.number().int().min(1).max(256),
+/** Descriptor fields shared by every frame of a build, with shards described by `shardSchema`. */
+const frameShape = <S extends z.ZodType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().int().min(1).max(256),
   tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(64),
   windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
-  wind: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES),
-  overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
+  wind: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES),
+  overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
   lift: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), mask: z.string().min(4).max(8192).optional(),
-    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16),
+    shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16),
   /**
    * Version 5: scalar layers on the native grid, each a pyramid from stride 1 (native cells) with
    * stored = round(value × scale) + offset as uint16 and a flags byte per cell, in byte planes.
@@ -189,18 +196,45 @@ export const windFrameSchema = z.strictObject({ version: z.union(WIND_FRAME_VERS
    */
   fields: z.array(z.strictObject({ layer: z.string().regex(/^[a-z][a-z0-9-]{0,62}[a-z0-9]$/), scale: z.number().positive().max(1e6), offset: z.number().int().min(0).max(0xffff),
     levels: z.array(z.strictObject({ stride: z.number().int().min(1).max(65536), mask: tileMaskString.optional() })).min(1).max(17),
-    shards: z.array(shard).min(1).max(WIND_FRAME_MAX_PAGES) })).max(MAX_FRAME_FIELDS).optional()
-}).refine(frame => frame.fields === undefined || frame.version >= 5, { message: 'Scalar fields need map-data version 5' });
+    shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).max(MAX_FRAME_FIELDS).optional()
+});
+const fieldsNeedV5 = [(frame: { version: number; fields?: unknown }) => frame.fields === undefined || frame.version >= 5, { message: 'Scalar fields need map-data version 5' }] as const;
+const { version, ...frameRest } = frameShape(shard);
+export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...frameRest }).refine(...fieldsNeedV5);
+/**
+ * A build's frame layout: every frame descriptor with its frame id and checksums removed, served
+ * once per build when all frames match. Clients plan chunk requests from it; the API still checks
+ * every chunk against its frame's checksums.
+ */
+export const frameLayoutSchema = z.strictObject(frameShape(shard.pick({ bytes: true, count: true }))).refine(...fieldsNeedV5);
 export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
+export type FrameLayout = z.infer<typeof frameLayoutSchema>;
 
 export function parseWindFrame(bytes: Uint8Array): WindFrame {
   if (bytes.byteLength > WIND_FRAME_LIMIT) throw new ResourceLimitError('Wind frame exceeds byte budget');
   return windFrameSchema.parse(parseBoundedJson(bytes));
 }
 
+export function parseFrameLayout(bytes: Uint8Array): FrameLayout {
+  if (bytes.byteLength > WIND_FRAME_LIMIT) throw new ResourceLimitError('Wind layout exceeds byte budget');
+  return frameLayoutSchema.parse(parseBoundedJson(bytes));
+}
+
+/** `frame` without its frame id and checksums. Frames of a build with equal layouts serialize to equal JSON. */
+export function windFrameLayout(frame: WindFrame): FrameLayout {
+  const shards = (list: WindFrame['wind']) => list.map(({ bytes, count }) => ({ bytes, count }));
+  const { frame: _id, wind, fine, overview, lift, fields, ...rest } = frame;
+  return {
+    ...rest, wind: shards(wind), fine: shards(fine),
+    ...(overview ? { overview: overview.map(level => ({ ...level, shards: shards(level.shards) })) } : {}),
+    lift: lift.map(level => ({ ...level, shards: shards(level.shards) })),
+    ...(fields ? { fields: fields.map(field => ({ ...field, shards: shards(field.shards) })) } : {})
+  };
+}
+
 /** Bind chunk and shard sizes to the publication's native and fine grids. */
-export function assertWindFrameLayout(frame: WindFrame, grids: { native: Pick<Grid, 'width' | 'height'>; fine: Pick<Grid, 'width' | 'height'> }): void {
+export function assertWindFrameLayout(frame: FrameLayout, grids: { native: Pick<Grid, 'width' | 'height'>; fine: Pick<Grid, 'width' | 'height'> }): void {
   for (const kind of ['wind', 'fine'] as const) {
     const grid = kind === 'wind' ? grids.native : grids.fine;
     const size = kind === 'wind' ? frame.tileSize : frame.fineTileSize;

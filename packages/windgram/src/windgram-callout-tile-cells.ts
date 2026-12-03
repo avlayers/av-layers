@@ -164,7 +164,7 @@ export function paintWindCell(
   const gustTag = hasNearSurfaceGust
     ? ` · G${gustRounded}`
     : (!nearSurface && hasSurfaceGustExcess && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt)
-      ? ` · Sfc G${gustRounded}`
+      ? ` · Gnd G${gustRounded}`
       : '';
   const effectiveAlert: ParagliderWindLevel =
     hasNearSurfaceGust && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt && (pgWind === 'calm' || pgWind === 'ok' || pgWind === 'moderate' || pgWind === 'caution')

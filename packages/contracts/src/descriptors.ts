@@ -90,11 +90,13 @@ export function createProductDescriptors(product: ProductDefinition, options: De
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
   const maximumGust = z.object({ upstream: z.object({ auxSurface: z.object({ gust10mMps: z.object({ statistic: z.literal(2) }) }) }) }).safeParse(product).success;
-  const gust = layers.find(layer => layer.id === 'wind-gust-10m');
-  if (maximumGust && gust) {
-    gust.timeSupport = 'interval-maximum';
-    const method = methodDescriptorSchema.parse(methods[gust.methodId]);
-    methods[gust.methodId] = { ...method, inputs: { ...method.inputs, gust10mMps: { ...method.inputs.gust10mMps!, timeSupport: 'interval-maximum' } } };
+  if (maximumGust) {
+    const gust = layers.find(layer => layer.id === 'wind-gust-10m');
+    if (gust) gust.timeSupport = 'interval-maximum';
+    for (const [id, value] of Object.entries(methods)) {
+      const method = methodDescriptorSchema.parse(value), input = method.inputs.gust10mMps;
+      if (input) methods[id] = { ...method, inputs: { ...method.inputs, gust10mMps: { ...input, timeSupport: 'interval-maximum' } } };
+    }
   }
   if (options.legacyConvergence) {
     for (const layer of layers) {

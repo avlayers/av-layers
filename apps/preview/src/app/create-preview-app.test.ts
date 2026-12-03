@@ -8,7 +8,7 @@ import type { BrowserLifecycleOptions } from '../platform/browser-lifecycle';
 import type { OverlayState, RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), lifecycle: null as BrowserLifecycleOptions | null, rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), lifecycle: null as BrowserLifecycleOptions | null, rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -38,7 +38,7 @@ vi.mock('../features/lazy', () => ({
       updateSelection() {}, followMapFrame(frame: string | null) { session.frameId = frame; },
       formatWindTime(validMs: number) { return new Date(validMs).toISOString(); },
       renderBuildDetails() {},
-      async loadRange() {}, suspend() {}, dispose() {}
+      async loadRange() {}, async expand() {}, collapse() {}, suspend() {}, dispose() {}
     };
     mocks.point = session;
     return session;
@@ -66,8 +66,9 @@ vi.mock('../features/sites/site-catalog', async original => ({ ...await original
   worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { return Promise.resolve(); }
 } }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }) }));
+vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh() {}, destroy() {} }) }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
-vi.mock('../features/wind/wind-session', () => ({ createWindSession: () => ({ ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update() {}, reconcile: mocks.reconcileWind, preferFrames() {}, playbackChanged() {}, heightChanged() {}, beforeRasterReveal() {} }) }));
+vi.mock('../features/wind/wind-session', () => ({ createWindSession: () => ({ ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update() {}, reconcile: mocks.reconcileWind, preferFrames() {}, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }) }));
 vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../platform/browser-lifecycle', () => ({ installBrowserLifecycle(options: BrowserLifecycleOptions) { mocks.lifecycle = options; } }));
 vi.mock('../features/timeline/timeline-controller', () => ({
@@ -120,7 +121,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {});
-  const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null } as unknown as HTMLElement;
+  const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null, querySelectorAll: () => [] } as unknown as HTMLElement;
   const build = fixtureBuild({ ...legacyRainTileDescriptors(), mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
   if (wind) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const frames = build.manifest.frames;
@@ -129,7 +130,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset(); mocks.windControls = null;
-  mocks.windClear.mockReset(); mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.locationReset.mockReset(); mocks.lifecycle = null;
+  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.locationReset.mockReset(); mocks.lifecycle = null;
   const app = createPreviewApp();
   app.start(root);
   map.fire('style.load');
@@ -337,27 +338,38 @@ it('marks the default world zoom as a globe and a tight view as local', async ()
   test.app.dispose();
 });
 
-it('closes an open windgram on map click instead of selecting a new point, then opens on the next click', async () => {
+it('moves the card on a map tap, takes an expanded Windgram back to the card, and ignores a tap that stops the map', async () => {
   const test = await harness();
   expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 40, lon: -100 } });
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
 
-  // Clicking elsewhere on the map while open closes the windgram rather than jumping to the new coordinate.
-  map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
-  expect(mocks.point?.current).toBeNull();
-  expect(test.app.store.view.point.value.open).toBe(false);
-
-  // Once closed, the next map click opens the windgram at the newly clicked coordinate.
+  // A tap elsewhere moves the card there.
   map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
   await vi.waitFor(() => expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } }));
+  mocks.pointOptions!.publish.open({ lat: 42.5, lon: -98.25 });
+  expect(test.app.store.view.point.value.expanded).toBe(false);
+
+  // With the Windgram expanded, a tap goes back to the card at the same point.
+  test.app.commands.pointAction('windgram');
+  expect(test.app.store.view.point.value.expanded).toBe(true);
+  map.fire('click', { lngLat: { lat: 41, lng: -99 } });
+  expect(test.app.store.view.point.value.expanded).toBe(false);
+  expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } });
+
+  // A tap while the map moves, or just after the pilot's move ends, only stops the map.
+  map.fire('movestart', {});
+  map.fire('click', { lngLat: { lat: 41, lng: -99 } });
+  map.fire('moveend', {});
+  map.fire('click', { lngLat: { lat: 41, lng: -99 } });
+  expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } });
   test.app.dispose();
 });
 
 it('opens a click near a launch at the launch and names it, and keeps the clicked point on Alt-click or below z8', async () => {
   const test = await harness();
   const reopen = async (event: object) => {
-    map.fire('click', event);
+    test.app.commands.closePoint();
     await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
-    mocks.pointOptions!.publish.close();
     map.fire('click', event);
     await vi.waitFor(() => expect(mocks.point?.current).toBeTruthy());
     const { point } = mocks.point!.current as { point: { lat: number; lon: number } };
@@ -378,9 +390,8 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
 
 it('opens a searched site once Auto has settled on the new view, links it in the URL and drops the link when the point closes', async () => {
   const test = await harness();
-  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  test.app.commands.closePoint();
   await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
-  mocks.pointOptions!.publish.close();
   test.app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502, distanceM: 0, bearing: 0 } as never);
   expect(map.center).toEqual({ lat: 42.5001, lng: -98.2502 });
   expect(map.zoom).toBe(11);
@@ -417,9 +428,8 @@ it('opens a linked site on the first build, even when the map moved while Auto w
 
 it('follows the flying site of a history entry: closes the one shown and opens the entry\'s', async () => {
   const test = await harness();
-  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  test.app.commands.closePoint();
   await vi.waitFor(() => expect(mocks.point?.current).toBeNull());
-  mocks.pointOptions!.publish.close();
   test.location.search = '?model=auto&lat=42.5&lon=-98.25&z=11&site=42.50010,-98.25020';
   window.dispatchEvent(new Event('popstate'));
   await vi.waitFor(() => expect(test.requests.length).toBeGreaterThan(1));
@@ -454,11 +464,25 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
   shown(f0.id);
   expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
 
-  // Lift hidden: nothing visible owns the clock, so sky follows the selection directly.
-  mocks.rasterSelect = null;
-  test.app.store.writer.intent({ liftVisible: false });
+  // Lift hidden: the selection leads, so sky and ready wind show it at once, and the Field is not asked for it.
+  mocks.rasterSelect = vi.fn();
+  test.app.commands.toggleWeatherLayer('lift');
   test.app.commands.selectFrame(1, 'push');
   expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f1.id);
+  expect(mocks.windShow).toHaveBeenLastCalledWith({ build: test.build, frame: f1.id });
+  expect(mocks.rasterSelect).not.toHaveBeenCalled();
+  expect(test.app.store.view.notices.value.error).toBe('');
+  expect(test.app.store.view.notices.value.frameStatus).toBe('Field hidden');
+
+  // Shown again before f1 loads, the Field still draws f0: every layer follows it, then the Field asks for f1.
+  for (const show of [() => test.app.commands.toggleWeatherLayer('lift'), () => test.app.commands.selectLayer('lift')]) {
+    if (test.app.store.view.intent.value.liftVisible) test.app.commands.toggleWeatherLayer('lift');
+    mocks.windShow.mockClear();
+    show();
+    expect(mocks.rasterSelect).toHaveBeenLastCalledWith(test.build, layer, f1.id);
+    expect(mocks.windShow).toHaveBeenLastCalledWith(expect.objectContaining({ build: test.build, frame: f0.id }));
+    expect(mocks.skySelect).toHaveBeenLastCalledWith(test.build, f0.id);
+  }
   test.app.dispose();
 });
 
