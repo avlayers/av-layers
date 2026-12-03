@@ -24,7 +24,7 @@ import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } 
 function Toast({ id, kind, text, title, children }: { id?: string; kind: 'info' | 'warn' | 'error' | 'busy'; text?: string; title?: string; children?: ComponentChildren }) {
   const error = kind === 'error';
   return (
-    <p id={id} class={`toast glass is-${kind}`} role={error ? 'alert' : 'status'} hidden={text !== undefined && !text} title={title || undefined}>
+    <p id={id} class="toast glass" data-tone={kind} role={error ? 'alert' : 'status'} hidden={text !== undefined && !text} title={title || undefined}>
       <Glyph id={kind} class="toast-glyph" width={16} height={16} />
       <span class="toast-text">{children ?? text}</span>
     </p>

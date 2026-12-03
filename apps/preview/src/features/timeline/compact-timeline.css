@@ -1,11 +1,9 @@
 @layer features {
-  .compact-timeline, .compact-timeline * { box-sizing: border-box; }
-
   /* The root, readout, rail and day row are grid items of #map-dock (see app.css); the root only scopes. */
   .compact-timeline {
     display: contents;
-    color: var(--av-text, #1c2430);
-    font: 12px/1 var(--av-font-sans, ui-sans-serif, system-ui, sans-serif);
+    color: var(--av-text);
+    font: 12px/1 var(--av-font-sans);
   }
   .compact-timeline > * { user-select: none; }
 
@@ -355,5 +353,5 @@
   }
 
   .compact-timeline button:focus-visible,
-  .ct-track:focus-visible { outline: 2px solid #2f6fb0; outline-offset: -2px; }
+  .ct-track:focus-visible { outline-offset: var(--av-focus-inset); }
 }

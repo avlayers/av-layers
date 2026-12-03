@@ -1,2 +1,0 @@
-/* <span class="pill">: a short value or tag; data colours arrive as --swatch-bg and --swatch-ink. */
-.pill { display: inline-flex; align-items: center; padding: 1px var(--av-space-3); border-radius: var(--av-radius-pill); background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--swatch-ink, var(--av-text)); font-size: var(--av-text-sm); font-weight: var(--av-weight-strong); white-space: nowrap; }

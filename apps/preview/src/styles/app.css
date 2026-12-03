@@ -412,11 +412,11 @@
   }
   @keyframes location-ring { to { transform: scale(1.7); opacity: 0; } }
   @keyframes location-search { to { transform: rotate(360deg); } }
-  button, #opacity-label { font: 13px/1 ui-sans-serif, system-ui, sans-serif; }
+  #opacity-label { font: 13px/1 ui-sans-serif, system-ui, sans-serif; }
+  button:disabled { opacity: var(--av-disabled); cursor: default; }
   .ref { border: 0; background: transparent; color: inherit; padding: 9px 12px; cursor: pointer; }
   .ref + .ref { border-left: 1px solid #e4e9ee; }
   .ref.is-selected { background: #16324f; color: #fff; }
-  button:disabled { opacity: 0.45; cursor: default; }
 
   /* Bottom dock: readout + Key/reference, hour rail, day buttons. Height follows content; --dock-clearance publishes it. */
   #map-controls {
@@ -640,26 +640,11 @@
 
   #timebar, #compact-timeline { display: contents; }
 
-  /* Toasts: top centre under the top bar, one dark look in every theme. */
+  /* Toasts (ui/toast.css): top centre under the top bar. */
   #toasts {
     position: absolute; z-index: 3; top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
     display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
   }
-  .toast {
-    display: flex; align-items: center; gap: 8px; max-width: 100%; margin: 0; padding: 8px 12px 8px 10px;
-    border: 1px solid #334155; border-radius: 10px; background: #0f172ae8; color: #f1f5f9; box-shadow: 0 6px 18px #0b1b2840;
-    font-size: 13px; line-height: 1.35; pointer-events: auto; animation: toast-in 0.16s ease-out;
-  }
-  .toast[hidden] { display: none; }
-  .toast-glyph { flex: none; }
-  .toast.is-info .toast-glyph { color: #7dd3fc; }
-  .toast.is-warn .toast-glyph { color: #fbbf24; }
-  .toast.is-error { box-shadow: inset 3px 0 0 #f87171, 0 6px 18px #0b1b2840; }
-  .toast.is-error .toast-glyph { color: #f87171; }
-  .toast.is-busy .toast-glyph { color: #7dd3fc; animation: toast-spin 0.9s linear infinite; }
-  .toast button { margin-left: 6px; padding: 3px 10px; border: 0; border-radius: 999px; background: #f59e0b; color: #0f172a; font: inherit; font-weight: 700; cursor: pointer; }
-  @keyframes toast-in { from { opacity: 0; transform: translateY(-4px); } }
-  @keyframes toast-spin { to { transform: rotate(360deg); } }
   /* Phone: under the model chip, clear of the right column and of the reticle at the map's centre. */
   @media (max-width: 760px) { #toasts { left: 12px; transform: none; width: calc(100% - 84px); align-items: flex-start; } }
 
@@ -789,7 +774,6 @@
   }
   .point-summary:not([hidden]) { display: flex; flex-direction: column; }
   .point-summary[data-offscreen] { visibility: hidden; }
-  .point-summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
   .point-summary-tail {
     position: absolute;
     top: calc(var(--tail-y, 53px) - 8px);
@@ -819,7 +803,7 @@
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
   .point-rose { flex: none; overflow: visible; }
   .rose-face { fill: #f6f8fa; stroke: #dfe5ec; stroke-width: 1.2; }
-  .rose-face.is-hazard { stroke: #d03a2f; stroke-width: 2.5; }
+  .rose-face.is-hazard { stroke: var(--av-hazard); stroke-width: 2.5; }
   .rose-tick { stroke: #a5b0be; stroke-width: 1.2; }
   .rose-tick.is-north { stroke-width: 2; stroke: #6b7889; }
   .rose-wedge { fill: #132036; stroke: #132036; stroke-width: 1; stroke-linejoin: round; }
@@ -849,8 +833,8 @@
   #app[data-chrome="dark"] .point-line { color: #cbd5e1; }
   #app[data-chrome="dark"] .point-close, #app[data-chrome="dark"] .point-action { background: #1e2b3b; color: #e2e8f0; }
   #app[data-chrome="dark"] .rose-face { fill: #17222f; stroke: #334155; }
+  #app[data-chrome="dark"] .rose-face.is-hazard { stroke: var(--av-hazard); }
   #app[data-chrome="dark"] .point-summary .tier-pill:not([style]) { background: #1e293b; color: #cbd5e1; box-shadow: inset 0 0 0 1px #334155; }
-  #app[data-chrome="dark"] .rose-face.is-hazard { stroke: #ef4444; stroke-width: 2.5; }
   #app[data-chrome="dark"] .rose-dir { fill: #f1f5f9; }
   #app[data-chrome="dark"] .tol-badge { color: #fbbf24; }
 
@@ -976,7 +960,13 @@
   table { width: 100%; border-collapse: collapse; font-size: 11px; }
   th, td { padding: 3px 4px; border-bottom: 1px solid #e6ebf0; text-align: left; white-space: nowrap; }
   th { color: #6b7785; font-weight: 650; }
-  a { color: #1c6b8a; }
+  /* Focus rings inside clipping boxes, and on the full-bleed map canvas, draw inward. */
+  :is(#models, #reference, #layer-picker, #point-body) :focus-visible,
+  #point-body:focus-visible, .capsule-key-trigger:focus-visible, .maplibregl-canvas:focus-visible { outline-offset: var(--av-focus-inset); }
+  /* One ring: MapLibre's focus glow gives way to the base outline. */
+  .maplibregl-ctrl-attrib-button:focus { box-shadow: none; }
+  /* MapLibre keeps its own attribution link colour. */
+  a:where(:not(.maplibregl-ctrl-attrib a)) { color: #1c6b8a; }
   /* Above the dock, and on a phone above the Field row; `#map` outranks MapLibre's own sheet, which loads later. */
   #map .maplibregl-ctrl-bottom-left, #map .maplibregl-ctrl-bottom-right { bottom: var(--row-clearance, var(--dock-clearance, 0px)); }
 
@@ -1049,22 +1039,22 @@
 
   /* A Field the model in view lacks: dimmed, still choosable; chosen, it keeps the accent fill, hatched. */
   .layer-button.is-elsewhere:not(.is-selected) { opacity: 0.5; }
-  #app .layer-button.is-elsewhere.is-selected { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-accent-on) 30%, transparent) 4px 6px); }
+  #app .layer-button.is-elsewhere.is-selected { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
   .hover-card-blocked { font-style: italic; }
 
   /* The `?` shortcut list: a small key at the foot of the right column, opening leftwards. Touch-only screens have no keys. */
   #shortcut-help { position: relative; }
   #shortcut-help > summary {
     display: grid; place-items: center; width: 22px; height: 22px; list-style: none;
-    border: 1px solid #dce3ea; border-radius: 7px; background: var(--av-surface, #fff); color: #5b6b7b;
+    border: 1px solid #dce3ea; border-radius: 7px; background: #fff; color: #5b6b7b;
     font-size: 11px; font-weight: 700; cursor: pointer;
   }
   #shortcut-help > summary::-webkit-details-marker { display: none; }
   #shortcut-help[open] > summary { background: #16324f; color: #fff; }
   .shortcut-help-body {
     position: absolute; right: calc(100% + 8px); top: 0; z-index: 9; width: min(300px, calc(100vw - 80px));
-    max-height: min(70vh, 520px); overflow: auto; padding: 10px 12px; border: 1px solid var(--av-border, #dce3ea);
-    border-radius: 9px; background: var(--av-surface, #fff); box-shadow: 0 8px 24px rgb(15 23 42 / 0.18); font-size: 12px;
+    max-height: min(70vh, 520px); overflow: auto; padding: 10px 12px; border: 1px solid var(--av-border);
+    border-radius: 9px; background: #fff; box-shadow: 0 8px 24px rgb(15 23 42 / 0.18); font-size: 12px;
   }
   .shortcut-help-title { margin: 0 0 6px; font-weight: 700; }
   .shortcut-help-body:focus { outline: none; }
@@ -1107,12 +1097,12 @@
   .more-pop {
     position: absolute; z-index: 9; top: calc(100% + 6px); left: 0; width: 264px; padding: 4px 10px;
     border: 1px solid var(--av-border); border-radius: 12px;
-    background: var(--av-surface-popover, var(--av-surface-glass)); box-shadow: var(--av-shadow-popover, var(--av-shadow-card));
+    background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
     color: var(--av-text);
   }
   .more-row {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 0;
-    border: 0; border-bottom: 1px solid var(--av-border-subtle, var(--av-border)); background: none;
+    border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
     color: var(--av-text-strong); font-size: 13px; font-weight: 650; text-align: left; cursor: pointer;
   }
   .more-row:last-child { border-bottom: 0; }

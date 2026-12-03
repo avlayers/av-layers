@@ -19,9 +19,7 @@
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
   --av-focus: #2563eb;
-  --av-scrim: #0b1b2859;
-  --av-hover: #16324f14;
-  --av-pressed: #16324f24;
+  --av-focus-inset: -2px;
   --av-hazard: #d03a2f;
   --av-info: #7dd3fc;
   --av-warn: #fbbf24;
@@ -30,43 +28,12 @@
   --av-shadow-card: 0 8px 24px #0b1b282e;
   --av-shadow-popover: 0 10px 28px #0b1b2840;
 
-  --av-space-1: 2px;
-  --av-space-2: 4px;
   --av-space-3: 8px;
   --av-space-4: 12px;
-  --av-space-5: 16px;
-  --av-space-6: 24px;
-  --av-radius-sm: 4px;
-  --av-radius-md: 8px;
-  --av-radius-lg: 12px;
   --av-radius-pill: 999px;
-  --av-text-2xs: 8px;
-  --av-text-xs: 10px;
-  --av-text-sm: 11px;
-  --av-text-md: 12px;
   --av-text-lg: 13px;
-  --av-text-xl: 16px;
-  --av-text-display: 18px;
-  --av-weight-regular: 400;
   --av-weight-strong: 700;
-  --av-ctl-sm: 28px;
-  --av-ctl-md: 36px;
-  --av-ctl-lg: 48px;
-  --av-hit: 44px;
   --av-disabled: 0.45;
-  --av-dur: 120ms;
-  --av-ease: cubic-bezier(0.2, 0, 0, 1);
-
-  --av-z-map: 0;
-  --av-z-rail: 10;
-  --av-z-dock: 20;
-  --av-z-pop: 30;
-  --av-z-toast: 40;
-  --av-z-modal: 50;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root, #app { --av-dur: 0ms; }
 }
 
 #app[data-chrome="dark"] {
@@ -85,9 +52,6 @@
   --av-accent-border: #d97706;
   --av-accent-on: #0f172a;
   --av-focus: #60a5fa;
-  --av-scrim: #00000080;
-  --av-hover: #f8fafc14;
-  --av-pressed: #f8fafc24;
   --av-hazard: #ef4444;
   --av-shadow-card: 0 8px 24px #00000070;
   --av-shadow-popover: 0 10px 28px #00000080;

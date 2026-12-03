@@ -1,21 +1,20 @@
 @layer features {
   .wind-controls {
-    --wind-surface: var(--av-surface-glass, #fffffff2);
-    --wind-border: var(--av-border, #dce3ea);
-    --wind-ink: var(--av-accent, #16324f);
-    --wind-ink-on: var(--av-accent-on, #ffffff);
-    --wind-text: var(--av-text, #1c2430);
-    --wind-muted: var(--av-text-muted, #5b6b7b);
-    --wind-hover: var(--av-surface-hover, #eef3f8);
-    --wind-track: var(--av-surface-track, #d6dfe8);
+    --wind-surface: var(--av-surface-glass);
+    --wind-border: var(--av-border);
+    --wind-ink: var(--av-accent);
+    --wind-ink-on: var(--av-accent-on);
+    --wind-text: var(--av-text);
+    --wind-muted: var(--av-text-muted);
+    --wind-hover: var(--av-surface-hover);
+    --wind-track: var(--av-surface-track);
     position: relative;
     width: 48px;
     color: var(--wind-text);
-    font: 12px/1 var(--av-font-sans, ui-sans-serif, system-ui, sans-serif);
+    font: 12px/1 var(--av-font-sans);
     user-select: none;
   }
 
-  .wind-controls, .wind-controls * { box-sizing: border-box; }
   .wind-controls .sr-only {
     position: absolute;
     width: 1px;
@@ -498,16 +497,6 @@
     line-height: 1;
     cursor: pointer;
     transition: background 0.12s ease, color 0.12s ease;
-  }
-
-  .wind-controls-trigger:focus-visible,
-  .wind-controls-style:focus-visible,
-  .wind-controls-action:focus-visible,
-  .wind-controls-lift:focus-visible,
-  .wind-controls-surface:focus-visible,
-  .wind-controls-range:focus-visible {
-    outline: 2px solid #2563eb;
-    outline-offset: 1px;
   }
 
   @media (min-width: 761px) {

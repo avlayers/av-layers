@@ -2,14 +2,8 @@
 @layer reset, vendor, tokens, base, ui, features, utilities;
 @import "./tokens.css" layer(tokens);
 @import "./base.css" layer(base);
-@import "../ui/button.css" layer(ui);
-@import "../ui/segmented.css" layer(ui);
-@import "../ui/popover.css" layer(ui);
 @import "../ui/glyph.css" layer(ui);
-@import "../ui/switch.css" layer(ui);
-@import "../ui/pill.css" layer(ui);
 @import "../ui/toast.css" layer(ui);
-@import "../ui/card.css" layer(ui);
 @import "./utilities.css" layer(utilities);
 
 @layer reset {
