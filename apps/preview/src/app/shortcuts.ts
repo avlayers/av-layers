@@ -92,7 +92,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'H': commands.toggleWeatherLayer('lift'); return true;
       case 'L': commands.selectLayer('lift'); return true;
       case 'T': if (hasField('thermal-velocity')) commands.selectLayer('thermal-velocity'); else hint(MISSING_FIELD['thermal-velocity']); return true;
-      case 'C': if (hasField('bl-convergence')) commands.selectLayer('bl-convergence'); else hint(MISSING_FIELD['bl-convergence']); return true;
+      case 'C': if (cur.customLayer === 'bl-w') return true; if (hasField('bl-convergence')) commands.selectLayer('bl-convergence'); else hint(MISSING_FIELD['bl-convergence']); return true;
       case 'K': if (hasField('star-rating')) commands.selectLayer('star-rating'); else hint(MISSING_FIELD['star-rating']); return true;
       case 'V': commands.selectPreviousField(); return true;
       case 'N': {

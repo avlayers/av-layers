@@ -143,6 +143,8 @@ export function FieldRow(props: FieldRowProps) {
                 // A long press showed what the Field is; it does not choose it.
                 const held = press.current; press.current = null;
                 if (held?.shown && held.field === field) return;
+                // The Field already drawn stays as it is: Convergence keeps its Terrain and wave switch.
+                if (has && field === shownField) return;
                 if (has) props.onSelect(field); else { setInspected(null); props.onHint(missing(field)); }
               }}
             >
