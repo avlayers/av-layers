@@ -9,8 +9,8 @@ export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
 const LOW_CLEARANCE_M = 500;
 /** Net climb under this (the Windgram's light band) is weak. */
 const WEAK_CLIMB_MPS = 1;
-/** A leg's mean along-track wind below minus this (15 km/h) is a headwind worth naming. */
-const HEADWIND_MPS = 15 / 3.6;
+/** A leg whose mean along-track wind costs more than this share of the cruise speed (at least 8 km/h) is a headwind worth naming. */
+const HEADWIND_SHARE = 0.5, HEADWIND_MIN_MPS = 8 / 3.6;
 
 /** The conditions, worst first. */
 export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'weak', 'good', 'none'];
@@ -36,6 +36,8 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
   if (value.noLift) return 'nolift';
   const ceiling = ceilingM(value);
   if (ceiling !== null && Number.isFinite(groundM) && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
+  // A spreading-out sky shades the ground and kills the thermals, as the Windgram's spread-out cloud shows.
+  if (value.overdeveloped) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
 }
 
@@ -76,25 +78,28 @@ export type Verdict =
   | { readonly kind: 'low'; readonly clearanceM: number }
   | { readonly kind: 'ceiling'; readonly m: number };
 
-/** A stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
+/** A no-lift stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
 const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
 
-/** The route's verdict from its samples (with ground under each, `lengthM` long) and leg winds. */
-export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly number[], legs: readonly LegWind[], lengthM: number): Verdict {
+/**
+ * The route's verdict from its samples (with ground under each, `lengthM` long), leg winds and cruise speed, worst first:
+ * a hazard, a long no-lift stretch, a low ceiling anywhere (usually the ridge or pass the route must cross), a headwind,
+ * mostly weak lift, else the lowest ceiling.
+ */
+export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly number[], legs: readonly LegWind[], lengthM: number, speedMps: number): Verdict {
   const hazard = values.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
-  const worstLeg = legs.reduce((best, leg, i) => leg.along !== null && leg.along < (legs[best]?.along ?? 0) ? i : best, -1);
-  const worstAlong = legs[worstLeg]?.along;
-  if (worstAlong != null && worstAlong < -HEADWIND_MPS) return { kind: 'headwind', leg: worstLeg, mps: worstAlong };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, weak: 0, good: 0, none: 0 };
   for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] ?? NaN)), lengthM)) span[kind] += end - start;
-  const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
-  if (span.nolift >= named) return { kind: 'nolift' };
-  if (span.low >= named) {
+  if (span.nolift >= Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM)) return { kind: 'nolift' };
+  if (span.low > 0) {
     let clearance = Infinity;
     values.forEach((value, i) => { const ceiling = ceilingM(value); if (ceiling !== null && Number.isFinite(groundM[i]!)) clearance = Math.min(clearance, ceiling - groundM[i]!); });
     return { kind: 'low', clearanceM: Math.max(0, clearance) };
   }
+  const worstLeg = legs.reduce((best, leg, i) => leg.along !== null && leg.along < (legs[best]?.along ?? 0) ? i : best, -1);
+  const worstAlong = legs[worstLeg]?.along;
+  if (worstAlong != null && worstAlong < -Math.max(HEADWIND_MIN_MPS, HEADWIND_SHARE * speedMps)) return { kind: 'headwind', leg: worstLeg, mps: worstAlong };
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };
   if (span.weak * 2 > known) return { kind: 'weak' };

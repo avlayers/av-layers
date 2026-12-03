@@ -26,7 +26,7 @@ describe('route start hours', () => {
     const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null };
     const values = samples.map((_, i) => i === 5 ? { ...value, hazard: 'storm' as const } : value);
     expect(hourConditions(byStart, values, () => 0, samples)).toEqual([{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true }]);
-    // A start whose route runs past the forecast meets no lift there.
-    expect(hourConditions([[0, -1]], values, () => 0, samples)).toEqual([{ condition: 'nolift', hazard: false }]);
+    // Past the forecast is no data: the start reads from the points it has.
+    expect(hourConditions([[0, -1]], values, () => 0, samples)).toEqual([{ condition: 'good', hazard: false }]);
   });
 });

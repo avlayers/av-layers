@@ -1,4 +1,4 @@
-import { SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
+import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { decodeStarReason, LENSCHOW_F_MAX, SINK_RATE_MPS, windFromComponents, type StarFactor } from '@av/soaring';
 import type { FrameSample } from './client-types.ts';
 
@@ -15,9 +15,9 @@ export interface RouteSampleValues {
   readonly wStarMps: number | null;
   /** Peak net paraglider climb of the Windgram's dome: Lenschow peak of w* less the 1.2 m/s sink; null at or below zero. */
   readonly climbMps: number | null;
-  /** Cloud base where the column forms cumulus or overdevelops, else null. */
+  /** Cloud base where the column forms cumulus, is capped by cloud or spreads out, else null. */
   readonly cloudBaseM: number | null;
-  /** The column overdevelops (towering cumulus, showers). */
+  /** The sky spreads out (stratocumulus under the inversion), shading the ground and weakening thermals. */
   readonly overdeveloped: boolean;
   /** Parcel thermal top and surface condensation level, m MSL: the dome's depth and cap, as the Windgram reads them. */
   readonly thermalTopM: number | null;
@@ -47,7 +47,7 @@ export function routeSampleValues(frame: FrameSample): RouteSampleValues {
     liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
     wStarMps: noLift ? null : wStar,
     climbMps: peak !== null && peak > 0 && !noLift ? peak : null,
-    cloudBaseM: support & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED) ? read('surface-lcl-msl') : null,
+    cloudBaseM: support & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED) ? read('surface-lcl-msl') : null,
     overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard

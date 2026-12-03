@@ -62,7 +62,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   const verdict = computed(() => {
     const p = profile.value;
-    return p ? routeVerdict(p.samples, p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values), p.cumulative.at(-1) ?? 0) : null;
+    return p ? routeVerdict(p.samples, p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values), p.cumulative.at(-1) ?? 0, p.speedMps) : null;
   });
   // Send must work on a weak connection: the export code loads with the planner.
   void import('./route-export').catch(() => undefined);

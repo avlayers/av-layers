@@ -59,12 +59,12 @@ export function hourSamples(points: readonly Turnpoint[], starts: readonly strin
 }
 
 /**
- * Each start's condition: the worst one over at least a quarter of its points, a point past the run counting as no
- * lift; and whether any point meets a hazard.
+ * Each start's condition: the worst one over at least a quarter of its points with data (a point past the run has
+ * none); and whether any point meets a hazard.
  */
 export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], groundAt: (atM: number) => number, samples: readonly RouteSample[]): { condition: Condition; hazard: boolean }[] {
   return byStart.map(indices => {
-    const met = indices.map(i => i < 0 ? 'nolift' : condition(values[i], groundAt(samples[i]!.atM)));
+    const met = indices.map(i => i < 0 ? 'none' : condition(values[i], groundAt(samples[i]!.atM)));
     const known = met.filter(item => item !== 'none');
     const share = (kind: Condition) => known.filter(item => item === kind).length / (known.length || 1);
     return { condition: known.length ? CONDITIONS.find(kind => share(kind) >= HOUR_SHARE) ?? 'good' : 'none', hazard: met.includes('hazard') };
