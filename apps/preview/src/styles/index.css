@@ -6,6 +6,7 @@
 @import "../ui/toast.css" layer(ui);
 @import "../ui/popover.css" layer(ui);
 @import "../ui/switch.css" layer(ui);
+@import "../ui/pill.css" layer(ui);
 @import "./utilities.css" layer(utilities);
 
 @layer reset {
