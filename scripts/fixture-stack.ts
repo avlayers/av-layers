@@ -16,6 +16,8 @@ export interface FixtureData {
   readonly root: string;
   readonly persistTo: string;
   readonly model: string;
+  /** Epoch ms the fixture's cycle was generated from. */
+  readonly now: number;
   dispose(): Promise<void>;
 }
 
@@ -52,12 +54,14 @@ export async function prepareFixtureData(): Promise<FixtureData> {
     import('./dev-fixture.js'),
     import('./sample-preview.js')
   ]);
-  const manifestPath = await generateOfflineFixture(join(tempRoot, 'output'));
+  const now = Date.now();
+  const manifestPath = await generateOfflineFixture(join(tempRoot, 'output'), now);
   const seeded = await seedLocalBuild({ manifestPath, persistTo: join(tempRoot, 'state'), fixture: true, trustedProduct: OFFLINE_PRODUCT });
   return {
     root: tempRoot,
     persistTo: seeded.persistTo,
     model: seeded.manifest.model,
+    now,
     dispose: () => rm(tempRoot, { recursive: true, force: true })
   };
 }
