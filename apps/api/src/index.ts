@@ -452,7 +452,7 @@ app.openAPIRegistry.registerPath(
     path: '/v1/models/{model}/runs/{buildId}/route-pack',
     request: { params: z.object({ model: param, buildId: param }), query: z.object({ block: z.string(), frames: z.string() }) },
     responses: {
-      200: { description: 'Route layers for one block of the route lattice over 24 frames; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
+      200: { description: 'Route layers for one 16 × 16 block of native grid cells over 24 frames; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
       ...problemResponses
     }
   })

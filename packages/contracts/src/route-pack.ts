@@ -1,9 +1,10 @@
 /**
  * Route packs: the route planner's layers for one block of grid points over one run of hours, so the browser
  * reads any route inside it without another request. `encodeRoutePack` (API) and `decodeRoutePack` (client) own
- * the bytes; `routePackLattice` owns which grid cells a pack holds.
+ * the bytes; `routePackBlocks` counts the packs over a grid.
  */
-import { gridSpacingM, type Grid } from './geometry.js';
+import { SAMPLE_BLOCK_SIZE } from './format.js';
+import type { Grid } from './geometry.js';
 import type { LayerId } from './layers.js';
 
 /**
@@ -15,30 +16,26 @@ export const ROUTE_LAYERS = [
   'sfc-temp-c', 'sfc-dewpoint-c', 'cloud-cover-total', 'cloud-cover-low', 'precip-rate'
 ] as const satisfies readonly LayerId[];
 
-/** Lattice points along each side of a pack. */
-export const ROUTE_PACK_SIDE = 16;
+/** Grid cells along each side of a pack: one sample block, so a pack reads one stored block per shard. */
+export const ROUTE_PACK_SIDE = SAMPLE_BLOCK_SIZE;
 /** Hours per pack: pack `n` holds manifest frames `n * ROUTE_PACK_FRAMES` onward. */
 export const ROUTE_PACK_FRAMES = 24;
-/** Lattice points are at least this far apart: finer grids keep every second (or third) cell. */
-const MIN_SPACING_M = 2500;
 /** A pack's bytes before compression stay under this. */
 export const MAX_ROUTE_PACK_BYTES = 1 << 20;
 /** Value that stands for no value. */
 export const ROUTE_PACK_NULL = -32768;
 const MAGIC = 0x50525641; // "AVRP" little-endian
 
-/** The lattice over `grid`: every `stride`-th cell, in `columns` × `rows` points and `blocks` packs across and down. */
-export function routePackLattice(grid: Grid): { stride: number; columns: number; rows: number; blocks: [number, number] } {
-  const stride = Math.max(1, Math.ceil(MIN_SPACING_M / gridSpacingM(grid)));
-  const columns = Math.ceil(grid.width / stride), rows = Math.ceil(grid.height / stride);
-  return { stride, columns, rows, blocks: [Math.ceil(columns / ROUTE_PACK_SIDE), Math.ceil(rows / ROUTE_PACK_SIDE)] };
+/** Packs across and down `grid`. */
+export function routePackBlocks(grid: Grid): [number, number] {
+  return [Math.ceil(grid.width / ROUTE_PACK_SIDE), Math.ceil(grid.height / ROUTE_PACK_SIDE)];
 }
 
 export interface RoutePackHeader {
   readonly version: 1;
   readonly buildId: string;
   readonly block: readonly [number, number];
-  /** Lattice points in this pack, across and down: `ROUTE_PACK_SIDE` except at the grid's edge. */
+  /** Grid cells in this pack, across and down: `ROUTE_PACK_SIDE` except at the grid's edge. */
   readonly columns: number;
   readonly rows: number;
   readonly frames: readonly string[];

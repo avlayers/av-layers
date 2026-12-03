@@ -134,9 +134,10 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
 
 /**
  * Each point's samples keyed `frame/layer`, with raw status codes; every selected frame and layer is present.
+ * `maxBytes` caps the bytes read from R2.
  * A layer several surfaces publish takes the sample of the last one in the manifest.
  */
-export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[]): Promise<Map<string, Sample & { surfaceId: string }>[]> {
+export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], maxBytes = MAX_SAMPLE_RANGE_BYTES): Promise<Map<string, Sample & { surfaceId: string }>[]> {
   const releases: (() => void)[] = [];
   try {
     const plans: PointPlan[] = [];
@@ -180,12 +181,12 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
     const rangeBytes = (ranges: SampleRange[]) => ranges.reduce((total, range) => total + range.length, 0);
     let ranges = sampleRanges(plans);
     // Keep one-wave reads narrow; scattered queries split further to retain the byte budget.
-    if (ranges.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST || rangeBytes(ranges) > MAX_SAMPLE_RANGE_BYTES) {
+    if (ranges.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST || rangeBytes(ranges) > maxBytes) {
       const rows = sampleRanges(plans, 'rows');
-      if (rows.length === ranges.length || rangeBytes(ranges) > MAX_SAMPLE_RANGE_BYTES
+      if (rows.length === ranges.length || rangeBytes(ranges) > maxBytes
           || rows.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST && rangeBytes(ranges) - rangeBytes(rows) >= 4096) ranges = rows;
     }
-    if (rangeBytes(ranges) > MAX_SAMPLE_RANGE_BYTES) ranges = sampleRanges(plans, 'records');
+    if (rangeBytes(ranges) > maxBytes) ranges = sampleRanges(plans, 'records');
     await readPackedRanges(bucket, ctx, request.signal, m.expiresAt, 'sample', ranges, (range, bytes) => {
       for (const part of range.parts) {
         const selected = part.packed.byteRange, offset = selected.offset - range.offset;
@@ -197,7 +198,7 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
           for (const [index, contributor] of part.contributors.entries()) cells[contributor] = decoded[index]!;
         }
       }
-    });
+    }, maxBytes);
     for (const { point, surface, jobs, plan, packed, cells } of plans) for (const job of jobs) {
       const contributors = cells.get(job.channel);
       if (packed && (!contributors || packed.contributorRanks.some((_, index) => !contributors[index]))) fail(503, 'publication-invalid', 'Sample range lacks a contributor');
