@@ -349,7 +349,7 @@ export class LiftMapOverlay implements LiftSurface {
     const context = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
     if (!crop || !canvas || !context) return 'unavailable';
     const image = context.createImageData(width, height);
-    colourMosaic(kind.picture(mosaic, layer, grid, this.ascentOnly), kind.ramp(layer, this.theme), image, crop);
+    colourMosaic(kind.picture(mosaic, layer, grid, this.theme, this.ascentOnly), kind.ramp(layer, this.theme), image, crop);
     context.putImageData(image, 0, 0);
     target.drawImage(canvas, 0, 0);
     return 'ready';
@@ -544,7 +544,7 @@ export class LiftMapOverlay implements LiftSurface {
       x = ((x % levelWidth) + levelWidth) % levelWidth;
     }
     if (!(x >= 0 && y >= 0 && x <= mosaic.width && y <= mosaic.height)) return outside;
-    const picture = kind.picture(mosaic, layer, grid, this.ascentOnly), sample = this.sample;
+    const picture = kind.picture(mosaic, layer, grid, this.theme, this.ascentOnly), sample = this.sample;
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
@@ -686,7 +686,7 @@ export class LiftMapOverlay implements LiftSurface {
     const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
     return this.host.show({
-      mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer, grid, this.ascentOnly), ramp, rampSerial: this.rampSerial,
+      mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer, grid, this.theme, this.ascentOnly), ramp, rampSerial: this.rampSerial,
       opacity: this.visible ? this.opacityOf(layer) : 0, grid, onDrawn: this.onDrawn, onFailed: this.onFailed
     });
   }

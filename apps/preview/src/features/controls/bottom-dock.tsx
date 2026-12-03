@@ -92,8 +92,8 @@ function ScaleStops(props: { model: LegendModel }) {
           </div>
         ))}
       </div>
-      {props.model.notEvaluated ? (
-        <p class="ribbon-veil"><span class="mini-chip"><i style={{ background: props.model.notEvaluated }} />not evaluated</span></p>
+      {props.model.veil ? (
+        <p class="ribbon-veil"><span class="mini-chip"><i style={{ background: props.model.veil.color }} />{props.model.veil.label}</span></p>
       ) : null}
     </div>
   );

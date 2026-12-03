@@ -29,12 +29,19 @@ export interface NumericPicture {
   readonly noLift: Rgba;
   /** Each point takes its nearest texel (stepped values and codes). */
   readonly nearest?: boolean;
-  /** Valid texels carry a hazard share in flag bits 2–5 (`STAR_HAZARD_SHIFT`), drawn as `noLift` over the band. */
+  /**
+   * No-lift texels draw `noLift` as a cross-hatch (`hatchLine`) over a faint wash of it, and valid texels carry a
+   * hazard share in flag bits 2–5 (`STAR_HAZARD_SHIFT`), drawn as the hatch's lines over the band.
+   */
   readonly hazardShare?: boolean;
 }
 
-/** A hazard share's veil alpha as a fraction of the veil's own: at least 0.35, full from half. */
-const hazardVeilFraction = (share: number): number => Math.max(0.35, Math.min(1, share / 0.5));
+/** A hazard share's line alpha as a fraction of the hatch's own: at least half, full from half. */
+const hazardLineFraction = (share: number): number => Math.max(0.5, Math.min(1, share / 0.5));
+/** Hatch wash between the lines, as a fraction of the line alpha. */
+export const HATCH_WASH = 0.2;
+/** Both diagonals, 2 px lines every 8 CSS px, at CSS pixel (`x`, `y`) counted from the bottom left as `gl_FragCoord` is. */
+export const hatchLine = (x: number, y: number): boolean => ((x + y) & 7) < 2 || ((x - y) & 7) < 2;
 
 const CLEAR: Rgba = [0, 0, 0, 0];
 
@@ -115,16 +122,17 @@ const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
 
 /**
  * Colours one point at texel coordinate (`x`, `y`) into `out` as straight-alpha RGBA (alpha 0 =
- * discarded), from `sampleTexel`. This is the numeric map fragment shader (lift-map-layer.ts) on
+ * discarded), from `sampleTexel`; (`px`, `py`) is the output pixel for the hatch. This is the numeric map fragment shader (lift-map-layer.ts) on
  * the CPU at opacity 1; the GPU layer is tested against it. The shader also multiplies alpha by
  * the layer opacity. It allocates nothing, since day previews call it per pixel.
  */
-export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0): void {
+export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0, px = 0, py = 0): void {
   const { zeroNoLift, noLift } = picture;
   if (!sampleTexel(picture, x, y, scratch)) { out.fill(0, offset, offset + 4); return; }
   const { value, noLiftWeight, share } = scratch;
   if (zeroNoLift && noLiftWeight > 0.5) {
-    if (noLift[3] > 0) { out[offset] = noLift[0]; out[offset + 1] = noLift[1]; out[offset + 2] = noLift[2]; out[offset + 3] = noLift[3]; }
+    const alpha = picture.hazardShare && !hatchLine(px, py) ? Math.round(noLift[3] * HATCH_WASH) : noLift[3];
+    if (alpha > 0) { out[offset] = noLift[0]; out[offset + 1] = noLift[1]; out[offset + 2] = noLift[2]; out[offset + 3] = alpha; }
     else out.fill(0, offset, offset + 4);
     return;
   }
@@ -132,9 +140,9 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
   // Linear ramp lookup at t × 1023, as `texture()` filters the 1024-texel ramp.
   const position = Math.min(1, Math.max(0, (value - picture.rampLow) / picture.rampSpan)) * (STOP_RAMP_SIZE - 1), low = Math.floor(position), high = Math.min(STOP_RAMP_SIZE - 1, low + 1), t = position - low;
   const alpha = ramp[low * 4 + 3]! + (ramp[high * 4 + 3]! - ramp[low * 4 + 3]!) * t;
-  if (share > 0) {
-    // The veil over the band, straight alpha.
-    const veil = noLift[3] / 255 * hazardVeilFraction(share), band = alpha / 255, total = veil + band * (1 - veil);
+  if (share > 0 && hatchLine(px, py)) {
+    // The hatch line over the band, straight alpha.
+    const veil = noLift[3] / 255 * hazardLineFraction(share), band = alpha / 255, total = veil + band * (1 - veil);
     for (let channel = 0; channel < 3; channel++) {
       const bandColour = (ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t) / 255;
       out[offset + channel] = Math.round((noLift[channel]! / 255 * veil + bandColour * band * (1 - veil)) / total * 255);
@@ -155,6 +163,6 @@ export function colourMosaic(picture: NumericPicture, ramp: Uint8Array, target: 
   const { width, height, data } = target;
   for (let row = 0; row < height; row++) {
     const y = crop.y + (row + 0.5) * crop.height / height;
-    for (let column = 0; column < width; column++) colourTexel(picture, crop.x + (column + 0.5) * crop.width / width, y, ramp, data, (row * width + column) * 4);
+    for (let column = 0; column < width; column++) colourTexel(picture, crop.x + (column + 0.5) * crop.width / width, y, ramp, data, (row * width + column) * 4, column, height - 1 - row);
   }
 }
