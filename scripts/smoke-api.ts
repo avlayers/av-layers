@@ -296,12 +296,12 @@ async function verifyTileCache(baseUrl: string, manifest: ManifestV5, request: t
  * missing model. Once the expected deployment answers, a registered model it omits fails the check. A
  * model without a servable publication (absent, expired, invalid or incomplete) is a forecast-data problem
  * the health monitor reports, so it only warns here, unless the model was available before the deploy
- * (`availableBefore`): losing it then is the deploy's regression. An environment with no publication before
+ * (`availableBefore`, with each build's expiry): losing it then is the deploy's regression, unless that build has expired since. An environment with no publication before
  * the deploy may deploy with none, so a new environment can deploy first and publish after. Worker readiness,
  * the catalog contract and every published model's serving path stay strict.
  */
 export async function verifyApiDeployment(options: {
-  baseUrl: string; expectedDeploymentId: string; availableBefore: ReadonlySet<string>; signal?: AbortSignal; fetchImpl?: typeof fetch;
+  baseUrl: string; expectedDeploymentId: string; availableBefore: ReadonlyMap<string, string | undefined>; signal?: AbortSignal; fetchImpl?: typeof fetch;
   catalogRetries?: number; catalogRetryDelayMs?: number;
 }): Promise<void> {
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
@@ -331,7 +331,8 @@ export async function verifyApiDeployment(options: {
     }
     return false;
   });
-  const lost = [...options.availableBefore].filter(model => !published.some(product => product.modelId === model));
+  const lost = [...options.availableBefore].filter(([model, expiresAt]) => !published.some(product => product.modelId === model) &&
+    !(expiresAt && Date.parse(expiresAt) <= Date.now())).map(([model]) => model);
   invariant(lost.length === 0, `Deployment lost the publication of ${lost.join(', ')}, available before it`);
   if (published.length === 0) console.log('Deployment: no model has a publication yet; publish forecasts to this environment next');
   for (const product of published) {
@@ -340,16 +341,16 @@ export async function verifyApiDeployment(options: {
   }
 }
 
-/** Models the deployed API serves now, taken before a deploy; an API that cannot answer serves none. */
-export async function availableModels(options: { baseUrl: string; signal?: AbortSignal; fetchImpl?: typeof fetch }): Promise<Set<string>> {
+/** Each available model's build expiry, from the catalog before a deploy; none when it cannot answer. */
+export async function availableModels(options: { baseUrl: string; signal?: AbortSignal; fetchImpl?: typeof fetch }): Promise<Map<string, string | undefined>> {
   try {
     const client = new ApiClient({ baseUrl: options.baseUrl.replace(/\/+$/, ''), fetchImpl: options.fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS });
     const { models } = await client.catalogResponse({ signal: options.signal });
-    return new Set(models.filter(entry => entry.available).map(entry => entry.model));
+    return new Map(models.filter(entry => entry.available).map(entry => [entry.model, entry.expiresAt]));
   } catch (error) {
     if (options.signal?.aborted) throw error;
     console.warn(`Deployment: no catalog before the deploy (${String(error)}); no model is held to its earlier availability`);
-    return new Set();
+    return new Map();
   }
 }
 

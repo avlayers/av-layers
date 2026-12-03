@@ -19,7 +19,8 @@ function surfaceGrids(product: ProductDefinition): { native: string; fine: strin
 /**
  * SHA-256 over everything the API compares when it admits a build of `product`: the recipe identity, grid, coverage and
  * today's descriptors without their prose, which the API takes from the build. The publisher moves a pointer only when
- * the deployed API's digest for the model equals its own, so a reader that would refuse the build is never pointed at it.
+ * the deployed API's digest for the model equals its own, so no API is pointed at a build whose product or descriptors
+ * it reads differently. Manifest and artifact schema changes are not covered.
  */
 export async function readerDigest(product: ProductDefinition): Promise<string> {
   const { attribution: _attribution, coverageDescription: _coverage, layers, ...descriptors } = createWholeDomainDescriptors(product);

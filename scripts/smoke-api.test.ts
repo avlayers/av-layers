@@ -226,7 +226,7 @@ describe('deployment publication readiness', () => {
         'cf-cache-status': 'HIT', age: '0', 'x-av-response-cache': 'not-applicable'
       } });
     });
-    return { latest, sample, options: { baseUrl: 'https://api.example', expectedDeploymentId: deploymentId, availableBefore: new Set<string>(), fetchImpl } };
+    return { latest, sample, options: { baseUrl: 'https://api.example', expectedDeploymentId: deploymentId, availableBefore: new Map<string, string | undefined>(), fetchImpl } };
   }
 
   it.each(['publication-unavailable', 'not-retained', true] as const)('probes published models when the event-driven model status is %s', async state => {
@@ -322,14 +322,20 @@ describe('deployment publication readiness', () => {
     await expect(verifyApiDeployment(options)).resolves.toBeUndefined();
     expect(latest).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith(expect.stringContaining('no model has a publication yet'));
-    await expect(verifyApiDeployment({ ...options, availableBefore: new Set([scheduledModel]) })).rejects.toThrow(`lost the publication of ${scheduledModel}`);
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    for (const expiresAt of [undefined, future]) {
+      await expect(verifyApiDeployment({ ...options, availableBefore: new Map([[scheduledModel, expiresAt]]) })).rejects.toThrow(`lost the publication of ${scheduledModel}`);
+    }
+    // A build that expired while the deploy ran was not lost by it.
+    await expect(verifyApiDeployment({ ...options, availableBefore: new Map([[scheduledModel, new Date(Date.now() - 1000).toISOString()]]) })).resolves.toBeUndefined();
   });
 
   it('takes the models available before a deploy from the catalog, or none when it cannot answer', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { options } = fixture(catalog().map(entry => entry.model === eventModel ? { ...entry, available: false, error: 'not-retained' } : entry));
-    await expect(availableModels(options)).resolves.toEqual(new Set(catalog().map(entry => entry.model).filter(model => model !== eventModel)));
-    await expect(availableModels({ ...options, fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toEqual(new Set());
+    const expiresAt = '2026-12-04T00:00:00Z';
+    const { options } = fixture(catalog().map(entry => entry.model === eventModel ? { ...entry, available: false, error: 'not-retained' } : { ...entry, expiresAt }));
+    await expect(availableModels(options)).resolves.toEqual(new Map(catalog().map(entry => entry.model).filter(model => model !== eventModel).map(model => [model, expiresAt])));
+    await expect(availableModels({ ...options, fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toEqual(new Map());
   });
 
   it.each([
