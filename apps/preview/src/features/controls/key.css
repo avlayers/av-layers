@@ -4,7 +4,7 @@
   .ribbon-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .ribbon-scale { display: flex; height: 23px; padding-top: 2px; }
   .ribbon-stop { flex: 1 1 0; position: relative; min-width: 0; }
-  .ribbon-stop span:first-child { display: block; height: 7px; }
+  .ribbon-stop span:first-child { display: block; height: 7px; background: var(--swatch-bg); }
   .ribbon-stop:first-child span:first-child { border-radius: 2px 0 0 2px; }
   .ribbon-stop:last-child span:first-child { border-radius: 0 2px 2px 0; }
   .ribbon-stop span:last-child { position: absolute; top: 10px; left: 0; font-size: 9px; line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }

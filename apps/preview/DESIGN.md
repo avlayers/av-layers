@@ -30,6 +30,8 @@ sheet reads `data-chrome`. The Windgram package reads `--av-wg-*` only;
 
 Every token has a reader. Add one when a second rule needs the value: name it
 by role (`warn`), give a colour a dark value, and read it in the same change.
+A set that holds in both themes (`--av-model-*` for the model chip,
+`--av-keycap*`) says so in a comment; a lone value stays in its rule.
 Data colours (lift ramps, barb speeds, tiers) stay in their records; a view
 passes them as `--swatch-bg` and `--swatch-ink`.
 
@@ -58,6 +60,8 @@ more than the class.
 - State lives in ARIA and data attributes (`aria-pressed`, `aria-busy`,
   `aria-disabled`, `hidden`, `data-tone`, `data-elsewhere`). Classes name
   things; selectors use classes and attributes.
+- A boolean data attribute is present or absent (`data-collapsed=""`,
+  `[data-collapsed]`); an enum one holds its value (`data-tone="warn"`).
 - Selected or on: accent fill. Disabled: `opacity: var(--av-disabled)`.
 - Focus: `base.css` draws `:focus-visible` in `--av-focus`. Inside a clipping
   box, or on the full-bleed map canvas, a rule sets
@@ -86,14 +90,15 @@ a press outside closes the top popover (`details.pop`) and returns focus.
 - A model (`*-model.ts`) is pure and tested in Node: labels, lists, notes.
 - A view (TSX) reads its store slice, formats, and calls `PreviewCommands`.
 - Imperative islands (`timeline-view.ts`, `wind-controls.ts`,
-  `map-reticle.ts`, `map-readout.ts`) stay imperative where per-frame cost
-  matters. Only they set `innerHTML`.
+  `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`) stay imperative where
+  per-frame cost matters. Only they set `innerHTML`.
 
 ## Do and don't
 
 - Do read a token; don't write a hex, size or duration in a new rule.
-- Do put a view's CSS beside it in `@layer features` and import it from
-  `index.tsx`, in the entry chunk; don't import it from a lazy module.
+- Do put a view's CSS beside it in `@layer features`. `index.tsx` imports the
+  chrome sheets; the route planner, timeline and wind controls import their
+  own, so each loads with its feature.
 - Do express state as an attribute; don't add a state class.
 - Do draw icons with `Glyph` or `glyphHtml`; don't inline an `<svg>` icon.
 - Do check `pnpm preview:screens` and the [CSS budget](vite.config.ts); don't

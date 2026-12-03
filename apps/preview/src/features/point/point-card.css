@@ -204,7 +204,7 @@
   }
   .point-settings-body > details > summary { cursor: pointer; font-weight: 600; }
 
-  .point-location { margin: 0 0 5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--av-text-muted); }
+  .point-location { margin: 0 0 5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--av-text-soft); }
   .point-wind { margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
   .point-wind[hidden], .point-wind:empty { display: none; }
   .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }

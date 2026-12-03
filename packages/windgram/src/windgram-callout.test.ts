@@ -254,7 +254,7 @@ describe('Windgram callout', () => {
     expect(svg).toContain('class="wg-cloud-deck-ovc"');
     expect(svg).toContain('data-cumulus="cu"');
     expect(svg).not.toContain('data-cu-tower=');
-    expect(svg).toContain('data-sky-high="true"');
+    expect(svg).toContain('data-sky-high>');
     expect(svg).toContain('>HI OVC<');
 
     // Direct multi-layer analysis verification on Hour 0

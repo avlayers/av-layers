@@ -134,6 +134,10 @@ async function openWindStyle(page: Page) {
 
 const closeMoreMenu = (page: Page): Promise<void> => setPopover(page, '#more-menu', false);
 
+/** The pressed wind style in the ⋯ menu (Trails, Barbs or Both), read without opening it. */
+const windStyle = (page: Page): Promise<string | undefined> =>
+  page.evaluate(() => document.querySelector('#more-menu [aria-label="Wind style"] .more-choices [aria-pressed="true"]')?.textContent ?? undefined);
+
 /** Opens the wind height chip; its rail drops down beneath it. */
 async function openWindHeight(page: Page): Promise<void> {
   await setPopover(page, '#wind-height', true);
@@ -232,12 +236,10 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     await run('wind controls and rail are visible', async () => {
       const trigger = page.locator('#toggle-wind');
       const rail = page.locator('#wind-height .wind-controls-rail');
-      const legacyMenu = page.locator('.wind-controls-menu');
       assert(await trigger.isVisible(), 'Wind toggle in the field row is not visible');
       assert(await trigger.evaluate(el => el.matches('#field-row .row-toggle')), '#toggle-wind is not a #field-row toggle');
       assert(!(await rail.isVisible()), 'Wind height rail is visible before its chip is opened');
       await openWindHeight(page);
-      assert(!(await legacyMenu.isVisible()), 'Legacy floating wind trigger above rail should remain hidden');
       assert(await rail.isVisible(), 'Wind height rail is not visible');
       const label = await trigger.getAttribute('aria-label');
       assert(label?.startsWith('Wind') === true, `Unexpected wind channel label: ${label}`);
@@ -261,9 +263,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     });
 
     await run('barbs layer mounts on a sized map', async () => {
-      const root = page.locator('.wind-controls');
       await chooseStyle(page, 'Barbs');
-      assert(await root.getAttribute('data-style') === 'barbs', 'Barbs style did not select');
+      assert(await windStyle(page) === 'Barbs', 'Barbs style did not select');
       await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
       await waitForMatchingRaster(page, timeoutMs);
       await settleFrames(page);
@@ -274,26 +275,25 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     });
 
     await run('style switching reuses the resident field', async () => {
-      const root = page.locator('.wind-controls');
       const before = numericRequests.length;
       const group = await openWindStyle(page);
       const pause = group.locator('.more-pause');
       await group.getByRole('button', { name: 'Barbs', exact: true }).click();
-      assert(await root.getAttribute('data-style') === 'barbs', 'Barbs style did not select');
+      assert(await windStyle(page) === 'Barbs', 'Barbs style did not select');
       assert(await group.getByRole('button', { name: 'Barbs', exact: true }).getAttribute('aria-pressed') === 'true', 'Barbs pill is not pressed');
       assert(await pause.isDisabled(), 'Pause is enabled for barbs');
       await group.getByRole('button', { name: 'Both', exact: true }).click();
-      assert(await root.getAttribute('data-style') === 'hybrid', 'Hybrid style did not select');
+      assert(await windStyle(page) === 'Both', 'Hybrid style did not select');
       await group.getByRole('button', { name: 'Trails', exact: true }).click();
-      assert(await root.getAttribute('data-style') === 'trails', 'Trails style did not select');
+      assert(await windStyle(page) === 'Trails', 'Trails style did not select');
       assert(await pause.getAttribute('aria-label') === 'Pause wind', `Unexpected pause label: ${await pause.getAttribute('aria-label')}`);
       await pause.click();
-      assert(await root.getAttribute('data-paused') === 'true', 'Pause wind did not pause trails');
+      assert(await pause.getAttribute('aria-pressed') === 'true', 'Pause wind did not pause trails');
       assert(await pause.getAttribute('aria-label') === 'Play wind', 'Paused wind does not offer Play wind');
       await pause.click();
-      assert(await root.getAttribute('data-paused') === 'false', 'Play wind did not resume trails');
+      assert(await pause.getAttribute('aria-pressed') === 'false', 'Play wind did not resume trails');
       await group.getByRole('button', { name: 'Barbs', exact: true }).click();
-      assert(await root.getAttribute('data-style') === 'barbs', 'Barbs style did not reselect');
+      assert(await windStyle(page) === 'Barbs', 'Barbs style did not reselect');
       await closeMoreMenu(page);
       await settleFrames(page);
       assert(numericRequests.length === before, `Style changes made ${numericRequests.length - before} numeric requests`);
@@ -323,7 +323,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await rail.getByRole('button', { name: 'Ground', exact: true }).click();
       assert(await range.inputValue() === '0', 'Ground did not park the thumb at the bottom');
       assert(await page.locator('#wind-height > summary.wind-chip').getAttribute('aria-label') === 'Wind height: ground', 'Wind height chip does not read ground');
-      assert(await root.getAttribute('data-visible') === 'true', 'Wind visibility changed with height selection');
+      assert(await root.getAttribute('data-visible') !== null, 'Wind visibility changed with height selection');
       await settleFrames(page);
       assert(numericRequests.length === before, `Height changes made ${numericRequests.length - before} numeric requests`);
     });
@@ -379,7 +379,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       }
       await page.keyboard.press('Escape');
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });
-      assert(await page.locator('#point-card').getAttribute('data-collapsed') === 'true', 'Escape did not collapse the Windgram to the card');
+      assert(await page.locator('#point-card').getAttribute('data-collapsed') !== null, 'Escape did not collapse the Windgram to the card');
       assert(await marker.isVisible(), 'Collapsing the Windgram removed the marker');
       await page.keyboard.press('Escape');
       await summary.waitFor({ state: 'hidden', timeout: timeoutMs });
@@ -390,7 +390,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await summary.press('Enter');
       await page.waitForFunction(() => !document.querySelector('#point-card')?.hasAttribute('data-collapsed'), undefined, { timeout: timeoutMs });
       await page.locator('#point-card-close').click();
-      await page.waitForFunction(() => document.querySelector('#point-card')?.getAttribute('data-collapsed') === 'true', undefined, { timeout: timeoutMs });
+      await page.waitForFunction(() => document.querySelector('#point-card')?.hasAttribute('data-collapsed') === true, undefined, { timeout: timeoutMs });
       if (await summary.isVisible()) await page.locator('#point-close').click();
       await summary.waitFor({ state: 'hidden', timeout: timeoutMs });
       assert(!(await marker.isVisible()), 'Point marker dot remained visible after the close buttons');
@@ -429,7 +429,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     await setUnits(page, 'metric');
 
     await run('time change redraws wind for the selected hour', async () => {
-      if (await page.locator('.wind-controls').getAttribute('data-style') !== 'barbs') {
+      if (await windStyle(page) !== 'Barbs') {
         await chooseStyle(page, 'Barbs');
       }
       await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
@@ -447,9 +447,9 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       const track = page.locator('.ct-track');
       const selected = await track.getAttribute('aria-valuenow');
       const max = Number(await track.getAttribute('aria-valuemax'));
-      const otherDay = page.locator('.ct-day:not(.is-selected):not([disabled])');
+      const otherDay = page.locator('.ct-day:not([aria-pressed="true"]):not([disabled])');
       // Frames either side of local midnight are one to a day: the day changes and the hour index does not.
-      const position = () => `${document.querySelector('.ct-day.is-selected')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}`;
+      const position = () => `${document.querySelector('.ct-day[aria-pressed="true"]')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}`;
       const previous = await page.evaluate(position);
       if (await otherDay.count()) await otherDay.first().click();
       else {
@@ -457,7 +457,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         await track.focus();
         await page.keyboard.press(Number(selected) >= max ? 'ArrowLeft' : 'ArrowRight');
       }
-      await page.waitForFunction(before => `${document.querySelector('.ct-day.is-selected')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}` !== before, previous, { timeout: timeoutMs });
+      await page.waitForFunction(before => `${document.querySelector('.ct-day[aria-pressed="true"]')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}` !== before, previous, { timeout: timeoutMs });
       await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
       await settleFrames(page);
       const afterPixels = await page.screenshot({ clip });

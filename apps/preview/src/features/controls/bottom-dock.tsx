@@ -282,7 +282,7 @@ export function BottomDock(props: BottomDockProps) {
 
   return (
     <div id="map-controls" class="map-controls">
-      <div id="map-dock" class="map-dock" data-has-legend={model ? 'true' : 'false'}>
+      <div id="map-dock" class="map-dock">
         <p class="distance-scale" aria-label="Map scale" style={{ width: `${props.scaleWidth}px` }}>{props.scaleText}</p>
         <CapsuleLegendChrome {...resolved} />
         <footer class="timebar">

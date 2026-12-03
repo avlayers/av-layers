@@ -1,5 +1,5 @@
 @layer features {
-  /* The model chip, coloured by `--model-color` (topbar-model.ts), and its list of models. */
+  /* The model chip, coloured by model family (`data-model`, Auto first), and its list of models. */
   .model-picker { position: relative; z-index: 7; }
   .model-selected {
     position: relative;
@@ -18,7 +18,12 @@
     font-weight: 700;
     letter-spacing: 0.01em;
     user-select: none;
+    --model-color: var(--av-model-global);
   }
+  .model-selected:is([data-model^="av-wrf"], [data-model^="wrf-"]) { --model-color: var(--av-model-wrf); }
+  .model-selected[data-model^="icon"] { --model-color: var(--av-model-icon); }
+  .model-selected[data-model="rrfs"] { --model-color: var(--av-model-rrfs); }
+  .model-selected[data-auto] { --model-color: var(--av-model-auto); }
   .model-emblem {
     flex: none;
     width: 14px;

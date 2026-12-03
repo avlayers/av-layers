@@ -167,7 +167,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   }
 
   function render(): void {
-    root.setAttribute('data-visible', String(state.visible));
+    root.toggleAttribute('data-visible', state.visible);
     renderStatus(); renderHeight();
   }
 

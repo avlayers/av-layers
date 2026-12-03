@@ -39,7 +39,7 @@
     box-shadow: var(--av-shadow-card);
     transition: opacity 0.15s ease;
   }
-  .wind-controls[data-visible="false"] .wind-controls-rail { opacity: 0.56; }
+  .wind-controls:not([data-visible]) .wind-controls-rail { opacity: 0.56; }
 
   .wind-controls-rail-head {
     display: flex;

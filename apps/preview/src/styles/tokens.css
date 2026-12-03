@@ -21,7 +21,17 @@
   --av-text-inverse: #f1f5f9;
   --av-border-inverse: #334155;
   --av-accent-inverse: #f59e0b;
+  /* Model chip, by family; the same in both themes. */
+  --av-model-auto: #2b547e;
+  --av-model-global: #245f86;
+  --av-model-wrf: #1f7668;
+  --av-model-icon: #624d89;
+  --av-model-rrfs: #965e39;
   --av-model-shade: #162c3f;
+  /* A <kbd> keycap stays light in both themes. */
+  --av-keycap: #f8fafc;
+  --av-keycap-edge: #cbd5e1;
+  --av-keycap-ink: #1c2a38;
   --av-accent: #16324f;
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
@@ -38,7 +48,6 @@
   --av-ground: #8d969f;
   --av-alt: #60a5fa;
   --av-text-best: #16324f;
-  --av-playhead: #f97316;
   --av-focus-inset: -2px;
   --av-hazard: #d03a2f;
   --av-info: #7dd3fc;

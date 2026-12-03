@@ -19,7 +19,7 @@ import { Glyph } from './ui/glyphs';
 import { ShortcutHelp } from './features/controls/shortcut-help';
 import { routeOpen } from './app/route-wiring';
 import { formatWind } from './features/sites/site-search';
-import { cleanModelDisplayLabel, formatModelResolutionKm, modelColour, modelRegionSubtitle } from './features/controls/topbar-model';
+import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
 
 /** One notice: hidden while `text` is empty; children replace the text when it needs a button. */
 function Toast({ id, kind, text, title, children }: { id?: string; kind: 'info' | 'warn' | 'error' | 'busy'; text?: string; title?: string; children?: ComponentChildren }) {
@@ -116,7 +116,8 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
           <details id="model-picker" class="model-picker pop">
             <summary
               class="model-selected glass"
-              style={{ '--model-color': modelColour(emblem, isAutoModel) }}
+              data-model={emblem}
+              data-auto={isAutoModel ? '' : undefined}
               title={activeModelKm ? `${name} · ${activeModelKm}` : name}
             >
               {isAutoModel ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
@@ -281,7 +282,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         class="point-card glass"
         aria-label="Point forecast"
         hidden={!point.open}
-        data-collapsed={point.expanded ? undefined : 'true'}
+        data-collapsed={point.expanded ? undefined : ''}
         aria-hidden={point.expanded ? undefined : 'true'}
         inert={!point.expanded}
         aria-busy={point.busy}

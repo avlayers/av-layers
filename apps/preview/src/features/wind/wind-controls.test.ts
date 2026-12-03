@@ -43,6 +43,7 @@ class FakeElement {
 
   setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
   getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
+  toggleAttribute(name: string, force: boolean): void { if (force) this.attributes.set(name, ''); else this.attributes.delete(name); }
 
   addEventListener(type: string, listener: Listener): void {
     const list = this.listeners.get(type) ?? [];
@@ -456,7 +457,7 @@ describe('wind controls', () => {
     expect(controls.state.visible).toBe(false);
     expect(controls.state.paused).toBe(true);
     expect(one(root, 'wind-controls-rail').hidden).toBe(false);
-    expect(root.getAttribute('data-visible')).toBe('false');
+    expect(root.getAttribute('data-visible')).toBeNull();
 
     controls.setState?.({ visible: true });
     expect(one(root, 'wind-controls-rail').hidden).toBe(false);
