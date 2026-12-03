@@ -13,7 +13,7 @@ export interface RouteHost {
   /** Where the strip renders. */
   readonly root: HTMLElement;
   readonly store: PreviewStore;
-  readonly api: Pick<ApiClient, 'samples'>;
+  readonly api: Pick<ApiClient, 'routePack'>;
   /** Wind at several heights along the route. */
   readonly winds: RouteWinds;
   /** The launch at a dropped point, or null. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, sampleRequests, simplify, withRecent, distanceText, nearestFrame,
+  pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, nearestFrame,
   distanceAt, etaAt, flightMs, groundSpeedMps
 } from './route-model';
 
@@ -66,14 +66,6 @@ describe('route samples', () => {
   it('spaces samples no closer than the grid allows', () => {
     const samples = planSamples(points, { startMs: 0, speedMps: 100, minSpacingM: 20_000, perFrame: 32, frames });
     expect(samples).toHaveLength(6);
-  });
-
-  it('groups requests by frame within the point budget', () => {
-    const samples = planSamples(points, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 1000, perFrame: 8, frames });
-    const requests = sampleRequests(samples, 3);
-    expect(requests.every(r => r.indices.length <= 3)).toBe(true);
-    expect(requests.flatMap(r => r.indices).sort((a, b) => a - b)).toEqual(samples.flatMap((s, i) => s.frame ? [i] : []));
-    for (const request of requests) expect(request.indices.every(i => samples[i]!.frame === request.frame)).toBe(true);
   });
 });
 
