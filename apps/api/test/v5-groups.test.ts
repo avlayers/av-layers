@@ -5,6 +5,7 @@ import { ApiClient, layerMaxZoom, previewRasterSource } from '@av/client';
 import { createApp } from '../src/index';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes } from '../src/resources';
+import { apiRequest, gate, rangeCalls, retainBuilds, waitContext, workerEnv } from '../../../tests/api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture, finePoint } from './v5-fixture';
 
 const regionalGroups = [[1, 9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24]];
@@ -45,11 +46,7 @@ describe('frame-group v5 serving', () => {
     const legacy = createV5Fixture(options);
     const retained = createGroupedV5Fixture({ product: options.product, maxZoom: options.maxZoom - 1, groups: options.retainedGroups,
       buildId: '20261101T000000Z-00000000-0000-0000-0000-000000000003' });
-    merge(fixture, legacy); merge(fixture, retained);
-    fixture.objects.set(`catalog/${options.product.modelId}/latest.json`, new TextEncoder().encode(JSON.stringify({
-      version: 1, model: options.product.modelId, latestBuildId: fixture.buildId,
-      retained: [legacy.manifest, retained.manifest, fixture.manifest].map(({ buildId, cycle, expiresAt }) => ({ buildId, cycle, expiresAt, manifestKey: `builds/${options.product.modelId}/${buildId}/manifest.json` }))
-    })));
+    retainBuilds(fixture, [legacy, retained]);
     const legacyPath = `/v1/models/${options.product.modelId}/runs/${legacy.buildId}/sample?lat=${commonPoint.lat}&lon=${commonPoint.lon}&frame=all`;
     const previous = await sampleBody(await fixture.request(legacyPath));
     expectFrames(previous, legacy.manifest, [0, 1]);
@@ -84,20 +81,18 @@ describe('frame-group v5 serving', () => {
   });
 
   it.each(cases)('limits an all-frame $product.modelId request to eight reads and the combined byte budget', async options => {
-    const fixture = createGroupedV5Fixture(options), original = fixture.get.getMockImplementation()!;
+    const fixture = createGroupedV5Fixture(options), original = fixture.get.getMockImplementation()!, held = gate();
     const reads = options.groups.length * fixture.manifest.surfaces.length;
-    let active = 0, peak = 0, release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
+    let active = 0, peak = 0;
     fixture.get.mockImplementation(async (key, options) => {
-      if (options?.range) { active++; peak = Math.max(peak, active); await gate; active--; }
+      if (options?.range) { active++; peak = Math.max(peak, active); await held.released; active--; }
       return original(key, options);
     });
     const pending = fixture.sample(commonPoint.lat, commonPoint.lon, '&frame=all');
-    try { await vi.waitFor(() => expect(active).toBe(8)); }
-    finally { release(); }
+    try { await vi.waitFor(() => expect(active).toBe(8)); } finally { held.release(); }
     const body = await sampleBody(await pending);
     expectFrames(body, fixture.manifest, fixture.manifest.frames.map((_, index) => index));
-    const ranges = fixture.get.mock.calls.flatMap(([, options]) => options?.range ? [options.range] : []);
+    const ranges = rangeCalls(fixture.get).map(([, options]) => options!.range!);
     expect(ranges).toHaveLength(reads);
     const bytes = ranges.reduce((total, range) => total + range.length, 0);
     expect(bytes).toBe(fixture.manifest.frames.length * fixture.manifest.layers.length * CELL_BYTES);
@@ -118,7 +113,7 @@ describe('frame-group v5 serving', () => {
       try { await new Promise(resolve => setTimeout(resolve, 1)); return await original(key, options); }
       finally { active--; }
     });
-    const owners: Promise<unknown>[] = [];
+    const owners = waitContext();
     const queries = Array.from({ length: 20 }, (_, index) => {
       const fixture = fixtures[index % 2], point = finePoint(index * 7 % 60, 16), all = index % 5 === 0;
       const frameIndex = index % fixture.manifest.frames.length;
@@ -126,11 +121,10 @@ describe('frame-group v5 serving', () => {
         indices: all ? fixture.manifest.frames.map((_, index) => index) : [frameIndex] };
     });
     const bodies = await Promise.all(queries.map(async ({ fixture, point, frame }) => {
-      const response = await app.fetch(new Request(`https://api.test/v1/models/${fixture.product.modelId}/runs/${fixture.buildId}/sample?lat=${point.lat}&lon=${point.lon}&frame=${frame}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }),
-        { BUCKET: bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) }, AV_RESPONSE_CACHE: 'off' }, { waitUntil: promise => owners.push(promise) });
-      return sampleBody(response);
+      const path = `/v1/models/${fixture.product.modelId}/runs/${fixture.buildId}/sample?lat=${point.lat}&lon=${point.lon}&frame=${frame}`;
+      return sampleBody(await app.fetch(apiRequest(path), workerEnv(bucket, { AV_RESPONSE_CACHE: 'off' }), owners.ctx));
     }));
-    await Promise.all(owners);
+    await owners.settle();
     for (const [index, body] of bodies.entries()) expectFrames(body, queries[index].fixture.manifest, queries[index].indices);
     expect(peak).toBeGreaterThan(1);
     expect(peak).toBeLessThanOrEqual(32);

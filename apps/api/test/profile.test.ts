@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
 import { CELL_BYTES, MAX_PROFILE_LEVELS, LAYER_IDS, layerSurface, profileResponseSchema, sampleResponseV5Schema, type LayerId } from '@av/contracts';
@@ -8,6 +7,7 @@ import { prepareShardedSamplePackLayout, profileRecordBytes } from '@av/forecast
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
 import { createApp } from '../src/index';
+import { apiRequest, bodyOf, fetchApi, gate, limiter, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from '../../../tests/api-env';
 import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -27,13 +27,32 @@ const layers = LAYER_IDS.filter(layer => layerSurface(layer) === 'native');
 const fixture = () => attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue }));
 type Fixture = ReturnType<typeof fixture>;
 const path = (f: Fixture, query = 'lat=8.8&lon=-115.3125') => `/v1/models/gfs/runs/${f.buildId}/profile?${query}`;
-const ranges = (f: Fixture) => f.get.mock.calls.filter(([, options]) => options?.range);
+const ranges = (f: Fixture) => rangeCalls(f.get);
+/** A one-column grid whose every row is one native cell. */
+const column = { kind: 'regular-latlon' as const, width: 1, height: 18, lon0: -180, lat0: 17, dx: 360, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
+/** Declares the largest profile records on every shard so profile reads exceed the byte budget. */
+function maxLevels(f: Fixture) {
+  const profiles = f.manifest.surfaces.find(surface => surface.kind === 'native')!.profiles!;
+  profiles.levelCount = MAX_PROFILE_LEVELS; profiles.recordBytes = profileRecordBytes(MAX_PROFILE_LEVELS);
+  for (const group of profiles.groups) for (const shard of group.shards) shard.bytes = shard.storedCells * group.frameCount * profiles.recordBytes;
+  storeManifest(f);
+}
+/** Holds every range read until `release()`, counting active and peak reads. */
+function holdRanges(f: Fixture, match = (_key: string) => true) {
+  const hold = { ...gate(), active: 0, peak: 0, calls: 0 }, original = f.get.getMockImplementation()!;
+  f.get.mockImplementation(async (key, options) => {
+    if (!options?.range || !match(key)) return original(key, options);
+    hold.calls++; hold.active++; hold.peak = Math.max(hold.peak, hold.active); hold.open();
+    try { await hold.released; return await original(key, options); } finally { hold.active--; }
+  });
+  return hold;
+}
 const profileReads = (f: Fixture) => ranges(f).filter(([key]) => key.includes('/profiles/'));
 
 async function read(response: Response) {
   const bytes = await response.arrayBuffer(), text = new TextDecoder().decode(bytes);
   expect(response.status, text).toBe(200);
-  expect(response.headers.get('etag')).toBe(`"${createHash('sha256').update(new Uint8Array(bytes)).digest('hex')}"`);
+  expect(response.headers.get('etag')).toBe(`"${sha256Hex(new Uint8Array(bytes))}"`);
   return profileResponseSchema.parse(JSON.parse(text));
 }
 const assertReleased = (f: Fixture) => {
@@ -51,7 +70,7 @@ function splitLastNativePacks(f: Fixture) {
     return Array.from({ length: layout.blockCount }, (_, ordinal) => {
       const block = layout.block(ordinal), bytes = source.slice(block.byteOffset, block.byteOffset + block.byteLength);
       const key = original.key.replace(/(b|\/)0\.bin$/, (_match, prefix: string) => `${prefix}${ordinal}.bin`);
-      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const sha256 = sha256Hex(bytes);
       f.objects.set(key, bytes); f.shardSha.set(key, sha256);
       return { ...original, firstBlock: ordinal, blockCount: 1, storedCells: bytes.length / (channels * recordBytes), bytes: bytes.length, key, sha256,
         ...('blockShard' in original ? { blockShard: ordinal } : {}) };
@@ -62,7 +81,7 @@ function splitLastNativePacks(f: Fixture) {
   samples.shards.splice(start, samples.shards.length - start, ...split(samples.shards.slice(start), lastSample.frameCount * surface.layers.length, CELL_BYTES));
   const profiles = surface.profiles!, last = profiles.groups[profiles.groups.length - 1]!;
   last.shards = split(last.shards, last.frameCount, profiles.recordBytes);
-  f.objects.set(`builds/${f.manifest.model}/${f.buildId}/manifest.json`, new TextEncoder().encode(JSON.stringify(f.manifest)));
+  storeManifest(f);
   return surface;
 }
 
@@ -71,8 +90,7 @@ describe('native profile API', () => {
     const f = fixture();
     const scalar = vi.spyOn(contracts, 'assertSampleLayoutBindingV5');
     const profile = vi.spyOn(contracts, 'assertProfileLayoutBindingV5');
-    const request = () => f.app.fetch(new Request(`https://api.test${path(f)}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }),
-      { BUCKET: f.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) }, AV_RESPONSE_CACHE: 'off' }, { waitUntil() {} });
+    const request = () => fetchApi(f.app, path(f), workerEnv(f.bucket, { AV_RESPONSE_CACHE: 'off' }));
     const cold = await read(await request());
     const warm = await request();
     expect(warm.headers.get('x-av-response-cache')).toBe('bypass');
@@ -108,7 +126,7 @@ describe('native profile API', () => {
     const f = fixture(), surface = splitLastNativePacks(f);
     const shards = kind === 'samples' ? surface.samples.shards : surface.profiles!.groups[0]!.shards;
     shards[1]!.firstBlock = 0;
-    f.objects.set(`builds/${f.manifest.model}/${f.buildId}/manifest.json`, new TextEncoder().encode(JSON.stringify(f.manifest)));
+    storeManifest(f);
     const result = await f.request(path(f));
     expect(result.status).toBe(503); await result.body?.cancel();
     expect(ranges(f)).toHaveLength(0); assertReleased(f);
@@ -194,8 +212,8 @@ describe('native profile API', () => {
   });
 
   it('defaults extended profiles to the first frame and supports bounded complete-field pages', async () => {
-    const grid = { kind: 'regular-latlon' as const, width: 1, height: 18, lon0: -180, lat0: 17, dx: 360, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
-    const f = attachNativeProfiles(createV5Fixture({ grid, nativeLayers: layers, nativeValue, mapFrameCount: 24, frameHours: Array.from({ length: 144 }, (_, index) => index + 1) }), { levels: 21, groupSize: 16 });
+    const frameHours = Array.from({ length: 144 }, (_, index) => index + 1);
+    const f = attachNativeProfiles(createV5Fixture({ grid: column, nativeLayers: layers, nativeValue, mapFrameCount: 24, frameHours }), { levels: 21, groupSize: 16 });
     const first = await read(await f.request(path(f, 'lat=9&lon=-180')));
     expect(first.frames.map(frame => frame.id)).toEqual(['h001']);
     expect(first.frames[0]!.profile.levels).toHaveLength(21);
@@ -294,25 +312,18 @@ describe('native profile API', () => {
     if (defect === 'missing') f.objects.delete(key);
     if (defect === 'sha256') f.shardSha.set(key, '0'.repeat(64));
     if (defect === 'codec') f.objects.get(key)!.fill(0);
-    if (defect === 'range' || defect === 'short') {
-      const original = f.get.getMockImplementation()!;
-      f.get.mockImplementation(async (objectKey, options) => {
-        const object = await original(objectKey, options);
-        if (objectKey !== key || !object || !options?.range) return object;
-        if (defect === 'range') return { ...object, range: { ...options.range, offset: options.range.offset + 1 } };
-        return { ...object, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array(options.range!.length - 1)); controller.close(); } }) };
-      });
-    }
+    if (defect === 'range' || defect === 'short') wrapGet(f.get, (object, objectKey, options) => {
+      if (objectKey !== key || !object || !options?.range) return object;
+      if (defect === 'range') return { ...object, range: { ...options.range, offset: options.range.offset + 1 } };
+      return { ...object, body: bodyOf(new Uint8Array(options.range.length - 1)) };
+    });
     const response = await f.request(path(f));
     expect(response.status).toBe(503); await response.body?.cancel(); assertReleased(f);
   });
 
   it('rejects oversized profile responses before coverage reads', async () => {
     const f = attachNativeProfiles(createV5Fixture({ frameHours: Array.from({ length: 85 }, (_, index) => index + 1) }), { groupSize: 1 });
-    const surface = f.manifest.surfaces.find(surface => surface.kind === 'native')!, profiles = surface.profiles!;
-    profiles.levelCount = MAX_PROFILE_LEVELS; profiles.recordBytes = profileRecordBytes(MAX_PROFILE_LEVELS);
-    for (const group of profiles.groups) for (const shard of group.shards) shard.bytes = shard.storedCells * group.frameCount * profiles.recordBytes;
-    f.objects.set(`builds/gfs/${f.buildId}/manifest.json`, new TextEncoder().encode(JSON.stringify(f.manifest)));
+    maxLevels(f);
     const response = await f.request(path(f, 'lat=8.8&lon=-115.3125&frame=all'));
     expect(response.status).toBe(429); expect(await response.json()).toMatchObject({ title: 'sample-limit' });
     expect(f.get.mock.calls.some(([key]) => key.startsWith('coverage/'))).toBe(false);
@@ -320,12 +331,8 @@ describe('native profile API', () => {
   });
 
   it('charges the packed span between selected frames before numeric reads', async () => {
-    const grid = { kind: 'regular-latlon' as const, width: 1, height: 18, lon0: -180, lat0: 17, dx: 360, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
-    const f = attachNativeProfiles(createV5Fixture({ grid, frameHours: Array.from({ length: 85 }, (_, index) => index + 1) }));
-    const profiles = f.manifest.surfaces.find(surface => surface.kind === 'native')!.profiles!;
-    profiles.levelCount = MAX_PROFILE_LEVELS; profiles.recordBytes = profileRecordBytes(MAX_PROFILE_LEVELS);
-    for (const group of profiles.groups) for (const shard of group.shards) shard.bytes = shard.storedCells * group.frameCount * profiles.recordBytes;
-    f.objects.set(`builds/gfs/${f.buildId}/manifest.json`, new TextEncoder().encode(JSON.stringify(f.manifest)));
+    const f = attachNativeProfiles(createV5Fixture({ grid: column, frameHours: Array.from({ length: 85 }, (_, index) => index + 1) }));
+    maxLevels(f);
     const response = await f.request(path(f, 'lat=9&lon=-180&frame=h001,h085'));
     expect(response.status).toBe(429);
     expect(await response.json()).toMatchObject({ detail: 'Selected profile ranges exceed the byte budget' });
@@ -334,64 +341,30 @@ describe('native profile API', () => {
 
   it('bounds profile and scalar concurrency together at eight reads and coalesces scalar group spans across pages', async () => {
     const f = attachNativeProfiles(createGroupedV5Fixture({ groups: [[1], [2], [3], [4], [5], [6]], nativeLayers: layers, nativeValue }), { groupSize: 1 });
-    const original = f.get.getMockImplementation()!;
-    let active = 0, peak = 0, release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    f.get.mockImplementation(async (key, options) => {
-      if (!options?.range) return original(key, options);
-      active++; peak = Math.max(peak, active);
-      try { await gate; return await original(key, options); } finally { active--; }
-    });
-    const pending = f.request(path(f, 'lat=8.8&lon=-115.3125&frame=all'));
-    try { await vi.waitFor(() => expect(active).toBe(8)); } finally { release(); }
+    const hold = holdRanges(f), pending = f.request(path(f, 'lat=8.8&lon=-115.3125&frame=all'));
+    try { await vi.waitFor(() => expect(hold.active).toBe(8)); } finally { hold.release(); }
     expect((await read(await pending)).frames).toHaveLength(6);
-    expect(peak).toBe(8);
-    expect(peak).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
-    expect(active).toBe(0); assertReleased(f);
+    expect(hold.peak).toBe(8);
+    expect(hold.peak).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
+    expect(hold.active).toBe(0); assertReleased(f);
 
     const shared = attachNativeProfiles(createGroupedV5Fixture({ groups: [[1, 2, 3, 4]], nativeLayers: layers, nativeValue }), { groupSize: 1 });
-    const sharedOriginal = shared.get.getMockImplementation()!;
-    let releaseShared!: () => void, scalarCalls = 0;
-    const sharedGate = new Promise<void>(resolve => { releaseShared = resolve; });
-    shared.get.mockImplementation(async (key, options) => {
-      if (options?.range && key.includes('/samples/')) {
-        scalarCalls++;
-        await sharedGate;
-      }
-      return sharedOriginal(key, options);
-    });
+    const scalar = holdRanges(shared, key => key.includes('/samples/'));
     const first = shared.request(path(shared, 'lat=8.8&lon=-115.3125&frame=h001,h002'));
     const second = shared.request(path(shared, 'lat=8.8&lon=-115.3125&frame=h003,h004'));
-    try { await vi.waitFor(() => expect(scalarCalls).toBe(1)); } finally { releaseShared(); }
+    try { await vi.waitFor(() => expect(scalar.calls).toBe(1)); } finally { scalar.release(); }
     const [firstRes, secondRes] = await Promise.all([first, second]);
     expect((await read(firstRes)).frames.map(frame => frame.id)).toEqual(['h001', 'h002']);
     expect((await read(secondRes)).frames.map(frame => frame.id)).toEqual(['h003', 'h004']);
-    expect(scalarCalls).toBe(1);
+    expect(scalar.calls).toBe(1);
     assertReleased(shared);
 
     // Near-limit requests fall back to narrow scalar channel spans instead of exceeding MAX_SAMPLE_RANGE_BYTES.
-    const grid = { kind: 'regular-latlon' as const, width: 1, height: 18, lon0: -180, lat0: 17, dx: 360, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
-    const nearLimit = attachNativeProfiles(createGroupedV5Fixture({
-      grid,
-      groups: [Array.from({ length: 24 }, (_, i) => i + 1), Array.from({ length: 49 }, (_, i) => 25 + i)],
-      nativeLayers: layers,
-      nativeValue,
-    }), {
+    const nearLimit = attachNativeProfiles(createGroupedV5Fixture({ grid: column, nativeLayers: layers, nativeValue,
+      groups: [Array.from({ length: 24 }, (_, i) => i + 1), Array.from({ length: 49 }, (_, i) => 25 + i)] }), {
       levels: 255,
-      profile: () => ({
-        modelTerrainM: 100,
-        surfacePressureHpa: 987.6,
-        status: 'valid',
-        levels: Array.from({ length: 255 }, (_, index) => ({
-          pressureHpa: 1000 - index * 2,
-          heightM: 600 + index * 50,
-          temperatureC: 15,
-          dewPointC: 10,
-          uWindMps: 2,
-          vWindMps: -3,
-          omegaPaS: 0.1,
-        })),
-      }),
+      profile: () => ({ modelTerrainM: 100, surfacePressureHpa: 987.6, status: 'valid', levels: Array.from({ length: 255 }, (_, index) =>
+        ({ pressureHpa: 1000 - index * 2, heightM: 600 + index * 50, temperatureC: 15, dewPointC: 10, uWindMps: 2, vWindMps: -3, omegaPaS: 0.1 })) })
     });
     const nearRes = await nearLimit.request(path(nearLimit, 'lat=9&lon=-180&frame=h001,h073'));
     expect(nearRes.status).toBe(200);
@@ -400,81 +373,44 @@ describe('native profile API', () => {
   });
 
   it('releases an aborted profile request while its R2 owner drains', async () => {
-    const f = fixture(), original = f.get.getMockImplementation()!;
-    let started!: () => void, release!: () => void;
-    const reading = new Promise<void>(resolve => { started = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
-    f.get.mockImplementation(async (key, options) => { if (options?.range) { started(); await gate; } return original(key, options); });
-    const controller = new AbortController(), owners: Promise<unknown>[] = [];
-    const pending = f.app.fetch(new Request(`https://api.test${path(f)}`, { signal: controller.signal, headers: { 'cf-connecting-ip': '192.0.2.1' } }),
-      { BUCKET: f.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) }, AV_RESPONSE_CACHE: 'off' }, { waitUntil: promise => owners.push(promise) });
-    await reading; controller.abort();
+    const f = fixture(), hold = holdRanges(f), controller = new AbortController(), owners = waitContext();
+    const pending = f.app.fetch(apiRequest(path(f), { signal: controller.signal }), workerEnv(f.bucket, { AV_RESPONSE_CACHE: 'off' }), owners.ctx);
+    await hold.opened; controller.abort();
     const response = await pending;
     expect(response.status).toBe(499); await response.body?.cancel();
     expect(coverageMemory(f.bucket).leaseRefs).toBe(0);
-    release(); await Promise.all(owners); assertReleased(f);
+    hold.release(); await owners.settle(); assertReleased(f);
   });
 
   it.each(['profile', 'samples'] as const)('applies rate and query middleware to /%s before binary work', async endpoint => {
     const f = fixture(), app = createApp({ products: { gfs: f.product } });
-    const query = endpoint === 'profile' ? 'lat=9&lon=-180' : 'points=9,-180';
-    const url = `https://api.test/v1/models/gfs/runs/${f.buildId}/${endpoint}?${query}`;
-    const denied = await app.fetch(new Request(url, { headers: { 'cf-connecting-ip': '192.0.2.1' } }), { BUCKET: f.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: false }) } }, { waitUntil() {} });
+    const query = endpoint === 'profile' ? 'lat=9&lon=-180' : 'points=9,-180', url = `/v1/models/gfs/runs/${f.buildId}/${endpoint}?${query}`;
+    const denied = await fetchApi(app, url, workerEnv(f.bucket, { SAMPLE_RATE_LIMITER: limiter(false) }));
     expect(denied.status).toBe(429); await denied.body?.cancel(); expect(f.get).not.toHaveBeenCalled();
-    const duplicate = await app.fetch(new Request(`${url}&${query}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }), { BUCKET: f.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) } }, { waitUntil() {} });
+    const duplicate = await fetchApi(app, `${url}&${query}`, workerEnv(f.bucket));
     expect(duplicate.status).toBe(400); await duplicate.body?.cancel(); expect(f.get).not.toHaveBeenCalled();
   });
 
   it('keeps public blWindShearMps and buoyancyShearRatio endpoint-defined across cold and warm profile-v4 cache reads', async () => {
-    const f = attachNativeProfiles(
-      createV5Fixture({
-        nativeLayers: layers,
-        nativeValue: (layer, frame, x) =>
-          layer === 'wind-10m-u' ? 2
-            : layer === 'wind-10m-v' ? 0
-              : layer === 'thermal-top-msl' ? 1100
-                : layer === 'thermal-velocity' ? 2.4
-                  : nativeValue(layer, frame, x),
-      }),
-      {
-        levels: 3,
-        profile: () => ({
-          modelTerrainM: 100,
-          surfacePressureHpa: 990,
-          status: 'valid',
-          levels: [
-            { pressureHpa: 950, heightM: 450, temperatureC: 22, dewPointC: 8, uWindMps: 14, vWindMps: 0, omegaPaS: null },
-            { pressureHpa: 900, heightM: 900, temperatureC: 18, dewPointC: 6, uWindMps: 2, vWindMps: 0, omegaPaS: null },
-            { pressureHpa: 850, heightM: 1400, temperatureC: 14, dewPointC: 3, uWindMps: 2, vWindMps: 0, omegaPaS: null },
-          ],
-        }),
-      },
-    );
+    const scalars: Partial<Record<LayerId, number>> = { 'wind-10m-u': 2, 'wind-10m-v': 0, 'thermal-top-msl': 1100, 'thermal-velocity': 2.4 };
+    const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue: (layer, frame, x) => scalars[layer] ?? nativeValue(layer, frame, x) }), {
+      levels: 3,
+      profile: () => ({ modelTerrainM: 100, surfacePressureHpa: 990, status: 'valid', levels: [
+        { pressureHpa: 950, heightM: 450, temperatureC: 22, dewPointC: 8, uWindMps: 14, vWindMps: 0, omegaPaS: null },
+        { pressureHpa: 900, heightM: 900, temperatureC: 18, dewPointC: 6, uWindMps: 2, vWindMps: 0, omegaPaS: null },
+        { pressureHpa: 850, heightM: 1400, temperatureC: 14, dewPointC: 3, uWindMps: 2, vWindMps: 0, omegaPaS: null }
+      ] })
+    });
     const entries = new Map<string, Response>();
-    const cache = {
+    vi.stubGlobal('caches', { default: {
       match: vi.fn(async (req: Request) => entries.get(req.url)?.clone()),
-      put: vi.fn(async (req: Request, res: Response) => {
-        entries.set(req.url, res.clone());
-      }),
-    };
-    vi.stubGlobal('caches', { default: cache });
-
-    const owners: Promise<unknown>[] = [];
-    const issue = () =>
-      f.app.fetch(
-        new Request(`https://api.test${path(f, 'lat=8.8&lon=-115.3125&frame=h001')}`, {
-          headers: { 'cf-connecting-ip': '192.0.2.1' },
-        }),
-        { BUCKET: f.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) } },
-        { waitUntil: promise => owners.push(promise) },
-      );
-
-    const coldRes = await issue();
-    await Promise.all(owners);
-    const cold = await read(coldRes);
+      put: vi.fn(async (req: Request, res: Response) => { entries.set(req.url, res.clone()); })
+    } });
+    const issue = () => fetchApi(f.app, path(f, 'lat=8.8&lon=-115.3125&frame=h001'), workerEnv(f.bucket));
+    const cold = await read(await issue());
     const warmRes = await issue();
     expect(warmRes.headers.get('x-av-response-cache')).toBe('hit');
     const warm = await read(warmRes);
-
     expect(cold.frames[0]!.derived.blWindShearMps).toBe(0);
     expect(cold.frames[0]!.derived.buoyancyShearRatio).toBeCloseTo(2.4 / 0.2, 4);
     expect(warm).toEqual(cold);
@@ -482,64 +418,26 @@ describe('native profile API', () => {
   });
 
   it('returns derived usableLiftTopV2M and overdeveloped for liquid-vapor-pressure GFS columns and bypasses profile-v3 cache', async () => {
-    const columnScalars = (layer: LayerId, frame: number, x: number): number | null => {
-      if (layer === 'sfc-temp-c') return -2;
-      if (layer === 'sfc-dewpoint-c') return -16;
-      if (layer === 'surface-lcl-msl') return 1950;
-      if (layer === 'thermal-top-msl') return 2000;
-      if (layer === 'thermal-velocity') return 2.6;
-      return nativeValue(layer, frame, x);
-    };
-    const normalized = attachNativeProfiles(
-      createV5Fixture({ nativeLayers: layers, nativeValue: columnScalars }),
-      {
-        levels: 2,
-        profile: () => ({
-          modelTerrainM: 200,
-          surfacePressureHpa: 990,
-          status: 'valid',
-          levels: [
-            {
-              pressureHpa: 880,
-              heightM: 1000,
-              temperatureC: -18,
-              dewPointC: dewpointFromGfsV16RhC(-18, 98),
-              uWindMps: 6,
-              vWindMps: 0,
-              omegaPaS: null,
-            },
-            {
-              pressureHpa: 790,
-              heightM: 2000,
-              temperatureC: -19,
-              dewPointC: dewpointFromGfsV16RhC(-19, 98),
-              uWindMps: 8,
-              vWindMps: 0,
-              omegaPaS: null,
-            },
-          ],
-        }),
-      },
-    );
-
+    const scalars: Partial<Record<LayerId, number>> = {
+      'sfc-temp-c': -2, 'sfc-dewpoint-c': -16, 'surface-lcl-msl': 1950, 'thermal-top-msl': 2000, 'thermal-velocity': 2.6 };
+    const level = (pressureHpa: number, heightM: number, temperatureC: number, uWindMps: number) =>
+      ({ pressureHpa, heightM, temperatureC, dewPointC: dewpointFromGfsV16RhC(temperatureC, 98), uWindMps, vWindMps: 0, omegaPaS: null });
+    const columnValue = (layer: LayerId, frame: number, x: number) => scalars[layer] ?? nativeValue(layer, frame, x);
+    const normalized = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue: columnValue }), {
+      levels: 2, profile: () => ({ modelTerrainM: 200, surfacePressureHpa: 990, status: 'valid', levels: [level(880, 1000, -18, 6), level(790, 2000, -19, 8)] })
+    });
     // Seed a stale profile-v3 cache entry to verify cache representation bump to profile-v4
     const staleKey = new URL(`https://api.test${path(normalized, 'lat=8.8&lon=-115.3125&frame=h001')}`);
     staleKey.searchParams.set('__representation', 'profile-v3');
-    const cache = {
-      match: vi.fn(async (req: Request) =>
-        req.url === staleKey.href
-          ? new Response(JSON.stringify({ frames: [{ id: 'h001', derived: { usableLiftTopV2M: 1000, overdeveloped: true } }] }))
-          : undefined,
-      ),
-      put: vi.fn(async (_req: Request, res: Response) => { await res.arrayBuffer(); }),
-    };
-    vi.stubGlobal('caches', { default: cache });
-
-    const newBody = await read(await normalized.request(path(normalized, 'lat=8.8&lon=-115.3125&frame=h001')));
-
-    expect(newBody.frames[0]!.derived.overdeveloped).toBe(false);
-    expect(newBody.frames[0]!.derived.usableLiftTopV2M!).toBeGreaterThan(1800);
-    expect(newBody.frames[0]!.derived.mixedLayerLclM!).toBeGreaterThan(0);
+    vi.stubGlobal('caches', { default: {
+      match: vi.fn(async (req: Request) => req.url === staleKey.href
+        ? new Response(JSON.stringify({ frames: [{ id: 'h001', derived: { usableLiftTopV2M: 1000, overdeveloped: true } }] })) : undefined),
+      put: vi.fn(async (_req: Request, res: Response) => { await res.arrayBuffer(); })
+    } });
+    const derived = (await read(await normalized.request(path(normalized, 'lat=8.8&lon=-115.3125&frame=h001')))).frames[0]!.derived;
+    expect(derived.overdeveloped).toBe(false);
+    expect(derived.usableLiftTopV2M!).toBeGreaterThan(1800);
+    expect(derived.mixedLayerLclM!).toBeGreaterThan(0);
     assertReleased(normalized);
   });
 });

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import { Compression, TileType } from 'pmtiles';
 import { admit, manifest, pointer, pointerCacheState } from '../src/publication';
 import { readTile } from '../src/pmtiles';
 import { matchStorageBytes, storeStorageBytes } from '../src/storage-cache';
 import { inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
+import { narrowBounds, requestMetrics, sha256Hex } from '../../../tests/api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 class StorageCache {
@@ -22,23 +22,27 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW)
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 function context(origin = 'https://api.test') {
   const pending: Promise<unknown>[] = [];
-  const ctx: WaitContext = { cacheOrigin: origin, metrics: { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 }, waitUntil(promise) { pending.push(promise); } };
+  const ctx: WaitContext = { cacheOrigin: origin, metrics: requestMetrics(), waitUntil(promise) { pending.push(promise); } };
   return { ctx, async settle() { while (pending.length) await Promise.all(pending.splice(0)); } };
 }
-const retained = (fixture: ReturnType<typeof createV5Fixture>) => ({ buildId: fixture.buildId, manifestKey: `builds/${fixture.manifest.model}/${fixture.buildId}/manifest.json`, cycle: fixture.manifest.cycle, expiresAt: fixture.manifest.expiresAt });
+const retained = ({ manifest: { buildId, model, cycle, expiresAt } }: ReturnType<typeof createV5Fixture>) =>
+  ({ buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle, expiresAt });
+/** Loads `fixture`'s manifest through `ctx` against `product`, default its own. */
+const load = (fixture: ReturnType<typeof createV5Fixture>, ctx: WaitContext, product = fixture.product) =>
+  manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, retained(fixture), ctx, product);
 const nextBuild = '20261101T000000Z-00000000-0000-0000-0000-000000000002';
 
 it('shares validated publication bytes across cold bucket handles without extending pointer freshness', async () => {
   const first = createV5Fixture(), owner = context();
-  const load = async (fixture: typeof first, ctx: WaitContext) => {
+  const admitted = async (fixture: typeof first, ctx: WaitContext) => {
     const entry = await admit(fixture.bucket, fixture.manifest.model, fixture.buildId, ctx);
     return manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, entry, ctx, fixture.product);
   };
-  await load(first, owner.ctx); await owner.settle();
+  await admitted(first, owner.ctx); await owner.settle();
   expect(first.get).toHaveBeenCalledTimes(2);
   vi.setSystemTime(NOW + 10_000);
   const second = createV5Fixture(), visitor = context();
-  expect(await load(second, visitor.ctx)).toEqual(first.manifest); await visitor.settle();
+  expect(await admitted(second, visitor.ctx)).toEqual(first.manifest); await visitor.settle();
   expect(second.get).not.toHaveBeenCalled();
   expect(visitor.ctx.metrics).toMatchObject({ r2Reads: 0, cacheHits: 2 });
   expect(pointerCacheState(await pointer(second.bucket, second.manifest.model))).toMatchObject({ until: NOW + 15_000 });
@@ -64,11 +68,10 @@ it('bypasses shared pointer bytes for membership refresh and keeps API origins s
 it('rechecks retained membership and deployed product compatibility before using a shared manifest', async () => {
   const fixture = createV5Fixture(), first = context();
   await pointer(fixture.bucket, fixture.manifest.model, false, first.ctx);
-  await manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, retained(fixture), first.ctx, fixture.product);
+  await load(fixture, first.ctx);
   await first.settle();
   const second = createV5Fixture(), next = context();
-  await expect(manifest(second.bucket, second.manifest.model, second.buildId, retained(second), next.ctx,
-    { ...second.product, bounds: [second.product.bounds[0], second.product.bounds[1], second.product.bounds[2] - 1, second.product.bounds[3]] })).rejects.toThrow('admitted product');
+  await expect(load(second, next.ctx, narrowBounds(second.product))).rejects.toThrow('admitted product');
   expect(second.get).not.toHaveBeenCalled();
   vi.setSystemTime(NOW + 15_000);
   const removed = createV5Fixture({ buildId: nextBuild }), third = context();
@@ -79,21 +82,20 @@ it('rechecks retained membership and deployed product compatibility before using
 
 it('recovers corrupt or schema-invalid shared bytes from R2 and never caches rejected manifests', async () => {
   const fixture = createV5Fixture(), first = context();
-  await manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, retained(fixture), first.ctx, fixture.product); await first.settle();
+  await load(fixture, first.ctx); await first.settle();
   const [key, stored] = [...cache.entries][0]; stored.bytes[0] ^= 1;
   const second = createV5Fixture(), next = context();
-  await manifest(second.bucket, second.manifest.model, second.buildId, retained(second), next.ctx, second.product); await next.settle();
+  await load(second, next.ctx); await next.settle();
   expect(second.get).toHaveBeenCalledTimes(1);
   await storeStorageBytes(`manifest:${retained(fixture).manifestKey}:${fixture.manifest.cycle}:${fixture.manifest.expiresAt}`,
     { bytes: new TextEncoder().encode('{}'), until: Date.parse(fixture.manifest.expiresAt) }, next.ctx);
   const third = createV5Fixture();
-  await manifest(third.bucket, third.manifest.model, third.buildId, retained(third), next.ctx, third.product); await next.settle();
+  await load(third, next.ctx); await next.settle();
   expect(third.get).toHaveBeenCalledTimes(1);
   expect(cache.entries.get(key)!.bytes).toEqual(fixture.objects.get(retained(fixture).manifestKey));
   cache.entries.clear();
   const invalid = createV5Fixture();
-  await expect(manifest(invalid.bucket, invalid.manifest.model, invalid.buildId, retained(invalid), next.ctx,
-    { ...invalid.product, bounds: [invalid.product.bounds[0], invalid.product.bounds[1], invalid.product.bounds[2] - 1, invalid.product.bounds[3]] })).rejects.toThrow('admitted product');
+  await expect(load(invalid, next.ctx, narrowBounds(invalid.product))).rejects.toThrow('admitted product');
   await next.settle(); expect(cache.entries.size).toBe(0);
 });
 
@@ -102,7 +104,7 @@ it('treats cache outages as optional and releases failed cache-write reservation
   cache.put.mockRejectedValue(new Error('cache unavailable'));
   const fixture = createV5Fixture(), owner = context();
   await pointer(fixture.bucket, fixture.manifest.model, false, owner.ctx);
-  await manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, retained(fixture), owner.ctx, fixture.product);
+  await load(fixture, owner.ctx);
   await owner.settle();
   expect(fixture.get).toHaveBeenCalledTimes(2);
   expect(inFlightAllocationBytes()).toBe(0);
@@ -160,7 +162,7 @@ function archiveFixture(etag = 'archive-etag') {
   for (const [offset, value] of [[8, 127], [16, 5], [40, 132], [48, 5], [56, 16384], [64, 3], [72, 1], [80, 1], [88, 1]]) view.setBigUint64(offset, BigInt(value), true);
   bytes[97] = Compression.None; bytes[98] = Compression.None; bytes[99] = TileType.Webp;
   bytes.set([1, 0, 0, 5, 1], 127); bytes.set([1, 0, 1, 3, 1], 132); bytes.set([7, 8, 9], 16384);
-  const identity = { sha256: createHash('sha256').update(bytes).digest('hex'), expiresAt: new Date(NOW + 60_000).toISOString() };
+  const identity = { sha256: sha256Hex(bytes), expiresAt: new Date(NOW + 60_000).toISOString() };
   const get = vi.fn(async (_key: string, options: { range: { offset: number; length: number }; onlyIf?: { etagMatches: string } }) => {
     if (options.onlyIf && options.onlyIf.etagMatches !== etag) return { etag };
     const { offset, length } = options.range;
@@ -213,9 +215,7 @@ it('separates archive identities and recovers corrupt metadata ranges', async ()
 
 it('validates coalesced manifest callers independently and publishes bytes once after successful validation', async () => {
   const fixture = createV5Fixture(), owner = context();
-  const load = (product: typeof fixture.product) => manifest(fixture.bucket, fixture.manifest.model, fixture.buildId,
-    retained(fixture), owner.ctx, product);
-  const results = await Promise.allSettled([load({ ...fixture.product, bounds: [fixture.product.bounds[0], fixture.product.bounds[1], fixture.product.bounds[2] - 1, fixture.product.bounds[3]] }), load(fixture.product), load(fixture.product)]);
+  const results = await Promise.allSettled([load(fixture, owner.ctx, narrowBounds(fixture.product)), load(fixture, owner.ctx), load(fixture, owner.ctx)]);
   expect(results[0]).toMatchObject({ status: 'rejected', reason: { code: 'publication-invalid' } });
   expect(results[1]).toMatchObject({ status: 'fulfilled', value: fixture.manifest });
   expect(results[2]).toMatchObject({ status: 'fulfilled', value: fixture.manifest });
@@ -223,6 +223,6 @@ it('validates coalesced manifest callers independently and publishes bytes once 
   expect(fixture.get).toHaveBeenCalledTimes(1);
   expect(cache.put).toHaveBeenCalledTimes(1);
   const second = createV5Fixture(), visitor = context();
-  await manifest(second.bucket, second.manifest.model, second.buildId, retained(second), visitor.ctx, second.product);
+  await load(second, visitor.ctx);
   await visitor.settle(); expect(second.get).not.toHaveBeenCalled();
 });
