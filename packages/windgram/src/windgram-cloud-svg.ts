@@ -76,7 +76,7 @@ export function skyCoverSpanSvg(span: SkyCoverSpan, view: WindgramView): string 
   const pillHalfW = highOnly ? 16.5 : 12;
   const minSpanForBadge = highOnly ? 38 : 34;
   return (
-    `<g class="wg-sky-cover" data-sky-cover="${span.tier}"${highOnly ? ' data-sky-high' : ''}>` +
+    `<g class="wg-sky-cover" data-sky-cover="${span.tier}">` +
     `<title>${escape(`${tierLabel} (up to ${Math.round(span.coverPercent)}%)`)}</title>` +
     `<rect x="${fmt(span.x)}" y="${view.top}" width="${fmt(span.width)}" height="${capH}" class="${highOnly ? 'wg-sky-high' : `wg-sky-${span.tier}`}"/>` +
     (span.tier === 'ovc'
