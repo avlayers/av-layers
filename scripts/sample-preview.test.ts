@@ -37,10 +37,7 @@ describe('offline fixture and local seeding', () => {
   it('builds current timestamps, deterministic fields and a clearly labeled unregistered recipe', async () => {
     const local = await fixture(), { manifest, native } = local;
     expect(manifest.descriptors.attribution).toBe(OFFLINE_PRODUCT.attribution);
-    expect(native.grid.width * native.grid.height).toBe(40);
-    expect(manifest.frames).toHaveLength(2);
-    expect(manifest.layers).toHaveLength(4);
-    expect(native.profiles?.groups).toHaveLength(1);
+    expect([native.grid.width * native.grid.height, manifest.frames.length, manifest.layers.length, native.profiles?.groups.length]).toEqual([40, 2, 4, 1]);
     const diagnostics = JSON.parse(await readFile(join(dirname(local.manifestPath), 'diagnostics.json'), 'utf8'));
     expect(diagnostics.acquisition).toEqual({ fixture: true, networkRequests: 0 });
     expect(diagnostics.frames.f001['precip-rate'].valid).toBe(40);
@@ -54,8 +51,8 @@ describe('offline fixture and local seeding', () => {
     const result = await seedLocalBuild(local, memory.open);
     expect(memory.open).toHaveBeenCalledOnce();
     expect(memory.dispose).toHaveBeenCalledOnce();
-    const { manifest, native, fine } = local;
-    const index = parseProvenance(JSON.parse(await readFile(join(local.root, manifest.source.provenanceKey), 'utf8')), manifest);
+    const { manifest, native, fine, root } = local;
+    const index = parseProvenance(JSON.parse(await readFile(join(root, manifest.source.provenanceKey), 'utf8')), manifest);
     if (index.version !== 2) throw new Error('Fixture did not write indexed provenance');
     const dependencies = [
       ...[native, fine].flatMap(surface => ['manifest.json', 'sparse.bin', 'tiles.bin'].map(name => `coverage/${surface.coverage.hash}/${name}`)),
@@ -65,15 +62,15 @@ describe('offline fixture and local seeding', () => {
       ...[native, fine].flatMap(surface => surface.samples.shards.map(shard => shard.key)),
       ...native.profiles!.groups.flatMap(group => group.shards.map(shard => shard.key))
     ];
-    const numeric = await localWindData(local.root, manifest);
+    const numeric = await localWindData(root, manifest);
     expect(numeric).not.toBeNull();
     dependencies.push(...numeric!.objects.map(object => object.key));
     expect(result.uploadedObjects).toBe(dependencies.length + 2);
     expect(memory.writes.slice(0, -2).sort()).toEqual(dependencies.sort());
-    expect(memory.writes.at(-2)).toBe(relative(local.root, local.manifestPath));
-    expect(memory.writes.at(-1)).toBe(local.pointerKey);
-    expect(JSON.parse(Buffer.from(memory.objects.get(local.pointerKey)!.bytes).toString()).latestBuildId).toBe(manifest.buildId);
-    expect(JSON.parse(Buffer.from(memory.objects.get(local.pointerKey)!.bytes).toString()).retained[0].mapData).toEqual(numeric!.reference);
+    expect(memory.writes.slice(-2)).toEqual([relative(root, local.manifestPath), local.pointerKey]);
+    const pointer = JSON.parse(Buffer.from(memory.objects.get(local.pointerKey)!.bytes).toString());
+    expect(pointer.latestBuildId).toBe(manifest.buildId);
+    expect(pointer.retained[0].mapData).toEqual(numeric!.reference);
     expect(memory.objects.get(`builds/${manifest.model}/${manifest.buildId}/map-data.json`)!.customMetadata.sha256).toBe(numeric!.reference.sha256);
     for (const object of memory.objects.values()) expect(object.customMetadata.sha256).toMatch(/^[a-f0-9]{64}$/);
   });
@@ -90,8 +87,9 @@ describe('offline fixture and local seeding', () => {
 
   it.each(['root', 'frame', 'index'] as const)('rejects an oversized numeric %s before seeding', async kind => {
     const local = await fixture(), memory = memoryStore(), numeric = await localWindData(local.root, local.manifest);
-    const root = `builds/${local.manifest.model}/${local.manifest.buildId}/map-data.json`;
-    const key = kind === 'root' ? root : kind === 'frame' ? `builds/${local.manifest.model}/${local.manifest.buildId}/map-data/${local.manifest.frames[0].id}.json` : numeric!.objects.find(object => object.key.endsWith('/wind-0.idx'))!.key;
+    const prefix = `builds/${local.manifest.model}/${local.manifest.buildId}/map-data`;
+    const key = kind === 'root' ? `${prefix}.json` : kind === 'frame' ? `${prefix}/${local.manifest.frames[0].id}.json`
+      : numeric!.objects.find(object => object.key.endsWith('/wind-0.idx'))!.key;
     await truncate(join(local.root, key), kind === 'index' ? 32 * 1024 + 1 : 1024 * 1024 + 1);
     await expect(seedLocalBuild(local, memory.open)).rejects.toThrow('Local file exceeds byte budget or changed length');
     expect(memory.open).not.toHaveBeenCalled();
@@ -130,9 +128,7 @@ describe('offline fixture and local seeding', () => {
       const bytes = Buffer.from(JSON.stringify(value));
       await writeFile(provenancePath, bytes);
       manifest.source.provenanceSha256 = createHash('sha256').update(bytes).digest('hex');
-    } else {
-      manifest.expiresAt = new Date(Date.now() - 1000).toISOString();
-    }
+    } else manifest.expiresAt = new Date(Date.now() - 1000).toISOString();
     await writeFile(local.manifestPath, JSON.stringify(manifest));
     await expect(seedLocalBuild(local, memory.open)).rejects.toThrow();
     expect(memory.open).not.toHaveBeenCalled();

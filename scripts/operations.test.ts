@@ -39,7 +39,11 @@ const config: WranglerConfig = {
 const otherModel = MODEL_IDS.find(model => model !== DEFAULT_MODEL)!;
 const credentialName = (model: string) => `FORECAST_${model.toUpperCase().replaceAll('-', '_')}_SHARD_CREDENTIAL_KEY`;
 const namedKeys = MODEL_IDS.map(credentialName);
+const parentCredentials = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SESSION_TOKEN', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN'];
 const base = { TARGET_ENV: 'staging', MODEL: DEFAULT_MODEL, CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: 'token', PAGES_PROJECT_NAME: pages, API_BASE_URL: 'https://api-staging.example.com' };
+const shardPlan = () => ({ model: DEFAULT_MODEL, buildId: '20261104T190000Z-00000000-0000-4000-8000-000000000000', createdAt: new Date().toISOString(),
+  deadlineAt: new Date(Date.now() + 30 * 60_000).toISOString() });
+const stubEnv = (env: Record<string, string | undefined>) => { for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value); };
 const workflow = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123' };
 
 it('requires an explicit registered model for forecast writes and maintenance', () => {
@@ -80,7 +84,7 @@ it('admits explicit forecast commands and bounded worker identities', () => {
 
 it.each(['forecast-terrain', 'forecast-plan', 'forecast', 'deploy', 'maintenance'])(
   'requires current main before new work, resume, deployment or maintenance: %s', async command => {
-    for (const [key, value] of Object.entries({ ...base, ACTION: 'cleanup', RESUME_RUN_ID: command === 'forecast' ? '100' : undefined })) vi.stubEnv(key, value);
+    stubEnv({ ...base, ACTION: 'cleanup', RESUME_RUN_ID: command === 'forecast' ? '100' : undefined });
     vi.mocked(assertCurrentMain).mockReset().mockRejectedValueOnce(new Error('superseded'));
     try {
       await expect(runOperation(command)).rejects.toThrow('superseded');
@@ -90,7 +94,7 @@ it.each(['forecast-terrain', 'forecast-plan', 'forecast', 'deploy', 'maintenance
 );
 
 it.each(['forecast-shard', 'forecast'])('requires workflow authority before frozen %s work', async command => {
-  for (const [key, value] of Object.entries({ ...base, ...workflow, SHARD_ID: '0', RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' })) vi.stubEnv(key, value);
+  stubEnv({ ...base, ...workflow, SHARD_ID: '0', RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });
   vi.mocked(assertCurrentMain).mockClear();
   try {
     await expect(runOperation(command)).rejects.toThrow('serialized');
@@ -111,12 +115,11 @@ it('requires an encryption key and excludes parent credentials from shards', () 
   const env = { ...base, CLOUDFLARE_API_TOKEN: undefined, FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32) };
   expect(validateShardEnvironment(env, config)).toMatchObject({ r2Bucket: config.staging.bucket, credentialKey: env.FORECAST_SHARD_CREDENTIAL_KEY });
   expect(() => validateShardEnvironment({ ...env, FORECAST_SHARD_CREDENTIAL_KEY: 'short' }, config)).toThrow('FORECAST_SHARD_CREDENTIAL_KEY');
-  for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SESSION_TOKEN', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN', ...namedKeys, 'FORECAST_EXAMPLE_SHARD_CREDENTIAL_KEY']) expect(() => validateShardEnvironment({ ...env, [key]: 'publisher' }, config)).toThrow(key);
+  for (const key of [...parentCredentials, ...namedKeys, 'FORECAST_EXAMPLE_SHARD_CREDENTIAL_KEY']) expect(() => validateShardEnvironment({ ...env, [key]: 'publisher' }, config)).toThrow(key);
 });
 
 it('opens frozen shard storage after main advances using the validated plan and encrypted artifact', async () => {
-  const deadlineAt = new Date(Date.now() + 30 * 60_000).toISOString();
-  const plan = { model: DEFAULT_MODEL, buildId: '20261104T190000Z-00000000-0000-4000-8000-000000000000', createdAt: new Date().toISOString(), deadlineAt };
+  const plan = shardPlan();
   vi.mocked(readBuildPlan).mockResolvedValue(plan as Awaited<ReturnType<typeof readBuildPlan>>);
   const shardEnv = { CLOUDFLARE_ACCOUNT_ID: account, R2_BUCKET: config.staging.bucket, FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32) };
   const envelope = Buffer.from(sealShardCredentials({ ...shardEnv, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret' }, plan as Parameters<typeof sealShardCredentials>[1]));
@@ -125,8 +128,8 @@ it('opens frozen shard storage after main advances using the validated plan and 
     envelope.copy(buffer, offset, position, position + bytesRead);
     return { bytesRead, buffer };
   }, close: async () => {} } as never);
-  for (const [key, value] of Object.entries({ ...base, ...workflow, SHARD_ID: '1', RESUME_RUN_ID: undefined, FORECAST_SHARD_CREDENTIAL_KEY: shardEnv.FORECAST_SHARD_CREDENTIAL_KEY })) vi.stubEnv(key, value);
-  for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SESSION_TOKEN', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN', ...namedKeys]) vi.stubEnv(key, undefined);
+  stubEnv({ ...base, ...workflow, SHARD_ID: '1', RESUME_RUN_ID: undefined, FORECAST_SHARD_CREDENTIAL_KEY: shardEnv.FORECAST_SHARD_CREDENTIAL_KEY });
+  for (const key of [...parentCredentials, ...namedKeys]) vi.stubEnv(key, undefined);
   vi.mocked(assertCurrentMain).mockReset().mockRejectedValue(new Error('superseded'));
   try {
     await runOperation('forecast-shard');
@@ -147,13 +150,10 @@ it('opens frozen shard storage after main advances using the validated plan and 
 });
 
 it('seals the plan with the environment key only after the bucket lock and control upload', async () => {
-  const plan = { model: DEFAULT_MODEL, buildId: '20261104T190000Z-00000000-0000-4000-8000-000000000000', createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 30 * 60_000).toISOString(), groups: [[1]], cycle: new Date().toISOString() };
-  const root = mkdtempSync(join(tmpdir(), 'av-key-'));
-  const output = join(root, 'output');
-  const key = 'ab'.repeat(32);
-  for (const [name, value] of Object.entries({ ...base, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret',
-    FORECAST_SHARD_CREDENTIAL_KEY: key, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output })) vi.stubEnv(name, value);
-  vi.stubEnv('GITHUB_STEP_SUMMARY', undefined);
+  const plan = { ...shardPlan(), groups: [[1]], cycle: new Date().toISOString() };
+  const root = mkdtempSync(join(tmpdir(), 'av-key-')), output = join(root, 'output'), key = 'ab'.repeat(32);
+  stubEnv({ ...base, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret', FORECAST_SHARD_CREDENTIAL_KEY: key,
+    GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: undefined });
   vi.mocked(planForecast).mockReset();
   vi.mocked(planForecast).mockResolvedValueOnce(plan as Awaited<ReturnType<typeof planForecast>>)
     .mockResolvedValueOnce(plan as Awaited<ReturnType<typeof planForecast>>).mockResolvedValueOnce(null);
@@ -174,14 +174,12 @@ it('seals the plan with the environment key only after the bucket lock and contr
     expect(vi.mocked(assertBuildBucketLock).mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(uploadForecastControlPlan).mock.invocationCallOrder[0]!);
     expect(vi.mocked(uploadForecastControlPlan).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(sealShardCredentials).mock.invocationCallOrder[0]!);
     const [path, envelope, options] = vi.mocked(writeFile).mock.calls[0]!;
-    expect(path).toBe('output/shard-credentials.json');
-    expect(options).toEqual({ mode: 0o600 });
+    expect([path, options]).toEqual(['output/shard-credentials.json', { mode: 0o600 }]);
     const shardEnv = { CLOUDFLARE_ACCOUNT_ID: account, R2_BUCKET: config.staging.bucket, FORECAST_SHARD_CREDENTIAL_KEY: key };
     expect(() => r2ShardStorage(shardEnv, plan, Buffer.from(String(envelope)))).not.toThrow();
     expect(() => r2ShardStorage(shardEnv, { ...plan, buildId: plan.buildId.replace('0000-4000', '0001-4000') }, Buffer.from(String(envelope)))).toThrow();
     const visible = [readFileSync(output, 'utf8'), String(envelope)].join('\n');
-    expect(visible).not.toContain(key);
-    expect(visible).not.toContain('publisher-secret');
+    for (const secret of [key, 'publisher-secret']) expect(visible).not.toContain(secret);
     await runOperation('forecast-plan');
     expect(spawn).not.toHaveBeenCalled();
     expect(writeFile).toHaveBeenCalledOnce();
@@ -226,64 +224,64 @@ it('uses the authenticated canonical Pages hostname and rejects wrong destinatio
   const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ success: true, result: project }));
   expect(await verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).toEqual({ url: `https://${project.subdomain}` });
   expect(fetchImpl).toHaveBeenCalledWith(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${pages}`, expect.objectContaining({ headers: { authorization: 'Bearer token' }, signal: expect.any(AbortSignal) }));
-  for (const patch of [{ name: 'other' }, { production_branch: 'preview' }, { subdomain: 'evil.example' }, { subdomain: '../host.pages.dev' }]) {
-    fetchImpl.mockResolvedValueOnce(Response.json({ success: true, result: { ...project, ...patch } }));
-    await expect(verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).rejects.toThrow('Pages project');
+  const refusals: [Response, string][] = [
+    ...[{ name: 'other' }, { production_branch: 'preview' }, { subdomain: 'evil.example' }, { subdomain: '../host.pages.dev' }]
+      .map(patch => [Response.json({ success: true, result: { ...project, ...patch } }), 'Pages project'] as [Response, string]),
+    [Response.json({ success: false, result: project }), 'Pages project'], [new Response('', { status: 403 }), '403']
+  ];
+  for (const [response, message] of refusals) {
+    fetchImpl.mockResolvedValueOnce(response);
+    await expect(verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).rejects.toThrow(message);
   }
-  fetchImpl.mockResolvedValueOnce(Response.json({ success: false, result: project }));
-  await expect(verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).rejects.toThrow('Pages project');
-  fetchImpl.mockResolvedValueOnce(new Response('', { status: 403 }));
-  await expect(verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).rejects.toThrow('403');
 });
 
 describe('Pages deployment revision verification', () => {
   const deploymentId = `${'a'.repeat(40)}-12345-2`, marker = deploymentMarker(deploymentId);
+  const verify = (fetchImpl: typeof fetch, options: { retries?: number; delayMs?: number; timeoutMs?: number } = { retries: 0 }) =>
+    verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, ...options });
   const html = (meta: string) => new Response(`<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`);
   const immutable = () => new Response('', { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
   const page = (meta: string, cacheControl = 'public, max-age=31536000, immutable') => vi.fn<typeof fetch>(async input => String(input).endsWith('.js')
     ? new Response('', { headers: { 'cache-control': cacheControl } }) : html(meta));
   it('accepts HTML with the exact marker for the deployed commit and immutable hashed assets', async () => {
     const fetchImpl = page(marker);
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl })).resolves.toBeUndefined();
+    await expect(verify(fetchImpl, {})).resolves.toBeUndefined();
     expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
   });
 
   it('rejects hashed assets served without immutable caching', async () => {
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: page(marker, 'public, max-age=0, must-revalidate'), retries: 0 })).rejects.toThrow(/immutable/);
+    await expect(verify(page(marker, 'public, max-age=0, must-revalidate'))).rejects.toThrow(/immutable/);
   });
 
   it('rejects stale, missing, quoted-mismatched and failed responses', async () => {
-    const stale = vi.fn(async () => new Response(`<meta ${deploymentMarker(`${'b'.repeat(40)}-12345-1`)} />`));
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: stale, retries: 0 })).rejects.toThrow(/does not contain/);
-    const sameCommitOlderRun = vi.fn(async () => new Response(`<meta ${deploymentMarker(`${'a'.repeat(40)}-12344-1`)} />`));
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: sameCommitOlderRun, retries: 0 })).rejects.toThrow(/does not contain/);
-    const missing = vi.fn(async () => new Response('<meta name="build-deployment" content="" />'));
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: missing, retries: 0 })).rejects.toThrow(/does not contain/);
-    const failed = vi.fn(async () => new Response('unavailable', { status: 503 }));
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: failed, retries: 0 })).rejects.toThrow(/status 503/);
+    for (const [body, status, message] of [
+      [`<meta ${deploymentMarker(`${'b'.repeat(40)}-12345-1`)} />`, 200, /does not contain/], // stale commit
+      [`<meta ${deploymentMarker(`${'a'.repeat(40)}-12344-1`)} />`, 200, /does not contain/], // same commit, older run
+      ['<meta name="build-deployment" content="" />', 200, /does not contain/],
+      ['unavailable', 503, /status 503/]
+    ] as const) await expect(verify(async () => new Response(body, { status }))).rejects.toThrow(message);
   });
 
   it('retries a transient stale response and then succeeds', async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response('<meta name="build-deployment" content="stale" />'))
       .mockResolvedValueOnce(html(marker)).mockResolvedValueOnce(immutable());
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, retries: 1, delayMs: 0 })).resolves.toBeUndefined();
+    await expect(verify(fetchImpl, { retries: 1, delayMs: 0 })).resolves.toBeUndefined();
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it('rejects identifiers that are not commit-run-attempt values', () => {
-    expect(() => deploymentMarker('main')).toThrow(/commit SHA, run ID and run attempt/);
-    expect(() => deploymentMarker('a'.repeat(40))).toThrow(/commit SHA, run ID and run attempt/);
+    for (const id of ['main', 'a'.repeat(40)]) expect(() => deploymentMarker(id)).toThrow(/commit SHA, run ID and run attempt/);
   });
 
   it('retries a transient connection failure and reports exhausted retries', async () => {
     const fetchImpl = vi.fn()
       .mockRejectedValueOnce(new TypeError('connection reset'))
       .mockResolvedValueOnce(html(marker)).mockResolvedValueOnce(immutable());
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, retries: 1, delayMs: 0 })).resolves.toBeUndefined();
+    await expect(verify(fetchImpl, { retries: 1, delayMs: 0 })).resolves.toBeUndefined();
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     const failing = vi.fn().mockRejectedValue(new TypeError('connection reset'));
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl: failing, retries: 1, delayMs: 0 })).rejects.toThrow(/Pages revision verification failed: connection reset/);
+    await expect(verify(failing, { retries: 1, delayMs: 0 })).rejects.toThrow(/Pages revision verification failed: connection reset/);
     expect(failing).toHaveBeenCalledTimes(2);
   });
 
@@ -303,15 +301,13 @@ describe('Pages deployment revision verification', () => {
         }
       }));
     }).mockImplementationOnce(async (_url, init) => {
-      expect(stalledSignal.aborted).toBe(true);
       expect(init!.signal).not.toBe(stalledSignal);
-      expect(init!.signal!.aborted).toBe(false);
+      expect([stalledSignal.aborted, init!.signal!.aborted]).toEqual([true, false]);
       return html(marker);
     }).mockImplementationOnce(async () => immutable());
-    await expect(verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, retries: 1, delayMs: 0, timeoutMs: 20 })).resolves.toBeUndefined();
+    await expect(verify(fetchImpl, { retries: 1, delayMs: 0, timeoutMs: 20 })).resolves.toBeUndefined();
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
-
 });
 
 it('lists exact model-specific hour batches and UTC times, including gaps and omitted nights', () => {

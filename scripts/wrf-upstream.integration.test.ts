@@ -15,6 +15,7 @@ import { completeForecastControlShard, downloadForecastControlReceipts, forecast
 import { UPP_NORTH, UPP_SOUTH } from './fixtures/upp-products.js';
 import { denseFixtureMask, syntheticWholeDomain } from './fixtures/whole-domain.js';
 import { publishUppFixture } from './fixtures/upp-lambert-grib.js';
+import { WRANGLER_CONFIG, okReader, startFixtureWorker } from '../tests/scripts-wrangler.js';
 
 const fixtureRegistry = vi.hoisted(() => new Map<string, ModelDefinition>());
 vi.mock('@av/contracts/models', async importOriginal => {
@@ -26,7 +27,6 @@ const fixtureRuns = [
   { product: UPP_SOUTH, cycleHourUtc: 0 }
 ];
 
-const config = fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url));
 const contractDir = fileURLToPath(new URL('../packages/contracts/', import.meta.url));
 const WRANGLER_LIFECYCLE_MS = 30_000;
 
@@ -85,11 +85,11 @@ it('builds and serves committed private UPP runs in both hemispheres', async ({ 
     const now = Date.now();
     console.error('WRF fixture timing', { phase, phaseMs: now - phaseStartedAt, totalMs: now - startedAt, completedPhases });
   });
-  const { getPlatformProxy, unstable_dev } = await import('wrangler');
+  const { getPlatformProxy } = await import('wrangler');
   const root = await mkdtemp(join(tmpdir(), 'av-upp-upstream-')), persistTo = join(root, 'r2');
   try {
     enterPhase('open R2 proxy');
-    const proxy = await withWranglerDeadline(phase, getPlatformProxy<{ BUCKET: R2Bucket }>({ configPath: config,
+    const proxy = await withWranglerDeadline(phase, getPlatformProxy<{ BUCKET: R2Bucket }>({ configPath: WRANGLER_CONFIG,
       persist: { path: join(persistTo, 'v3') }, remoteBindings: false, envFiles: [] }), late => late.dispose());
     const pins = new Map<string, string>();
     try {
@@ -141,21 +141,9 @@ it('builds and serves committed private UPP runs in both hemispheres', async ({ 
 
     testSignal.throwIfAborted();
     enterPhase('start local Worker');
-    const worker = await withWranglerDeadline(phase, unstable_dev(fileURLToPath(new URL('../apps/api/test/upp-fixture-worker.ts', import.meta.url)), {
-      config, local: true, ip: '127.0.0.1', port: 0, inspectorPort: 0, persist: true, persistTo,
-      vars: { AV_LOCAL_DEVELOPMENT: 'true' }, envFiles: [], logLevel: 'error',
-      experimental: { disableExperimentalWarning: true, disableDevRegistry: true, watch: false, enableContainers: false }
-    }), late => late.stop());
+    const worker = await withWranglerDeadline(phase, startFixtureWorker('upp-fixture-worker.ts', persistTo), late => late.stop());
     try {
-      const origin = `http://${worker.address}:${worker.port}`;
-      const read = async (path: string) => {
-        const signal = AbortSignal.any([testSignal, AbortSignal.timeout(5_000)]);
-        const response = await fetch(origin + path, { signal }).catch(error => {
-          throw new Error(`WRF fixture request failed for ${path}`, { cause: error });
-        });
-        expect(response.status, response.ok ? path : await response.clone().text()).toBe(200);
-        return response;
-      };
+      const read = okReader(`http://${worker.address}:${worker.port}`, testSignal);
       for (const { product } of fixtureRuns) {
         enterPhase(`probe ${product.modelId}`);
         const model = product.modelId, buildId = pins.get(model)!, endpoint = `/v1/models/${model}`;
@@ -178,8 +166,7 @@ it('builds and serves committed private UPP runs in both hemispheres', async ({ 
         const rotation = prepareGridGeometry(product.grid).rotationAndMetrics(point.lat, point.lon)!;
         const { east, north } = gridVectorToEarth(16, 11, rotation);
         const firstLevel = column.levels[0]!;
-        expect(firstLevel.uWindMps).toBe(Math.round(east * 100) / 100);
-        expect(firstLevel.vWindMps).toBe(Math.round(north * 100) / 100);
+        expect([firstLevel.uWindMps, firstLevel.vWindMps]).toEqual([Math.round(east * 100) / 100, Math.round(north * 100) / 100]);
         const virtualTemperature = 286.15 * (1 + 0.61 * 0.007);
         const omega = -0.5 * 95_000 * 9.80665 / (287.05 * virtualTemperature);
         expect(Math.abs(firstLevel.omegaPaS! - omega)).toBeLessThan(0.051);
