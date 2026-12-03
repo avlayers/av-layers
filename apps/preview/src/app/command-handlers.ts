@@ -78,11 +78,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   /** Stores one ⋯ switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
-  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>): void => {
+  /** A ⋯ switch that redraws the Field replaces the history entry; a Field or reference pick pushes one. */
+  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>, mode: 'push' | 'replace' = 'push'): void => {
     live.timeline?.cancelGesture();
     writer.intent({ ...patch, liftVisible: true, peeking: false });
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
-    ops.updateOverlay(); ops.syncChannels(); ops.writeUrl('push');
+    ops.updateOverlay(); ops.syncChannels(); ops.writeUrl(mode);
     if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
   };
 
@@ -164,7 +165,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     setTerrainWave(terrainWave) {
       writer.intent({ terrainWave });
       saveMore({ terrainWave });
-      if (rowField(chosen()) === 'bl-convergence') commands.selectLayer('bl-convergence');
+      if (rowField(chosen()) !== 'bl-convergence') return;
+      const layer = convergenceLayer(terrainWave);
+      showLayer({ customLayer: validatedCustomLayer(ctx.build(), layer), requestedLayer: layer }, 'replace');
     },
     setPeeking(peeking) {
       if (ctx.intent().peeking === peeking) return;

@@ -542,8 +542,11 @@ it('keeps the ⋯ switches for every Field, through Back, and draws Convergence 
   expect(intent().requestedLayer).toBe('bl-w');
   test.app.commands.toggleWeatherLayer('isobars');
   test.app.commands.setAscentOnly(false);
+  const pushes = test.writes.filter(write => write.mode === 'push').length;
   test.app.commands.setTerrainWave(false);
   expect(intent().requestedLayer).toBe('bl-convergence');
+  // The switch adds no Back step.
+  expect(test.writes.filter(write => write.mode === 'push').length).toBe(pushes);
   for (const field of ['lift', 'thermal-velocity', 'star-rating', 'bl-convergence'] as const) {
     test.app.commands.selectLayer(field);
     expect(switches(), field).toEqual([true, true, false, false]);
@@ -555,6 +558,9 @@ it('keeps the ⋯ switches for every Field, through Back, and draws Convergence 
   window.dispatchEvent(new Event('popstate'));
   await until(() => expect(intent().requestedLayer).toBe('bl-convergence'));
   expect(switches()).toEqual([true, true, false, false]);
+  // Once Auto settles, the entry says what the view shows.
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await until(() => expect(test.location.search).toMatch(/layer=bl-convergence.*isobars=1/));
   // Switched off Convergence, Terrain and wave waits for it.
   test.app.commands.selectLayer('lift');
   test.app.commands.setTerrainWave(true);

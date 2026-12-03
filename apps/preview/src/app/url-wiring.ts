@@ -56,7 +56,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         writer.intent({
           reference: urlState.reference, requestedLayer,
           customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== cur.model)),
-          opacityChoices: { ...cur.opacityChoices, ...display.opacityChoices },
+          // The entry's opacity is keyed to its theme, so it applies only while that theme shows.
+          opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
         });
         ops.syncChannels();
@@ -77,7 +78,11 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, committed.validTime);
           ops.updateTimeUi(); ops.updateOverlay();
         }
-      } finally { ops.openPendingSite(); history.endRestore(change); }
+      } finally {
+        ops.openPendingSite(); history.endRestore(change);
+        // The entry now carries the ⋯ settings the view kept, so a reload or a shared link shows what is on screen.
+        ops.writeUrl('replace');
+      }
     }
   };
 }
