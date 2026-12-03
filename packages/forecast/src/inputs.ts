@@ -1,4 +1,6 @@
 import {
+  isConvergenceLayer,
+  isStarRatingLayer,
   LAYER_IDS,
   NORMALIZED_INPUTS,
   sameGrid,
@@ -29,8 +31,8 @@ export type AuxLevels = Partial<Record<AuxLevelId, readonly (AuxField | undefine
  * - `'isobaric'`: shared pressures (`pressureLevelsHpa`).
  * - `'model-levels'`: per-column pressures (`pressurePa` + `missing.pressure`).
  *
- * Precipitation arrays (`precipitationMmPerHour` + `missing.precipitation`) are required only
- * when `'precip-rate'` is included in the product's layers.
+ * Precipitation arrays (`precipitationMmPerHour` + `missing.precipitation`) are required when
+ * the layers include `'precip-rate'`, a convergence layer or a star-rating layer.
  */
 interface FrameFields {
   cycle: string;
@@ -150,7 +152,8 @@ export function validateNormalizedFrame(
     levelCount = pressurePa.length;
   }
 
-  const requiresPrecipitation = layers.includes('precip-rate');
+  // The convergence gate and the star rating read rain too.
+  const requiresPrecipitation = layers.some(layer => layer === 'precip-rate' || isConvergenceLayer(layer) || isStarRatingLayer(layer));
 
   const fields = [
     frame.terrainM, frame.surfacePressurePa, frame.temp2mK, frame.specificHumidity2mKgKg,

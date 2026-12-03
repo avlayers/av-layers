@@ -2,7 +2,9 @@ import { expect, it } from 'vitest';
 import { CLOUD_SUPPORT_MASK, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID,
   setBit, sparseCoverageFromDense, sparseCoverageLookup, type CoverageMask, type Grid, type LayerId } from '@av/contracts';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { requiredAuxiliaryFields } from './direct-scalars.js';
 import { deriveFrame } from './frame.js';
+import { validateNormalizedFrame } from './inputs.js';
 import { prepareNativeProfiles } from './native-fields.js';
 import { readProfileRecord } from './profile-pack.js';
 import type { AuxField } from './inputs.js';
@@ -73,6 +75,49 @@ it.each(['surface-temperature', 'level-temperature', 'level-height', 'surface-pr
     expect(fields['bl-mean-wind-u']!.flags[slot]).toBe(missing === 'level-height' ? STATUS_UNAVAILABLE : STATUS_VALID);
   }
 );
+
+it('gates native thermals on darkness whichever other layers are requested', () => {
+  const { frame, mask, coverage } = fixture(3), slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
+  const alone = deriveFrame(frame, mask, { layers: ['thermal-velocity', 'thermal-top-msl'], nativeCoverage: coverage });
+  const withLift = deriveFrame(frame, mask, { layers: ['thermal-velocity', 'thermal-top-msl', 'usable-lift-agl'], nativeCoverage: coverage });
+  expect(alone['thermal-velocity']!.values[slot]).toBe(0);
+  expect(alone['thermal-velocity']!.values).toEqual(withLift['thermal-velocity']!.values);
+  expect(alone['thermal-top-msl']!.values).toEqual(withLift['thermal-top-msl']!.values);
+});
+
+it('asks the source for everything the star rating reads, and requires rain for it and convergence', () => {
+  const stars = requiredAuxiliaryFields(['star-rating', 'star-rating-reason']);
+  expect(stars.surface).toEqual(['u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'cloudLowPct']);
+  expect(stars.levels).toEqual(expect.arrayContaining(['spfhKgKg', 'rhPercent', 'uWindMps', 'vWindMps']));
+  for (const layers of [['star-rating'], ['bl-convergence']] as LayerId[][]) {
+    const { frame } = fixture();
+    delete frame.precipitationMmPerHour; delete frame.missing.precipitation;
+    expect(() => validateNormalizedFrame(frame, frame.activeIndices, frame.grid, frame.hgtM.length, layers)).toThrow();
+  }
+});
+
+it('rates the strongest level wind inside the climb, not only the summaries around it', () => {
+  const heights = [200, 600, 900, 1200, 1600, 2000, 2600, 3200];
+  const rate = (jetMps: number) => {
+    const { frame, mask, coverage } = fixture(), n = frame.activeIndices.length;
+    const values = (value: number) => new Float32Array(n).fill(value), aux = (value: number): AuxField => ({ values: values(value), missing: new Uint8Array(n) });
+    // Dry-adiabatic 1 K cooler than the parcel to 2 km, isothermal above: a deep climb with one thin jet inside it.
+    const temps = heights.map(h => 30 - 9.8 * (Math.min(h, 2000) - 100) / 1000 - 1);
+    frame.precipitationMmPerHour!.fill(0); frame.temp2mK.fill(303.15);
+    frame.hgtM = heights.map(values); frame.tempK = temps.map(t => values(t + 273.15));
+    frame.pressureLevelsHpa = heights.map(h => 1000 * Math.exp(-h / 8400));
+    frame.missing.hgt = heights.map(() => new Uint8Array(n)); frame.missing.temp = heights.map(() => new Uint8Array(n));
+    frame.auxLevels = { rhPercent: heights.map(() => aux(50)), uWindMps: heights.map(h => aux(h === 1600 ? jetMps : 4)), vWindMps: heights.map(() => aux(0)) };
+    const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
+    const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
+    return { stars: fields['star-rating']!.values[slot]!, top: fields['thermal-top-msl']!.values[slot]! };
+  };
+  // 12 m/s at one level moves the boundary-layer mean too little to cost a star on its own.
+  const calm = rate(4), jet = rate(12);
+  expect(calm.top).toBeGreaterThan(2000);
+  expect(jet.top).toBe(calm.top);
+  expect(jet.stars).toBeLessThan(calm.stars - 2);
+});
 
 it('keeps positive thermal velocity below the map sink threshold', () => {
   const { frame, mask, coverage } = fixture();

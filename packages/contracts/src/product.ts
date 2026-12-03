@@ -2,7 +2,7 @@ import z from 'zod';
 import { gridSchema } from './grid-schema.js';
 import { normalizeLon, prepareGridGeometry, type Grid } from './geometry.js';
 import { MAX_NATIVE_ZOOM, MAX_SAMPLE_VALUES, MAX_FORECAST_SHARDS, RESOLUTION_TIERS } from './format.js';
-import { LAYER_IDS, type LayerId } from './layers.js';
+import { isConvergenceLayer, isStarRatingLayer, LAYER_IDS, type LayerId } from './layers.js';
 
 const capabilitiesSchema = z.object({
   verticalCoordinate: z.enum(['isobaric', 'model-levels']),
@@ -156,6 +156,9 @@ const productConfigSchema = z.object({
   label: z.string().min(1), attribution: z.string().min(1),
   layers: z.array(z.enum(LAYER_IDS)).min(1).max(LAYER_IDS.length).refine(
     layers => new Set(layers).size === layers.length, 'Product requires unique scalar layers'
+  ).refine(
+    layers => layers.includes('precip-rate') || !layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)),
+    'Convergence and star rating read rain, so the product requires precip-rate'
   ).readonly(),
   capabilities: capabilitiesSchema,
   execution: modelExecutionSchema.extend({
