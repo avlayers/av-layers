@@ -3,11 +3,13 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
+import type { UnitSystem } from '@av/client';
+import { cumulativeM, distanceText, MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
 const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow', START = 'av-route-start', GOAL = 'av-route-goal';
-const LAYERS = [CASING, LINE, READING, WIND, ARROWS, MID, TP, LABEL, CURSOR];
+const LEG = 'av-route-leg';
+const LAYERS = [CASING, LINE, READING, WIND, ARROWS, LEG, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
 /** A leg shorter than this on screen shows no insert handle; a finger needs a longer leg to tell it from its ends. */
@@ -53,6 +55,7 @@ export class RouteEditor implements MapChannel {
   private gesture: Gesture | null = null;
   private consumedUntil = 0;
   private theme: MapTheme;
+  private units: UnitSystem = 'metric';
   private drawing: HTMLElement | null = null;
   private drawDone: (() => void) | null = null;
   private destroyed = false;
@@ -265,6 +268,7 @@ export class RouteEditor implements MapChannel {
   }
 
   update(view: ChannelView): void {
+    if (view.units !== this.units) { this.units = view.units as UnitSystem; this.render(); }
     if (view.theme === this.theme) return;
     this.theme = view.theme;
     if (!this.options.map.getLayer(LINE)) return;
@@ -279,6 +283,8 @@ export class RouteEditor implements MapChannel {
     if (map.hasImage(CHEVRON)) map.updateImage(CHEVRON, chevron(c.line));
     if (map.hasImage(WIND_ARROW)) map.updateImage(WIND_ARROW, windArrow(c.line, c.casing));
     map.setPaintProperty(WIND, 'text-color', c.text);
+    map.setPaintProperty(LEG, 'text-color', c.text);
+    map.setPaintProperty(LEG, 'text-halo-color', c.casing);
     map.setPaintProperty(WIND, 'text-halo-color', c.casing);
   }
 
@@ -320,19 +326,25 @@ export class RouteEditor implements MapChannel {
     if (!map.hasImage(WIND_ARROW)) map.addImage(WIND_ARROW, windArrow(c.line, c.casing), { pixelRatio: 2 });
     if (!map.hasImage(START)) map.addImage(START, startMark(), { pixelRatio: 2 });
     if (!map.hasImage(GOAL)) map.addImage(GOAL, goalMark(), { pixelRatio: 2 });
-    const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
+    const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'], route: FilterSpecification = ['==', ['get', 'kind'], 'route'];
     // Thicker on a phone, to read in sunlight and take a finger.
-    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
-    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
+    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
+    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
     // A hazard or no-lift stretch draws wider, so it stands out without its colour.
     const width = finger ? 4 : 3;
     map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: line, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'strong'], width + 3, width] } });
-    // Above the line, clear of its chevrons and handles.
+    // Beside each leg on the side its length label leaves free, clear of its chevrons and handles.
     map.addLayer({ id: WIND, type: 'symbol', source: READING_SOURCE, filter: ['==', ['geometry-type'], 'Point'], layout: {
       'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
-      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [1.3, 0], 'text-allow-overlap': true
-    }, paint: { 'icon-translate': [0, -24], 'text-translate': [0, -24], 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
-    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: line, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
+      'icon-offset': ['get', 'iconOffset'], 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
+      'text-anchor': ['get', 'textAnchor'], 'text-offset': ['get', 'textOffset'], 'text-allow-overlap': true
+    }, paint: { 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
+    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: route, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
+    // Each leg's length along it, small and above the line; it gives way where legs crowd.
+    map.addLayer({ id: LEG, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'leg'], layout: {
+      'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 12 : 11,
+      'text-offset': [0, -1.1], 'text-padding': 4
+    }, paint: { 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     map.addLayer({ id: MID, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'mid'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': c.line } });
     const ends: ExpressionSpecification = ['!=', ['get', 'role'], 'tp'];
     map.addLayer({ id: TP, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], paint: {
@@ -349,7 +361,11 @@ export class RouteEditor implements MapChannel {
 
   private features(): GeoJSON.FeatureCollection {
     const pts = this.points, features: GeoJSON.Feature[] = [];
-    if (pts.length >= 2) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
+    if (pts.length >= 2) features.push({ type: 'Feature', properties: { kind: 'route' }, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
+    const along = cumulativeM(pts);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      features.push({ type: 'Feature', properties: { kind: 'leg', label: distanceText(along[i + 1]! - along[i]!, this.units) }, geometry: { type: 'LineString', coordinates: [[pts[i]!.lon, pts[i]!.lat], [pts[i + 1]!.lon, pts[i + 1]!.lat]] } });
+    }
     const map = this.options.map, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     // No insert handles once the route holds the most turnpoints.
     for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
@@ -544,6 +560,30 @@ export class RouteEditor implements MapChannel {
     if (this.gesture || this.drawing) return;
     const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
     this.container.style.cursor = hit ? (hit.kind === 'tp' ? 'grab' : 'copy') : '';
+  };
+}
+
+/** How far a leg's wind mark sits off the line, px: the arrow, then its figure beyond it. */
+const WIND_OFF_PX = 22, WIND_TEXT_PX = 36, TEXT_EM = 12;
+
+/**
+ * Where a leg's wind mark sits: on the screen-lower side of the leg (the side its length label doesn't take), as the
+ * symbol layer's properties. The arrow's offset is given in its own rotated frame, as MapLibre applies it.
+ */
+export function windMarkPlacement(a: Turnpoint, b: Turnpoint, towardDeg: number): { toward: number; iconOffset: [number, number]; textOffset: [number, number]; textAnchor: string } {
+  // North-up map: east is +x and north is −y on screen, near enough over one leg.
+  let dx = (b.lon - a.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), dy = a.lat - b.lat;
+  const length = Math.hypot(dx, dy) || 1;
+  dx /= length; dy /= length;
+  let nx = -dy, ny = dx;
+  if (ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nx < 0)) { nx = -nx; ny = -ny; }
+  const t = towardDeg * Math.PI / 180, sx = nx * WIND_OFF_PX, sy = ny * WIND_OFF_PX;
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return {
+    toward: towardDeg,
+    iconOffset: [round(sx * Math.cos(t) + sy * Math.sin(t)), round(-sx * Math.sin(t) + sy * Math.cos(t))],
+    textOffset: [round(nx * WIND_TEXT_PX / TEXT_EM), round(ny * WIND_TEXT_PX / TEXT_EM)],
+    textAnchor: nx > 0.6 ? 'left' : nx < -0.6 ? 'right' : 'top'
   };
 }
 

@@ -5,7 +5,7 @@ import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
-import type { Turnpoint } from './route-model';
+import { distanceText, type Turnpoint } from './route-model';
 import { roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
 import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
@@ -69,7 +69,6 @@ async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void>
   const points = actions.waypoints(), { download, routeFile } = await import('./route-export');
   download(routeFile(format, await points));
 }
-const distanceText = (m: number, units: UnitSystem) => units === 'imperial' ? `${(m / 1609.344).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / 1.609344)} mph` : `${kmh} km/h`;
 
 type GlyphId = Parameters<typeof Glyph>[0]['id'];

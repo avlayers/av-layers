@@ -1,3 +1,5 @@
+import type { UnitSystem } from '@av/client';
+
 /** A turnpoint; `name` is a launch's name when the point snapped to one. */
 export interface Turnpoint {
   readonly lat: number;
@@ -173,4 +175,10 @@ export function simplify(points: readonly (readonly [number, number])[], toleran
     if (worst > tolerance) { keep[worstAt] = 1; stack.push([first, worstAt], [worstAt, last]); }
   }
   return points.filter((_, i) => keep[i]);
+}
+
+/** A distance as the planner shows it: one decimal under 100, whole above. */
+export function distanceText(m: number, units: UnitSystem): string {
+  const value = units === 'imperial' ? m / 1609.344 : m / 1000;
+  return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${units === 'imperial' ? 'mi' : 'km'}`;
 }

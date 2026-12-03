@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { timeZoneOffsetMinutesAt, type PinnedBuild, type UnitSystem } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
-import { RouteEditor } from './route-editor';
+import { RouteEditor, windMarkPlacement } from './route-editor';
 import { RouteForecast } from './route-forecast';
 import { groundAlong, releaseGround } from './route-ground';
 import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, type Turnpoint } from './route-model';
@@ -20,6 +20,8 @@ const GROUND_SAMPLES = 200;
 const GROUND_ZOOM = 11;
 /** The opening line and the point card's first leg stay this short however far out the map is. */
 const FIRST_LEG_MAX_M = 100_000;
+/** A view narrower than this opens the planner zoomed out to about the wider width. */
+const MIN_VIEW_M = 15_000, OPEN_VIEW_M = 40_000;
 
 const readSpeed = (): number => {
   try { const value = Number(localStorage.getItem(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; } catch { return DEFAULT_SPEED_KMH; }
@@ -145,7 +147,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
       // Calm legs stay bare; the arrow shows where the wind blows, the figure its speed.
       if (leg.towardDeg === null || leg.speedMps === null || leg.speedMps < CALM_MPS) return;
       const at = pointAlong(p.points, p.cumulative, p.cumulative[i]! + (p.cumulative[i + 1]! - p.cumulative[i]!) / 4);
-      features.push({ type: 'Feature', properties: { toward: leg.towardDeg, label: `${displayedWindSpeed(leg.speedMps, units) ?? 0} ${windSpeedUnitLabel(units)}` }, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } });
+      features.push({
+        type: 'Feature', geometry: { type: 'Point', coordinates: [at.lon, at.lat] },
+        properties: { ...windMarkPlacement(p.points[i]!, p.points[i + 1]!, leg.towardDeg), label: `${displayedWindSpeed(leg.speedMps, units) ?? 0} ${windSpeedUnitLabel(units)}` }
+      });
     });
     editor.setReading(features);
   });
@@ -250,12 +255,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
 }
 
 /** The opening route: across the map clear of the top bar and the strip, a fifth of its width each side of the centre. */
-function defaultLine(map: Map): Turnpoint[] {
+function defaultLine(map: Map, scale = 1): Turnpoint[] {
   const box = map.getContainer().getBoundingClientRect(), doc = map.getContainer().ownerDocument;
   const top = (doc.querySelector('#topbar')?.getBoundingClientRect().bottom ?? box.top) - box.top;
   const bottom = (doc.querySelector('#route-strip')?.getBoundingClientRect().top ?? box.top + box.height * 0.6) - box.top;
   const y = (top + bottom) / 2;
-  const [a, b] = [box.width * 0.3, box.width * 0.7].map(x => { const at = map.unproject([x, y]).wrap(); return { lat: at.lat, lon: at.lng }; });
+  // `scale`: the map is about to zoom out about its centre by this factor; place the line where it will land.
+  const cx = box.width / 2, cy = box.height / 2;
+  const [a, b] = [box.width * 0.3, box.width * 0.7].map(x => { const at = map.unproject([cx + (x - cx) * scale, cy + (y - cy) * scale]).wrap(); return { lat: at.lat, lon: at.lng }; });
   return [a!, shortened(a!, b!)];
 }
 
@@ -294,7 +301,14 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     planner.update(ctx.intent());
     deps.opened(true);
     // The strip exists now: place the default line clear of it, before the caller writes the URL.
-    if (!given) { const line = defaultLine(map); planner.replace(line); remember(line); }
+    if (!given) {
+      // Zoomed in on a hill, there's no room for a cross-country line: the map steps out, and the line is placed
+      // where it lands once the ease ends, so it grows with the map rather than moving.
+      const widthM = cumulativeM([map.unproject([0, 0]), map.unproject([map.getContainer().clientWidth, 0])].map(at => ({ lat: at.lat, lon: at.lng }))).at(-1) ?? 0;
+      const scale = widthM > 0 && widthM < MIN_VIEW_M ? OPEN_VIEW_M / widthM : 1;
+      if (scale > 1) map.easeTo({ zoom: map.getZoom() - Math.log2(scale), bearing: 0, pitch: 0, duration: 450 });
+      const line = defaultLine(map, scale); planner.replace(line); remember(line);
+    }
     else if (fit) fitRoute(map, points);
   }
 
