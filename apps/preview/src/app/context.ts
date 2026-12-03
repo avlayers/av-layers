@@ -17,6 +17,7 @@ import type { PresentationClock } from './presentation-clock';
 import { createStartup, safeStorage } from './startup';
 import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
+import type { RouteWiring } from '../features/route/route-types';
 
 /** The parts created on `start`, once the map exists; null before start and after disposal. */
 interface LiveParts {
@@ -31,6 +32,7 @@ interface LiveParts {
   point: PointWiring | null;
   timeline: CompactTimeline | null;
   locationController: ReturnType<typeof createLocationController> | null;
+  route: RouteWiring | null;
   channels: MapChannel[];
 }
 
@@ -52,7 +54,7 @@ export function createPreviewContext(given?: Services) {
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
     map: null, camera: null, overlay: null, clock: null, sky: null, seam: null, sites: null,
-    wind: null, point: null, timeline: null, locationController: null, channels: []
+    wind: null, point: null, timeline: null, locationController: null, route: null, channels: []
   };
   const state = {
     admissionEpoch: 0, rasterPending: false, windPending: false,

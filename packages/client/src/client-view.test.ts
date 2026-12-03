@@ -339,3 +339,4 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({ 'star-rating': cell(null, 'unavailable') })).toMatch(/^Stars unavailable · /);
   expect(summary({})).not.toContain('★');
 });
+

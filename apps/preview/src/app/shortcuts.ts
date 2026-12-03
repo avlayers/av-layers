@@ -27,6 +27,8 @@ interface ShortcutOptions {
   readonly zoom?: { in(): void; out(): void; owns(target: Node): boolean };
   /** Whether single-character keys are on; Escape, the arrows and Page Up/Down always work. */
   readonly singleKeys?: () => boolean;
+  /** Escape in the route planner: cancels a drag or stroke, then clears the selected turnpoint. */
+  readonly route?: { escape(): boolean };
 }
 
 /** A pressed Latin letter, upper case, by its character, or by its key position on a non-Latin layout. */
@@ -94,6 +96,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'C': if (cur.requestedLayer !== ALL_MOTION_LAYER) commands.selectLayer('bl-convergence'); return true;
       case 'K': commands.selectLayer('star-rating'); return true;
       case 'V': commands.selectPreviousField(); return true;
+      case 'X': commands.toggleRoute(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
       case 'A':
         if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
@@ -110,7 +113,7 @@ export function installShortcuts(options: ShortcutOptions): void {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       // Focus inside the closing popover returns to its summary instead of falling to <body>.
-      if (options.popovers.closeTop(event.target)) event.preventDefault();
+      if (options.popovers.closeTop(event.target) || options.route?.escape()) event.preventDefault();
       else if (point.isOpen() && !insidePointBody(event.target)) {
         point.back();
         event.preventDefault();

@@ -53,6 +53,8 @@ export interface PreviewCommands {
   toggleFavoriteSite(): void;
   /** Runs a point card action: the Windgram, or its Models view. */
   pointAction(id: PointActionId): void;
+  /** Opens or closes the route planner (X). */
+  toggleRoute(): void;
   closePoint(): void;
   refreshPointDiagnostics(): void;
 }
