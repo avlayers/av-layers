@@ -104,7 +104,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const trigger = root.querySelector<HTMLElement>('#point-info-trigger');
     if (!card || !trigger || !('offsetWidth' in trigger)) return;
     const width = trigger.offsetWidth;
-    if (width > 0) card.style?.setProperty?.('--av-bar-reserve-right', `${Math.ceil(width + 8)}px`);
+    if (width > 0) card.style?.setProperty?.('--av-wg-bar-reserve-right', `${Math.ceil(width + 8)}px`);
   };
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();

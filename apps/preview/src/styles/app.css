@@ -361,7 +361,6 @@
     height: 40px;
     padding: 0 12px;
     border: 0;
-    outline: 0;
     background: transparent;
     color: inherit;
     font: inherit;
@@ -734,8 +733,8 @@
 
   /* Zero-Header-Row Point Windgram Card + Compact Bottom-Right Info Tooltip */
   #point-card {
-    --av-chart-max-height: min(520px, max(140px, calc(100dvh - 176px)));
-    --av-bar-reserve-right: 146px;
+    --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 176px)));
+    --av-wg-bar-reserve-right: 146px;
     position: absolute;
     z-index: 6;
     top: 58px;
@@ -825,7 +824,7 @@
   }
   .point-action::before { content: ''; position: absolute; inset: -3px -2px; }
   .point-action:hover { background: #e1e8f0; }
-  .point-action[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+  .point-action[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
   #app[data-chrome="dark"] .point-summary { background: #111b27; color: #e2e8f0; box-shadow: 0 8px 24px #00000070, 0 0 0 1px #29384c; }
   #app[data-chrome="dark"] .point-summary-sub, #app[data-chrome="dark"] .point-ref, #app[data-chrome="dark"] .point-muted,
   #app[data-chrome="dark"] .point-line-lead, #app[data-chrome="dark"] .point-summary-failed { color: #94a3b8; }
@@ -847,7 +846,7 @@
   #point-status {
     flex: none;
     margin: 4px 2px 0;
-    padding-right: var(--av-bar-reserve-right, 146px);
+    padding-right: var(--av-wg-bar-reserve-right, 146px);
     color: #526170;
     font-size: 11.5px;
     line-height: 1.35;
@@ -960,14 +959,14 @@
   table { width: 100%; border-collapse: collapse; font-size: 11px; }
   th, td { padding: 3px 4px; border-bottom: 1px solid #e6ebf0; text-align: left; white-space: nowrap; }
   th { color: #6b7785; font-weight: 650; }
-  /* Focus rings inside clipping boxes, and on the full-bleed map canvas, draw inward. */
-  :is(#models, #reference, #layer-picker, #point-body) :focus-visible,
-  #point-body:focus-visible, .capsule-key-trigger:focus-visible, .maplibregl-canvas:focus-visible { outline-offset: var(--av-focus-inset); }
+  /* Focus rings inside clipping boxes draw inward. */
+  :is(#models, #reference, #layer-picker, #point-body, #site-search-panel) :focus-visible,
+  #point-body:focus-visible, .capsule-key-trigger:focus-visible { outline-offset: var(--av-focus-inset); }
   /* One ring: MapLibre's focus glow gives way to the base outline. */
   .maplibregl-ctrl-attrib-button:focus { box-shadow: none; }
   /* MapLibre keeps its own attribution link colour. */
   a:where(:not(.maplibregl-ctrl-attrib a)) { color: #1c6b8a; }
-  /* Above the dock, and on a phone above the Field row; `#map` outranks MapLibre's own sheet, which loads later. */
+  /* Above the dock, and on a phone above the Field row. */
   #map .maplibregl-ctrl-bottom-left, #map .maplibregl-ctrl-bottom-right { bottom: var(--row-clearance, var(--dock-clearance, 0px)); }
 
   @media (max-width: 760px) {
@@ -983,7 +982,7 @@
     }
     .point-summary .point-summary-tail { display: none; }
     #point-card {
-      --av-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - 128px) - 38px)));
+      --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - 128px) - 38px)));
       top: auto;
       left: max(8px, env(safe-area-inset-left));
       right: max(8px, env(safe-area-inset-right));
@@ -995,7 +994,7 @@
 
   @media (max-width: 520px) {
     #point-card {
-      --av-bar-reserve-right: 26px;
+      --av-wg-bar-reserve-right: 26px;
     }
     #point-status {
       padding-right: 28px;
@@ -1057,7 +1056,6 @@
     border-radius: 9px; background: #fff; box-shadow: 0 8px 24px rgb(15 23 42 / 0.18); font-size: 12px;
   }
   .shortcut-help-title { margin: 0 0 6px; font-weight: 700; }
-  .shortcut-help-body:focus { outline: none; }
   .shortcut-help-body dl { margin: 6px 0 0; display: grid; gap: 3px; }
   .shortcut-help-body dl > div { display: grid; grid-template-columns: 104px 1fr; gap: 6px; align-items: baseline; }
   .shortcut-help-body dl > div.is-off { opacity: 0.45; }
@@ -1087,7 +1085,7 @@
   .row-toggle:hover:not(:disabled):not(.is-on) { background: var(--av-surface-hover); color: var(--av-text-strong); }
   .row-toggle.is-on { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
   .row-toggle.is-loading svg { opacity: 0.6; animation: row-loading 0.9s ease-in-out infinite alternate; }
-  .row-toggle.is-blocked, .row-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+  .row-toggle.is-blocked, .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
   @keyframes row-loading { from { opacity: 0.35; } to { opacity: 1; } }
   #more-menu { position: relative; }
   #more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
@@ -1211,7 +1209,7 @@
   @media (max-width: 760px) {
     /* The expanded Windgram stops below the top bar on short phones. */
     #point-card {
-      --av-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - var(--row-clearance) - 64px) - 38px)));
+      --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - var(--row-clearance) - 64px) - 38px)));
       max-height: min(56dvh, calc(100dvh - var(--row-clearance) - 64px));
     }
   }

@@ -97,6 +97,8 @@ a press outside closes the top popover and returns focus.
 - Selectors: class and attribute only, at most `0,2,0`; no IDs; `.is-*`
   classes become ARIA or data attributes.
 - `!important` only in `base.css`.
+- Disabled opacity everywhere from `--av-disabled` (timeline, wind controls,
+  AGL/MSL and the Ascent switch still use their own).
 - Every control's hit area at least 44 px, padded by `::before`.
 - Swatches pass data colours as `--swatch-bg` and `--swatch-ink`.
 - Every popover is a `details` on the dismiss stack; document `keydown` and
