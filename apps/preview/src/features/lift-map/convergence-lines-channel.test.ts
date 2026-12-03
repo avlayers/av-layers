@@ -24,17 +24,18 @@ function build(spacingM = 3000): PinnedBuild {
 }
 
 function fixture(scene: () => FieldScene | null = () => null) {
+  const handlers: Record<string, () => void> = {}, at = { west: -118 };
   const map = {
-    on: () => {}, off: () => {}, getZoom: () => 8, isMoving: () => false,
-    getBounds: () => ({ getWest: () => -118, getEast: () => -117, getSouth: () => 32, getNorth: () => 33 }),
+    on: (event: string, handler: () => void) => { handlers[event] = handler; }, off: () => {}, getZoom: () => 8, isMoving: () => false,
+    getBounds: () => ({ getWest: () => at.west, getEast: () => at.west + 1, getSouth: () => 32, getNorth: () => 33 }),
     getCenter: () => ({ lng: -117.5, lat: 32.5 })
   };
   const requests: FieldViewRequest[] = [], resolves: ((mosaic: FieldMosaic) => void)[] = [];
-  const source = { load: vi.fn((request: FieldViewRequest) => { requests.push(request); return new Promise<FieldMosaic>(resolve => resolves.push(resolve)); }) };
+  const source = { load: vi.fn((request: FieldViewRequest) => { requests.push(request); return new Promise<FieldMosaic>(resolve => resolves.push(resolve)); }), warm: vi.fn(async (_request: FieldViewRequest) => {}) };
   const lines: unknown[] = [];
   const channel = new ConvergenceLinesChannel(map as unknown as Map, source, scene, view, { show: shown => lines.push(shown), destroy: () => {} });
   const mosaic = (frame: string, release = vi.fn()): FieldMosaic => ({ buildId: 'b', frame, layer: 'bl-convergence', stride: 1, originX: 0, originY: 0, width: 2, height: 2, scale: 1000, offset: 32768, values: new Uint16Array(4).fill(33000), flags: new Uint8Array(4), bytes: 12, release });
-  return { channel, requests, resolves, lines, mosaic };
+  return { channel, requests, resolves, lines, mosaic, source, pan: (west: number) => { at.west = west; handlers.moveend!(); } };
 }
 
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -129,4 +130,32 @@ it('draws no lines on a grid coarser than 12 km', () => {
   f.channel.update({ ...view, convergenceLinesVisible: true });
   f.channel.follow({ build: coarse, layer: 'usable-lift-agl', frame: coarse.manifest.frames[0]!.id! });
   expect(f.requests).toHaveLength(0);
+});
+
+it('keeps the hour\'s lines through a pan until the new view\'s are traced', async () => {
+  const f = fixture(), b = build(), frame = b.manifest.frames[0]!.id!;
+  f.channel.update({ ...view, convergenceLinesVisible: true });
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame });
+  expect(f.requests[0]!.priority).toBe('foreground');
+  f.resolves[0]!(f.mosaic(frame));
+  await settle();
+  const drawn = f.lines.length;
+  f.pan(-110);
+  expect(f.requests).toHaveLength(2);
+  expect(f.lines).toHaveLength(drawn);
+  f.resolves[1]!(f.mosaic(frame));
+  await settle();
+  expect(f.lines).toHaveLength(drawn + 1);
+  expect(f.lines.at(-1)).toMatchObject({ mosaic: { frame } });
+});
+
+it('fetches the next few intended hours once the selected hour is traced', async () => {
+  const f = fixture(), b = build(), frames = b.manifest.frames.map(frame => frame.id!);
+  f.channel.update({ ...view, convergenceLinesVisible: true });
+  f.channel.preferFrames(frames);
+  f.channel.follow({ build: b, layer: 'usable-lift-agl', frame: frames[0]! });
+  expect(f.source.warm).not.toHaveBeenCalled();
+  f.resolves[0]!(f.mosaic(frames[0]!));
+  await settle(); await settle();
+  expect(f.source.warm.mock.calls.map(([request]) => [request.frame, request.priority])).toEqual(frames.slice(1, 4).map(frame => [frame, 'background']));
 });

@@ -1,4 +1,4 @@
-import { isGlobeView, normalizePoint, watchBuildExpiry } from '@av/client';
+import { isGlobeView, normalizePoint, watchBuildExpiry, type PinnedBuild } from '@av/client';
 import { createForecastSession } from '../features/forecast/forecast-session';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
@@ -8,6 +8,7 @@ import type { DiscoveryHandoff } from './discovery-handoff';
 export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, handoff: DiscoveryHandoff | null = null): ReturnType<typeof createForecastSession> {
   const { writer } = ctx.store, { live, state } = ctx;
   let expiryTimer: number | null = null;
+  let intentBuild: PinnedBuild | null = null;
   return createForecastSession({
     api: ctx.services.api, handoff, writer, intent: ctx.intent,
     center: () => { const center = live.map!.getCenter(); return normalizePoint(center.lat, center.lng); },
@@ -30,7 +31,8 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
       },
       onBuild(next) {
         state.urlReady = true;
-        ops.clearFrameIntent();
+        // Auto re-resolves on every pan; the same build keeps its hours' warm-up.
+        if (next !== intentBuild) { intentBuild = next; ops.clearFrameIntent(); }
         ctx.services.pointSeries.retainBuild(next.manifest.buildId);
         ops.syncLayers();
         live.wind?.syncSupport(); ops.updateTimeUi(); ops.updateOverlay(); ops.updateFreshness();
@@ -47,7 +49,8 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
       },
       onExpired() {
         writer.notices({ horizon: '' });
-        ctx.services.windCache.clear(); ops.clearForecast();
+        intentBuild = null;
+        ctx.services.windCache.clear(); ctx.services.mapCache.clear(); ops.clearForecast();
         writer.notices({ freshness: 'Expired immutable build', runAge: '' });
         ops.showError('Forecast expired. Reload.');
       },

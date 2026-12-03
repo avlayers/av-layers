@@ -1,9 +1,10 @@
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
 import { maplibregl } from '../features/map/map-controller';
+import { onSettle } from '../features/map/settle';
+import { traceMark } from '../platform/trace';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PointWiring } from './point-wiring';
-import type { WindWiring } from './wind-wiring';
 
 /** A tap this soon after the camera stops only stopped the map. */
 const SETTLE_MS = 150;
@@ -12,7 +13,7 @@ const SETTLE_MS = 150;
  * Follows the map camera into the clock, timeline, URL and point card. Every map tap goes through one
  * handler: it opens the point at `snap`'s launch, moves an open card there, or takes the Windgram back to the card.
  */
-export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring, wind: WindWiring,
+export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring,
   showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
 
@@ -47,7 +48,9 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     void point.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
-  map.on('move', () => { syncMapClock(false); point.syncPosition(); wind.session.reconcile(); });
+  map.on('move', () => { syncMapClock(false); point.syncPosition(); });
+  // Wind keeps its field through a gesture and loads the new view as the camera pauses.
+  ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => { if (ctx.intent().model !== AUTO_MODEL_ID) ops.updateWind(); }), { once: true });
   map.on('resize', () => { point.syncPosition(); point.syncBarReserve(); });
   map.on('movestart', event => {
     moving = true;
@@ -58,11 +61,11 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     }
   });
   map.on('moveend', event => {
-    if (moving) settledAt = performance.now();
+    if (moving) { settledAt = performance.now(); traceMark('av:settled', { frame: null, layer: null, buildId: null }); }
     moving = false;
     syncMapClock(true); point.syncPosition(); ops.updateScale();
     const pointCameraMove = Boolean(event && typeof event === 'object' && 'pointCamera' in event);
-    if (ctx.intent().model !== AUTO_MODEL_ID || pointCameraMove) ops.updateWind();
+    if (ctx.intent().model === AUTO_MODEL_ID && pointCameraMove) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
     if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove) void ctx.forecastSession.loadAuto();
     if (state.urlReady && !history.restoring()) ops.writeUrl('push');

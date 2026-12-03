@@ -373,7 +373,7 @@ it('clears the installed old height before a capacity-limited preparation and ke
   expect(f.field.install).toHaveBeenCalledTimes(installs);
 });
 
-it('drops stale-camera readiness, clears installed wind, and restores the warm job on pan back', async () => {
+it('keeps this hour\'s wind on screen after a pan out of its field, drops its readiness, and restores the warm job on pan back', async () => {
   vi.useFakeTimers();
   const f = harness();
   const home = { west: 44.4, east: 44.5, south: 40.1, north: 40.2 };
@@ -386,19 +386,21 @@ it('drops stale-camera readiness, clears installed wind, and restores the warm j
   expect(f.session.ready.get(f.frames[0]!)).toEqual(new Set(['surface']));
   expect(f.session.preparation.ready).toBeGreaterThan(0);
   f.setBounds({ west: 10, east: 20, south: 0, north: 10 });
-  f.field.clear.mockClear(); f.publish.pointWind.mockClear();
+  f.field.clear.mockClear();
   f.session.reconcile();
-  expect(f.session.installed).toBeNull();
-  expect(f.field.clear).toHaveBeenCalled();
-  expect(f.publish.pointWind).toHaveBeenCalled();
+  expect(f.session.installed?.frame).toBe(f.frames[0]);
+  expect(f.field.clear).not.toHaveBeenCalled();
   expect(f.session.ready.has(f.frames[0]!)).toBe(false);
   expect(f.session.current).toBeNull();
   expect(f.session.staged).toBeNull();
   expect(f.session.preparation.ready).toBe(0);
   const installs = f.field.install.mock.calls.length;
   f.session.showHour({ build: f.build, frame: f.frames[0]! });
-  expect(f.session.installed).toBeNull();
+  expect(f.session.installed?.frame).toBe(f.frames[0]);
   expect(f.field.install).toHaveBeenCalledTimes(installs);
+  // Another hour never shows under this one's field.
+  f.session.showHour({ build: f.build, frame: f.frames[1]! });
+  expect(f.session.installed).toBeNull();
   f.setBounds(home);
   f.session.reconcile();
   expect(f.session.installed).toMatchObject({ frame: f.frames[0], height: 'surface' });

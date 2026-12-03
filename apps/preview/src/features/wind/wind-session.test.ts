@@ -112,7 +112,21 @@ describe('wind session acquisition and presentation status', () => {
     expect(test.modes.at(-1)).toBe('replace');
   });
 
-  it('reports unavailable and clears an unusable field when a replacement request fails', async () => {
+  it('keeps the hour\'s field from the earlier view when the new view\'s request fails', async () => {
+    const test = harness();
+    await ready(test);
+    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
+    test.session.reconcile();
+    test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
+    wind.status = 'unavailable';
+    test.session.update();
+    await vi.waitFor(() => expect(test.statuses.at(-1)).toBe('unavailable'));
+    test.session.showHour({ build: test.buildA, frame: test.framesA[0]!.id });
+    expect(test.clear).not.toHaveBeenCalled();
+    expect(test.session.installed?.frame).toBe(test.framesA[0]!.id);
+  });
+
+  it('reports unavailable when a replacement request fails, and clears once the clock reaches the failed hour', async () => {
     const test = harness();
     await ready(test);
     test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
@@ -122,6 +136,8 @@ describe('wind session acquisition and presentation status', () => {
     wind.status = 'unavailable';
     test.session.update();
     await vi.waitFor(() => expect(test.statuses.at(-1)).toBe('unavailable'));
+    // The previous hour's field stays until the clock moves to the failed hour.
+    test.session.showHour({ build: test.buildA, frame: test.framesA[1]!.id });
     expect(test.clear).toHaveBeenCalled();
     expect(test.displayed.at(-1)).toBe(false);
   });

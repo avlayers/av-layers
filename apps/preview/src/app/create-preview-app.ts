@@ -103,7 +103,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
     const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
     // Lift and scalar-field layers draw from numeric map-data on the GPU; other layers and builds without readable map-data use the palette raster.
-    const numericSource = { baseUrl: apiBaseUrl, cache: services.windCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
+    const numericSource = { baseUrl: apiBaseUrl, cache: services.mapCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
     let readout: MapReadout | null = null, reticle: MapReticle | null = null;
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
@@ -219,6 +219,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
           overlay.preferPreviewFrames(intent.frames, intent.near);
           live.wind?.session.preferFrames(intent.frames);
           live.sky?.preferFrames(intent.frames);
+          convergence.preferFrames(intent.frames);
         }
       }
     });
@@ -308,7 +309,7 @@ export function createPreviewApp(options: { services?: Services; handoff?: Disco
     }
 
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
-    installMapWiring(ctx, ops, map, point, wind, page.showMapFailure, snap);
+    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
     reticle = installMapReticle(map, {
       read: (lat, lon) => overlay.readAt(lat, lon),
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
