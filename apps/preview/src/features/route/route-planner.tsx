@@ -65,7 +65,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     return p ? routeVerdict(p.samples, p.values, p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values), p.cumulative.at(-1) ?? 0, p.speedMps) : null;
   });
   // Send must work on a weak connection: the export code loads with the planner.
-  void import('./route-export').catch(() => undefined);
+  // It loads once the first profile is under way, so it never competes with it.
+  const preload = () => void import('./route-export').catch(() => undefined);
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(preload, { timeout: 3000 }); else setTimeout(preload, 1500);
 
   const editor = new RouteEditor({
     map: host.map, theme: view.intent.value.theme, snap: host.snap,
@@ -89,6 +91,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     host.changed();
   }
 
+  let scrubAt: number | null = null, scrubFrame = 0;
   const actions = {
     undo() { const last = undo.pop(); canUndo.value = undo.length > 0; if (last) { points.value = last; host.changed(); } },
     add() {
@@ -121,8 +124,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
       try { localStorage.setItem(SPEED_KEY, String(speedKmh.value)); } catch { /* this visit only */ }
     },
     scrub(atM: number | null) {
-      const p = points.value;
-      editor.setCursor(atM === null || p.length < 2 ? null : pointAlong(p, cumulativeM(p), atM));
+      // One map update per frame however fast the finger moves.
+      scrubAt = atM;
+      if (scrubFrame) return;
+      scrubFrame = requestAnimationFrame(() => {
+        scrubFrame = 0;
+        const p = points.value, made = profile.value?.points === p ? profile.value.cumulative : null;
+        editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, made ?? cumulativeM(p), scrubAt));
+      });
     },
     close() { host.closed(); },
     hint: host.hint,
@@ -163,13 +172,16 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     editor.setReading(features);
   });
   let timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | null = null;
+  // An edit reads at once; speed steps and hour taps wait a moment for the next press.
+  let readFor = points.peek();
   const stopProfile = effect(() => {
-    const p = points.value, speed = speedKmh.value, pinned = build.value, at = frame.value;
+    const p = points.value, speed = speedKmh.value, pinned = build.value, at = frame.value, edited = p !== readFor;
+    readFor = p;
     clearTimeout(timer);
     controller?.abort();
     if (!pinned || !at) { profile.value = null; loading.value = false; return; }
     loading.value = true;
-    timer = setTimeout(() => { controller = new AbortController(); void load(p, speed, pinned, at, controller.signal); }, 250);
+    timer = setTimeout(() => { controller = new AbortController(); void load(p, speed, pinned, at, controller.signal); }, edited ? 0 : 250);
   });
 
   // The hour row reads once the profile (and its ground) is in, and only while the row shows. A new profile for the
@@ -254,7 +266,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     update: viewState => editor.update(viewState),
     clear() {},
     destroy() {
-      clearTimeout(timer); controller?.abort(); hourController?.abort();
+      clearTimeout(timer); controller?.abort(); hourController?.abort(); cancelAnimationFrame(scrubFrame);
       stopEditor(); stopReading(); stopProfile(); stopHours();
       render(null, host.root);
       editor.destroy();

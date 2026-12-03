@@ -1,5 +1,6 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import type { StarFactor } from '@av/soaring';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
@@ -80,18 +81,23 @@ type GlyphId = Parameters<typeof Glyph>[0]['id'];
 function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; figure: string | null; tone: string; label: string } {
   const altitude = (m: number) => formatAltitude(roundShown(m, units), units);
   switch (verdict.kind) {
-    case 'hazard': return { glyph: 'warn', figure: null, tone: 'hazard', label: HAZARD_WORD[verdict.factor] ?? 'Hazard' };
+    case 'hazard': return { glyph: HAZARD_GLYPH[verdict.factor] ?? 'warn', figure: null, tone: 'hazard', label: HAZARD_WORD[verdict.factor] ?? 'Hazard' };
     case 'headwind': {
       const speed = `${displayedWindSpeed(-verdict.mps, units) ?? 0}`;
       return { glyph: 'wind-mini', figure: `−${speed}`, tone: 'warn', label: `Headwind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
     }
-    case 'nolift': return { glyph: 'lift', figure: '0', tone: 'warn', label: 'No lift' };
-    case 'low': return { glyph: 'lift', figure: altitude(verdict.clearanceM), tone: 'warn', label: `Ceiling ${altitude(verdict.clearanceM)} above ground` };
+    case 'nolift': return { glyph: 'climb', figure: '0', tone: 'muted', label: 'No lift' };
+    case 'low': return { glyph: 'ground', figure: altitude(verdict.clearanceM), tone: 'warn', label: `Ceiling ${altitude(verdict.clearanceM)} above ground` };
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
-    case 'ceiling': return { glyph: 'lift', figure: altitude(verdict.m), tone: 'calm', label: `Top of lift ${altitude(verdict.m)}` };
+    case 'ceiling': return { glyph: 'lift', figure: altitude(verdict.m), tone: 'good', label: `Top of lift ${altitude(verdict.m)}` };
   }
 }
+
+/** Each hazard's own glyph, so a storm and wind aloft read apart at a glance. */
+const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
+  storm: 'rain', storms: 'rain', 'storm-nearby': 'rain', showers: 'rain', rain: 'rain', gusts: 'wind', 'wind-low': 'wind', 'wind-aloft': 'wind'
+};
 
 /** Copies the turnpoints as "lat, lon" lines for pasting elsewhere. */
 function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): void {
@@ -106,17 +112,18 @@ function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): v
 export function RouteStrip(props: StripProps) {
   const { profile, units, actions, sheet } = props;
   const fresh = profile && profile.points === props.points ? profile : null;
-  const length = fresh?.cumulative.at(-1) ?? null;
+  // The distance follows the line at once; the profile and times wait for the forecast, the last one kept, faded.
+  const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
   const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), cardHour(fresh.startMs + (length ?? 0) / fresh.speedMps * 1000, props.timeZone)] : ['', ''];
   const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   if (sheet !== 'peek') opened.current = sheet;
   return (
-    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet} data-loading={props.loading ? '' : undefined}>
+    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet} data-loading={props.loading || !fresh ? '' : undefined}>
       <Grabber sheet={sheet} onSheet={actions.sheet} />
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
-        {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full' && !matchMedia(SIDE_PANEL_MEDIA).matches} onScrub={actions.scrub} />
+        {profile ? <RouteProfileChart profile={profile} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full' && !matchMedia(SIDE_PANEL_MEDIA).matches} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true" />}
         {props.drawing ? <p class="route-note" role="status" aria-label="Draw the route"><Glyph id="draw" width={28} height={28} /></p> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
@@ -125,9 +132,9 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
           aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${badge ? `${badge.label}, ` : ''}${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
-          {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
+          {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times">{`${start} → ${end}`}</span> : null}
+          {start ? <span class="route-times"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
         </button>
         <span class="route-tools">
           <button type="button" class="route-tool" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={18} height={18} /></button>
@@ -161,7 +168,8 @@ export function RouteStrip(props: StripProps) {
                 <button type="button" data-dismiss onClick={() => copyCoordinates(props.points, actions)}>Copy coordinates</button>
               </div>
               <Recent actions={actions} units={units} />
-              <button type="button" data-dismiss onClick={actions.reset}>Reset</button>
+              <hr />
+              <button type="button" class="route-reset" data-dismiss onClick={actions.reset}>Reset</button>
               <hr />
               <XcTrack actions={actions} />
             </div>

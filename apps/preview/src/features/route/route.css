@@ -23,6 +23,7 @@
 .route-verdict[data-tone="warn"] { background: var(--av-warn); color: var(--av-ink); }
 .route-verdict[data-tone="weak"] { color: var(--av-text-warn); }
 .route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
+.route-verdict[data-tone="good"] { background: var(--swatch-bg); color: var(--av-ink); }
 .route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
@@ -38,13 +39,14 @@
 .route-pop {
   position: absolute; z-index: 9; right: 0; bottom: calc(100% + 8px);
   display: flex; flex-direction: column; min-width: 256px; max-height: min(75vh, 520px); overflow-y: auto; padding: 6px;
-  border: 1px solid var(--av-border); border-radius: 10px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
+  border: 1px solid var(--av-border); border-radius: 10px; background: var(--av-surface); box-shadow: var(--av-shadow-popover);
 }
 .route-pop > button, .route-pop-action {
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px;
   border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
 .route-pop > .route-send { font-weight: 750; }
+.route-pop > .route-reset { color: var(--av-hazard); }
 .route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
 @media (hover: hover) { .route-pop > button:hover, .route-pop-action:hover { background: var(--av-surface-hover); } }
 .route-row { display: flex; gap: 2px; }
@@ -78,25 +80,28 @@
   .route-row > .route-narrow { display: block; }
   /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
   .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-  [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
   [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
   [data-route] .route-strip {
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
-    width: 340px; transform: none;
+    width: 360px; transform: none;
   }
   .route-strip[data-sheet="full"] .route-profile { height: 124px; }
   /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
-  .route-pop { right: auto; left: calc(100% + 16px); bottom: -6px; max-height: calc(100vh - 16px); }
-  .route-tool.route-wide, .route-times { display: none; }
+  /* The panel's blur makes it the containing block: the menu sits just right of it, from its top. */
+  .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  .route-tool.route-wide, .route-start { display: none; }
+  .route-times { flex: none; }
   .route-tool { min-width: 44px; height: 44px; }
   .route-row > .route-narrow { display: block; }
+}
+@media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
   [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
 }
 /* A phone keeps the verdict and distance whole; the hour row and the profile carry the times. */
-@media (max-width: 520px) { .route-times { display: none; } }
+@media (max-width: 520px) { .route-start { display: none; } .route-times { flex: none; } }
 @media (max-width: 400px) {
   .route-distance { font-size: 14px; }
   .route-summary { gap: 6px; }
@@ -125,7 +130,8 @@
 /* Chips 3 px apart split the gap; the 44 px target runs up and down. */
 .route-hour-chip::before { inset: -8px -1.5px; }
 .route-hour-chip:not([data-condition]) { color: var(--av-text); }
-.route-hour-chip[data-hazard]::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--av-hazard); box-shadow: 0 0 0 1px var(--av-halo); }
+.route-hour-chip[data-hazard] { box-shadow: inset 0 -5px 0 var(--av-hazard); }
+.route-hour-chip[data-hazard][aria-pressed="true"] { box-shadow: inset 0 -5px 0 var(--av-hazard), 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
 .route-hour-chip[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
 /* Colours for the route before the last edit stay, faded, until the new read lands. */
 .route-hours[data-stale] .route-hour-chips { opacity: 0.55; transition: opacity 0.2s 0.15s; }
