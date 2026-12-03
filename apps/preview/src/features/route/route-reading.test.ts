@@ -34,7 +34,7 @@ describe('route reading', () => {
     expect(verdict(three, [value({ climbMps: 0.4 }), value({ climbMps: 0.4 }), value()], [0, 0, 0], calm, 10_000)).toEqual({ kind: 'weak' });
     expect(verdict(two, [null, null], [0, 0], calm, 10_000)).toEqual({ kind: 'none' });
     expect(verdict(two, [value({ noLift: true, liftMslM: null }), value()], [0, 0], calm, 10_000)).toEqual({ kind: 'nolift' });
-    expect(verdict(two, [value(), value()], [1700, 500], calm, 10_000)).toEqual({ kind: 'low' });
+    expect(verdict(two, [value(), value()], [1700, 500], calm, 10_000)).toEqual({ kind: 'low', clearanceM: 300 });
   });
 
   it('ignores a stretch too short to matter', () => {

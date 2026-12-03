@@ -6,7 +6,7 @@ import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
 const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow';
-const LAYERS = [CASING, LINE, READING, ARROWS, WIND, MID, TP, LABEL, CURSOR];
+const LAYERS = [CASING, LINE, READING, WIND, ARROWS, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
 /** A leg shorter than this on screen shows no insert handle. */
@@ -242,11 +242,14 @@ export class RouteEditor implements MapChannel {
     // Thicker on a phone, to read in sunlight and take a finger.
     map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
     map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: line, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
-    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: line, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': finger ? 4 : 3 } });
+    // A hazard or no-lift stretch draws wider, so it stands out without its colour.
+    const width = finger ? 4 : 3;
+    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: line, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'strong'], width + 3, width] } });
+    // Above the line, clear of its chevrons and handles.
     map.addLayer({ id: WIND, type: 'symbol', source: READING_SOURCE, filter: ['==', ['geometry-type'], 'Point'], layout: {
       'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
-      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': [0, 1.4], 'text-allow-overlap': true
-    }, paint: { 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
+      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [1.3, 0], 'text-allow-overlap': true
+    }, paint: { 'icon-translate': [0, -24], 'text-translate': [0, -24], 'text-color': c.text, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: line, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map' } });
     map.addLayer({ id: MID, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'mid'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': c.line } });
     map.addLayer({ id: TP, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], paint: {
@@ -326,6 +329,7 @@ export class RouteEditor implements MapChannel {
       index += 1;
     }
     this.lockMap(true);
+    this.setReading([]); // The forecast fits the old line; the edit brings a new one.
     this.container.style.cursor = 'grabbing';
     this.gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', inserted: hit.kind === 'mid', before };
     this.listen(true);
@@ -453,20 +457,25 @@ export class RouteEditor implements MapChannel {
   };
 }
 
-/** A wind arrow pointing up (rotated to where the wind blows), drawn at 2× in `colour` on a `halo`. */
+/** A `size` square 2D context for a map icon. */
+function iconContext(size: number) {
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
+  return canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+}
+
+/** A wind arrow, shaft and head, pointing up (rotated to where the wind blows), drawn at 2× in `colour` on a `halo`. */
 function windArrow(colour: string, halo: string): ImageData {
-  const size = 40, canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
-  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-  context.beginPath(); context.moveTo(20, 4); context.lineTo(31, 33); context.lineTo(20, 26); context.lineTo(9, 33); context.closePath();
-  context.lineJoin = 'round'; context.lineWidth = 4; context.strokeStyle = halo; context.stroke();
-  context.fillStyle = colour; context.fill();
-  return context.getImageData(0, 0, size, size);
+  const context = iconContext(40);
+  const draw = () => { context.beginPath(); context.moveTo(20, 36); context.lineTo(20, 8); context.moveTo(11, 17); context.lineTo(20, 6); context.lineTo(29, 17); context.stroke(); };
+  context.lineCap = 'round'; context.lineJoin = 'round';
+  context.lineWidth = 8; context.strokeStyle = halo; draw();
+  context.lineWidth = 3.6; context.strokeStyle = colour; draw();
+  return context.getImageData(0, 0, 40, 40);
 }
 
 /** The line's direction chevron, drawn at 2× in `colour`. */
 function chevron(colour: string): ImageData {
-  const size = 24, canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
-  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  const size = 24, context = iconContext(size);
   context.strokeStyle = colour; context.lineWidth = 3.2; context.lineCap = 'round'; context.lineJoin = 'round';
   context.beginPath(); context.moveTo(8, 6); context.lineTo(15, 12); context.lineTo(8, 18); context.stroke();
   return context.getImageData(0, 0, size, size);

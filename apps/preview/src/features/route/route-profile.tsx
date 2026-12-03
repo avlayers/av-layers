@@ -132,7 +132,7 @@ export function RouteProfileChart({ profile, units, reference, timeZone, tall, o
         {legs.map((leg, i) => leg.along === null || leg.wide < 86 ? null : (
           <g key={`w${i}`} class="route-leg" transform={`translate(${x(leg.mid).toFixed(1)},11)`}>
             <g transform={`rotate(${leg.toward!.toFixed(0)})`}><path d="M0,-5.5 L3.6,3.5 L0,1.6 L-3.6,3.5 Z" fill={windBarbSpeedColor((leg.mean ?? 0) * KNOTS_PER_MPS)} class="route-leg-arrow" /></g>
-            <text x="8" y="4" data-head={leg.along < 0 ? '' : undefined}>{`${signed(leg.along, units)} ${windSpeedUnitLabel(units)}`}<title>{leg.along < 0 ? 'Headwind along the leg' : 'Tailwind along the leg'}</title></text>
+            <text x="8" y="4" data-head={leg.along < 0 ? '' : undefined}>{`${signedWind(leg.along, units)} ${windSpeedUnitLabel(units)}`}<title>{leg.along < 0 ? 'Headwind along the leg' : 'Tailwind along the leg'}</title></text>
           </g>
         ))}
         <text x={LEFT + 5} y={plotBottom - 3} class="route-axis">{`${formatAltitude(roundShown(low, units), units)} MSL`}</text>
@@ -150,7 +150,8 @@ export function roundShown(m: number, units: UnitSystem): number {
   return Math.round(m / step) * step;
 }
 
-function signed(mps: number, units: UnitSystem): string {
+/** An along-track wind as a signed figure: + tailwind, − headwind. */
+export function signedWind(mps: number, units: UnitSystem): string {
   const shown = displayedWindSpeed(Math.abs(mps), units) ?? 0;
   return shown === 0 ? '0' : `${mps < 0 ? '−' : '+'}${shown}`;
 }

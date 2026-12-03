@@ -9,7 +9,8 @@ import { groundAlong, releaseGround } from './route-ground';
 import { cumulativeM, decodeRoute, DEFAULT_SPEED_KMH, encodeRoute, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, type Turnpoint } from './route-model';
 import { hourConditions, hourSamples, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, conditionRuns, groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
-import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { windSpeedUnitLabel } from '@av/contracts/units';
+import { signedWind } from './route-profile';
 import { RouteStrip, type RouteProfile, type Sheet } from './route-strip';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
@@ -28,6 +29,8 @@ const readSpeed = (): number => {
 const readSheet = (): Sheet => {
   try { const value = localStorage.getItem(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; } catch { return 'half'; }
 };
+/** A leg wind under this shows no arrow. */
+const CALM_MPS = 2;
 /** Export waits this long for ground heights, then sends the route without them. */
 const GROUND_WAIT_MS = 1500;
 
@@ -41,6 +44,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
   const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
   const timeZone = computed(() => view.forecast.value.timeZone);
+  const unitSystem = computed(() => view.intent.value.units as UnitSystem);
   const runFrames = computed(() => {
     const pinned = build.value;
     return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime) }] : []) : [];
@@ -117,18 +121,19 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   const stopEditor = effect(() => { editor.setPoints(points.value); });
   // The line wears the forecast once it matches the route on screen: each stretch's condition and each leg's wind.
   const stopReading = effect(() => {
-    const p = profile.value, units = view.intent.value.units as UnitSystem;
+    const p = profile.value, units = unitSystem.value;
     if (!p || p.points !== points.value) { editor.setReading([]); return; }
     const length = p.cumulative.at(-1) ?? 0, ground = p.samples.map(sample => groundNear(p.groundAt, p.ground, sample.atM));
     const runs = conditionRuns(p.samples, p.values.map((value, i) => condition(value, ground[i]!)), length);
     const features: GeoJSON.Feature[] = runs.flatMap(([start, end, kind]) => kind === 'none' ? [] : [{
-      type: 'Feature' as const, properties: { colour: CONDITION_COLOUR[kind] }, geometry: { type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) }
+      type: 'Feature' as const, properties: { colour: CONDITION_COLOUR[kind], strong: kind === 'hazard' || kind === 'nolift' },
+      geometry: { type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) }
     }]);
     legWinds(p.points, p.samples, p.values).forEach((leg, i) => {
-      if (leg.towardDeg === null || leg.speedMps === null) return;
-      // A third of the way along, clear of the leg's insert handle.
+      // Calm legs stay bare; the figure is the wind along the leg, as the profile shows it.
+      if (leg.towardDeg === null || leg.speedMps === null || leg.along === null || leg.speedMps < CALM_MPS) return;
       const at = pointAlong(p.points, p.cumulative, p.cumulative[i]! + (p.cumulative[i + 1]! - p.cumulative[i]!) / 3);
-      features.push({ type: 'Feature', properties: { toward: leg.towardDeg, label: `${displayedWindSpeed(leg.speedMps, units) ?? 0} ${windSpeedUnitLabel(units)}` }, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } });
+      features.push({ type: 'Feature', properties: { toward: leg.towardDeg, label: `${signedWind(leg.along, units)} ${windSpeedUnitLabel(units)}` }, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } });
     });
     editor.setReading(features);
   });

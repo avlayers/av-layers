@@ -69,16 +69,21 @@ async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void>
 const distanceText = (m: number, units: UnitSystem) => units === 'imperial' ? `${(m / 1609.344).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / 1.609344)} mph` : `${kmh} km/h`;
 
-/** The head's word for a verdict, and its tone. */
-function verdictText(verdict: Verdict, units: UnitSystem): [string, 'hazard' | 'warn' | 'weak' | 'calm' | 'muted'] {
+type GlyphId = Parameters<typeof Glyph>[0]['id'];
+/** The head's badge for a verdict: a glyph, a figure where one helps, a tone, and the words for a screen reader. */
+function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; figure: string | null; tone: string; label: string } {
+  const altitude = (m: number) => formatAltitude(roundShown(m, units), units);
   switch (verdict.kind) {
-    case 'hazard': return [HAZARD_WORD[verdict.factor] ?? 'Hazard', 'hazard'];
-    case 'headwind': return [`Headwind ${displayedWindSpeed(-verdict.mps, units) ?? 0} ${windSpeedUnitLabel(units)}`, 'warn'];
-    case 'nolift': return ['No lift', 'warn'];
-    case 'low': return ['Low ceiling', 'warn'];
-    case 'weak': return ['Weak lift', 'weak'];
-    case 'none': return ['No data', 'muted'];
-    case 'ceiling': return [`Top ${formatAltitude(roundShown(verdict.m, units), units)}`, 'calm'];
+    case 'hazard': return { glyph: 'warn', figure: null, tone: 'hazard', label: HAZARD_WORD[verdict.factor] ?? 'Hazard' };
+    case 'headwind': {
+      const speed = `${displayedWindSpeed(-verdict.mps, units) ?? 0}`;
+      return { glyph: 'wind-mini', figure: `−${speed}`, tone: 'warn', label: `Headwind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
+    }
+    case 'nolift': return { glyph: 'lift', figure: '0', tone: 'warn', label: 'No lift' };
+    case 'low': return { glyph: 'lift', figure: altitude(verdict.clearanceM), tone: 'warn', label: `Ceiling ${altitude(verdict.clearanceM)} above ground` };
+    case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
+    case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
+    case 'ceiling': return { glyph: 'lift', figure: altitude(verdict.m), tone: 'calm', label: `Top of lift ${altitude(verdict.m)}` };
   }
 }
 
@@ -97,7 +102,7 @@ export function RouteStrip(props: StripProps) {
   const fresh = profile && profile.points === props.points ? profile : null;
   const length = fresh?.cumulative.at(-1) ?? null;
   const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), cardHour(fresh.startMs + (length ?? 0) / fresh.speedMps * 1000, props.timeZone)] : ['', ''];
-  const [word, tone] = fresh && props.verdict ? verdictText(props.verdict, units) : [null, null];
+  const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   if (sheet !== 'peek') opened.current = sheet;
@@ -107,14 +112,14 @@ export function RouteStrip(props: StripProps) {
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {fresh ? <RouteProfileChart profile={fresh} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full'} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true" />}
-        {props.drawing ? <p class="route-note" role="status">Draw the route with one stroke</p> : null}
+        {props.drawing ? <p class="route-note" role="status" aria-label="Draw the route"><Glyph id="draw" width={28} height={28} /></p> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} onStart={actions.startAt} />
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${word ? `${word}, ` : ''}${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${badge ? `${badge.label}, ` : ''}${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
-          {word ? <span class="route-verdict" data-tone={tone}>{word}</span> : null}
+          {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times">{`${start} → ${end}`}</span> : null}
         </button>

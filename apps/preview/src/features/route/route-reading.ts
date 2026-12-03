@@ -72,7 +72,8 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
 export type Verdict =
   | { readonly kind: 'hazard'; readonly factor: StarFactor }
   | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
-  | { readonly kind: 'nolift' | 'low' | 'weak' | 'none' }
+  | { readonly kind: 'nolift' | 'weak' | 'none' }
+  | { readonly kind: 'low'; readonly clearanceM: number }
   | { readonly kind: 'ceiling'; readonly m: number };
 
 /** A stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
@@ -89,7 +90,11 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] ?? NaN)), lengthM)) span[kind] += end - start;
   const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
   if (span.nolift >= named) return { kind: 'nolift' };
-  if (span.low >= named) return { kind: 'low' };
+  if (span.low >= named) {
+    let clearance = Infinity;
+    values.forEach((value, i) => { const ceiling = ceilingM(value); if (ceiling !== null && Number.isFinite(groundM[i]!)) clearance = Math.min(clearance, ceiling - groundM[i]!); });
+    return { kind: 'low', clearanceM: Math.max(0, clearance) };
+  }
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };
   if (span.weak * 2 > known) return { kind: 'weak' };
