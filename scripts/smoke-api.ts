@@ -56,18 +56,30 @@ export function validateHealthContract(health: unknown, expectedDeploymentId?: s
   }
 }
 
-/** True when the API at `baseUrl` advertises `capability` on `/healthz`; any failure reads as false. */
-export async function apiHasCapability(baseUrl: URL, capability: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<boolean> {
+/** The deployed API's `/healthz` body, or undefined when it cannot be read. */
+async function apiHealth(baseUrl: URL, options: { fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Record<string, unknown> | undefined> {
   try {
     const response = await (options.fetchImpl ?? fetch)(new URL('/healthz', baseUrl), { headers: { accept: 'application/json' }, cache: 'no-store', signal: probeSignal(options.signal) });
-    if (!response.ok) { await response.body?.cancel(); return false; }
+    if (!response.ok) { await response.body?.cancel(); return undefined; }
     const health: unknown = await response.json();
-    const capabilities = health && typeof health === 'object' && 'capabilities' in health ? health.capabilities : undefined;
-    return Array.isArray(capabilities) && capabilities.includes(capability);
+    return health && typeof health === 'object' ? health as Record<string, unknown> : undefined;
   } catch (error) {
     if (options.signal?.aborted) throw error;
-    return false;
+    return undefined;
   }
+}
+
+/** True when the API at `baseUrl` advertises `capability` on `/healthz`; any failure reads as false. */
+export async function apiHasCapability(baseUrl: URL, capability: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<boolean> {
+  const capabilities = (await apiHealth(baseUrl, options))?.capabilities;
+  return Array.isArray(capabilities) && capabilities.includes(capability);
+}
+
+/** The deployed API's reader digest for `model` (see `readerDigest`), or undefined when it advertises none. */
+export async function apiReaderDigest(baseUrl: URL, model: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<string | undefined> {
+  const readers = (await apiHealth(baseUrl, options))?.readers;
+  const digest = readers && typeof readers === 'object' && Object.hasOwn(readers, model) ? (readers as Record<string, unknown>)[model] : undefined;
+  return typeof digest === 'string' ? digest : undefined;
 }
 
 export interface WorkerReadinessOptions extends RetryOptions {

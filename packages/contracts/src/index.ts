@@ -12,6 +12,7 @@ export * from './whole-domain-grid.js';
 export * from './sparse-coverage.js';
 export * from './publication.js';
 export * from './descriptors.js';
+export * from './reader-digest.js';
 export * from './field-definitions.js';
 export * from './scalar-policy.js';
 export * from './manifest-client.js';

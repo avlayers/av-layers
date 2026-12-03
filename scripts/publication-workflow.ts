@@ -3,7 +3,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct } from '@av/contracts/models';
-import { ARTIFACT_MAX_ZOOM_CAPABILITY, convergenceCapability, WHOLE_MOTION_CAPABILITY, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { ARTIFACT_MAX_ZOOM_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity, PRODUCER_SOURCE_PATHS } from '../apps/batch/src/identity.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { checkPerformance, forecastPlanDeadline, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -16,7 +16,7 @@ import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/sour
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { localPath, sha256, type ValidatedBuild } from '../apps/batch/src/validate.js';
-import { apiHasCapability, validateApiBaseUrl, verifyPublishedForecast } from './smoke-api.js';
+import { apiHasCapability, apiReaderDigest, validateApiBaseUrl, verifyPublishedForecast } from './smoke-api.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
 import { terrainCatalogInput } from './terrain-inputs.js';
 import pRetry from 'p-retry';
@@ -146,12 +146,10 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
         throw new Error('The deployed API does not serve coarse raster archives; deploy it, then resume this build');
       }
       // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
-      const convergence = convergenceCapability(manifest.method.id);
-      if (convergence && !await apiHasCapability(apiUrl, convergence, { signal })) {
-        throw new Error(`The deployed API does not accept this build's convergence method (${convergence}); deploy it, then resume this build`);
-      }
-      if (manifest.layers.includes('bl-w') && !await apiHasCapability(apiUrl, WHOLE_MOTION_CAPABILITY, { signal })) {
-        throw new Error('The deployed API does not admit the bl-w layer; deploy it, then resume this build');
+      const reader = await apiReaderDigest(apiUrl, manifest.model, { signal });
+      if (reader === undefined) throw new Error(`The deployed API's /healthz is unreachable or reports no reader for ${manifest.model}; check or deploy it, then resume this build`);
+      if (reader !== await readerDigest(getProduct(manifest.model)!)) {
+        throw new Error(`The deployed API reads ${manifest.model} builds differently from this publisher; deploy it, then resume this build`);
       }
       const started = Date.now(), validationReused = validated !== undefined;
       publicationPath = join(dirname(path), 'publication.json');

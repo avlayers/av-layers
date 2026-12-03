@@ -206,6 +206,14 @@ resume completes maintenance and serving checks for the committed latest build.
 The compact artifact includes the frozen `plan.json`, coverage files and terrain
 descriptor used to verify the publication.
 
+Publication also refuses to move the pointer until the deployed API's
+`/healthz` `readers` entry for the model equals the publisher's own
+[`readerDigest`](../packages/contracts/src/reader-digest.ts): the product,
+planned grids and descriptors the API admits a build against. A change to any
+of them, including a layer removed or a method version moved on, makes builds
+wait for the API deploy from the same `main`; resume them afterwards. Staging
+deploys only on dispatch, so dispatch it after such a merge.
+
 ## Deploy the API and clients
 
 ```sh

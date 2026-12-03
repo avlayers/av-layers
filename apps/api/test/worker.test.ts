@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
-import { layerSurface, renderedLayers, mapFrameCount, sourceIntervalHours, createRecipeIdentity, createWholeDomainDescriptors, encodeSparseCoverage, gridToGeographic, isCovered, manifestV5Schema, SAMPLE_BLOCK_SIZE, MAX_MANIFEST_BYTES, MAX_SAMPLE_VALUES, type ForecastSurfaceV5, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { layerSurface, renderedLayers, mapFrameCount, sourceIntervalHours, createRecipeIdentity, createWholeDomainDescriptors, encodeSparseCoverage, gridToGeographic, isCovered, manifestV5Schema, readerDigest, SAMPLE_BLOCK_SIZE, MAX_MANIFEST_BYTES, MAX_SAMPLE_VALUES, type ForecastSurfaceV5, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 import worker, { createApp } from '../src/index';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
@@ -390,13 +390,16 @@ describe('read-only worker', () => {
   it('reports the current deployment marker without storage reads or caching, while supporting local runs', async () => {
     const local = await call('/healthz');
     expect(local.status).toBe(200);
-    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3', 'convergence-v4', 'layer-bl-w'] });
+    // Each model advertises what its reader admits, as the publisher computes it from the same contracts.
+    const readers = Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product.modelId === 'gfs' ? publication(primary).product : product)])));
+    expect(new Set(Object.values(readers)).size).toBe(PRODUCTS.length);
+    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom'], readers });
     for (const deploymentId of [`${'a'.repeat(40)}-12345-1`, `${'a'.repeat(40)}-12345-2`]) {
       const response = await app.fetch(new Request('https://api.example/healthz'), {
         BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_DEPLOYMENT_ID: deploymentId
       }, ctx);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'convergence-v2', 'convergence-v3', 'convergence-v4', 'layer-bl-w'] });
+      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom'], readers });
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.has('etag')).toBe(false);
     }

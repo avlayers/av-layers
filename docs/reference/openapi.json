@@ -2060,6 +2060,12 @@
                     },
                     "ok": {
                       "type": "boolean"
+                    },
+                    "readers": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [

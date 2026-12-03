@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5 } from '../tests/forecast-fixture.js';
-import { apiHasCapability, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHasCapability, apiReaderDigest, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -517,6 +517,13 @@ describe('API capability probe', () => {
     await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({ ok: true, capabilities: ['x'] }) as unknown as typeof fetch })).resolves.toBe(false);
     await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({}, 503) as unknown as typeof fetch })).resolves.toBe(false);
     await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toBe(false);
+  });
+  it('reads a model\'s reader digest from /healthz and treats anything else as absent', async () => {
+    const respond = (body: unknown) => vi.fn(async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
+    await expect(apiReaderDigest(base, 'gfs', { fetchImpl: respond({ ok: true, readers: { gfs: 'a'.repeat(64) } }) })).resolves.toBe('a'.repeat(64));
+    for (const body of [{ ok: true }, { readers: { icon: 'b' } }, { readers: { gfs: 1 } }, { readers: [] }]) {
+      await expect(apiReaderDigest(base, 'gfs', { fetchImpl: respond(body) })).resolves.toBeUndefined();
+    }
   });
   it('propagates the caller abort', async () => {
     const controller = new AbortController(); controller.abort(new Error('stop'));
