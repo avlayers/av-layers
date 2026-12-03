@@ -103,7 +103,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
 
   const selectedIndex = Math.max(0, frames.findIndex(frame => frame.id === forecast.selectedFrame));
   const selected = frames.find(frame => frame.id === forecast.selectedFrame);
-  const timestamp = !build || !selected ? (forecast.expired ? 'Build expired — overlay removed' : 'No frame selected')
+  const timestamp = !build || !selected ? (forecast.expired ? 'Build expired; overlay removed' : 'No frame selected')
     : `Selected · ${formatZoneTime(Date.parse(selected.validTime), forecast.timeZone, 'stamp')}`;
   const controlsDisabled = !build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
 
@@ -249,7 +249,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         onAscentOnly={commands.setAscentOnly}
       />
       <div id="toasts" class="toasts">
-        {offline ? <Toast kind="warn">SYNTHETIC FIXTURE — development data</Toast> : null}
+        {offline ? <Toast kind="warn">Synthetic fixture data</Toast> : null}
         <Toast id="horizon-notice" kind="info" text={notices.horizon} />
         <Toast id="shortcut-hint" kind="info" text={notices.hint} />
         <Toast id="location-status" kind={location.busy ? 'busy' : 'info'} text={location.message} title={location.detail} />
