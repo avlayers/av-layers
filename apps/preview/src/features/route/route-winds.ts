@@ -18,8 +18,9 @@ const MIN_AGL_M = 60;
 const PAD_DEG = 0.15;
 
 /**
- * Wind at several heights along the route, from the wind data the map's wind layer draws: one view load per hour the
- * flight crosses, shared with the map through the wind cache, then sampled locally at each height.
+ * Wind at several heights along the route, from the wind overview the map publishes for every hour (one small
+ * chunk per published height, shared with the map through the wind cache): every hour the flight crosses loads at
+ * once, and each height reads between the two published heights around it.
  */
 export class RouteWinds {
   constructor(private readonly baseUrl: string, private readonly cache: WindDataCache, private readonly fetchImpl: typeof fetch) {}
@@ -28,39 +29,52 @@ export class RouteWinds {
   async read(build: PinnedBuild, samples: readonly RouteSample[], groundM: (atM: number) => number, heightsM: readonly number[], signal: AbortSignal): Promise<RouteWind[]> {
     const byFrame = new Map<string, RouteSample[]>();
     for (const sample of samples) if (sample.frame) byFrame.set(sample.frame, [...(byFrame.get(sample.frame) ?? []), sample]);
-    const out: RouteWind[] = [];
-    // One source a frame, in turn: a source holds one view at a time.
+    // An hour that fails draws no barbs; the others still do.
+    const parts = await Promise.all([...byFrame].map(([frame, list]) => this.frame(build, frame, list, groundM, heightsM, signal).catch(() => [])));
+    signal.throwIfAborted();
+    return parts.flat();
+  }
+
+  private async frame(build: PinnedBuild, frame: string, list: readonly RouteSample[], groundM: (atM: number) => number, heightsM: readonly number[], signal: AbortSignal): Promise<RouteWind[]> {
+    // A source holds one view: one per hour, so the hours load side by side.
     const source = new WindDataSource(this.baseUrl, { cache: this.cache, fetchImpl: (input, init) => this.fetchImpl(input, { ...init, priority: 'low' } as RequestInit), priority: 'background' });
     try {
-      for (const [frame, list] of byFrame) {
-        signal.throwIfAborted();
-        const lats = list.map(sample => sample.lat), lons = list.map(sample => sample.lon);
-        const bounds: [number, number, number, number] = [
-          Math.max(-180, Math.min(...lons) - PAD_DEG), Math.max(-90, Math.min(...lats) - PAD_DEG),
-          Math.min(180, Math.max(...lons) + PAD_DEG), Math.min(90, Math.max(...lats) + PAD_DEG)
-        ];
-        if (await source.load({ build, frame, bounds, signal }) !== 'ready') continue;
-        for (const sample of list) {
-          const ground = groundM(sample.atM);
-          if (!Number.isFinite(ground)) continue;
-          for (const heightM of heightsM) {
-            if (heightM - ground < MIN_AGL_M) continue;
-            // A wide view loads the overview, which carries the published heights only.
-            let agl = heightM - ground;
-            if (!source.hasHeight(agl)) {
-              agl = WIND_HEIGHTS.reduce((best, h) => Math.abs(h - agl) < Math.abs(best - agl) ? h : best, WIND_HEIGHTS[0]);
-              if (!source.hasHeight(agl)) await source.loadHeight(agl, signal).catch(() => undefined);
-            }
-            const wind = source.sample(sample.lat, sample.lon, agl);
-            if (wind.status !== 'valid' || wind.u === null || wind.v === null) continue;
-            const mps = Math.hypot(wind.u, wind.v);
-            out.push({ atM: sample.atM, heightM, mps, fromDeg: (Math.atan2(-wind.u, -wind.v) * 180 / Math.PI + 360) % 360 });
-          }
+      const lats = list.map(sample => sample.lat), lons = list.map(sample => sample.lon);
+      const bounds: [number, number, number, number] = [
+        Math.max(-180, Math.min(...lons) - PAD_DEG), Math.max(-90, Math.min(...lats) - PAD_DEG),
+        Math.min(180, Math.max(...lons) + PAD_DEG), Math.min(90, Math.max(...lats) + PAD_DEG)
+      ];
+      if (await source.load({ build, frame, bounds, signal, overview: true, height: WIND_HEIGHTS[0] }) !== 'ready') return [];
+      const reads = list.flatMap(sample => {
+        const ground = groundM(sample.atM);
+        return Number.isFinite(ground) ? heightsM.filter(heightM => heightM - ground >= MIN_AGL_M).map(heightM => ({ sample, heightM, ...bracket(heightM - ground) })) : [];
+      });
+      // One pair of heights at a time, sampled as soon as both are in: a source frees older heights for the newest.
+      const pairs = new Map<string, typeof reads>();
+      for (const read of reads) { const key = `${read.low}/${read.high}`; pairs.set(key, [...(pairs.get(key) ?? []), read]); }
+      const out: RouteWind[] = [];
+      for (const pair of pairs.values()) {
+        const { low, high } = pair[0]!;
+        for (const height of new Set([low, high])) if (!source.hasHeight(height)) await source.loadHeight(height, signal).catch(() => undefined);
+        for (const { sample, heightM, t } of pair) {
+          const a = source.sample(sample.lat, sample.lon, low), b = source.sample(sample.lat, sample.lon, high);
+          if (a.status !== 'valid' || a.u === null || a.v === null || b.status !== 'valid' || b.u === null || b.v === null) continue;
+          const u = a.u + (b.u - a.u) * t, v = a.v + (b.v - a.v) * t;
+          out.push({ atM: sample.atM, heightM, mps: Math.hypot(u, v), fromDeg: (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360 });
         }
       }
+      return out;
     } finally {
       source.dispose();
     }
-    return out;
   }
+}
+
+/** The published heights around `agl` (m) and how far between them it lies. */
+function bracket(agl: number): { low: number; high: number; t: number } {
+  // Reads start `MIN_AGL_M` up, above the lowest published height.
+  const above = WIND_HEIGHTS.findIndex(height => height >= agl);
+  if (above < 0) { const top = WIND_HEIGHTS.at(-1)!; return { low: top, high: top, t: 0 }; }
+  const low = WIND_HEIGHTS[above - 1]!, high = WIND_HEIGHTS[above]!;
+  return { low, high, t: (agl - low) / (high - low) };
 }

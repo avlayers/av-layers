@@ -285,8 +285,9 @@ export class WindDataSource {
   /**
    * Loads the view. A view too wide for native detail loads an overview level, which carries one
    * wind height per chunk: `height` picks the one fetched now, and `loadHeight` or `prepareAsync` fetches others on demand.
+   * `overview` loads an overview level whatever the view's width.
    */
-  async load({ build, frame, bounds, core, signal, finerThan, height = 'surface' }: { build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds; signal?: AbortSignal; finerThan?: number; height?: WindHeight }): Promise<'ready' | 'unavailable'> {
+  async load({ build, frame, bounds, core, signal, finerThan, height = 'surface', overview = false }: { build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds; signal?: AbortSignal; finerThan?: number; height?: WindHeight; overview?: boolean }): Promise<'ready' | 'unavailable'> {
     this.controller?.abort(); this.current = undefined; this.admitted = null; this.horizonResources = undefined; this.prepared.clear(); this.generation++;
     if (this.disposed) throw new Error('Wind source is disposed');
     const controller = new AbortController(); this.controller = controller;
@@ -308,7 +309,7 @@ export class WindDataSource {
       this.active = controller;
       const abort = () => this.transport.releaseAll();
       waiting.addEventListener('abort', abort, { once: true });
-      try { return await this.loadView(build, frame, bounds, controller, signal, core, finerThan, height); }
+      try { return await this.loadView(build, frame, bounds, controller, signal, core, finerThan, height, overview); }
       finally { waiting.removeEventListener('abort', abort); }
     } finally {
       if (this.active === controller) {
@@ -319,7 +320,7 @@ export class WindDataSource {
     }
   }
 
-  private async loadView(build: PinnedBuild, frame: string, bounds: GeographicBounds, controller: AbortController, signal?: AbortSignal, core?: GeographicBounds, finerThan?: number, height: WindHeight = 'surface'): Promise<'ready' | 'unavailable'> {
+  private async loadView(build: PinnedBuild, frame: string, bounds: GeographicBounds, controller: AbortController, signal?: AbortSignal, core?: GeographicBounds, finerThan?: number, height: WindHeight = 'surface', overviewOnly = false): Promise<'ready' | 'unavailable'> {
     if (build.expiresAtMs <= Date.now() || Date.parse(build.manifest.expiresAt) !== build.expiresAtMs) return 'unavailable';
     if (this.cache.isBuildUnavailable(build.manifest.buildId)) return 'unavailable';
     if (!build.manifest.frames.slice(0, build.manifest.mapFrameCount ?? build.manifest.frames.length).some(item => item.id === frame)) return 'unavailable';
@@ -415,7 +416,7 @@ export class WindDataSource {
       const coreFines = tilesForBounds(fine.grid, core, descriptor.fineTileSize, 2, fineMask);
       if (admits(coreWinds, coreFines)) { box = core; winds = coreWinds; fines = coreFines; }
     }
-    if (winds && fines && admits(winds, fines)) {
+    if ((!overviewOnly || !descriptor.overview?.length) && winds && fines && admits(winds, fines)) {
       const detailTasks = [...winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
       this.horizonResources = { root, tasks: detailTasks };
       try {

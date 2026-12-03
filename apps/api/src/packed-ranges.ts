@@ -45,11 +45,11 @@ async function readPackedRange(
 /** Validate and execute a request's selected v5 ranges before passing bytes to its decoder. */
 export async function readPackedRanges<T extends PackedRange>(
   bucket: R2Bucket, ctx: WaitContext, signal: AbortSignal, expiresAt: string, kind: RangeKind,
-  ranges: readonly T[], consume: (range: T, bytes: Uint8Array) => void
+  ranges: readonly T[], consume: (range: T, bytes: Uint8Array) => void, maxBytes = MAX_SAMPLE_RANGE_BYTES
 ): Promise<void> {
   let total = 0;
   for (const range of ranges) total += validatedRangeLength(range, range.shard, kind);
-  if (total > MAX_SAMPLE_RANGE_BYTES) fail(429, 'sample-limit', `Selected ${kind} ranges exceed the byte budget`);
+  if (total > maxBytes) fail(429, 'sample-limit', `Selected ${kind} ranges exceed the byte budget`);
 
   let next = 0, failure: { error: unknown } | undefined;
   const work = async () => {

@@ -1,6 +1,10 @@
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { decodeStarReason, LENSCHOW_F_MAX, SINK_RATE_MPS, windFromComponents, type StarFactor } from '@av/soaring';
-import type { FrameSample } from './client-types.ts';
+import { prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
+import { sampleStatusName } from '@av/contracts/layers';
+import { publishedReduction, sampleCells, type Cell } from '@av/forecast/sampler';
+import { routePackSurface, ROUTE_LAYERS, ROUTE_PACK_FRAMES, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
+import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -35,12 +39,7 @@ export interface RouteSampleValues {
   readonly precipMmHr: number | null;
 }
 
-export const ROUTE_SAMPLE_LAYERS = [
-  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason',
-  'sfc-temp-c', 'sfc-dewpoint-c', 'cloud-cover-total', 'cloud-cover-low', 'precip-rate'
-] as const satisfies readonly LayerId[];
-
-export function routeSampleValues(frame: FrameSample): RouteSampleValues {
+export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSampleValues {
   const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
   const msl = frame.layers['usable-lift-msl'], wStar = read('thermal-velocity'), thermal = frame.layers['thermal-velocity'];
   const support = thermal?.status === 'valid' || thermal?.status === 'no-usable-lift' ? thermal.support : 0;
@@ -61,4 +60,63 @@ export function routeSampleValues(frame: FrameSample): RouteSampleValues {
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
     lowCloudPercent: read('cloud-cover-low'), precipMmHr: read('precip-rate')
   };
+}
+
+/** A pack a route needs: block `block` of the build's route grid, frames `chunk * ROUTE_PACK_FRAMES` onward. */
+export interface RoutePackKey { readonly block: readonly [number, number]; readonly chunk: number; readonly key: string }
+
+interface Neighbour { readonly pack: string; readonly index: number; readonly row: number; readonly column: number; readonly weight: number }
+/** Where one point reads: the grid cells around it in the packs of its hour, or null off the grid. */
+export type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string } | null;
+
+const geometries = new WeakMap<object, GridGeometry | null>();
+
+/** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
+export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
+  const grid = routePackSurface(build.manifest.surfaces)?.grid, packs = new Map<string, RoutePackKey>();
+  if (!grid) return { reads: points.map(() => null), packs: [] };
+  let geometry = geometries.get(grid);
+  if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
+  const { width, height } = grid, frameIds = build.manifest.frames.map(frame => frame.id);
+  const reads = points.map(point => {
+    const frameIndex = point.frame === null ? -1 : frameIds.indexOf(point.frame), at = frameIndex < 0 ? null : geometry?.geographicToGrid(point.lat, point.lon);
+    if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;
+    const x = grid.wrapLongitude ? ((at.x % width) + width) % width : at.x;
+    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0, chunk = Math.floor(frameIndex / ROUTE_PACK_FRAMES);
+    const neighbours: Neighbour[] = [];
+    // The cells and weights `planSample` takes.
+    for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+      if ((di && fx === 0) || (dj && fy === 0)) continue;
+      const column = (i0 + di) % width, row = j0 + dj;
+      const block: [number, number] = [Math.floor(column / ROUTE_PACK_SIDE), Math.floor(row / ROUTE_PACK_SIDE)], key = `${block[0]},${block[1]},${chunk}`;
+      if (!packs.has(key)) packs.set(key, { block, chunk, key });
+      const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
+      neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
+    }
+    return { neighbours, frame: frameIndex % ROUTE_PACK_FRAMES, frameId: point.frame! };
+  });
+  return { reads, packs: [...packs.values()] };
+}
+
+/**
+ * The route values at `read` from loaded `packs`, reduced from the cells around it as `/samples` reduces them; null
+ * when it reads nothing or a pack is missing.
+ */
+export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>): RouteSampleValues | null {
+  if (!read || read.neighbours.some(n => !packs.has(n.pack))) return null;
+  const layers: Record<string, FrameSampleLayer> = {};
+  for (const layer of ROUTE_LAYERS) {
+    const cells = read.neighbours.map(n => {
+      const pack = packs.get(n.pack)!, l = pack.layers.indexOf(layer);
+      if (l < 0 || pack.frames[read.frame] !== read.frameId) return null;
+      const i = (l * pack.frames.length + read.frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
+      return { flags: pack.flags[i]!, value: raw === ROUTE_PACK_NULL ? NaN : raw / pack.scales[l]! };
+    });
+    if (cells.some(cell => !cell)) continue;
+    let sample;
+    try { sample = sampleCells({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+    catch { continue; }
+    layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
+  }
+  return routeSampleValues({ layers });
 }

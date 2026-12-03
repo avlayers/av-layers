@@ -97,7 +97,7 @@ function sampleParts(plan: PointPlan, mode: 'span' | 'rows' | 'records'): Sample
   }));
 }
 
-function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 'span'): SampleRange[] {
+function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 'span', gapBytes = 0): SampleRange[] {
   const byShard = new Map<string, SamplePart[]>();
   for (const plan of plans) {
     if (!plan.packed || !plan.shard) continue;
@@ -111,7 +111,7 @@ function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 's
     let previous: SampleRange | undefined;
     for (const part of group) {
       const range = part.packed.byteRange;
-      if (previous && range.offset <= previous.offset + previous.length) {
+      if (previous && range.offset <= previous.offset + previous.length + gapBytes) {
         previous.length = Math.max(previous.length, range.offset + range.length - previous.offset);
         previous.parts.push(part);
       } else { previous = { shard: part.plan.shard!, ...range, parts: [part] }; ranges.push(previous); }
@@ -121,17 +121,40 @@ function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 's
 }
 
 async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, origin: string, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[]) {
+  const values = await readSampleValues(request, bucket, ctx, m, points, frames, layers);
+  const source = servedSource(m, origin), surfaces = m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage }));
+  return points.map(({ lat, lon }, point) => ({
+    version: 5 as const, model: m.model, buildId: m.buildId, lat, lon, method: m.method, source, surfaces, expiresAt: m.expiresAt,
+    frames: frames.map(frame => ({ ...frame, layers: Object.fromEntries(layers.map(layer => {
+      const value = values[point]!.get(`${frame.id}/${layer}`)!;
+      return [layer, { ...value, status: sampleStatusName(value.status, layer) }];
+    })) }))
+  }));
+}
+
+/** Takes one sample of `readSampleValues`; a read sample replaces an unavailable one, and a later surface's read an earlier one's. */
+type SampleSink = (point: number, frameId: string, layer: LayerId, sample: Sample, surfaceId: string) => void;
+
+/**
+ * Each point's samples keyed `frame/layer`, with raw status codes; every selected frame and layer is present.
+ * `read.maxBytes` caps the bytes read from R2, `read.gapBytes` joins ranges this close into one read, and
+ * `read.retainNoLiftValue` keeps no-lift samples' own values. With `read.sink`, each sample goes there instead of
+ * the maps, and the caller checks that every one arrived.
+ * A layer several surfaces publish takes the sample of the last one in the manifest that has the frame.
+ */
+export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], read: { readonly maxBytes: number; readonly gapBytes: number; readonly retainNoLiftValue: boolean; readonly sink?: SampleSink } = { maxBytes: MAX_SAMPLE_RANGE_BYTES, gapBytes: 0, retainNoLiftValue: false }): Promise<Map<string, Sample & { surfaceId: string }>[]> {
   const releases: (() => void)[] = [];
   try {
     const plans: PointPlan[] = [];
-    const values = points.map(() => new Map<string, Sample & { surfaceId: string }>());
+    const values = read.sink ? [] : points.map(() => new Map<string, Sample & { surfaceId: string }>());
+    const put = read.sink ?? ((point: number, frameId: string, layer: LayerId, sample: Sample, surfaceId: string) => values[point]!.set(`${frameId}/${layer}`, { ...sample, surfaceId }));
     const pending = [];
     for (const surface of m.surfaces) {
       const selected = layers.filter(layer => surface.layers.includes(layer));
       if (!selected.length) continue;
       const count = surfaceFrameCount(m, surface), available = frames.filter(frame => m.frames.indexOf(frame) < count);
-      for (const frame of frames) if (m.frames.indexOf(frame) >= count) for (const point of values) for (const layer of selected) {
-        point.set(`${frame.id}/${layer}`, { value: null, status: STATUS_UNAVAILABLE, support: 0, interpolated: false, surfaceId: surface.id });
+      for (const frame of frames) if (m.frames.indexOf(frame) >= count) for (const point of points.keys()) for (const layer of selected) {
+        put(point, frame.id, layer, { value: null, status: STATUS_UNAVAILABLE, support: 0, interpolated: false }, surface.id);
       }
       if (!available.length) continue;
       pending.push((async () => {
@@ -162,14 +185,15 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
       }
     }
     const rangeBytes = (ranges: SampleRange[]) => ranges.reduce((total, range) => total + range.length, 0);
-    let ranges = sampleRanges(plans);
+    const { maxBytes } = read;
+    let ranges = sampleRanges(plans, 'span', read.gapBytes);
     // Keep one-wave reads narrow; scattered queries split further to retain the byte budget.
-    if (ranges.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST || rangeBytes(ranges) > MAX_SAMPLE_RANGE_BYTES) {
+    if (ranges.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST || rangeBytes(ranges) > maxBytes) {
       const rows = sampleRanges(plans, 'rows');
-      if (rows.length === ranges.length || rangeBytes(ranges) > MAX_SAMPLE_RANGE_BYTES
+      if (rows.length === ranges.length || rangeBytes(ranges) > maxBytes
           || rows.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST && rangeBytes(ranges) - rangeBytes(rows) >= 4096) ranges = rows;
     }
-    if (rangeBytes(ranges) > MAX_SAMPLE_RANGE_BYTES) ranges = sampleRanges(plans, 'records');
+    if (rangeBytes(ranges) > maxBytes) ranges = sampleRanges(plans, 'records');
     await readPackedRanges(bucket, ctx, request.signal, m.expiresAt, 'sample', ranges, (range, bytes) => {
       for (const part of range.parts) {
         const selected = part.packed.byteRange, offset = selected.offset - range.offset;
@@ -181,22 +205,17 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
           for (const [index, contributor] of part.contributors.entries()) cells[contributor] = decoded[index]!;
         }
       }
-    });
+    }, maxBytes);
     for (const { point, surface, jobs, plan, packed, cells } of plans) for (const job of jobs) {
       const contributors = cells.get(job.channel);
       if (packed && (!contributors || packed.contributorRanks.some((_, index) => !contributors[index]))) fail(503, 'publication-invalid', 'Sample range lacks a contributor');
-      const value = plan && contributors ? sampleCells(plan, contributors, publishedReduction(job.layer, m.descriptors.layers[job.layer]))
+      const value = plan && contributors ? sampleCells(plan, contributors, publishedReduction(job.layer, m.descriptors.layers[job.layer]), read.retainNoLiftValue)
         : { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
-      values[point]!.set(`${job.frameId}/${job.layer}`, { ...value, surfaceId: surface.id });
+      put(point, job.frameId, job.layer, value, surface.id);
     }
-    const source = servedSource(m, origin), surfaces = m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage }));
-    return points.map(({ lat, lon }, point) => ({
-      version: 5 as const, model: m.model, buildId: m.buildId, lat, lon, method: m.method, source, surfaces, expiresAt: m.expiresAt,
-      frames: frames.map(frame => ({ ...frame, layers: Object.fromEntries(layers.map(layer => {
-        const value = values[point]!.get(`${frame.id}/${layer}`);
-        if (!value) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
-        return [layer, { ...value, status: sampleStatusName(value.status, layer) }];
-      })) }))
-    }));
+    for (const point of values) for (const frame of frames) for (const layer of layers) {
+      if (!point.has(`${frame.id}/${layer}`)) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
+    }
+    return values;
   } finally { for (const release of releases) release(); }
 }

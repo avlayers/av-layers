@@ -131,15 +131,6 @@ export function nearestFrame(frames: readonly { readonly id: string; readonly va
   return best.id;
 }
 
-/** Splits `samples` into requests of one frame and at most `perRequest` points. */
-export function sampleRequests(samples: readonly RouteSample[], perRequest: number): { frame: string; indices: number[] }[] {
-  const byFrame = new Map<string, number[]>();
-  samples.forEach((sample, index) => { if (sample.frame) byFrame.set(sample.frame, [...(byFrame.get(sample.frame) ?? []), index]); });
-  const out: { frame: string; indices: number[] }[] = [];
-  for (const [frame, indices] of byFrame) for (let i = 0; i < indices.length; i += perRequest) out.push({ frame, indices: indices.slice(i, i + perRequest) });
-  return out;
-}
-
 /** The component of a wind (blowing from `fromDeg`) along a course: positive is a tailwind. */
 export function alongTrackMps(speedMps: number, fromDeg: number, courseDeg: number): number {
   return -speedMps * Math.cos((fromDeg - courseDeg) * RAD);
