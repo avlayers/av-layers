@@ -5,8 +5,8 @@ import { setSingleKeysEnabled, SHORTCUT_LIST, singleKeysEnabled } from './shortc
 export function ShortcutHelp() {
   const [enabled, setEnabled] = useState(singleKeysEnabled);
   return (
-    <details id="shortcut-help">
-      <summary id="shortcut-help-toggle" aria-label="Keyboard shortcuts" aria-keyshortcuts="?" title="Keyboard shortcuts (?)">?</summary>
+    <details id="shortcut-help" class="pop">
+      <summary id="shortcut-help-toggle" class="rail-button glass" aria-label="Keyboard shortcuts" aria-keyshortcuts="?" title="Keyboard shortcuts (?)">?</summary>
       <div class="shortcut-help-body" role="group" aria-label="Keyboard shortcuts" tabIndex={-1}>
         <p class="shortcut-help-title">Keyboard shortcuts</p>
         <label class="capsule-opacity-row">
@@ -15,7 +15,7 @@ export function ShortcutHelp() {
         </label>
         <dl>
           {SHORTCUT_LIST.map(item => (
-            <div key={item.keys} class={!enabled && item.character ? 'is-off' : undefined}>
+            <div key={item.keys} data-off={!enabled && item.character ? '' : undefined}>
               <dt><kbd>{item.keys}</kbd></dt>
               <dd>{item.action}</dd>
             </div>

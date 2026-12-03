@@ -11,8 +11,8 @@ export interface DismissStack {
   readonly open: readonly HTMLDetailsElement[];
 }
 
-/** The app's popovers; inline `<details>` (the attribution, folded sections) stay out. */
-const POPOVERS = '#model-picker, #legend-key, #point-settings, .av-windgram-key-pop, #shortcut-help, #more-menu, #wind-height, #route-more, #route-xctrack';
+/** The app's popovers (`details.pop`, and the Windgram's key); inline `<details>` stay out. */
+const POPOVERS = '.pop, .av-windgram-key-pop';
 
 const isNode = (target: EventTarget | null): target is Node => !!target && typeof (target as Node).nodeType === 'number';
 

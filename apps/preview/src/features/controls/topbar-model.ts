@@ -45,3 +45,11 @@ export function cleanModelDisplayLabel(label: string): string {
     .trim();
 }
 
+
+/** The model chip's colour: Auto's own, else the model family's. */
+export function modelColour(model: string, auto: boolean): string {
+  if (auto) return '#2b547e';
+  if (model.startsWith('av-wrf') || model.startsWith('wrf-')) return '#1f7668';
+  if (model.startsWith('icon')) return '#624d89';
+  return model === 'rrfs' ? '#965e39' : '#245f86';
+}

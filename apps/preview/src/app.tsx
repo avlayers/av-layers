@@ -19,7 +19,7 @@ import { Glyph } from './ui/glyphs';
 import { ShortcutHelp } from './features/controls/shortcut-help';
 import { routeOpen } from './app/route-wiring';
 import { formatWind } from './features/sites/site-search';
-import { cleanModelDisplayLabel, formatModelResolutionKm, modelRegionSubtitle } from './features/controls/topbar-model';
+import { cleanModelDisplayLabel, formatModelResolutionKm, modelColour, modelRegionSubtitle } from './features/controls/topbar-model';
 
 /** One notice: hidden while `text` is empty; children replace the text when it needs a button. */
 function Toast({ id, kind, text, title, children }: { id?: string; kind: 'info' | 'warn' | 'error' | 'busy'; text?: string; title?: string; children?: ComponentChildren }) {
@@ -113,12 +113,11 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       <div id="map" />
       <header id="topbar">
         <div class="topbar-row">
-          <details id="model-picker">
+          <details id="model-picker" class="pop">
             <summary
               id="model-selected"
               class="glass"
-              data-model={emblem}
-              data-auto={isAutoModel ? 'true' : 'false'}
+              style={{ '--model-color': modelColour(emblem, isAutoModel) }}
               title={activeModelKm ? `${name} · ${activeModelKm}` : name}
             >
               {isAutoModel ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
@@ -136,7 +135,8 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
                   <button
                     key={choice.modelId}
                     type="button"
-                    class={isSelected ? 'model-button is-selected' : 'model-button'}
+                    class="model-button"
+                    aria-pressed={isSelected}
                     value={choice.modelId}
                     disabled={forecast.mapFailed || forecast.pendingModel !== null}
                     onClick={event => {
@@ -198,7 +198,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
       <aside id="right-rail" aria-label="Map instruments">
         {offline ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
         <button
-          id="locate" class="glass" type="button" aria-label="Go to current location"
+          id="locate" class="rail-button glass" type="button" aria-label="Go to current location"
           aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}
         >
           <Glyph id="locate" width={19} height={19} />
@@ -206,12 +206,10 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         <PeekButton peeking={intent.peeking} disabled={controlsDisabled} onPeek={commands.setPeeking} />
         <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
         <button
-          id="route-button" type="button" class={`rail-button glass${routeOpen.value ? ' is-on' : ''}`} aria-pressed={routeOpen.value}
+          id="route-button" type="button" class="rail-button glass" aria-pressed={routeOpen.value}
           aria-label="Route planner" title="Plan a route (X)" aria-keyshortcuts="X" disabled={forecast.mapFailed} onClick={commands.toggleRoute}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="5" cy="18" r="2.2" /><circle cx="19" cy="6" r="2.2" /><path d="M7 16.5 11 12l3 2.5 3.6-6.6" />
-          </svg>
+          <Glyph id="route-planner" width={20} height={20} />
         </button>
         <ShortcutHelp />
       </aside>
@@ -297,7 +295,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
         <p id="point-status" role="status" hidden={!point.status}>{point.status}</p>
         <details
           id="point-settings"
-          class="point-info-tip"
+          class="pop point-info-tip"
           onToggle={event => {
             const target = event.currentTarget as HTMLDetailsElement;
             if (!target.open) return;

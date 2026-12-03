@@ -4,6 +4,7 @@ import {
   cleanModelDisplayLabel,
   formatModelResolutionKm,
   modelApproxKm,
+  modelColour,
   modelRegionSubtitle,
   WIND_ENCODING_OPTIONS
 } from './topbar-model';
@@ -14,6 +15,12 @@ import { resolveChannelStyles } from '../map/channel-styles';
 import { MAP_THEMES, THEME_OPTIONS } from '../../themes/registry';
 
 describe('topbar icon controls, model km resolution badges & composable per-channel style resolution', () => {
+  it('colours the model chip by family, Auto first', () => {
+    expect(modelColour('icon-eu', true)).toBe('#2b547e');
+    expect([modelColour('av-wrf-1', false), modelColour('icon-eu', false), modelColour('rrfs', false), modelColour('gfs', false)])
+      .toEqual(['#1f7668', '#624d89', '#965e39', '#245f86']);
+  });
+
   it('defines compact unnumbered labels and chip names for all 8 soaring map styles', () => {
     expect(THEME_OPTIONS).toHaveLength(MAP_THEMES.length);
     for (const option of THEME_OPTIONS) {

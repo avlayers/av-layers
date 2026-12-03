@@ -14,7 +14,11 @@
   --av-text: #1c2430;
   --av-text-strong: #162434;
   --av-text-muted: #526170;
+  --av-text-soft: #334155;
   --av-text-inverse: #f1f5f9;
+  --av-border-inverse: #334155;
+  --av-accent-inverse: #f59e0b;
+  --av-model-shade: #162c3f;
   --av-accent: #16324f;
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
@@ -48,6 +52,7 @@
   --av-text: #e2e8f0;
   --av-text-strong: #f8fafc;
   --av-text-muted: #94a3b8;
+  --av-text-soft: #cbd5e1;
   --av-accent: #f59e0b;
   --av-accent-border: #d97706;
   --av-accent-on: #0f172a;

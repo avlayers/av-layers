@@ -207,7 +207,7 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
         aria-hidden="true"
       />
       <div class="capsule-inline-controls">
-        <details id="legend-key" class="ribbon-key capsule-key">
+        <details id="legend-key" class="pop ribbon-key capsule-key">
           <summary id="legend-key-toggle" class="capsule-key-trigger" title="Layer key and opacity" aria-label={`Layer key${rangeText ? ` ${rangeText}` : ''}, opacity ${opacityPct}`}>
             {/* The layer's own colour ramp is the icon; the label lives in aria-label and the tooltip. */}
             <span class="capsule-key-swatch" style={{ background: gradient }} aria-hidden="true" />

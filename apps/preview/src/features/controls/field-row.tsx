@@ -153,7 +153,7 @@ export function FieldRow(props: FieldRowProps) {
       {toggle('wind', props.windVisible)}
       {toggle('clouds', props.cloudsVisible)}
       {toggle('rain', props.rainVisible)}
-      <details id="more-menu">
+      <details id="more-menu" class="pop">
         <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
           <Glyph id="more" width={18} height={4} />
         </summary>
@@ -213,7 +213,7 @@ export function PeekButton({ peeking, disabled, onPeek }: { peeking: boolean; di
   const down = useRef<{ at: number; was: boolean } | null>(null), handled = useRef(false);
   return (
     <button
-      id="peek-toggle" type="button" class={`rail-button glass${peeking ? ' is-on' : ''}`}
+      id="peek-toggle" type="button" class="rail-button glass"
       aria-label={peeking ? 'Restore weather overlays' : 'Peek at bare terrain'} title="Peek at bare terrain (P, or hold Space)"
       aria-pressed={peeking} aria-keyshortcuts="P" disabled={disabled}
       onPointerDown={event => {
@@ -242,7 +242,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
   const label = compactWindHeight(height, units);
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
-    <details id="wind-height" class={active && supported ? undefined : 'is-dimmed'}>
+    <details id="wind-height" class="pop" data-dimmed={active && supported ? undefined : ''}>
       <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${label} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>

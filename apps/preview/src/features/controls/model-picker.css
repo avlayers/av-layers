@@ -1,14 +1,7 @@
 @layer features {
-  #models, #model-selected {
-    background: var(--av-surface-glass);
-
-    box-shadow: var(--av-shadow-card);
-  }
-  #models { display: flex; border-radius: 7px; overflow: hidden; }
-  /* Weather Model Picker + Approx Resolution Badge + Auto Emblem */
+  /* The model chip, coloured by `--model-color` (topbar-model.ts), and its list of models. */
   #model-picker { position: relative; z-index: 7; }
   #model-selected {
-    --model-color: #245f86;
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -18,17 +11,14 @@
     cursor: pointer;
     border-radius: 7px;
     padding: 4px 6px 4px 6px;
-    background: linear-gradient(135deg, var(--model-color), #162c3f);
-    color: #ffffff;
+    background: linear-gradient(135deg, var(--model-color), var(--av-model-shade));
+    box-shadow: var(--av-shadow-card);
+    color: var(--av-text-inverse);
     font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0.01em;
     user-select: none;
   }
-  #model-selected[data-model^="av-wrf"], #model-selected[data-model^="wrf-"] { --model-color: #1f7668; }
-  #model-selected[data-model^="icon"] { --model-color: #624d89; }
-  #model-selected[data-model="rrfs"] { --model-color: #965e39; }
-  #model-selected[data-auto="true"] { --model-color: #2b547e; }
   .model-emblem {
     flex: none;
     width: 14px;
@@ -40,14 +30,8 @@
     stroke-linejoin: round;
     opacity: 0.92;
   }
-  .model-emblem-auto {
-    width: 14px;
-    height: 14px;
-    opacity: 0.98;
-  }
-  #model-name {
-    white-space: nowrap;
-  }
+  .model-emblem-auto { opacity: 0.98; }
+  #model-name { white-space: nowrap; }
   .model-copy {
     display: inline-flex;
     flex-direction: column;
@@ -63,9 +47,8 @@
   .model-res-badge {
     padding: 1.5px 4px;
     border-radius: 4px;
-    background: #ffffff26;
-    border: 1px solid #ffffff30;
-    color: #f8fafc;
+    background: color-mix(in srgb, var(--av-text-inverse) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--av-text-inverse) 19%, transparent);
     font-size: 9.5px;
     font-weight: 650;
     letter-spacing: 0.01em;
@@ -77,20 +60,25 @@
     opacity: 0.78;
     margin-left: -1px;
   }
-  #model-selected::-webkit-details-marker { display: none; }
   #models {
     position: absolute;
     z-index: 8;
     top: calc(100% + 6px);
     left: 0;
+    display: flex;
     flex-direction: column;
-    border-radius: 8px;
-    border: 1px solid #d5dde6;
+    gap: 2px;
     min-width: 236px;
     padding: 4px;
-    gap: 2px;
+    overflow: hidden;
+    border: 1px solid var(--av-border);
+    border-radius: 8px;
+    background: var(--av-surface-glass);
+    box-shadow: var(--av-shadow-card);
+    color: var(--av-text);
   }
   #model-picker:not([open]) #models { display: none; }
+  #models :focus-visible { outline-offset: var(--av-focus-inset); }
   .model-button {
     display: flex;
     align-items: center;
@@ -100,14 +88,12 @@
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: #1e293b;
+    color: var(--av-text);
     padding: 7px 8px;
     text-align: left;
     cursor: pointer;
   }
-  .model-button:hover:not(.is-selected):not(:disabled) {
-    background: #eef3f8;
-  }
+  .model-button:hover:not([aria-pressed="true"], :disabled) { background: var(--av-surface-hover); }
   .model-choice-lead {
     display: flex;
     align-items: center;
@@ -133,7 +119,7 @@
   .model-choice-sub {
     font-size: 10px;
     font-weight: 500;
-    color: #64748b;
+    color: var(--av-text-muted);
     line-height: 1.15;
   }
   .model-disclaimer {
@@ -141,50 +127,23 @@
     max-width: 236px;
     font-size: 10px;
     line-height: 1.3;
-    color: #64748b;
+    color: var(--av-text-muted);
   }
   .model-choice-km {
     flex: none;
     padding: 2px 6px;
     border-radius: 4px;
-    background: #e8eef5;
-    color: #334155;
+    background: var(--av-surface-hover);
+    color: var(--av-text-soft);
     font-size: 10px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .model-button.is-selected {
-    background: #16324f;
-    color: #ffffff;
-  }
-  .model-button.is-selected .model-emblem {
-    opacity: 1;
-  }
-  .model-button.is-selected .model-choice-sub {
-    color: #cbd5e1;
-  }
-  .model-button.is-selected .model-choice-km {
-    background: #ffffff24;
-    color: #ffffff;
-  }
-  #app[data-chrome="dark"] #models {
-    background: #111b27eb;
-    border-color: #29384c;
-    color: #e2e8f0;
-    box-shadow: 0 8px 24px #00000070;
-  }
-  #app[data-chrome="dark"] .model-button { color: #dce6f2; }
-  #app[data-chrome="dark"] .model-choice-sub,
-  #app[data-chrome="dark"] .model-disclaimer { color: #94a3b8; }
-  #app[data-chrome="dark"] .model-button:hover:not(.is-selected):not(:disabled) { background: #1e2e42; }
-  #app[data-chrome="dark"] .model-choice-km {
-    background: #1e2e42;
-    color: #cbd5e1;
-  }
-  #app[data-chrome="dark"] .model-button.is-selected { background: #f59e0b; color: #0f172a; border-color: #d97706; }
-  #app[data-chrome="dark"] .model-button.is-selected .model-choice-sub { color: #1e293b; }
-  #app[data-chrome="dark"] .model-button.is-selected .model-choice-km { background: #0f172a26; color: #0f172a; }
-  :is(#models) :focus-visible { outline-offset: var(--av-focus-inset); }
+  .model-button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .model-button[aria-pressed="true"] .model-emblem { opacity: 1; }
+  .model-button[aria-pressed="true"] .model-choice-sub { color: color-mix(in srgb, var(--av-accent-on) 80%, var(--av-accent)); }
+  .model-button[aria-pressed="true"] .model-choice-km { background: color-mix(in srgb, var(--av-accent-on) 14%, transparent); color: var(--av-accent-on); }
+
   /* Desktop: the model chip keeps one width, so Auto switching models never moves the Field row beside it. */
   @media (min-width: 761px) {
     #model-selected { width: 200px; }

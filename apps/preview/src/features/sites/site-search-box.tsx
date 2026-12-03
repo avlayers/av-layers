@@ -70,7 +70,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
   return (
     <div id="site-search" ref={box}>
       <button
-        id="site-search-open" class="glass" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
+        id="site-search-open" class="rail-button glass" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
         onPointerEnter={prepare} onFocus={prepare} onClick={() => { prepare(); if (open) close(false); else setOpen(true); }}
       >
         <Glyph id="search" width={18} height={18} />

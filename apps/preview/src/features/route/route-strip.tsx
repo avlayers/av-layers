@@ -87,7 +87,7 @@ export function RouteStrip(props: StripProps) {
           <button type="button" class="route-tool is-wide" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!props.canUndo} onClick={actions.undo}><Icon d={ICONS.undo} /></button>
           <button type="button" class="route-tool is-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Icon d={ICONS.draw} /></button>
           <XcTrack actions={actions} />
-          <details id="route-more" class="route-menu">
+          <details id="route-more" class="pop route-menu">
             <summary class="route-tool" aria-label="More route tools" title="More"><Icon d={ICONS.more} /></summary>
             <div class="route-pop">
               <div class="route-row is-narrow">
@@ -133,7 +133,7 @@ function XcTrack({ actions }: { actions: RouteActions }) {
     if (withQr) setQr(xctrackQrSvg(points) ?? '');
   };
   return (
-    <details id="route-xctrack" class="route-menu" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) { setQr(null); void prepare(fine); } }}>
+    <details id="route-xctrack" class="pop route-menu" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) { setQr(null); void prepare(fine); } }}>
       <summary class="route-tool route-xctrack" title="Send to XCTrack">XCTrack</summary>
       <div class="route-pop route-xctrack-pop">
         {qr ? <img class="route-qr" alt="XCTrack task QR code" width="184" height="184" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />

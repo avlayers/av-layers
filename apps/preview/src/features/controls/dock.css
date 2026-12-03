@@ -188,7 +188,6 @@
   #app[data-chrome="dark"] .ref.is-selected { background: #f59e0b; color: #0f172a; border-color: #d97706; }
   #app[data-chrome="dark"] #distance-scale { background: #111b27cc; border-color: #94a3b8; color: #e2e8f0; }
   #app[data-chrome="dark"] #opacity { accent-color: #f59e0b; }
-  #ascent-only kbd { font: 600 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #1c2a38; }
   :is(#reference) :focus-visible, .capsule-key-trigger:focus-visible { outline-offset: var(--av-focus-inset); }
   @media (max-height: 560px) and (min-width: 600px) {
     #map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }

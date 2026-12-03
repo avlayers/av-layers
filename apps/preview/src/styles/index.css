@@ -4,6 +4,7 @@
 @import "./base.css" layer(base);
 @import "../ui/glyph.css" layer(ui);
 @import "../ui/toast.css" layer(ui);
+@import "../ui/popover.css" layer(ui);
 @import "./utilities.css" layer(utilities);
 
 @layer reset {
