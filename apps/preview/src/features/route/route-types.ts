@@ -24,6 +24,8 @@ export interface RouteHost {
   link(): string;
   /** Moves the app to frame `id` (the route's start hour). */
   selectFrame(id: string): void;
+  /** Opens the point card at `at`. */
+  openPoint(at: { lat: number; lon: number }): void;
 }
 
 export interface RoutePlanner extends MapChannel {
@@ -65,6 +67,7 @@ interface RouteSessionDeps {
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => At | null;
   readonly selectFrame: (id: string) => void;
+  readonly openPoint: (at: { lat: number; lon: number }) => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;
 }

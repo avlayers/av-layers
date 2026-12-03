@@ -36,7 +36,7 @@ const GROUND_WAIT_MS = 1500;
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): RoutePlanner {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(readSpeed()), selected = signal<number | null>(null);
-  const drawing = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false), sheet = signal<Sheet>(readSheet());
+  const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false), sheet = signal<Sheet>(readSheet());
   const undo: (readonly Turnpoint[])[] = [], canUndo = signal(false);
   const forecast = new RouteForecast(host.api);
   const { view } = host.store;
@@ -62,7 +62,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
   const editor = new RouteEditor({
     map: host.map, theme: view.intent.value.theme, snap: host.snap,
     onEdit: next => commit(next),
-    onSelect: index => { selected.value = index; }
+    onSelect: index => { selected.value = index; },
+    onForecast: at => host.openPoint(at),
+    onFull: () => host.hint(`At most ${MAX_TURNPOINTS} turnpoints`)
   });
 
   function commit(next: readonly Turnpoint[]): void {
@@ -77,6 +79,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
 
   const actions = {
     undo() { const last = undo.pop(); canUndo.value = undo.length > 0; if (last) { points.value = last; host.changed(); } },
+    add() {
+      if (adding.value) { editor.aim(false); return; }
+      // The aim needs the map: the sheet steps down while adding and comes back after.
+      const was = sheet.value;
+      adding.value = true; sheet.value = 'peek';
+      editor.aim(true, () => { adding.value = false; if (sheet.peek() === 'peek') sheet.value = was; });
+    },
     draw() {
       if (drawing.value) { editor.draw(false); return; }
       drawing.value = true;
@@ -193,7 +202,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[]): Rou
     <RouteStrip
       points={points.value} profile={profile.value} verdict={verdict.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
       units={view.intent.value.units as UnitSystem} reference={view.intent.value.reference} timeZone={timeZone.value}
-      drawing={drawing.value} canUndo={canUndo.value} actions={actions}
+      drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
       hours={hours.value} selectedFrame={frame.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
     />
   );
@@ -272,7 +281,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
       changed: () => { remember(planner?.points() ?? points); ops.writeUrl('replace'); },
-      selectFrame: deps.selectFrame,
+      selectFrame: deps.selectFrame, openPoint: deps.openPoint,
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); },
       link: () => window.location.href
     }, points);

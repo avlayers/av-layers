@@ -1,6 +1,7 @@
 import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { COARSE_MEDIA } from '../../platform/layout';
+import { glyphHtml } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { MAX_TURNPOINTS, simplify, type Turnpoint } from './route-model';
 
@@ -9,8 +10,8 @@ const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor
 const LAYERS = [CASING, LINE, READING, WIND, ARROWS, MID, TP, LABEL, CURSOR];
 /** Handle hit radius in CSS pixels; a finger needs more than a mouse. */
 const HIT_TOUCH = 22, HIT_MOUSE = 11;
-/** A leg shorter than this on screen shows no insert handle. */
-const MID_MIN_PX = 96;
+/** A leg shorter than this on screen shows no insert handle; a finger needs a longer leg to tell it from its ends. */
+const midMinPx = () => matchMedia(COARSE_MEDIA).matches ? 140 : 96;
 const LONG_PRESS_MS = 500, SLOP_PX = 8, DRAW_TOLERANCE_PX = 15, DRAW_MIN_PX = 30;
 
 interface EditorOptions {
@@ -22,6 +23,10 @@ interface EditorOptions {
   onEdit(points: Turnpoint[]): void;
   /** A tap selected a turnpoint, or cleared the selection. */
   onSelect(index: number | null): void;
+  /** The selected turnpoint's forecast: the point card there. */
+  onForecast(point: Turnpoint): void;
+  /** Add mode met the most turnpoints a route holds. */
+  onFull(): void;
 }
 
 type Hit = { kind: 'tp' | 'mid'; index: number };
@@ -52,13 +57,19 @@ export class RouteEditor implements MapChannel {
   private frame = 0;
   private rightDown: { x: number; y: number } | null = null;
   private lastPointer = 'mouse';
-  private bubble: HTMLButtonElement | null = null;
+  private bubble: HTMLElement | null = null;
+  private aimer: HTMLButtonElement | null = null;
+  private aimDone: (() => void) | null = null;
   private readonly container: HTMLElement;
+  /** Rotation and pitch as the planner found them; the planner keeps the map north-up and flat to read the route. */
+  private readonly rotation: { drag: boolean; touch: boolean; pitch: boolean; keyboard: boolean };
 
   constructor(private readonly options: EditorOptions) {
     this.theme = options.theme;
     const { map } = options;
     this.container = map.getCanvasContainer();
+    this.rotation = { drag: map.dragRotate.isEnabled(), touch: map.touchZoomRotate.isEnabled(), pitch: map.touchPitch.isEnabled(), keyboard: map.keyboard.isEnabled() };
+    map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
     this.container.addEventListener('pointerdown', this.down, true);
     this.container.addEventListener('mousedown', this.rightPress, true);
     map.on('contextmenu', this.context);
@@ -75,7 +86,7 @@ export class RouteEditor implements MapChannel {
   setPoints(points: readonly Turnpoint[]): void {
     this.points = [...points];
     if (this.selectedIndex !== null && this.selectedIndex >= this.points.length) this.select(null);
-    else if (this.bubble && this.points.length <= 2) this.showBubble();
+    else if (this.bubble) this.showBubble();
     this.render();
   }
 
@@ -108,17 +119,25 @@ export class RouteEditor implements MapChannel {
     this.options.onSelect(index);
   }
 
-  /** The selected turnpoint's Delete button, beside it on the map. */
+  /** The selected turnpoint's tools above it on the map: its forecast, and Delete while the route keeps two. */
   private showBubble(): void {
     this.bubble?.remove();
     this.bubble = null;
-    if (this.selectedIndex === null || this.points.length <= 2) return;
-    const doc = this.container.ownerDocument, bubble = doc.createElement('button');
-    bubble.type = 'button';
+    if (this.selectedIndex === null) return;
+    const doc = this.container.ownerDocument, bubble = doc.createElement('div');
     bubble.className = 'route-bubble';
-    bubble.textContent = 'Delete';
+    bubble.setAttribute('role', 'toolbar');
+    bubble.setAttribute('aria-label', 'Turnpoint');
+    bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
+      + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');
     bubble.addEventListener('pointerdown', event => event.stopPropagation());
-    bubble.addEventListener('click', event => { event.stopPropagation(); if (this.selectedIndex !== null) this.remove(this.selectedIndex); });
+    bubble.addEventListener('click', event => {
+      event.stopPropagation();
+      const act = (event.target as Element).closest('button')?.dataset.act, index = this.selectedIndex;
+      if (index === null) return;
+      if (act === 'delete') this.remove(index);
+      else if (act === 'forecast') { const point = this.points[index]; this.select(null); if (point) this.options.onForecast(point); }
+    });
     this.container.appendChild(bubble);
     this.bubble = bubble;
     this.placeBubble();
@@ -133,8 +152,12 @@ export class RouteEditor implements MapChannel {
 
   private readonly repaint = (): void => this.render();
 
-  /** The next map click belongs to the route: a tap on a handle, or the end of a drag, long-press or stroke. */
+  /**
+   * The next map click belongs to the route: a tap on a handle, or the end of a drag, long-press or stroke. A finger's
+   * tap on the open map only clears the selection: on a phone the point card would cover the route being planned.
+   */
   consumes(point: { x: number; y: number }): boolean {
+    if (this.lastPointer !== 'mouse' && this.hitAt(point.x, point.y, HIT_TOUCH) === null) { this.select(null); return true; }
     return performance.now() < this.consumedUntil || this.hitAt(point.x, point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH) !== null;
   }
 
@@ -145,6 +168,7 @@ export class RouteEditor implements MapChannel {
     const finished = this.drawDone;
     this.drawDone = null;
     if (!on) { finished?.(); return; }
+    if (this.aimer) this.aim(false);
     this.drawDone = done ?? null;
     const doc = this.container.ownerDocument, layer = doc.createElement('div');
     layer.className = 'route-draw';
@@ -180,9 +204,40 @@ export class RouteEditor implements MapChannel {
 
   get isDrawing(): boolean { return this.drawing !== null; }
 
+  /**
+   * Add mode: a fixed aim over the map. The map pans under it; a tap on the aim appends a turnpoint there and the mode
+   * stays for the next. `done` runs when the mode ends.
+   */
+  aim(on: boolean, done?: () => void): void {
+    this.aimer?.remove();
+    this.aimer = null;
+    const finished = this.aimDone;
+    this.aimDone = null;
+    if (!on) { finished?.(); return; }
+    if (this.drawing) this.draw(false);
+    this.aimDone = done ?? null;
+    const doc = this.container.ownerDocument, button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'route-aim';
+    button.setAttribute('aria-label', 'Add a turnpoint here');
+    button.title = 'Add a turnpoint here';
+    button.innerHTML = glyphHtml('aim', { width: 44, height: 44 });
+    button.addEventListener('pointerdown', event => event.stopPropagation());
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      if (this.points.length >= MAX_TURNPOINTS) { this.options.onFull(); return; }
+      const box = button.getBoundingClientRect(), at = this.local({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
+      const ll = this.options.map.unproject([at.x, at.y]).wrap();
+      this.options.onEdit([...this.points, this.snapped({ lat: ll.lat, lon: ll.lng })]);
+    });
+    this.container.appendChild(button);
+    this.aimer = button;
+  }
+
   /** Cancels a drag (restoring the point), a long-press or a stroke; false when none was in progress. */
   cancel(): boolean {
     if (this.drawing) { this.draw(false); return true; }
+    if (this.aimer) { this.aim(false); return true; }
     const gesture = this.gesture;
     if (!gesture) return false;
     this.endGesture();
@@ -221,7 +276,13 @@ export class RouteEditor implements MapChannel {
     map.off('contextmenu', this.context); map.off('dblclick', this.double); map.off('movestart', this.cancelPress);
     map.off('style.load', this.install); map.off('mousemove', this.hover); map.off('zoomend', this.repaint); map.off('move', this.placeBubble);
     this.bubble?.remove();
+    this.aimer?.remove();
     this.container.style.cursor = '';
+    const { drag, touch, pitch, keyboard } = this.rotation;
+    if (drag) map.dragRotate.enable();
+    if (touch) map.touchZoomRotate.enableRotation();
+    if (pitch) map.touchPitch.enable();
+    if (keyboard) map.keyboard.enableRotation();
     try {
       for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
       for (const id of [SOURCE, CURSOR_SOURCE, READING_SOURCE]) if (map.getSource(id)) map.removeSource(id);
@@ -270,11 +331,11 @@ export class RouteEditor implements MapChannel {
   private features(): GeoJSON.FeatureCollection {
     const pts = this.points, features: GeoJSON.Feature[] = [];
     if (pts.length >= 2) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(p => [p.lon, p.lat]) } });
-    const map = this.options.map;
+    const map = this.options.map, minLeg = midMinPx();
     // No insert handles once the route holds the most turnpoints.
     for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
       const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
-      if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) < minLeg) continue;
       features.push({ type: 'Feature', properties: { kind: 'mid' }, geometry: { type: 'Point', coordinates: [(pts[i]!.lon + pts[i + 1]!.lon) / 2, (pts[i]!.lat + pts[i + 1]!.lat) / 2] } });
     }
     // Start and goal wear their own marks; turnpoints between them their number.
@@ -295,7 +356,7 @@ export class RouteEditor implements MapChannel {
 
   /** The handle under a container point, turnpoints first. */
   private hitAt(x: number, y: number, radius: number): Hit | null {
-    const map = this.options.map, pts = this.points;
+    const map = this.options.map, pts = this.points, minLeg = midMinPx();
     let best: Hit | null = null, bestD = radius;
     pts.forEach((p, i) => {
       const at = map.project([p.lon, p.lat]), d = Math.hypot(at.x - x, at.y - y);
@@ -304,7 +365,7 @@ export class RouteEditor implements MapChannel {
     if (best) return best;
     for (let i = 0; pts.length < MAX_TURNPOINTS && i + 1 < pts.length; i++) {
       const a = map.project([pts[i]!.lon, pts[i]!.lat]), b = map.project([pts[i + 1]!.lon, pts[i + 1]!.lat]);
-      if (Math.hypot(a.x - b.x, a.y - b.y) < MID_MIN_PX) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) < minLeg) continue;
       const d = Math.hypot((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y);
       if (d <= bestD) { best = { kind: 'mid', index: i }; bestD = d; }
     }
@@ -414,8 +475,8 @@ export class RouteEditor implements MapChannel {
 
   /** While a handle moves, one finger or the mouse drags it and the map stays still. */
   private lockMap(lock: boolean): void {
-    const { dragPan, touchZoomRotate, dragRotate } = this.options.map;
-    for (const handler of [dragPan, touchZoomRotate, dragRotate]) if (lock) handler.disable(); else handler.enable();
+    const { dragPan, touchZoomRotate } = this.options.map;
+    for (const handler of [dragPan, touchZoomRotate]) if (lock) handler.disable(); else handler.enable();
   }
 
   private snapped(point: Turnpoint): Turnpoint {

@@ -19,6 +19,7 @@ const SHEETS: readonly Sheet[] = ['peek', 'half', 'full'];
 interface RouteActions {
   undo(): void;
   draw(): void;
+  add(): void;
   closeLoop(): void;
   reverse(): void;
   reset(): void;
@@ -45,6 +46,8 @@ interface StripProps {
   readonly reference: AltitudeReference;
   readonly timeZone: string;
   readonly drawing: boolean;
+  /** Add mode: the aim is over the map. */
+  readonly adding: boolean;
   readonly canUndo: boolean;
   readonly sheet: Sheet;
   readonly hours: Hours;
@@ -125,6 +128,7 @@ export function RouteStrip(props: StripProps) {
         </button>
         <span class="route-tools">
           <button type="button" class="route-tool" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={18} height={18} /></button>
+          <button type="button" class="route-tool" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
           <details id="route-more" class="pop route-menu">
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>

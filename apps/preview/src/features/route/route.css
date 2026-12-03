@@ -127,12 +127,24 @@
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 
-/* Map pieces: the Draw layer, the selected turnpoint's Delete. */
+/* Map pieces: the Draw layer, the selected turnpoint's tools, add mode's aim. */
 .route-draw { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
 .route-draw path { fill: none; stroke: var(--av-ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .route-bubble {
-  position: absolute; z-index: 2; left: 0; top: 0; min-height: 34px; padding: 0 12px;
-  border: 0; border-radius: 8px; background: var(--av-hazard); color: var(--av-text-inverse); font: 700 13px/1 var(--av-font-sans); box-shadow: var(--av-shadow-card); cursor: pointer;
+  position: absolute; z-index: 2; left: 0; top: 0; display: flex; gap: 2px; padding: 2px;
+  border-radius: 10px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-card);
+}
+.route-bubble button {
+  display: grid; place-items: center; width: 44px; height: 40px; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: var(--av-text); cursor: pointer;
+}
+.route-bubble button:hover { background: var(--av-surface-hover); }
+.route-bubble [data-act="delete"] { color: var(--av-hazard); }
+/* Add mode's aim sits over the map above the stepped-down sheet; the map pans under it. */
+.route-aim {
+  position: absolute; z-index: 2; left: 50%; top: 42%; display: grid; place-items: center; width: 64px; height: 64px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--av-ink); filter: drop-shadow(0 0 1.5px var(--av-halo)) drop-shadow(0 0 1.5px var(--av-halo));
+  transform: translate(-50%, -50%); cursor: pointer;
 }
 .map { -webkit-touch-callout: none; }
 }
