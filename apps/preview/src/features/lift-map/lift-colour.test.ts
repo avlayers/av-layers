@@ -3,7 +3,7 @@ import type { LiftMosaic } from '@av/client';
 import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
 import { MAP_THEMES } from '../../themes/registry';
-import { colourMosaic, colourTexel, sampleTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
+import { HATCH_WASH, colourMosaic, colourTexel, hatchLine, sampleTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
 
 /** A mosaic from rows of [msl, mslStatus, agl, aglStatus]. */
 function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosaic {
@@ -79,14 +79,18 @@ it('takes the nearest texel when the picture is nearest, so a hazard never lower
   expect(out.noLiftWeight).toBe(1);
 });
 
-it('draws a coarse star cell\'s hazard share as the veil over its band', () => {
-  const ramp = new Uint8Array(1024 * 4).fill(200), veil: Rgba = [190, 40, 50, 150];
-  const picture = { values: Uint16Array.of(80), flags: Uint8Array.of(STATUS_VALID | (3 << 2)), width: 1, height: 1, offset: 0, scale: 20,
-    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: veil, nearest: true, hazardShare: true };
-  const tinted = new Uint8Array(4), plain = new Uint8Array(4);
-  colourTexel(picture, 0.5, 0.5, ramp, tinted);
-  colourTexel({ ...picture, hazardShare: false }, 0.5, 0.5, ramp, plain);
-  expect([...plain]).toEqual([200, 200, 200, 200]);
-  expect(tinted[1]).toBeLessThan(200);
-  expect(tinted[3]).toBeGreaterThan(200);
+it('hatches hazards: lines over a coarse star cell\'s band, lines over a faint wash on a hazard cell', () => {
+  const ramp = new Uint8Array(1024 * 4).fill(200), line: Rgba = [122, 31, 43, 170];
+  const picture = { values: Uint16Array.of(80, 0), flags: Uint8Array.of(STATUS_VALID | (3 << 2), STATUS_NO_LIFT), width: 2, height: 1, offset: 0, scale: 20,
+    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: line, nearest: true, hazardShare: true };
+  const at = (x: number, px: number, py: number) => { const out = new Uint8Array(4); colourTexel(picture, x, 0.5, ramp, out, 0, px, py); return [...out]; };
+  expect(hatchLine(0, 0) && hatchLine(9, 7) && !hatchLine(3, 0) && !hatchLine(4, 2)).toBe(true);
+  // Coarse cell: the band between lines, the line over it on one.
+  expect(at(0.5, 3, 0)).toEqual([200, 200, 200, 200]);
+  const onLine = at(0.5, 0, 0);
+  expect(onLine[1]).toBeLessThan(200);
+  expect(onLine[3]).toBeGreaterThan(200);
+  // Hazard cell: the line colour, at full alpha on a line and a fifth of it between.
+  expect(at(1.5, 0, 0)).toEqual([...line]);
+  expect(at(1.5, 3, 0)).toEqual([122, 31, 43, Math.round(170 * HATCH_WASH)]);
 });

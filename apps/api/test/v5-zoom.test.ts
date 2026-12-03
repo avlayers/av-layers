@@ -14,7 +14,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe('retained v5 zoom compatibility', () => {
   it('rejects every sample-only tile and TileJSON layer before coverage or archive reads', async () => {
     const layers = LAYER_IDS.filter(layer => LAYERS[layer].delivery === 'samples-only');
-    expect(layers).toHaveLength(23);
+    expect(layers).toHaveLength(24);
     expect(layers).toContain('precip-rate');
     const fixture = createV5Fixture({ nativeLayers: layers });
     const root = `/v1/models/gfs/runs/${fixture.buildId}`;

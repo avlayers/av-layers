@@ -20,8 +20,9 @@ export const restoredCustomLayer = (build: PinnedBuild | null, requested: LayerI
 export const resumeModelFor = (pending: ModelId | null, requested: ModelId): ModelId | null =>
   pending ?? (requested === 'auto' ? requested : null);
 
+/** `requested` where `build` can draw it; a build from before the all-motion layer shows Convergence without it. */
 export const validatedCustomLayer = (build: PinnedBuild | null, requested: LayerId | null): LayerId | null =>
-  requested && build && !drawable(build, requested) ? null : requested;
+  !requested || !build || drawable(build, requested) ? requested : requested === 'bl-w' && drawable(build, 'bl-convergence') ? 'bl-convergence' : null;
 
 const fieldless = new Set<string>();
 /**

@@ -58,6 +58,13 @@ describe('numeric layers', () => {
     return build;
   };
 
+  it('shows Convergence where a build has no all-motion layer, and that layer where it does', () => {
+    const before = climbBuild(true, ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence']), after = climbBuild(true, ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence', 'bl-w']);
+    expect(validatedCustomLayer(before, 'bl-w')).toBe('bl-convergence');
+    expect(validatedCustomLayer(after, 'bl-w')).toBe('bl-w');
+    expect(validatedCustomLayer(climbBuild(true), 'bl-w')).toBeNull();
+  });
+
   it('offers a samples-only layer the build can draw from its scalar field', () => {
     const build = climbBuild(true);
     expect(build.templates['thermal-velocity']).toBeUndefined();

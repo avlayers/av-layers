@@ -20,7 +20,7 @@ import {
   multiPointSampleResponseSchema,
   profileResponseSchema,
   renderedLayers,
-  ARTIFACT_MAX_ZOOM_CAPABILITY, CONVERGENCE_CAPABILITIES,
+  ARTIFACT_MAX_ZOOM_CAPABILITY, CONVERGENCE_CAPABILITIES, WHOLE_MOTION_CAPABILITY,
   type CatalogModelEntry,
   type LayerId,
   type ModelId,
@@ -157,7 +157,7 @@ function registerJsonRoute(
 }
 
 registerJsonRoute('/healthz', {}, {}, z.object({ ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional() }), c =>
-  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY, ...CONVERGENCE_CAPABILITIES] }));
+  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY, ...CONVERGENCE_CAPABILITIES, WHOLE_MOTION_CAPABILITY] }));
 
 // Counts browser fallbacks from the numeric lift map to raster tiles; one log line per report, no storage.
 app.openAPIRegistry.registerPath(

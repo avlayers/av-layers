@@ -13,7 +13,7 @@ import { convergenceLinesNote } from './features/controls/legend-model';
 import { fieldName } from './layers/channels';
 import { ModelEmblem } from './features/controls/topbar-icons';
 import { FieldRow, PeekButton, WindChip } from './features/controls/field-row';
-import { REFERENCE_OFF } from './features/controls/field-overlays';
+import { REFERENCE_OFF, rowField } from './features/controls/field-overlays';
 import { SiteSearch } from './features/sites/site-search-box';
 import { cardHour, CloseGlyph, PointCard } from './features/point/point-card';
 import { ShortcutHelp } from './features/controls/shortcut-help';
@@ -73,7 +73,7 @@ export function App({ store, commands, offline, fixtureModel }: AppProps) {
   const linesBlocked = convergenceSupported && !convergenceLinesTraceable(build) ? `${buildModelLabel} grid${buildKm ? ` (${buildKm})` : ''} too coarse here` : undefined;
   // The pilot's Field where this build lacks it: it stays chosen, and the row and legend say what draws instead.
   const chosenField = intent.requestedLayer ?? 'lift';
-  const missingField = build && intent.requestedLayer && intent.requestedLayer !== intent.customLayer ? intent.requestedLayer : null;
+  const missingField = build && intent.requestedLayer && rowField(intent.requestedLayer) !== rowField(intent.customLayer) ? intent.requestedLayer : null;
   const fieldNote = missingField ? `Not in ${buildModelLabel}; showing ${fieldName(intent.customLayer ?? 'lift')}` : '';
   const displayed = overlay.displayed;
   const legendBuild = displayed?.build ?? null;

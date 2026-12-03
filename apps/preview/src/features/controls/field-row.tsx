@@ -9,7 +9,7 @@ import type { LayerOption } from '../forecast/forecast-model';
 import { compactWindHeight, type WindHeight, type WindStatus, type WindStyle } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { legendModel } from './legend-model';
-import { ASCENT_OFF, NO_WIND, ROW_FIELDS } from './field-overlays';
+import { ALL_MOTION_LAYER, ALL_MOTION_OFF, ASCENT_OFF, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 
 type Field = 'lift' | LayerId;
@@ -94,7 +94,9 @@ export function FieldRow(props: FieldRowProps) {
 
   const available = (field: Field) => props.options.some(option => option.id === field);
   const card = inspected ? fieldButton(inspected) : null;
-  const ascentReason = props.selected === 'bl-convergence' ? null : ASCENT_OFF;
+  const shownField = rowField(props.selected === 'lift' ? null : props.selected), allMotion = props.selected === ALL_MOTION_LAYER;
+  const ascentReason = shownField === 'bl-convergence' ? null : ASCENT_OFF;
+  const allMotionReason = shownField === 'bl-convergence' ? null : ALL_MOTION_OFF;
   const linesHere = !props.convergenceSupported ? 'No lines on this model' : props.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
@@ -129,7 +131,7 @@ export function FieldRow(props: FieldRowProps) {
     <div id="field-row" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
-          const has = available(field), selected = field === props.selected, away = selected && !has;
+          const has = available(field), selected = field === shownField, away = selected && !has;
           const legend = has && props.build ? legendModel(props.build, field === 'lift' ? liftLayerFor(props.reference) : field, props.units, props.theme) : null;
           const record = fieldButton(field);
           return (
@@ -155,6 +157,8 @@ export function FieldRow(props: FieldRowProps) {
                 // A long press showed what the Field is; it does not choose it.
                 const held = press.current; press.current = null;
                 if (held?.shown && held.field === field) return;
+                // The chosen Field stays as it is: Convergence keeps its Terrain and wave switch.
+                if (selected) return;
                 props.onSelect(field);
               }}
             >
@@ -174,6 +178,7 @@ export function FieldRow(props: FieldRowProps) {
         <div class="more-pop" role="group" aria-label="More overlays and settings">
           {switchRow('toggle-isobars', weatherChannel('isobars').shortLabel, weatherChannel('isobars').glyph, props.isobarsVisible, null, () => props.onToggle('isobars'))}
           {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, props.convergenceLinesVisible, null, () => props.onToggle('convergenceLines'), linesHere)}
+          {switchRow('toggle-all-motion', 'Terrain and wave', [{ tag: 'path', attrs: { d: 'M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8' } }], allMotion, allMotionReason, () => props.onSelect(allMotion ? 'bl-convergence' : ALL_MOTION_LAYER), available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION)}
           {switchRow('toggle-ascent', 'Ascent only', [{ tag: 'path', attrs: { d: 'M12 20V4M5 11l7-7 7 7' } }], props.ascentOnly, ascentReason, () => props.onAscentOnly(!props.ascentOnly))}
           <div class="more-row" role="group" aria-label="Wind style">
             <span class="more-row-label">Wind</span>
@@ -214,7 +219,7 @@ export function FieldRow(props: FieldRowProps) {
             {inspected === 'star-rating' ? <kbd class="hover-card-kbd">K</kbd> : card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
           </div>
           <p class="hover-card-detail">{card.detail(props.theme)}</p>
-          {inspected === props.selected && !available(inspected) && props.elsewhere ? <p class="hover-card-detail hover-card-blocked">{props.elsewhere}</p> : null}
+          {inspected === shownField && !available(inspected) && props.elsewhere ? <p class="hover-card-detail hover-card-blocked">{props.elsewhere}</p> : null}
         </div>
       ) : null}
     </div>

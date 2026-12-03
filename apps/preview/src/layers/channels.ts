@@ -168,6 +168,7 @@ const FIELD_GLYPHS: Partial<Record<LayerId, readonly GlyphShape[]>> = {
     path('M12 8.8V3.5M9.2 6.3 12 3.5l2.8 2.8')
   ],
   'bl-convergence': CONVERGENCE_GLYPH,
+  'bl-w': CONVERGENCE_GLYPH,
   // A five-point star.
   'star-rating': [path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')],
 };

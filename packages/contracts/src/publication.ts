@@ -128,6 +128,8 @@ export function convergenceCapability(methodId: string): string | undefined {
   const version = /(?:^|\+)native-convergence(?:-model-levels)?-v(\d+)(?:\+|$)/.exec(methodId)?.[1];
   return version && Number(version) >= 2 ? `convergence-v${version}` : undefined;
 }
+/** The `/healthz` capability of an API that admits the whole up/down layer `bl-w`; publishers wait for it before committing a build that carries the layer. */
+export const WHOLE_MOTION_CAPABILITY = 'layer-bl-w';
 /** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
 export function rasterZoomFor(maxZoom: number, numericMapData: boolean): number {
   return numericMapData ? Math.max(0, maxZoom - RASTER_FALLBACK_ZOOM_DROP) : maxZoom;

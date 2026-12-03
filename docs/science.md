@@ -210,6 +210,9 @@ layers on GFS, ICON-EU, ICON, RRFS and the WRF runs:
   three quarters of the deepest model PBL in each 3×3 neighbourhood, with the
   10 m wind's terrain-following w at the ground, less the two parts below.
 - `bl-terrain-w`: the part removed, so the two layers sum to the filtered mean.
+- `bl-w`: the filtered mean itself, with terrain flow and wave left in. The
+  Convergence field's "Terrain and wave" switch draws it in place of
+  `bl-convergence`; convergence lines still trace `bl-convergence`.
 - `bl-wind-convergence`: $-\nabla\cdot\mathbf{V}_{10}$ with the grid's map
   factors, exact on latitude-longitude, rotated and Lambert grids.
 
@@ -322,7 +325,7 @@ shown as the half star at or below.
 bits and the flags storm nearby (1), unstable (2) and wet (4) above them.
 Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
-as hazard, and any other share tints the cell with the hazard colour.
+as hazard, and any other share draws the hazard hatch over the cell.
 
 ## Algorithm sources
 

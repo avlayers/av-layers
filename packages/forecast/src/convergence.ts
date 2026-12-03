@@ -8,7 +8,7 @@
  * above the layer (`aloftW`: wave, read as the strongest value within `aloftReachCells`) on grids
  * fine enough to resolve a lee wave (`maximumAloftRemovalSpacingM`), where the wind aloft and the
  * terrain relief around can raise one. `bl-convergence` is that kept part filtered at about one
- * cell, bounded by the filtered mean; `bl-terrain-w` is the rest of the filtered mean.
+ * cell, bounded by the filtered mean; `bl-terrain-w` is the rest of the filtered mean and `bl-w` the filtered mean itself.
  * `bl-wind-convergence` is the 10 m wind's convergence, −div V with the grid's map factors, under a wider filter.
  * Used by `prepareNativeFields`.
  */
@@ -278,7 +278,7 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
     const scaledU = depth, scaledV = terrain, convergence = windU;
     for (let i = 0; i < n; i++) { scaledU[i] = my[i]! * windU[i]!; scaledV[i] = mx[i]! * windV[i]!; }
     for (let i = 0; i < n; i++) convergence[i] = gate[i] === EVALUATED ? windConvergence(i, scaledU, scaledV) : NaN;
-    if (layers.includes('bl-convergence') || layers.includes('bl-terrain-w')) {
+    if (layers.includes('bl-convergence') || layers.includes('bl-terrain-w') || layers.includes('bl-w')) {
       // Each column's unexplained w, before any smoothing: a filter first would average a line into the wave or slope flow beside it.
       const keptW = depth, filteredKept = terrain, meanW = depth;
       for (let i = 0; i < n; i++) {
@@ -294,6 +294,7 @@ export function convergencePass(frame: NormalizedFrame, layers: readonly LayerId
         const kept = w === THIN || own === THIN ? THIN : Number.isNaN(own * w) ? NaN : own * w > 0 ? Math.sign(w) * Math.min(Math.abs(own), Math.abs(w)) : 0;
         if (layers.includes('bl-convergence')) emit('bl-convergence', i, kept);
         if (layers.includes('bl-terrain-w')) emit('bl-terrain-w', i, kept === THIN ? THIN : w - kept);
+        if (layers.includes('bl-w')) emit('bl-w', i, kept === THIN ? THIN : w);
       }
     }
     if (layers.includes('bl-wind-convergence')) {

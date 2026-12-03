@@ -53,7 +53,7 @@ export function previewQuery(search: string, offline: boolean) {
     isobarsVisible: parseFlag(params.get('isobars')),
     // `convlines` shows convergence lines. `conv` (fill over the Field, before Convergence was a Field again)
     // reads as lines over the linked field. A Convergence Field link without either opens with its lines.
-    convergenceLinesVisible: parseFlag(params.get('convlines')) ?? parseFlag(params.get('conv')) ?? (layer === 'bl-convergence' ? true : null),
+    convergenceLinesVisible: parseFlag(params.get('convlines')) ?? parseFlag(params.get('conv')) ?? (layer === 'bl-convergence' || layer === 'bl-w' ? true : null),
     ascentOnly: parseFlag(params.get('ascent')),
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
