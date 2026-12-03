@@ -2,7 +2,9 @@ import { formatAltitude, formatClimbRate, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { fieldButton } from '../../layers/channels';
 import { canHideSink, isLiftLayer, layerRecord } from '../../layers/registry';
+import { climbSwatch, swatchHtml } from '../point/tier-colours';
 import { shortLayerName } from '../forecast/forecast-model';
 import type { NumericReadout } from './lift-map-overlay';
 
@@ -15,8 +17,8 @@ const OFFSET_PX = 14;
  * other than Lift lead with their name, since Climb and Convergence share m/s, and an up/down field
  * signs its rising values.
  */
-export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
-  const name = isLiftLayer(readout.layer) ? '' : `${shortLayerName(readout.layer)} `;
+export function formatReadout(readout: NumericReadout, units: UnitSystem, named = true): string {
+  const name = isLiftLayer(readout.layer) || !named ? '' : `${shortLayerName(readout.layer)} `;
   if (readout.status !== 'valid' || readout.value === null) {
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
     const scalar = layerRecord(readout.layer).scalar;
@@ -25,6 +27,21 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
   return `${name}${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}${readout.hazardNearby ? ' · hazard nearby' : ''}`;
+}
+
+const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07" fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+
+/**
+ * A reading as the Windgram's inspection tile shows it: lift behind its `▲ TOL` badge, climb on the Windgram's
+ * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
+ */
+export function readoutHtml(readout: NumericReadout, units: UnitSystem): string {
+  if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ TOL</span>${readout.status === 'no-lift' ? 'No lift' : formatReadout(readout, units)}`;
+  if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) return `${STAR}<span>${(readout.coarse ? '≈' : '') + Math.floor(readout.value * 2 + 1e-6) / 2}</span>`;
+  const glyph = fieldButton(readout.layer).glyph.map(shape => `<${shape.tag} ${Object.entries(shape.attrs).map(([key, value]) => `${key}="${value}"`).join(' ')}/>`).join('');
+  const lead = `<svg class="readout-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>`;
+  const text = formatReadout(readout, units, false);
+  return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(readout.value)) : `<span>${text}</span>`);
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */
@@ -61,7 +78,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
     const readout = options.read(pointer.lat, pointer.lon);
     if (!readout) { element.hidden = true; return; }
-    element.textContent = formatReadout(readout, options.units());
+    element.innerHTML = readoutHtml(readout, options.units());
     element.hidden = false;
     const width = element.offsetWidth, height = element.offsetHeight;
     // Flip to the pointer's other side near the right and bottom edges, which clip.

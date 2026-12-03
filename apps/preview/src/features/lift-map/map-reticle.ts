@@ -1,9 +1,9 @@
 import { windFromComponents, type UnitSystem } from '@av/client';
-import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { classifyParagliderWind, compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { Map } from 'maplibre-gl';
-import { isLiftLayer } from '../../layers/registry';
 import { compactWindHeight, type WindHeight } from '../wind/wind-model';
-import { formatReadout } from './map-readout';
+import { swatchHtml, windSwatch } from '../point/tier-colours';
+import { readoutHtml } from './map-readout';
 import type { NumericReadout } from './lift-map-overlay';
 
 /** How long the reticle stays after the map stops. */
@@ -31,18 +31,22 @@ export interface MapReticle {
   destroy(): void;
 }
 
-const STAR = '<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.2 6.12,20.69 6.67,14.33 2.49,9.51 8.71,8.07" fill="#ffc83d" stroke="#e0a106" stroke-width="2.2" stroke-linejoin="round"/></svg>';
-
-/** What the chip says: the Field ("Lift 2,150 m", "Climb 1.8 m/s", or a star count), the wind ("SW 19 km/h"), its height tag, and the wind's from-direction for the arrow. */
+/**
+ * What the chip says, as the Windgram's inspection tile says it: the Field (`▲ TOL 2,150 m`, climb on its colour,
+ * a star count), the wind (`19 km/h` on its barb colour, `SW`), its height tag, and the wind's from-direction and
+ * barb colour for the arrow.
+ */
 export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null } | null, height: WindHeight, units: UnitSystem) {
-  let field = '', stars: number | null = null;
-  if (readout?.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) stars = Math.floor(readout.value * 2 + 1e-6) / 2;
-  else if (readout && !isLiftLayer(readout.layer)) field = formatReadout(readout, units);
-  else if (readout) field = readout.status === 'no-lift' ? 'No lift' : `Lift ${formatReadout(readout, units)}`;
   const flow = sample ? windFromComponents(sample.u, sample.v) : null;
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
-  const wind = flow && speed !== null ? `${flow.directionDeg === null ? '' : `${compassPoint(flow.directionDeg)} `}${speed} ${windSpeedUnitLabel(units)}` : '';
-  return { field, stars, wind, tag: wind && height !== 'surface' ? compactWindHeight(height, units) : '', fromDeg: wind ? flow!.directionDeg : null };
+  const swatch = speed === null ? null : windSwatch(flow!.speedMps);
+  const wind = speed === null ? '' : swatchHtml(`${speed} ${windSpeedUnitLabel(units)}`, swatch) + (flow!.directionDeg === null ? '' : `<span>${compassPoint(flow!.directionDeg)}</span>`);
+  // Calm reads as no arrow, as on the Windgram's tile.
+  const calm = flow?.speedMps == null || classifyParagliderWind(flow.speedMps) === 'calm';
+  return {
+    field: readout ? readoutHtml(readout, units) : '', wind, tag: wind && height !== 'surface' ? compactWindHeight(height, units) : '',
+    fromDeg: wind && !calm ? flow!.directionDeg : null, arrow: swatch?.bg ?? null
+  };
 }
 
 /**
@@ -57,7 +61,8 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   root.id = 'map-reticle';
   root.setAttribute('aria-hidden', 'true');
   root.hidden = true;
-  root.innerHTML = '<svg class="reticle-ring" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="17"/><path class="reticle-north" d="M22 3v6"/><path class="reticle-arrow" d="M22 33V12m-5 5 5-5 5 5"/></svg>';
+  // The arrow is drawn twice: a dark edge under the barb colour, so white and yellow read on pale terrain.
+  root.innerHTML = '<svg class="reticle-ring" width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="17"/><path class="reticle-north" d="M22 3v6"/><g class="reticle-arrow"><path class="reticle-arrow-edge" d="M22 33V12m-5 5 5-5 5 5"/><path class="reticle-arrow-fill" d="M22 33V12m-5 5 5-5 5 5"/></g></svg>';
   const chip = doc.createElement('button');
   chip.type = 'button';
   chip.className = 'reticle-chip';
@@ -67,7 +72,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   chip.append(field, wind, tag);
   root.append(chip);
   container.append(root);
-  const arrow = root.querySelector<SVGPathElement>('.reticle-arrow')!;
+  const arrow = root.querySelector<SVGGElement>('.reticle-arrow')!, arrowFill = root.querySelector<SVGPathElement>('.reticle-arrow-fill')!;
 
   const coarse = container.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)');
   let frame = 0, timer: ReturnType<typeof setTimeout> | 0 = 0, at: { lat: number; lon: number } | null = null;
@@ -87,13 +92,15 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     root.style.transform = `translate(${Math.round(x)}px, ${y}px)`;
     const units = options.units(), readout = options.read(at.lat, at.lon);
     const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units);
-    if (parts.stars !== null) field.innerHTML = `${STAR}<span>${parts.stars}</span>`; else field.textContent = parts.field;
-    wind.textContent = parts.wind;
+    field.innerHTML = parts.field;
+    wind.innerHTML = parts.wind;
     tag.textContent = parts.tag;
-    chip.dataset.parts = [parts.field || parts.stars !== null ? 'field' : '', parts.wind ? 'wind' : ''].filter(Boolean).join(' ');
-    // Downwind: the arrow points where the wind goes, 180° from where it comes.
-    if (parts.fromDeg !== null) { arrow.style.display = ''; arrow.setAttribute('transform', `rotate(${(parts.fromDeg + 180) % 360} 22 22)`); }
-    else arrow.style.display = 'none';
+    chip.dataset.parts = [parts.field ? 'field' : '', parts.wind ? 'wind' : ''].filter(Boolean).join(' ');
+    // Downwind: the arrow points where the wind goes, 180° from where it comes, in the wind's barb colour.
+    if (parts.fromDeg !== null) {
+      arrow.style.display = ''; arrow.setAttribute('transform', `rotate(${(parts.fromDeg + 180) % 360} 22 22)`);
+      arrowFill.style.stroke = parts.arrow ?? '';
+    } else arrow.style.display = 'none';
   };
   const schedule = () => { frame ||= requestAnimationFrame(paint); };
   // Only the pilot's own pans and zooms: the card's ease, a site jump or a history restore move no finger.

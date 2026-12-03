@@ -40,11 +40,14 @@ hours, **L**, **T**, **C** and **K** pick the Field and **V** the previous one,
 **−** zoom, **P** or held Space peeks at the terrain, **Enter**, **1** or **3**
 open the Windgram from the card and **[**/**]** cycle themes. **?** lists every key.
 
-One row holds the Field (Lift, Climb, Conv, and a star for the star rating;
-one draws at a time), the wind, cloud and rain toggles, and ⋯ for isobars,
-convergence lines, ascent only, wind style, map theme and km / mi. On a phone
-the row sits above the dock. A Field the model lacks stays in place, dimmed,
-and says why. Each Field remembers its own overlays (`av.fields.v1`), and the
+One row holds the Field (glyphs for Lift, Climb and Convergence, and a star for
+the star rating; hover or long-press names one; one draws at a time), the wind,
+cloud and rain toggles, and ⋯ for isobars, convergence lines, ascent only, wind
+style, theme and km / mi. A selected Field and an overlay that is on share one
+accent fill. On a phone the row sits above the dock. What the model in view
+lacks never refuses a choice: a Field it lacks stays chosen, hatched, while Lift
+draws, and convergence lines stay on, tagged "Not here", until a model that has
+them comes into view. Each Field remembers its own overlays (`av.fields.v1`), and the
 app opens on the Field shown last unless a link names one. Links carry every
 overlay flag; a view link without them shows the defaults. Clouds and rain draw
 lighter over a drawn Field. The wind chip in the right column shows the wind
@@ -95,17 +98,20 @@ The Windgram loads in a separate chunk while the first point card is up.
 [preview performance](../../docs/preview-performance.md)) and reject server modules in the browser output.
 
 Click the map to open a point card beside the point (on a phone, above the
-row): a ground-wind rose, the star rating, lift and climb for the selected hour,
-and Windgram and Models. The rose's wedge sits on the rim the wind comes from;
-the reticle's arrow and the trails fly with it. Around a launch, solid green arcs
-are good wind sectors and hatched ones possible. What caps the stars is marked
-in amber. The Windgram renders at idle behind the card, so it opens at once. A
+row): a small ground-wind rose, then wind, lift and climb for the selected hour
+as the Windgram's hover tile shows them (wind on its barb-speed colour, lift
+behind `▲ TOL`, climb on the Windgram's climb colour), a hazard the star rating
+names, a button that copies the coordinates as `lat, lon`, and Windgram and
+Models. The rose's wedge sits on the rim the wind comes from; the reticle's
+arrow and the trails fly with it. Around a launch, solid green arcs are good
+wind sectors and hatched ones possible. The Windgram renders at idle behind the card, so it opens at once. A
 click near a flying-site launch opens it there, and the search button or `/`
 finds a launch by name, town, region or country ([sites](src/features/sites/README.md));
 a site opens at 13:00 local unless you chose an hour. A mouse hover shows the
-value under the pointer. On touch, a reticle at the centre of the map shows the
-Field and the wind at the chosen height while the map moves; its chip opens the
-card there. The km / mi switch sets units.
+value under the pointer in the same style. On touch, a reticle at the centre of
+the map shows the Field and the wind at the chosen height while the map moves,
+its arrow in the wind's barb-speed colour; its chip opens the card there. Every
+notice is a toast in one stack under the top bar. The km / mi switch sets units.
 Forecast settings change the horizon. Chart details hold height inspection and the legend.
 A failed profile page leaves available lift visible.
 

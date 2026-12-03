@@ -1,7 +1,7 @@
 import { overlaysOf, rowField } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
-import { drawable } from '../features/forecast/forecast-model';
+import { drawable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
@@ -33,9 +33,12 @@ function createOpacityGesture() {
 
 /** A searched site opens at this zoom or the map's closer one: wing icons and names show. */
 const SITE_ZOOM = 11;
-/** Sites the search remembers, nearby ones it lists before typing, and those it lists near the user within `NEAR_ME_M`. */
+/** Sites the search remembers, and those it lists before typing: a few recent, then nearby ones, and near the user within `NEAR_ME_M`. */
 export const RECENT_SITES = 8;
-const NEARBY_SITES = 5, NEAR_ME_SITES = 8, NEAR_ME_M = 200_000;
+const RECENT_SHOWN = 3, NEARBY_SITES = 5, NEAR_ME_SITES = 8, NEAR_ME_M = 200_000;
+
+/** `-45.03121, 168.66270`: decimal degrees, latitude first, as Google, Apple and OSM maps and most flight apps paste them. */
+export const pointCoordsText = (at: GeoPoint): string => `${at.lat.toFixed(5)}, ${(((at.lon + 540) % 360) - 180).toFixed(5)}`;
 
 const sameSpot = (a: GeoPoint, b: GeoPoint) => a.lat === b.lat && a.lon === b.lon;
 /** `list` with `site` first, as stored: name and coordinates. */
@@ -62,9 +65,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     ops.writeUrl('replace');
   };
 
-  /** Stores the shown overlays as the shown Field's set. */
+  /** The Field the pilot chose, drawn or not in this view. */
+  const chosen = () => { const cur = ctx.intent(); return cur.requestedLayer ?? cur.customLayer; };
+
+  /** Stores the shown overlays as the chosen Field's set. */
   const saveOverlays = (): void => {
-    const field = rowField(ctx.intent().customLayer);
+    const field = rowField(chosen());
     if (!field) return;
     const stored = preferences.fields();
     preferences.setFields({ sets: { ...stored.sets, [field]: overlaysOf(ctx.intent(), field) }, last: field });
@@ -89,10 +95,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     selectReference(reference) { showLayer({ reference, customLayer: null, requestedLayer: null }); },
     selectLayer(selected) {
-      const layer = selected === 'lift' ? null : selected, cur = ctx.intent();
-      const from = rowField(cur.customLayer), to = rowField(layer);
+      const layer = selected === 'lift' ? null : selected;
+      const from = rowField(chosen()), to = rowField(layer);
       if (to !== from) { state.previousField = from; saveOverlays(); }
-      showLayer({ customLayer: layer, requestedLayer: layer });
+      // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
+      showLayer({ customLayer: validatedCustomLayer(ctx.build(), layer), requestedLayer: layer });
       // Each Field brings back the overlays it had when the pilot last left it.
       if (to !== from) ops.showFieldOverlays(to);
       if (to) preferences.setFields({ ...preferences.fields(), last: to });
@@ -102,9 +109,14 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (hintTimer !== null) clearTimeout(hintTimer);
       hintTimer = setTimeout(() => { hintTimer = null; if (ctx.store.view.notices.value.hint === text) writer.notices({ hint: '' }); }, 3000);
     },
+    copyPointCoords() {
+      const at = live.point?.feature.current?.point;
+      if (!at) return;
+      (navigator.clipboard?.writeText(pointCoordsText(at)) ?? Promise.reject(new Error("no clipboard"))).then(() => commands.hint('Coordinates copied'), () => commands.hint("Couldn't copy"));
+    },
     selectPreviousField() {
       const previous = state.previousField;
-      if (previous && (previous === 'lift' || ctx.forecast().layers.some(option => option.id === previous))) commands.selectLayer(previous);
+      if (previous) commands.selectLayer(previous);
     },
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
@@ -199,7 +211,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     locate() { live.locationController?.locate(); },
     prepareSiteSearch: async () => {
       await live.sites?.loadWorld();
-      if (live.sites?.worldLoaded) { prepareSearch(live.sites.named()); prepareSearch(live.sites.places()); }
+      if (!live.sites?.worldLoaded) return false;
+      prepareSearch(live.sites.named()); prepareSearch(live.sites.places());
+      return true;
     },
     findSites(query, from) {
       const map = live.map, catalog = live.sites;
@@ -211,10 +225,13 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (from) return [{ title: 'Near me', hits: nearestSites(named, from, NEAR_ME_SITES, NEAR_ME_M) }].filter(group => group.hits.length);
       // Once the index has loaded, a stored launch shows its region and altitude, and one the data no longer has is left out.
       const stored = (list: readonly Site[]) => list.flatMap(site => { const known = catalog.at(site) ?? (catalog.worldLoaded ? null : site); return known ? [siteHit(known, near)] : []; });
-      const saved = preferences.favoriteSites(), recent = preferences.recentSites().filter(site => !saved.some(other => sameSpot(other, site)));
+      const saved = preferences.favoriteSites(), recent = preferences.recentSites().filter(site => !saved.some(other => sameSpot(other, site))).slice(0, RECENT_SHOWN);
+      // Near this view leaves out launches listed above, so its slots show new ones.
+      const listed = [...saved, ...recent];
+      const nearby = nearestSites(named, near, NEARBY_SITES, undefined, site => !listed.some(other => sameSpot(other, site)));
       return [
         { title: 'Favourites', hits: stored(saved) }, { title: 'Recent', hits: stored(recent) },
-        { title: 'Near this view', hits: nearestSites(named, near, NEARBY_SITES) }
+        { title: 'Near this view', hits: nearby }
       ].filter(group => group.hits.length);
     },
     locateForSearch: () => new Promise(resolve => {

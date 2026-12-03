@@ -2,7 +2,7 @@ import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
-import { ASCENT_OFF, MISSING_FIELD, NO_WIND, REFERENCE_OFF } from '../features/controls/field-overlays';
+import { ASCENT_OFF, NO_WIND, REFERENCE_OFF } from '../features/controls/field-overlays';
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"],[role="radio"]';
@@ -47,7 +47,6 @@ function letterOf(event: KeyboardEvent): string | null {
 export function installShortcuts(options: ShortcutOptions): void {
   const { root, commands, point } = options;
   const intent = () => options.store.view.intent.value;
-  const forecast = () => options.store.view.forecast.value;
   const hint = (text: string) => options.hint?.(text);
   const listen = { signal: options.signal };
   let spacePeek = false, pointOpener: HTMLElement | null = null;
@@ -57,7 +56,6 @@ export function installShortcuts(options: ShortcutOptions): void {
     return !!body && target !== body && target instanceof Node && body.contains(target);
   };
   const endSpacePeek = () => { if (spacePeek) { spacePeek = false; commands.setPeeking(false); } };
-  const hasField = (layer: 'thermal-velocity' | 'bl-convergence' | 'star-rating') => forecast().layers.some(option => option.id === layer);
   const togglePopover = (selector: string) => {
     const popover = root.querySelector<HTMLDetailsElement>(selector);
     if (!popover) return;
@@ -91,21 +89,16 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'R': commands.toggleWeatherLayer('rain'); return true;
       case 'H': commands.toggleWeatherLayer('lift'); return true;
       case 'L': commands.selectLayer('lift'); return true;
-      case 'T': if (hasField('thermal-velocity')) commands.selectLayer('thermal-velocity'); else hint(MISSING_FIELD['thermal-velocity']); return true;
-      case 'C': if (hasField('bl-convergence')) commands.selectLayer('bl-convergence'); else hint(MISSING_FIELD['bl-convergence']); return true;
-      case 'K': if (hasField('star-rating')) commands.selectLayer('star-rating'); else hint(MISSING_FIELD['star-rating']); return true;
+      case 'T': commands.selectLayer('thermal-velocity'); return true;
+      case 'C': commands.selectLayer('bl-convergence'); return true;
+      case 'K': commands.selectLayer('star-rating'); return true;
       case 'V': commands.selectPreviousField(); return true;
-      case 'N': {
-        // The switch says why it is off, as it does when pressed.
-        const lines = root.querySelector<HTMLElement>('#toggle-convergence-lines');
-        if (lines?.getAttribute('aria-disabled') === 'true') hint(lines.title); else commands.toggleWeatherLayer('convergenceLines');
-        return true;
-      }
+      case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
       case 'A':
-        if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
+        if ((cur.requestedLayer ?? cur.customLayer) === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
         return true;
       case 'S':
-        if (cur.customLayer === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
+        if ((cur.requestedLayer ?? cur.customLayer) === 'bl-convergence') commands.setAscentOnly(!cur.ascentOnly); else hint(ASCENT_OFF);
         return true;
       case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
       case 'M': togglePopover('#model-picker'); return true;

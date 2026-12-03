@@ -156,7 +156,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'bl-wind-convergence': {},
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS }, bands: STAR_BANDS,
-    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★. Not a safety call: foehn, lee and valley winds are not checked'
+    bandLabels: ['1', '2', '3', '4', '5'], veil: [190, 40, 50, 150], veilLabel: 'hazard', nearest: true, hazardShare: true, help: 'Experimental thermal rating, ½–5★'
   } },
   'star-rating-reason': { hidden: true }
 };

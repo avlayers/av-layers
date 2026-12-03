@@ -7,24 +7,15 @@ import {
   SINK_RATE_MPS,
   usableLiftDepthM,
 } from '@av/soaring';
+import { CLIMB_BANDS } from '@av/contracts/units';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { clamp, convertQuantity, finiteScalar, type UnitSystem } from './windgram-format.ts';
 import { contourGridIsobands } from './windgram-isobands.ts';
 import { yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 
-/**
- * 6-band soaring net-climb scale (modeled Lenschow updraft − 1.2 m/s sink), in m/s:
- * 0.75 / 1.5 / 2.5 / 3.5 / 4.5 m/s ≈ 150 / 295 / 490 / 690 / 885 ft/min (≈ 1.5 / 3 / 5 / 7 / 9 kt).
- */
-export const WINDGRAM_CLIMB_BANDS = [
-  { className: 'wg-climb-marginal', minMps: 0, maxMps: 0.75, color: '#3b82c4', label: 'Zero-sink' },
-  { className: 'wg-climb-light', minMps: 0.75, maxMps: 1.5, color: '#3ec483', label: 'Light' },
-  { className: 'wg-climb-moderate', minMps: 1.5, maxMps: 2.5, color: '#f2c12e', label: 'Moderate' },
-  { className: 'wg-climb-good', minMps: 2.5, maxMps: 3.5, color: '#f58220', label: 'Good' },
-  { className: 'wg-climb-strong', minMps: 3.5, maxMps: 4.5, color: '#e5484d', label: 'Strong Thermal' },
-  { className: 'wg-climb-booming', minMps: 4.5, maxMps: Infinity, color: '#b91c5c', label: 'Booming' },
-] as const;
+/** The 6-band net-climb scale; `@av/contracts/units` owns it for the point card and reticle too. */
+export const WINDGRAM_CLIMB_BANDS = CLIMB_BANDS;
 
 /** Resolves effective surface terrain elevation from persistent fine DEM or model ground. */
 export function effectiveHourGroundM(

@@ -508,6 +508,21 @@ it('draws lift layers of map-data builds on the lift map and rain on the raster'
   test.app.dispose();
 });
 
+it('keeps a Field the model in view lacks chosen: Lift draws, the link and the overlays follow the choice', async () => {
+  const test = await harness(true);
+  const intent = () => test.app.store.view.intent.value;
+  const lift = mocks.liftSelect.mock.calls.at(-1)?.[1];
+  test.app.commands.selectLayer('star-rating');
+  expect(intent()).toMatchObject({ customLayer: null, requestedLayer: 'star-rating' });
+  expect(mocks.liftSelect.mock.calls.at(-1)?.[1]).toBe(lift);
+  expect(test.location.search).toContain('layer=star-rating');
+  // Stars' own overlays apply (clouds and rain off), and the next build that has Stars keeps them.
+  expect(intent()).toMatchObject({ cloudsVisible: false, rainVisible: false });
+  test.app.commands.selectLayer('lift');
+  expect(intent()).toMatchObject({ customLayer: null, requestedLayer: null, cloudsVisible: true });
+  test.app.dispose();
+});
+
 it('falls back to the raster within one selection when the build has no readable map-data', async () => {
   const test = await harness(true);
   const layer = mocks.liftSelect.mock.calls.at(-1)?.[1] as string, frame = test.frames[0]!.id;

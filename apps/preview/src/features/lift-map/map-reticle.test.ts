@@ -7,18 +7,26 @@ const reading = (layer: NumericReadout['layer'], value: number | null, status: N
 // From the south-west, 5.3 m/s: 19 km/h.
 const southWest = { u: 3.75, v: 3.75 };
 
-it('names Lift and gives the wind it is read beside, with no height at the ground', () => {
-  expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 'surface', 'metric')).toEqual({ field: 'Lift 2,150 m', stars: null, wind: 'SW 19 km/h', tag: '', fromDeg: 225 });
+it('reads Lift behind the Windgram\'s TOL badge and the wind on its barb colour, with no height at the ground', () => {
+  const parts = reticleParts(reading('usable-lift-agl', 2150), southWest, 'surface', 'metric');
+  expect(parts.field).toBe('<span class="tol-badge">▲ TOL</span>2,150 m');
+  // 19 km/h is 10 kt: the green barb tier.
+  expect(parts.wind).toBe('<span class="tier-pill" style="background:#78ff78;color:#0f172a">19 km/h</span><span>SW</span>');
+  expect(parts).toMatchObject({ tag: '', fromDeg: 225, arrow: '#78ff78' });
 });
 
-it('tags a wind above the ground, and drops the wind and its tag when wind is hidden', () => {
+it('colours a stronger wind by its tier, tags a wind above the ground, and drops the wind and its tag when wind is hidden', () => {
+  // From the south-west at 11.3 m/s: 22 kt, the yellow tier.
+  expect(reticleParts(null, { u: 8, v: 8 }, 'surface', 'metric')).toMatchObject({ arrow: '#fde047' });
   expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 'lift', 'metric').tag).toBe('TOL');
-  expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 1000, 'imperial')).toMatchObject({ wind: 'SW 11 mph', tag: '3.3k' });
-  expect(reticleParts(reading('usable-lift-agl', 2150), null, 'lift', 'metric')).toMatchObject({ wind: '', tag: '', fromDeg: null });
+  expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 1000, 'imperial')).toMatchObject({ tag: '3.3k' });
+  expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 1000, 'imperial').wind).toContain('11 mph');
+  expect(reticleParts(reading('usable-lift-agl', 2150), null, 'lift', 'metric')).toMatchObject({ wind: '', tag: '', fromDeg: null, arrow: null });
 });
 
-it('says no lift plainly, gives stars as a number for the glyph, and shows wind alone without a Field value', () => {
-  expect(reticleParts(reading('usable-lift-agl', null, 'no-lift'), null, 'surface', 'metric').field).toBe('No lift');
-  expect(reticleParts(reading('star-rating', 3.4), null, 'surface', 'metric')).toMatchObject({ field: '', stars: 3 });
-  expect(reticleParts(null, southWest, 'surface', 'metric')).toMatchObject({ field: '', stars: null, wind: 'SW 19 km/h' });
+it('says no lift plainly, gives stars as a star and number, puts climb on its colour, and hides the arrow in calm air', () => {
+  expect(reticleParts(reading('usable-lift-agl', null, 'no-lift'), null, 'surface', 'metric').field).toContain('No lift');
+  expect(reticleParts(reading('star-rating', 3.4), null, 'surface', 'metric').field).toMatch(/<svg .*<\/svg><span>3<\/span>$/);
+  expect(reticleParts(reading('thermal-velocity', 1.8), null, 'surface', 'metric').field).toContain('<span class="tier-pill" style="background:#f2c12e;color:#0f172a">1.8 m/s</span>');
+  expect(reticleParts(null, { u: 0.5, v: 0.5 }, 'surface', 'metric')).toMatchObject({ field: '', fromDeg: null });
 });

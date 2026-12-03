@@ -67,16 +67,14 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   vi.stubGlobal('Node', Element);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', new EventTarget());
-  const intent = { customLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, peeking: false, theme: 'stone' };
+  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, peeking: false, theme: 'stone' };
   const layers = [{ id: 'lift' }, { id: 'thermal-velocity' }];
   const commands = {
     selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
   };
   const hint = vi.fn(), zoomIn = vi.fn(), zoomOut = vi.fn();
   let singleKeys = true;
-  const linesButton = Object.assign(new Element(), { id: 'toggle-convergence-lines', title: '', getAttribute: (name: string) => name === 'aria-disabled' ? linesOff : null });
-  let linesOff: string | null = null;
-  const root = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === '#toggle-convergence-lines' ? linesButton : null });
+  const root = Object.assign(new EventTarget(), { querySelector: () => null });
   const controller = new AbortController();
   installShortcuts({
     root: root as unknown as HTMLElement, signal: controller.signal,
@@ -103,18 +101,11 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
 
   key('l'); key('T', { target: button });
   expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
-  // This model has no Convergence: the key says so and changes nothing.
+  // The model in view has no Convergence: the key still chooses it, for wherever the map goes next.
   key('c');
-  expect(commands.selectLayer).toHaveBeenCalledTimes(2);
-  expect(hint).toHaveBeenLastCalledWith('This model has no Convergence');
+  expect(commands.selectLayer).toHaveBeenLastCalledWith('bl-convergence');
   key('n'); key('o'); key('r'); key('h');
   expect(commands.toggleWeatherLayer.mock.calls).toEqual([['convergenceLines'], ['clouds'], ['rain'], ['lift']]);
-  // Off on this build: N says why, as the switch's title does.
-  linesOff = 'true'; linesButton.title = 'This model has no convergence lines';
-  key('n');
-  expect(hint).toHaveBeenLastCalledWith('This model has no convergence lines');
-  expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);
-  linesOff = null;
   key('a'); key('u'); key('.');
   expect(commands.selectReference).toHaveBeenCalledWith('msl');
   expect(commands.setUnits).toHaveBeenCalledWith('imperial');
@@ -122,6 +113,13 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   key('s');
   expect(commands.setAscentOnly).not.toHaveBeenCalled();
   expect(hint).toHaveBeenLastCalledWith('Ascent only applies to the Convergence field');
+  // Convergence chosen but drawn as Lift here: S and A follow the choice, not the model in view.
+  Object.assign(intent, { requestedLayer: 'bl-convergence' });
+  key('s'); key('a');
+  expect(commands.setAscentOnly).toHaveBeenCalledWith(true);
+  expect(commands.selectReference).toHaveBeenCalledTimes(1);
+  expect(hint).toHaveBeenLastCalledWith('Above ground or sea level applies to the Lift field');
+  Object.assign(intent, { requestedLayer: null });
   // A non-Latin layout reaches letters by key position.
   key('д', { code: 'KeyL' });
   expect(commands.selectLayer).toHaveBeenLastCalledWith('lift');
