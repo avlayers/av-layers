@@ -5,9 +5,10 @@
  *   pnpm preview:screens [--baseline origin/main] [--out output/screens]
  *
  * Generates the fixture once, serves it from the baseline checkout and from this checkout in
- * turn, captures every case with motion reduced, UTC and the browser clock pinned to the
- * fixture's start, and compares each pair with pixelmatch. `--baseline` takes a checkout or a git
- * ref; a ref gets a worktree under `output/screens/`. Map cases cover theme × layer × viewport.
+ * turn, captures every case with motion reduced, UTC and `Date` fixed at the fixture's start,
+ * after the network and the map settle, and compares each pair with pixelmatch. `--baseline`
+ * takes a checkout or a git ref (screens default: the merge base with origin/main); a ref gets a
+ * temporary worktree under `output/screens/`. Map cases cover theme × layer × viewport.
  * `--screens` cases cover chrome × state × viewport over a hidden map canvas, with
  * `--max-diff 0`. Exits non-zero when any case differs by more than `--max-diff` (fraction of
  * pixels, default 0.002).
@@ -98,13 +99,16 @@ async function capture(browser: Browser, baseUrl: string, cases: readonly Case[]
   const shots = new Map<string, Buffer>(), queue = [...cases];
   const settle = async (page: Page, ms: number) => {
     await page.waitForLoadState('networkidle');
+    // The map has drawn the selection (`av:presented`, platform/trace.ts); bounded for views without one.
+    await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, null, { timeout: 10_000 }).catch(() => undefined);
     await page.waitForTimeout(ms);
   };
   const worker = async () => {
     for (let c = queue.shift(); c; c = queue.shift()) {
       const { width, height, touch = false } = c.viewport;
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
-      await context.clock.setSystemTime(now);
+      // Date stays at `now` while timers run, so relative ages cannot drift between runs.
+      await context.clock.setFixedTime(now);
       const page = await context.newPage();
       await page.goto(`${baseUrl}/?${c.query}&theme=${themeParam(c.theme)}`, { waitUntil: 'networkidle' });
       if (c.hideMap) await page.addStyleTag({ content: HIDE_MAP });
@@ -139,16 +143,23 @@ function diffPixels(a: Buffer, b: Buffer): { pixels: number; fraction: number; d
   return { pixels, fraction: pixels / (left.width * left.height), diff };
 }
 
-/** A checkout path as given, or a worktree of a git ref with its dependencies installed. */
-function baselineCheckout(target: string): string {
-  if (existsSync(target)) return resolve(target);
-  const sha = execFileSync('git', ['rev-parse', '--short', `${target}^{commit}`], { encoding: 'utf8' }).trim();
-  const dir = resolve('output', 'screens', `base-${sha}`);
-  if (!existsSync(dir)) {
-    execFileSync('git', ['worktree', 'add', '--detach', dir, sha], { stdio: 'inherit' });
-    execFileSync('pnpm', ['install', '--frozen-lockfile', '--offline'], { cwd: dir, stdio: 'inherit' });
+const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+
+/** A checkout path as given, or a temporary worktree of a git ref with its dependencies installed; `remove` drops the worktree. */
+function baselineCheckout(target: string): { dir: string; remove(): void } {
+  if (existsSync(target)) return { dir: resolve(target), remove() {} };
+  const dir = resolve('output', 'screens', `base-${git('rev-parse', '--short', `${target}^{commit}`)}`);
+  const remove = () => { git('worktree', 'remove', '--force', dir); };
+  if (existsSync(dir)) remove();
+  git('worktree', 'add', '--detach', dir, target);
+  const install = (...flags: string[]) => execFileSync('pnpm', ['install', '--frozen-lockfile', ...flags], { cwd: dir, stdio: 'inherit' });
+  try {
+    try { install('--offline'); } catch { install(); }
+  } catch (error) {
+    remove();
+    throw new Error(`pnpm install failed in the baseline worktree for ${target}; check network access to the registry`, { cause: error });
   }
-  return dir;
+  return { dir, remove };
 }
 
 async function main(): Promise<void> {
@@ -157,7 +168,7 @@ async function main(): Promise<void> {
     alias: { type: 'string', multiple: true }, 'max-diff': { type: 'string' }, jobs: { type: 'string' }, keep: { type: 'boolean' }
   } });
   const screens = values.screens ?? false;
-  const baselineTarget = values.baseline ?? (screens ? 'origin/main' : undefined);
+  const baselineTarget = values.baseline ?? (screens ? git('merge-base', 'HEAD', 'origin/main') : undefined);
   if (!baselineTarget) throw new Error('--baseline <checkout|ref> is required');
   // --alias old=new captures the baseline with `old` and the candidate with `new`.
   const aliases = new Map((values.alias ?? []).map(pair => pair.split('=') as [string, string]));
@@ -165,24 +176,22 @@ async function main(): Promise<void> {
   const out = resolve(values.out ?? (screens ? 'output/screens' : 'output/visual'));
   await mkdir(out, { recursive: true });
   const cases = screens ? screenCases() : mapCases(values.themes?.split(',') ?? [...MAP_THEMES]);
-  const baselineRoot = baselineCheckout(baselineTarget);
+  const baseline = baselineCheckout(baselineTarget);
   const data = await prepareFixtureData();
-  // A whole minute plus a second, so relative ages read the same in both runs.
-  const now = Math.floor(data.now / 60_000) * 60_000 + 1_000;
   const jobs = Number(values.jobs ?? '3');
   const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
   const browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));
   try {
     const run = async (root: string | undefined, param: (theme: string) => string) => {
       const stack = await startFixtureStack(data, root);
-      try { return await capture(browser, stack.baseUrl, cases, now, param, jobs); }
+      try { return await capture(browser, stack.baseUrl, cases, data.now, param, jobs); }
       finally { await stack.close(); }
     };
-    const baseline = await run(baselineRoot, theme => [...aliases].find(([, next]) => next === theme)?.[0] ?? theme);
-    const candidate = await run(undefined, theme => theme);
+    const before = await run(baseline.dir, theme => [...aliases].find(([, next]) => next === theme)?.[0] ?? theme);
+    const after = await run(undefined, theme => theme);
     const report: { case: string; pixels: number; fraction: number; ok: boolean }[] = [];
     for (const { name } of cases) {
-      const a = baseline.get(name)!, b = candidate.get(name)!;
+      const a = before.get(name)!, b = after.get(name)!;
       const { pixels, fraction, diff } = diffPixels(a, b);
       const ok = fraction <= maxDiff;
       report.push({ case: name, pixels, fraction: Number(fraction.toFixed(5)), ok });
@@ -200,6 +209,7 @@ async function main(): Promise<void> {
   } finally {
     await browser.close();
     await data.dispose();
+    baseline.remove();
   }
 }
 
