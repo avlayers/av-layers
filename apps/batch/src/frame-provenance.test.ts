@@ -1,19 +1,19 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { encodeBoundedJson, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseProvenance, type ManifestV5, type ProvenanceFrameReference } from '@av/contracts';
 import { adoptStoredFrameProvenance, readFrameProvenance, writeFrameProvenance } from './frame-provenance.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
-const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+const tempRoot = temporaryRoots();
+
 const identity = { model: 'gfs', buildId: 'provenance-test', cycle: '2026-11-05T00:00:00.000Z' };
 function frame(hour: number): ManifestV5['frames'][number] {
   const time = Date.parse(identity.cycle) + hour * 3_600_000;
   return { id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(time).toISOString(), intervalStart: new Date(time - 3_600_000).toISOString(), intervalEnd: new Date(time).toISOString() };
 }
 const intervals = (value: ReturnType<typeof frame>) => ({ profileTime: value.validTime, fluxWindow: { start: value.intervalStart, end: value.intervalEnd } });
-async function root() { const value = await mkdtemp(join(tmpdir(), 'av-provenance-')); roots.push(value); return value; }
+const root = () => tempRoot('provenance');
 
 it('keeps a full run larger than the provenance budget in bounded verified frame files', async () => {
   const directory = await root(), frames = Array.from({ length: 24 }, (_, index) => frame(index + 1));

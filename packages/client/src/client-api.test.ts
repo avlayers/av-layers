@@ -3,6 +3,7 @@ import { ApiClient, ExpiredBuildError, ForecastCapacityError, InvalidApiResponse
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest } from '../../../tests/forecast-fixture';
 import { createPreparationBudget } from './client-preparation-budget';
 import { createForecastRequestScheduler } from './client-request-scheduler';
+import { fetchInOrder, jsonResponse, slowCancelResponse, untilAbort } from '../../../tests/client-fetch';
 
 const expiresAt = '2026-10-31T00:00:00.000Z';
 const created = '2026-10-30T00:00:00.000Z';
@@ -11,8 +12,12 @@ const layerIds = fixtureManifestV5().layers;
 function manifest() { return fixtureManifestV5({ createdAt: created, expiresAt }); }
 function latestPayload(): LatestPayload & { manifest: ReturnType<typeof manifest> } { return fixtureLatest(manifest()) as LatestPayload & { manifest: ReturnType<typeof manifest> }; }
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+type Options = Partial<ConstructorParameters<typeof ApiClient>[0]>;
+const apiWith = (fetchImpl: typeof fetch, options: Options = {}) => new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created), ...options });
+/** A client pinned to `latest`, whose next fetches answer `bodies` in order. */
+async function pinned(bodies: unknown[], latest: unknown = latestPayload()) {
+  const fetchImpl = fetchInOrder([latest, ...bodies].map(body => jsonResponse(body))), client = apiWith(fetchImpl);
+  return { fetchImpl, client, build: await client.latest('gfs') };
 }
 
 describe('ApiClient.latest', () => {
@@ -48,7 +53,7 @@ describe('ApiClient.latest', () => {
     ['incomplete pointer', () => ({ ...latestPayload(), pointer: { model: 'gfs', latestBuildId: manifest().buildId } })],
     ['missing expanded manifest', () => ({ ...latestPayload(), manifest: undefined })]
   ])('rejects %s at the response boundary', async (_name, payload) => {
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async () => jsonResponse(payload()), now: () => Date.parse(created) });
+    const client = apiWith(async () => jsonResponse(payload()));
     await expect(client.latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
   });
 
@@ -71,7 +76,7 @@ describe('ApiClient.latest', () => {
   it('propagates structured problem details', async () => {
     const client = new ApiClient({
       baseUrl: 'https://api.test',
-      fetchImpl: (async () => jsonResponse({ type: 'urn:windy-av:not-retained', title: 'not-retained', detail: 'expired', status: 404 }, 404)) as typeof fetch
+      fetchImpl: (async () => jsonResponse({ type: 'urn:windy-av:not-retained', title: 'not-retained', detail: 'expired', status: 404 }, { status: 404 })) as typeof fetch
     });
     await expect(client.latest('gfs')).rejects.toMatchObject({ status: 404, code: 'not-retained', message: 'expired' });
   });
@@ -124,29 +129,23 @@ describe('ApiClient.sample', () => {
   ];
   it.each(malformed)('rejects %s in the complete sample contract', async (_name, edit) => {
     const payload = samplePayload(); edit(payload);
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(latestPayload())).mockResolvedValueOnce(jsonResponse(payload));
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { client, build } = await pinned([payload]);
     await expect(client.sample(build, { lat: -32.9, lon: -68.9, frames: 'all' })).rejects.toBeInstanceOf(InvalidApiResponseError);
   });
   it('validates a legitimate partial selection and refuses absent identifiers before fetching', async () => {
     const payload = samplePayload(); payload.frames = [{ ...payload.frames[2], layers: { 'precip-rate': payload.frames[2].layers['precip-rate'] } }];
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(latestPayload())).mockResolvedValueOnce(jsonResponse(payload));
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { fetchImpl, client, build } = await pinned([payload]);
     expect((await client.sample(build, { lat: -32.9, lon: -68.9, frames: ['f009'], layers: ['precip-rate'] })).frames).toHaveLength(1);
     await expect(client.sample(build, { lat: 0, lon: 0, frames: ['not-in-build'] })).rejects.toBeInstanceOf(RangeError);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it('uses the pinned no-lift descriptor for a fine-surface value', async () => {
-    const pinned = manifest();
-    pinned.descriptors.layers['usable-lift-agl'].noLiftSampleValue = null;
+    const published = manifest();
+    published.descriptors.layers['usable-lift-agl'].noLiftSampleValue = null;
     const payload = samplePayload([frames[0]]);
     Object.assign(payload.frames[0].layers['usable-lift-agl'], { value: null, status: 'no-usable-lift' });
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(fixtureLatest(pinned))).mockResolvedValueOnce(jsonResponse(payload));
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { client, build } = await pinned([payload], fixtureLatest(published));
     const result = await client.sample(build, { lat: payload.lat, lon: payload.lon });
     expect(result.frames[0].layers['usable-lift-agl']).toMatchObject({ value: null, status: 'no-usable-lift', surfaceId: 'gfs-fine' });
   });
@@ -155,18 +154,12 @@ describe('ApiClient.sample', () => {
     const selected = [...frames, { ...frames[7], id: 'f027' }];
     const latest = fixtureLatest(fixtureManifestV5({ createdAt: created, expiresAt, frames: selected }));
     const payload = samplePayload(selected);
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(latest)).mockResolvedValueOnce(jsonResponse(payload));
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { client, build } = await pinned([payload], latest);
     expect((await client.sample(build, { lat: -32.9, lon: -68.9, frames: 'all' })).frames).toHaveLength(9);
   });
 
   it('requests the explicit all-8-frame × all-3-layer series in one call', async () => {
-    const fetchImpl = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse(latestPayload()))
-      .mockResolvedValueOnce(jsonResponse(samplePayload()));
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { fetchImpl, client, build } = await pinned([samplePayload()]);
     const series = await client.sample(build, { lat: -32.9, lon: -68.9, frames: 'all', layers: [...layerIds] });
     const url = new URL(String(fetchImpl.mock.calls[1][0]));
     expect(url.pathname).toBe(`/v1/models/gfs/runs/${FIXTURE_BUILD_ID}/sample`);
@@ -177,9 +170,7 @@ describe('ApiClient.sample', () => {
   });
 
   it('fails before issuing a request when the pinned build has expired', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(latestPayload()));
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: fetchImpl as typeof fetch, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { fetchImpl, client, build } = await pinned([]);
     await expect(client.sample(build, { lat: 0, lon: 0, now: Date.parse(expiresAt) })).rejects.toBeInstanceOf(ExpiredBuildError);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
@@ -199,37 +190,23 @@ describe('ApiClient.sample', () => {
   });
 
   it('rejects a sample for a different model or mismatched coordinates or malformed layer status', async () => {
-    const fetchImpl = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse(latestPayload()))
-      .mockResolvedValueOnce(jsonResponse({ ...(samplePayload() as object), model: 'hrrr' }))
-      .mockResolvedValueOnce(jsonResponse({ ...(samplePayload() as object), lat: 12, lon: 34 }))
-      .mockResolvedValueOnce(jsonResponse({
-        ...(samplePayload() as object),
-        frames: [{ ...frames[0], layers: Object.fromEntries(layerIds.map(layer => [layer, { value: 310, status: 'bogus', support: 0, interpolated: false }])) }]
-      }));
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { client, build } = await pinned([{ ...samplePayload(), model: 'hrrr' }, { ...samplePayload(), lat: 12, lon: 34 }, {
+      ...samplePayload(), frames: [{ ...frames[0], layers: Object.fromEntries(layerIds.map(layer => [layer, { value: 310, status: 'bogus', support: 0, interpolated: false }])) }]
+    }]);
     await expect(client.sample(build, { lat: -32.9, lon: -68.9 })).rejects.toBeInstanceOf(InvalidApiResponseError);
     await expect(client.sample(build, { lat: -32.9, lon: -68.9 })).rejects.toBeInstanceOf(InvalidApiResponseError);
     await expect(client.sample(build, { lat: -32.9, lon: -68.9 })).rejects.toBeInstanceOf(InvalidApiResponseError);
   });
 
   it('rejects out-of-range coordinates and oversized requests', async () => {
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: (async () => jsonResponse(latestPayload())) as typeof fetch, now: () => Date.parse(created) });
-    const build = await client.latest('gfs');
+    const { client, build } = await pinned([]);
     await expect(client.sample(build, { lat: 91, lon: 0 })).rejects.toBeInstanceOf(RangeError);
     await expect(client.sample(build, { lat: 0, lon: 0, layers: [...layerIds, ...layerIds] })).rejects.toBeInstanceOf(RangeError);
   });
 
   it('cancels in-flight requests through AbortSignal', async () => {
-    const pending = (async (_url: RequestInfo | URL, init?: RequestInit) => {
-      return await new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
-      });
-    }) as typeof fetch;
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: pending });
-    const controller = new AbortController();
-    const request = client.latest('gfs', { signal: controller.signal });
+    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async (_url, init) => untilAbort(init) });
+    const controller = new AbortController(), request = client.latest('gfs', { signal: controller.signal });
     controller.abort();
     await expect(request).rejects.toMatchObject({ name: 'AbortError' });
   });
@@ -278,7 +255,7 @@ describe('shared JSON preparation budget', () => {
       headers.push(resolve); init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true });
     }));
     const scheduler = createForecastRequestScheduler({ budget, fetchImpl });
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: scheduler.fetch, budget, now: () => Date.parse(created) });
+    const client = apiWith(scheduler.fetch, { budget });
     const controllers = Array.from({ length: 24 }, () => new AbortController());
     const requests = controllers.map(controller => client.latest('gfs', { signal: controller.signal }));
     const outcomes = Promise.allSettled(requests);
@@ -303,7 +280,7 @@ describe('shared JSON preparation budget', () => {
     });
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response(encoded, { headers: { 'content-length': String(encoded.length) } }));
     const scheduler = createForecastRequestScheduler({ fetchImpl, budget });
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: scheduler.fetch, budget, now: () => Date.parse(created) });
+    const client = apiWith(scheduler.fetch, { budget });
     try {
       const build = await client.latest('gfs');
       expect(build.manifest.buildId).toBe(FIXTURE_BUILD_ID);
@@ -318,7 +295,7 @@ describe('shared JSON preparation budget', () => {
     const budget = createPreparationBudget(1024 * 1024 + encoded.length * 19), blocker = budget.reserve('other', 1)!;
     let response!: Response;
     const fetchImpl = vi.fn<typeof fetch>(async () => { response = new Response(encoded, { headers: { 'content-length': String(encoded.length) } }); return response; });
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, budget, now: () => Date.parse(created) });
+    const client = apiWith(fetchImpl, { budget });
     try {
       await expect(client.latest('gfs')).rejects.toThrow('JSON preparation budget exhausted');
       expect(response.body?.locked).toBe(false);
@@ -343,10 +320,7 @@ describe('shared JSON preparation budget', () => {
 
   it('holds the reader allocation until asynchronous cancellation settles', async () => {
     const budget = createPreparationBudget(2 * 1024 * 1024);
-    let release!: () => void;
-    const cancel = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
-    const response = new Response(new ReadableStream<Uint8Array>({ cancel }));
-    const controller = new AbortController();
+    const { response, release } = slowCancelResponse(), controller = new AbortController();
     const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: async () => response, budget });
     const pending = client.latest('gfs', { signal: controller.signal });
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
@@ -357,7 +331,7 @@ describe('shared JSON preparation budget', () => {
       release();
       await vi.waitFor(() => expect(budget.used).toBe(0));
       expect(response.body?.locked).toBe(false);
-    } finally { release?.(); }
+    } finally { release(); }
   });
 
   it('bounds concurrent JSON buffers with shared transport reservations and recovers after cancellation', async () => {
@@ -393,9 +367,9 @@ describe('request priority', () => {
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       if (String(input).includes('/latest')) return jsonResponse(latestPayload());
       inits.push(init as RequestInit & { priority?: string });
-      return jsonResponse({ type: 'urn:windy-av:not-found', title: 'missing' }, 404);
+      return jsonResponse({ type: 'urn:windy-av:not-found', title: 'missing' }, { status: 404 });
     });
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, budget, now: () => Date.parse(created) });
+    const client = apiWith(fetchImpl, { budget });
     const build = await client.latest('gfs');
     priorities.length = 0;
     await expect(client.samples(build, { points: [{ lat: 1, lon: 1 }], frames: [frames[0]!.id], layers: [layerIds[0]!], priority: 'background', now: Date.parse(created) })).rejects.toThrow('missing');
@@ -410,7 +384,7 @@ describe('request priority', () => {
     const fetchImpl = vi.fn<typeof fetch>(async input => { started.push(String(input)); return jsonResponse(latestPayload()); });
     const scheduler = createForecastRequestScheduler({ budget, fetchImpl });
     const held = budget.reserve('other', MiB, 'background')!;
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl: scheduler.fetch, budget, now: () => Date.parse(created) });
+    const client = apiWith(scheduler.fetch, { budget });
     const background = new AbortController();
     const waiting = client.catalog({ priority: 'background', signal: background.signal }).catch(() => 'aborted');
     await client.latest('gfs');
@@ -426,7 +400,7 @@ describe('request priority', () => {
       const body = new ReadableStream<Uint8Array>({ pull(controller) { pulled++; controller.enqueue(new Uint8Array(1024)); } });
       return new Response(body, { headers: { 'content-type': 'application/json', 'content-length': String(64 * KiB) } });
     });
-    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, budget, now: () => Date.parse(created) });
+    const client = apiWith(fetchImpl, { budget });
     const build = await client.latest('gfs');
     pulled = 0;
     const request = { points: [{ lat: 1, lon: 1 }], frames: [frames[0]!.id], layers: [layerIds[0]!], now: Date.parse(created) };

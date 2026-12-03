@@ -3,11 +3,22 @@ import { createWindControls, type WindControlState } from './wind-controls';
 
 type Listener = (event: Record<string, unknown>) => void;
 
-class FakeElement {
+class FakeEvents {
+  listeners = new Map<string, Listener[]>();
+  addEventListener(type: string, listener: Listener): void { this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]); }
+  removeEventListener(type: string, listener: Listener): void {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(item => item !== listener));
+  }
+  dispatchEvent(event: Record<string, unknown>): void {
+    event.target ??= this;
+    for (const listener of [...(this.listeners.get(String(event.type)) ?? [])]) listener(event);
+  }
+}
+
+class FakeElement extends FakeEvents {
   children: FakeElement[] = [];
   parent: FakeElement | null = null;
   attributes = new Map<string, string>();
-  listeners = new Map<string, Listener[]>();
   style = { setProperty: (name: string, value: string) => { this.styleValues.set(name, value); } };
   styleValues = new Map<string, string>();
   className = '';
@@ -24,14 +35,9 @@ class FakeElement {
   tabIndex = -1;
   focusOptions: FocusOptions | undefined;
 
-  constructor(readonly tag: string, readonly ownerDocument: FakeDocument) {}
+  constructor(readonly tag: string, readonly ownerDocument: FakeDocument) { super(); }
 
-  append(...children: FakeElement[]): void {
-    for (const child of children) {
-      child.parent = this;
-      this.children.push(child);
-    }
-  }
+  append(...children: FakeElement[]): void { for (const child of children) { child.parent = this; this.children.push(child); } }
 
   appendChild(child: FakeElement): void { this.append(child); }
 
@@ -44,21 +50,6 @@ class FakeElement {
   setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
   getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
   toggleAttribute(name: string, force: boolean): void { if (force) this.attributes.set(name, ''); else this.attributes.delete(name); }
-
-  addEventListener(type: string, listener: Listener): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-
-  removeEventListener(type: string, listener: Listener): void {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(item => item !== listener));
-  }
-
-  dispatchEvent(event: Record<string, unknown>): void {
-    event.target ??= this;
-    for (const listener of [...(this.listeners.get(String(event.type)) ?? [])]) listener(event);
-  }
 
   contains(target: FakeElement): boolean {
     return target === this || this.children.some(child => child.contains(target));
@@ -74,33 +65,16 @@ class FakeElement {
   }
 }
 
-class FakeDocument {
+class FakeDocument extends FakeEvents {
   activeElement: FakeElement | null = null;
   defaultView?: Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame'>;
-  listeners = new Map<string, Listener[]>();
   createElement(tag: string): FakeElement { return new FakeElement(tag, this); }
-  addEventListener(type: string, listener: Listener): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-  removeEventListener(type: string, listener: Listener): void {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(item => item !== listener));
-  }
-  dispatchEvent(event: Record<string, unknown>): void {
-    event.target ??= this;
-    for (const listener of [...(this.listeners.get(String(event.type)) ?? [])]) listener(event);
-  }
 }
 
-function all(root: FakeElement): FakeElement[] {
-  return [root, ...root.children.flatMap(all)];
-}
-
-function byClass(root: FakeElement, name: string): FakeElement[] {
-  return all(root).filter(node => node.className.split(' ').includes(name));
-}
-
+const all = (root: FakeElement): FakeElement[] => [root, ...root.children.flatMap(all)];
+const byClass = (root: FakeElement, name: string) => all(root).filter(node => node.className.split(' ').includes(name));
+const text = (root: FakeElement, name: string) => all(one(root, name)).map(node => node.textContent).join('');
+const ticks = (root: FakeElement) => byClass(root, 'wind-controls-tick').map(tick => tick.textContent).filter(Boolean);
 function one(root: FakeElement, name: string): FakeElement {
   const found = byClass(root, name)[0];
   if (!found) throw new Error(`Missing .${name}`);
@@ -114,10 +88,12 @@ function fire(node: FakeElement, type: string, values: Record<string, unknown> =
 let doc: FakeDocument;
 let parent: FakeElement;
 let storage: Map<string, string>;
+const created: Array<{ destroy(): void }> = [];
 
 function create(onChange = vi.fn<(state: WindControlState) => void>(), onCommit = vi.fn()) {
   const controls = createWindControls(parent as unknown as HTMLElement, { onChange, onCommit });
-  return { controls, onChange, onCommit, root: parent.children[0]! };
+  created.push(controls);
+  return { controls, onChange, onCommit, root: parent.children[0]!, range: one(parent.children[0]!, 'wind-controls-range') };
 }
 
 function animationFrames() {
@@ -143,13 +119,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const controls of created.splice(0)) controls.destroy();
   vi.unstubAllGlobals();
 });
 
 describe('wind controls', () => {
   it('keeps altitude feedback immediate and delivers only the latest changed value per animation frame', () => {
-    const frames = animationFrames(), { controls, root, onChange, onCommit } = create();
-    const range = one(root, 'wind-controls-range');
+    const frames = animationFrames(), { controls, range, onChange, onCommit } = create();
     for (let index = 0; index < 100; index++) { range.value = String(index % 10); fire(range, 'input'); }
     expect(controls.state.height).toBe(4000);
     expect(range.getAttribute('aria-valuetext')).toBe('4,000 m AGL');
@@ -165,12 +141,10 @@ describe('wind controls', () => {
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(storage.size).toBe(1);
-    controls.destroy();
   });
 
   it.each(['change', 'pointerup', 'pointercancel'])('flushes the final altitude once on %s before its queued animation frame', event => {
-    const frames = animationFrames(), { controls, root, onChange, onCommit } = create();
-    const range = one(root, 'wind-controls-range');
+    const frames = animationFrames(), { range, onChange, onCommit } = create();
     fire(range, 'pointerdown');
     range.value = '6'; fire(range, 'input');
     fire(range, event);
@@ -180,12 +154,10 @@ describe('wind controls', () => {
     frames.flush(); fire(range, 'change');
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledTimes(1);
-    controls.destroy();
   });
 
   it('replaces a pending altitude with a restored selection and cancels callbacks on destruction', () => {
-    const frames = animationFrames(), { controls, root, onChange } = create();
-    const range = one(root, 'wind-controls-range');
+    const frames = animationFrames(), { controls, range, onChange } = create();
     range.value = '7'; fire(range, 'input');
     controls.setState!({ height: 'surface' });
     frames.flush();
@@ -198,20 +170,17 @@ describe('wind controls', () => {
   });
 
   it('remembers the numeric height when an uncommitted drag returns to Surface', () => {
-    const frames = animationFrames(), { controls, root, onChange, onCommit } = create();
-    const range = one(root, 'wind-controls-range');
+    const frames = animationFrames(), { controls, root, range, onChange, onCommit } = create();
     range.value = '6'; fire(range, 'input');
     fire(one(root, 'wind-controls-surface'), 'click'); frames.flush();
     expect(controls.state.height).toBe('surface');
     expect(onChange).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
     expect(JSON.parse([...storage.values()][0])).toMatchObject({ height: 'surface', fixedHeight: 1500 });
-    controls.destroy();
   });
 
   it('commits a delivered preview that returns to the original height', () => {
-    const frames = animationFrames(), { controls, root, onChange, onCommit } = create();
-    const range = one(root, 'wind-controls-range');
+    const frames = animationFrames(), { root, range, onChange, onCommit } = create();
     range.value = '6'; fire(range, 'input'); frames.flush();
     // Other map or timeline commands may write this delivered height to the URL.
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ height: 1500 }));
@@ -219,12 +188,10 @@ describe('wind controls', () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'surface' }));
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(JSON.parse([...storage.values()][0])).toMatchObject({ height: 'surface', fixedHeight: 1500 });
-    controls.destroy();
   });
 
   it('ignores the remainder of a height gesture after a history restore', () => {
-    const frames = animationFrames(), { controls, root, onChange, onCommit } = create();
-    const range = one(root, 'wind-controls-range');
+    const frames = animationFrames(), { controls, range, onChange, onCommit } = create();
     fire(range, 'pointerdown'); range.value = '6'; fire(range, 'input');
     controls.setState!({ height: 'lift' });
     range.value = '7'; fire(range, 'input'); fire(range, 'change'); fire(range, 'pointerup');
@@ -237,12 +204,10 @@ describe('wind controls', () => {
     fire(range, 'pointerdown'); range.value = '3'; fire(range, 'input'); fire(range, 'pointerup');
     expect(onChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ height: 500 }));
     expect(onCommit).toHaveBeenCalledTimes(1);
-    controls.destroy();
   });
 
   it('commits a range release outside the control and ignores other pointer releases', () => {
-    const frames = animationFrames(), { controls, root, onChange, onCommit } = create();
-    const range = one(root, 'wind-controls-range');
+    const frames = animationFrames(), { range, onChange, onCommit } = create();
     fire(range, 'pointerdown'); range.value = '6'; fire(range, 'input');
     fire(range, 'pointerup', { pointerId: 2 });
     expect(frames.pending.size).toBe(1);
@@ -251,7 +216,6 @@ describe('wind controls', () => {
     expect(frames.pending.size).toBe(0);
     expect(onChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ height: 1500 }));
     expect(onCommit).toHaveBeenCalledTimes(1);
-    controls.destroy();
   });
 
   it('does not leave Surface for an unrelated pointer release', () => {
@@ -260,7 +224,6 @@ describe('wind controls', () => {
     expect(controls.state.height).toBe('surface');
     expect(onChange).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
-    controls.destroy();
   });
 
   it('does not persist or commit after onChange destroys the controls', () => {
@@ -273,28 +236,25 @@ describe('wind controls', () => {
   });
 
   it('renders the rail into the parent', () => {
-    const { controls, root } = create();
+    const { controls, root, range } = create();
     expect(parent.children).toEqual([root]);
     expect(root.className).toBe('wind-controls');
     expect(controls.state).toEqual({ style: 'trails', visible: true, paused: false, height: 'surface' });
 
     expect(one(root, 'wind-controls-lift').textContent ?? '').toBe('');
-    expect(all(one(root, 'wind-controls-lift')).map(node => node.textContent).join('')).toContain('Top of lift');
+    expect(text(root, 'wind-controls-lift')).toContain('Top of lift');
     expect(one(root, 'wind-controls-surface').textContent ?? '').toBe('');
-    expect(all(one(root, 'wind-controls-surface')).map(node => node.textContent).join('')).toContain('Ground');
-    expect(all(one(root, 'wind-controls-surface')).map(node => node.textContent).join('')).toContain('ground');
-    const range = one(root, 'wind-controls-range') as FakeElement & { type: string };
+    expect(text(root, 'wind-controls-surface')).toContain('Ground');
+    expect(text(root, 'wind-controls-surface')).toContain('ground');
     expect(range.type).toBe('range');
     expect([range.min, range.max, range.step, range.value]).toEqual(['0', '9', '1', '0']);
     expect(range.getAttribute('aria-label')).toBe('Wind height');
     expect(range.getAttribute('aria-valuetext')).toBe('Ground');
-    controls.destroy();
   });
 
   it('maps equal slider steps to increasing physical heights with nonlinear tick labels', () => {
-    const { controls, root, onChange } = create();
-    const range = one(root, 'wind-controls-range');
-    expect(byClass(root, 'wind-controls-tick').map(tick => tick.textContent).filter(Boolean)).toEqual(['20', '250', '1k', '4k']);
+    const { controls, root, range, onChange } = create();
+    expect(ticks(root)).toEqual(['20', '250', '1k', '4k']);
     const heights = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000];
     for (const [index, height] of heights.entries()) {
       range.value = String(index);
@@ -307,7 +267,6 @@ describe('wind controls', () => {
     expect(controls.state.height).toBe(4000);
     expect(range.value).toBe('9');
     expect(range.getAttribute('aria-valuetext')).toBe('13,100 ft AGL');
-    controls.destroy();
   });
 
   it.each([[600, 500], [2400, 2000], [6000, 4000]])('migrates a remembered %i m height to %i m', (before, after) => {
@@ -315,21 +274,18 @@ describe('wind controls', () => {
     const { controls, root } = create();
     expect(controls.state.height).toBe(after);
     expect(one(root, 'wind-controls-value').textContent).toBe(after.toLocaleString('en-US'));
-    controls.destroy();
   });
 
   it('keeps a restored numeric selection and rail readout on the same height', () => {
     storage.set('av.wind-controls.v1', JSON.stringify({ height: 100, fixedHeight: 6000 }));
-    const { controls, root } = create();
+    const { controls, root, range } = create();
     expect(controls.state.height).toBe(100);
-    expect(one(root, 'wind-controls-range').value).toBe('1');
+    expect(range.value).toBe('1');
     expect(one(root, 'wind-controls-value').textContent).toBe('100');
-    controls.destroy();
   });
 
   it('parks the thumb at the selected end and returns to the fixed height', () => {
-    const { controls, root } = create();
-    const range = one(root, 'wind-controls-range');
+    const { controls, root, range } = create();
     range.value = '8';
     fire(range, 'input');
     fire(range, 'change');
@@ -369,27 +325,24 @@ describe('wind controls', () => {
     range.value = '9';
     fire(range, 'input');
     expect(controls.state.height).toBe(4000);
-    controls.destroy();
   });
 
   it('returns to the remembered fixed height when its unmoved thumb is tapped', () => {
-    const { controls, root } = create();
+    const { controls, root, range } = create();
     fire(one(root, 'wind-controls-lift'), 'click');
-    fire(one(root, 'wind-controls-range'), 'pointerdown');
-    fire(one(root, 'wind-controls-range'), 'pointerup');
+    fire(range, 'pointerdown');
+    fire(range, 'pointerup');
     expect(controls.state.height).toBe(20);
-    controls.destroy();
   });
 
   it('labels imperial AGL stops with the real conversion of the sampled metre heights', () => {
-    const { controls, root } = create();
+    const { controls, root, range } = create();
     controls.setUnits('imperial');
     expect(one(root, 'wind-controls-unit').textContent).toBe('ft AGL');
-    expect(byClass(root, 'wind-controls-tick').map(tick => tick.textContent).filter(Boolean)).toEqual(['70', '820', '3.3k', '13.1k']);
+    expect(ticks(root)).toEqual(['70', '820', '3.3k', '13.1k']);
     expect(one(root, 'wind-controls-value').textContent).toBe('70');
-    expect(one(root, 'wind-controls-range').getAttribute('aria-valuetext')).toBe('Ground');
+    expect(range.getAttribute('aria-valuetext')).toBe('Ground');
     expect(controls.state.height).toBe('surface');
-    controls.destroy();
   });
 
   it('shows compact ready/loading/unavailable states', () => {
@@ -413,27 +366,21 @@ describe('wind controls', () => {
     expect(status.hidden).toBe(true);
     expect(status.textContent).toBe('');
     expect(root.getAttribute('data-quality')).toBe('overview');
-    controls.destroy();
   });
 
   it('restores validated persisted state and ignores broken storage', () => {
     const first = create();
     first.controls.setUnits('imperial');
     first.controls.setState!({ style: 'hybrid', visible: false });
-    const range = one(first.root, 'wind-controls-range');
-    range.value = '9';
-    fire(range, 'input');
-    fire(range, 'change');
+    first.range.value = '9';
+    fire(first.range, 'input');
+    fire(first.range, 'change');
     first.controls.destroy();
-
     const second = create();
     expect(second.controls.state).toEqual({ style: 'hybrid', visible: false, paused: false, height: 4000 });
     second.controls.destroy();
-
     storage.set('av.wind-controls.v1', '{not json');
-    const third = create();
-    expect(third.controls.state).toEqual({ style: 'trails', visible: true, paused: false, height: 'surface' });
-    third.controls.destroy();
+    expect(create().controls.state).toEqual({ style: 'trails', visible: true, paused: false, height: 'surface' });
   });
 
   it('removes its host and listeners on destroy', () => {
@@ -447,21 +394,19 @@ describe('wind controls', () => {
   });
 
   it('heads the rail WIND and keeps it, dimmed, when wind is off', () => {
-    const onChange = vi.fn<(state: WindControlState) => void>();
-    const controls = createWindControls(parent as unknown as HTMLElement, { onChange });
+    const controls = createWindControls(parent as unknown as HTMLElement, { onChange: vi.fn() });
     const root = parent.children[0]!;
+    created.push(controls);
     expect(one(root, 'wind-controls-rail-tag').textContent).toBe('WIND');
     expect(one(root, 'wind-controls-rail').hidden).toBe(false);
 
     controls.setState?.({ visible: false, paused: true });
-    expect(controls.state.visible).toBe(false);
-    expect(controls.state.paused).toBe(true);
+    expect([controls.state.visible, controls.state.paused]).toEqual([false, true]);
     expect(one(root, 'wind-controls-rail').hidden).toBe(false);
     expect(root.getAttribute('data-visible')).toBeNull();
 
     controls.setState?.({ visible: true });
     expect(one(root, 'wind-controls-rail').hidden).toBe(false);
-    controls.destroy();
   });
 });
 

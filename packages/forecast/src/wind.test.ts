@@ -3,7 +3,6 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from
 import { windLayout } from '@av/contracts/wind-data';
 import { planSample, sampleCells } from './sampler.ts';
 import { decodePackedWindChunk, encodeWindColumns, normalizedWindColumn, samplePackedWindColumns, windTargetHeight, type WindVector } from './wind.ts';
-
 import type { ModelLevelFrame } from './inputs.ts';
 
 type WindColumn = { surface: WindVector | null; levels: ({ height: number; wind: WindVector } | null)[] };
@@ -67,9 +66,7 @@ describe('wind columns', () => {
     frame.pressurePa[0][0] = proof === 'pressure' ? 101000 : NaN;
     frame.missing.pressure[0][0] = proof === 'pressure' ? 0 : 1;
     const normalized = normalizedWindColumn(frame, 0);
-    expect(normalized.levels[0]).toBeNull();
-    expect(normalized.levels[1]).toEqual({ height: 1010, wind: { u: 2, v: 4 } });
-    expect(normalized.levels[2]?.height).toBe(1100);
+    expect([normalized.levels[0], normalized.levels[1], normalized.levels[2]?.height]).toEqual([null, { height: 1010, wind: { u: 2, v: 4 } }, 1100]);
   });
 
   it.each(['surface-u', 'surface-v', 'terrain', 'ground-pressure', 'first-u', 'first-v', 'first-height', 'first-pressure'] as const)('keeps the near-surface interval unavailable with missing %s', field => {
@@ -91,24 +88,17 @@ describe('wind columns', () => {
     const frame = nearSurfaceFrame();
     frame.auxLevels!.uWindMps![1]!.missing[0] = 1;
     const normalized = normalizedWindColumn(frame, 0);
-    expect(normalized.levels[0]?.height).toBe(1010);
-    expect(normalized.levels[2]).toBeNull();
-    expect(windAtHeight(normalized, 1200)).toBeNull();
+    expect([normalized.levels[0]?.height, normalized.levels[2], windAtHeight(normalized, 1200)]).toEqual([1010, null, null]);
     frame.hgtM[0][0] = 1005;
     const low = normalizedWindColumn(frame, 0);
-    expect(low.levels[0]).toBeNull();
-    expect(low.levels[1]?.height).toBe(1005);
+    expect([low.levels[0], low.levels[1]?.height]).toEqual([null, 1005]);
     expect(() => encodeWindColumns([low])).not.toThrow();
 
     // Non-hydrostatic height reversal becomes a missing interior interval instead of crashing encodeWindColumns
     const reversed = nearSurfaceFrame();
-    reversed.hgtM[0][0] = 1120;
-    reversed.hgtM[1][0] = 1100;
-    reversed.hgtM[2][0] = 1300;
+    [1120, 1100, 1300].forEach((height, level) => { reversed.hgtM[level]![0] = height; });
     const normalizedRev = normalizedWindColumn(reversed, 0);
-    expect(normalizedRev.levels[1]?.height).toBe(1120);
-    expect(normalizedRev.levels[2]).toBeNull();
-    expect(normalizedRev.levels[3]?.height).toBe(1300);
+    expect([normalizedRev.levels[1]?.height, normalizedRev.levels[2], normalizedRev.levels[3]?.height]).toEqual([1120, null, 1300]);
     expect(() => encodeWindColumns([normalizedRev])).not.toThrow();
   });
 
@@ -151,10 +141,8 @@ describe('wind columns', () => {
     const uphill = planSample({ kind: 'regular-latlon', width: 2, height: 2, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false }, 0.8, 0.5)!;
     // Nearest contributors (row 1, weight 0.8) are underground at 1055 m MSL, so valid row-0 donors (0.1 + 0.1) renormalize cleanly.
     const blended = samplePackedWindColumns(uphill, [sloped, sloped, sloped, sloped], [0, 1, 2, 3], 1055);
-    expect(blended.status).toBe(STATUS_VALID);
-    expect(blended.interpolated).toBe(true);
-    expect(blended.u).toBeCloseTo((6.5 + (4 + 25 / 90 * 9)) / 2, 5);
-    expect(blended.v).toBeCloseTo((13 + (8 + 25 / 90 * 18)) / 2, 5);
+    expect(blended).toEqual({ status: STATUS_VALID, interpolated: true,
+      u: expect.closeTo((6.5 + (4 + 25 / 90 * 9)) / 2, 5), v: expect.closeTo((13 + (8 + 25 / 90 * 18)) / 2, 5) });
     // Below all 4 columns remains unavailable instead of extrapolating underground.
     expect(samplePackedWindColumns(uphill, [sloped, sloped, sloped, sloped], [0, 1, 2, 3], 1005)).toEqual({ u: null, v: null, status: STATUS_UNAVAILABLE, interpolated: false });
     // A column with genuinely missing near-surface wind is not treated as underground.

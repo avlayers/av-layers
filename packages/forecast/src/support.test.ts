@@ -12,24 +12,20 @@ describe('composable native-grid support', () => {
     const output = mask([40]), saved = new Uint8Array(output);
     const column = planFieldSupport(grid, output, BILINEAR_SUPPORT, COLUMN_SUPPORT);
     const derivative = planFieldSupport(grid, output, BILINEAR_SUPPORT, cross);
-    expect(indices(column.derived)).toHaveLength(9);
+    expect([indices(column.derived).length, indices(derivative.input).length]).toEqual([9, 21]);
     expect(column.input).toEqual(column.derived);
-    expect(indices(derivative.input)).toHaveLength(21);
     expect(derivative.input).toEqual(expandSupport(grid, output, composeSupport(BILINEAR_SUPPORT, cross)).required);
-    expect(indices(derivative.unavailableOutput)).toEqual([]);
     expect(output).toEqual(saved);
-    expect(indices(output)).toEqual([40]);
+    expect([indices(derivative.unavailableOutput), indices(output)]).toEqual([[], [40]]);
     expect(unionSupport(grid, [column.input, derivative.input])).toEqual(derivative.input);
   });
 
   it('wraps only periodic longitude, never latitude or regional edges', () => {
     const regional = planFieldSupport(grid, mask([36]), COLUMN_SUPPORT, [[0, -1], [0, 1]]);
-    expect(indices(regional.unavailableOutput)).toEqual([36]);
-    expect(indices(regional.input)).toEqual([37]);
+    expect([indices(regional.unavailableOutput), indices(regional.input)]).toEqual([[36], [37]]);
     const periodic = { ...grid, wrapLongitude: true };
     const wrapped = planFieldSupport(periodic, mask([36]), COLUMN_SUPPORT, [[0, -1], [0, 1]]);
-    expect(indices(wrapped.input)).toEqual([37, 44]);
-    expect(indices(wrapped.unavailableOutput)).toEqual([]);
+    expect([indices(wrapped.input), indices(wrapped.unavailableOutput)]).toEqual([[37, 44], []]);
     expect(indices(planFieldSupport(periodic, mask([4]), BILINEAR_SUPPORT, cross).unavailableOutput)).toEqual([4]);
     // The interpolated derived cell at column zero needs a missing column -1 input.
     expect(indices(planFieldSupport(grid, mask([37]), BILINEAR_SUPPORT, cross).unavailableOutput)).toEqual([37]);
@@ -44,10 +40,8 @@ describe('composable native-grid support', () => {
       const support = planFieldSupport(grid, mask(chunk), BILINEAR_SUPPORT, [[0, -1], [0, 1]]);
       const selected = new Float64Array(81).fill(NaN);
       for (const i of indices(support.input)) selected[i] = field[i];
-      for (const i of indices(support.derived)) {
-        expect(derivative(i, selected)).toBe(2);
-        expect(derivative(i, selected)).toBe(derivative(i, field));
-      }
+      const derived = indices(support.derived);
+      expect(derived.map(i => [derivative(i, selected), derivative(i, field)])).toEqual(derived.map(() => [2, 2]));
       selected[chunk[0] - 1] = NaN;
       expect(Number.isNaN(derivative(chunk[0], selected))).toBe(true);
     }

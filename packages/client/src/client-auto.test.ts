@@ -44,28 +44,38 @@ it('sorts GFS first on a globe and keeps the finest model when zoomed in', () =>
   expect(select(true, models.map(row => row.model === global.manifest.model ? { ...row, expiresAt: autoTime(-1) } : row))).toBe(fine.manifest.model);
 });
 
+type Build = typeof global;
+type Payload = ReturnType<typeof fixturePointSample>;
+const pathOf = (input: RequestInfo | URL) => new URL(String(input)).pathname;
+function autoFetch(catalog: unknown[], pick: (model: string) => Build, sample?: (payload: Payload, model: string) => void) {
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    const path = pathOf(input), model = path.split('/')[3];
+    if (path.endsWith('/catalog')) return Response.json({ models: catalog });
+    const build = pick(model);
+    if (path.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
+    const payload = fixturePointSample(build, String(input));
+    sample?.(payload, model);
+    return Response.json(payload);
+  });
+  return { fetchImpl, api: new ApiClient({ baseUrl: 'https://api.test', fetchImpl }), paths: () => fetchImpl.mock.calls.map(([input]) => pathOf(input)) };
+}
+const blank = (status: 'outside-domain' | 'unavailable') => (payload: Payload) => {
+  for (const frame of payload.frames) for (const layer of Object.values(frame.layers)) { layer.status = status; layer.value = null; }
+};
+type AutoOptions = Parameters<typeof resolveAutoBuild>[1];
+const resolveAt = (api: ApiClient, options: Partial<AutoOptions>, hour = 18) => resolveAutoBuild(api, {
+  ...REGION_A_POINT, layers: ['usable-lift-agl'], validTimeMs: Date.parse(autoTime(hour)), signal: new AbortController().signal, ...options
+});
+
 it.each(['outside-domain', 'unavailable'] as const)('skips a rendered time hole and a point with %s status', async status => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
   const hole = autoBuild(fine.manifest.model, REGION_A_BOUNDS, [1, 12, 36], 2);
   const builds = new Map([hole, regionA, regional, global].map(build => [build.manifest.model, build]));
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const url = new URL(String(input)), model = url.pathname.split('/')[3];
-    if (url.pathname.endsWith('/catalog')) return Response.json({ models });
-    const build = builds.get(model)!;
-    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
-    const payload = fixturePointSample(build, String(input));
-    if (model === regionA.manifest.model) for (const frame of payload.frames) for (const layer of Object.values(frame.layers)) {
-      layer.status = status; layer.value = null;
-    }
-    return Response.json(payload);
-  });
-  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
-  const selection = await resolveAutoBuild(api, { ...REGION_A_POINT, layers: ['usable-lift-agl'],
-    validTimeMs: Date.parse(autoTime(18)), signal: new AbortController().signal });
+  const { api, paths } = autoFetch(models, model => builds.get(model)!, (payload, model) => { if (model === regionA.manifest.model) blank(status)(payload); });
+  const selection = await resolveAt(api, {});
   expect(selection?.build.manifest.model).toBe('icon-eu');
   expect(selection?.frame.id).toBe('f018');
-  const paths = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
-  expect(paths).toEqual(['/v1/catalog', `/v1/models/${hole.manifest.model}/latest`, `/v1/models/${regionA.manifest.model}/latest`,
+  expect(paths()).toEqual(['/v1/catalog', `/v1/models/${hole.manifest.model}/latest`, `/v1/models/${regionA.manifest.model}/latest`,
     `/v1/models/${regionA.manifest.model}/runs/${regionA.manifest.buildId}/sample`, '/v1/models/icon-eu/latest',
     `/v1/models/icon-eu/runs/${regional.manifest.buildId}/sample`]);
 });
@@ -75,19 +85,11 @@ it('skips a finer model whose layer grid misses the center and keeps the previou
   const missed = autoBuild(fine.manifest.model, REGION_A_BOUNDS, [1, 18, 36]);
   const grid = { kind: 'regular-latlon' as const, width: 2, height: 2, earthRadiusM: 6_371_229, lon0: 0, lat0: 0, dx: 1, dy: 1, wrapLongitude: false };
   for (const surface of missed.manifest.surfaces) surface.grid = grid;
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const url = new URL(String(input)), model = url.pathname.split('/')[3];
-    if (url.pathname.endsWith('/catalog')) return Response.json({ models: [autoCatalogRow(missed.manifest, 1000), autoCatalogRow(regionA.manifest, 3000)] });
-    const build = model === missed.manifest.model ? missed : regionA;
-    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
-    return Response.json(fixturePointSample(build, String(input)));
-  });
-  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
-  const selection = await resolveAutoBuild(api, { ...REGION_A_POINT, layers: ['usable-lift-agl'],
-    validTimeMs: Date.parse(autoTime(18)), signal: new AbortController().signal });
+  const { api, paths } = autoFetch([autoCatalogRow(missed.manifest, 1000), autoCatalogRow(regionA.manifest, 3000)],
+    model => model === missed.manifest.model ? missed : regionA);
+  const selection = await resolveAt(api, {});
   expect(selection?.build.manifest.model).toBe(regionA.manifest.model);
-  const paths = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
-  expect(paths.some(path => path.includes(`/${missed.manifest.model}/`) && path.endsWith('/sample'))).toBe(false);
+  expect(paths().some(path => path.includes(`/${missed.manifest.model}/`) && path.endsWith('/sample'))).toBe(false);
   const gap = autoBuild('gfs', [-180, -55, 180, 65], [24, 27]).manifest.frames;
   expect(selectAutoFrame(gap, Date.parse(autoTime(25)))?.id).toBe('f024');
   expect(selectAutoFrame(gap, Date.parse(autoTime(26)))?.id).toBe('f027');
@@ -97,15 +99,8 @@ it('skips a finer model whose layer grid misses the center and keeps the previou
 
 it('accepts older catalog rows through generated bounds and checks the pinned build', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
-    if (path.endsWith('/catalog')) return Response.json({ models: [{ model: 'gfs', available: true }, { model: 'icon-eu', available: true }] });
-    if (path.endsWith('/latest')) return Response.json(fixtureLatest(regional.manifest));
-    return Response.json(fixturePointSample(regional, String(input)));
-  });
-  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
-  const selection = await resolveAutoBuild(api, { ...REGION_A_POINT, layers: ['usable-lift-msl'],
-    validTimeMs: Date.parse(autoTime(18)), signal: new AbortController().signal });
+  const { api } = autoFetch([{ model: 'gfs', available: true }, { model: 'icon-eu', available: true }], () => regional);
+  const selection = await resolveAt(api, { layers: ['usable-lift-msl'] });
   expect(selection?.build.manifest.model).toBe('icon-eu');
 });
 
@@ -120,16 +115,14 @@ it.each(['latest', 'sample'] as const)('falls back to the coarser model after a 
     return controller.signal;
   });
   const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
+    const path = pathOf(input);
     if (path.endsWith('/catalog')) return Response.json({ models: [models[1]!, models[2]!] });
     const build = path.startsWith(`/v1/models/${regionA.manifest.model}/`) ? regionA : regional;
     if (build === regionA && path.endsWith(`/${route}`)) return new Promise(() => {});
     if (path.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
     return Response.json(fixturePointSample(build, String(input)));
   });
-  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
-  const selection = resolveAutoBuild(api, { ...REGION_A_POINT, layers: ['usable-lift-msl'],
-    validTimeMs: Date.parse(autoTime(18)), signal: new AbortController().signal });
+  const selection = resolveAt(new ApiClient({ baseUrl: 'https://api.test', fetchImpl }), { layers: ['usable-lift-msl'] });
   const fallback = expect(selection).resolves.toMatchObject({ build: { manifest: { model: 'icon-eu' } }, frame: { id: 'f018' } });
   await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
   await fallback;
@@ -138,35 +131,21 @@ it.each(['latest', 'sample'] as const)('falls back to the coarser model after a 
 it('falls through a globe view when the pinned GFS build misses the center', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
   const uncovered = autoBuild(global.manifest.model, [0, 0, 1, 1], [1, 18, 36, 60, 72]);
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const url = new URL(String(input)), model = url.pathname.split('/')[3];
-    if (url.pathname.endsWith('/catalog')) return Response.json({ models: [autoCatalogRow(global.manifest, 27_800), autoCatalogRow(fine.manifest, 1000)] });
-    const build = model === uncovered.manifest.model ? uncovered : fine;
-    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
-    return Response.json(fixturePointSample(build, String(input)));
-  });
-  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
-  const selection = await resolveAutoBuild(api, { ...REGION_A_POINT, globe: true, layers: ['usable-lift-agl'],
-    validTimeMs: Date.parse(autoTime(18)), signal: new AbortController().signal });
+  const { api } = autoFetch([autoCatalogRow(global.manifest, 27_800), autoCatalogRow(fine.manifest, 1000)],
+    model => model === uncovered.manifest.model ? uncovered : fine);
+  const selection = await resolveAt(api, { globe: true });
   expect(selection?.build.manifest.model).toBe(fine.manifest.model);
   expect(selection?.frame.id).toBe('f018');
 });
 
 it('pins live GFS without a sample when the location is missing', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
-    if (path.endsWith('/catalog')) return Response.json({ models });
-    if (path.endsWith('/latest')) return Response.json(fixtureLatest(global.manifest));
-    return Response.json(fixturePointSample(global, String(input)));
-  });
-  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
+  const { api, paths } = autoFetch(models, () => global);
   const signal = new AbortController().signal;
   const layers = ['usable-lift-msl'] as const;
   const selection = await resolveAutoBuild(api, { layers, validTimeMs: Date.parse(autoTime(18)), signal });
   expect(selection?.build.manifest.model).toBe(global.manifest.model);
   expect(selection?.frame.id).toBe('f018');
-  const paths = () => fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
   expect(paths()).toEqual(['/v1/catalog', `/v1/models/${global.manifest.model}/latest`]);
   const missing = await resolveAutoBuild(api, { lat: Number.NaN, lon: REGION_A_POINT.lon, globe: true, layers, validTimeMs: Date.parse(autoTime(18)), signal });
   expect(missing?.build.manifest.model).toBe(global.manifest.model);
@@ -176,52 +155,30 @@ it('pins live GFS without a sample when the location is missing', async () => {
   expect(paths().filter(path => path.endsWith('/latest'))).toHaveLength(2);
 
   const unavailable = vi.fn<typeof fetch>(async input => {
-    const path = new URL(String(input)).pathname;
-    if (path.endsWith('/catalog')) return Response.json({ models: models.map(row => row.model === global.manifest.model ? { ...row, available: false } : row) });
+    if (pathOf(input).endsWith('/catalog')) return Response.json({ models: models.map(row => row.model === global.manifest.model ? { ...row, available: false } : row) });
     return Response.json(fixtureLatest(global.manifest));
   });
   const empty = await resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: unavailable }), { layers, signal });
   expect(empty).toBeNull();
-  expect(unavailable.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual(['/v1/catalog']);
+  expect(unavailable.mock.calls.map(([input]) => pathOf(input))).toEqual(['/v1/catalog']);
 });
 
 it('selects GFS on a globe view over unmasked coordinates and falls back to camera viewport bounds offshore', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
   const builds = new Map([fine, regionA, regional, global].map(build => [build.manifest.model, build]));
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const url = new URL(String(input)), model = url.pathname.split('/')[3];
-    if (url.pathname.endsWith('/catalog')) return Response.json({ models });
-    const build = builds.get(model)!;
-    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
-    const payload = fixturePointSample(build, String(input));
-    for (const frame of payload.frames) for (const layer of Object.values(frame.layers)) {
-      layer.status = 'outside-domain'; layer.value = null;
-    }
-    return Response.json(payload);
-  });
-  const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl });
-  const signal = new AbortController().signal;
+  const { api, paths } = autoFetch(models, model => builds.get(model)!, blank('outside-domain'));
 
   // Startup globe view centered at (20, 0) in the Sahara Desert selects GFS without calling /sample.
-  const globeSelection = await resolveAutoBuild(api, {
-    lat: 20, lon: 0, globe: true, bounds: [-180, -60, 180, 75],
-    layers: ['usable-lift-agl'], validTimeMs: Date.parse(autoTime(18)), signal
-  });
+  const globeSelection = await resolveAt(api, { lat: 20, lon: 0, globe: true, bounds: [-180, -60, 180, 75] });
   expect(globeSelection?.build.manifest.model).toBe('gfs');
-  expect(fetchImpl.mock.calls.some(([input]) => new URL(String(input)).pathname.endsWith('/sample'))).toBe(false);
+  expect(paths().some(path => path.endsWith('/sample'))).toBe(false);
 
   // Regional view where the center is over water (all /sample calls return outside-domain) selects the finest model covering the viewport.
-  const offshoreSelection = await resolveAutoBuild(api, {
-    ...REGION_A_POINT, globe: false, bounds: REGION_A_BOUNDS,
-    layers: ['usable-lift-agl'], validTimeMs: Date.parse(autoTime(18)), signal
-  });
+  const offshoreSelection = await resolveAt(api, { globe: false, bounds: REGION_A_BOUNDS });
   expect(offshoreSelection?.build.manifest.model).toBe(fine.manifest.model);
 
   // Stale requested time outside all model windows clamps to a valid frame when camera viewport bounds are present.
-  const clampedSelection = await resolveAutoBuild(api, {
-    ...REGION_A_POINT, globe: false, bounds: REGION_A_BOUNDS,
-    layers: ['usable-lift-agl'], validTimeMs: Date.parse(autoTime(0)), signal
-  });
+  const clampedSelection = await resolveAt(api, { globe: false, bounds: REGION_A_BOUNDS }, 0);
   expect(clampedSelection?.build.manifest.model).toBe(fine.manifest.model);
   expect(clampedSelection?.frame.id).toBe('f001');
 });
@@ -234,17 +191,8 @@ it.each([
   const offset = autoBuild('offset-1km', [44.6, 38, 50, 43], [1, 18, 36]);
   const holder = expected === 'av-wrf' ? regionA : global;
   const builds = new Map([holder, offset].map(build => [build.manifest.model, build]));
-  const fetchImpl = vi.fn<typeof fetch>(async input => {
-    const url = new URL(String(input)), model = url.pathname.split('/')[3];
-    if (url.pathname.endsWith('/catalog')) return Response.json({ models: [autoCatalogRow(holder.manifest, expected === 'av-wrf' ? 3000 : 27_800), autoCatalogRow(offset.manifest, 1000)] });
-    const build = builds.get(model)!;
-    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
-    const payload = fixturePointSample(build, String(input));
-    for (const frame of payload.frames) for (const layer of Object.values(frame.layers)) { layer.status = 'outside-domain'; layer.value = null; }
-    return Response.json(payload);
-  });
-  const selection = await resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl }), {
-    ...REGION_A_POINT, bounds: REGION_A_BOUNDS, layers: ['usable-lift-agl'], validTimeMs: Date.parse(autoTime(18)), signal: new AbortController().signal
-  });
+  const { api } = autoFetch([autoCatalogRow(holder.manifest, expected === 'av-wrf' ? 3000 : 27_800), autoCatalogRow(offset.manifest, 1000)],
+    model => builds.get(model)!, blank('outside-domain'));
+  const selection = await resolveAt(api, { bounds: REGION_A_BOUNDS });
   expect(selection?.build.manifest.model).toBe(expected);
 });

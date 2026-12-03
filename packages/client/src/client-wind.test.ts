@@ -6,9 +6,11 @@ import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, wind
 import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
 import { preparedBounds, WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec } from './client-request-scheduler.ts';
+import type { PreparationBudget } from './client-preparation-budget.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { createForecastRequestScheduler } from './client-request-scheduler.ts';
 import { WindTransport } from './client-wind-transport.ts';
+import { bytesResponse, fakeFetch, jsonResponse } from '../../../tests/client-fetch.ts';
 
 const bounds = [-1, -1, 2, 2] as const;
 function build() {
@@ -65,7 +67,8 @@ function layoutDescriptor(pinned: ReturnType<typeof build>, metadata: ReturnType
   metadata.lift = liftLevels(pinned.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid);
   return JSON.stringify(metadata);
 }
-const reply = (bytes: Uint8Array) => new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'application/octet-stream' } });
+const reply = (bytes: Uint8Array) => bytesResponse(bytes);
+const budgetCache = (budget: PreparationBudget) => new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
 /** Tests build overview tiles the way the batch does before publishing: every mode interleaved as float32 u, float32 v, uint8 status. */
 const SCRATCH_CELL = WIND_OVERVIEW_MODES * 9, SCRATCH_TILE = 32 * 32 * SCRATCH_CELL;
 /** The published chunk for `mode` of one interleaved tile. */
@@ -84,7 +87,55 @@ function overviewReply(path: string, grid: { width: number; height: number }, ti
   for (let id = Number(lo); id <= Number(hi); id++) out.set(modeChunk(tileFor(id % tiles), Math.floor(id / tiles)), (id - Number(lo)) * WIND_OVERVIEW_CHUNK_BYTES);
   return reply(out);
 }
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const API = 'https://api.test', shard = { sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64) };
+/** An overview level whose one shard holds every chunk of `layout`. */
+const level = (stride: number, layout: { count: number; chunkBytes: number }) => ({ stride, shards: [{ ...shard, count: layout.count, bytes: layout.count * layout.chunkBytes }] });
+const overviewLevels = (grid: Parameters<typeof windOverviewLayout>[0], strides: number[]) => strides.map(stride => level(stride, windOverviewLayout(grid, stride)));
+/** A level whose shard `layoutDescriptor` sizes. */
+const stubLevel = (stride: number) => ({ stride, shards: [{ ...shard, count: 1, bytes: 1 }] });
+/** Serves `frame`'s descriptor and the shared wind and fine chunks. */
+const frameFetch = (frame: string) => fakeFetch(url => url.endsWith(`/data/${frame}`) ? jsonResponse(descriptor(frame)) : reply(url.includes('/wind/') ? wind : fine));
+const handle = (response: Response): ForecastRequestHandle => ({ response: Promise.resolve(response), settled: Promise.resolve(), promote() {}, cancel() {} });
+const forbidGlobalFetch = () => vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('unbounded fetch used'); }));
+function reshape(pinned: ReturnType<typeof build>, bounds: [number, number, number, number], grid: object) {
+  pinned.manifest.descriptors.bounds = bounds;
+  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, grid);
+}
+/** A 128 x 1 row of 8 wind tiles and 2 fine tiles. */
+function row128(pinned: ReturnType<typeof build>, frame: string) {
+  reshape(pinned, [0, 0, 128, 1], { width: 128, height: 1, lon0: 0 });
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.wind[0].count = 8; metadata.wind[0].bytes = 8 * globalWind.length;
+  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
+  return metadata;
+}
+/** Repeated global tiles for a chunk or span URL ending in `/<first>[-<last>]`. */
+function spanReply(path: string) {
+  const [first, last = first] = path.split('/').at(-1)!.split('-').map(Number);
+  const tile = path.includes('/wind/') ? globalWind : globalFine, bytes = new Uint8Array((last! - first! + 1) * tile.length);
+  for (let offset = 0; offset < bytes.length; offset += tile.length) bytes.set(tile, offset);
+  return reply(bytes);
+}
+/** An interleaved overview tile whose every cell holds `value(mode)` as [u, v, status]. */
+function scratchTile(value: (mode: number) => readonly [number, number, number?]) {
+  const tile = new Uint8Array(SCRATCH_TILE), view = new DataView(tile.buffer);
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+    const [u, v, status = 0] = value(mode), offset = cell * SCRATCH_CELL + mode * 9;
+    view.setFloat32(offset, u, true); view.setFloat32(offset + 4, v, true); view.setUint8(offset + 8, status);
+  }
+  return tile;
+}
+/** Puts `frame`'s descriptor in `cache` as a fetched entry. */
+function seedDescriptor(cache: WindDataCache, pinned: ReturnType<typeof build>, frame: string, charge?: boolean) {
+  const entry = cache.take(`${API}/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data/${frame}`, WIND_FRAME_LIMIT, pinned.expiresAtMs, charge);
+  const bytes = new TextEncoder().encode(descriptor(frame));
+  entry.bytes.set(bytes); entry.used = bytes.length;
+  return entry;
+}
+const sources: WindDataSource[] = [];
+/** A source on the test API, disposed after the test. */
+const src = (options?: ConstructorParameters<typeof WindDataSource>[1]) => { const source = new WindDataSource(API, options); sources.push(source); return source; };
+afterEach(() => { for (const source of sources.splice(0)) source.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('reads one shared layout for background frames, never waits on it in the foreground, and falls back when a build has none', async () => {
   const pinned = build(), [first, second] = pinned.manifest.frames.map(item => item.id) as [string, string];
@@ -92,26 +143,24 @@ it('reads one shared layout for background frames, never waits on it in the fore
   const paths: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async url => {
     const path = new URL(String(url)).pathname; paths.push(path);
-    if (path.endsWith('/data-layout')) return layout ? new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(first)))), { headers: { 'content-type': 'application/json' } }) : new Response(null, { status: 404 });
+    if (path.endsWith('/data-layout')) return layout ? jsonResponse(JSON.stringify(windFrameLayout(JSON.parse(descriptor(first))))) : new Response(null, { status: 404 });
     const frame = /\/data\/([^/]+)$/.exec(path)?.[1];
-    return frame ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } }) : reply(path.includes('/wind/') ? wind : fine);
+    return frame ? jsonResponse(descriptor(frame)) : reply(path.includes('/wind/') ? wind : fine);
   });
   const cache = new WindDataCache();
-  const foreground = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher });
-  const background = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background' });
+  const foreground = src({ cache, fetchImpl: fetcher });
+  const background = src({ cache, fetchImpl: fetcher, priority: 'background' });
   const json = () => paths.filter(path => !/\/(wind|fine)\/\d+$/.test(path));
-  try {
-    expect(await foreground.load({ build: pinned, frame: first, bounds })).toBe('ready');
-    expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
-    expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
-    expect(json().slice(1)).toEqual([expect.stringMatching(/\/data-layout$/)]);
-    paths.length = 0; cache.clear(); layout = false;
-    expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
-    expect(json()).toEqual([expect.stringMatching(/\/data-layout$/), expect.stringMatching(new RegExp(`/data/${second}$`))]);
-    paths.length = 0;
-    expect(await background.load({ build: pinned, frame: first, bounds })).toBe('ready');
-    expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
-  } finally { foreground.dispose(); background.dispose(); }
+  expect(await foreground.load({ build: pinned, frame: first, bounds })).toBe('ready');
+  expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
+  expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
+  expect(json().slice(1)).toEqual([expect.stringMatching(/\/data-layout$/)]);
+  paths.length = 0; cache.clear(); layout = false;
+  expect(await background.load({ build: pinned, frame: second, bounds })).toBe('ready');
+  expect(json()).toEqual([expect.stringMatching(/\/data-layout$/), expect.stringMatching(new RegExp(`/data/${second}$`))]);
+  paths.length = 0;
+  expect(await background.load({ build: pinned, frame: first, bounds })).toBe('ready');
+  expect(json()).toEqual([expect.stringMatching(new RegExp(`/data/${first}$`))]);
 });
 
 it('releases a failed layout and switches a promoted load to the frame descriptor', async () => {
@@ -123,13 +172,13 @@ it('releases a failed layout and switches a promoted load to the frame descripto
     if (path.endsWith('/data-layout')) {
       if (failLayout) return new Response(null, { status: 503 });
       await new Promise<void>(resolve => { layout = resolve; });
-      return new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))), { headers: { 'content-type': 'application/json' } });
+      return jsonResponse(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))));
     }
-    if (path.endsWith(`/data/${frame}`)) return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(descriptor(frame));
     return reply(path.includes('/wind/') ? wind : fine);
   });
   const cache = new WindDataCache();
-  const failed = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background', retries: 0 });
+  const failed = src({ cache, fetchImpl: fetcher, priority: 'background', retries: 0 });
   try {
     expect(await failed.load({ build: pinned, frame, bounds })).toBe('ready');
     expect(paths.some(path => path.endsWith(`/data/${frame}`))).toBe(true);
@@ -137,7 +186,7 @@ it('releases a failed layout and switches a promoted load to the frame descripto
     expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + wind.length + fine.length);
   } finally { failed.dispose(); cache.clear(); }
   failLayout = false; paths.length = 0;
-  const promoted = new WindDataSource('https://api.test', { cache, fetchImpl: fetcher, priority: 'background' });
+  const promoted = src({ cache, fetchImpl: fetcher, priority: 'background' });
   try {
     const pending = promoted.load({ build: pinned, frame, bounds });
     await vi.waitFor(() => expect(layout).not.toBeNull());
@@ -150,11 +199,9 @@ it('releases a failed layout and switches a promoted load to the frame descripto
 
 it('loads once per view and samples surface, AGL, and lift without requests', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
+  const fetcher = frameFetch(frame);
   const globalFetch = vi.fn(); vi.stubGlobal('fetch', globalFetch);
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame: pinned.manifest.frames[0].id, bounds })).toBe('ready');
   expect(source.sample(0.5, 0.5, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
   expect(source.sample(0.5, 0.5, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
@@ -163,31 +210,29 @@ it('loads once per view and samples surface, AGL, and lift without requests', as
   expect(globalFetch).not.toHaveBeenCalled();
   pinned.expiresAtMs = Date.now() - 1;
   expect(source.sample(0.5, 0.5, 'surface').status).toBe('unavailable');
-  source.dispose();
 });
 
 it('accepts a compressed numeric chunk whose encoded length differs', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const fetcher = vi.fn<typeof fetch>(async url => {
-    if (String(url).endsWith(`/data/${frame}`)) return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+    if (String(url).endsWith(`/data/${frame}`)) return jsonResponse(descriptor(frame));
     const bytes = String(url).includes('/wind/') ? wind : fine;
     return new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length + 1000), 'content-encoding': 'gzip' } });
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
   expect(source.sample(0.5, 0.5, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
-  source.dispose();
 });
 
 it('reuses validated immutable chunks across panning, replacement views and timeline returns', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
   const fetcher = vi.fn<typeof fetch>(async url => String(url).includes('/wind/') || String(url).includes('/fine/')
     ? reply(String(url).includes('/wind/') ? wind : fine)
-    : new Response(descriptor(String(url).split('/').at(-1)!), { headers: { 'content-type': 'application/json' } }));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+    : jsonResponse(descriptor(String(url).split('/').at(-1)!)));
+  const source = src({ fetchImpl: fetcher, cache });
   expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
   source.dispose();
-  const replacement = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const replacement = src({ fetchImpl: fetcher, cache });
   expect(await replacement.load({ build: pinned, frame, bounds: [0.1, 0.1, 0.9, 0.9] })).toBe('ready');
   expect(replacement.sample(0.5, 0.5, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
   expect(fetcher).toHaveBeenCalledTimes(3);
@@ -197,10 +242,9 @@ it('reuses validated immutable chunks across panning, replacement views and time
   expect(await replacement.load({ build: pinned, frame, bounds })).toBe('ready');
   expect(fetcher).toHaveBeenCalledTimes(6);
   replacement.dispose(); cache.clear();
-  const reopened = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const reopened = src({ fetchImpl: fetcher, cache });
   expect(await reopened.load({ build: pinned, frame, bounds })).toBe('ready');
   expect(fetcher).toHaveBeenCalledTimes(9);
-  reopened.dispose();
 });
 
 it('charges active and in-flight buffers to the shared numeric memory budget', () => {
@@ -222,21 +266,17 @@ it('keeps detail on the camera when a padded view exceeds one admission', async 
   for (const surface of pinned.manifest.surfaces) surface.grid = grid;
   pinned.manifest.descriptors.bounds = [0, 0, 144, 80];
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4, 8].map(stride => {
-    const layout = windOverviewLayout(grid, stride);
-    return { stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] };
-  });
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } })
+    ? jsonResponse(layoutDescriptor(pinned, metadata))
     : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   const core = [1, 1, 3, 3] as const;
   expect(await source.load({ build: pinned, frame, bounds: [-180, -10, 180, 10], core })).toBe('ready');
   expect(source.admitted).toEqual([...core]);
   const requests = fetcher.mock.calls.slice(1).map(([url]) => String(url));
   expect(requests.some(url => url.includes('/wind/'))).toBe(true);
   expect(requests.some(url => url.includes('/overview-'))).toBe(false);
-  source.dispose();
 });
 
 it('retains a rested timeline beyond one view admission', () => {
@@ -253,7 +293,7 @@ it('keeps cancelled allocations charged until their requests settle', async () =
   const fetcher = vi.fn<typeof fetch>((_url, init) => new Promise((_resolve, reject) => {
     init!.signal!.addEventListener('abort', () => { settle = () => reject(init!.signal!.reason); }, { once: true });
   }));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache }), current = build();
+  const source = src({ fetchImpl: fetcher, cache }), current = build();
   const load = source.load({ build: current, frame: current.manifest.frames[0].id, bounds });
   const rejected = expect(load).rejects.toMatchObject({ name: 'AbortError' });
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
@@ -273,13 +313,13 @@ it('demotes future chunk and preparation claims after a held descriptor', async 
     : reply(String(url).includes('/wind/') ? wind : fine));
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetcher, budget });
   const request = vi.fn((spec: ForecastRequestSpec) => scheduler.request(spec));
-  const source = new WindDataSource('https://api.test', { budget, request, coalesceSpans: false });
+  const source = src({ budget, request, coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds });
   try {
     await vi.waitFor(() => expect(resolveDescriptor).toBeDefined());
     expect(request.mock.calls[0][0].priority).toBe('foreground');
     source.setPriority('background');
-    resolveDescriptor(new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } }));
+    resolveDescriptor(jsonResponse(descriptor(frame)));
     expect(await pending).toBe('ready');
     expect(request.mock.calls.slice(1).map(([spec]) => spec.priority)).toEqual(['background', 'background']);
     source.field('surface'); source.prepare('surface', 8);
@@ -294,9 +334,7 @@ it('demotes future chunk and preparation claims after a held descriptor', async 
 
 it('reselects queued shared requests without changing their handles or cancelling another owner', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
-  const root = `https://api.test/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data/${frame}`;
-  const desc = cache.take(root, WIND_FRAME_LIMIT, pinned.expiresAtMs);
-  const bytes = new TextEncoder().encode(descriptor(frame)); desc.bytes.set(bytes); desc.used = bytes.length; cache.release(desc);
+  cache.release(seedDescriptor(cache, pinned, frame));
   const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>(), signals = new Map<string, AbortSignal>();
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const path = String(url); signals.set(path, init!.signal!);
@@ -305,8 +343,8 @@ it('reselects queued shared requests without changing their handles or cancellin
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetcher }); scheduler.setForegroundPending(1, true);
   const handles: ForecastRequestHandle[] = [];
   const request = vi.fn((spec: ForecastRequestSpec) => { const handle = scheduler.request(spec); handles.push(handle); return handle; });
-  const first = new WindDataSource('https://api.test', { cache, request, priority: 'background', coalesceSpans: false });
-  const second = new WindDataSource('https://api.test', { cache, request, priority: 'background', coalesceSpans: false });
+  const first = src({ cache, request, priority: 'background', coalesceSpans: false });
+  const second = src({ cache, request, priority: 'background', coalesceSpans: false });
   const one = first.load({ build: pinned, frame, bounds }), two = second.load({ build: pinned, frame, bounds });
   const outcomes = Promise.allSettled([one, two]);
   try {
@@ -329,8 +367,8 @@ it.each(['resolve', 'reject'] as const)('holds direct response and destination u
   const pinned = build(), frame = pinned.manifest.frames[0].id, budget = createPreparationBudget(2 * 1024 * 1024);
   let finish!: () => void;
   const cancel = vi.fn(() => new Promise<void>((resolve, reject) => { finish = () => mode === 'resolve' ? resolve() : reject(new Error('cancel failed')); }));
-  const response = new Response(new ReadableStream<Uint8Array>({ cancel }), { headers: { 'content-type': 'application/json' } });
-  const source = new WindDataSource('https://api.test', { budget, fetchImpl: vi.fn(async () => response) });
+  const response = jsonResponse(new ReadableStream<Uint8Array>({ cancel }));
+  const source = src({ budget, fetchImpl: vi.fn(async () => response) });
   const pending = source.load({ build: pinned, frame, bounds });
   const outcome = pending.then(() => 'resolved', () => 'rejected');
   try {
@@ -349,19 +387,16 @@ it.each(['resolve', 'reject'] as const)('holds direct response and destination u
 it('allows foreground raster and JSON while a real background wind wave is gated', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, MiB = 1024 * 1024;
   const budget = createPreparationBudget(2 * MiB, { foregroundReserveBytes: MiB });
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const root = `https://api.test/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data/${frame}`;
-  const desc = cache.take(root, WIND_FRAME_LIMIT, pinned.expiresAtMs, false);
-  const bytes = new TextEncoder().encode(descriptor(frame)); desc.bytes.set(bytes); desc.used = bytes.length; cache.release(desc);
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
+  const cache = budgetCache(budget);
+  cache.release(seedDescriptor(cache, pinned, frame, false));
+  const fetcher = fakeFetch(async path => {
     if (path.endsWith('/selected-raster')) return new Response(new Uint8Array([1, 2]));
     if (path.endsWith('/selected-json')) return new Response('{}');
     return reply(path.includes('/wind/') ? wind : fine);
   });
   const scheduler = createForecastRequestScheduler({ budget, fetchImpl: fetcher });
   scheduler.setForegroundPending(1, true);
-  const source = new WindDataSource('https://api.test', { cache, budget, priority: 'background', request: spec => scheduler.request(spec), coalesceSpans: false });
+  const source = src({ cache, budget, priority: 'background', request: spec => scheduler.request(spec), coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds });
   const outcome = Promise.allSettled([pending]);
   try {
@@ -385,20 +420,19 @@ it('refetches malformed chunks instead of retaining failed validation in the sha
   const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
   let corrupt = true;
   const fetcher = vi.fn<typeof fetch>(async url => {
-    if (String(url).endsWith(`/data/${frame}`)) return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+    if (String(url).endsWith(`/data/${frame}`)) return jsonResponse(descriptor(frame));
     if (!String(url).includes('/wind/')) return reply(fine);
     const bytes = Uint8Array.from(wind);
     if (corrupt) new DataView(bytes.buffer).setFloat32(12, NaN, true);
     return reply(bytes);
   });
-  const failed = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const failed = src({ fetchImpl: fetcher, cache });
   await expect(failed.load({ build: pinned, frame, bounds })).rejects.toThrow('Invalid wind');
   failed.dispose(); corrupt = false;
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const source = src({ fetchImpl: fetcher, cache });
   expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
   expect(source.sample(0.5, 0.5, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
   expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/wind/'))).toHaveLength(2);
-  source.dispose();
 });
 
 it('preserves AGL and lift targets beside missing vertical brackets', async () => {
@@ -414,26 +448,24 @@ it('preserves AGL and lift targets beside missing vertical brackets', async () =
   const metadata = JSON.parse(descriptor(frame));
   metadata.levels = 4; metadata.wind[0].bytes = gapped.length;
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } })
+    ? jsonResponse(metadata)
     : reply(String(url).includes('/wind/') ? gapped : companion));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
   expect(source.sample(0, 0, 'lift')).toEqual({ status: 'unavailable', u: null, v: null });
   expect(source.sample(0, 0, 200)).toEqual({ status: 'unavailable', u: null, v: null });
   expect(source.sample(0, 0, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
-  source.dispose();
 });
 
 it.each([FINE_CELL.mslFlags, FINE_CELL.aglFlags, FINE_CELL.packed, 9])('rejects invalid companion flags at byte %s', async offset => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, companion = Uint8Array.from(fine);
   companion[offset] = 0xff;
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, JSON.parse(descriptor(frame))), { headers: { 'content-type': 'application/json' } })
+    ? jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame))))
     : reply(String(url).includes('/wind/') ? wind : companion));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   await expect(source.load({ build: pinned, frame, bounds })).rejects.toThrow('Invalid numeric companion');
   expect(source.sample(0, 0, 'surface').status).toBe('unavailable');
-  source.dispose();
 });
 
 it('returns unavailable for old builds and cancels a superseded request', async () => {
@@ -447,7 +479,6 @@ it('returns unavailable for old builds and cancels a superseded request', async 
   expect(await source.load({ build: pinned, frame: pinned.manifest.frames[0].id, bounds })).toBe('unavailable');
   await rejection;
   expect(source.sample(0.5, 0.5, 'surface').status).toBe('unavailable');
-  source.dispose();
 });
 
 it('waits for aborted loads to release their responses before starting replacements', async () => {
@@ -456,7 +487,7 @@ it('waits for aborted loads to release their responses before starting replaceme
   const fetcher = vi.fn<typeof fetch>((_url, init) => ++calls === 1
     ? new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => { finish = () => reject(init!.signal!.reason); }, { once: true }))
     : Promise.resolve(new Response(null, { status: 404 })));
-  const pinned = build(), source = new WindDataSource('https://api.test', { fetchImpl: fetcher }), frame = pinned.manifest.frames[0].id;
+  const pinned = build(), source = src({ fetchImpl: fetcher }), frame = pinned.manifest.frames[0].id;
   const first = source.load({ build: pinned, frame, bounds });
   const aborted = expect(first).rejects.toMatchObject({ name: 'AbortError' });
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
@@ -467,15 +498,13 @@ it('waits for aborted loads to release their responses before starting replaceme
   await aborted;
   expect(await second).toBe('unavailable');
   expect(fetcher).toHaveBeenCalledTimes(2);
-  source.dispose();
 });
 
 it('rejects oversized descriptors before parsing or requesting chunks', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => new Response(' '.repeat(32 * 1024 + 1), { headers: { 'content-type': 'application/json' } }));
-  const pinned = build(), source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(' '.repeat(32 * 1024 + 1)));
+  const pinned = build(), source = src({ fetchImpl: fetcher });
   await expect(source.load({ build: pinned, frame: pinned.manifest.frames[0].id, bounds })).rejects.toThrow('exceeds budget');
   expect(fetcher).toHaveBeenCalledTimes(1);
-  source.dispose();
 });
 
 function globalBuild(wrapLongitude: boolean) {
@@ -497,9 +526,9 @@ for (let i = 0; i < 64 * 64; i++) {
 it('loads both seam edges for wrapping grids and keeps regional grids unwrapped', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id;
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, JSON.parse(descriptor(frame))), { headers: { 'content-type': 'application/json' } })
+    ? jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame))))
     : reply(String(url).includes('/wind/') ? globalWind : globalFine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds: [179.85, 0, 179.95, 1] })).toBe('ready');
   const east = source.sample(0.5, 179.95, 450);
   expect(east).toEqual({ status: 'valid', u: 3, v: 6 });
@@ -511,7 +540,6 @@ it('loads both seam edges for wrapping grids and keeps regional grids unwrapped'
   expect(await source.load({ build: globalBuild(false), frame, bounds: [179.55, 0, 179.7, 1] })).toBe('ready');
   expect(source.sample(0.5, 179.6, 450).status).toBe('valid');
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/wind/0') || String(url).endsWith('/fine/0'))).toBe(false);
-  source.dispose();
 });
 
 it('finishes multiple slow chunk waves within the workload deadline', async () => {
@@ -523,32 +551,30 @@ it('finishes multiple slow chunk waves within the workload deadline', async () =
   });
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id;
   const fetcher = vi.fn<typeof fetch>((url, init) => {
-    if (String(url).endsWith(`/data/${frame}`)) return Promise.resolve(new Response(layoutDescriptor(pinned, JSON.parse(descriptor(frame))), { headers: { 'content-type': 'application/json' } }));
+    if (String(url).endsWith(`/data/${frame}`)) return Promise.resolve(jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame)))));
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => resolve(reply(String(url).includes('/wind/') ? globalWind : globalFine)), 2_000);
       init!.signal!.addEventListener('abort', () => { clearTimeout(timer); reject(init!.signal!.reason); }, { once: true });
     });
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   const load = source.load({ build: pinned, frame, bounds: [-170, 0, 0, 1] });
   await vi.advanceTimersByTimeAsync(35_000);
   expect(await load).toBe('ready');
   expect(fetcher.mock.calls.length).toBeGreaterThan(40);
   expect(source.sample(0.5, -100, 450).status).toBe('valid');
-  source.dispose();
 });
 
 it('times out a hanging body and cancels it', async () => {
   vi.useFakeTimers();
   const pinned = build(), frame = pinned.manifest.frames[0].id, cancel = vi.fn();
-  const fetcher = vi.fn<typeof fetch>(async () => new Response(new ReadableStream({ pull() {}, cancel }), { headers: { 'content-type': 'application/json' } }));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(new ReadableStream({ pull() {}, cancel })));
+  const source = src({ fetchImpl: fetcher });
   const load = source.load({ build: pinned, frame, bounds });
   const rejected = expect(load).rejects.toMatchObject({ name: 'TimeoutError' });
   await vi.advanceTimersByTimeAsync(15_000);
   await rejected;
   expect(cancel).toHaveBeenCalledOnce();
-  source.dispose();
 });
 
 it('propagates caller abort to an in-flight request', async () => {
@@ -556,14 +582,13 @@ it('propagates caller abort to an in-flight request', async () => {
   const fetcher = vi.fn<typeof fetch>((url, init) => String(url).endsWith(`/data/${frame}`)
     ? new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }); })
     : Promise.resolve(reply(String(url).includes('/wind/') ? wind : fine)));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   const load = source.load({ build: pinned, frame, bounds, signal: caller.signal });
   const rejected = expect(load).rejects.toMatchObject({ name: 'AbortError' });
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
   caller.abort();
   await rejected;
   expect(fetcher.mock.calls[0][1]!.signal!.aborted).toBe(true);
-  source.dispose();
 });
 
 it('aborts a queued caller without starting the next fetch early', async () => {
@@ -572,7 +597,7 @@ it('aborts a queued caller without starting the next fetch early', async () => {
     ? new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => { finish = () => reject(init!.signal!.reason); }, { once: true }))
     : Promise.resolve(new Response(null, { status: 404 })));
   const pinned = build(), frame = pinned.manifest.frames[0].id, caller = new AbortController();
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   const first = source.load({ build: pinned, frame, bounds });
   const firstRejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
@@ -587,15 +612,12 @@ it('aborts a queued caller without starting the next fetch early', async () => {
   await firstRejected;
   expect(await next).toBe('unavailable');
   expect(fetcher).toHaveBeenCalledTimes(2);
-  source.dispose();
 });
 
 it('reuses decoded tiles across repeated samples without retaining coordinate caches', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
   const internals = source as unknown as { current: { wind: Map<number, unknown>; fine: Map<number, unknown> } };
   const windTiles = [...internals.current.wind], fineTiles = [...internals.current.fine];
@@ -606,16 +628,15 @@ it('reuses decoded tiles across repeated samples without retaining coordinate ca
   for (const [key, tile] of windTiles) expect(internals.current.wind.get(key)).toBe(tile);
   for (const [key, tile] of fineTiles) expect(internals.current.fine.get(key)).toBe(tile);
   expect(fetcher).toHaveBeenCalledTimes(3);
-  source.dispose();
 });
 
 it('matches the reference sampler for mixed fine statuses and contributor counts', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, bytes = Uint8Array.from(fine), fineView = new DataView(bytes.buffer);
   const packed = decodePackedWindChunk(wind), grid = pinned.manifest.surfaces[0].grid;
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
+    ? jsonResponse(descriptor(frame))
     : reply(String(url).includes('/wind/') ? wind : bytes));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   const patterns = [[0, 0, 0, 0], [0, 1, 1, 0], [1, 1, 1, 1], [0, 2, 0, 3], [2, 0, 3, 0], [1, 2, 0, 0], [4, 5, 0, 0]];
   for (const pattern of patterns) {
     pinned.manifest.buildId = `fixture-${pattern.join('-')}`;
@@ -642,26 +663,17 @@ it('matches the reference sampler for mixed fine statuses and contributor counts
       expect(source.sample(lat, lon, height)).toEqual(expected);
     }
   }
-  source.dispose();
 });
 
 it('renders a bounded whole-world overview and retains wrapped seam samples', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [-180, -90, 180, 90];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { height: 721, lat0: -90, dy: 0.25 });
+  reshape(pinned, [-180, -90, 180, 90], { height: 721, lat0: -90, dy: 0.25 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4, 8, 16].map(stride => {
-    const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, stride);
-    return { stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] };
-  });
-  const bytes = new Uint8Array(32 * 32 * SCRATCH_CELL), view = new DataView(bytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-    const offset = cell * SCRATCH_CELL + mode * 9;
-    view.setFloat32(offset, mode + 1, true); view.setFloat32(offset + 4, (mode + 1) * 2, true);
-  }
+  metadata.overview = overviewLevels(pinned.manifest.surfaces[0].grid, [2, 4, 8, 16]);
+  const bytes = scratchTile(mode => [mode + 1, (mode + 1) * 2]);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+    ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds: [-180, -85, 180, 85] })).toBe('ready');
   const requests = fetcher.mock.calls.slice(1).map(([url]) => String(url));
   expect(requests.every(url => url.includes('/overview-'))).toBe(true);
@@ -675,21 +687,17 @@ it('renders a bounded whole-world overview and retains wrapped seam samples', as
   expect(source.sample(0, 179.95, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
   expect(source.sample(0, -179.95, 20)).toEqual({ status: 'valid', u: 2, v: 4 });
   expect(source.sample(0, 0, 'lift')).toEqual({ status: 'valid', u: 12, v: 24 });
-  source.dispose();
 });
 
 it('fetches one overview height at a time, by chunk id, and returns trimmed heights to the cache', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame)), cache = new WindDataCache();
   const grid = pinned.manifest.surfaces[0].grid, layout = windOverviewLayout(grid, 2);
-  metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
-  const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-    view.setFloat32(cell * SCRATCH_CELL + mode * 9, mode + 0.254, true); view.setFloat32(cell * SCRATCH_CELL + mode * 9 + 4, -mode, true);
-  }
+  metadata.overview = [level(2, layout)];
+  const bytes = scratchTile(mode => [mode + 0.254, -mode]);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : overviewReply(String(url), grid, () => bytes));
+    ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), grid, () => bytes));
   const ids = () => fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/overview-2/')).map(url => Number(url.split('/').at(-1)));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     // 500 m is mode 4: its chunks follow the four earlier modes' tiles.
     expect(await source.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
@@ -725,7 +733,7 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
     // A budget with room for one height gives the old one back to fetch the new one.
     const one = cache.allocatedBytes;
     source.dispose(); cache.clear();
-    const tight = new WindDataCache(one + tiles * layout.chunkBytes - 1), small = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache: tight });
+    const tight = new WindDataCache(one + tiles * layout.chunkBytes - 1), small = src({ fetchImpl: fetcher, cache: tight });
     try {
       expect(await small.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
       expect(await small.prepareAsync(500, { size: 8 })).not.toBeNull();
@@ -742,7 +750,7 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
       if (String(url).includes('/overview-2/') && Math.floor(id / layout.tiles) === 6) await new Promise<void>(resolve => { stalled.push(resolve); });
       return fetcher(url, init);
     });
-    const roomy = new WindDataCache(one + 2 * tiles * layout.chunkBytes - 1), racing = new WindDataSource('https://api.test', { fetchImpl: slow, cache: roomy });
+    const roomy = new WindDataCache(one + 2 * tiles * layout.chunkBytes - 1), racing = src({ fetchImpl: slow, cache: roomy });
     try {
       expect(await racing.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
       const stale = racing.loadHeight(1000);
@@ -759,36 +767,29 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
 it('preserves per-mode missing overview cells without inventing calm or bridging masks', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
-  metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
-  const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-    const offset = cell * SCRATCH_CELL + mode * 9;
-    if (mode === 0) { view.setFloat32(offset, 3, true); view.setFloat32(offset + 4, 4, true); }
-    else view.setUint8(offset + 8, mode === WIND_OVERVIEW_MODES - 1 ? STATUS_NO_LIFT : 2);
-  }
+  metadata.overview = [level(2, layout)];
+  const bytes = scratchTile(mode => mode === 0 ? [3, 4] : [0, 0, mode === WIND_OVERVIEW_MODES - 1 ? STATUS_NO_LIFT : 2]);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+    ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds: [-180, -1, 180, 2] })).toBe('ready');
   await source.loadHeight(20); await source.loadHeight('lift');
   expect(source.sample(0.5, 0, 'surface')).toEqual({ status: 'valid', u: 3, v: 4 });
   expect(source.sample(0.5, 0, 20)).toEqual({ status: 'unavailable', u: null, v: null });
   expect(source.sample(0.5, 0, 'lift')).toEqual({ status: 'no-lift', u: null, v: null });
   expect(source.sample(3, 0, 'surface')).toEqual({ status: 'outside', u: null, v: null });
-  source.dispose();
 });
 
 it('registers averaged overview centers and partial edge cells to the source grid', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [-129, -1, 129, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 259, height: 1, lon0: -129 });
+  reshape(pinned, [-129, -1, 129, 1], { width: 259, height: 1, lon0: -129 });
   const metadata = JSON.parse(descriptor(frame)), layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
   metadata.levels = 77;
   metadata.wind[0].count = 17; metadata.wind[0].bytes = 17 * (12 + 256 * (9 + 13 * 77));
   metadata.fine[0].count = 5; metadata.fine[0].bytes = 5 * fine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
-  metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
+  metadata.overview = [level(2, layout)];
   const fetcher = vi.fn<typeof fetch>(async url => {
-    if (String(url).endsWith(`/data/${frame}`)) return new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
+    if (String(url).endsWith(`/data/${frame}`)) return jsonResponse(metadata);
     return overviewReply(String(url), pinned.manifest.surfaces[0].grid, tile => {
       const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
       for (let i = 0; i < 32 * 32; i++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
@@ -799,12 +800,11 @@ it('registers averaged overview centers and partial edge cells to the source gri
       return bytes;
     });
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds: [-129, -1, 129, 1] })).toBe('ready');
   for (const x of [1, 29, 64.5, 255, 256, 257, 258]) expect(source.sample(0, x - 129, 'surface').u).toBeCloseTo(x);
   expect(source.sample(0, -129, 'surface').u).toBe(0.5);
   expect(fetcher.mock.calls.slice(1).every(([url]) => String(url).includes('/overview-2/'))).toBe(true);
-  source.dispose();
 });
 
 it('reserves descriptor memory while replacing a viewport near the numeric byte limit', async () => {
@@ -816,8 +816,7 @@ it('reserves descriptor memory while replacing a viewport near the numeric byte 
     levels: Array.from({ length: 41 }, (_, i) => ({ height: 100 + i * 50, wind: { u: 1, v: 2 } })) })));
   const layout = windOverviewLayout(grid, 2), overview = new Uint8Array(SCRATCH_TILE), view = new DataView(overview.buffer);
   for (let offset = 0; offset < overview.length; offset += 9) { view.setFloat32(offset, 1, true); view.setFloat32(offset + 4, 2, true); }
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
+  const fetcher = fakeFetch(async path => {
     if (path.includes('/wind/')) return reply(columns);
     if (path.includes('/fine/')) return reply(fine);
     if (path.includes('/overview-2/')) return overviewReply(path, grid, () => overview);
@@ -825,11 +824,11 @@ it('reserves descriptor memory while replacing a viewport near the numeric byte 
     metadata.levels = 41;
     metadata.wind[0].count = 28; metadata.wind[0].bytes = 28 * columns.length;
     metadata.fine[0].count = 7; metadata.fine[0].bytes = 7 * fine.length; metadata.lift = liftLevels(grid);
-    metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.count * layout.chunkBytes }] }];
-    return new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
+    metadata.overview = [level(2, layout)];
+    return jsonResponse(metadata);
   });
-  const current = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
-  const replacement = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const current = src({ fetchImpl: fetcher, cache });
+  const replacement = src({ fetchImpl: fetcher, cache });
   try {
     expect(await current.load({ build: pinned, frame: pinned.manifest.frames[0].id, bounds })).toBe('ready');
     expect(await replacement.load({ build: pinned, frame: pinned.manifest.frames[1].id, bounds })).toBe('ready');
@@ -840,24 +839,15 @@ it('reserves descriptor memory while replacing a viewport near the numeric byte 
 
 it('coalesces contiguous tile spans, slices per-tile cache entries, and serves quantized field samples', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
-  pinned.manifest.descriptors.bounds = [-180, -90, 180, 90];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { height: 721, lat0: -90, dy: 0.25 });
+  reshape(pinned, [-180, -90, 180, 90], { height: 721, lat0: -90, dy: 0.25 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4, 8].map(stride => {
-    const item = windOverviewLayout(pinned.manifest.surfaces[0].grid, stride);
-    return { stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: item.count, bytes: item.count * item.chunkBytes }] };
-  });
-  const tileBytes = new Uint8Array(SCRATCH_TILE), view = new DataView(tileBytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-    const offset = cell * SCRATCH_CELL + mode * 9;
-    view.setFloat32(offset, 5, true); view.setFloat32(offset + 4, -3, true);
-  }
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  metadata.overview = overviewLevels(pinned.manifest.surfaces[0].grid, [2, 4, 8]);
+  const tileBytes = scratchTile(() => [5, -3]);
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     return overviewReply(path, pinned.manifest.surfaces[0].grid, () => tileBytes);
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, coalesceSpans: true });
+  const source = src({ fetchImpl: fetcher, cache, coalesceSpans: true });
   expect(await source.load({ build: pinned, frame, bounds: [-180, -85, 180, 85] })).toBe('ready');
   expect(source.isOverview).toBe(true);
   const chunkCalls = fetcher.mock.calls.slice(1).map(([url]) => String(url));
@@ -867,7 +857,7 @@ it('coalesces contiguous tile spans, slices per-tile cache entries, and serves q
   expect(field.sample(75, 20)).toEqual({ status: 0, u: 5, v: -3 });
   expect(field.sample(75.0004, 20.0004)).toEqual({ status: 0, u: 5, v: -3 });
   fetcher.mockClear();
-  const replacement = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, coalesceSpans: true });
+  const replacement = src({ fetchImpl: fetcher, cache, coalesceSpans: true });
   expect(await replacement.load({ build: pinned, frame, bounds: [-20, -20, 20, 20] })).toBe('ready');
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-2/'))).toBe(true);
   pinned.expiresAtMs = Date.now() - 1;
@@ -877,17 +867,16 @@ it('coalesces contiguous tile spans, slices per-tile cache entries, and serves q
   pinned.expiresAtMs = Date.now() + 600_000;
   pinned.manifest.expiresAt = new Date(pinned.expiresAtMs).toISOString();
   const legacyCache = new WindDataCache();
-  const legacyFetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  const legacyFetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     if (/\/\d+-\d+$/.test(path)) return new Response('Invalid wind chunk', { status: 400 });
     return overviewReply(path, pinned.manifest.surfaces[0].grid, () => tileBytes);
   });
-  const fallbackSource = new WindDataSource('https://api.test', { fetchImpl: legacyFetcher, cache: legacyCache, coalesceSpans: true });
+  const fallbackSource = src({ fetchImpl: legacyFetcher, cache: legacyCache, coalesceSpans: true });
   expect(await fallbackSource.load({ build: pinned, frame, bounds: [-180, -85, 180, 85] })).toBe('ready');
   expect(fallbackSource.sample(75, 20, 'surface')).toEqual({ status: 'valid', u: 5, v: -3 });
   // A second rejected span marks spans unsupported.
-  const regional = new WindDataSource('https://api.test', { fetchImpl: legacyFetcher, cache: legacyCache, coalesceSpans: true });
+  const regional = src({ fetchImpl: legacyFetcher, cache: legacyCache, coalesceSpans: true });
   expect(await regional.load({ build: pinned, frame, bounds: [-20, -20, 20, 20] })).toBe('ready');
   expect(legacyCache.spansUnsupported).toBe(true);
   fallbackSource.dispose(); regional.dispose(); legacyCache.clear();
@@ -904,26 +893,21 @@ it('skips outside sparse wind/fine tiles during admission and falls back to over
   const islandWind = encodeWindColumns(Array.from({ length: 256 }, () => column));
   const islandFine = fineTile(100, 550);
   const ovLayout = windOverviewLayout(pinned.manifest.surfaces[0]!.grid, 2);
-  const ovBytes = new Uint8Array(SCRATCH_TILE), ovView = new DataView(ovBytes.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-    const off = cell * SCRATCH_CELL + mode * 9;
-    ovView.setFloat32(off, 7, true); ovView.setFloat32(off + 4, 9, true);
-  }
+  const ovBytes = scratchTile(() => [7, 9]);
   const sparseDesc = JSON.stringify({
     version: 4, frame, levels: 2, tileSize: 16, fineTileSize: 64, windMask: b64, fineMask: b64, lift: liftLevels(pinned.manifest.surfaces[1]!.grid, 1),
     wind: [{ sha256: 'a'.repeat(64), bytes: islandWind.length, indexSha256: 'b'.repeat(64), count: 1 }],
     fine: [{ sha256: 'c'.repeat(64), bytes: islandFine.length, indexSha256: 'd'.repeat(64), count: 1 }],
-    overview: [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: ovLayout.count, bytes: ovLayout.count * ovLayout.chunkBytes }] }]
+    overview: [level(2, ovLayout)]
   });
   let failDetail = false;
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(sparseDesc, { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(sparseDesc);
     if (failDetail && (path.includes('/wind/') || path.includes('/fine/'))) return new Response(null, { status: 404 });
     if (path.includes('/overview-2/')) return overviewReply(path, pinned.manifest.surfaces[0]!.grid, () => ovBytes);
     return reply(path.includes('/wind/') ? islandWind : islandFine);
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, coalesceSpans: true });
+  const source = src({ fetchImpl: fetcher, coalesceSpans: true });
   // Pure-ocean viewport [0..20, 0..10] skips all outside tiles -> zero chunk HTTP requests!
   expect(await source.load({ build: pinned, frame, bounds: [0, 0, 20, 10] })).toBe('ready');
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -939,18 +923,17 @@ it('skips outside sparse wind/fine tiles during admission and falls back to over
 
   // Missing detail chunk falls back cleanly to overview instead of rejecting the viewport.
   failDetail = true;
-  const resilient = new WindDataSource('https://api.test', { fetchImpl: fetcher, coalesceSpans: true });
+  const resilient = src({ fetchImpl: fetcher, coalesceSpans: true });
   expect(await resilient.load({ build: pinned, frame, bounds: [80, 0, 126, 12] })).toBe('ready');
   expect(resilient.isOverview).toBe(true);
   expect(resilient.sample(5, 120, 'surface')).toEqual({ status: 'valid', u: 7, v: 9 });
-  source.dispose(); resilient.dispose();
 });
 
 it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks, admits overview-less viewports, and invalidates field slots on reload', async () => {
   vi.useFakeTimers();
   const nonNumeric = build(), frame = nonNumeric.manifest.frames[0].id, cache = new WindDataCache();
   const unavailFetch = vi.fn<typeof fetch>(async () => new Response(null, { status: 409 }));
-  const probe = new WindDataSource('https://api.test', { fetchImpl: unavailFetch, cache });
+  const probe = src({ fetchImpl: unavailFetch, cache });
   expect(await probe.load({ build: nonNumeric, frame, bounds })).toBe('unavailable');
   expect(cache.isBuildUnavailable(nonNumeric.manifest.buildId)).toBe(true);
   expect(await probe.load({ build: nonNumeric, frame: nonNumeric.manifest.frames[1].id, bounds })).toBe('unavailable');
@@ -962,19 +945,13 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
 
   // Single 404 or single 400 on a multi-tile span falls back to single-tile requests without permanently flipping spansUnsupported.
   const spanBuild = globalBuild(true), spanFrame = spanBuild.manifest.frames[0].id, spanCache = new WindDataCache();
-  spanBuild.manifest.descriptors.bounds = [-180, -90, 180, 90];
-  for (const surface of spanBuild.manifest.surfaces) Object.assign(surface.grid, { height: 721, lat0: -90, dy: 0.25 });
+  reshape(spanBuild, [-180, -90, 180, 90], { height: 721, lat0: -90, dy: 0.25 });
   const spanMeta = JSON.parse(descriptor(spanFrame));
-  spanMeta.overview = [2, 4, 8].map(stride => {
-    const item = windOverviewLayout(spanBuild.manifest.surfaces[0].grid, stride);
-    return { stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: item.count, bytes: item.count * item.chunkBytes }] };
-  });
-  const spanTile = new Uint8Array(SCRATCH_TILE), stv = new DataView(spanTile.buffer);
-  for (let c = 0; c < 32 * 32; c++) for (let m = 0; m < WIND_OVERVIEW_MODES; m++) { stv.setFloat32(c * SCRATCH_CELL + m * 9, 3, true); stv.setFloat32(c * SCRATCH_CELL + m * 9 + 4, 4, true); }
+  spanMeta.overview = overviewLevels(spanBuild.manifest.surfaces[0].grid, [2, 4, 8]);
+  const spanTile = scratchTile(() => [3, 4]);
   let spanCalls = 0;
-  const spanFetch = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${spanFrame}`)) return new Response(layoutDescriptor(spanBuild, spanMeta), { headers: { 'content-type': 'application/json' } });
+  const spanFetch = fakeFetch(async path => {
+    if (path.endsWith(`/data/${spanFrame}`)) return jsonResponse(layoutDescriptor(spanBuild, spanMeta));
     if (/\/\d+-\d+$/.test(path)) {
       spanCalls++;
       if (spanCalls === 1) return new Response(null, { status: 404 });
@@ -984,7 +961,7 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
     return overviewReply(path, spanBuild.manifest.surfaces[0].grid, () => spanTile);
   });
   for (const view of [[-180, -85, 180, 85], [-20, -20, 20, 20], [100, 20, 140, 60]] as const) {
-    const spanSource = new WindDataSource('https://api.test', { fetchImpl: spanFetch, cache: spanCache, coalesceSpans: true });
+    const spanSource = src({ fetchImpl: spanFetch, cache: spanCache, coalesceSpans: true });
     expect(await spanSource.load({ build: spanBuild, frame: spanFrame, bounds: view })).toBe('ready');
     spanSource.dispose();
   }
@@ -1010,12 +987,11 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
     wind: [{ sha256: 'a'.repeat(64), bytes: 55 * firstWind.length, indexSha256: 'b'.repeat(64), count: 55 }],
     fine: [{ sha256: 'c'.repeat(64), bytes: 6 * regionalFine.length, indexSha256: 'd'.repeat(64), count: 6 }]
   });
-  const regionalFetch = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (/\/data\/f\d+$/.test(path)) return new Response(noOverviewDesc(path.split('/').at(-1)!), { headers: { 'content-type': 'application/json' } });
+  const regionalFetch = fakeFetch(async path => {
+    if (/\/data\/f\d+$/.test(path)) return jsonResponse(noOverviewDesc(path.split('/').at(-1)!));
     return reply(path.includes('/wind/') ? makeRegionalWind(windSpeed) : regionalFine);
   });
-  const regionalSource = new WindDataSource('https://api.test', { fetchImpl: regionalFetch });
+  const regionalSource = src({ fetchImpl: regionalFetch });
   expect(55 * firstWind.length + 6 * regionalFine.length).toBeGreaterThan(WIND_NUMERIC_BYTES / 2);
   expect(await regionalSource.load({ build: regional, frame, bounds: [0, 0, 160, 80] })).toBe('ready');
   const surfaceField = regionalSource.field('surface');
@@ -1025,40 +1001,37 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
   windSpeed = 9;
   expect(await regionalSource.load({ build: regional, frame: regional.manifest.frames[1].id, bounds: [0, 0, 160, 80] })).toBe('ready');
   expect(surfaceField.sample(10, 10)).toEqual({ status: STATUS_VALID, u: 9, v: -2 });
-  regionalSource.dispose();
 });
 
 
 it('retries transient numeric responses and cools an exhausted immutable resource', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
   let windAttempts = 0, fail = false;
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const target = String(url);
-    if (target.endsWith(`/data/${frame}`)) return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async target => {
+    if (target.endsWith(`/data/${frame}`)) return jsonResponse(descriptor(frame));
     if (target.includes('/wind/')) {
       windAttempts++;
       if (fail || windAttempts === 1) return new Response(null, { status: 503 });
     }
     return reply(target.includes('/wind/') ? wind : fine);
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, retries: 2, retryMinTimeoutMs: 1 });
+  const source = src({ fetchImpl: fetcher, cache, retries: 2, retryMinTimeoutMs: 1 });
   expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
   expect(windAttempts).toBe(2);
   source.dispose();
 
   windAttempts = 0; fail = true;
   const failingCache = new WindDataCache();
-  const failing = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache: failingCache, retries: 2, retryMinTimeoutMs: 1 });
+  const failing = src({ fetchImpl: fetcher, cache: failingCache, retries: 2, retryMinTimeoutMs: 1 });
   await expect(failing.load({ build: pinned, frame, bounds })).rejects.toThrow('Transient numeric response 503');
   expect(fetcher.mock.calls.filter(call => String(call[0]).includes('/wind/'))).toHaveLength(5);
   failing.dispose();
 
   const before = fetcher.mock.calls.length;
-  const cooling = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache: failingCache, retries: 2, retryMinTimeoutMs: 1 });
+  const cooling = src({ fetchImpl: fetcher, cache: failingCache, retries: 2, retryMinTimeoutMs: 1 });
   await expect(cooling.load({ build: pinned, frame, bounds })).rejects.toThrow('cooling down');
   expect(fetcher.mock.calls).toHaveLength(before);
   expect(failingCache.failedResources).toBeGreaterThan(0);
-  cooling.dispose();
 });
 
 it('exposes capacity as a typed error and keeps ordinary validation as RangeError', () => {
@@ -1073,10 +1046,8 @@ it('exposes capacity as a typed error and keeps ordinary validation as RangeErro
 
 it('prepares a quantized rendered lattice once per height and extent', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher });
   expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
   const sample = vi.spyOn(source, 'sample');
   const first = source.prepare('surface', 4)!;
@@ -1089,7 +1060,6 @@ it('prepares a quantized rendered lattice once per height and extent', async () 
   const agl = source.prepare(450, 4)!;
   expect(agl).not.toBe(first);
   expect(sample).toHaveBeenCalledTimes(32);
-  source.dispose();
 });
 
 
@@ -1108,16 +1078,15 @@ it('shares descriptor and chunk acquisitions across six concurrent sources', asy
   let releaseDescriptor!: () => void, releaseChunks!: () => void;
   const descriptorGate = new Promise<void>(resolve => { releaseDescriptor = resolve; });
   const chunkGate = new Promise<void>(resolve => { releaseChunks = resolve; });
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
+  const fetcher = fakeFetch(async path => {
     if (path.endsWith(`/data/${frame}`)) {
       await descriptorGate;
-      return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+      return jsonResponse(descriptor(frame));
     }
     await chunkGate;
     return reply(path.includes('/wind/') ? wind : fine);
   });
-  const sources = Array.from({ length: 6 }, () => new WindDataSource('https://api.test', { fetchImpl: fetcher, cache }));
+  const sources = Array.from({ length: 6 }, () => src({ fetchImpl: fetcher, cache }));
   const loads = sources.map(source => source.load({ build: pinned, frame, bounds }));
   try {
     await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
@@ -1148,8 +1117,8 @@ it('keeps a shared acquisition alive until its last consumer cancels', async () 
     signals.push(signal);
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   }));
-  const first = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
-  const second = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const first = src({ fetchImpl: fetcher, cache });
+  const second = src({ fetchImpl: fetcher, cache });
   const loads = [first.load({ build: pinned, frame, bounds }), second.load({ build: pinned, frame, bounds })];
   const settled = Promise.allSettled(loads);
   try {
@@ -1175,10 +1144,8 @@ it('rolls back complete view admission before starting chunks and retries after 
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const cache = new WindDataCache(WIND_FRAME_LIMIT + wind.length + fine.length, 8);
   const blocker = cache.take('blocker', fine.length, pinned.expiresAtMs);
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     const first = await Promise.allSettled([source.load({ build: pinned, frame, bounds })]);
     const firstCalls = fetcher.mock.calls.length, firstBytes = cache.allocatedBytes;
@@ -1193,27 +1160,23 @@ it('rolls back complete view admission before starting chunks and retries after 
 
 it('reuses bounded field samplers per source and height without changing point samples', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
-  try {
-    expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
-    expect(source.hasField(450)).toBe(false);
-    const surface = source.field('surface'), agl = source.field(450), lift = source.field('lift');
-    expect(source.hasField(450)).toBe(true);
-    expect(source.field('surface')).toBe(surface);
-    expect(source.field(450)).toBe(agl);
-    expect(source.field('lift')).toBe(lift);
-    expect(agl).not.toBe(surface);
-    expect(agl.sample(0.5, 0.5)).toEqual({ status: STATUS_VALID, u: 3, v: 6 });
-    expect(source.sample(0.5, 0.5, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
-    for (let height = 0; height < 20; height++) source.field(height);
-    expect(source.hasField(450)).toBe(false);
-    const usage = (source as WindDataSource & { memoryUsage(): { fieldSamplerBytes: number } }).memoryUsage();
-    expect(usage.fieldSamplerBytes).toBeGreaterThan(0);
-    expect(usage.fieldSamplerBytes).toBeLessThanOrEqual(4 * 8192 * (8 + 8 + 1));
-  } finally { source.dispose(); }
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher });
+  expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+  expect(source.hasField(450)).toBe(false);
+  const surface = source.field('surface'), agl = source.field(450), lift = source.field('lift');
+  expect(source.hasField(450)).toBe(true);
+  expect(source.field('surface')).toBe(surface);
+  expect(source.field(450)).toBe(agl);
+  expect(source.field('lift')).toBe(lift);
+  expect(agl).not.toBe(surface);
+  expect(agl.sample(0.5, 0.5)).toEqual({ status: STATUS_VALID, u: 3, v: 6 });
+  expect(source.sample(0.5, 0.5, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
+  for (let height = 0; height < 20; height++) source.field(height);
+  expect(source.hasField(450)).toBe(false);
+  const usage = (source as WindDataSource & { memoryUsage(): { fieldSamplerBytes: number } }).memoryUsage();
+  expect(usage.fieldSamplerBytes).toBeGreaterThan(0);
+  expect(usage.fieldSamplerBytes).toBeLessThanOrEqual(4 * 8192 * (8 + 8 + 1));
 });
 
 it('uses bounded scheduler handles for descriptor and exact chunk lengths', async () => {
@@ -1222,105 +1185,75 @@ it('uses bounded scheduler handles for descriptor and exact chunk lengths', asyn
   const request = (spec: ForecastRequestSpec & { init?: RequestInit }): ForecastRequestHandle => {
     requests.push(spec);
     const response = spec.url.endsWith('/data-layout')
-      ? new Response(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))), { headers: { 'content-type': 'application/json' } })
+      ? jsonResponse(JSON.stringify(windFrameLayout(JSON.parse(descriptor(frame)))))
       : reply(spec.url.includes('/wind/') ? wind : fine);
-    return { response: Promise.resolve(response), settled: Promise.resolve(), promote() {}, cancel() {} };
+    return handle(response);
   };
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('unbounded fetch used'); }));
-  const source = new WindDataSource('https://api.test', { request, priority: 'background' } as ConstructorParameters<typeof WindDataSource>[1]);
-  try {
-    expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
-    // A background load reads the build's shared layout instead of the frame descriptor.
-    expect(requests).toHaveLength(3);
-    const desc = requests.find(spec => spec.url.endsWith('/data-layout'))!;
-    expect(desc).toMatchObject({ kind: 'json', priority: 'background', maxResponseBytes: WIND_FRAME_LIMIT });
-    expect(desc.exactResponseBytes).toBeUndefined();
-    for (const spec of requests) {
-      expect(spec.init?.redirect).toBe('error');
-      if (spec.kind === 'json') continue;
-      const bytes = spec.url.includes('/wind/') ? wind.length : fine.length;
-      expect(spec).toMatchObject({ kind: 'wind', priority: 'background', maxResponseBytes: bytes, exactResponseBytes: bytes });
-    }
-  } finally { source.dispose(); }
+  forbidGlobalFetch();
+  const source = src({ request, priority: 'background' } as ConstructorParameters<typeof WindDataSource>[1]);
+  expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+  // A background load reads the build's shared layout instead of the frame descriptor.
+  expect(requests).toHaveLength(3);
+  const desc = requests.find(spec => spec.url.endsWith('/data-layout'))!;
+  expect(desc).toMatchObject({ kind: 'json', priority: 'background', maxResponseBytes: WIND_FRAME_LIMIT });
+  expect(desc.exactResponseBytes).toBeUndefined();
+  for (const spec of requests) {
+    expect(spec.init?.redirect).toBe('error');
+    if (spec.kind === 'json') continue;
+    const bytes = spec.url.includes('/wind/') ? wind.length : fine.length;
+    expect(spec).toMatchObject({ kind: 'wind', priority: 'background', maxResponseBytes: bytes, exactResponseBytes: bytes });
+  }
 });
 
 it('splits span requests at aligned 64-tile stripes', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 153.6, 1];
   // 96 wind tiles in one row; the view needs tiles 50–80, across the stripe boundary at 64.
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 1536, height: 1, lon0: 0, dx: 0.1 });
+  reshape(pinned, [0, 0, 153.6, 1], { width: 1536, height: 1, lon0: 0, dx: 0.1 });
   const metadata = JSON.parse(descriptor(frame));
   const urls: string[] = [];
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url); urls.push(path);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
-    const [first, last = first] = path.split('/').at(-1)!.split('-').map(Number);
-    const tile = path.includes('/wind/') ? globalWind : globalFine, bytes = new Uint8Array((last! - first! + 1) * tile.length);
-    for (let offset = 0; offset < bytes.length; offset += tile.length) bytes.set(tile, offset);
-    return reply(bytes);
+  const fetcher = fakeFetch(async path => {
+    urls.push(path);
+    return path.endsWith(`/data/${frame}`) ? jsonResponse(layoutDescriptor(pinned, metadata)) : spanReply(path);
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, coalesceSpans: true });
-  try {
-    expect(await source.load({ build: pinned, frame, bounds: [80.4, 0, 129.2, 1] })).toBe('ready');
-    expect(urls.filter(url => url.includes('/wind/')).map(url => url.split('/').at(-1))).toEqual(['50-63', '64-80']);
-  } finally { source.dispose(); }
+  const source = src({ fetchImpl: fetcher, coalesceSpans: true });
+  expect(await source.load({ build: pinned, frame, bounds: [80.4, 0, 129.2, 1] })).toBe('ready');
+  expect(urls.filter(url => url.includes('/wind/')).map(url => url.split('/').at(-1))).toEqual(['50-63', '64-80']);
 });
 
 it('binds scheduler span limits to the sum of validated tile lengths', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
-  const metadata = JSON.parse(descriptor(frame));
-  metadata.wind[0].count = 8; metadata.wind[0].bytes = 8 * globalWind.length;
-  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
+  const metadata = row128(pinned, frame);
   const requests: ForecastRequestSpec[] = [];
   const request = (spec: ForecastRequestSpec): ForecastRequestHandle => {
     requests.push(spec);
-    let response: Response;
-    if (spec.kind === 'json') response = new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
-    else {
-      const [first, last = first] = spec.url.split('/').at(-1)!.split('-').map(Number);
-      const tile = spec.url.includes('/wind/') ? globalWind : globalFine;
-      const bytes = new Uint8Array((last! - first! + 1) * tile.length);
-      for (let offset = 0; offset < bytes.length; offset += tile.length) bytes.set(tile, offset);
-      response = reply(bytes);
-    }
-    return { response: Promise.resolve(response), settled: Promise.resolve(), promote() {}, cancel() {} };
+    return handle(spec.kind === 'json' ? jsonResponse(metadata) : spanReply(spec.url));
   };
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('unbounded fetch used'); }));
-  const source = new WindDataSource('https://api.test', { request, coalesceSpans: true } as ConstructorParameters<typeof WindDataSource>[1]);
-  try {
-    expect(await source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] })).toBe('ready');
-    const chunks = requests.filter(spec => spec.kind === 'wind');
-    expect(chunks.some(spec => /\/\d+-\d+$/.test(spec.url))).toBe(true);
-    for (const spec of chunks) {
-      const [first, last = first] = spec.url.split('/').at(-1)!.split('-').map(Number);
-      const bytes = (last! - first! + 1) * (spec.url.includes('/wind/') ? globalWind.length : globalFine.length);
-      expect(spec.maxResponseBytes).toBe(bytes);
-      expect(spec.exactResponseBytes).toBe(bytes);
-    }
-  } finally { source.dispose(); }
+  forbidGlobalFetch();
+  const source = src({ request, coalesceSpans: true } as ConstructorParameters<typeof WindDataSource>[1]);
+  expect(await source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] })).toBe('ready');
+  const chunks = requests.filter(spec => spec.kind === 'wind');
+  expect(chunks.some(spec => /\/\d+-\d+$/.test(spec.url))).toBe(true);
+  for (const spec of chunks) {
+    const [first, last = first] = spec.url.split('/').at(-1)!.split('-').map(Number);
+    const bytes = (last! - first! + 1) * (spec.url.includes('/wind/') ? globalWind.length : globalFine.length);
+    expect(spec.maxResponseBytes).toBe(bytes);
+    expect(spec.exactResponseBytes).toBe(bytes);
+  }
 });
 
 it('rejects an inconsistent descriptor layout before requesting any chunks', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const metadata = JSON.parse(descriptor(frame));
   metadata.wind[0].bytes++;
-  const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } }));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
-  try {
-    await expect(source.load({ build: pinned, frame, bounds })).rejects.toThrow();
-    expect(fetcher).toHaveBeenCalledOnce();
-  } finally { source.dispose(); }
+  const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(metadata));
+  const source = src({ fetchImpl: fetcher });
+  await expect(source.load({ build: pinned, frame, bounds })).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledOnce();
 });
 
 it('promotes active and queued handles and future chunks without restarting a load', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
-  const metadata = JSON.parse(descriptor(frame));
-  metadata.wind[0].count = 8; metadata.wind[0].bytes = 8 * globalWind.length;
-  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
+  const metadata = row128(pinned, frame);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const requests: Array<{ spec: ForecastRequestSpec; promote: ReturnType<typeof vi.fn> }> = [];
@@ -1328,12 +1261,12 @@ it('promotes active and queued handles and future chunks without restarting a lo
     const promote = vi.fn();
     requests.push({ spec, promote });
     const response = spec.kind === 'json'
-      ? Promise.resolve(new Response(JSON.stringify(spec.url.endsWith('/data-layout') ? windFrameLayout(metadata) : metadata), { headers: { 'content-type': 'application/json' } }))
+      ? Promise.resolve(jsonResponse(JSON.stringify(spec.url.endsWith('/data-layout') ? windFrameLayout(metadata) : metadata)))
       : gate.then(() => reply(spec.url.includes('/wind/') ? globalWind : globalFine));
     return { response, settled: Promise.resolve(), promote, cancel() {} };
   };
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('unbounded fetch used'); }));
-  const source = new WindDataSource('https://api.test', { request, priority: 'background', coalesceSpans: false } as ConstructorParameters<typeof WindDataSource>[1]);
+  forbidGlobalFetch();
+  const source = src({ request, priority: 'background', coalesceSpans: false } as ConstructorParameters<typeof WindDataSource>[1]);
   const load = source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   const settled = Promise.allSettled([load]);
   try {
@@ -1351,24 +1284,15 @@ it('promotes active and queued handles and future chunks without restarting a lo
 
 it('does not allocate or fetch overlapping pending tiles twice across spans', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
-  const metadata = JSON.parse(descriptor(frame));
-  metadata.wind[0].count = 8; metadata.wind[0].bytes = 8 * globalWind.length;
-  metadata.fine[0].count = 2; metadata.fine[0].bytes = 2 * globalFine.length; metadata.lift = liftLevels(pinned.manifest.surfaces[1]!.grid);
+  const metadata = row128(pinned, frame);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(metadata);
     await gate;
-    const [first, last = first] = path.split('/').at(-1)!.split('-').map(Number);
-    const tile = path.includes('/wind/') ? globalWind : globalFine;
-    const bytes = new Uint8Array((last! - first! + 1) * tile.length);
-    for (let offset = 0; offset < bytes.length; offset += tile.length) bytes.set(tile, offset);
-    return reply(bytes);
+    return spanReply(path);
   });
-  const sources = Array.from({ length: 2 }, () => new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, coalesceSpans: true }));
+  const sources = Array.from({ length: 2 }, () => src({ fetchImpl: fetcher, cache, coalesceSpans: true }));
   const loads = [sources[0]!.load({ build: pinned, frame, bounds: [0, 0, 64, 1] }), sources[1]!.load({ build: pinned, frame, bounds: [48, 0, 127, 1] })];
   try {
     await vi.waitFor(() => expect(fetcher.mock.calls.some(([url]) => /\/(wind|fine)\//.test(String(url)))).toBe(true));
@@ -1390,11 +1314,9 @@ it('does not allocate or fetch overlapping pending tiles twice across spans', as
 
 it('charges shared numeric backing once and retains prepared arrays while callers hold them', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, budget = createPreparationBudget(1024 * 1024);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const sources = Array.from({ length: 2 }, () => new WindDataSource('https://api.test', { fetchImpl: fetcher, cache }));
+  const cache = budgetCache(budget);
+  const fetcher = frameFetch(frame);
+  const sources = Array.from({ length: 2 }, () => src({ fetchImpl: fetcher, cache }));
   try {
     expect(await Promise.all(sources.map(source => source.load({ build: pinned, frame, bounds })))).toEqual(['ready', 'ready']);
     const numeric = WIND_FRAME_LIMIT + wind.length + fine.length;
@@ -1420,11 +1342,9 @@ it('charges shared numeric backing once and retains prepared arrays while caller
 it('rolls back shared budget claims after failed whole-view admission', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const budget = createPreparationBudget(WIND_FRAME_LIMIT + wind.length + fine.length - 1);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const cache = budgetCache(budget);
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     await expect(source.load({ build: pinned, frame, bounds })).rejects.toBeInstanceOf(WindCapacityError);
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -1444,12 +1364,12 @@ it('keeps a joined consumer usable when another source is cancelled', async () =
     if (String(url).endsWith(`/data/${frame}`)) {
       await gate;
       init!.signal!.throwIfAborted();
-      return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+      return jsonResponse(descriptor(frame));
     }
     return reply(String(url).includes('/wind/') ? wind : fine);
   });
-  const first = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
-  const second = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const first = src({ fetchImpl: fetcher, cache });
+  const second = src({ fetchImpl: fetcher, cache });
   const one = first.load({ build: pinned, frame, bounds }), two = second.load({ build: pinned, frame, bounds });
   const rejected = expect(one).rejects.toMatchObject({ name: 'AbortError' });
   try {
@@ -1466,55 +1386,44 @@ it('keeps a joined consumer usable when another source is cancelled', async () =
 
 it('keeps native quality when it fits and uses a cheaper supported overview for a constrained horizon', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [-128, 0, 127, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: -128 });
+  reshape(pinned, [-128, 0, 127, 1], { width: 256, height: 1, lon0: -128 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
-  const overview = new Uint8Array(32 * 32 * SCRATCH_CELL);
-  const overviewView = new DataView(overview.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-    const offset = cell * SCRATCH_CELL + mode * 9;
-    overviewView.setFloat32(offset, 7, true); overviewView.setFloat32(offset + 4, 8, true); overviewView.setUint8(offset + 8, STATUS_VALID);
-  }
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  metadata.overview = [2, 4].map(stubLevel);
+  const overview = scratchTile(() => [7, 8, STATUS_VALID]);
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     if (path.includes('/overview-')) return overviewReply(path, pinned.manifest.surfaces[0].grid, () => overview);
     return reply(path.includes('/wind/') ? globalWind : globalFine);
   });
-  const native = new WindDataSource('https://api.test', { fetchImpl: fetcher, horizon: 30 });
-  const horizon = new WindDataSource('https://api.test', { fetchImpl: fetcher, horizon: 30, overviewForHorizon: true });
-  try {
-    expect(await native.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
-    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(true);
-    expect(native.sample(0, 0, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
-    fetcher.mockClear();
-    expect(await horizon.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
-    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-2/'))).toBe(true);
-    expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(false);
-    expect(horizon.sample(0, 0, 'surface')).toEqual({ status: 'valid', u: 7, v: 8 });
-    await horizon.loadHeight(1500);
-    expect(horizon.sample(0, 0, 1500)).toEqual({ status: 'valid', u: 7, v: 8 });
-    expect(horizon.sample(0, 0, 450)).toEqual({ status: 'unavailable', u: null, v: null });
-  } finally { native.dispose(); horizon.dispose(); }
+  const native = src({ fetchImpl: fetcher, horizon: 30 });
+  const horizon = src({ fetchImpl: fetcher, horizon: 30, overviewForHorizon: true });
+  expect(await native.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(true);
+  expect(native.sample(0, 0, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
+  fetcher.mockClear();
+  expect(await horizon.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-2/'))).toBe(true);
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(false);
+  expect(horizon.sample(0, 0, 'surface')).toEqual({ status: 'valid', u: 7, v: 8 });
+  await horizon.loadHeight(1500);
+  expect(horizon.sample(0, 0, 1500)).toEqual({ status: 'valid', u: 7, v: 8 });
+  expect(horizon.sample(0, 0, 450)).toEqual({ status: 'unavailable', u: null, v: null });
 });
 
 it('accounts for shared-budget pressure and restores native quality after release', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [-128, 0, 127, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: -128 });
+  reshape(pinned, [-128, 0, 127, 1], { width: 256, height: 1, lon0: -128 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
-  const overview = new Uint8Array(32 * 32 * SCRATCH_CELL);
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  metadata.overview = [2, 4].map(stubLevel);
+  const overview = new Uint8Array(SCRATCH_TILE);
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     return path.includes('/overview-') ? overviewReply(path, pinned.manifest.surfaces[0].grid, () => overview) : reply(path.includes('/wind/') ? globalWind : globalFine);
   });
   const budget = createPreparationBudget(WIND_NUMERIC_BYTES), blocker = budget.reserve('raster', 5 * 1024 * 1024)!;
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const first = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, horizon: 10, overviewForHorizon: true });
-  const second = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, horizon: 10, overviewForHorizon: true });
+  const cache = budgetCache(budget);
+  const first = src({ fetchImpl: fetcher, cache, horizon: 10, overviewForHorizon: true });
+  const second = src({ fetchImpl: fetcher, cache, horizon: 10, overviewForHorizon: true });
   try {
     expect(await first.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
     expect(first.isOverview).toBe(true);
@@ -1526,17 +1435,16 @@ it('accounts for shared-budget pressure and restores native quality after releas
 
 it.each(['numeric', 'shared'] as const)('loads a usable selected overview when the full horizon exceeds the %s budget', async constrained => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [-128, 0, 127, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: -128 });
+  reshape(pinned, [-128, 0, 127, 1], { width: 256, height: 1, lon0: -128 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
-  const overview = new Uint8Array(32 * 32 * SCRATCH_CELL);
+  metadata.overview = [2, 4].map(stubLevel);
+  const overview = new Uint8Array(SCRATCH_TILE);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } })
+    ? jsonResponse(layoutDescriptor(pinned, metadata))
     : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => overview));
   const budget = createPreparationBudget(constrained === 'shared' ? 512 * 1024 : WIND_WINDOW_BYTES);
   const cache = new WindDataCache(constrained === 'numeric' ? 512 * 1024 : WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, horizon: 40, overviewForHorizon: true });
+  const source = src({ fetchImpl: fetcher, cache, horizon: 40, overviewForHorizon: true });
   try {
     expect(await source.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
     expect(source.isOverview).toBe(true);
@@ -1554,18 +1462,17 @@ it('counts shared pending horizon backing once even with several source leases',
   const pinned = build(), frame = pinned.manifest.frames[0].id, other = `${frame}-other`;
   pinned.manifest.frames.push({ ...pinned.manifest.frames[0], id: other });
   const perFrame = WIND_FRAME_LIMIT + wind.length + fine.length;
-  const budget = createPreparationBudget((perFrame + wind.length + fine.length) * 2), cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
+  const budget = createPreparationBudget((perFrame + wind.length + fine.length) * 2), cache = budgetCache(budget);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
+  const fetcher = fakeFetch(async path => {
     if (path.endsWith(`/data/${frame}`) || path.endsWith(`/data/${other}`)) {
-      return new Response(descriptor(path.endsWith(`/data/${frame}`) ? frame : other), { headers: { 'content-type': 'application/json' } });
+      return jsonResponse(descriptor(path.endsWith(`/data/${frame}`) ? frame : other));
     }
     await gate;
     return reply(path.includes('/wind/') ? wind : fine);
   });
-  const sources = Array.from({ length: 3 }, () => new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, horizon: 2 }));
+  const sources = Array.from({ length: 3 }, () => src({ fetchImpl: fetcher, cache, horizon: 2 }));
   const loads = sources.map((source, index) => source.load({ build: pinned, frame: index === 2 ? other : frame, bounds }));
   const settled = Promise.allSettled(loads);
   try {
@@ -1582,17 +1489,16 @@ it('counts shared pending horizon backing once even with several source leases',
 it('releases failed detail claims before choosing an overview under a tight budget', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
-  metadata.overview = [{ stride: 2, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: layout.count, bytes: layout.chunkBytes * layout.count }] }];
+  metadata.overview = [level(2, layout)];
   // Too small for the detail chunks and the overview at once.
   const budget = createPreparationBudget(WIND_FRAME_LIMIT + wind.length + fine.length + layout.chunkBytes - 1);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(JSON.stringify(metadata), { headers: { 'content-type': 'application/json' } });
+  const cache = budgetCache(budget);
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(metadata);
     if (path.includes('/wind/')) return new Response(null, { status: 404 });
     return reply(path.includes('/overview-') ? new Uint8Array(layout.chunkBytes) : fine);
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
     expect(source.isOverview).toBe(true);
@@ -1604,11 +1510,9 @@ it('releases failed detail claims before choosing an overview under a tight budg
 it('releases evicted and disposed borrowed grids without garbage collection', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, gridBytes = 32 * 32 * 4;
   const numeric = WIND_FRAME_LIMIT + wind.length + fine.length;
-  const budget = createPreparationBudget(numeric + wind.length + fine.length), cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const budget = createPreparationBudget(numeric + wind.length + fine.length), cache = budgetCache(budget);
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
     const grids: Array<NonNullable<ReturnType<WindDataSource['prepare']>>> = [];
@@ -1626,62 +1530,53 @@ it('releases evicted and disposed borrowed grids without garbage collection', as
 
 it('does not report expired prepared data as ready even after sampling clears the current view', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher });
-  try {
-    expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
-    expect(source.prepare('surface', 4)).not.toBeNull();
-    expect(source.hasPrepared('surface', 4)).toBe(true);
-    pinned.expiresAtMs = Date.now() - 1;
-    expect(source.hasPrepared('surface', 4)).toBe(false);
-    expect(source.sample(0.5, 0.5, 'surface').status).toBe('unavailable');
-    expect(source.hasPrepared('surface', 4)).toBe(false);
-  } finally { source.dispose(); }
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher });
+  expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+  expect(source.prepare('surface', 4)).not.toBeNull();
+  expect(source.hasPrepared('surface', 4)).toBe(true);
+  pinned.expiresAtMs = Date.now() - 1;
+  expect(source.hasPrepared('surface', 4)).toBe(false);
+  expect(source.sample(0.5, 0.5, 'surface').status).toBe('unavailable');
+  expect(source.hasPrepared('surface', 4)).toBe(false);
 });
 
 it('stops unshared detail followers promptly after a missing chunk and falls back to overview', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
+  reshape(pinned, [0, 0, 128, 1], { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
+  metadata.overview = [2, 4].map(stubLevel);
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 4);
   const started: string[] = [], cancelled: string[] = [];
-  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
-    const path = String(url); started.push(path);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async (path, init) => {
+    started.push(path);
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     if (path.endsWith('/wind/0')) return new Response(null, { status: 404 });
     if (path.includes('/overview-')) return reply(new Uint8Array(layout.chunkBytes));
     return new Promise((_resolve, reject) => {
       init!.signal!.addEventListener('abort', () => { cancelled.push(path); reject(init!.signal!.reason); }, { once: true });
     });
   });
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, coalesceSpans: false });
-  try {
-    expect(await source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] })).toBe('ready');
-    expect(source.isOverview).toBe(true);
-    expect(started.filter(path => /\/wind\//.test(path))).toHaveLength(12);
-    expect(cancelled).toHaveLength(11);
-    expect(started.some(path => /\/wind\/1[2-5]$/.test(path))).toBe(false);
-  } finally { source.dispose(); }
+  const source = src({ fetchImpl: fetcher, coalesceSpans: false });
+  expect(await source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] })).toBe('ready');
+  expect(source.isOverview).toBe(true);
+  expect(started.filter(path => /\/wind\//.test(path))).toHaveLength(12);
+  expect(cancelled).toHaveLength(11);
+  expect(started.some(path => /\/wind\/1[2-5]$/.test(path))).toBe(false);
 });
 
 it('fails one source promptly without cancelling a different consumer of shared chunks', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 128, height: 1, lon0: 0 });
+  reshape(pinned, [0, 0, 128, 1], { width: 128, height: 1, lon0: 0 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
+  metadata.overview = [2, 4].map(stubLevel);
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 4);
   let fail!: () => void, release!: () => void;
   const failureGate = new Promise<void>(resolve => { fail = resolve; });
   const chunkGate = new Promise<void>(resolve => { release = resolve; });
   const signals = new Map<string, AbortSignal>();
-  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async (path, init) => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     if (path.includes('/overview-')) return reply(new Uint8Array(layout.chunkBytes));
     signals.set(path, init!.signal!);
     if (path.endsWith('/wind/0')) { await failureGate; return new Response(null, { status: 404 }); }
@@ -1689,8 +1584,8 @@ it('fails one source promptly without cancelling a different consumer of shared 
     init!.signal!.throwIfAborted();
     return reply(path.includes('/wind/') ? globalWind : globalFine);
   });
-  const first = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, coalesceSpans: false });
-  const second = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, coalesceSpans: false });
+  const first = src({ fetchImpl: fetcher, cache, coalesceSpans: false });
+  const second = src({ fetchImpl: fetcher, cache, coalesceSpans: false });
   const one = first.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   const two = second.load({ build: pinned, frame, bounds: [48, 0, 64, 1] });
   const settled = Promise.allSettled([one, two]);
@@ -1710,26 +1605,24 @@ it('fails one source promptly without cancelling a different consumer of shared 
 
 it('waits for unshared aborted bodies before replanning a missing detail chunk', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
+  reshape(pinned, [0, 0, 128, 1], { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
+  metadata.overview = [2, 4].map(stubLevel);
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 4);
   const budget = createPreparationBudget(2 * 1024 * 1024);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget), take = vi.spyOn(cache, 'take');
+  const cache = budgetCache(budget), take = vi.spyOn(cache, 'take');
   let fail!: () => void;
   const failed = new Promise<void>(resolve => { fail = resolve; });
   const cancels: Array<() => void> = [];
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     if (path.endsWith('/wind/0')) { await failed; return new Response(null, { status: 404 }); }
     if (path.includes('/overview-')) return reply(new Uint8Array(layout.chunkBytes));
     return new Response(new ReadableStream<Uint8Array>({ cancel: () => new Promise<void>(resolve => { cancels.push(resolve); }) }), { headers: { 'content-type': 'application/octet-stream' } });
   });
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetcher, budget });
-  const source = new WindDataSource('https://api.test', { budget, cache, request: spec => scheduler.request(spec), coalesceSpans: false });
-  const sharedSource = new WindDataSource('https://api.test', { budget, cache, request: spec => scheduler.request(spec), coalesceSpans: false });
+  const source = src({ budget, cache, request: spec => scheduler.request(spec), coalesceSpans: false });
+  const sharedSource = src({ budget, cache, request: spec => scheduler.request(spec), coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   let shared: Promise<'ready' | 'unavailable'> | undefined;
   let pressure: ReturnType<typeof budget.reserve> = null;
@@ -1757,26 +1650,24 @@ it('waits for unshared aborted bodies before replanning a missing detail chunk',
 
 it('drains newly unshared cancellation while another shared body stays live', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
+  reshape(pinned, [0, 0, 128, 1], { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const metadata = JSON.parse(descriptor(frame));
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
+  metadata.overview = [2, 4].map(stubLevel);
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 4);
-  const budget = createPreparationBudget(2 * 1024 * 1024), cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
+  const budget = createPreparationBudget(2 * 1024 * 1024), cache = budgetCache(budget);
   const take = vi.spyOn(cache, 'take'), cancellations = new Map<string, () => void>();
   let fail!: () => void;
   const failed = new Promise<void>(resolve => { fail = resolve; });
   const signals = new Map<string, AbortSignal>();
-  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async (path, init) => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     if (path.endsWith('/wind/0')) { await failed; return new Response(null, { status: 404 }); }
     if (path.includes('/overview-')) return reply(new Uint8Array(layout.chunkBytes));
     signals.set(path, init!.signal!);
     return new Response(new ReadableStream<Uint8Array>({ cancel: () => new Promise<void>(resolve => { cancellations.set(path, resolve); }) }), { headers: { 'content-type': 'application/octet-stream' } });
   });
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetcher, budget });
-  const create = () => new WindDataSource('https://api.test', { budget, cache, request: spec => scheduler.request(spec), coalesceSpans: false });
+  const create = () => src({ budget, cache, request: spec => scheduler.request(spec), coalesceSpans: false });
   const first = create(), departing = create(), retained = create();
   const one = first.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   let two: Promise<'ready' | 'unavailable'> | undefined, three: Promise<'ready' | 'unavailable'> | undefined;
@@ -1815,19 +1706,17 @@ it('drains newly unshared cancellation while another shared body stays live', as
 
 it('cancels unstarted lane followers without waiting for a shared predecessor', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
+  reshape(pinned, [0, 0, 128, 1], { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const cache = new WindDataCache(), take = vi.spyOn(cache, 'take');
   const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>(), signals = new Map<string, AbortSignal>();
-  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, JSON.parse(descriptor(frame))), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async (path, init) => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame))));
     signals.set(path, init!.signal!);
     return new Response(new ReadableStream<Uint8Array>({ start(controller) { streams.set(path, controller); } }), { headers: { 'content-type': 'application/octet-stream' } });
   });
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetcher });
-  const first = new WindDataSource('https://api.test', { cache, request: spec => scheduler.request(spec), coalesceSpans: false });
-  const second = new WindDataSource('https://api.test', { cache, request: spec => scheduler.request(spec), coalesceSpans: false });
+  const first = src({ cache, request: spec => scheduler.request(spec), coalesceSpans: false });
+  const second = src({ cache, request: spec => scheduler.request(spec), coalesceSpans: false });
   const one = first.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   const two = second.load({ build: pinned, frame, bounds: [0, 0, 5, 1] });
   const outcome = Promise.allSettled([one, two]);
@@ -1846,20 +1735,18 @@ it('cancels unstarted lane followers without waiting for a shared predecessor', 
 
 it('dispatches later lanes at live priority while retaining a different foreground owner', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
+  reshape(pinned, [0, 0, 128, 1], { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const cache = new WindDataCache(), take = vi.spyOn(cache, 'take');
   const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>(), signals = new Map<string, AbortSignal>();
-  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, JSON.parse(descriptor(frame))), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async (path, init) => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame))));
     signals.set(path, init!.signal!);
     return new Response(new ReadableStream<Uint8Array>({ start(controller) { streams.set(path, controller); } }), { headers: { 'content-type': 'application/octet-stream' } });
   });
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetcher });
   const request = vi.fn((spec: ForecastRequestSpec) => scheduler.request(spec));
-  const first = new WindDataSource('https://api.test', { cache, request, coalesceSpans: false });
-  const second = new WindDataSource('https://api.test', { cache, request, coalesceSpans: false });
+  const first = src({ cache, request, coalesceSpans: false });
+  const second = src({ cache, request, coalesceSpans: false });
   const one = first.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   const two = second.load({ build: pinned, frame, bounds: [0, 0, 5, 1] });
   const outcomes = Promise.allSettled([one, two]);
@@ -1879,17 +1766,16 @@ it('dispatches later lanes at live priority while retaining a different foregrou
 
 it('frees unissued foreground wind claims on demotion so a new selected request can start', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, MiB = 1024 * 1024;
-  pinned.manifest.descriptors.bounds = [0, 0, 128, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: 0, dx: 0.5 });
+  reshape(pinned, [0, 0, 128, 1], { width: 256, height: 1, lon0: 0, dx: 0.5 });
   const budget = createPreparationBudget(28 * MiB, { foregroundReserveBytes: 24 * MiB });
   const background = budget.reserve('background', 4 * MiB, 'background')!;
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
+  const cache = budgetCache(budget);
   const fetcher = vi.fn<typeof fetch>((url, init) => {
-    if (String(url).endsWith(`/data/${frame}`)) return Promise.resolve(new Response(layoutDescriptor(pinned, JSON.parse(descriptor(frame))), { headers: { 'content-type': 'application/json' } }));
+    if (String(url).endsWith(`/data/${frame}`)) return Promise.resolve(jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame)))));
     return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }));
   });
   const scheduler = createForecastRequestScheduler({ fetchImpl: fetcher, budget });
-  const source = new WindDataSource('https://api.test', { cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false });
+  const source = src({ cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds: [0, 0, 127, 1] });
   const outcomes = Promise.allSettled([pending]);
   let selected: ReturnType<typeof scheduler.request> | undefined;
@@ -1914,15 +1800,13 @@ it('frees unissued foreground wind claims on demotion so a new selected request 
 it.each(['release', 'promote'] as const)('parks unissued background lanes and resumes the same load on %s', async action => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, MiB = 1024 * 1024;
   const budget = createPreparationBudget(2 * MiB, { foregroundReserveBytes: MiB });
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const root = `https://api.test/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data/${frame}`;
-  const desc = cache.take(root, WIND_FRAME_LIMIT, pinned.expiresAtMs, false);
-  const bytes = new TextEncoder().encode(descriptor(frame)); desc.bytes.set(bytes); desc.used = bytes.length; cache.release(desc);
+  const cache = budgetCache(budget);
+  cache.release(seedDescriptor(cache, pinned, frame, false));
   const pressure = budget.reserve('other', MiB - WIND_FRAME_LIMIT - 1, 'background')!;
   const fetcher = vi.fn<typeof fetch>(async url => reply(String(url).includes('/wind/') ? wind : fine));
   const scheduler = createForecastRequestScheduler({ budget, fetchImpl: fetcher });
   const subscriptions = vi.spyOn(budget, 'onRelease');
-  const source = new WindDataSource('https://api.test', { cache, budget, priority: 'background', request: spec => scheduler.request(spec), coalesceSpans: false });
+  const source = src({ cache, budget, priority: 'background', request: spec => scheduler.request(spec), coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds });
   const outcome = Promise.allSettled([pending]);
   try {
@@ -1940,21 +1824,19 @@ it('releases demoted wind working sets already queued behind another physical re
   const pinned = build(), frame = pinned.manifest.frames[0].id, MiB = 1024 * 1024;
   const budget = createPreparationBudget(28 * MiB, { foregroundReserveBytes: 24 * MiB });
   const background = budget.reserve('other', 4 * MiB, 'background')!;
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const root = `https://api.test/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data/${frame}`;
-  const desc = cache.take(root, WIND_FRAME_LIMIT, pinned.expiresAtMs);
-  const bytes = new TextEncoder().encode(descriptor(frame)); desc.bytes.set(bytes); desc.used = bytes.length; cache.release(desc);
+  const cache = budgetCache(budget);
+  cache.release(seedDescriptor(cache, pinned, frame));
   let finishBlocker!: (response: Response) => void;
   const fetcher = vi.fn<typeof fetch>((url, init) => {
     const path = String(url);
     if (path.endsWith('/blocker')) return new Promise((resolve, reject) => { finishBlocker = resolve; init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }); });
-    if (!/\/(wind|fine|overview-\d+)\//.test(path)) return Promise.resolve(new Response(descriptor(path.slice(path.lastIndexOf('/') + 1)), { headers: { 'content-type': 'application/json' } }));
+    if (!/\/(wind|fine|overview-\d+)\//.test(path)) return Promise.resolve(jsonResponse(descriptor(path.slice(path.lastIndexOf('/') + 1))));
     return Promise.resolve(reply(path.includes('/wind/') ? wind : fine));
   });
   const scheduler = createForecastRequestScheduler({ budget, fetchImpl: fetcher, maxActive: 1 });
   const blocker = scheduler.request({ url: 'https://api.test/blocker', kind: 'json', priority: 'foreground', maxResponseBytes: 1024 });
   void blocker.response.catch(() => {});
-  const source = new WindDataSource('https://api.test', { cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false });
+  const source = src({ cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds });
   const outcomes = Promise.allSettled([pending]);
   try {
@@ -1975,10 +1857,8 @@ it('releases demoted wind working sets already queued behind another physical re
 
 it('preserves shared foreground queued wind work through demotion and reselect', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, budget = createPreparationBudget(4 * 1024 * 1024);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget), take = vi.spyOn(cache, 'take');
-  const root = `https://api.test/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data/${frame}`;
-  const desc = cache.take(root, WIND_FRAME_LIMIT, pinned.expiresAtMs);
-  const bytes = new TextEncoder().encode(descriptor(frame)); desc.bytes.set(bytes); desc.used = bytes.length; cache.release(desc);
+  const cache = budgetCache(budget), take = vi.spyOn(cache, 'take');
+  cache.release(seedDescriptor(cache, pinned, frame));
   let finishBlocker!: (response: Response) => void;
   const fetcher = vi.fn<typeof fetch>((url, init) => String(url).endsWith('/blocker')
     ? new Promise((resolve, reject) => { finishBlocker = resolve; init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }); })
@@ -1988,8 +1868,8 @@ it('preserves shared foreground queued wind work through demotion and reselect',
   void blocker.response.catch(() => {});
   const handles: ForecastRequestHandle[] = [];
   const request = (spec: ForecastRequestSpec) => { const handle = scheduler.request(spec); handles.push(handle); return handle; };
-  const first = new WindDataSource('https://api.test', { cache, budget, request, coalesceSpans: false });
-  const second = new WindDataSource('https://api.test', { cache, budget, request, coalesceSpans: false });
+  const first = src({ cache, budget, request, coalesceSpans: false });
+  const second = src({ cache, budget, request, coalesceSpans: false });
   const one = first.load({ build: pinned, frame, bounds }), two = second.load({ build: pinned, frame, bounds });
   const outcomes = Promise.allSettled([one, two]);
   try {
@@ -2013,24 +1893,23 @@ it('preserves shared foreground queued wind work through demotion and reselect',
 it('settles concurrent scheduler waves under an exactly bounded shared budget and retries after release', async () => {
   const pinned = build(), frames = pinned.manifest.frames.slice(0, 2).map(item => item.id);
   const budget = createPreparationBudget(2 * (WIND_FRAME_LIMIT + wind.length + fine.length) + 1024);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
+  const cache = budgetCache(budget);
   const root = `https://api.test/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data`;
   const descriptors = frames.map(frame => {
     const entry = cache.take(`${root}/${frame}`, WIND_FRAME_LIMIT, pinned.expiresAtMs);
     const bytes = new TextEncoder().encode(descriptor(frame)); entry.bytes.set(bytes); entry.used = bytes.length;
     return entry;
   });
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
+  const fetcher = fakeFetch(async path => {
     if (path.endsWith('/hold')) return new Response(new ReadableStream({ cancel() {} }));
     const frame = frames.find(item => path.endsWith(`/data/${item}`));
-    if (frame) return new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } });
+    if (frame) return jsonResponse(descriptor(frame));
     return reply(path.includes('/wind/') ? wind : fine);
   });
   const scheduler = createForecastRequestScheduler({ budget, fetchImpl: fetcher, maxActive: 1, maxBackgroundActive: 1 });
   const hold = scheduler.request({ url: 'https://api.test/hold', kind: 'json', priority: 'foreground', maxResponseBytes: 1024 });
   await hold.response;
-  const sources = frames.map(() => new WindDataSource('https://api.test', { cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false }));
+  const sources = frames.map(() => src({ cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false }));
   const loads = sources.map((source, index) => source.load({ build: pinned, frame: frames[index]!, bounds }));
   const settled = Promise.allSettled(loads);
   try {
@@ -2042,7 +1921,7 @@ it('settles concurrent scheduler waves under an exactly bounded shared budget an
     sources.forEach(source => source.dispose());
     descriptors.forEach(entry => cache.release(entry)); cache.clear();
     for (const frame of frames) {
-      const retry = new WindDataSource('https://api.test', { cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false });
+      const retry = src({ cache, budget, request: spec => scheduler.request(spec), coalesceSpans: false });
       try { expect(await retry.load({ build: pinned, frame, bounds })).toBe('ready'); }
       finally { retry.dispose(); cache.clear(); }
     }
@@ -2055,11 +1934,10 @@ it('settles concurrent scheduler waves under an exactly bounded shared budget an
 
 it('chooses an already-backed finer overview when it has the lowest remaining cost', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
-  pinned.manifest.descriptors.bounds = [-128, 0, 127, 1];
-  for (const surface of pinned.manifest.surfaces) Object.assign(surface.grid, { width: 256, height: 1, lon0: -128 });
+  reshape(pinned, [-128, 0, 127, 1], { width: 256, height: 1, lon0: -128 });
   const metadata = JSON.parse(descriptor(frame));
   metadata.levels = 77;
-  metadata.overview = [2, 4].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
+  metadata.overview = [2, 4].map(stubLevel);
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
   const root = `https://api.test/v1/models/${pinned.manifest.model}/runs/${pinned.manifest.buildId}/data/${frame}`;
   const cache = new WindDataCache();
@@ -2067,8 +1945,8 @@ it('chooses an already-backed finer overview when it has the lowest remaining co
     const entry = cache.take(`${root}/overview-2/${tile}`, layout.chunkBytes, pinned.expiresAtMs);
     entry.used = layout.chunkBytes; cache.release(entry);
   }
-  const fetcher = vi.fn<typeof fetch>(async () => new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } }));
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(layoutDescriptor(pinned, metadata)));
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     expect(await source.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
     expect(source.isOverview).toBe(true);
@@ -2087,19 +1965,18 @@ it('selects the finest av-wrf horizon that fits and a finer core when the domain
   for (const surface of pinned.manifest.surfaces) surface.grid = grid;
   const metadata = JSON.parse(descriptor(frame));
   metadata.levels = 41;
-  metadata.overview = [2, 4, 8].map(stride => ({ stride, shards: [{ sha256: 'e'.repeat(64), indexSha256: 'f'.repeat(64), count: 1, bytes: 1 }] }));
+  metadata.overview = [2, 4, 8].map(stubLevel);
   const overview = new Uint8Array(SCRATCH_TILE);
   const packed = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 1, v: 2 },
     levels: Array.from({ length: metadata.levels }, (_, index) => ({ height: 100 + index, wind: { u: 1, v: 2 } })) })));
-  const fetcher = vi.fn<typeof fetch>(async url => {
-    const path = String(url);
-    if (path.endsWith(`/data/${frame}`)) return new Response(layoutDescriptor(pinned, metadata), { headers: { 'content-type': 'application/json' } });
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
     if (path.includes('/overview-')) return overviewReply(path, pinned.manifest.surfaces[0].grid, () => overview);
     return reply(path.includes('/wind/') ? packed : fine);
   });
   const loadAt = async (bytes: number, core?: readonly [number, number, number, number]) => {
     const cache = new WindDataCache(bytes);
-    const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache, horizon: 48, overviewForHorizon: true, coalesceSpans: false });
+    const source = src({ fetchImpl: fetcher, cache, horizon: 48, overviewForHorizon: true, coalesceSpans: false });
     try {
       expect(await source.load({ build: pinned, frame, bounds: [...domain], ...(core ? { core: [...core] } : {}) })).toBe('ready');
       return { stride: source.overviewStride, admitted: source.admitted ? [...source.admitted] : null, urls: fetcher.mock.calls.map(([url]) => String(url)) };
@@ -2120,12 +1997,10 @@ it('selects the finest av-wrf horizon that fits and a finer core when the domain
 it.each(['surface', 500, 'lift'] as const)('yields during %s preparation and preserves synchronous bytes and retained ownership', async height => {
   vi.useFakeTimers();
   const pinned = build(), frame = pinned.manifest.frames[0]!.id, budget = createPreparationBudget(1024 * 1024);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const fetcher: typeof fetch = async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine);
-  const first = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
-  const second = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const cache = budgetCache(budget);
+  const fetcher = frameFetch(frame);
+  const first = src({ fetchImpl: fetcher, cache });
+  const second = src({ fetchImpl: fetcher, cache });
   try {
     await Promise.all([first, second].map(source => source.load({ build: pinned, frame, bounds })));
     const expected = first.prepare(height, 32)!;
@@ -2152,11 +2027,9 @@ it.each(['surface', 500, 'lift'] as const)('yields during %s preparation and pre
 it.each(['abort', 'height', 'cached height', 'load', 'dispose'] as const)('releases unfinished preparation immediately on %s and never commits its stale grid', async reason => {
   vi.useFakeTimers();
   const pinned = build(), frame = pinned.manifest.frames[0]!.id, budget = createPreparationBudget(1024 * 1024);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const fetcher: typeof fetch = async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine);
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const cache = budgetCache(budget);
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     await source.load({ build: pinned, frame, bounds });
     const cached = reason === 'cached height' ? source.prepare(500, 16) : null;
@@ -2180,11 +2053,9 @@ it.each(['abort', 'height', 'cached height', 'load', 'dispose'] as const)('relea
 
 it('trims historical heights while retaining current fields and borrowed grid leases', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0]!.id, budget = createPreparationBudget(1024 * 1024);
-  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
-  const fetcher: typeof fetch = async url => String(url).endsWith(`/data/${frame}`)
-    ? new Response(descriptor(frame), { headers: { 'content-type': 'application/json' } })
-    : reply(String(url).includes('/wind/') ? wind : fine);
-  const source = new WindDataSource('https://api.test', { fetchImpl: fetcher, cache });
+  const cache = budgetCache(budget);
+  const fetcher = frameFetch(frame);
+  const source = src({ fetchImpl: fetcher, cache });
   try {
     await source.load({ build: pinned, frame, bounds });
     const old = source.prepare('surface', 16)!, release = old.retain!();

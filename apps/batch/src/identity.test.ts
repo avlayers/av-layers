@@ -1,34 +1,34 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { MODEL_CONFIG_PATH, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, liftRenderStyle } from '@av/contracts';
 import { sha256 } from './terrain/contract.js';
 import { buildIdentity, PRODUCER_GROUPS, PRODUCER_SOURCE_PATHS, readProducerSourceState } from './identity.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+
+const tempRoot = temporaryRoots();
 
 it('records producer configuration edits while allowing unrelated client edits', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'av-source-state-'));
+  const root = await tempRoot('source-state');
   const git = async (...args: string[]) => await promisify(execFile)('git', args, { cwd: root });
-  try {
-    await git('init', '--quiet');
-    await writeFile(join(root, 'tsconfig.json'), '{"compilerOptions":{}}\n');
-    await git('add', 'tsconfig.json');
-    await git('-c', 'user.name=Source test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture');
-    const clean = await readProducerSourceState(root);
-    expect(clean).toEqual({ revision: (await git('rev-parse', 'HEAD')).stdout.trim(), dirty: false });
+  await git('init', '--quiet');
+  await writeFile(join(root, 'tsconfig.json'), '{"compilerOptions":{}}\n');
+  await git('add', 'tsconfig.json');
+  await git('-c', 'user.name=Source test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture');
+  const clean = await readProducerSourceState(root);
+  expect(clean).toEqual({ revision: (await git('rev-parse', 'HEAD')).stdout.trim(), dirty: false });
 
-    await mkdir(join(root, 'apps/preview'), { recursive: true });
-    await writeFile(join(root, 'apps/preview/local.ts'), 'export const label = "local UI";\n');
-    expect(await readProducerSourceState(root)).toEqual(clean);
+  await mkdir(join(root, 'apps/preview'), { recursive: true });
+  await writeFile(join(root, 'apps/preview/local.ts'), 'export const label = "local UI";\n');
+  expect(await readProducerSourceState(root)).toEqual(clean);
 
-    await writeFile(join(root, 'tsconfig.json'), '{"compilerOptions":{"paths":{"@av/forecast":["./local-science.ts"]}}}\n');
-    expect(await readProducerSourceState(root)).toEqual({ ...clean, dirty: true });
-    await git('add', 'tsconfig.json');
-    expect(await readProducerSourceState(root)).toEqual({ ...clean, dirty: true });
-  } finally { await rm(root, { recursive: true, force: true }); }
+  await writeFile(join(root, 'tsconfig.json'), '{"compilerOptions":{"paths":{"@av/forecast":["./local-science.ts"]}}}\n');
+  expect(await readProducerSourceState(root)).toEqual({ ...clean, dirty: true });
+  await git('add', 'tsconfig.json');
+  expect(await readProducerSourceState(root)).toEqual({ ...clean, dirty: true });
 });
 
 it('binds whole-domain terrain, coverage and the lift method to their respective identities', async () => {
@@ -49,7 +49,7 @@ it('binds whole-domain terrain, coverage and the lift method to their respective
 });
 
 async function sourceFixture(interpolation: 'step' | 'linear-rgb'): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'av-render-identity-')), git = promisify(execFile);
+  const root = await tempRoot('render-identity'), git = promisify(execFile);
   for (const directory of ['apps/batch/src', 'packages/contracts/src', 'packages/contracts/config', 'packages/contracts/schemas', 'packages/forecast/src', 'packages/soaring/src', 'packages/solar/src', 'packages/thermodynamics/src']) {
     await mkdir(join(root, directory), { recursive: true });
   }
@@ -68,56 +68,50 @@ async function sourceFixture(interpolation: 'step' | 'linear-rgb'): Promise<stri
 
 it('changes the render recipe for a lift interpolation source change while science identity holds', async () => {
   const step = await sourceFixture('step'), linear = await sourceFixture('linear-rgb');
-  try {
-    const coverageHash = 'a'.repeat(64);
-    const stepIdentity = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root: step });
-    const linearIdentity = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root: linear });
-    expect(stepIdentity.components.contracts).not.toBe(linearIdentity.components.contracts);
-    expect(stepIdentity.components.science).toBe(linearIdentity.components.science);
-    expect(stepIdentity.recipe.hash).not.toBe(linearIdentity.recipe.hash);
-    expect(stepIdentity.scienceHash).toBe(linearIdentity.scienceHash);
-    expect(liftRenderStyle('step')).toBe(LIFT_STEP_RENDER_STYLE);
-    expect(liftRenderStyle('linear-rgb')).toBe(LIFT_RENDER_STYLE);
-    expect(liftRenderStyle('step')).not.toBe(liftRenderStyle('linear-rgb'));
-  } finally { await Promise.all([rm(step, { recursive: true, force: true }), rm(linear, { recursive: true, force: true })]); }
+  const coverageHash = 'a'.repeat(64);
+  const stepIdentity = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root: step });
+  const linearIdentity = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root: linear });
+  expect(stepIdentity.components.contracts).not.toBe(linearIdentity.components.contracts);
+  expect(stepIdentity.components.science).toBe(linearIdentity.components.science);
+  expect(stepIdentity.recipe.hash).not.toBe(linearIdentity.recipe.hash);
+  expect(stepIdentity.scienceHash).toBe(linearIdentity.scienceHash);
+  expect(liftRenderStyle('step')).toBe(LIFT_STEP_RENDER_STYLE);
+  expect(liftRenderStyle('linear-rgb')).toBe(LIFT_RENDER_STYLE);
+  expect(liftRenderStyle('step')).not.toBe(liftRenderStyle('linear-rgb'));
 });
 
 it('keeps client commits out of the content recipe and pins the full workspace lockfile', async () => {
   const root = await sourceFixture('linear-rgb'), coverageHash = 'a'.repeat(64);
-  try {
-    const before = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
-    const client = join(root, 'packages/client/src');
-    await mkdir(client, { recursive: true });
-    await writeFile(join(client, 'client-api.ts'), 'export const browserChange = true;\n');
-    expect(await buildIdentity(INDEXED_PRODUCT, coverageHash, { root })).toEqual(before);
-    const git = promisify(execFile);
-    await git('git', ['add', 'packages/client'], { cwd: root });
-    await git('git', ['-c', 'user.name=Source test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'client-only'], { cwd: root });
-    const committed = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
-    expect(committed.recipe.sourceRevision).not.toBe(before.recipe.sourceRevision);
-    expect(committed).toEqual({ ...before, recipe: { ...before.recipe, sourceRevision: committed.recipe.sourceRevision } });
+  const before = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
+  const client = join(root, 'packages/client/src');
+  await mkdir(client, { recursive: true });
+  await writeFile(join(client, 'client-api.ts'), 'export const browserChange = true;\n');
+  expect(await buildIdentity(INDEXED_PRODUCT, coverageHash, { root })).toEqual(before);
+  const git = promisify(execFile);
+  await git('git', ['add', 'packages/client'], { cwd: root });
+  await git('git', ['-c', 'user.name=Source test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'client-only'], { cwd: root });
+  const committed = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
+  expect(committed.recipe.sourceRevision).not.toBe(before.recipe.sourceRevision);
+  expect(committed).toEqual({ ...before, recipe: { ...before.recipe, sourceRevision: committed.recipe.sourceRevision } });
 
-    const lock = 'updated workspace lockfile\n';
-    await writeFile(join(root, 'pnpm-lock.yaml'), lock);
-    const after = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
-    expect(after.components).toEqual(before.components);
-    expect(after.recipe.lockHash).toBe(sha256(lock));
-    expect(after.recipe.hash).not.toBe(before.recipe.hash);
-    expect(after.recipe.sourceDirty).toBe(true);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  const lock = 'updated workspace lockfile\n';
+  await writeFile(join(root, 'pnpm-lock.yaml'), lock);
+  const after = await buildIdentity(INDEXED_PRODUCT, coverageHash, { root });
+  expect(after.components).toEqual(before.components);
+  expect(after.recipe.lockHash).toBe(sha256(lock));
+  expect(after.recipe.hash).not.toBe(before.recipe.hash);
+  expect(after.recipe.sourceDirty).toBe(true);
 });
 
 it.each([MODEL_CONFIG_PATH, 'packages/contracts/schemas/wrf-zarr-v3.schema.json'])('binds %s into the recipe independently of science', async path => {
   const root = await sourceFixture('linear-rgb');
-  try {
-    const before = await buildIdentity(INDEXED_PRODUCT, 'a'.repeat(64), { root });
-    await writeFile(join(root, path), '{"changed":true}\n');
-    const after = await buildIdentity(INDEXED_PRODUCT, 'a'.repeat(64), { root });
-    expect(after.components.contracts).not.toBe(before.components.contracts);
-    expect(after.components.configuration).toBe(before.components.configuration);
-    expect(after.recipe.hash).not.toBe(before.recipe.hash);
-    expect(after.scienceHash).toBe(before.scienceHash);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  const before = await buildIdentity(INDEXED_PRODUCT, 'a'.repeat(64), { root });
+  await writeFile(join(root, path), '{"changed":true}\n');
+  const after = await buildIdentity(INDEXED_PRODUCT, 'a'.repeat(64), { root });
+  expect(after.components.contracts).not.toBe(before.components.contracts);
+  expect(after.components.configuration).toBe(before.components.configuration);
+  expect(after.recipe.hash).not.toBe(before.recipe.hash);
+  expect(after.scienceHash).toBe(before.scienceHash);
 });
 
 it('keeps every hashed recipe input under the producer source paths', () => {

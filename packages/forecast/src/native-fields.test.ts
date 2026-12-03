@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { CLOUD_SUPPORT_MASK, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID,
-  setBit, sparseCoverageFromDense, sparseCoverageLookup, type CoverageMask, type Grid, type LayerId } from '@av/contracts';
+  sparseCoverageFromDense, sparseCoverageLookup, type LayerId } from '@av/contracts';
+import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { requiredAuxiliaryFields } from './direct-scalars.js';
 import { deriveFrame } from './frame.js';
@@ -12,13 +13,11 @@ import type { AuxField } from './inputs.js';
 const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0 } as const;
 
 function fixture(hour = 12) {
-  const grid: Grid = { kind: 'regular-latlon', earthRadiusM: 6371229, width: 32, height: 2,
-    lon0: 0, lat0: 1, dx: 0.1, dy: -0.1, wrapLongitude: false };
+  const grid = latlon({ width: 32, height: 2, lat0: 1, dx: 0.1, dy: -0.1 });
   const active = Uint32Array.of(0, 16, 32, 48), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, 1);
   const values = (value: number) => new Float32Array(active.length).fill(value);
   const aux = (value: number): AuxField => ({ values: values(value), missing: new Uint8Array(active.length) });
-  const mask: CoverageMask = { grid, output: new Uint8Array(8), halo: new Uint8Array(8), tiles: Uint8Array.of(1), maxZoom: 0 };
-  for (const index of active) setBit(mask.output, index);
+  const mask = cellMask(grid, index => active.includes(index) ? 1 : 0);
   const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
   frame.temp2mK.fill(298.15);
   frame.hgtM = [200, 600, 1200, 1800].map(values);
@@ -36,16 +35,12 @@ it('emits synoptic fields, LCL and PBL winds through darkness while skipping con
   const { frame, mask, coverage } = fixture(3);
   const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
   const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
-  for (const layer of ['sfc-temp-c', 'sfc-dewpoint-c', 'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const) {
-    expect(fields[layer]!.flags[slot] & STATUS_MASK).toBe(STATUS_VALID);
-    expect(Number.isFinite(fields[layer]!.values[slot])).toBe(true);
-  }
-  expect(fields['thermal-velocity']!.values[slot]).toBe(0);
-  expect(fields['thermal-top-msl']!.values[slot]).toBe(100);
-  expect(fields['thermal-velocity']!.flags[slot] & CLOUD_SUPPORT_MASK).toBe(0);
-  expect(fields['usable-lift-agl']!.flags[0]).toBe(STATUS_NO_LIFT);
-  expect(fields['precip-rate']!.flags[0]).toBe(STATUS_VALID);
-  expect(fields['precip-rate']!.values[0]).toBe(3);
+  const synoptic = ['sfc-temp-c', 'sfc-dewpoint-c', 'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const;
+  expect(synoptic.map(layer => [fields[layer]!.flags[slot]! & STATUS_MASK, Number.isFinite(fields[layer]!.values[slot])]))
+    .toEqual(synoptic.map(() => [STATUS_VALID, true]));
+  expect([fields['thermal-velocity']!.values[slot], fields['thermal-top-msl']!.values[slot], fields['thermal-velocity']!.flags[slot]! & CLOUD_SUPPORT_MASK,
+    fields['usable-lift-agl']!.flags[0], fields['precip-rate']!.flags[0], fields['precip-rate']!.values[0]])
+    .toEqual([0, 100, 0, STATUS_NO_LIFT, STATUS_VALID, 3]);
 });
 
 it.each(['surface-temperature', 'level-temperature', 'level-height', 'surface-pressure', 'surface-humidity', 'flux'] as const)(
@@ -60,19 +55,13 @@ it.each(['surface-temperature', 'level-temperature', 'level-height', 'surface-pr
     const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
     const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
     const missingColumn = ['surface-temperature', 'level-temperature', 'level-height'].includes(missing);
-    expect(fields['thermal-top-msl']!.flags[slot] & STATUS_MASK).toBe(missingColumn ? STATUS_UNAVAILABLE : STATUS_VALID);
-    expect(fields['thermal-velocity']!.flags[slot] & STATUS_MASK).toBe(missing === 'flux' ? STATUS_VALID : STATUS_UNAVAILABLE);
-    if (missingColumn) expect(fields['thermal-top-msl']!.values[slot]).toBeNaN();
-    else expect(fields['thermal-top-msl']!.values[slot]).toBe(100);
-    if (missing === 'flux') expect(fields['thermal-velocity']!.values[slot]).toBe(0);
-    else expect(fields['thermal-velocity']!.values[slot]).toBeNaN();
-    expect(fields['wind-10m-u']!.flags[slot]).toBe(STATUS_VALID);
-    expect(fields['wind-10m-u']!.values[slot]).toBe(3);
-    expect(fields['cloud-cover-total']!.values[slot]).toBe(60);
-    expect(fields['precip-rate']!.values[0]).toBe(3);
-    expect(fields['usable-lift-agl']!.flags[0]).toBe(STATUS_NO_LIFT);
-    expect(fields['sfc-temp-c']!.flags[slot]).toBe(missing === 'surface-temperature' ? STATUS_UNAVAILABLE : STATUS_VALID);
-    expect(fields['bl-mean-wind-u']!.flags[slot]).toBe(missing === 'level-height' ? STATUS_UNAVAILABLE : STATUS_VALID);
+    const status = (unavailable: boolean) => unavailable ? STATUS_UNAVAILABLE : STATUS_VALID;
+    expect([fields['thermal-top-msl']!.flags[slot]! & STATUS_MASK, fields['thermal-velocity']!.flags[slot]! & STATUS_MASK,
+      fields['thermal-top-msl']!.values[slot], fields['thermal-velocity']!.values[slot]])
+      .toEqual([status(missingColumn), status(missing !== 'flux'), missingColumn ? NaN : 100, missing === 'flux' ? 0 : NaN]);
+    expect([fields['wind-10m-u']!.flags[slot], fields['wind-10m-u']!.values[slot], fields['cloud-cover-total']!.values[slot], fields['precip-rate']!.values[0],
+      fields['usable-lift-agl']!.flags[0], fields['sfc-temp-c']!.flags[slot], fields['bl-mean-wind-u']!.flags[slot]])
+      .toEqual([STATUS_VALID, 3, 60, 3, STATUS_NO_LIFT, status(missing === 'surface-temperature'), status(missing === 'level-height')]);
   }
 );
 
@@ -151,10 +140,8 @@ it('preserves per-field missingness without erasing independent surface observat
   frame.missing.surfacePressure[0] = 1;
   const fields = deriveFrame(frame, mask, { layers: ['wind-10m-u', 'wind-10m-v', 'sfc-temp-c', 'surface-lcl-msl'], nativeCoverage: coverage });
   const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
-  expect(fields['wind-10m-u']!.flags[slot]).toBe(STATUS_UNAVAILABLE);
-  expect(fields['surface-lcl-msl']!.flags[slot]).toBe(STATUS_UNAVAILABLE);
-  expect(fields['wind-10m-v']!.flags[slot]).toBe(STATUS_VALID);
-  expect(fields['sfc-temp-c']!.flags[slot]).toBe(STATUS_VALID);
+  expect((['wind-10m-u', 'surface-lcl-msl', 'wind-10m-v', 'sfc-temp-c'] as const).map(layer => fields[layer]!.flags[slot]))
+    .toEqual([STATUS_UNAVAILABLE, STATUS_UNAVAILABLE, STATUS_VALID, STATUS_VALID]);
 });
 
 it('preserves lift float bytes when adding native diagnostics and cloud support', () => {
@@ -163,7 +150,8 @@ it('preserves lift float bytes when adding native diagnostics and cloud support'
   const enriched = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
   for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
     expect(new Uint8Array(enriched[layer]!.values.buffer)).toEqual(new Uint8Array(baseline[layer]!.values.buffer));
-    for (const index of frame.activeIndices) expect(enriched[layer]!.flags[index]! & ~CLOUD_SUPPORT_MASK).toBe(baseline[layer]!.flags[index]);
+    const active = [...frame.activeIndices];
+    expect(active.map(index => enriched[layer]!.flags[index]! & ~CLOUD_SUPPORT_MASK)).toEqual(active.map(index => baseline[layer]!.flags[index]));
   }
 });
 
@@ -174,9 +162,7 @@ it('retains complete nighttime profiles per covered cell with independent option
   const reader = prepareNativeProfiles(frame, coverage);
   for (let i = 0; i < frame.activeIndices.length; i++) {
     const profile = readProfileRecord(reader.readRecord(frame.activeIndices[i]!));
-    expect(profile.status).toBe('valid');
-    expect(profile.modelTerrainM).toBe(100);
-    expect(profile.surfacePressureHpa).toBe(1000);
+    expect(profile).toMatchObject({ status: 'valid', modelTerrainM: 100, surfacePressureHpa: 1000 });
     expect(profile.levels).toHaveLength(4);
     if (i === 1) expect(profile.levels[2]).toMatchObject({ temperatureC: null, uWindMps: 6 });
     expect(profile.levels[0]!.uWindMps).toBe(4);
@@ -218,25 +204,15 @@ it('keeps zero, missing, and out-of-range weather scalars independent of precipi
     const index = frame.activeIndices[ordinal]!;
     return sparseCoverageLookup(coverage, index % 32, Math.floor(index / 32))!.offset;
   };
-  expect(fields['cloud-cover-total']!.values[slot(0)]).toBe(0);
-  expect(fields['cloud-cover-total']!.flags[slot(0)] & STATUS_MASK).toBe(STATUS_VALID);
-  expect(fields['cloud-cover-total']!.values[slot(1)]).toBe(100);
-  expect(fields['cloud-cover-total']!.flags[slot(1)] & STATUS_MASK).toBe(STATUS_VALID);
-  expect(fields['cloud-cover-total']!.flags[slot(2)] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
-  expect(fields['cloud-cover-total']!.flags[slot(3)] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
-  expect(fields['cloud-cover-low']!.flags[slot(0)] & STATUS_MASK).toBe(STATUS_VALID);
-  expect(fields['cloud-cover-low']!.values[slot(1)]).toBeCloseTo(-1e-4, 8);
-  expect(fields['cloud-cover-low']!.flags[slot(2)] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
-  expect(fields['cape-jkg']!.values[slot(0)]).toBe(0);
-  expect(fields['cape-jkg']!.values[slot(1)]).toBe(1e7);
-  expect(fields['cape-jkg']!.flags[slot(1)] & STATUS_MASK).toBe(STATUS_VALID);
-  expect(fields['cape-jkg']!.flags[slot(2)] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
-  expect(scalarRejections['cloud-cover-total']).toBe(1);
-  expect(scalarRejections['cloud-cover-low']).toBe(1);
-  expect(scalarRejections['cape-jkg']).toBe(1);
-  expect(scalarRejections['precip-rate']).toBe(1);
-  expect(fields['precip-rate']!.values[0]).toBe(3);
-  expect(fields['precip-rate']!.flags[0]).toBe(STATUS_VALID);
-  expect(fields['precip-rate']!.flags[frame.activeIndices[2]!] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
-  expect(fields['precip-rate']!.flags[frame.activeIndices[3]!] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
+  const status = (layer: LayerId, ordinal: number) => fields[layer]!.flags[slot(ordinal)]! & STATUS_MASK;
+  const value = (layer: LayerId, ordinal: number) => fields[layer]!.values[slot(ordinal)];
+  expect([value('cloud-cover-total', 0), status('cloud-cover-total', 0), value('cloud-cover-total', 1), status('cloud-cover-total', 1),
+    status('cloud-cover-total', 2), status('cloud-cover-total', 3), status('cloud-cover-low', 0), value('cloud-cover-low', 1), status('cloud-cover-low', 2),
+    value('cape-jkg', 0), value('cape-jkg', 1), status('cape-jkg', 1), status('cape-jkg', 2)])
+    .toEqual([0, STATUS_VALID, 100, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE, STATUS_VALID, expect.closeTo(-1e-4, 8), STATUS_UNAVAILABLE,
+      0, 1e7, STATUS_VALID, STATUS_UNAVAILABLE]);
+  expect(scalarRejections).toEqual({ 'cloud-cover-total': 1, 'cloud-cover-low': 1, 'cape-jkg': 1, 'precip-rate': 1 });
+  const rain = fields['precip-rate']!;
+  expect([rain.values[0], rain.flags[0], rain.flags[frame.activeIndices[2]!]! & STATUS_MASK, rain.flags[frame.activeIndices[3]!]! & STATUS_MASK])
+    .toEqual([3, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE]);
 });

@@ -1,7 +1,6 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { gridSchema, manifestV5Schema, type Grid, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { packedCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, readProfileRecord, sampleCells } from '@av/forecast';
@@ -16,14 +15,10 @@ import type { ForecastProvider } from './provider.js';
 import { assertValidatedBuild, sha256 } from './validate.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
 import golden from './whole-domain/fixtures/golden-parity.json' with { type: 'json' };
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
-const roots: string[] = [];
-async function temporaryRoot() {
-  const root = await mkdtemp(join(tmpdir(), 'av-whole-domain-parity-'));
-  roots.push(root);
-  return root;
-}
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+const tempRoot = temporaryRoots();
+
 const CYCLE = '2026-06-21T12:00:00.000Z';
 const wrapping: Grid = { kind: 'regular-latlon', width: 18, height: 3, earthRadiusM: 6371229, lon0: -180, lat0: 72, dx: 20, dy: -1, wrapLongitude: true };
 const regional: Grid = { ...wrapping, width: 3, lon0: 10, dx: 1, wrapLongitude: false };
@@ -37,7 +32,7 @@ function configured(model: string, grid: Grid, bounds: ProductDefinition['bounds
 }
 
 it('rejects invalid product shapes before opening a provider or writing coverage', async () => {
-  const out = await temporaryRoot(), product = configured('gfs', regional, [10, 70, 12, 72]), mask = denseFixtureMask(product, regional);
+  const out = await tempRoot('whole-domain-parity'), product = configured('gfs', regional, [10, 70, 12, 72]), mask = denseFixtureMask(product, regional);
   const open = vi.fn<ForecastProvider['open']>(async () => { throw new Error('Provider must not open'); });
   const provider = { id: 'fixture', provider: 'Synthetic', maxLevels: 3, open };
   const invalid = [
@@ -52,16 +47,14 @@ it('rejects invalid product shapes before opening a provider or writing coverage
   expect(await readdir(out)).toEqual([]);
 });
 
-async function readManifest(path: string) {
-  return manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
-}
+const readManifest = async (path: string) => manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
 
 it.each([
   { model: 'gfs', grid: wrapping, bounds: [-180, 70, 180, 72], lat: 71.5, lon: 179 },
   { model: 'icon-eu', grid: regional, bounds: [10, 70, 12, 72], lat: 71.5, lon: 10.5 },
   { model: 'rrfs', grid: gridSchema.parse(lambert.grid), bounds: [-180, -85, 180, 85], lat: 45, lon: -90 }
 ] satisfies { model: keyof typeof golden.models; grid: Grid; bounds: ProductDefinition['bounds']; lat: number; lon: number }[])('preserves $model scalar records, profiles and pixels from the baseline through sharded assembly', async ({ model, grid, bounds, lat, lon }) => {
-  const serial = await temporaryRoot(), parallel = await temporaryRoot();
+  const serial = await tempRoot('whole-domain-parity'), parallel = await tempRoot('whole-domain-parity');
   const product = configured(model, grid, bounds), mask = denseFixtureMask(product, grid);
   const close = vi.fn(async () => {});
   const provider: ForecastProvider = { id: 'fixture', provider: 'Synthetic', maxLevels: 3, async open({ activeIndices }) {

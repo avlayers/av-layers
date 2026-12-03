@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { LAYERS, MAX_SAMPLE_POINTS, MAX_SAMPLE_RANGE_BYTES, layerSurface, multiPointSampleResponseSchema, sampleResponseV5Schema } from '@av/contracts';
 import { serveSample, serveSamples } from '../src/sample';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
+import { gate, rangeCalls, sha256Hex } from '../../../tests/api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -15,12 +15,28 @@ function batch(fixture: Fixture, points: string, selection = '', signal?: AbortS
   const url = new URL(`https://api.test/v1/models/gfs/runs/${fixture.buildId}/samples?points=${points}${selection}`);
   return serveSamples(new Request(url, { signal }), fixture.bucket, { waitUntil() {}, responseCacheEnabled: false }, fixture.manifest, url);
 }
-const numericReads = (fixture: Fixture) => fixture.get.mock.calls.filter(([, options]) => options?.range);
+const numericReads = (fixture: Fixture) => rangeCalls(fixture.get);
+const rangeBytes = (fixture: Fixture) => numericReads(fixture).reduce((total, [, options]) => total + options!.range!.length, 0);
+const coords = (points: { lat: number; lon: number }[]) => points.map(({ lat, lon }) => `${lat},${lon}`).join(';');
+const expectDrained = (...fixtures: Fixture[]) => {
+  for (const fixture of fixtures) expect(coverageMemory(fixture.bucket).leaseRefs).toBe(0);
+  expect(inFlightAllocationBytes()).toBe(0);
+};
+/** Holds `get` calls matching `hold` until `release()`; `opened` resolves at the first. */
+function holdGet(fixture: Fixture, match: (key: string, range: boolean) => boolean) {
+  const held = { ...gate(), active: 0, peak: 0 }, original = fixture.get.getMockImplementation()!;
+  fixture.get.mockImplementation(async (key, options) => {
+    if (!match(key, Boolean(options?.range))) return original(key, options);
+    held.active++; held.peak = Math.max(held.peak, held.active); held.open();
+    try { await held.released; return await original(key, options); } finally { held.active--; }
+  });
+  return held;
+}
 
 async function body(response: Response) {
   expect(response.status).toBe(200);
   const bytes = await response.arrayBuffer();
-  expect(response.headers.get('etag')).toBe(`"${createHash('sha256').update(new Uint8Array(bytes)).digest('hex')}"`);
+  expect(response.headers.get('etag')).toBe(`"${sha256Hex(new Uint8Array(bytes))}"`);
   return multiPointSampleResponseSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
 }
 
@@ -45,8 +61,7 @@ describe('version-5 batch samples', () => {
     expect(result.points[0]!.sample).toEqual(result.points[2]!.sample);
     for (const { sample } of result.points) expect(sample.frames[0]!.layers['precip-rate']!.value).toBeCloseTo(7);
     expect(numericReads(fixture)).toHaveLength(1);
-    expect(coverageMemory(fixture.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expectDrained(fixture);
   });
 
   it('serves all 64 duplicate points from a single numeric range', async () => {
@@ -90,9 +105,6 @@ describe('version-5 batch samples', () => {
     await expect(batch(fixture, '9,-180', '&layers=cloud-cover-total')).rejects.toMatchObject({ status: 404, code: 'unknown-layer' });
     expect(fixture.get).not.toHaveBeenCalled();
   });
-
-
-
   it('serves published sample-only channels through the shared scalar and batch engine', async () => {
     const fixture = createV5Fixture(), layer = 'cloud-cover-total';
     fixture.manifest.layers = [layer]; fixture.manifest.surfaces = [fixture.native.surface];
@@ -109,11 +121,10 @@ describe('version-5 batch samples', () => {
   it('narrows scattered single-hour queries inside the combined byte budget', async () => {
     const fixture = createV5Fixture({ frameHours: Array.from({ length: 85 }, (_, index) => index + 1) });
     const points = Array.from({ length: 64 }, (_, index) => finePoint(index % 16 * 4 + 0.25, 16.25 + Math.floor(index / 16)));
-    const result = await body(await batch(fixture, points.map(({ lat, lon }) => `${lat},${lon}`).join(';'), '&layers=usable-lift-msl'));
+    const result = await body(await batch(fixture, coords(points), '&layers=usable-lift-msl'));
     expect(result.points).toHaveLength(64);
-    expect(numericReads(fixture).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
-    expect(coverageMemory(fixture.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expect(rangeBytes(fixture)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
+    expectDrained(fixture);
   });
 
   it('keeps compacted timeline and scattered point values identical to one-frame groups', async () => {
@@ -124,19 +135,17 @@ describe('version-5 batch samples', () => {
     const layers = ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'thermal-velocity', 'thermal-top-msl',
       'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'wind-10m-u', 'wind-10m-v', 'cloud-cover-total'];
     const points = Array.from({ length: 8 }, (_, index) => finePoint(index * 8 + 1.25, 16.5));
-    const coordinates = points.map(({ lat, lon }) => `${lat},${lon}`).join(';');
+    const coordinates = coords(points);
     const selection = `&frame=h020&layers=${layers.join(',')}`;
     expect(await body(await batch(packed, coordinates, selection))).toEqual(await body(await batch(hourly, coordinates, selection)));
-    const ranges = numericReads(packed);
-    expect(ranges.reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
+    expect(rangeBytes(packed)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
     packed.get.mockClear(); hourly.get.mockClear();
     const point = `${points[0]!.lat},${points[0]!.lon}`;
     const timeline = `&frame=${packed.manifest.frames.slice(0, 23).map(frame => frame.id).join(',')}&layers=${layers.join(',')}`;
     expect(await body(await batch(packed, point, timeline))).toEqual(await body(await batch(hourly, point, timeline)));
     expect(numericReads(packed).length).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
-    expect(numericReads(packed).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThan(12_500);
-    expect(coverageMemory(packed.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expect(rangeBytes(packed)).toBeLessThan(12_500);
+    expectDrained(packed);
   });
 
   it('reads sparse hours for 64 points without copying intervening channels', async () => {
@@ -145,12 +154,11 @@ describe('version-5 batch samples', () => {
     const packed = createGroupedV5Fixture({ groups: [hours], nativeLayers });
     const hourly = createGroupedV5Fixture({ groups: hours.map(hour => [hour]), nativeLayers });
     const points = Array.from({ length: 64 }, (_, index) => nativePoint(index % 16 * 2 + 0.25, 8.25 + Math.floor(index / 16) % 3 + (index >= 48 ? 0.1 : 0)));
-    const coordinates = points.map(({ lat, lon }) => `${lat},${lon}`).join(';');
+    const coordinates = coords(points);
     const selection = '&frame=h001,h024&layers=wind-10m-u';
     expect(await body(await batch(packed, coordinates, selection))).toEqual(await body(await batch(hourly, coordinates, selection)));
-    expect(numericReads(packed).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThan(12_500);
-    expect(coverageMemory(packed.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expect(rangeBytes(packed)).toBeLessThan(12_500);
+    expectDrained(packed);
   });
 
   it('preserves samples across compacted f024/f027 groups on the complete 40-frame axis', async () => {
@@ -165,7 +173,7 @@ describe('version-5 batch samples', () => {
     const hourly = createGroupedV5Fixture({ groups: hours.map(hour => [hour]), nativeLayers, nativeValue });
     const points = [finePoint(4, 17), finePoint(5, 17), nativePoint(31.75, 8.35), nativePoint(0, 9), nativePoint(16, 9)];
     const layers = 'usable-lift-msl,usable-lift-agl,thermal-velocity,wind-10m-u,wind-10m-v';
-    const selection = `&frame=h024,h027&layers=${layers}`, coordinates = points.map(({ lat, lon }) => `${lat},${lon}`).join(';');
+    const selection = `&frame=h024,h027&layers=${layers}`, coordinates = coords(points);
     const result = await body(await batch(packed, coordinates, selection));
     expect(result).toEqual(await body(await batch(hourly, coordinates, selection)));
     expect(result.points[0]!.sample.frames.map(frame => frame.layers['usable-lift-msl']!.status)).toEqual(['no-usable-lift', 'no-usable-lift']);
@@ -174,54 +182,38 @@ describe('version-5 batch samples', () => {
     expect(result.points[4]!.sample.frames[1]!.layers['wind-10m-v']).toMatchObject({ value: 0, status: 'valid' });
     expect(result.points[0]!.sample.frames.map(frame => frame.intervalStart)).toEqual([23, 26].map(hour => new Date(NOW + hour * 3_600_000).toISOString()));
     for (const surface of packed.manifest.surfaces) for (const shard of surface.samples.shards) expect(numericReads(packed).some(([key]) => key === shard.key)).toBe(true);
-    expect(numericReads(packed).reduce((total, [, options]) => total + options!.range!.length, 0)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
+    expect(rangeBytes(packed)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
     const point = points[2]!, url = new URL(`https://api.test/v1/models/gfs/runs/${packed.buildId}/sample?lat=${point.lat}&lon=${point.lon}${selection}`);
     const single = await serveSample(new Request(url), packed.bucket, { waitUntil() {}, responseCacheEnabled: false }, packed.manifest, url);
     expect(sampleResponseV5Schema.parse(await single.json())).toEqual(result.points[2]!.sample);
-    for (const fixture of [packed, hourly]) expect(coverageMemory(fixture.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expectDrained(packed, hourly);
   });
 
   it('limits frame-group reads to eight and drains every lease', async () => {
-    const fixture = createGroupedV5Fixture({ groups: [[1], [2], [3], [4], [5], [6]] });
-    const original = fixture.get.getMockImplementation()!;
-    let active = 0, peak = 0, release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    fixture.get.mockImplementation(async (key, options) => {
-      if (!options?.range) return original(key, options);
-      active++; peak = Math.max(peak, active);
-      try { await gate; return await original(key, options); } finally { active--; }
-    });
+    const fixture = createGroupedV5Fixture({ groups: [[1], [2], [3], [4], [5], [6]] }), held = holdGet(fixture, (_key, range) => range);
     const pending = batch(fixture, '9,-180;8.9,-179.9', '&frame=all');
-    try { await vi.waitFor(() => expect(active).toBe(8)); } finally { release(); }
+    try { await vi.waitFor(() => expect(held.active).toBe(8)); } finally { held.release(); }
     const result = await body(await pending);
     expect(result.points.every(({ sample }) => sample.frames.length === 6)).toBe(true);
-    expect(peak).toBe(8);
-    expect(peak).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
-    expect(active).toBe(0);
-    expect(coverageMemory(fixture.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expect(held.peak).toBe(8);
+    expect(held.peak).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
+    expect(held.active).toBe(0);
+    expectDrained(fixture);
   });
 
   it('drains a successful sibling coverage load after another surface fails', async () => {
-    const fixture = createV5Fixture(), original = fixture.get.getMockImplementation()!;
-    let started!: () => void, release!: () => void;
-    const reading = new Promise<void>(resolve => { started = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
-    fixture.get.mockImplementation(async (key, options) => {
-      if (key === fixture.native.surface.coverage.maskKey) return null;
-      if (key === fixture.fine.surface.coverage.maskKey) { started(); await gate; }
-      return original(key, options);
-    });
+    const fixture = createV5Fixture(), held = holdGet(fixture, key => key === fixture.fine.surface.coverage.maskKey);
+    const holding = fixture.get.getMockImplementation()!;
+    fixture.get.mockImplementation(async (key, options) => key === fixture.native.surface.coverage.maskKey ? null : holding(key, options));
     const owners: Promise<unknown>[] = [], url = new URL(`https://api.test/v1/models/gfs/runs/${fixture.buildId}/samples?points=9,-180`);
     const pending = serveSamples(new Request(url), fixture.bucket, { waitUntil: promise => { owners.push(promise); }, responseCacheEnabled: false }, fixture.manifest, url);
     void pending.catch(() => {});
-    await reading;
+    await held.opened;
     await vi.waitFor(() => expect(coverageMemory(fixture.bucket).leaseRefs).toBe(1));
-    release();
+    held.release();
     await expect(pending).rejects.toThrow('Coverage descriptor missing');
     await Promise.allSettled(owners);
-    expect(coverageMemory(fixture.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expectDrained(fixture);
   });
 
   it('canonicalizes frame and layer selections while preserving point permutations', async () => {
@@ -235,24 +227,17 @@ describe('version-5 batch samples', () => {
   });
 
   it('cancels one batch waiter while retaining the shared range and coverage for a survivor', async () => {
-    const fixture = createV5Fixture(), original = fixture.get.getMockImplementation()!;
-    let started!: () => void, release!: () => void;
-    const reading = new Promise<void>(resolve => { started = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
-    fixture.get.mockImplementation(async (key, options) => {
-      if (options?.range) { started(); await gate; }
-      return original(key, options);
-    });
+    const fixture = createV5Fixture(), held = holdGet(fixture, (_key, range) => range);
     const controller = new AbortController(), first = batch(fixture, '9,-180;8.9,-179.9', '&layers=precip-rate', controller.signal);
     const second = batch(fixture, '9,-180;8.9,-179.9', '&layers=precip-rate');
-    await reading;
+    await held.opened;
     await vi.waitFor(() => expect(coverageMemory(fixture.bucket).leaseRefs).toBe(2));
     controller.abort(new Error('batch cancelled'));
     await expect(first).rejects.toThrow('batch cancelled');
     expect(coverageMemory(fixture.bucket).leaseRefs).toBe(1);
-    release();
+    held.release();
     expect((await body(await second)).points).toHaveLength(2);
     expect(numericReads(fixture)).toHaveLength(1);
-    expect(coverageMemory(fixture.bucket).leaseRefs).toBe(0);
-    expect(inFlightAllocationBytes()).toBe(0);
+    expectDrained(fixture);
   });
 });

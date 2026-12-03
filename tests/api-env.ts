@@ -1,0 +1,94 @@
+/** Fake Worker bindings, requests and R2 objects for API tests. Every call returns fresh objects. */
+import { createHash } from 'node:crypto';
+import { vi } from 'vitest';
+import type { createApp } from '../apps/api/src/index';
+
+type App = ReturnType<typeof createApp>;
+type Limit = (options: { key: string }) => Promise<{ success: boolean }>;
+type ApiBindings = {
+  BUCKET: R2Bucket; SAMPLE_RATE_LIMITER: { limit: Limit }; NUMERIC_RATE_LIMITER?: { limit: Limit };
+  AV_LOCAL_DEVELOPMENT?: string; AV_DEPLOYMENT_ID?: string; AV_REQUEST_METRICS?: string; AV_RESPONSE_CACHE?: string;
+};
+
+export const encodeJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+export const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+/** A one-chunk body stream. */
+export const bodyOf = (bytes: Uint8Array) => new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } });
+
+/** A whole R2 object body for `bytes`, or null when absent. */
+export const r2Object = (bytes: Uint8Array | undefined) => bytes ? { size: bytes.length, body: bodyOf(bytes) } : null;
+
+/** Stores a fixture's edited manifest under its build key. */
+export const storeManifest = ({ objects, manifest }: { objects: Map<string, Uint8Array>; manifest: { model: string; buildId: string } }) =>
+  objects.set(`builds/${manifest.model}/${manifest.buildId}/manifest.json`, encodeJson(manifest));
+
+type Published = { objects: Map<string, Uint8Array>; shardSha: Map<string, string>; manifest: { model: string; buildId: string; cycle: string; expiresAt: string } };
+/** Copies `earlier` builds' objects into `target` and points its catalog at all of them, in order, with `target` latest. */
+export function retainBuilds(target: Published, earlier: Published[]) {
+  for (const fixture of earlier) {
+    for (const [key, value] of fixture.objects) if (!key.startsWith('catalog/')) target.objects.set(key, value);
+    for (const [key, value] of fixture.shardSha) target.shardSha.set(key, value);
+  }
+  const { model, buildId } = target.manifest;
+  target.objects.set(`catalog/${model}/latest.json`, encodeJson({ version: 1, model, latestBuildId: buildId,
+    retained: [...earlier, target].map(({ manifest }) => ({ buildId: manifest.buildId, cycle: manifest.cycle, expiresAt: manifest.expiresAt,
+      manifestKey: `builds/${model}/${manifest.buildId}/manifest.json` })) }));
+}
+
+/** `product` with its east bound moved 1° west, which no retained build admits. */
+export const narrowBounds = <P extends { bounds: readonly [number, number, number, number] }>(product: P): P =>
+  ({ ...product, bounds: [product.bounds[0], product.bounds[1], product.bounds[2] - 1, product.bounds[3]] });
+
+/** Zeroed per-request cost counters. */
+export const requestMetrics = () => ({ r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 });
+
+/** A rate limiter spy that answers every call with `success`. */
+export const limiter = (success = true) => ({ limit: vi.fn<Limit>(async () => ({ success })) });
+
+/** Worker bindings over `bucket` with an admitting sample limiter. */
+export const workerEnv = (bucket: unknown, extra: Partial<ApiBindings> = {}): ApiBindings =>
+  ({ BUCKET: bucket as R2Bucket, SAMPLE_RATE_LIMITER: limiter(), ...extra });
+
+/** A `waitUntil` context whose background work `settle()` awaits. */
+export function waitContext() {
+  const owners: Promise<unknown>[] = [];
+  const ctx = { waitUntil(promise: Promise<unknown>) { owners.push(promise); }, passThroughOnException() {}, props: {} };
+  return { ctx, owners, settle: async () => { while (owners.length) await Promise.all(owners.splice(0)); } };
+}
+
+/** A request to the API from client `ip` (omitted when null) unless the caller sets cf-connecting-ip. */
+export function apiRequest(path: string, init: RequestInit = {}, { origin = 'https://api.test', ip = '192.0.2.1' as string | null } = {}) {
+  const headers = new Headers(init.headers);
+  if (ip && !headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', ip);
+  return new Request(`${origin}${path}`, { ...init, headers });
+}
+
+/** Fetches `path` from `app` with `env`, then settles the background work it queued. */
+export async function fetchApi(app: App, path: string, env: ApiBindings,
+  { init, origin, ip, ctx = waitContext() }: { init?: RequestInit; origin?: string; ip?: string | null; ctx?: ReturnType<typeof waitContext> } = {}) {
+  const response = await app.fetch(apiRequest(path, init, { origin, ip }), env, ctx.ctx);
+  await ctx.settle();
+  return response;
+}
+
+/** Resolves when `open()` is called; `release()` frees a gate the test awaits elsewhere. */
+export function gate() {
+  let open!: () => void, release!: () => void;
+  const opened = new Promise<void>(resolve => { open = resolve; }), released = new Promise<void>(resolve => { release = resolve; });
+  return { opened, open, released, release };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each fixture spy has its own object shape
+type Get = (key: string, options?: { range?: { offset: number; length: number } }) => Promise<any>;
+
+/** Wraps a fixture's `get` spy: `wrap(object, key, options, original)` may replace any object it returns. */
+export function wrapGet<F extends Get>(get: { getMockImplementation(): F | undefined; mockImplementation(fn: F): unknown },
+  wrap: (object: Awaited<ReturnType<F>>, key: string, options: Parameters<F>[1], original: F) => unknown) {
+  const original = get.getMockImplementation()!;
+  get.mockImplementation((async (key, options) => wrap(await original(key, options), key, options, original)) as F);
+  return original;
+}
+
+/** Range reads recorded by a fixture's `get` spy. */
+export const rangeCalls = <T extends [string, { range?: unknown }?]>(get: { mock: { calls: T[] } }) =>
+  get.mock.calls.filter(([, options]) => options?.range);

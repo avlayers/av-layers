@@ -1,33 +1,32 @@
 import { expect, it, vi } from 'vitest';
 import { deriveLift, ReconstructedProfileWorkspace, type ColumnInput } from './index.js';
 
+const knots = (...rows: [number, number][]) => rows.map(([heightM, temperatureC]) => ({ heightM, temperatureC }));
+
 function donor(): ColumnInput {
   return { terrainM: 1500, surfaceTemperatureC: 20, surfacePressureHpa: 900,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0,
-    levels: [{ heightM: 2500, temperatureC: 14 }, { heightM: 3000, temperatureC: 11 }, { heightM: 3500, temperatureC: 8 }] };
+    levels: knots([2500, 14], [3000, 11], [3500, 8]) };
 }
 
 it('admits only native-valid donors and reconstructs a certified 1500 m bridge', () => {
   const input = donor(), workspace = new ReconstructedProfileWorkspace(1, 3);
-  expect(workspace.admit(0, input, 3)).toBe(true);
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1500)).toBe(true);
-  expect(workspace.levelCount).toBe(13);
-  expect(workspace.bridgeUsed).toBe(true);
+  expect([workspace.admit(0, input, 3), workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1500), workspace.levelCount,
+    workspace.bridgeUsed]).toEqual([true, true, 13, true]);
   const result = workspace.solve({ surfaceTemperatureC: 30, surfacePressureHpa: 1000,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
   expect(result.status).not.toBe('unavailable');
   expect(deriveLift({ ...input, terrainM: 0 }, 3).status).toBe('unavailable');
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, -1, 1500)).toBe(false);
-  expect(workspace.failure).toBe('belowGroundBridgeExceeded');
+  expect([workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, -1, 1500), workspace.failure]).toEqual([false, 'belowGroundBridgeExceeded']);
   expect(() => workspace.solve(input)).toThrow();
-  expect(workspace.admit(0, { ...input, levels: [input.levels[0]!, { heightM: 3600, temperatureC: 10 }] }, 2)).toBe(false);
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 1500, 1500)).toBe(false);
+  expect([workspace.admit(0, { ...input, levels: [input.levels[0]!, { heightM: 3600, temperatureC: 10 }] }, 2),
+    workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 1500, 1500)]).toEqual([false, false]);
 });
 
 it('checks an explicit ground anchor while retaining native and non-convective behavior', () => {
   const input = donor();
   expect(deriveLift({ ...input, surfaceEnvironmentTemperatureC: 21 }, 3).branch).toBe('surface-stable');
-  const neutral = { ...input, levels: [{ heightM: 2500, temperatureC: 10.2 }, { heightM: 3000, temperatureC: 5.3 }, { heightM: 3500, temperatureC: 0.4 }] };
+  const neutral = { ...input, levels: knots([2500, 10.2], [3000, 5.3], [3500, 0.4]) };
   expect(deriveLift({ ...neutral, surfaceEnvironmentTemperatureC: 20 + 1e-6 }, 3).branch).not.toBe('surface-stable');
   expect(deriveLift({ ...input, surfaceEnvironmentTemperatureC: 21, sensibleHeatFluxWm2: 0 }, 3).branch).toBe('non-convective');
   expect(deriveLift({ ...input, surfaceEnvironmentTemperatureC: -273.15 }, 3).status).toBe('unavailable');
@@ -50,10 +49,8 @@ it('validates the owned donor snapshot without rereading caller accessors', () =
   const changing = { get heightM() { return ++reads === 1 ? 3000 : 5000; }, temperatureC: 11 };
   input.levels = [input.levels[0]!, changing];
   const workspace = new ReconstructedProfileWorkspace(1, 2);
-  expect(workspace.admit(0, input, 2)).toBe(true);
-  expect(reads).toBe(1);
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 3001, 1500)).toBe(false);
-  expect(workspace.failure).toBe('unsupportedHeight');
+  expect([workspace.admit(0, input, 2), reads, workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 3001, 1500), workspace.failure])
+    .toEqual([true, 1, false, 'unsupportedHeight']);
 });
 
 it('rejects reentrant admission, reset, reconstruction, and solve during donor snapshot', () => {
@@ -74,23 +71,19 @@ it('rejects reentrant admission, reset, reconstruction, and solve during donor s
       return 14;
     }
   }] };
-  expect(workspace.admit(0, input, 1)).toBe(false);
-  expect(checkedHeight && checkedTemperature).toBe(true);
-  expect(workspace.reconstruct(slots, weights, 0, 1, 1500, 1500)).toBe(false);
-  expect(workspace.admit(0, valid, 3)).toBe(true);
+  expect([workspace.admit(0, input, 1), checkedHeight && checkedTemperature, workspace.reconstruct(slots, weights, 0, 1, 1500, 1500),
+    workspace.admit(0, valid, 3)]).toEqual([false, true, false, true]);
   const throwing = { ...valid, levels: [{ get heightM(): number { throw new Error('caller failed'); }, temperatureC: 14 }] };
   expect(() => workspace.admit(0, throwing, 1)).toThrow('caller failed');
-  expect(workspace.reconstruct(slots, weights, 0, 1, 1500, 1500)).toBe(false);
-  expect(workspace.admit(0, valid, 3)).toBe(true);
-  expect(workspace.reconstruct(slots, weights, 0, 1, 1500, 1500)).toBe(true);
+  expect([workspace.reconstruct(slots, weights, 0, 1, 1500, 1500), workspace.admit(0, valid, 3), workspace.reconstruct(slots, weights, 0, 1, 1500, 1500)])
+    .toEqual([false, true, true]);
 });
 
 it('accepts physically positive synthetic temperatures beyond native observation bounds', () => {
   const input = donor();
-  input.levels = [{ heightM: 2500, temperatureC: 60 }, { heightM: 3000, temperatureC: 58 }, { heightM: 3500, temperatureC: 56 }];
+  input.levels = knots([2500, 60], [3000, 58], [3500, 56]);
   const workspace = new ReconstructedProfileWorkspace(1, 3);
-  expect(workspace.admit(0, input, 3)).toBe(true);
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1500)).toBe(true);
+  expect([workspace.admit(0, input, 3), workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1500)]).toEqual([true, true]);
   expect(workspace.environmentAtGroundC).toBeGreaterThan(60);
   expect(workspace.solve({ surfaceTemperatureC: 50, surfacePressureHpa: 1000,
     humidity: { specificHumidityKgKg: 0.001 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 }).status).not.toBe('unavailable');
@@ -98,15 +91,11 @@ it('accepts physically positive synthetic temperatures beyond native observation
 });
 
 it('merges distinct donor heights exactly, preserving an inversion', () => {
-  const a = { ...donor(), terrainM: 0, levels: [{ heightM: 100, temperatureC: 18 },
-    { heightM: 400, temperatureC: 19 }, { heightM: 700, temperatureC: 15 }] };
-  const b = { ...donor(), terrainM: 0, levels: [{ heightM: 200, temperatureC: 17 },
-    { heightM: 400, temperatureC: 19 }, { heightM: 800, temperatureC: 14 }] };
+  const a = { ...donor(), terrainM: 0, levels: knots([100, 18], [400, 19], [700, 15]) };
+  const b = { ...donor(), terrainM: 0, levels: knots([200, 17], [400, 19], [800, 14]) };
   const workspace = new ReconstructedProfileWorkspace(2, 3);
-  expect(workspace.admit(0, a, 3)).toBe(true);
-  expect(workspace.admit(1, b, 3)).toBe(true);
-  expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000)).toBe(true);
-  expect(workspace.levelCount).toBe(4);
+  expect([workspace.admit(0, a, 3), workspace.admit(1, b, 3), workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000),
+    workspace.levelCount]).toEqual([true, true, true, 4]);
   const result = workspace.solve({ surfaceTemperatureC: 20, surfacePressureHpa: 900,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
   expect(result.branch).toBe('parcel-crossing');
@@ -116,8 +105,7 @@ it('merges distinct donor heights exactly, preserving an inversion', () => {
 
 it('distinguishes neutral and lowest-layer valley extrapolation', () => {
   const workspace = new ReconstructedProfileWorkspace(1, 3);
-  expect(workspace.admit(0, donor(), 3)).toBe(true);
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 500, 1000, 'neutral')).toBe(true);
+  expect([workspace.admit(0, donor(), 3), workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 500, 1000, 'neutral')]).toEqual([true, true]);
   const neutral = workspace.environmentAtGroundC;
   expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 500, 1000, 'lowest-layer')).toBe(true);
   expect(neutral - workspace.environmentAtGroundC).toBeCloseTo(3.8, 10);
@@ -127,36 +115,28 @@ it('refreshes admitted lapse rates for one-level, clamped and failed donors', ()
   const input = donor(), workspace = new ReconstructedProfileWorkspace(1, 3);
   const slots = Uint32Array.of(0), weights = Float64Array.of(1);
   const check = (levels: ColumnInput['levels'], lapse: number) => {
-    expect(workspace.admit(0, { ...input, levels }, levels.length)).toBe(true);
-    expect(workspace.reconstruct(slots, weights, 0, 1, 1400, 1000, 'lowest-layer')).toBe(true);
-    expect(workspace.environmentAtGroundC).toBe(levels[0]!.temperatureC + lapse * (levels[0]!.heightM - 1500) + lapse * 100);
+    expect([workspace.admit(0, { ...input, levels }, levels.length), workspace.reconstruct(slots, weights, 0, 1, 1400, 1000, 'lowest-layer'),
+      workspace.environmentAtGroundC]).toEqual([true, true, levels[0]!.temperatureC + lapse * (levels[0]!.heightM - 1500) + lapse * 100]);
   };
   check(input.levels, 0.006);
   check([{ heightM: 2500, temperatureC: 14 }], 0.0098);
   check([{ heightM: 2500, temperatureC: 14 }, { heightM: 3000, temperatureC: 16 }], 0);
   check([{ heightM: 2500, temperatureC: 14 }, { heightM: 3000, temperatureC: 4 }], 0.0098);
-  expect(workspace.admit(0, { ...input, levels: [{ heightM: 2500, temperatureC: NaN }] }, 1)).toBe(false);
-  expect(workspace.reconstruct(slots, weights, 0, 1, 1400, 1000)).toBe(false);
+  expect([workspace.admit(0, { ...input, levels: [{ heightM: 2500, temperatureC: NaN }] }, 1), workspace.reconstruct(slots, weights, 0, 1, 1400, 1000)])
+    .toEqual([false, false]);
   check(input.levels, 0.006);
   workspace.reset();
   expect(workspace.reconstruct(slots, weights, 0, 1, 1400, 1000)).toBe(false);
 });
 
 it('requires all donors at the bridge endpoint and the lowest donor top', () => {
-  const a = { ...donor(), terrainM: 0, levels: [{ heightM: 500, temperatureC: 17 },
-    { heightM: 1000, temperatureC: 14 }, { heightM: 1500, temperatureC: 11 }] };
-  const b = { ...donor(), terrainM: 0, levels: [{ heightM: 500, temperatureC: 17 },
-    { heightM: 1000, temperatureC: 14 }, { heightM: 1800, temperatureC: 10 }] };
-  const workspace = new ReconstructedProfileWorkspace(2, 3);
-  expect(workspace.admit(0, a, 3)).toBe(true);
-  expect(workspace.admit(1, b, 3)).toBe(true);
-  const slots = Uint32Array.of(0, 1), weights = Float64Array.of(0.5, 0.5);
-  expect(workspace.reconstruct(slots, weights, 0, 2, -1000, 1000)).toBe(true);
-  expect(workspace.reconstruct(slots, weights, 0, 2, -1000.01, 1000)).toBe(false);
-  expect(workspace.failure).toBe('belowGroundBridgeExceeded');
-  expect(workspace.reconstruct(slots, weights, 0, 2, 1499, 1000)).toBe(true);
-  expect(workspace.reconstruct(slots, weights, 0, 2, 1500, 1000)).toBe(false);
-  expect(workspace.failure).toBe('unsupportedHeight');
+  const a = { ...donor(), terrainM: 0, levels: knots([500, 17], [1000, 14], [1500, 11]) };
+  const b = { ...donor(), terrainM: 0, levels: knots([500, 17], [1000, 14], [1800, 10]) };
+  const workspace = new ReconstructedProfileWorkspace(2, 3), slots = Uint32Array.of(0, 1), weights = Float64Array.of(0.5, 0.5);
+  expect([workspace.admit(0, a, 3), workspace.admit(1, b, 3), workspace.reconstruct(slots, weights, 0, 2, -1000, 1000),
+    workspace.reconstruct(slots, weights, 0, 2, -1000.01, 1000), workspace.failure, workspace.reconstruct(slots, weights, 0, 2, 1499, 1000),
+    workspace.reconstruct(slots, weights, 0, 2, 1500, 1000), workspace.failure])
+    .toEqual([true, true, true, false, 'belowGroundBridgeExceeded', true, false, 'unsupportedHeight']);
 });
 
 it('rejects native out-of-range observations even when the flux is nonpositive', () => {
@@ -164,69 +144,40 @@ it('rejects native out-of-range observations even when the flux is nonpositive',
   input.sensibleHeatFluxWm2 = -100;
   input.levels = [{ heightM: 2500, temperatureC: 61 }];
   const workspace = new ReconstructedProfileWorkspace(1, 1);
-  expect(deriveLift(input, 1).status).toBe('unavailable');
-  expect(workspace.admit(0, input, 1)).toBe(false);
+  expect([deriveLift(input, 1).status, workspace.admit(0, input, 1)]).toEqual(['unavailable', false]);
 });
 
 it('exposes admitted donor top and depth at the fine terrain', () => {
   const workspace = new ReconstructedProfileWorkspace(2, 3);
-  expect(workspace.admit(0, donor(), 3)).toBe(true);
-  expect(workspace.admit(1, { ...donor(), terrainM: 500 }, 3)).toBe(false);
-  const second = { ...donor(), terrainM: 1000, levels: [
-    { heightM: 1500, temperatureC: 19 }, { heightM: 2000, temperatureC: 16 }, { heightM: 2500, temperatureC: 13 }
-  ] };
-  expect(workspace.admit(1, second, 3)).toBe(true);
-  const slots = Uint32Array.of(0, 1), weights = Float64Array.of(0.5, 0.5);
-  expect(workspace.reconstruct(slots, weights, 0, 2, 0, 1000)).toBe(true);
-  expect(workspace.minimumDonorTopM).toBe(2500);
-  expect(workspace.maximumBelowGroundDepthM).toBe(1500);
+  const second = { ...donor(), terrainM: 1000, levels: knots([1500, 19], [2000, 16], [2500, 13]) };
+  expect([workspace.admit(0, donor(), 3), workspace.admit(1, { ...donor(), terrainM: 500 }, 3), workspace.admit(1, second, 3),
+    workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000), workspace.minimumDonorTopM, workspace.maximumBelowGroundDepthM])
+    .toEqual([true, false, true, true, 2500, 1500]);
   workspace.reset();
-  expect(workspace.maximumBelowGroundDepthM).toBeNaN();
-  expect(workspace.minimumDonorTopM).toBeNaN();
+  expect([workspace.maximumBelowGroundDepthM, workspace.minimumDonorTopM]).toEqual([NaN, NaN]);
 });
 
 it('renormalizes supported donors while retaining the lowest original donor top', () => {
-  const low = { ...donor(), terrainM: 0, levels: [
-    { heightM: 500, temperatureC: 17 }, { heightM: 1000, temperatureC: 14 }, { heightM: 1500, temperatureC: 11 }
-  ] };
-  const high = { ...donor(), terrainM: 2000, levels: [
-    { heightM: 2500, temperatureC: 17 }, { heightM: 3000, temperatureC: 14 }, { heightM: 3500, temperatureC: 11 }
-  ] };
+  const low = { ...donor(), terrainM: 0, levels: knots([500, 17], [1000, 14], [1500, 11]) };
+  const high = { ...donor(), terrainM: 2000, levels: knots([2500, 17], [3000, 14], [3500, 11]) };
   const workspace = new ReconstructedProfileWorkspace(2, 3);
-  expect(workspace.admit(0, low, 3)).toBe(true);
-  expect(workspace.admit(1, high, 3)).toBe(true);
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1000)).toBe(true);
-  expect(workspace.maximumBelowGroundDepthM).toBe(0);
-  for (const epsilon of [1e-3, 1e-6, 1e-9]) {
-    expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(1 - epsilon, epsilon), 0, 2, 0, 1000)).toBe(true);
-    expect(workspace.groundEnvironmentWeight(0, 1 - epsilon)).toBeCloseTo(1, 12);
-    expect(workspace.groundEnvironmentWeight(1, epsilon)).toBe(0);
-    expect(workspace.maximumBelowGroundDepthM).toBe(2000);
-    expect(workspace.minimumDonorTopM).toBe(1500);
-    expect(workspace.reconstruct(Uint32Array.of(1), Float64Array.of(1), 0, 1, 2000, 1000)).toBe(true);
-    expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(epsilon, 1 - epsilon), 0, 2, 2000, 1000)).toBe(false);
-    expect(workspace.failure).toBe('unsupportedHeight');
-  }
+  expect([workspace.admit(0, low, 3), workspace.admit(1, high, 3), workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1000),
+    workspace.maximumBelowGroundDepthM]).toEqual([true, true, true, 0]);
+  expect([1e-3, 1e-6, 1e-9].map(epsilon => [workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(1 - epsilon, epsilon), 0, 2, 0, 1000),
+    workspace.groundEnvironmentWeight(0, 1 - epsilon), workspace.groundEnvironmentWeight(1, epsilon), workspace.maximumBelowGroundDepthM,
+    workspace.minimumDonorTopM, workspace.reconstruct(Uint32Array.of(1), Float64Array.of(1), 0, 1, 2000, 1000),
+    workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(epsilon, 1 - epsilon), 0, 2, 2000, 1000), workspace.failure]))
+    .toEqual(Array(3).fill([true, expect.closeTo(1, 12), 0, 2000, 1500, true, false, 'unsupportedHeight']));
 });
 
 it('ramps an entering donor in from its bound, so the ceiling moves with the terrain without a step', () => {
-  const low = { ...donor(), terrainM: 0, surfaceTemperatureC: 21, levels: [
-    { heightM: 500, temperatureC: 15.1 }, { heightM: 1000, temperatureC: 10.2 },
-    { heightM: 1500, temperatureC: 5.3 }, { heightM: 2000, temperatureC: 0.4 }
-  ] };
-  const high = { ...donor(), terrainM: 2000, levels: [
-    { heightM: 2500, temperatureC: 20 }, { heightM: 3000, temperatureC: 17 },
-    { heightM: 3500, temperatureC: 14 }, { heightM: 4000, temperatureC: 11 }
-  ] };
+  const low = { ...donor(), terrainM: 0, surfaceTemperatureC: 21, levels: knots([500, 15.1], [1000, 10.2], [1500, 5.3], [2000, 0.4]) };
+  const high = { ...donor(), terrainM: 2000, levels: knots([2500, 20], [3000, 17], [3500, 14], [4000, 11]) };
   const workspace = new ReconstructedProfileWorkspace(2, 4);
-  expect(workspace.byteLength).toBe(2 * (4 * 16 + 36) + 4 * (4 + 12) * 58 + 4);
-  expect(deriveLift({ ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2).status).toBe('unavailable');
-  expect(workspace.admit(0, { ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2)).toBe(false);
-  expect(workspace.admit(0, low, 4)).toBe(true);
-  expect(workspace.admit(1, high, 4)).toBe(true);
-  expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000)).toBe(true);
-  expect(workspace.groundEnvironmentWeight(0, 0.5)).toBe(1);
-  expect(workspace.groundEnvironmentWeight(1, 0.5)).toBe(0);
+  expect([workspace.byteLength, deriveLift({ ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2).status,
+    workspace.admit(0, { ...low, levels: [low.levels[0]!, low.levels[0]!] }, 2), workspace.admit(0, low, 4), workspace.admit(1, high, 4),
+    workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 0, 1000), workspace.groundEnvironmentWeight(0, 0.5),
+    workspace.groundEnvironmentWeight(1, 0.5)]).toEqual([2 * (4 * 16 + 36) + 4 * (4 + 12) * 58 + 4, 'unavailable', false, true, true, true, 1, 0]);
   const solve = (surfaceTemperatureC: number) => workspace.solve({ surfaceTemperatureC, surfacePressureHpa: 900,
     humidity: { specificHumidityKgKg: 0.005 }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 });
   // The warm high donor enters at 1000 m with no weight, so the parcel crosses inside its ramp, not at its bound.
@@ -250,8 +201,8 @@ it('ramps an entering donor in from its bound, so the ceiling moves with the ter
 
 it('reuses sorted donor knots without changing reconstruction across active sets and support entries', () => {
   const inputs = [
-    { ...donor(), terrainM: 0, levels: [{ heightM: 500, temperatureC: 17 }, { heightM: 1000, temperatureC: 14 }, { heightM: 1500, temperatureC: 11 }] },
-    { ...donor(), terrainM: 2000, levels: [{ heightM: 2500, temperatureC: 17 }, { heightM: 3000, temperatureC: 14 }, { heightM: 3500, temperatureC: 11 }] }
+    { ...donor(), terrainM: 0, levels: knots([500, 17], [1000, 14], [1500, 11]) },
+    { ...donor(), terrainM: 2000, levels: knots([2500, 17], [3000, 14], [3500, 11]) }
   ];
   const reused = new ReconstructedProfileWorkspace(2, 3);
   for (let i = 0; i < 2; i++) expect(reused.admit(i, inputs[i]!, 3)).toBe(true);
@@ -272,19 +223,15 @@ it('reuses sorted donor knots without changing reconstruction across active sets
     for (let i = 0; i < 2; i++) expect(fresh.admit(i, inputs[i]!, 3)).toBe(true);
     const slots = Uint32Array.from(item.slots), weights = Float64Array.from(item.weights);
     const expected = fresh.reconstruct(slots, weights, 0, slots.length, item.height, item.bridge);
-    expect(reused.reconstruct(slots, weights, 0, slots.length, item.height, item.bridge)).toBe(expected);
-    expect(reused.failure).toBe(fresh.failure);
-    expect(reused.maximumBelowGroundDepthM).toBe(fresh.maximumBelowGroundDepthM);
+    expect([reused.reconstruct(slots, weights, 0, slots.length, item.height, item.bridge), reused.failure, reused.maximumBelowGroundDepthM])
+      .toEqual([expected, fresh.failure, fresh.maximumBelowGroundDepthM]);
     if (expected) {
-      expect(reused.levelCount).toBe(fresh.levelCount);
-      expect(reused.environmentAtGroundC).toBe(fresh.environmentAtGroundC);
-      expect(reused.surfaceEnvironmentAtGroundC).toBe(fresh.surfaceEnvironmentAtGroundC);
-      expect(reused.solve(solve)).toEqual(fresh.solve(solve));
+      expect([reused.levelCount, reused.environmentAtGroundC, reused.surfaceEnvironmentAtGroundC, reused.solve(solve)])
+        .toEqual([fresh.levelCount, fresh.environmentAtGroundC, fresh.surfaceEnvironmentAtGroundC, fresh.solve(solve)]);
     }
   }
   reused.reset();
-  expect(reused.admit(0, inputs[0]!, 3)).toBe(true);
-  expect(reused.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1000)).toBe(true);
+  expect([reused.admit(0, inputs[0]!, 3), reused.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1000)]).toEqual([true, true]);
 });
 
 it('matches reference knot temperatures and support across bridge modes', () => {
@@ -311,11 +258,9 @@ it('matches reference knot temperatures and support across bridge modes', () => 
       result: { status: 'valid', usableDepthM: 384.43913218187436, branch: 'parcel-crossing', depthM: 396.3239517518666, thermalVelocityMps: 1.353006822680244 } }
   ];
   for (const item of cases) {
-    expect(workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, item.height, item.bridge, item.mode)).toBe(true);
-    expect(workspace.levelCount).toBe(item.levels);
-    expect(workspace.environmentAtGroundC).toBe(item.ground);
-    expect(workspace.surfaceEnvironmentAtGroundC).toBe(item.surface);
-    expect(workspace.solve(solve)).toEqual(item.result);
+    expect([workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, item.height, item.bridge, item.mode), workspace.levelCount,
+      workspace.environmentAtGroundC, workspace.surfaceEnvironmentAtGroundC, workspace.solve(solve)])
+      .toEqual([true, item.levels, item.ground, item.surface, item.result]);
   }
 });
 

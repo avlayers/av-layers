@@ -8,6 +8,7 @@ import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
 import { frameLayout, windChunk, windFrame } from '../src/wind-data';
 import { binaryRead } from '../src/resources';
+import { apiRequest, bodyOf, encodeJson, gate, limiter, r2Object, requestMetrics, workerEnv } from '../../../tests/api-env';
 
 type Local = { root: string; manifest: ManifestV5; dispose(): Promise<void> };
 type Numeric = { reference: { bytes: number; sha256: string }; objects: Array<{ key: string; sha256: string; bytes: number }> };
@@ -22,6 +23,13 @@ beforeAll(async () => {
 });
 afterAll(async () => { await local.dispose(); await fixture.dispose(); });
 const ctx = { waitUntil() {} }, signal = new AbortController().signal;
+const firstFrame = () => local.manifest.frames[0]!.id;
+type Context = Parameters<typeof windChunk>[6];
+/** `windChunk` for the first frame of the local build. */
+const chunkOf = (source: R2Bucket, kind: string, tile: number, retained: Parameters<typeof windChunk>[2] = entry(), context: Context = ctx, abort = signal) =>
+  windChunk(source, local.manifest, retained, firstFrame(), kind, tile, context, abort);
+/** `windFrame` for the first frame of the local build. */
+const frameOf = (source: R2Bucket, retained: Parameters<typeof windFrame>[2] = entry()) => windFrame(source, local.manifest, retained, firstFrame(), ctx, signal);
 
 function entry() { return { buildId: local.manifest.buildId, manifestKey: `builds/gfs/${local.manifest.buildId}/manifest.json`, cycle: local.manifest.cycle, expiresAt: local.manifest.expiresAt, mapData: numeric.reference }; }
 function bucket(corrupt?: string) {
@@ -33,10 +41,32 @@ function bucket(corrupt?: string) {
     const file = await readFile(join(local.root, key)), range = options?.range;
     const bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
     if (key.endsWith(corrupt ?? '\0')) bytes[0] ^= 1;
-    return { size: file.length, ...(range ? { range } : {}), customMetadata: { sha256: ref.sha256 }, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
+    return { size: file.length, ...(range ? { range } : {}), customMetadata: { sha256: ref.sha256 }, body: bodyOf(bytes) };
   };
   return { reads, get, bucket: { get } as unknown as R2Bucket };
 }
+
+type Store = ReturnType<typeof bucket>;
+type StoredObject = NonNullable<Awaited<ReturnType<Store['get']>>>;
+/** A bucket over `store` whose objects pass through `wrap(object, key, isRange)`. */
+const through = (store: Store, wrap: (object: StoredObject, key: string, range: boolean) => unknown) => ({ get: async (...args: Parameters<Store['get']>) => {
+  const object = await store.get(...args);
+  return object ? wrap(object, args[0], Boolean(args[1]?.range)) : object;
+} }) as unknown as R2Bucket;
+/** `object` whose body is released to the reader only after `release`. */
+const heldBody = (object: StoredObject, release: Promise<void>, done = () => {}) => ({ ...object, body: new ReadableStream<Uint8Array>({ async start(controller) {
+  await release;
+  const reader = object.body.getReader();
+  try { for (;;) { const next = await reader.read(); if (next.done) break; controller.enqueue(next.value); } controller.close(); }
+  finally { reader.releaseLock(); done(); }
+} }) });
+/** `object` with its first byte flipped. */
+const flipped = async (object: StoredObject) => {
+  const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+  bytes[0] ^= 1;
+  return { ...object, body: bodyOf(bytes) };
+};
+const rangeReads = (store: Store) => store.reads.filter(read => read.length);
 
 it('keeps mapData in stored pointers and projects the public v5 pointer unchanged', () => {
   const old = { version: 1, model: 'gfs', latestBuildId: local.manifest.buildId, retained: [{ ...entry(), mapData: undefined }] };
@@ -48,16 +78,16 @@ it('keeps mapData in stored pointers and projects the public v5 pointer unchange
 
 it('serves authenticated bounded chunks and rejects absent references and bad digests', async () => {
   const frame = local.manifest.frames[0].id, store = bucket();
-  const result = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
+  const result = await frameOf(store.bucket);
   expect(result.descriptor.frame).toBe(frame);
   expect(result.descriptor.version).toBe(5);
-  expect((await windChunk(store.bucket, local.manifest, entry(), frame, 'fine', 0, ctx, signal)).length).toBe(64 * 64 * WIND_FINE_CELL_BYTES);
-  expect((await windChunk(store.bucket, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).length).toBeLessThanOrEqual(256 * 1024);
-  expect(store.reads.filter(read => read.length).every(read => read.length! <= 256 * 1024)).toBe(true);
-  await expect(windFrame(store.bucket, local.manifest, { ...entry(), mapData: undefined }, frame, ctx, signal)).rejects.toMatchObject({ status: 409 });
-  await expect(windChunk(bucket('wind-0.bin').bucket, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).rejects.toMatchObject({ status: 503 });
-  await expect(windChunk(bucket('wind-0.idx').bucket, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).rejects.toMatchObject({ status: 503 });
-  await expect(windFrame(bucket('map-data.json').bucket, local.manifest, entry(), frame, ctx, signal)).rejects.toMatchObject({ status: 503 });
+  expect((await chunkOf(store.bucket, 'fine', 0)).length).toBe(64 * 64 * WIND_FINE_CELL_BYTES);
+  expect((await chunkOf(store.bucket, 'wind', 0)).length).toBeLessThanOrEqual(256 * 1024);
+  expect(rangeReads(store).every(read => read.length! <= 256 * 1024)).toBe(true);
+  await expect(frameOf(store.bucket, { ...entry(), mapData: undefined })).rejects.toMatchObject({ status: 409 });
+  await expect(chunkOf(bucket('wind-0.bin').bucket, 'wind', 0)).rejects.toMatchObject({ status: 503 });
+  await expect(chunkOf(bucket('wind-0.idx').bucket, 'wind', 0)).rejects.toMatchObject({ status: 503 });
+  await expect(frameOf(bucket('map-data.json').bucket)).rejects.toMatchObject({ status: 503 });
 });
 
 it('serves one checksum-free layout for a build whose frames share it', async () => {
@@ -70,113 +100,102 @@ it('serves one checksum-free layout for a build whose frames share it', async ()
 });
 
 it('serves verified overview ranges and rejects unknown levels without reading payloads', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
-  const result = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
+  const store = bucket();
+  const result = await frameOf(store.bucket);
   expect(result.descriptor.overview?.[0].stride).toBe(2);
-  const chunk = await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', 0, ctx, signal);
+  const chunk = await chunkOf(store.bucket, 'overview-2', 0);
   expect(chunk.length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
-  expect(store.reads.filter(read => read.length)).toEqual([expect.objectContaining({ key: expect.stringMatching(/overview-2-0\.bin$/), length: chunk.length })]);
+  expect(rangeReads(store)).toEqual([expect.objectContaining({ key: expect.stringMatching(/overview-2-0\.bin$/), length: chunk.length })]);
   // The last height's chunk sits past the first height's tiles in the same level.
   const last = result.descriptor.overview![0].shards.reduce((total, shard) => total + shard.count, 0) - 1;
   expect(last).toBeGreaterThanOrEqual(WIND_OVERVIEW_MODES - 1);
-  const lift = await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', last, ctx, signal);
+  const lift = await chunkOf(store.bucket, 'overview-2', last);
   expect(lift.length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
   expect(Buffer.compare(lift, chunk)).not.toBe(0);
-  await expect(windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', last + 1, ctx, signal)).rejects.toMatchObject({ status: 404 });
+  await expect(chunkOf(store.bucket, 'overview-2', last + 1)).rejects.toMatchObject({ status: 404 });
   const reads = store.reads.length;
   for (const [kind, tile] of [['overview-3', 0], ['overview-2', 1_000_000], ['unknown', 0]] as const) {
-    await expect(windChunk(store.bucket, local.manifest, entry(), frame, kind, tile, ctx, signal)).rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
+    await expect(chunkOf(store.bucket, kind, tile)).rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
   }
   expect(store.reads).toHaveLength(reads);
   for (const suffix of ['overview-2-0.bin', 'overview-2-0.idx']) {
-    await expect(windChunk(bucket(suffix).bucket, local.manifest, entry(), frame, 'overview-2', 0, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+    await expect(chunkOf(bucket(suffix).bucket, 'overview-2', 0)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
   }
 });
 
 it('serves verified lift levels and rejects strides the frame does not list', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
-  const { descriptor } = await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
+  const store = bucket();
+  const { descriptor } = await frameOf(store.bucket);
   expect(descriptor.lift[0]?.stride).toBe(2);
-  const chunk = await windChunk(store.bucket, local.manifest, entry(), frame, 'lift-2', 0, ctx, signal);
+  const chunk = await chunkOf(store.bucket, 'lift-2', 0);
   expect(chunk.length).toBe(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES);
-  expect(store.reads.filter(read => read.length)).toEqual([expect.objectContaining({ key: expect.stringMatching(/lift-2-0\.bin$/), length: chunk.length })]);
-  await expect(windChunk(store.bucket, local.manifest, entry(), frame, 'lift-3', 0, ctx, signal)).rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
-  await expect(windChunk(bucket('lift-2-0.bin').bucket, local.manifest, entry(), frame, 'lift-2', 0, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+  expect(rangeReads(store)).toEqual([expect.objectContaining({ key: expect.stringMatching(/lift-2-0\.bin$/), length: chunk.length })]);
+  await expect(chunkOf(store.bucket, 'lift-3', 0)).rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
+  await expect(chunkOf(bucket('lift-2-0.bin').bucket, 'lift-2', 0)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
 });
 
 it('does not return a chunk after retained expiry', async () => {
   const original = local.manifest.expiresAt, retained = entry();
   try {
     retained.expiresAt = new Date(Date.now() - 1).toISOString();
-    await expect(windChunk(bucket().bucket, local.manifest, retained, local.manifest.frames[0].id, 'fine', 0, ctx, signal)).rejects.toMatchObject({ status: 404 });
+    await expect(chunkOf(bucket().bucket, 'fine', 0, retained)).rejects.toMatchObject({ status: 404 });
   } finally { local.manifest.expiresAt = original; }
 });
 
 it('rechecks expiry after a range finishes and refuses warm metadata after expiry', async () => {
-  const now = Date.now(), retained = { ...entry(), expiresAt: new Date(now + 1000).toISOString() };
-  const frame = local.manifest.frames[0].id, store = bucket();
+  const now = Date.now(), retained = { ...entry(), expiresAt: new Date(now + 1000).toISOString() }, store = bucket();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   let expireOnRange = false;
-  const shared = { get: async (...args: Parameters<typeof store.get>) => {
-    const object = await store.get(...args);
-    if (expireOnRange && args[1]?.range) clock.mockReturnValue(now + 1001);
-    return object;
-  } } as unknown as R2Bucket;
+  const shared = through(store, (object, _key, range) => { if (expireOnRange && range) clock.mockReturnValue(now + 1001); return object; });
   try {
-    await windFrame(shared, local.manifest, retained, frame, ctx, signal);
+    await frameOf(shared, retained);
     expireOnRange = true;
-    await expect(windChunk(shared, local.manifest, retained, frame, 'wind', 0, ctx, signal)).rejects.toMatchObject({ status: 404 });
+    await expect(chunkOf(shared, 'wind', 0, retained)).rejects.toMatchObject({ status: 404 });
     const reads = store.reads.length;
-    await expect(windFrame(shared, local.manifest, retained, frame, ctx, signal)).rejects.toMatchObject({ status: 404 });
+    await expect(frameOf(shared, retained)).rejects.toMatchObject({ status: 404 });
     expect(store.reads).toHaveLength(reads);
   } finally { clock.mockRestore(); }
 });
 
 it('coalesces cold reads and keeps cached and shared bytes private', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const shared = { get: async (...args: Parameters<typeof store.get>) => { await gate; return store.get(...args); } } as unknown as R2Bucket;
-  const pending = Array.from({ length: 24 }, () => windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal));
-  release();
+  const store = bucket(), held = gate();
+  const shared = { get: async (...args: Parameters<typeof store.get>) => { await held.released; return store.get(...args); } } as unknown as R2Bucket;
+  const pending = Array.from({ length: 24 }, () => chunkOf(shared, 'wind', 0));
+  held.release();
   const chunks = await Promise.all(pending);
   expect(store.reads).toHaveLength(4);
-  expect(chunks.every(bytes => bytes[0] === chunks[0][0])).toBe(true);
-  chunks[0][0] ^= 1;
-  expect(chunks[0][0]).not.toBe(chunks[1][0]);
-  const descriptor = await windFrame(shared, local.manifest, entry(), frame, ctx, signal);
+  expect(chunks.every(bytes => bytes[0] === chunks[0]![0])).toBe(true);
+  chunks[0]![0] ^= 1;
+  expect(chunks[0]![0]).not.toBe(chunks[1]![0]);
+  const descriptor = await frameOf(shared);
   descriptor.bytes[0] ^= 1;
-  expect((await windFrame(shared, local.manifest, entry(), frame, ctx, signal)).bytes[0]).not.toBe(descriptor.bytes[0]);
-  await windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal);
+  expect((await frameOf(shared)).bytes[0]).not.toBe(descriptor.bytes[0]);
+  await chunkOf(shared, 'wind', 0);
   expect(store.reads).toHaveLength(5);
-  await expect(windFrame(shared, local.manifest, { ...entry(), mapData: { ...numeric.reference, sha256: '0'.repeat(64) } }, frame, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+  await expect(frameOf(shared, { ...entry(), mapData: { ...numeric.reference, sha256: '0'.repeat(64) } }))
+    .rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
 });
 
 it('shares the binary read budget and drops canceled queued wind reads', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
-  let release!: () => void, active = 0, peak = 0;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  let holding = false;
-  const shared = { get: async (...args: Parameters<typeof store.get>) => {
-    const object = await store.get(...args);
-    if (!holding || !args[1]?.range || !object) return object;
-    active++; peak = Math.max(peak, active);
-    const body = object.body;
-    return { ...object, body: new ReadableStream<Uint8Array>({
-      async start(controller) { await gate; const reader = body.getReader(); try { for (;;) { const next = await reader.read(); if (next.done) break; controller.enqueue(next.value); } controller.close(); } finally { reader.releaseLock(); active--; } }
-    }) };
-  } } as unknown as R2Bucket;
-  await windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal);
-  await windChunk(shared, local.manifest, entry(), frame, 'fine', 0, ctx, signal);
+  const store = bucket(), held = gate();
+  let active = 0, peak = 0, holding = false;
+  const enter = () => { active++; peak = Math.max(peak, active); };
+  const shared = through(store, (object, _key, range) => {
+    if (!holding || !range) return object;
+    enter();
+    return heldBody(object, held.released, () => { active--; });
+  });
+  await chunkOf(shared, 'wind', 0);
+  await chunkOf(shared, 'fine', 0);
   holding = true;
   const occupied = Array.from({ length: 31 }, (_, i) => binaryRead(shared, `other-${i}`, async () => {
-    active++; peak = Math.max(peak, active);
-    try { await gate; return Uint8Array.of(1); } finally { active--; }
+    enter();
+    try { await held.released; return Uint8Array.of(1); } finally { active--; }
   }, ctx));
   const canceled = new AbortController(), canceledOwner = new AbortController();
-  const pending = Array.from({ length: 12 }, (_, i) => windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, i === 0 ? canceledOwner.signal : signal));
+  const pending = Array.from({ length: 12 }, (_, i) => chunkOf(shared, 'wind', 0, entry(), ctx, i === 0 ? canceledOwner.signal : signal));
   const queueContext = { waitUntil: vi.fn() };
-  const queued = windChunk(shared, local.manifest, entry(), frame, 'fine', 0, queueContext, canceled.signal);
+  const queued = chunkOf(shared, 'fine', 0, entry(), queueContext, canceled.signal);
   const results = Promise.allSettled([...occupied, ...pending, queued]);
   try {
     await vi.waitFor(() => expect(active).toBe(32));
@@ -185,121 +204,91 @@ it('shares the binary read budget and drops canceled queued wind reads', async (
     canceledOwner.abort(new Error('canceled waiter'));
     await expect(queued).rejects.toThrow('canceled queued chunk');
     await expect(pending[0]).rejects.toThrow('canceled waiter');
-  } finally { release(); }
+  } finally { held.release(); }
   const settled = await results;
   expect(settled.slice(0, 31).every(result => result.status === 'fulfilled')).toBe(true);
   expect(settled.slice(32, 43).every(result => result.status === 'fulfilled')).toBe(true);
   expect(peak).toBe(32);
-  expect(store.reads.filter(read => read.length)).toHaveLength(3);
+  expect(rangeReads(store)).toHaveLength(3);
 });
 
 it('applies the owner deadline to stalled wind bodies and permits a retry', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
-  let stall = false, started!: () => void;
-  const bodyStarted = new Promise<void>(resolve => { started = resolve; });
-  const cancel = vi.fn();
-  const shared = { get: async (...args: Parameters<typeof store.get>) => {
-    const object = await store.get(...args);
-    if (!stall || !args[1]?.range || !object) return object;
+  const store = bucket(), started = gate(), cancel = vi.fn();
+  let stall = false;
+  const shared = through(store, (object, _key, range) => {
+    if (!stall || !range) return object;
     void object.body.cancel();
-    return { ...object, body: new ReadableStream<Uint8Array>({ start() { started(); }, cancel }) };
-  } } as unknown as R2Bucket;
-  await windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal);
+    return { ...object, body: new ReadableStream<Uint8Array>({ start() { started.open(); }, cancel }) };
+  });
+  await chunkOf(shared, 'wind', 0);
   stall = true;
   vi.useFakeTimers();
   try {
-    const pending = windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal);
-    const failure = expect(pending).rejects.toThrow('deadline');
-    await bodyStarted;
+    const failure = expect(chunkOf(shared, 'wind', 0)).rejects.toThrow('deadline');
+    await started.opened;
     await vi.advanceTimersByTimeAsync(15_001);
     await failure;
     expect(cancel).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
   stall = false;
-  expect((await windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).length).toBeGreaterThan(0);
+  expect((await chunkOf(shared, 'wind', 0)).length).toBeGreaterThan(0);
 });
 
 it('rejects excess coalesced wind waiters during a burst', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
-  let release!: () => void, holding = false;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const shared = { get: async (...args: Parameters<typeof store.get>) => {
-    const object = await store.get(...args);
-    if (!holding || !args[1]?.range || !object) return object;
-    const body = object.body;
-    return { ...object, body: new ReadableStream<Uint8Array>({ async start(controller) {
-      await gate;
-      const reader = body.getReader();
-      try { for (;;) { const next = await reader.read(); if (next.done) break; controller.enqueue(next.value); } controller.close(); }
-      finally { reader.releaseLock(); }
-    } }) };
-  } } as unknown as R2Bucket;
-  await windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal);
+  const store = bucket(), held = gate();
+  let holding = false;
+  const shared = through(store, (object, _key, range) => holding && range ? heldBody(object, held.released) : object);
+  await chunkOf(shared, 'wind', 0);
   holding = true;
-  const metrics = { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 }, context = { waitUntil() {}, metrics };
-  const results = Promise.allSettled(Array.from({ length: 206 }, () => windChunk(shared, local.manifest, entry(), frame, 'wind', 0, context, signal)));
-  try { await vi.waitFor(() => expect(metrics.coalesced).toBe(191)); }
-  finally { release(); }
-  const settled = await results;
+  const metrics = requestMetrics(), context = { waitUntil() {}, metrics };
+  const results = Promise.allSettled(Array.from({ length: 206 }, () => chunkOf(shared, 'wind', 0, entry(), context)));
+  try { await vi.waitFor(() => expect(metrics.coalesced).toBe(191)); } finally { held.release(); }
+  const settled = await results, rejected = settled.filter(result => result.status === 'rejected');
   expect(settled.filter(result => result.status === 'fulfilled')).toHaveLength(192);
-  const rejected = settled.filter(result => result.status === 'rejected');
   expect(rejected).toHaveLength(14);
   expect(rejected.every(result => result.status === 'rejected' && /waiters/.test(String(result.reason)))).toBe(true);
-  expect(store.reads.filter(read => read.length)).toHaveLength(2);
+  expect(rangeReads(store)).toHaveLength(2);
 });
 
 it('retries failed digest verification and isolates different references', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
+  const store = bucket();
   let corrupt = true;
-  const shared = { get: async (...args: Parameters<typeof store.get>) => {
-    const object = await store.get(...args);
-    if (!corrupt || !args[0].endsWith('map-data.json') || !object) return object;
-    const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-    bytes[0] ^= 1;
-    return { ...object, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
-  } } as unknown as R2Bucket;
-  await expect(windFrame(shared, local.manifest, entry(), frame, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+  const shared = through(store, (object, key) => corrupt && key.endsWith('map-data.json') ? flipped(object) : object);
+  await expect(frameOf(shared)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
   corrupt = false;
-  await expect(windFrame(shared, local.manifest, entry(), frame, ctx, signal)).resolves.toHaveProperty('descriptor.frame', frame);
+  await expect(frameOf(shared)).resolves.toHaveProperty('descriptor.frame', firstFrame());
   expect(store.reads.filter(read => read.key.endsWith('map-data.json'))).toHaveLength(2);
-  await expect(windFrame(shared, local.manifest, { ...entry(), mapData: { ...numeric.reference, bytes: numeric.reference.bytes + 1 } }, frame, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+  await expect(frameOf(shared, { ...entry(), mapData: { ...numeric.reference, bytes: numeric.reference.bytes + 1 } }))
+    .rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
 });
 
 it('does not cache a corrupt chunk or its verification error', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
+  const store = bucket();
   let corrupt = true;
-  const shared = { get: async (...args: Parameters<typeof store.get>) => {
-    const object = await store.get(...args);
-    if (!corrupt || !args[1]?.range || !object) return object;
-    const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-    bytes[0] ^= 1;
-    return { ...object, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
-  } } as unknown as R2Bucket;
-  await expect(windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+  const shared = through(store, (object, _key, range) => corrupt && range ? flipped(object) : object);
+  await expect(chunkOf(shared, 'wind', 0)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
   corrupt = false;
-  await expect(windChunk(shared, local.manifest, entry(), frame, 'wind', 0, ctx, signal)).resolves.toBeInstanceOf(Uint8Array);
-  expect(store.reads.filter(read => read.length)).toHaveLength(2);
+  await expect(chunkOf(shared, 'wind', 0)).resolves.toBeInstanceOf(Uint8Array);
+  expect(rangeReads(store)).toHaveLength(2);
 });
 
-it('limits distinct numeric requests after a normal viewport load', async () => {
-  const store = bucket(), model = local.manifest.model, frame = local.manifest.frames[0].id;
-  const pointerKey = `catalog/${model}/latest.json`, manifestKey = entry().manifestKey;
+/** An app over the local build whose bucket also serves its pointer and manifest. */
+function serving(store = bucket()) {
+  const model = local.manifest.model, pointerKey = `catalog/${model}/latest.json`, manifestKey = entry().manifestKey;
   const pointer = { version: 1, model, latestBuildId: local.manifest.buildId, retained: [entry()] };
-  const get = vi.fn(async (key: string, options?: { range?: { offset: number; length: number } }) => {
-    if (key !== pointerKey && key !== manifestKey) return store.get(key, options);
-    const bytes = new TextEncoder().encode(JSON.stringify(key === pointerKey ? pointer : local.manifest));
-    return { size: bytes.length, body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
-  });
-  const app = createApp({ products: { [model]: OFFLINE_PRODUCT } });
-  const counts = new Map<string, number>();
+  const get = vi.fn(async (key: string, options?: { range?: { offset: number; length: number } }) => key !== pointerKey && key !== manifestKey
+    ? store.get(key, options) : r2Object(encodeJson(key === pointerKey ? pointer : local.manifest)));
+  return { get, app: createApp({ products: { [model]: OFFLINE_PRODUCT } }), runs: `/v1/models/${model}/runs/${local.manifest.buildId}` };
+}
+
+it('limits distinct numeric requests after a normal viewport load', async () => {
+  const { get, app, runs } = serving(), counts = new Map<string, number>();
   const numericLimiter = { limit: vi.fn(async ({ key }: { key: string }) => {
-    const count = (counts.get(key) ?? 0) + 1;
-    counts.set(key, count);
-    return { success: count <= 130 };
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    return { success: counts.get(key)! <= 130 };
   }) };
-  const env = { BUCKET: { get } as unknown as R2Bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) }, NUMERIC_RATE_LIMITER: numericLimiter, AV_RESPONSE_CACHE: 'off' };
-  const path = `/v1/models/${model}/runs/${local.manifest.buildId}/data/${frame}`;
-  const call = (suffix: string, ip = '192.0.2.1') => app.fetch(new Request(`https://api.test${path}${suffix}`, { headers: { 'cf-connecting-ip': ip } }), env, ctx);
+  const env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: numericLimiter, AV_RESPONSE_CACHE: 'off' });
+  const call = (suffix: string, ip = '192.0.2.1') => app.fetch(apiRequest(`${runs}/data/${firstFrame()}${suffix}`, {}, { ip }), env, ctx);
   for (const suffix of ['', '/wind/0', '/fine/0', '/overview-2/0']) {
     const result = await call(suffix);
     expect(result.status, await result.clone().text()).toBe(200);
@@ -312,8 +301,7 @@ it('limits distinct numeric requests after a normal viewport load', async () => 
       expect(result.status).toBe(200);
       await result.arrayBuffer();
     }
-    const reads = get.mock.calls.length;
-    const denied = await call('/wind/128');
+    const reads = get.mock.calls.length, denied = await call('/wind/128');
     expect(denied.status).toBe(429);
     expect(await denied.json()).toEqual({ type: 'urn:windy-av:rate-limit-exceeded', title: 'rate-limit-exceeded', status: 429, detail: 'Numeric request rate exceeded' });
     expect(denied.headers.get('cache-control')).toBe('no-store');
@@ -325,70 +313,56 @@ it('limits distinct numeric requests after a normal viewport load', async () => 
 });
 
 it('fails numeric requests closed when the limiter or client IP is unavailable', async () => {
-  const app = createApp(), path = '/v1/models/gfs/runs/build/data/f001';
-  const limit = vi.fn(async () => ({ success: true }));
-  const env = { BUCKET: bucket().bucket, SAMPLE_RATE_LIMITER: { limit }, NUMERIC_RATE_LIMITER: { limit } };
+  const app = createApp(), path = '/v1/models/gfs/runs/build/data/f001', admit = limiter();
+  const env = workerEnv(bucket().bucket, { SAMPLE_RATE_LIMITER: admit, NUMERIC_RATE_LIMITER: admit });
   const call = (headers: HeadersInit, bindings = env) => app.fetch(new Request(`https://api.test${path}`, { headers }), bindings, ctx);
   expect((await call({ 'x-forwarded-for': '192.0.2.1' })).status).toBe(503);
   expect((await call({ 'cf-connecting-ip': 'invalid' })).status).toBe(503);
-  expect((await call({ 'cf-connecting-ip': '192.0.2.1' }, { ...env, NUMERIC_RATE_LIMITER: undefined as never })).status).toBe(503);
-  expect(limit).not.toHaveBeenCalled();
+  expect((await call({ 'cf-connecting-ip': '192.0.2.1' }, { ...env, NUMERIC_RATE_LIMITER: undefined })).status).toBe(503);
+  expect(admit.limit).not.toHaveBeenCalled();
   expect((await call({ 'cf-connecting-ip': '192.0.2.1' }, { ...env, NUMERIC_RATE_LIMITER: { limit: vi.fn(async () => { throw new Error('private'); }) } })).status).toBe(503);
 });
 
 it('sets edge cache revalidation on frame descriptors and validates multi-tile chunk spans', async () => {
-  const store = bucket(), model = local.manifest.model, frame = local.manifest.frames[0].id;
-  const pointerKey = `catalog/${model}/latest.json`, manifestKey = entry().manifestKey;
-  const pointer = { version: 1, model, latestBuildId: local.manifest.buildId, retained: [entry()] };
-  const get = async (key: string, options?: { range?: { offset: number; length: number } }) => {
-    if (key !== pointerKey && key !== manifestKey) return store.get(key, options);
-    const bytes = new TextEncoder().encode(JSON.stringify(key === pointerKey ? pointer : local.manifest));
-    return { size: bytes.length, body: new ReadableStream<Uint8Array>({ start(c) { c.enqueue(bytes); c.close(); } }) };
-  };
-  const app = createApp({ products: { [model]: OFFLINE_PRODUCT } });
-  const env = { BUCKET: { get } as unknown as R2Bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) }, NUMERIC_RATE_LIMITER: { limit: async () => ({ success: true }) }, AV_RESPONSE_CACHE: 'off' };
-  const latestRes = await app.fetch(new Request(`https://api.test/v1/models/${model}/latest?expand=manifest`), env, ctx);
+  const { get, app, runs } = serving(), base = `${runs}/data/${firstFrame()}`;
+  const env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+  const call = (path: string, ip: string | null = '192.0.2.10') => app.fetch(apiRequest(path, {}, { ip }), env, ctx);
+  const latestRes = await call(`/v1/models/${local.manifest.model}/latest?expand=manifest`, null);
   expect(latestRes.status).toBe(200);
   expect(((await latestRes.json()) as { manifest: ManifestV5 }).manifest.mapData).toEqual(numeric.reference);
-  const runRes = await app.fetch(new Request(`https://api.test/v1/models/${model}/runs/${local.manifest.buildId}`), env, ctx);
+  const runRes = await call(runs, null);
   expect(runRes.status).toBe(200);
   expect(((await runRes.json()) as ManifestV5).mapData).toEqual(numeric.reference);
-  const base = `https://api.test/v1/models/${model}/runs/${local.manifest.buildId}/data/${frame}`;
-  const frameRes = await app.fetch(new Request(base, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
+  const frameRes = await call(base);
   expect(frameRes.status).toBe(200);
   expect(frameRes.headers.get('cloudflare-cdn-cache-control')).toContain('must-revalidate');
   expect(frameRes.headers.get('etag')).toBeTruthy();
-  const spanRes = await app.fetch(new Request(`${base}/wind/0-0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
+  const spanRes = await call(`${base}/wind/0-0`);
   expect(spanRes.status).toBe(200);
   // Chunks leave marked for compression on send; the descriptor and errors do not.
   expect(spanRes.headers.get('content-encoding')).toBe('gzip');
   expect(spanRes.headers.get('vary')).toContain('Accept-Encoding');
   expect(spanRes.headers.has('content-length')).toBe(false);
   expect(frameRes.headers.has('content-encoding')).toBe(false);
-  const badSpan = await app.fetch(new Request(`${base}/wind/2-1`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
+  const badSpan = await call(`${base}/wind/2-1`);
   expect(badSpan.status).toBe(400);
   expect(badSpan.headers.has('content-encoding')).toBe(false);
-  const liftRes = await app.fetch(new Request(`${base}/lift-2/0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
+  const liftRes = await call(`${base}/lift-2/0`);
   expect(liftRes.status).toBe(200);
   expect((await liftRes.arrayBuffer()).byteLength).toBe(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES);
-  for (const kind of ['lift-02', 'lift-0', 'lifts-2']) {
-    const badKind = await app.fetch(new Request(`${base}/${kind}/0`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
-    expect(badKind.status).toBe(400);
+  for (const path of [`${base}/lift-02/0`, `${base}/lift-0/0`, `${base}/lifts-2/0`, `${base}/wind/511-512`, `${runs}/data/${'f'.repeat(129)}`]) {
+    expect((await call(path)).status).toBe(400);
   }
-  const crossPage = await app.fetch(new Request(`${base}/wind/511-512`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
-  expect(crossPage.status).toBe(400);
-  const longFrame = await app.fetch(new Request(`https://api.test/v1/models/${model}/runs/${local.manifest.buildId}/data/${'f'.repeat(129)}`, { headers: { 'cf-connecting-ip': '192.0.2.10' } }), env, ctx);
-  expect(longFrame.status).toBe(400);
 });
 
 it('reuses cached parsed root and frame descriptors across chunk requests without reparsing JSON', async () => {
-  const frame = local.manifest.frames[0].id, store = bucket();
-  await windChunk(store.bucket, local.manifest, entry(), frame, 'wind', 0, ctx, signal);
+  const store = bucket();
+  await chunkOf(store.bucket, 'wind', 0);
   const parseSpy = vi.spyOn(JSON, 'parse');
   try {
-    await windChunk(store.bucket, local.manifest, entry(), frame, 'fine', 0, ctx, signal);
-    await windChunk(store.bucket, local.manifest, entry(), frame, 'overview-2', 0, ctx, signal);
-    await windFrame(store.bucket, local.manifest, entry(), frame, ctx, signal);
+    await chunkOf(store.bucket, 'fine', 0);
+    await chunkOf(store.bucket, 'overview-2', 0);
+    await frameOf(store.bucket);
     expect(parseSpy).not.toHaveBeenCalled();
   } finally { parseSpy.mockRestore(); }
 });

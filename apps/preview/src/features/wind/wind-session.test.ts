@@ -71,18 +71,23 @@ function harness() {
   };
 }
 
-async function ready(test: ReturnType<typeof harness>) {
+/** Polls every millisecond (the default 50 ms interval dominated this file's run time) for up to 5 s. */
+const until = (check: () => void, interval = 1) => vi.waitFor(check, { interval, timeout: 5_000 });
+function show(test: ReturnType<typeof harness>) {
+  test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
+  test.session.reconcile();
+}
+async function ready(test: ReturnType<typeof harness>, interval?: number) {
   test.session.update();
-  await vi.waitFor(() => expect(test.session.current).not.toBeNull());
-  await vi.waitFor(() => expect(test.statuses.at(-1)).toBe('ready'));
+  await until(() => expect(test.session.current).not.toBeNull(), interval);
+  await until(() => expect(test.statuses.at(-1)).toBe('ready'), interval);
 }
 
 describe('wind session acquisition and presentation status', () => {
   it('reports ready after the raster catches up', async () => {
     const test = harness();
     await ready(test);
-    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-    test.session.reconcile();
+    show(test);
     expect(test.statuses.at(-1)).toBe('ready');
     expect(test.fields.at(-1)).toBe('surface');
   });
@@ -95,8 +100,7 @@ describe('wind session acquisition and presentation status', () => {
     test.session.reconcile();
     expect(test.statuses.at(-1)).toBe('unavailable');
     test.setFailed(false);
-    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-    test.session.reconcile();
+    show(test);
     expect(test.statuses.at(-1)).toBe('ready');
     expect(test.fields.at(-1)).toBe('surface');
   });
@@ -104,23 +108,21 @@ describe('wind session acquisition and presentation status', () => {
   it('rebuilds the installed field when the selected height changes', async () => {
     const test = harness();
     await ready(test);
-    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-    test.session.reconcile();
+    show(test);
     test.setHeight(1000);
     test.session.heightChanged('surface');
-    await vi.waitFor(() => expect(test.fields.at(-1)).toBe(1000));
+    await until(() => expect(test.fields.at(-1)).toBe(1000));
     expect(test.modes.at(-1)).toBe('replace');
   });
 
   it('keeps the hour\'s field from the earlier view when the new view\'s request fails', async () => {
     const test = harness();
     await ready(test);
-    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-    test.session.reconcile();
+    show(test);
     test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
     wind.status = 'unavailable';
     test.session.update();
-    await vi.waitFor(() => expect(test.statuses.at(-1)).toBe('unavailable'));
+    await until(() => expect(test.statuses.at(-1)).toBe('unavailable'));
     test.session.showHour({ build: test.buildA, frame: test.framesA[0]!.id });
     expect(test.clear).not.toHaveBeenCalled();
     expect(test.session.installed?.frame).toBe(test.framesA[0]!.id);
@@ -129,13 +131,12 @@ describe('wind session acquisition and presentation status', () => {
   it('reports unavailable when a replacement request fails, and clears once the clock reaches the failed hour', async () => {
     const test = harness();
     await ready(test);
-    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-    test.session.reconcile();
+    show(test);
     test.setFrame(test.framesA[1]!.id);
     test.setBounds({ west: -10, east: 10, south: 30, north: 45 });
     wind.status = 'unavailable';
     test.session.update();
-    await vi.waitFor(() => expect(test.statuses.at(-1)).toBe('unavailable'));
+    await until(() => expect(test.statuses.at(-1)).toBe('unavailable'));
     // The previous hour's field stays until the clock moves to the failed hour.
     test.session.showHour({ build: test.buildA, frame: test.framesA[1]!.id });
     expect(test.clear).toHaveBeenCalled();
@@ -145,14 +146,13 @@ describe('wind session acquisition and presentation status', () => {
   it('does not install a new model field over the previous model raster', async () => {
     const test = harness();
     await ready(test);
-    test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-    test.session.reconcile();
+    show(test);
     const before = test.fields.length;
     test.setBuild(test.buildB);
     test.setFrame(test.framesB[0]!.id);
     test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
     test.session.update();
-    await vi.waitFor(() => expect(test.session.current?.build).toBe(test.buildB));
+    await until(() => expect(test.session.current?.build).toBe(test.buildB));
     test.session.reconcile();
     expect(test.fields.length).toBe(before);
     expect(test.statuses.at(-1)).toBe('ready');
@@ -169,10 +169,9 @@ describe('wind warming recovery', () => {
     await ready(test);
     wind.unavailable.add(test.framesA[1]!.id);
     test.session.update();
-    await vi.waitFor(() => expect(wind.loads).toContain(test.framesA[1]!.id), { timeout: 5_000 });
-    await vi.waitFor(() => expect(wind.loads).toContain(test.framesA[2]!.id), { timeout: 5_000 });
+    await until(() => expect(wind.loads).toContain(test.framesA[1]!.id));
+    await until(() => expect(wind.loads).toContain(test.framesA[2]!.id));
     expect(test.statuses.at(-1)).toBe('ready');
-    test.session.destroy();
   });
 
   it('retries an unavailable time after an explicit clear and replan', async () => {
@@ -180,49 +179,42 @@ describe('wind warming recovery', () => {
     await ready(test);
     wind.unavailable.add(test.framesA[1]!.id);
     test.session.update();
-    await vi.waitFor(() => expect(wind.loads).toContain(test.framesA[1]!.id), { timeout: 5_000 });
-    await vi.waitFor(() => expect(wind.loads).toContain(test.framesA[2]!.id), { timeout: 5_000 });
+    await until(() => expect(wind.loads).toContain(test.framesA[1]!.id));
+    await until(() => expect(wind.loads).toContain(test.framesA[2]!.id));
     wind.unavailable.delete(test.framesA[1]!.id);
     test.session.clear();
     test.session.update();
-    await vi.waitFor(() => expect(wind.loads.filter(frame => frame === test.framesA[1]!.id).length).toBeGreaterThanOrEqual(2), { timeout: 5_000 });
-    test.session.destroy();
+    await until(() => expect(wind.loads.filter(frame => frame === test.framesA[1]!.id).length).toBeGreaterThanOrEqual(2));
   });
 });
 
 it('installs the prepared lattice in the same operation as the fallback field', async () => {
   const test = harness();
   await ready(test);
-  test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-  test.session.reconcile();
+  show(test);
   expect(test.install).toHaveBeenCalled();
   expect(test.install.mock.calls.at(-1)![1]).toMatchObject({ height: 'surface', size: 1 });
   expect(test.prepared).not.toHaveBeenCalled();
-  test.session.destroy();
 });
-
 
 it('reports the installed height rather than the pending intent', async () => {
   const test = harness();
   await ready(test);
-  test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
-  test.session.reconcile();
+  show(test);
   test.setHeight(1000);
   expect(test.session.installed).toMatchObject({ frame: test.framesA[0]!.id, height: 'surface' });
   test.session.heightChanged('surface');
-  await vi.waitFor(() => expect(test.session.installed).toMatchObject({ height: 1000 }));
-  test.session.destroy();
+  await until(() => expect(test.session.installed).toMatchObject({ height: 1000 }));
 });
 
 it('prepares every retained time for a changed height without another acquisition', async () => {
   const test = harness();
-  await ready(test);
-  await vi.waitFor(() => expect(test.session.preparation.ready).toBe(test.session.preparation.admitted), { timeout: 5_000 });
+  await ready(test, 50);
+  await until(() => expect(test.session.preparation.ready).toBe(test.session.preparation.admitted), 50);
   const loads = wind.loads.length;
   test.setHeight(500);
   test.session.heightChanged('surface');
-  await vi.waitFor(() => expect(test.session.preparation.ready).toBe(test.session.preparation.admitted), { timeout: 5_000 });
+  await until(() => expect(test.session.preparation.ready).toBe(test.session.preparation.admitted), 50);
   expect(wind.sources.every(source => source.prepared.has(500))).toBe(true);
   expect(wind.loads.length).toBe(loads);
-  test.session.destroy();
 });

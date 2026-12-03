@@ -61,6 +61,7 @@ vi.mock('./terrain/source.js', async importOriginal => ({
 }));
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   metricsHooks.afterPrepare = undefined; metricsHooks.afterMerge = undefined; metricsHooks.afterValidate = undefined;
   metricsHooks.afterShardValidate = undefined;
   vi.unstubAllEnvs();
@@ -157,36 +158,32 @@ describe('whole-domain parallel receipt integrity', () => {
     await rm(join(out, 'shards'), { recursive: true }); await rm(join(out, 'builds'), { recursive: true });
     const usage = process.resourceUsage(), core = 1024 ** 3;
     let measured = core;
-    const rss = vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: measured / 1024 }));
+    vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: measured / 1024 }));
     const peak = kind === 'over-budget' ? BUILD_BUDGETS.peakRssBytes + 1024 : kind === 'higher' ? core * 1.5 : core / 2;
     metricsHooks.afterShardValidate = () => { measured = peak; };
-    try {
-      const pending = buildShard({ plan, shard: 0, out, product: wholeProduct, mask: wholeMask, provider: source.provider });
-      if (kind === 'over-budget') {
-        await expect(pending).rejects.toThrow('peakRssBytes');
-        await expect(readFile(receiptPath(out, 0))).rejects.toThrow();
-        const failure = JSON.parse(await readFile(join(out, 'shards/0/worker-failure.json'), 'utf8'));
-        expect(failure.error.message).toContain('peakRssBytes');
-        expect(failure.error.message).toContain(String(peak));
-      } else {
-        const receipt = JSON.parse(await readFile(await pending, 'utf8'));
-        expect(receipt.metrics.peakRssBytes).toBe(Math.max(core, peak));
-      }
-      expect(measured).toBe(peak);
-    } finally { rss.mockRestore(); }
+    const pending = buildShard({ plan, shard: 0, out, product: wholeProduct, mask: wholeMask, provider: source.provider });
+    if (kind === 'over-budget') {
+      await expect(pending).rejects.toThrow('peakRssBytes');
+      await expect(readFile(receiptPath(out, 0))).rejects.toThrow();
+      const failure = JSON.parse(await readFile(join(out, 'shards/0/worker-failure.json'), 'utf8'));
+      expect(failure.error.message).toContain('peakRssBytes');
+      expect(failure.error.message).toContain(String(peak));
+    } else {
+      const receipt = JSON.parse(await readFile(await pending, 'utf8'));
+      expect(receipt.metrics.peakRssBytes).toBe(Math.max(core, peak));
+    }
+    expect(measured).toBe(peak);
   }, 60_000);
 
   it('rejects a shard RSS peak from the frame build before validating or uploading outputs', async () => {
     const out = await copyCompleted();
     await rm(join(out, 'shards'), { recursive: true }); await rm(join(out, 'builds'), { recursive: true });
     const usage = process.resourceUsage(), peak = BUILD_BUDGETS.peakRssBytes + 1024, validated = vi.fn();
-    const rss = vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: peak / 1024 }));
+    vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: peak / 1024 }));
     metricsHooks.afterShardValidate = validated;
-    try {
-      await expect(buildShard({ plan, shard: 0, out, product: wholeProduct, mask: wholeMask, provider: source.provider })).rejects.toThrow('peakRssBytes');
-      expect(validated).not.toHaveBeenCalled();
-      await expect(readFile(receiptPath(out, 0))).rejects.toThrow();
-    } finally { rss.mockRestore(); }
+    await expect(buildShard({ plan, shard: 0, out, product: wholeProduct, mask: wholeMask, provider: source.provider })).rejects.toThrow('peakRssBytes');
+    expect(validated).not.toHaveBeenCalled();
+    await expect(readFile(receiptPath(out, 0))).rejects.toThrow();
   }, 60_000);
 
   it.each(['assembly-rss', 'validation-rss', 'validation-elapsed'])('rejects over-budget %s before publication', async kind => {
@@ -198,11 +195,9 @@ describe('whole-domain parallel receipt integrity', () => {
     if (kind === 'assembly-rss') metricsHooks.afterMerge = exceedRss;
     else if (kind === 'validation-rss') metricsHooks.afterValidate = exceedRss;
     else metricsHooks.afterValidate = () => clock.mockImplementation(() => originalNow() + BUILD_BUDGETS.elapsedMs + 1);
-    try {
-      await expect(finalize(out, onValidated)).rejects.toThrow(/performance budget/);
-      expect(onValidated).not.toHaveBeenCalled();
-      await expect(readFile(manifestPath(out))).rejects.toThrow();
-    } finally { rss.mockRestore(); clock.mockRestore(); }
+    await expect(finalize(out, onValidated)).rejects.toThrow(/performance budget/);
+    expect(onValidated).not.toHaveBeenCalled();
+    await expect(readFile(manifestPath(out))).rejects.toThrow();
   }, 60_000);
 
   it.each(['rss', 'elapsed'])('rejects over-budget planning %s before writing a plan', async kind => {
@@ -213,11 +208,9 @@ describe('whole-domain parallel receipt integrity', () => {
     metricsHooks.afterPrepare = kind === 'rss'
       ? () => rss.mockImplementation(() => ({ ...originalUsage(), maxRSS: BUILD_BUDGETS.peakRssBytes / 1024 + 1 }))
       : () => clock.mockImplementation(() => originalNow() + BUILD_BUDGETS.elapsedMs + 1);
-    try {
-      await expect(createBuildPlan({ out, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: source.provider,
-        wholeDomain: { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } }, shards: 2 })).rejects.toThrow();
-      await expect(readFile(join(out, 'plan.json'))).rejects.toThrow();
-    } finally { rss.mockRestore(); clock.mockRestore(); }
+    await expect(createBuildPlan({ out, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: source.provider,
+      wholeDomain: { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } }, shards: 2 })).rejects.toThrow();
+    await expect(readFile(join(out, 'plan.json'))).rejects.toThrow();
   }, 60_000);
 
   it.each(['missing', 'rss', 'elapsed'])('rejects invalid frozen planning %s before worker acquisition', async kind => {
@@ -237,17 +230,15 @@ describe('whole-domain parallel receipt integrity', () => {
     clock.mockImplementation(() => originalNow() + offset);
     metricsHooks.afterPrepare = () => { offset += 25; };
     metricsHooks.afterValidate = () => { offset += 50; };
-    try {
-      const path = await buildForecast({ out, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: fixtureProvider().provider, onValidated,
-        wholeDomain: { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } } });
-      const manifest = manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
-      const phases = manifest.metrics.phasesMs as { preparationMs: number; assemblyMs: number; validateMs: number };
-      expect(phases.preparationMs).toBeGreaterThanOrEqual(25);
-      expect(phases.assemblyMs).toBeGreaterThanOrEqual(0);
-      expect(phases.validateMs).toBeGreaterThanOrEqual(50);
-      expect(manifest.metrics.elapsedMs).toBeGreaterThanOrEqual(75);
-      expect(() => assertValidatedBuild(out, manifest, onValidated.mock.calls[0][0])).not.toThrow();
-    } finally { clock.mockRestore(); }
+    const path = await buildForecast({ out, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: fixtureProvider().provider, onValidated,
+      wholeDomain: { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } } });
+    const manifest = manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
+    const phases = manifest.metrics.phasesMs as { preparationMs: number; assemblyMs: number; validateMs: number };
+    expect(phases.preparationMs).toBeGreaterThanOrEqual(25);
+    expect(phases.assemblyMs).toBeGreaterThanOrEqual(0);
+    expect(phases.validateMs).toBeGreaterThanOrEqual(50);
+    expect(manifest.metrics.elapsedMs).toBeGreaterThanOrEqual(75);
+    expect(() => assertValidatedBuild(out, manifest, onValidated.mock.calls[0][0])).not.toThrow();
   }, 60_000);
 
   it('rejects altered source intervals even when the chunk digest is updated', async () => {

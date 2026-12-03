@@ -7,20 +7,15 @@ function sampled(palette: typeof PALETTES.lift, value: number): string {
   samplePaletteValueInto(table, value, color);
   return `stop-color="rgb(${color[0]},${color[1]},${color[2]})" stop-opacity="1"`;
 }
+const rects = (svg: string) => (svg.match(/<rect /g) ?? []).length;
 
 describe('palette SVG legends', () => {
   it('renders a linear-rgb lift palette as an encoded channel gradient sampled through shared palette knots', () => {
     const svg = paletteSvg({ ...PALETTES.lift, interpolation: 'linear-rgb' });
-    expect(svg).toContain('<linearGradient id="palette-gradient"');
-    expect(svg).toContain(`offset="0%" ${sampled(PALETTES.lift, 0)}`);
-    expect(svg).toContain(`offset="2.34375%" ${sampled(PALETTES.lift, 150)}`);
-    expect(svg).toContain(`offset="4.6875%" ${sampled(PALETTES.lift, 300)}`);
-    expect(svg).toContain(`offset="100%" ${sampled(PALETTES.lift, 6400)}`);
-    expect(svg).toContain('stop-color="rgb(135,42,107)"');
-    expect(svg).toContain('>0 m</text>');
-    expect(svg).toContain('>≥ 6400 m</text>');
-    expect(svg).toContain('no usable lift (transparent)');
-    expect((svg.match(/<rect /g) ?? []).length).toBe(2);
+    for (const text of ['<linearGradient id="palette-gradient"', `offset="0%" ${sampled(PALETTES.lift, 0)}`, `offset="2.34375%" ${sampled(PALETTES.lift, 150)}`,
+      `offset="4.6875%" ${sampled(PALETTES.lift, 300)}`, `offset="100%" ${sampled(PALETTES.lift, 6400)}`, 'stop-color="rgb(135,42,107)"',
+      '>0 m</text>', '>≥ 6400 m</text>', 'no usable lift (transparent)']) expect(svg).toContain(text);
+    expect(rects(svg)).toBe(2);
     expect(svg).not.toContain(LIFT_COLORS[0]!);
   });
 
@@ -29,7 +24,7 @@ describe('palette SVG legends', () => {
     for (const palette of [PALETTES.lift, legacy]) {
       const svg = paletteSvg(palette);
       expect(svg).not.toContain('<linearGradient');
-      expect((svg.match(/<rect /g) ?? []).length).toBe(23);
+      expect(rects(svg)).toBe(23);
       expect(svg).toContain(`fill="${LIFT_COLORS[0]}"/><text x="32" y="17">0–300 m</text>`);
       expect(svg).toContain('fill="#00000000"/><text x="32" y="545">no usable lift (transparent)</text>');
     }
@@ -38,7 +33,7 @@ describe('palette SVG legends', () => {
   it('keeps the precipitation step legend and transparent threshold unchanged', () => {
     const svg = paletteSvg(PALETTES.rain);
     expect(svg).not.toContain('<linearGradient');
-    expect((svg.match(/<rect /g) ?? []).length).toBe(9);
+    expect(rects(svg)).toBe(9);
     expect(svg).toContain('fill="#b9e5ff"/><text x="32" y="17">0.1–0.5 mm/h</text>');
     expect(svg).toContain('&lt; 0.1 mm/h (transparent)');
     expect(svg).not.toContain('linearGradient');

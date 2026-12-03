@@ -2,10 +2,10 @@ import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { type CoverageMask, type ManifestV5 } from '@av/contracts';
 import { assertForecastInputs, BUILD_BUDGETS, checkPerformance, estimateRetention, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from './capacity.js';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { loadBundledFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
+import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+
+const tempRoot = temporaryRoots();
 
 const TILES_BY_ZOOM = [1, 4];
 const TOTAL_TILES = 30;
@@ -71,11 +71,9 @@ function receipt(): ManifestV5 {
 
 describe('build capacity admission and performance budgets', () => {
   it('rejects missing fine coverage independently of bundled assets', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'capacity-coverage-'));
-    try {
-      const product = { ...INDEXED_PRODUCT, coverageDir: directory };
-      await expect(loadBundledFineCoverage(product, wholeDomainPlan(product)!)).rejects.toThrow('Fine coverage is missing');
-    } finally { await rm(directory, { recursive: true, force: true }); }
+    const directory = await tempRoot('capacity-coverage');
+    const product = { ...INDEXED_PRODUCT, coverageDir: directory };
+    await expect(loadBundledFineCoverage(product, wholeDomainPlan(product)!)).rejects.toThrow('Fine coverage is missing');
   });
   it('rejects empty public coverage before opening a provider', async () => {
     const { mask, product } = input();

@@ -1,10 +1,11 @@
 import { SPLIT_PRODUCT } from '../../../../tests/model-fixtures.js';
 import { splitSource } from './source.js';
 const profile = splitSource(SPLIT_PRODUCT);
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { admitSplitGribRun, candidateSplitGribCycles, discoverSplitGribRun, splitGribRunSentinelUrls } from './discover.js';
 import { splitGribFieldUrl } from './fields.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from '@av/contracts';
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 async function withProbeTimers<T>(start: () => Promise<T>): Promise<T> {
   vi.useFakeTimers();
@@ -100,26 +101,22 @@ describe('ICON-EU run admission', () => {
   });
   it('bounds discovery time across retries and candidate cycles', async () => {
     vi.useFakeTimers();
-    try {
-      const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => new Promise((_resolve, reject) => {
-        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true });
-      }));
-      const pending = discoverSplitGribRun(profile, { now, fetchImpl }).catch(error => error);
-      await vi.advanceTimersByTimeAsync(DEFAULT_PROBE_TIMEOUT_MS * profile.upstream.discoveryCandidates);
-      expect((await pending).message).toContain('discovery deadline exceeded');
-      expect(fetchImpl).toHaveBeenCalledTimes(4);
-      expect(vi.getTimerCount()).toBe(0);
-    } finally { vi.useRealTimers(); }
+    const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true });
+    }));
+    const pending = discoverSplitGribRun(profile, { now, fetchImpl }).catch(error => error);
+    await vi.advanceTimersByTimeAsync(DEFAULT_PROBE_TIMEOUT_MS * profile.upstream.discoveryCandidates);
+    expect((await pending).message).toContain('discovery deadline exceeded');
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
   });
   it('rejects a deadline that expires while cancelling the final successful response', async () => {
     vi.useFakeTimers();
-    try {
-      const last = splitGribRunSentinelUrls(profile, cycles[0]).at(-1);
-      const fetchImpl = vi.fn<typeof fetch>(async input => new Response(new ReadableStream({ cancel() {
-        if (String(input) === last) vi.advanceTimersByTime(DEFAULT_PROBE_TIMEOUT_MS * profile.upstream.discoveryCandidates);
-      } })));
-      await expect(discoverSplitGribRun(profile, { now, fetchImpl })).rejects.toThrow('discovery deadline exceeded');
-    } finally { vi.useRealTimers(); }
+    const last = splitGribRunSentinelUrls(profile, cycles[0]).at(-1);
+    const fetchImpl = vi.fn<typeof fetch>(async input => new Response(new ReadableStream({ cancel() {
+      if (String(input) === last) vi.advanceTimersByTime(DEFAULT_PROBE_TIMEOUT_MS * profile.upstream.discoveryCandidates);
+    } })));
+    await expect(discoverSplitGribRun(profile, { now, fetchImpl })).rejects.toThrow('discovery deadline exceeded');
   });
   it('cancels retry backoff before issuing another attempt', async () => {
     const controller = new AbortController();
@@ -158,28 +155,24 @@ describe('pinned Split GRIB admission', () => {
   it('waits for a field posted after the trigger fired', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const late = splitGribFieldUrl(profile, 'T_2M', cycles[0], { hour: firstHour });
-      let posted = false;
-      const fetchImpl = vi.fn<typeof fetch>(async input => new Response(null, { status: String(input) === late && !posted ? 404 : 206 }));
-      const pending = admitSplitGribRun(profile, cycles[0]!, { fetchImpl });
-      await vi.waitFor(() => { expect(fetchImpl.mock.calls.some(([url]) => String(url) === late)).toBe(true); });
-      posted = true;
-      await vi.advanceTimersByTimeAsync(60_000);
-      await expect(pending).resolves.toMatchObject({ cycle: cycles[0] });
-    } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
+    const late = splitGribFieldUrl(profile, 'T_2M', cycles[0], { hour: firstHour });
+    let posted = false;
+    const fetchImpl = vi.fn<typeof fetch>(async input => new Response(null, { status: String(input) === late && !posted ? 404 : 206 }));
+    const pending = admitSplitGribRun(profile, cycles[0]!, { fetchImpl });
+    await vi.waitFor(() => { expect(fetchImpl.mock.calls.some(([url]) => String(url) === late)).toBe(true); });
+    posted = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(pending).resolves.toMatchObject({ cycle: cycles[0] });
   });
   it('gives up on a pinned cycle that stays incomplete', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const missing = splitGribFieldUrl(profile, 'PS', cycles[0], { hour: lastHour });
-      const fetchImpl = vi.fn<typeof fetch>(async input => new Response(null, { status: String(input) === missing ? 404 : 206 }));
-      const pending = admitSplitGribRun(profile, cycles[0]!, { fetchImpl }).catch(error => error);
-      await vi.advanceTimersByTimeAsync(41 * 60_000);
-      expect(String(await pending)).toMatch(/incomplete after 40 min/);
-      expect(fetchImpl.mock.calls.filter(([url]) => String(url) === missing)).toHaveLength(41);
-    } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
+    const missing = splitGribFieldUrl(profile, 'PS', cycles[0], { hour: lastHour });
+    const fetchImpl = vi.fn<typeof fetch>(async input => new Response(null, { status: String(input) === missing ? 404 : 206 }));
+    const pending = admitSplitGribRun(profile, cycles[0]!, { fetchImpl }).catch(error => error);
+    await vi.advanceTimersByTimeAsync(41 * 60_000);
+    expect(String(await pending)).toMatch(/incomplete after 40 min/);
+    expect(fetchImpl.mock.calls.filter(([url]) => String(url) === missing)).toHaveLength(41);
   });
   it('stops waiting when cancelled', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));

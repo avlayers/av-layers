@@ -21,93 +21,71 @@ describe('continuous palette colors', () => {
   it('defaults to step and returns exact anchors, first color below range and last color at overflow', () => {
     expect(compilePaletteColor(PALETTES.lift).mode).toBe('step');
     for (const mode of ['step', 'linear-rgb'] as const) {
-      expect(hex(sample(mode, 'usable-lift-msl', -100))).toBe(LIFT_COLORS[0]);
-      expect(hex(sample(mode, 'usable-lift-msl', 0))).toBe(LIFT_COLORS[0]);
-      expect(hex(sample(mode, 'usable-lift-msl', 300))).toBe(LIFT_COLORS[1]);
-      expect(hex(sample(mode, 'usable-lift-msl', 6400))).toBe(LIFT_COLORS[21]);
-      expect(hex(sample(mode, 'usable-lift-msl', 7000))).toBe(LIFT_COLORS[21]);
+      expect([-100, 0, 300, 6400, 7000].map(value => hex(sample(mode, 'usable-lift-msl', value))))
+        .toEqual([LIFT_COLORS[0], LIFT_COLORS[0], LIFT_COLORS[1], LIFT_COLORS[21], LIFT_COLORS[21]]);
     }
   });
 
   it('uses palette edges as knots and holds the last color past the final color knot', () => {
     const table = compilePaletteColor(PALETTES.lift, 'linear-rgb');
-    expect(table.colorCount).toBe(22);
-    expect(table.edges.length).toBe(22);
+    expect([table.colorCount, table.edges.length]).toEqual([22, 22]);
     expect([...table.edges]).toEqual(LIFT_EDGES.slice(0, 22));
-    expect(hex(sample('step', 'usable-lift-msl', 6399))).toBe(LIFT_COLORS[20]);
-    expect(hex(sample('step', 'usable-lift-msl', 6400))).toBe(LIFT_COLORS[21]);
-    expect(hex(sample('linear-rgb', 'usable-lift-msl', 6700))).toBe(LIFT_COLORS[21]);
+    expect([sample('step', 'usable-lift-msl', 6399), sample('step', 'usable-lift-msl', 6400), sample('linear-rgb', 'usable-lift-msl', 6700)].map(hex))
+      .toEqual([LIFT_COLORS[20], LIFT_COLORS[21], LIFT_COLORS[21]]);
   });
 
   it('interpolates encoded sRGB channels and clamps the endpoints', () => {
     const table = compilePaletteColor({ edges: [0, 100], colors: ['#000000', '#ffffff'] }, 'linear-rgb');
     const out = new Uint8Array(8).fill(255);
     samplePaletteColorInto(table, 'usable-lift-msl', 50, STATUS_VALID, out, 2);
-    expect(out[2]).toBe(128);
-    expect(out[3]).toBe(128);
-    expect(out[4]).toBe(128);
-    expect(out[5]).toBe(255);
     expect([...out]).toEqual([255, 255, 128, 128, 128, 255, 255, 255]);
-    expect(sample('linear-rgb', 'usable-lift-msl', -10, STATUS_VALID, { edges: [0, 100], colors: ['#000000', '#ffffff'] })).toEqual(BLACK);
-    expect(sample('linear-rgb', 'usable-lift-msl', 150, STATUS_VALID, { edges: [0, 100], colors: ['#000000', '#ffffff'] })).toEqual(WHITE);
+    expect([-10, 150].map(value => sample('linear-rgb', 'usable-lift-msl', value, STATUS_VALID, { edges: [0, 100], colors: ['#000000', '#ffffff'] })))
+      .toEqual([BLACK, WHITE]);
   });
 
   it('writes the custom no-lift color only for layers that support no lift', () => {
     const gray = { ...PALETTES.lift, noLiftColor: '#808080ff' };
     const clearGray = { ...PALETTES.lift, noLiftColor: '#80808000' };
     for (const mode of ['step', 'linear-rgb'] as const) {
-      for (const value of [null, 0, 1200, 7000]) {
-        expect(sample(mode, 'usable-lift-msl', value, STATUS_NO_LIFT | SUPPORT_MASK, gray)).toEqual([128, 128, 128, 255]);
-        expect(sample(mode, 'usable-lift-agl', value, STATUS_NO_LIFT | SUPPORT_MASK, gray)).toEqual([128, 128, 128, 255]);
-      }
-      expect(sample(mode, 'usable-lift-msl', 1200, STATUS_NO_LIFT, clearGray)).toEqual([128, 128, 128, 0]);
-      expect(sample(mode, 'usable-lift-msl', 1200, STATUS_NO_LIFT)).toEqual(TRANSPARENT);
+      const layers = (['usable-lift-msl', 'usable-lift-agl'] as const).flatMap(layer => [null, 0, 1200, 7000].map(value => [layer, value] as const));
+      expect(layers.map(([layer, value]) => sample(mode, layer, value, STATUS_NO_LIFT | SUPPORT_MASK, gray))).toEqual(layers.map(() => [128, 128, 128, 255]));
+      expect([sample(mode, 'usable-lift-msl', 1200, STATUS_NO_LIFT, clearGray), sample(mode, 'usable-lift-msl', 1200, STATUS_NO_LIFT)])
+        .toEqual([[128, 128, 128, 0], TRANSPARENT]);
     }
   });
 
   it('keeps unavailable, outside and non-finite values transparent and ignores support bits', () => {
     for (const mode of ['step', 'linear-rgb'] as const) {
-      for (const status of [STATUS_UNAVAILABLE, STATUS_OUTSIDE]) {
-        expect(sample(mode, 'usable-lift-msl', 1200, status | SUPPORT_MASK)).toEqual(TRANSPARENT);
-      }
-      expect(sample(mode, 'usable-lift-msl', Number.NaN)).toEqual(TRANSPARENT);
-      expect(sample(mode, 'usable-lift-msl', Number.POSITIVE_INFINITY)).toEqual(TRANSPARENT);
-      expect(sample(mode, 'usable-lift-msl', null)).toEqual(TRANSPARENT);
+      expect([sample(mode, 'usable-lift-msl', 1200, STATUS_UNAVAILABLE | SUPPORT_MASK), sample(mode, 'usable-lift-msl', 1200, STATUS_OUTSIDE | SUPPORT_MASK),
+        ...[Number.NaN, Number.POSITIVE_INFINITY, null].map(value => sample(mode, 'usable-lift-msl', value))]).toEqual(Array(5).fill(TRANSPARENT));
       expect(sample(mode, 'usable-lift-msl', 1200, STATUS_VALID | SUPPORT_MASK)).toEqual(sample(mode, 'usable-lift-msl', 1200));
     }
   });
 
   it('keeps the current lift quantity rules unchanged', () => {
     for (const mode of ['step', 'linear-rgb'] as const) {
-      expect(sample(mode, 'usable-lift-agl', 0)).toEqual(TRANSPARENT);
-      expect(sample(mode, 'usable-lift-agl', -1)).toEqual(TRANSPARENT);
-      expect(hex(sample(mode, 'usable-lift-agl', 0.01))).toBe(LIFT_COLORS[0]);
-      expect(hex(sample(mode, 'usable-lift-msl', -20))).toBe(LIFT_COLORS[0]);
+      expect([sample(mode, 'usable-lift-agl', 0), sample(mode, 'usable-lift-agl', -1)]).toEqual([TRANSPARENT, TRANSPARENT]);
+      expect([sample(mode, 'usable-lift-agl', 0.01), sample(mode, 'usable-lift-msl', -20)].map(hex)).toEqual([LIFT_COLORS[0], LIFT_COLORS[0]]);
     }
   });
 
   it('validates generic edges, colors, no-lift colors and mode', () => {
-    expect(() => compilePaletteColor({ edges: [0], colors: [] })).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [], colors: ['#000000'] })).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [0, 1, 2], colors: ['#000000', '#ffffff'] }, 'linear' as PaletteColorMode)).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [0, Number.NaN], colors: ['#000000'] })).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [0], colors: ['#000000', '#ffffff'] })).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [0], colors: ['red'] })).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [0], colors: ['#000000'], noLiftColor: '#fff' })).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [0, 0], colors: ['#000000', '#ffffff'] })).toThrow(RangeError);
-    expect(() => compilePaletteColor({ edges: [0, 2, 1], colors: ['#000000', '#ffffff'] })).toThrow(RangeError);
+    const bw = ['#000000', '#ffffff'];
+    for (const [palette, mode] of [
+      [{ edges: [0], colors: [] }], [{ edges: [], colors: ['#000000'] }], [{ edges: [0, 1, 2], colors: bw }, 'linear'],
+      [{ edges: [0, Number.NaN], colors: ['#000000'] }], [{ edges: [0], colors: bw }], [{ edges: [0], colors: ['red'] }],
+      [{ edges: [0], colors: ['#000000'], noLiftColor: '#fff' }], [{ edges: [0, 0], colors: bw }], [{ edges: [0, 2, 1], colors: bw }]
+    ] as [PaletteColorSource, PaletteColorMode?][]) expect(() => compilePaletteColor(palette, mode)).toThrow(RangeError);
     expect(hex(sample('step', 'usable-lift-msl', 0, STATUS_VALID, { edges: [0], colors: ['#11223380'], noLiftColor: '#445566cc' }))).toBe('#11223380');
   });
 
   it('keeps direct value sampling transparent for non-finite values', () => {
     const table = compilePaletteColor({ edges: [0, 100], colors: ['#000000', '#ffffff'] }, 'linear-rgb');
-    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const colors = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1].map(value => {
       const out = new Uint8Array(4);
       samplePaletteValueInto(table, value, out);
-      expect([...out]).toEqual(TRANSPARENT);
-    }
-    const out = new Uint8Array(4);
-    samplePaletteValueInto(table, -1, out);
-    expect([...out]).toEqual(BLACK);
+      return [...out];
+    });
+    expect(colors).toEqual([TRANSPARENT, TRANSPARENT, TRANSPARENT, BLACK]);
   });
 });

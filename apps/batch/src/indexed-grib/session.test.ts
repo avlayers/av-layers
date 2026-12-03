@@ -10,6 +10,9 @@ import { compactIndexedGribSamples, IndexedGribFieldSampler } from './sampling.t
 import { IndexedGribTransport } from './transport.ts';
 import type { IndexedGribFrameAcquisition } from './types.ts';
 import { createNormalizedFrameTarget } from '../provider.js';
+import { useTempDirs } from '../../../../tests/sources-temp.js';
+
+const temp = useTempDirs();
 
 const cycle = '2026-10-30T00:00:00Z';
 afterEach(() => vi.restoreAllMocks());
@@ -65,12 +68,10 @@ it('overlaps independent instantaneous decodes while preserving output and recei
   const serial = await createIndexedGribAcquisitionSession(profile, { ...options, fetchConcurrency: 1, decodeConcurrency: 1 });
   const expected = await serial.acquire(1); await serial.close();
   expect(peak).toBe(1); peak = 0;
-  const parallel = await createIndexedGribAcquisitionSession(profile, { ...options, fetchConcurrency: 2, decodeConcurrency: 2 });
-  try {
-    expect(withoutClock(await parallel.acquire(1))).toEqual(withoutClock(expected));
-    expect(peak).toBe(2);
-    expect(parallel.stats.peakPrefetchBytes).toBe(2 * estimateDecodeWorkingBytes(profile, 32, 2));
-  } finally { await parallel.close(); }
+  const parallel = temp.closeLater(await createIndexedGribAcquisitionSession(profile, { ...options, fetchConcurrency: 2, decodeConcurrency: 2 }));
+  expect(withoutClock(await parallel.acquire(1))).toEqual(withoutClock(expected));
+  expect(peak).toBe(2);
+  expect(parallel.stats.peakPrefetchBytes).toBe(2 * estimateDecodeWorkingBytes(profile, 32, 2));
   expect(active).toBe(0);
 });
 
@@ -78,19 +79,17 @@ it('writes every normalized GFS field into the supplied shared slot with identic
   const { fetchImpl } = source(), options = { cycle, activeIndices: Uint32Array.of(0, 1), fetchImpl };
   const expected = await acquireIndexedGribFrame(profile, { ...options, hour: 2 });
   const slot = createNormalizedFrameTarget(2, profile.pressureLevels.length, false, true);
-  const session = await createIndexedGribAcquisitionSession(profile, options);
-  try {
-    const frame = await session.acquire(2, slot);
-    expect(withoutClock(frame)).toEqual(withoutClock(expected));
-    expect(frame.terrainM).toBe(slot.terrainM);
-    expect(frame.precipitationMmPerHour).toBe(slot.precipitationMmPerHour);
-    expect(frame.missing.precipitation).toBe(slot.missing.precipitation);
-    for (let i = 0; i < frame.hgtM.length; i++) {
-      expect(frame.hgtM[i]).toBe(slot.hgtM[i]); expect(frame.tempK[i]).toBe(slot.tempK[i]);
-      expect(frame.missing.hgt[i]).toBe(slot.missing.hgt[i]); expect(frame.missing.temp[i]).toBe(slot.missing.temp[i]);
-    }
-    expect(frame.terrainM.buffer).toBeInstanceOf(SharedArrayBuffer);
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createIndexedGribAcquisitionSession(profile, options));
+  const frame = await session.acquire(2, slot);
+  expect(withoutClock(frame)).toEqual(withoutClock(expected));
+  expect(frame.terrainM).toBe(slot.terrainM);
+  expect(frame.precipitationMmPerHour).toBe(slot.precipitationMmPerHour);
+  expect(frame.missing.precipitation).toBe(slot.missing.precipitation);
+  for (let i = 0; i < frame.hgtM.length; i++) {
+    expect(frame.hgtM[i]).toBe(slot.hgtM[i]); expect(frame.tempK[i]).toBe(slot.tempK[i]);
+    expect(frame.missing.hgt[i]).toBe(slot.missing.hgt[i]); expect(frame.missing.temp[i]).toBe(slot.missing.temp[i]);
+  }
+  expect(frame.terrainM.buffer).toBeInstanceOf(SharedArrayBuffer);
 });
 
 it('acquires only configured auxiliary fields and retains their caller-owned shared buffers', async () => {
@@ -101,20 +100,18 @@ it('acquires only configured auxiliary fields and retains their caller-owned sha
   } });
   const { fetchImpl } = source(configured);
   const slot = createNormalizedFrameTarget(2, configured.pressureLevels.length, false, true);
-  const session = await createIndexedGribAcquisitionSession(configured, { cycle, activeIndices: Uint32Array.of(0, 1), fetchImpl });
-  try {
-    const first = await session.acquire(1, slot), surface = first.auxSurface!.cloudTotalPct!;
-    expect(Object.keys(first.auxSurface!)).toEqual(['cloudTotalPct']);
-    expect(surface.values[0]).toBeCloseTo(12.3456789);
-    expect(surface.missing).toEqual(Uint8Array.of(0, 1));
-    expect(surface.values.buffer).toBeInstanceOf(SharedArrayBuffer);
-    expect(first.auxLevels!.uWindMps).toHaveLength(configured.pressureLevels.length);
-    expect(first.auxLevels!.uWindMps![0]!.missing).toEqual(Uint8Array.of(0, 1));
-    const second = await session.acquire(2, slot);
-    expect(second.auxSurface!.cloudTotalPct!.values).toBe(surface.values);
-    expect(second.auxLevels!.vWindMps![0]!.values).toBe(first.auxLevels!.vWindMps![0]!.values);
-    expect(second.receipt.fields.filter(field => field.kind === 'aux-level')).toHaveLength(2 * configured.pressureLevels.length);
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createIndexedGribAcquisitionSession(configured, { cycle, activeIndices: Uint32Array.of(0, 1), fetchImpl }));
+  const first = await session.acquire(1, slot), surface = first.auxSurface!.cloudTotalPct!;
+  expect(Object.keys(first.auxSurface!)).toEqual(['cloudTotalPct']);
+  expect(surface.values[0]).toBeCloseTo(12.3456789);
+  expect(surface.missing).toEqual(Uint8Array.of(0, 1));
+  expect(surface.values.buffer).toBeInstanceOf(SharedArrayBuffer);
+  expect(first.auxLevels!.uWindMps).toHaveLength(configured.pressureLevels.length);
+  expect(first.auxLevels!.uWindMps![0]!.missing).toEqual(Uint8Array.of(0, 1));
+  const second = await session.acquire(2, slot);
+  expect(second.auxSurface!.cloudTotalPct!.values).toBe(surface.values);
+  expect(second.auxLevels!.vWindMps![0]!.values).toBe(first.auxLevels!.vWindMps![0]!.values);
+  expect(second.receipt.fields.filter(field => field.kind === 'aux-level')).toHaveLength(2 * configured.pressureLevels.length);
 });
 
 it.each([false, true])('normalizes geometric vertical velocity with same-level temperature and humidity configured=%s', async moist => {
@@ -180,54 +177,51 @@ it('reuses raw companion precision and immutable inventory/index state with iden
   const standalone1 = await acquireIndexedGribFrame(profile, { ...options, hour: 1 });
   const standalone2 = await acquireIndexedGribFrame(profile, { ...options, hour: 2 });
   sample.mockClear(); fetchImpl.mockClear();
-  const session = await createIndexedGribAcquisitionSession(profile, options);
-  try {
-    options.activeIndices[0] = 100; // the session owns its validated snapshot
-    const frame1 = await session.acquire(1);
-    expect(withoutClock(frame1)).toEqual(withoutClock(standalone1));
-    frame1.activeIndices[0] = 200;
-    const prior = frame1.receipt.fields.find(field => field.key === 'precipitation')!;
-    prior.asset.sha256 = 'caller-mutated';
-    const frame2 = await session.acquire(2);
-    expect(withoutClock(frame2)).toEqual(withoutClock(standalone2));
-    expect(frame2.precipitationMmPerHour[0]).toBeCloseTo(0.001, 9);
-    expect(frame2.missing.precipitation).toEqual(Uint8Array.of(0, 1));
-    expect(sample).toHaveBeenCalledTimes(98);
-    expect(session.stats.rawCompanionHits).toBe(3);
-    expect(session.stats.peakPrefetchBytes).toBeLessThanOrEqual(128 * 1024 * 1024);
-    expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('.idx'))).toHaveLength(4);
-    const companion = frame2.receipt.fields.find(field => field.key === 'precipitation' && field.role === 'companion')!;
-    expect(companion.asset.sha256).not.toBe('caller-mutated');
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createIndexedGribAcquisitionSession(profile, options));
+  options.activeIndices[0] = 100; // the session owns its validated snapshot
+  const frame1 = await session.acquire(1);
+  expect(withoutClock(frame1)).toEqual(withoutClock(standalone1));
+  frame1.activeIndices[0] = 200;
+  const prior = frame1.receipt.fields.find(field => field.key === 'precipitation')!;
+  prior.asset.sha256 = 'caller-mutated';
+  const frame2 = await session.acquire(2);
+  expect(withoutClock(frame2)).toEqual(withoutClock(standalone2));
+  expect(frame2.precipitationMmPerHour[0]).toBeCloseTo(0.001, 9);
+  expect(frame2.missing.precipitation).toEqual(Uint8Array.of(0, 1));
+  expect(sample).toHaveBeenCalledTimes(98);
+  expect(session.stats.rawCompanionHits).toBe(3);
+  expect(session.stats.peakPrefetchBytes).toBeLessThanOrEqual(128 * 1024 * 1024);
+  expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('.idx'))).toHaveLength(4);
+  const companion = frame2.receipt.fields.find(field => field.key === 'precipitation' && field.role === 'companion')!;
+  expect(companion.asset.sha256).not.toBe('caller-mutated');
+  await session.close();
   await expect(session.acquire(3)).rejects.toThrow('closed');
 });
 
 it('shares discovery inventories with the acquired cycle', async () => {
   const { fetchImpl } = source();
-  const session = await createIndexedGribAcquisitionSession(profile, { activeIndices: Uint32Array.of(0), now: new Date('2026-10-30T08:00:00Z'), fetchImpl });
-  try {
-    expect(session.cycle).toBe(cycle);
-    expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('.idx'))).toHaveLength(48);
-    await session.acquire(1);
-    expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('.idx'))).toHaveLength(48);
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createIndexedGribAcquisitionSession(profile, { activeIndices: Uint32Array.of(0),
+    now: new Date('2026-10-30T08:00:00Z'), fetchImpl }));
+  expect(session.cycle).toBe(cycle);
+  expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('.idx'))).toHaveLength(48);
+  await session.acquire(1);
+  expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('.idx'))).toHaveLength(48);
 });
 
 it('discovers sparse horizons with unselected companions and preserves the source interval transition', async () => {
   const configured = indexedSource({ ...INDEXED_PRODUCT, forecast: { ...INDEXED_PRODUCT.forecast,
     hours: [27, 123, 384], intervalChange: { fromHour: 123, hours: 3 } } });
   const { fetchImpl } = source(configured);
-  const session = await createIndexedGribAcquisitionSession(configured, { activeIndices: Uint32Array.of(0), now: new Date('2026-10-30T08:00:00Z'), fetchImpl });
-  try {
-    const indexes = fetchImpl.mock.calls.map(([url]) => String(url)).filter(url => url.endsWith('.idx'));
-    expect(indexes).toHaveLength(8);
-    expect(indexes.some(url => url.includes('.f026.'))).toBe(true);
-    expect(indexes.some(url => url.includes('.f381.'))).toBe(true);
-    expect(indexes.some(url => url.includes('.f122.'))).toBe(false);
-    const hourly = await session.acquire(27), threeHourly = await session.acquire(384);
-    expect(hourly.intervals.fluxWindow).toEqual({ start: validAt(cycle, 26), end: validAt(cycle, 27) });
-    expect(threeHourly.intervals.fluxWindow).toEqual({ start: validAt(cycle, 381), end: validAt(cycle, 384) });
-  } finally { await session.close(); }
+  const session = temp.closeLater(await createIndexedGribAcquisitionSession(configured, { activeIndices: Uint32Array.of(0),
+    now: new Date('2026-10-30T08:00:00Z'), fetchImpl }));
+  const indexes = fetchImpl.mock.calls.map(([url]) => String(url)).filter(url => url.endsWith('.idx'));
+  expect(indexes).toHaveLength(8);
+  expect(indexes.some(url => url.includes('.f026.'))).toBe(true);
+  expect(indexes.some(url => url.includes('.f381.'))).toBe(true);
+  expect(indexes.some(url => url.includes('.f122.'))).toBe(false);
+  const hourly = await session.acquire(27), threeHourly = await session.acquire(384);
+  expect(hourly.intervals.fluxWindow).toEqual({ start: validAt(cycle, 26), end: validAt(cycle, 27) });
+  expect(threeHourly.intervals.fluxWindow).toEqual({ start: validAt(cycle, 381), end: validAt(cycle, 384) });
 });
 
 it('coalesces concurrent index loads and preserves stamp validation', async () => {

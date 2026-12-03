@@ -30,8 +30,8 @@ describe('boundaryLayerW', () => {
     // Mass-weighted mean height of [l, h] AGL under p ∝ exp(−z/H), for w = z / 1000.
     const l = 375, h = 1500, H = scaleHeightM;
     const exact = ((l + H) * Math.exp(-l / H) - (h + H) * Math.exp(-h / H)) / (Math.exp(-l / H) - Math.exp(-h / H)) / 1000;
-    expect(mean(column(z => (z - terrainM) / 1000), 1500)).toBeCloseTo(exact, 9);
-    expect(mean(column(z => (z - terrainM) / 1000, [2000, 2500]), 1500)).toBeCloseTo(exact, 9);
+    expect([mean(column(z => (z - terrainM) / 1000), 1500), mean(column(z => (z - terrainM) / 1000, [2000, 2500]),
+      1500)]).toEqual(Array(2).fill(expect.closeTo(exact, 9)));
   });
 
   it('is unavailable where pressure does not fall with height', () => {
@@ -49,13 +49,11 @@ describe('boundaryLayerW', () => {
   });
 
   it('interpolates across a layer between two levels, and is unavailable past the profile top or with missing motion inside', () => {
-    expect(mean(column(() => 1, [600, 3000]), 1500)).toBeCloseTo(1, 6);
-    expect(mean(column(() => 1, [600, 800, 1000]), 1500)).toBeNull();
     const gap = column(() => 1); gap[3] = { ...gap[3]!, omegaPaS: null };
-    expect(mean(gap, 1500)).toBeNull();
     // A missing level above the layer top is never read.
     const high = column(() => 1); high[7] = { ...high[7]!, omegaPaS: null };
-    expect(mean(high, 1500)).toBeCloseTo(1, 6);
+    expect([mean(column(() => 1, [600, 3000]), 1500), mean(column(() => 1, [600, 800, 1000]), 1500), mean(gap, 1500), mean(high, 1500)])
+      .toEqual([expect.closeTo(1, 6), null, null, expect.closeTo(1, 6)]);
   });
 });
 
@@ -65,17 +63,15 @@ describe('terrainForcedW', () => {
 
   it('dots each level wind with the slope and decays it with height above ground', () => {
     // 10 m/s up a 3% slope is 0.3 m/s at ground; a decay far deeper than the layer keeps it whole.
-    expect(forced(windy(10), 1e9)).toBeCloseTo(0.3, 5);
+    expect([forced(windy(10), 1e9), forced(windy(-10), 1e9, -0.3)]).toEqual([expect.closeTo(0.3, 5), expect.closeTo(-0.3, 5)]);
     const decayed = forced(windy(10), 1500);
     expect(decayed).toBeLessThan(0.3 * Math.exp(-375 / 1500));
     expect(decayed).toBeGreaterThan(0.3 * Math.exp(-1));
-    expect(forced(windy(-10), 1e9, -0.3)).toBeCloseTo(-0.3, 5);
   });
 
   it('is unavailable when a level in the layer lacks wind', () => {
     const gap = windy(10); gap[2] = { ...gap[2]!, uMps: null };
-    expect(forced(gap, 1500)).toBeNaN();
-    expect(forced(column(() => 0), 1500)).toBeNaN();
+    expect([forced(gap, 1500), forced(column(() => 0), 1500)]).toEqual([NaN, NaN]);
   });
 });
 
@@ -89,41 +85,31 @@ describe('aloftW', () => {
   });
 
   it('reads a profile that ends inside the window from at least 1000 m of it', () => {
-    expect(above(column(() => 0.6), 500)).toBeCloseTo(0.6, 5);
-    expect(above(column(() => 0.6), 1100)).toBeNaN();
+    expect([above(column(() => 0.6), 500), above(column(() => 0.6), 1100)]).toEqual([expect.closeTo(0.6, 5), NaN]);
   });
 
   it('weights the mean by the window\'s wind speed, from nothing at 5 m/s to all of it at 10 m/s', () => {
     const levels = column(() => 0.6, heights);
-    expect(above(levels, 500, 3)).toBe(0);
-    expect(above(levels, 500, -5)).toBe(0);
-    expect(above(levels, 500, 7.5)).toBeCloseTo(0.3, 5);
-    expect(above(levels, 500, -10)).toBeCloseTo(0.6, 5);
     // A calm window never reads its w; a window without wind is unknown.
-    expect(above(column(z => z >= 2000 ? NaN : 0, heights), 500, 3)).toBe(0);
-    expect(aloftW(levels, levels.length, terrainM, surfaceHpa, 500)).toBeNaN();
+    expect([above(levels, 500, 3), above(levels, 500, -5), above(levels, 500, 7.5), above(levels, 500, -10),
+      above(column(z => z >= 2000 ? NaN : 0, heights), 500, 3), aloftW(levels, levels.length, terrainM, surfaceHpa, 500)])
+      .toEqual([0, 0, expect.closeTo(0.3, 5), expect.closeTo(0.6, 5), 0, NaN]);
   });
 });
 
 describe('unexplainedW', () => {
   it('removes a same-sign part towards zero and never past it', () => {
-    expect(unexplainedW(1, 0.4, 0)).toBeCloseTo(0.6, 6);
-    expect(unexplainedW(-1, 0, -0.4)).toBeCloseTo(-0.6, 6);
-    expect(unexplainedW(1, 1.5, 0)).toBe(0);
-    expect(unexplainedW(-1, -0.2, -1.5)).toBe(0);
+    expect([unexplainedW(1, 0.4, 0), unexplainedW(-1, 0, -0.4), unexplainedW(1, 1.5, 0), unexplainedW(-1, -0.2, -1.5)])
+      .toEqual([expect.closeTo(0.6, 6), expect.closeTo(-0.6, 6), 0, 0]);
   });
 
   it('removes the larger part, not the sum of both', () => {
-    expect(unexplainedW(1, 0.4, 0.3)).toBeCloseTo(0.6, 6);
-    expect(unexplainedW(-1, -0.3, -0.4)).toBeCloseTo(-0.6, 6);
-    expect(unexplainedW(1, -0.9, 0.3)).toBeCloseTo(0.7, 6);
+    expect([unexplainedW(1, 0.4, 0.3), unexplainedW(-1, -0.3, -0.4), unexplainedW(1, -0.9, 0.3)])
+      .toEqual([0.6, -0.6, 0.7].map(value => expect.closeTo(value, 6)));
   });
 
   it('keeps motion that opposing or missing parts cannot explain', () => {
-    expect(unexplainedW(1, -0.5, -2)).toBe(1);
-    expect(unexplainedW(-1, 0.5, 0)).toBe(-1);
-    expect(unexplainedW(1, 0, 0)).toBe(1);
-    expect(unexplainedW(1, NaN, NaN)).toBe(1);
-    expect(unexplainedW(NaN, 1, 1)).toBeNaN();
+    expect([unexplainedW(1, -0.5, -2), unexplainedW(-1, 0.5, 0), unexplainedW(1, 0, 0), unexplainedW(1, NaN, NaN), unexplainedW(NaN, 1, 1)])
+      .toEqual([1, -1, 1, 1, NaN]);
   });
 });

@@ -1,7 +1,7 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { buildDayScale, coarseSpanFractions, dayHatchFractions, frameIndexForDayFraction, minuteToX, nearestFrameIndexForDay } from './day-scale';
 import { solarMinuteBounds, solarRibbonStops } from './solar-day';
-import { createCompactTimeline } from './timeline-controller';
+import { createCompactTimeline, type CompactTimelineOptions } from './timeline-controller';
 import type { TimelineFrame } from './timeline-model';
 
 class ClassList {
@@ -10,60 +10,32 @@ class ClassList {
   contains(token: string): boolean { return this.tokens.has(token); }
   toggle(token: string, force?: boolean): boolean {
     const next = force ?? !this.tokens.has(token);
-    if (next) this.tokens.add(token);
-    else this.tokens.delete(token);
+    if (next) this.tokens.add(token); else this.tokens.delete(token);
     return next;
   }
 }
-
+/** The DOM surface the timeline touches: tree, classes, attributes, layout boxes and focus. */
 class Element extends EventTarget {
   children: Element[] = [];
   readonly classList = new ClassList();
   readonly dataset: Record<string, string> = {};
   readonly attributes = new Map<string, string>();
   parentNode: Element | null = null;
-  className = '';
-  #text = '';
-  get textContent(): string {
-    return this.children.length ? this.children.map(child => child.textContent).join('') : this.#text;
-  }
-  set textContent(value: string) {
-    this.#text = value;
-    this.children = [];
-  }
-  type = '';
-  tabIndex = -1;
-  disabled = false;
-  scrollLeft = 0;
-  scrollWidth = 0;
-  clientWidth = 0;
+  className = ''; type = ''; tabIndex = -1; disabled = false; scrollLeft = 0; scrollWidth = 0; clientWidth = 0;
   style: Record<string, string> = {};
-  offsetLeft = 0;
-  offsetWidth = 36;
-  offsetHeight = 20;
-  width = 0;
-  height = 0;
+  offsetLeft = 0; offsetWidth = 36; offsetHeight = 20; width = 0; height = 0;
+  #text = '';
+  constructor(readonly tag: string) { super(); }
+  get textContent(): string { return this.children.length ? this.children.map(child => child.textContent).join('') : this.#text; }
+  set textContent(value: string) { this.#text = value; this.children = []; }
+  get ownerDocument(): Document { return doc; }
   getBoundingClientRect(): { left: number; width: number; top: number; height: number } {
     return { left: this.offsetLeft - (this.parentNode?.scrollLeft ?? 0), width: this.offsetWidth, top: 0, height: this.offsetHeight };
   }
   getContext(): object | null { return this.tag === 'canvas' ? { clearRect() {}, tag: this } : null; }
-  constructor(readonly tag: string) { super(); }
-  get ownerDocument(): Document { return doc; }
-  append(...nodes: Element[]): void {
-    for (const node of nodes) {
-      node.parentNode = this;
-      this.children.push(node);
-    }
-  }
-  replaceChildren(...nodes: Element[]): void {
-    for (const child of this.children) child.parentNode = null;
-    this.children = [];
-    this.append(...nodes);
-  }
-  removeChild(node: Element): void {
-    this.children = this.children.filter(child => child !== node);
-    node.parentNode = null;
-  }
+  append(...nodes: Element[]): void { for (const node of nodes) { node.parentNode = this; this.children.push(node); } }
+  replaceChildren(...nodes: Element[]): void { for (const child of this.children) child.parentNode = null; this.children = []; this.append(...nodes); }
+  removeChild(node: Element): void { this.children = this.children.filter(child => child !== node); node.parentNode = null; }
   remove(): void { this.parentNode?.removeChild(this); }
   setAttribute(name: string, value: string): void { this.attributes.set(name, String(value)); }
   getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
@@ -73,215 +45,172 @@ class Element extends EventTarget {
   contains(node: Element): boolean { return this === node || this.children.some(child => child.contains(node)); }
   focus(): void { doc.activeElement = this; }
 }
-
 class Document extends EventTarget {
   elements: Element[] = [];
   activeElement: Element | null = null;
   visibilityState: DocumentVisibilityState = 'visible';
-  createElement(tag: string): Element {
-    const element = new Element(tag);
-    this.elements.push(element);
-    return element;
-  }
+  createElement(tag: string): Element { const element = new Element(tag); this.elements.push(element); return element; }
 }
-
 let doc: Document;
 
-function setup(timeZone?: string, place?: { latitude: number; longitude: number }) {
-  doc = new Document();
-  const host = doc.createElement('div');
-  const onSelect = vi.fn();
-  const timeline = createCompactTimeline(host as unknown as HTMLElement, {
-    onSelect,
-    ...(timeZone !== undefined ? { timeZone } : {}),
-    ...place
-  });
-  return { host, onSelect, timeline };
-}
-
-function all(element: Element): Element[] {
-  return [element, ...element.children.flatMap(all)];
-}
-
+const all = (element: Element): Element[] => [element, ...element.children.flatMap(all)];
+const hasClass = (element: Element, name: string) => element.className.split(/\s+/).includes(name);
 function byClass(root: Element, name: string): Element {
-  const element = all(root).find(candidate => candidate.className.split(/\s+/).includes(name) || candidate.classList.contains(name));
+  const element = all(root).find(candidate => hasClass(candidate, name) || candidate.classList.contains(name));
   if (!element) throw new Error(`Missing .${name}`);
   return element;
 }
-
-function named(root: Element, name: string): Element[] {
-  return all(root).filter(element => element.className.split(/\s+/).includes(name));
-}
-
-function click(element: Element): void {
-  element.dispatchEvent(new Event('click'));
-}
-
+const named = (root: Element, name: string) => all(root).filter(element => hasClass(element, name));
+const text = (root: Element, name: string) => byClass(root, name).textContent;
+const labels = (root: Element, name = 'ct-tick') => named(root, name).map(element => element.textContent);
+const moons = (root: Element) => named(root, 'ct-moon').length;
+const hidden = (element: Element) => element.getAttribute('hidden');
+const click = (element: Element) => element.dispatchEvent(new Event('click'));
 function key(element: Element, value: string): Event {
   const event = new Event('keydown', { cancelable: true });
   Object.defineProperty(event, 'key', { value });
   element.dispatchEvent(event);
   return event;
 }
-
-function pointer(element: Element, type: string, clientX: number, pointerId = 1): void {
+function pointer(element: Element, type: string, clientX: number, pointerId = 1, pointerType?: string): void {
   const event = new Event(type);
-  Object.defineProperties(event, { clientX: { value: clientX }, button: { value: 0 }, pointerId: { value: pointerId } });
+  Object.defineProperties(event, { clientX: { value: clientX }, button: { value: 0 }, pointerId: { value: pointerId }, ...(pointerType ? { pointerType: { value: pointerType } } : {}) });
   element.dispatchEvent(event);
 }
+const touch = (element: Element, type: string, clientX: number) => pointer(element, type, clientX, 7, 'touch');
+const ALL_TICKS = ['00', '03', '06', '09', '12', '15', '18', '21', '24'];
+const hourFrames = (hours: number[], day = '2026-11-14') => hours.map(hour => ({ id: `h${hour}`, validTime: `${day}T${String(hour).padStart(2, '0')}:00:00Z` }));
 
+type Mounted = ReturnType<typeof mount>;
+/** Mounts a timeline; `view` stands in for `document.defaultView` (animation frames, media queries). */
+function mount(options: Partial<CompactTimelineOptions> = {}, view?: object) {
+  doc = new Document();
+  if (view) Object.defineProperty(doc, 'defaultView', { value: view });
+  const host = doc.createElement('div'), onSelect: Mock<CompactTimelineOptions['onSelect']> = vi.fn();
+  const timeline = createCompactTimeline(host as unknown as HTMLElement, { onSelect, ...options });
+  const root = host.children[0]!;
+  return { host, root, onSelect, timeline, track: byClass(root, 'ct-track'), frames: [] as TimelineFrame[], flush: () => {} };
+}
+/**
+ * Runs `;`-separated steps: `down|move|up|cancel X [pointerId]` on `target` (default the track), `flush` (animation frames),
+ * `key K` on the track, `day N` (click day button N), `select ID` (outside update of `t.frames`), `destroy`.
+ */
+function play(t: Mounted, script: string, target = t.track): void {
+  for (const step of script.split(/;\s*/)) {
+    const [verb, arg = '', id] = step.split(' ');
+    if (['down', 'move', 'up', 'cancel'].includes(verb!)) pointer(target, verb === 'cancel' ? 'pointercancel' : `pointer${verb}`, Number(arg), id ? Number(id) : 1);
+    else if (verb === 'flush') t.flush();
+    else if (verb === 'key') key(t.track, arg);
+    else if (verb === 'day') click(named(t.root, 'ct-day')[Number(arg)]!);
+    else if (verb === 'select') t.timeline.update(t.frames, arg);
+    else if (verb === 'destroy') t.timeline.destroy();
+    else throw new Error(`Unknown step ${step}`);
+  }
+}
 const frames: TimelineFrame[] = [
   { id: 'a', validTime: '2026-11-13T18:00:00Z' },
   { id: 'b', validTime: '2026-11-13T21:00:00Z' },
   { id: 'c', validTime: '2026-11-14T00:00:00Z' }
 ];
-
-afterEach(() => {
-  vi.useRealTimers();
-});
+afterEach(() => { vi.useRealTimers(); });
 
 it('chooses the nearest frame on a target day and keeps ties stable', () => {
-  const day: TimelineFrame[] = [
-    { id: 'a', validTime: '2026-11-14T03:00:00Z' },
-    { id: 'b', validTime: '2026-11-14T10:00:00Z' },
-    { id: 'c', validTime: '2026-11-14T16:00:00Z' },
-    { id: 'd', validTime: '2026-11-14T22:00:00Z' }
-  ];
-  expect(nearestFrameIndexForDay(day, [0, 1, 2, 3], 'UTC', 12, 0)).toBe(1);
-  const tied: TimelineFrame[] = [
-    { id: 'a', validTime: '2026-11-14T10:00:00Z' },
-    { id: 'b', validTime: '2026-11-14T14:00:00Z' }
-  ];
-  expect(nearestFrameIndexForDay(tied, [0, 1], 'UTC', 12, 0)).toBe(0);
+  expect(nearestFrameIndexForDay(hourFrames([3, 10, 16, 22]), [0, 1, 2, 3], 'UTC', 12, 0)).toBe(1);
+  expect(nearestFrameIndexForDay(hourFrames([10, 14]), [0, 1], 'UTC', 12, 0)).toBe(0);
   expect(frameIndexForDayFraction(frames, [0, 1, 2], 'UTC', 0.9)).toBe(1);
   expect(frameIndexForDayFraction(frames, [0, 1, 2], 'UTC', 0.05)).toBe(2);
   expect(frameIndexForDayFraction(frames, [], 'UTC', 0.5)).toBe(-1);
   expect(frameIndexForDayFraction(frames, [0], 'UTC', Number.NaN)).toBe(-1);
 });
-
 it('snaps a coarse gap to the nearest frame and marks the span', () => {
-  const hourly: TimelineFrame[] = [12, 13, 14, 15, 18, 21].map(hour => ({
-    id: `h${hour}`, validTime: `2026-11-14T${String(hour).padStart(2, '0')}:00:00Z`
-  }));
-  const indices = hourly.map((_, index) => index);
-  expect(frameIndexForDayFraction(hourly, indices, 'UTC', (13 + 20 / 60) / 24)).toBe(1);
-  expect(frameIndexForDayFraction(hourly, indices, 'UTC', 16.5 / 24)).toBe(3);
-  expect(frameIndexForDayFraction(hourly, indices, 'UTC', 17.75 / 24)).toBe(4);
-  expect(coarseSpanFractions(hourly, indices, 'UTC')).toEqual([
-    { start: 15 / 24, end: 18 / 24 },
-    { start: 18 / 24, end: 21 / 24 }
-  ]);
-  expect(dayHatchFractions(hourly, indices, 'UTC')).toEqual([
-    { start: 0, end: 12 / 24 },
-    { start: 21 / 24, end: 1 }
-  ]);
+  const hourly = hourFrames([12, 13, 14, 15, 18, 21]), indices = hourly.map((_, index) => index);
+  expect([(13 + 20 / 60) / 24, 16.5 / 24, 17.75 / 24].map(fraction => frameIndexForDayFraction(hourly, indices, 'UTC', fraction))).toEqual([1, 3, 4]);
+  expect(coarseSpanFractions(hourly, indices, 'UTC')).toEqual([{ start: 15 / 24, end: 18 / 24 }, { start: 18 / 24, end: 21 / 24 }]);
+  expect(dayHatchFractions(hourly, indices, 'UTC')).toEqual([{ start: 0, end: 12 / 24 }, { start: 21 / 24, end: 1 }]);
   expect(coarseSpanFractions(frames, [0, 1], 'UTC')).toEqual([{ start: 18 / 24, end: 21 / 24 }]);
   expect(dayHatchFractions(frames, [], 'UTC')).toEqual([]);
 });
-
 function luminance(hex: string): number {
   const channel = (index: number) => Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16);
   return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
 }
-
+/** UTC ms of local midnight on `day` at UTC-5 (the map center's fixed offset). */
+const localMidnight = (day: string) => Date.parse(`${day}T00:00:00Z`) + 300 * 60_000;
 it('brightens the ribbon at midday and keeps the sunrise and sunset limbs dim', () => {
-  const offsetMinutes = -300;
-  const start = Date.parse('2026-11-16T00:00:00Z') - offsetMinutes * 60_000;
-  const stops = solarRibbonStops(38.7, -78.4, start, start + 86_400_000);
-  expect(stops).toBeTruthy();
-  const bright = stops!.reduce((best, stop) => luminance(stop.color) > luminance(best.color) ? stop : best);
+  const start = localMidnight('2026-11-16'), stops = solarRibbonStops(38.7, -78.4, start, start + 86_400_000)!;
+  const bright = stops.reduce((best, stop) => luminance(stop.color) > luminance(best.color) ? stop : best);
   expect(bright.at).toBeGreaterThan(45);
   expect(bright.at).toBeLessThan(58);
   expect(bright.color).toBe('#fff7d6');
-  const limb = (from: number, to: number) => Math.max(...stops!.filter(stop => stop.at >= from && stop.at <= to).map(stop => luminance(stop.color)));
+  const limb = (from: number, to: number) => Math.max(...stops.filter(stop => stop.at >= from && stop.at <= to).map(stop => luminance(stop.color)));
   expect(limb(26, 34)).toBeLessThan(luminance(bright.color) * 0.55);
   expect(limb(68, 76)).toBeLessThan(luminance(bright.color) * 0.55);
 });
-
 it('places a morning color stop for a map-center local day', () => {
-  const offsetMinutes = -300;
-  const start = Date.parse('2026-11-13T00:00:00Z') - offsetMinutes * 60_000;
-  const stops = solarRibbonStops(37.54, -77.46, start, start + 86_400_000);
+  const start = localMidnight('2026-11-13'), stops = solarRibbonStops(37.54, -77.46, start, start + 86_400_000);
   expect(stops?.[0]).toMatchObject({ at: 0 });
   expect(stops?.at(-1)).toMatchObject({ at: 100 });
   expect(stops?.map(stop => stop.at)).toEqual([...(stops ?? [])].map(stop => stop.at).sort((left, right) => left - right));
-  const night = stops?.[0]?.color;
-  const morning = stops?.find(stop => stop.at >= 20 && stop.at <= 40 && stop.color !== night);
-  expect(morning).toBeTruthy();
+  expect(stops?.find(stop => stop.at >= 20 && stop.at <= 40 && stop.color !== stops[0]?.color)).toBeTruthy();
   const polar = solarRibbonStops(78, 15, Date.parse('2025-12-21T12:00:00Z'), Date.parse('2025-12-21T12:00:00Z') + 86_400_000);
   expect(polar?.every(stop => stop.color === polar[0]?.color)).toBe(true);
   expect(solarRibbonStops(Number.NaN, 0, start, start + 1)).toBeNull();
 });
 
 it('renders local days, the outlined day, and the local-plus-UTC clock', () => {
-  const { host, timeline } = setup();
+  const { root, timeline, track } = mount();
   timeline.update(frames, 'b');
-  const root = host.children[0]!;
   const days = named(root, 'ct-day');
-  expect(days.map(day => day.textContent)).toEqual(['Fri 13', 'Sat 14']);
-  expect(days.map(day => day.getAttribute('aria-pressed') === 'true')).toEqual([true, false]);
-  expect(days.map(day => day.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
-  expect(byClass(root, 'ct-time').textContent).toBe('21:00 (21:00 UTC)');
-  expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).toBe('Nov 13, 21:00 (21:00 UTC)');
-  expect(byClass(root, 'ct-track').getAttribute('aria-valuenow')).toBe('1');
-  expect(named(root, 'ct-tick').map(tick => tick.textContent)).toEqual(['00', '03', '06', '09', '12', '15', '18', '21', '24']);
+  expect(days.map(day => [day.textContent, day.getAttribute('aria-pressed') === 'true', day.getAttribute('aria-pressed')])).toEqual([['Fri 13', true, 'true'], ['Sat 14', false, 'false']]);
+  expect(text(root, 'ct-time')).toBe('21:00 (21:00 UTC)');
+  expect(track.getAttribute('aria-valuetext')).toBe('Nov 13, 21:00 (21:00 UTC)');
+  expect(track.getAttribute('aria-valuenow')).toBe('1');
+  expect(labels(root)).toEqual(ALL_TICKS);
   timeline.destroy();
 });
-
 it('keeps the neutral ribbon until a map center arrives and ignores a small pan', () => {
-  const { host, onSelect, timeline } = setup();
+  const { root, onSelect, timeline } = mount();
   timeline.update(frames, 'b');
-  const ribbon = byClass(host.children[0]!, 'ct-ribbon');
-  expect(ribbon.style.background).toBe('');
-  expect(byClass(host.children[0]!, 'ct-track').hasAttribute('data-empty')).toBe(true);
+  const ribbon = byClass(root, 'ct-ribbon');
+  expect([ribbon.style.background, byClass(root, 'ct-track').hasAttribute('data-empty')]).toEqual(['', true]);
   timeline.setMapCenter(37.54, -77.46);
-  expect(ribbon.style.background).toContain('#fff7d6');
-  expect(byClass(host.children[0]!, 'ct-track').hasAttribute('data-empty')).toBe(false);
   const painted = ribbon.style.background;
+  expect(painted).toContain('#fff7d6');
+  expect(byClass(root, 'ct-track').hasAttribute('data-empty')).toBe(false);
   timeline.setMapCenter(37.541, -77.464);
   expect(ribbon.style.background).toBe(painted);
-  expect(byClass(host.children[0]!, 'ct-time').textContent).toBe('21:00 (21:00 UTC)');
+  expect(text(root, 'ct-time')).toBe('21:00 (21:00 UTC)');
   expect(onSelect).not.toHaveBeenCalled();
   timeline.destroy();
 });
-
 it('labels hours from a fixed offset and regroups without changing the selected frame', () => {
   vi.useFakeTimers();
-  const { host, onSelect, timeline } = setup('Etc/GMT+5');
+  const { root, onSelect, timeline } = mount({ timeZone: 'Etc/GMT+5' });
   timeline.update(frames, 'a');
-  const root = host.children[0]!;
-  expect(named(root, 'ct-day').map(day => day.textContent)).toEqual(['Fri 13']);
-  expect(byClass(root, 'ct-time').textContent).toBe('13:00 (18:00 UTC)');
+  expect(labels(root, 'ct-day')).toEqual(['Fri 13']);
+  expect(text(root, 'ct-time')).toBe('13:00 (18:00 UTC)');
   timeline.setTimeZone('UTC');
   expect(onSelect).not.toHaveBeenCalled();
-  expect(named(root, 'ct-day').map(day => day.textContent)).toEqual(['Fri 13', 'Sat 14']);
-  expect(byClass(root, 'ct-time').textContent).toBe('18:00 (18:00 UTC)');
+  expect(labels(root, 'ct-day')).toEqual(['Fri 13', 'Sat 14']);
+  expect(text(root, 'ct-time')).toBe('18:00 (18:00 UTC)');
   timeline.destroy();
 });
-
 it('selects a day at the current hour, snaps the track, and keeps rail keys inside the day', () => {
-  const { host, onSelect, timeline } = setup();
+  const t = mount(), { root, onSelect, timeline, track } = t;
   timeline.update(frames, 'a');
-  const root = host.children[0]!;
-  const days = named(root, 'ct-day');
-  click(days[1]!);
+  click(named(root, 'ct-day')[1]!);
   expect(onSelect).toHaveBeenLastCalledWith(2, 'push');
-  expect(days[1]!.getAttribute('aria-pressed') === 'true').toBe(true);
-
+  expect(named(root, 'ct-day')[1]!.getAttribute('aria-pressed') === 'true').toBe(true);
   timeline.update(frames, 'a');
-  const track = byClass(root, 'ct-track');
-  track.offsetLeft = 0;
   track.offsetWidth = 100;
-  pointer(track, 'pointerdown', 90);
+  play(t, 'down 90');
   expect(onSelect).toHaveBeenLastCalledWith(1, 'none');
-  pointer(track, 'pointermove', 90);
+  play(t, 'move 90');
   expect(onSelect).toHaveBeenCalledTimes(2);
-  pointer(track, 'pointerup', 90);
+  play(t, 'up 90');
   expect(onSelect).toHaveBeenLastCalledWith(1, 'push');
-
   // Rail keys stay inside the selected day (Fri 13: frames 0 and 1).
-  const right = key(track, 'ArrowRight');
-  expect(right.defaultPrevented).toBe(true);
+  expect(key(track, 'ArrowRight').defaultPrevented).toBe(true);
   expect(onSelect).toHaveBeenCalledTimes(3);
   key(track, 'Home');
   expect(onSelect).toHaveBeenLastCalledWith(0, 'replace');
@@ -290,43 +219,39 @@ it('selects a day at the current hour, snaps the track, and keeps rail keys insi
   expect(onSelect).toHaveBeenLastCalledWith(1, 'replace');
   timeline.destroy();
 });
-
 it('hatches a gap day and the hours outside a partial day', () => {
-  const { host, onSelect, timeline } = setup();
-  const partial: TimelineFrame[] = [
-    { id: 'early', validTime: '2026-11-13T12:00:00Z' },
-    { id: 'late', validTime: '2026-11-13T18:00:00Z' },
-    { id: 'after', validTime: '2026-11-15T15:00:00Z' }
-  ];
+  const t = mount(), { root, onSelect, timeline, track } = t;
+  const partial = [{ id: 'early', validTime: '2026-11-13T12:00:00Z' }, { id: 'late', validTime: '2026-11-13T18:00:00Z' }, { id: 'after', validTime: '2026-11-15T15:00:00Z' }];
   timeline.update(partial, 'late');
-  const root = host.children[0]!;
   const days = named(root, 'ct-day');
   expect(days.map(day => day.textContent)).toEqual(['Fri 13', 'Sat 14', 'Sun 15']);
-  expect(days[1]!.disabled).toBe(true);
-  expect(days[1]!.hasAttribute('data-unavailable')).toBe(true);
-  expect(days[1]!.getAttribute('aria-label')).toBe('Sat 14, unavailable');
+  expect([days[1]!.disabled, days[1]!.hasAttribute('data-unavailable'), days[1]!.getAttribute('aria-label')]).toEqual([true, true, 'Sat 14, unavailable']);
   click(days[1]!);
   expect(onSelect).not.toHaveBeenCalled();
   click(days[2]!);
   expect(onSelect).toHaveBeenLastCalledWith(2, 'push');
   expect(days[2]!.getAttribute('aria-pressed') === 'true').toBe(true);
-
   timeline.update(partial, 'late');
-  const hatches = named(root, 'ct-hatch');
-  expect(hatches.map(hatch => [hatch.style.left, hatch.style.width])).toEqual([
-    ['0%', '50%'],
-    ['75%', '25%']
-  ]);
+  expect(named(root, 'ct-hatch').map(hatch => [hatch.style.left, hatch.style.width])).toEqual([['0%', '50%'], ['75%', '25%']]);
   expect(named(root, 'ct-coarse').map(shade => [shade.style.left, shade.style.width])).toEqual([['50%', '25%']]);
-  const track = byClass(root, 'ct-track');
-  track.offsetLeft = 0;
   track.offsetWidth = 240;
-  pointer(track, 'pointerdown', 15 * 10);
+  play(t, 'down 150');
   expect(onSelect).toHaveBeenLastCalledWith(0, 'none');
-  pointer(track, 'pointerup', 15 * 10);
+  play(t, 'up 150');
   timeline.destroy();
 });
 
+/** 24 hourly frames over the local day 2026-11-16 at UTC-5, mounted at the map center with a 480 px track, showing 16:00. */
+function localNight(options: Partial<CompactTimelineOptions> = {}) {
+  const start = localMidnight('2026-11-16'), place = solarMinuteBounds(37.54, -77.46, '2026-11-16', -300)!;
+  const hourly = Array.from({ length: 24 }, (_, hour) => ({ id: `h${hour}`, validTime: new Date(start + hour * 3_600_000).toISOString() }));
+  const t = mount({ timeZone: 'Etc/GMT+5', latitude: 37.54, longitude: -77.46, ...options });
+  t.track.offsetWidth = 480;
+  t.frames = hourly;
+  t.timeline.update(hourly, 'h16');
+  const scale = buildDayScale(480, place, 16 * 60), evening = scale.segments.find(segment => segment.kind === 'evening')!;
+  return { ...t, start, place, hourly, dayX: minuteToX(scale, 16 * 60), nightX: (evening.x0 + evening.x1) / 2 };
+}
 it('folds both nights during daylight and opens only the night that contains the selection', () => {
   const bounds = { sunrise: 7 * 60, sunset: 17 * 60 };
   const folded = buildDayScale(400, bounds, 16 * 60);
@@ -334,804 +259,357 @@ it('folds both nights during daylight and opens only the night that contains the
   expect(folded.segments.filter(segment => segment.folded).map(segment => segment.kind)).toEqual(['morning', 'evening']);
   expect(folded.segments[0]!.x1 - folded.segments[0]!.x0).toBe(28);
   expect(folded.segments.at(-1)!.x1).toBe(400);
-  const evening = buildDayScale(400, bounds, 19 * 60);
-  expect(evening.segments.filter(segment => segment.folded).map(segment => segment.kind)).toEqual(['morning']);
-  expect(evening.segments.find(segment => segment.kind === 'evening')!.x1).toBeGreaterThan(evening.segments.find(segment => segment.kind === 'day')!.x1);
+  const evening = buildDayScale(400, bounds, 19 * 60), segment = (kind: string) => evening.segments.find(each => each.kind === kind)!;
+  expect(evening.segments.filter(each => each.folded).map(each => each.kind)).toEqual(['morning']);
+  expect(segment('evening').x1).toBeGreaterThan(segment('day').x1);
   expect(buildDayScale(400, null, 16 * 60).linear).toBe(true);
   expect(buildDayScale(120, bounds, 12 * 60).linear).toBe(true);
   expect(buildDayScale(120, { sunrise: 0.4, sunset: 17 * 60 }, 12 * 60).linear).toBe(false);
   const shortMorning = buildDayScale(400, { sunrise: 0.4, sunset: 17 * 60 }, 12 * 60);
-  expect(shortMorning.segments.map(segment => segment.kind)).toEqual(['day', 'evening']);
+  expect(shortMorning.segments.map(each => each.kind)).toEqual(['day', 'evening']);
   expect(shortMorning.segments[0]!.start).toBe(0);
   expect(minuteToX(shortMorning, 0)).toBe(0);
   const shortEvening = buildDayScale(400, { sunrise: 7 * 60, sunset: 1440 - 0.4 }, 12 * 60);
-  expect(shortEvening.segments.map(segment => segment.kind)).toEqual(['morning', 'day']);
+  expect(shortEvening.segments.map(each => each.kind)).toEqual(['morning', 'day']);
   expect(shortEvening.segments.at(-1)!.end).toBe(1440);
 
-  const offsetMinutes = -300;
-  const start = Date.parse('2026-11-16T00:00:00Z') - offsetMinutes * 60_000;
-  const place = solarMinuteBounds(37.54, -77.46, '2026-11-16', offsetMinutes);
-  expect(place && place.sunset).toBeGreaterThan(16 * 60);
-  expect(place && place.sunrise).toBeLessThan(16 * 60);
-  const hourly: TimelineFrame[] = Array.from({ length: 24 }, (_, hour) => ({
-    id: `h${hour}`,
-    validTime: new Date(start + hour * 3_600_000).toISOString()
-  }));
-  const { host, onSelect, timeline } = setup('Etc/GMT+5', { latitude: 37.54, longitude: -77.46 });
-  const root = host.children[0]!;
-  const track = byClass(root, 'ct-track');
-  track.offsetWidth = 480;
-  timeline.update(hourly, 'h16');
-  const labels = named(root, 'ct-tick').map(tick => tick.textContent);
-  expect(named(root, 'ct-moon')).toHaveLength(2);
-  expect(labels).not.toContain('00');
-  expect(labels).not.toContain('03');
-  expect(labels).not.toContain('21');
-  expect(labels).toContain('12');
-  expect(labels.every(label => Number(label) * 60 >= place!.sunrise && Number(label) * 60 <= place!.sunset)).toBe(true);
-
-  timeline.update(hourly, 'h21');
-  expect(named(root, 'ct-moon')).toHaveLength(1);
-  expect(named(root, 'ct-tick').map(tick => tick.textContent)).not.toContain('21');
-
-  timeline.update(hourly, 'h16');
-  pointer(track, 'pointerdown', 10);
-  const selected = onSelect.mock.calls.at(-1)?.[0] as number;
-  const chosen = new Date(Date.parse(hourly[selected]!.validTime) + offsetMinutes * 60_000);
-  expect(chosen.getUTCHours() * 60 + chosen.getUTCMinutes()).toBeLessThan(place!.sunrise);
-  pointer(track, 'pointermove', 10);
+  const t = localNight(), { root, onSelect, timeline, place, hourly } = t;
+  expect(place.sunset).toBeGreaterThan(16 * 60);
+  expect(place.sunrise).toBeLessThan(16 * 60);
+  const ticks = labels(root);
+  expect(moons(root)).toBe(2);
+  for (const hidden of ['00', '03', '21']) expect(ticks).not.toContain(hidden);
+  expect(ticks).toContain('12');
+  expect(ticks.every(label => Number(label) * 60 >= place.sunrise && Number(label) * 60 <= place.sunset)).toBe(true);
+  play(t, 'select h21');
+  expect(moons(root)).toBe(1);
+  expect(labels(root)).not.toContain('21');
+  play(t, 'select h16; down 10');
+  const selected = onSelect.mock.calls.at(-1)![0];
+  const chosen = new Date(Date.parse(hourly[selected]!.validTime) - 300 * 60_000);
+  expect(chosen.getUTCHours() * 60 + chosen.getUTCMinutes()).toBeLessThan(place.sunrise);
+  play(t, 'move 10');
   expect(onSelect.mock.calls.at(-1)?.[0]).toBe(selected);
-  pointer(track, 'pointerup', 10);
+  play(t, 'up 10');
   timeline.destroy();
 });
-
-it('keeps the folded scale steady while a drag crosses into the night', () => {
-  const offsetMinutes = -300;
-  const start = Date.parse('2026-11-16T00:00:00Z') - offsetMinutes * 60_000;
-  const place = solarMinuteBounds(37.54, -77.46, '2026-11-16', offsetMinutes);
-  const hourly: TimelineFrame[] = Array.from({ length: 24 }, (_, hour) => ({
-    id: `h${hour}`,
-    validTime: new Date(start + hour * 3_600_000).toISOString()
-  }));
-  const { host, timeline } = setup('Etc/GMT+5', { latitude: 37.54, longitude: -77.46 });
-  const root = host.children[0]!;
-  const track = byClass(root, 'ct-track');
-  track.offsetWidth = 480;
-  timeline.update(hourly, 'h16');
-  const scale = buildDayScale(480, place, 16 * 60);
-  const evening = scale.segments.find(segment => segment.kind === 'evening')!;
-  const nightX = (evening.x0 + evening.x1) / 2;
-  pointer(track, 'pointerdown', minuteToX(scale, 16 * 60));
-  expect(named(root, 'ct-moon')).toHaveLength(2);
-  pointer(track, 'pointermove', nightX);
-  expect(named(root, 'ct-moon')).toHaveLength(2);
-  pointer(track, 'pointerup', nightX);
-  expect(named(root, 'ct-moon')).toHaveLength(1);
-  timeline.destroy();
+it.each([
+  ['keeps the folded scale steady while a drag crosses into the night', false],
+  ['keeps the folded scale when the app echoes the scrubbed frame', true]
+])('%s', (_name, echo) => {
+  const t = localNight(echo ? { onSelect(index) { t.timeline.update(t.hourly, t.hourly[index]!.id); } } : {});
+  play(t, `down ${t.dayX}`);
+  expect(moons(t.root)).toBe(2);
+  play(t, `move ${t.nightX}`);
+  expect(moons(t.root)).toBe(2);
+  play(t, `up ${t.nightX}`);
+  expect(moons(t.root)).toBe(1);
+  t.timeline.destroy();
 });
-
-it('keeps the folded scale when the app echoes the scrubbed frame', () => {
-  const offsetMinutes = -300;
-  const start = Date.parse('2026-11-16T00:00:00Z') - offsetMinutes * 60_000;
-  const place = solarMinuteBounds(37.54, -77.46, '2026-11-16', offsetMinutes);
-  const hourly: TimelineFrame[] = Array.from({ length: 24 }, (_, hour) => ({
-    id: `h${hour}`,
-    validTime: new Date(start + hour * 3_600_000).toISOString()
-  }));
-  doc = new Document();
-  const host = doc.createElement('div');
-  const timeline = createCompactTimeline(host as unknown as HTMLElement, {
-    onSelect(index) { timeline.update(hourly, hourly[index]!.id); },
-    timeZone: 'Etc/GMT+5',
-    latitude: 37.54,
-    longitude: -77.46
-  });
-  const root = host.children[0]!;
-  const track = byClass(root, 'ct-track');
-  track.offsetWidth = 480;
-  timeline.update(hourly, 'h16');
-  const scale = buildDayScale(480, place, 16 * 60);
-  const evening = scale.segments.find(segment => segment.kind === 'evening')!;
-  pointer(track, 'pointerdown', minuteToX(scale, 16 * 60));
-  pointer(track, 'pointermove', (evening.x0 + evening.x1) / 2);
-  expect(named(root, 'ct-moon')).toHaveLength(2);
-  pointer(track, 'pointerup', (evening.x0 + evening.x1) / 2);
-  expect(named(root, 'ct-moon')).toHaveLength(1);
-  timeline.destroy();
-});
-
 it('drops a frozen drag scale when the frames or map center change, and keeps it across a resize', () => {
-  const offsetMinutes = -300;
-  const start = Date.parse('2026-11-16T00:00:00Z') - offsetMinutes * 60_000;
-  const place = solarMinuteBounds(37.54, -77.46, '2026-11-16', offsetMinutes);
-  const hourly: TimelineFrame[] = Array.from({ length: 24 }, (_, hour) => ({
-    id: `h${hour}`,
-    validTime: new Date(start + hour * 3_600_000).toISOString()
-  }));
-  const { host, onSelect, timeline } = setup('Etc/GMT+5', { latitude: 37.54, longitude: -77.46 });
-  const root = host.children[0]!;
-  const track = byClass(root, 'ct-track');
-  track.offsetWidth = 480;
-  timeline.update(hourly, 'h16');
-  const scale = buildDayScale(480, place, 16 * 60);
-  const evening = scale.segments.find(segment => segment.kind === 'evening')!;
-  const nightX = (evening.x0 + evening.x1) / 2;
-  pointer(track, 'pointerdown', minuteToX(scale, 16 * 60));
-  pointer(track, 'pointermove', nightX);
-  expect(named(root, 'ct-moon')).toHaveLength(2);
+  const t = localNight(), { root, onSelect, timeline, track, place, hourly, nightX } = t;
+  play(t, `down ${t.dayX}; move ${nightX}`);
+  expect(moons(root)).toBe(2);
   track.offsetWidth = 640;
-  pointer(track, 'pointermove', nightX);
-  expect(named(root, 'ct-moon')).toHaveLength(2);
-  const refreshed = hourly.map(frame => ({ ...frame, validTime: new Date(Date.parse(frame.validTime) + 1000).toISOString() }));
+  play(t, `move ${nightX}`);
+  expect(moons(root)).toBe(2);
   onSelect.mockClear();
-  timeline.update(refreshed, 'h21');
-  expect(named(root, 'ct-moon')).toHaveLength(1);
-  pointer(track, 'pointerup', nightX);
+  timeline.update(hourly.map(frame => ({ ...frame, validTime: new Date(Date.parse(frame.validTime) + 1000).toISOString() })), 'h21');
+  expect(moons(root)).toBe(1);
+  play(t, `up ${nightX}`);
   expect(onSelect.mock.calls.some(call => call[1] === 'push')).toBe(false);
-  timeline.update(hourly, 'h16');
-  const daylight = buildDayScale(640, place, 16 * 60);
-  pointer(track, 'pointerdown', minuteToX(daylight, 16 * 60));
-  expect(named(root, 'ct-moon')).toHaveLength(2);
+  const daylightX = minuteToX(buildDayScale(640, place, 16 * 60), 16 * 60);
+  play(t, `select h16; down ${daylightX}`);
+  expect(moons(root)).toBe(2);
   timeline.setMapCenter(78, 15);
-  expect(named(root, 'ct-tick').map(tick => tick.textContent)).toContain('00');
-  pointer(track, 'pointerup', minuteToX(daylight, 16 * 60));
+  expect(labels(root)).toContain('00');
+  play(t, `up ${daylightX}`);
   timeline.destroy();
 });
-
 it('keeps a polar day on the linear hour scale', () => {
   expect(solarMinuteBounds(78, 15, '2025-12-21', 0)).toBeNull();
-  const { host, timeline } = setup('UTC', { latitude: 78, longitude: 15 });
-  const root = host.children[0]!;
-  byClass(root, 'ct-track').offsetWidth = 480;
+  const { root, timeline, track } = mount({ timeZone: 'UTC', latitude: 78, longitude: 15 });
+  track.offsetWidth = 480;
   timeline.update([{ id: 'noon', validTime: '2025-12-21T12:00:00Z' }], 'noon');
-  expect(named(root, 'ct-moon')).toHaveLength(0);
-  expect(named(root, 'ct-tick').map(tick => tick.textContent)).toEqual(['00', '03', '06', '09', '12', '15', '18', '21', '24']);
+  expect(moons(root)).toBe(0);
+  expect(labels(root)).toEqual(ALL_TICKS);
   timeline.destroy();
 });
-
 it('records a scrub that starts with no selection', () => {
-  const { host, onSelect, timeline } = setup();
-  timeline.update(frames, null);
-  const track = byClass(host.children[0]!, 'ct-track');
-  track.offsetWidth = 240;
-  pointer(track, 'pointerdown', 200);
-  pointer(track, 'pointerup', 200);
-  expect(onSelect.mock.calls.some(call => call[1] === 'push')).toBe(true);
-  timeline.destroy();
+  const t = mount();
+  t.timeline.update(frames, null);
+  t.track.offsetWidth = 240;
+  play(t, 'down 200; up 200');
+  expect(t.onSelect.mock.calls.some(call => call[1] === 'push')).toBe(true);
+  t.timeline.destroy();
+});
+it('does not record a scrub when the timeline is disabled before release', () => {
+  const t = mount();
+  t.timeline.update(frames, 'a');
+  t.track.offsetWidth = 100;
+  play(t, 'down 90');
+  expect(t.onSelect).toHaveBeenLastCalledWith(1, 'none');
+  t.timeline.update(frames, 'b', true);
+  play(t, 'up 90');
+  expect(t.onSelect.mock.calls.some(call => call[1] === 'push')).toBe(false);
+  t.timeline.destroy();
 });
 
-function setupAnimationTimeline(onIntent?: (index: number) => void) {
-  doc = new Document();
+const hours = hourFrames([0, 6, 12, 18]);
+/** A 240 px timeline over `hours` showing h0, whose animation frames run only on `flush`. */
+function animated(options: Partial<CompactTimelineOptions> = {}) {
   const callbacks = new Map<number, FrameRequestCallback>();
   let nextId = 0;
   const view = Object.assign(new EventTarget(), {
     requestAnimationFrame(callback: FrameRequestCallback) { const id = ++nextId; callbacks.set(id, callback); return id; },
     cancelAnimationFrame(id: number) { callbacks.delete(id); }
   });
-  Object.defineProperty(doc, 'defaultView', { value: view });
-  const host = doc.createElement('div');
-  const onSelect = vi.fn();
-  const timeline = createCompactTimeline(host as unknown as HTMLElement, { onSelect, ...(onIntent ? { onIntent } : {}) });
-  const hours = [0, 6, 12, 18].map(hour => ({ id: `h${hour}`, validTime: `2026-11-14T${String(hour).padStart(2, '0')}:00:00Z` }));
-  timeline.update(hours, 'h0');
-  const track = byClass(host.children[0]!, 'ct-track');
-  track.offsetWidth = 240;
-  const flush = () => { const pending = [...callbacks.values()]; callbacks.clear(); for (const callback of pending) callback(16); };
-  return { host, track, timeline, onSelect, hours, callbacks, flush };
+  const t = mount(options, view);
+  t.frames = hours;
+  t.timeline.update(hours, 'h0');
+  t.track.offsetWidth = 240;
+  t.flush = () => { const pending = [...callbacks.values()]; callbacks.clear(); for (const callback of pending) callback(16); };
+  return { ...t, callbacks };
 }
+/** 24 hourly UTC frames on 2026-11-16, viewed at UTC-5 from the map center with h21 (an open evening) selected. */
+function openNight(t: Mounted) {
+  const hourly = hourFrames(Array.from({ length: 24 }, (_, hour) => hour), '2026-11-16');
+  t.timeline.setMapCenter(37.54, -77.46);
+  t.timeline.setTimeZone('Etc/GMT+5');
+  t.timeline.update(hourly, 'h21');
+  t.frames = hourly;
+  t.track.offsetWidth = 480;
+}
+// aria-valuenow counts within the selected local day, which starts at h5 in Etc/GMT+5.
+const localHour = (t: Mounted) => Number(t.track.getAttribute('aria-valuenow')) + 5;
+
+type Animated = ReturnType<typeof animated> & { onIntent: Mock };
+/** A check between steps: the exact onSelect calls, queued animation frames, aria-valuenow, clock text, or onIntent calls. */
+type Check = { calls?: [number, string][]; queued?: number; now?: string; time?: string; intents?: number[][] };
+type Step = string | Check | ((t: Animated) => unknown);
+const echo: Step = t => t.onSelect.mockImplementation(index => t.timeline.update(t.frames, t.frames[index]!.id));
+const once = (action: (t: Animated) => unknown): Step => t => t.onSelect.mockImplementationOnce(() => action(t));
+const intent = (action: (t: Animated) => unknown): Step => t => t.onIntent.mockImplementation(() => action(t));
+const T18 = '18:00 (18:00 UTC)';
+const dragRows: { name: string; steps: Step[]; timers?: boolean; intent?: boolean }[] = [
+  { name: 'coalesces drag scene work while immediately moving the playhead',
+    steps: ['down 0; move 60; move 120; move 180', { time: T18, calls: [], queued: 1 }, 'flush', { calls: [[3, 'none']] }, 'up 180', { calls: [[3, 'none'], [3, 'push']] }] },
+  { name: 'preserves the pending playhead across unchanged scene updates',
+    steps: ['down 0; move 180; select h0', { time: T18 }, 'flush', { calls: [[3, 'none']] }, 'select h18; up 180', { calls: [[3, 'none'], [3, 'push']] }] },
+  { name: 'commits the newest release position and cancels its queued scene update', steps: ['down 0; move 60; up 120', { calls: [[2, 'push']], queued: 0 }, 'flush', { calls: [[2, 'push']] }] },
+  { name: 'restores the starting scene without a history entry when a drag returns',
+    steps: ['down 0; move 180; flush; move 0; up 0', { calls: [[3, 'none'], [0, 'replace']] }, 'flush', { calls: [[3, 'none'], [0, 'replace']] }] },
+  { name: 'replaces restored starting scene after a previously delivered drag frame', steps: ['down 0; move 60; flush; move 0; up 0', { calls: [[1, 'none'], [0, 'replace']] }] },
+  ...['up', 'cancel'].map(end => ({ name: `replaces a changed gesture returned to start before RAF on pointer${end}`,
+    steps: [`down 0; move 60; move 0; ${end} 0`, { calls: [[0, 'replace']], queued: 0 }, 'flush', { calls: [[0, 'replace']] }] as Step[] })),
+  { name: 'invalidates a queued drag when the frame axis changes', steps: ['down 0; move 180', t => t.timeline.update(hours.slice(0, 3), 'h0'), { queued: 0 }, 'move 120; up 120; flush', { calls: [] }] },
+  ...([['selection', 'select h6'], ['frames', t => t.timeline.update(hours.map((frame, index) => index === 1 ? { ...frame, validTime: '2026-11-14T07:00:00Z' } : frame), 'h0')],
+    ['disabled', t => t.timeline.update(hours, 'h0', true)]] as [string, Step][]).map(([change, step]) => ({
+    name: `invalidates pending drag and release after external ${change} change`, steps: ['down 0; move 180', step, { queued: 0 }, 'up 120; flush', { calls: [] }] })),
+  { name: 'does not select for an unchanged click or invalidated external update', steps: ['down 0; up 0; down 0; move 60; select h12; up 60; flush', { calls: [] }] },
+  { name: 'lets an immediate keyboard selection supersede a queued drag', steps: ['down 0; move 180; key End', { calls: [[3, 'replace']], queued: 0 }, 'up 60; flush', { calls: [[3, 'replace']] }] },
+  { name: 'cancels queued drag work on destruction', steps: ['down 0; move 180; destroy', { queued: 0 }, 'flush', { calls: [] }] },
+  { name: 'ignores a second pointer and commits the first pointer position', steps: ['down 0; move 60; down 180 2; move 180 2; up 180 2', { now: '1' }, 'up 60', { calls: [[1, 'push']] }, 'flush'] },
+  { name: 'lets a day pick and a key supersede pending drag work', timers: true, steps: ['down 0; move 180; day 0', { calls: [[3, 'push']] }, 'up 60', { queued: 0 },
+    'flush', t => { t.timeline.update(hours.slice(0, 2), 'h0'); t.onSelect.mockClear(); }, 'down 0; move 60; key Home', { calls: [[0, 'replace']] }, 'up 60; flush', { calls: [[0, 'replace']] }] },
+  ...[['day', 'day 0', 'push'], ['key', 'key End', 'replace']].map(([kind, control, history]) => ({ name: `commits same-frame ${kind} selection after a drag scene was delivered`,
+    steps: [`down 0; move 180; flush; ${control}; up 60`, { calls: [[3, 'none'], [3, history]] }] as Step[] })),
+  ...[['day', 'day 0'], ['key', 'key End']].map(([kind, control]) => {
+    let calls = 0;
+    return { name: `does not select again on release when ${kind} supersedes drag`, timers: true,
+      steps: [`down 0; move 60; flush; ${control}`, t => { calls = t.onSelect.mock.calls.length; }, 'up 60; flush', t => expect(t.onSelect).toHaveBeenCalledTimes(calls)] as Step[] };
+  }),
+  { name: 'recognizes synchronous scene echoes and preserves a pending playhead on old scene updates',
+    steps: [echo, 'down 0; move 60; flush; move 180', t => t.timeline.update(hours.map(frame => ({ ...frame })), 'h6'), { time: T18 }, 'flush; up 180', { calls: [[1, 'none'], [3, 'none'], [3, 'push']] }] },
+  { name: 'pushes the final scene after a synchronous RAF echo', steps: [echo, 'down 0; move 60; flush; up 60', { calls: [[1, 'none'], [1, 'push']] }] },
+  { name: 'does not seek a pointercancel coordinate and permits reentrant RAF scheduling',
+    // A cancelled gesture keeps its last frame and replaces the history entry.
+    steps: [once(t => play(t, 'move 120')), 'down 0; move 60; flush', { queued: 1 }, 'flush; cancel 180', { calls: [[1, 'none'], [2, 'none'], [2, 'replace']] }] },
+  { name: 'does not disturb state after final onSelect causes destroy', steps: [once(t => t.timeline.destroy()), 'down 0; up 60', { calls: [[1, 'push']] }, 'flush'] },
+  { name: 'does not disturb state after final onSelect causes disable', steps: [once(t => t.timeline.update(hours, 'h6', true)), 'down 0; up 60', { calls: [[1, 'push']] }, 'flush'] },
+  { name: 'does not disturb state after final onSelect causes external', steps: [once(t => play(t, 'select h12')), 'down 0; up 60', { calls: [[1, 'push']] }, { now: '2' }, 'flush'] },
+  { name: 'does not disturb state after final onSelect causes new gesture',
+    steps: [once(t => play(t, 'down 120')), 'down 0; up 60', { calls: [[1, 'push']] }, 'up 120', { calls: [[1, 'push'], [2, 'push']] }, 'flush', { calls: [[1, 'push'], [2, 'push']] }] },
+  { name: 'announces each changed drag intent before coalesced scene delivery', intent: true, steps: ['down 60; move 60; move 120; move 120', { intents: [[1], [2]], calls: [] }, 'flush', { calls: [[2, 'none']] },
+    'up 180', { intents: [[1], [2], [3]], calls: [[2, 'none'], [3, 'push']] }] },
+  ...([['destroy', t => t.timeline.destroy()], ['disable', t => t.timeline.update(hours, 'h0', true)], ['cancel', t => t.timeline.cancelGesture()]] as [string, (t: Animated) => unknown][]).map(([action, call]) => ({
+    name: `stops the gesture when onIntent synchronously calls ${action}`, intent: true, steps: [intent(call), 'down 60; up 120; flush', { intents: [[1]], queued: 0, calls: [] }] as Step[] })),
+  { name: 'does not commit release when onIntent invalidates the gesture', intent: true, steps: [intent(t => t.timeline.cancelGesture()), 'down 0; up 120; flush', { intents: [[2]], calls: [], now: '0' }] },
+  { name: 'does not let a reentrant release invalidate a newly started gesture', intent: true,
+    steps: [t => t.onIntent.mockImplementationOnce(() => { t.timeline.cancelGesture(); play(t, 'down 180'); }), 'down 0; up 120', { intents: [[2], [3]], queued: 1 }, 'up 180; flush', { calls: [[3, 'push']] }] }
+];
+it.each(dragRows.map(row => [row.name, row] as const))('%s', (_name, { steps, timers, intent }) => {
+  if (timers) vi.useFakeTimers();
+  const onIntent = vi.fn(), t: Animated = { ...animated(intent ? { onIntent } : {}), onIntent };
+  for (const step of steps) {
+    if (typeof step === 'string') play(t, step);
+    else if (typeof step === 'function') step(t);
+    else {
+      if (step.calls) expect(t.onSelect.mock.calls).toEqual(step.calls);
+      if (step.intents) expect(onIntent.mock.calls).toEqual(step.intents);
+      if (step.queued !== undefined) expect(t.callbacks.size).toBe(step.queued);
+      if (step.now) expect(t.track.getAttribute('aria-valuenow')).toBe(step.now);
+      if (step.time) expect(text(t.root, 'ct-time')).toBe(step.time);
+    }
+  }
+  t.timeline.destroy();
+});
 
 it('reuses timeline decorations and labels throughout a drag', () => {
-  const { host, track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  const root = host.children[0]!, ticks = [...byClass(root, 'ct-ticks').children], label = byClass(root, 'ct-time-local');
-  const created = doc.elements.length;
-  for (let index = 0; index < 100; index++) pointer(track, 'pointermove', index % 2 ? 180 : 60);
+  const t = animated(), { root, onSelect, callbacks } = t;
+  play(t, 'down 0');
+  const ticks = [...byClass(root, 'ct-ticks').children], label = byClass(root, 'ct-time-local'), created = doc.elements.length;
+  for (let index = 0; index < 100; index++) play(t, `move ${index % 2 ? 180 : 60}`);
   expect(doc.elements.length).toBe(created);
   expect(byClass(root, 'ct-ticks').children).toEqual(ticks);
   expect(byClass(root, 'ct-time-local')).toBe(label);
-  expect(byClass(root, 'ct-time').textContent).toBe('18:00 (18:00 UTC)');
+  expect(text(root, 'ct-time')).toBe(T18);
   expect(callbacks.size).toBe(1);
   expect(onSelect).not.toHaveBeenCalled();
-  flush();
+  play(t, 'flush');
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(3, 'none');
-  pointer(track, 'pointerup', 180); timeline.destroy();
+  play(t, 'up 180; destroy');
 });
-
 it('skips unchanged frame updates and active-gesture scene echoes', () => {
-  const { track, timeline, hours, flush } = setupAnimationTimeline();
+  const t = animated(), { track, timeline } = t;
   const created = doc.elements.length, measure = vi.spyOn(track, 'getBoundingClientRect');
   for (let index = 0; index < 100; index++) timeline.update(hours.map(frame => ({ ...frame })), 'h0');
   expect(doc.elements.length).toBe(created);
   expect(measure).not.toHaveBeenCalled();
-  pointer(track, 'pointerdown', 0); pointer(track, 'pointermove', 60);
+  play(t, 'down 0; move 60');
   const dragged = doc.elements.length;
   measure.mockClear();
-  timeline.update(hours, 'h0');
+  play(t, 'select h0');
   expect(measure).not.toHaveBeenCalled();
   expect(doc.elements.length).toBe(dragged);
   expect(track.getAttribute('aria-valuenow')).toBe('1');
-  flush(); pointer(track, 'pointerup', 60); timeline.destroy();
+  play(t, 'flush; up 60; destroy');
 });
-
-it('coalesces drag scene work while immediately moving the playhead', () => {
-  const { host, track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  pointer(track, 'pointermove', 120);
-  pointer(track, 'pointermove', 180);
-  expect(byClass(host.children[0]!, 'ct-time').textContent).toBe('18:00 (18:00 UTC)');
-  expect(onSelect).not.toHaveBeenCalled();
-  expect(callbacks.size).toBe(1);
-  flush();
-  expect(onSelect.mock.calls).toEqual([[3, 'none']]);
-  pointer(track, 'pointerup', 180);
-  expect(onSelect).toHaveBeenLastCalledWith(3, 'push');
-  timeline.destroy();
+it.each([
+  ['does not re-seek a repeated release coordinate after opening a folded night', 10],
+  ['ignores subpixel movement on release after opening a folded night', 10.5]
+])('%s', (_name, release) => {
+  const t = animated();
+  openNight(t);
+  play(t, 'down 10');
+  const selected = localHour(t);
+  if (release === 10) expect(selected).not.toBe(21);
+  if (release === 10) expect(moons(t.root)).toBe(1);
+  if (release !== 10) play(t, `move ${release}`);
+  play(t, `up ${release}`);
+  expect(t.onSelect.mock.calls).toEqual([[selected, 'push']]);
+  play(t, 'flush; destroy');
 });
-
-it('preserves the pending playhead across unchanged scene updates', () => {
-  const { host, track, timeline, onSelect, hours, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  timeline.update(hours, 'h0');
-  expect(byClass(host.children[0]!, 'ct-time').textContent).toBe('18:00 (18:00 UTC)');
-  flush();
-  expect(onSelect.mock.calls).toEqual([[3, 'none']]);
-  timeline.update(hours, 'h18');
-  pointer(track, 'pointerup', 180);
-  expect(onSelect).toHaveBeenLastCalledWith(3, 'push');
-  timeline.destroy();
-});
-
-it('commits the newest release position and cancels its queued scene update', () => {
-  const { track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  pointer(track, 'pointerup', 120);
-  expect(onSelect.mock.calls).toEqual([[2, 'push']]);
-  expect(callbacks.size).toBe(0);
-  flush();
-  expect(onSelect).toHaveBeenCalledTimes(1);
-  timeline.destroy();
-});
-
-it('restores the starting scene without a history entry when a drag returns', () => {
-  const { track, timeline, onSelect, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  flush();
-  pointer(track, 'pointermove', 0);
-  pointer(track, 'pointerup', 0);
-  expect(onSelect.mock.calls).toEqual([[3, 'none'], [0, 'replace']]);
-  flush();
-  expect(onSelect).toHaveBeenCalledTimes(2);
-  timeline.destroy();
-});
-
-it('invalidates a queued drag when the frame axis changes', () => {
-  const { track, timeline, onSelect, hours, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  timeline.update(hours.slice(0, 3), 'h0');
-  expect(callbacks.size).toBe(0);
-  pointer(track, 'pointermove', 120);
-  pointer(track, 'pointerup', 120);
-  flush();
-  expect(onSelect).not.toHaveBeenCalled();
-  timeline.destroy();
-});
-
-it('lets an immediate keyboard selection supersede a queued drag', () => {
-  const { track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  key(track, 'End');
-  expect(onSelect.mock.calls).toEqual([[3, 'replace']]);
-  expect(callbacks.size).toBe(0);
-  pointer(track, 'pointerup', 60);
-  flush();
-  expect(onSelect).toHaveBeenCalledTimes(1);
-  timeline.destroy();
-});
-
-it('cancels queued drag work on destruction', () => {
-  const { track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  timeline.destroy();
-  expect(callbacks.size).toBe(0);
-  flush();
-  expect(onSelect).not.toHaveBeenCalled();
-});
-
-it('does not record a scrub when the timeline is disabled before release', () => {
-  const { host, onSelect, timeline } = setup();
-  timeline.update(frames, 'a');
-  const track = byClass(host.children[0]!, 'ct-track');
-  track.offsetWidth = 100;
-  pointer(track, 'pointerdown', 90);
-  expect(onSelect).toHaveBeenLastCalledWith(1, 'none');
-  timeline.update(frames, 'b', true);
-  pointer(track, 'pointerup', 90);
-  expect(onSelect.mock.calls.some(call => call[1] === 'push')).toBe(false);
-  timeline.destroy();
-});
-
-it('does not re-seek a repeated release coordinate after opening a folded night', () => {
-  const { host, track, timeline, onSelect, flush } = setupAnimationTimeline();
-  const hourly = Array.from({ length: 24 }, (_, hour) => ({
-    id: `h${hour}`, validTime: `2026-11-16T${String(hour).padStart(2, '0')}:00:00Z`
-  }));
-  timeline.setMapCenter(37.54, -77.46);
-  timeline.setTimeZone('Etc/GMT+5');
-  timeline.update(hourly, 'h21');
-  track.offsetWidth = 480;
-  pointer(track, 'pointerdown', 10);
-  // aria-valuenow counts within the selected local day, which starts at h5 in Etc/GMT+5.
-  const selected = Number(track.getAttribute('aria-valuenow')) + 5;
-  expect(selected).not.toBe(21);
-  expect(named(host.children[0]!, 'ct-moon')).toHaveLength(1);
-  pointer(track, 'pointerup', 10);
-  expect(onSelect.mock.calls).toEqual([[selected, 'push']]);
-  flush();
-  timeline.destroy();
-});
-
-it('ignores a second pointer and commits the first pointer position', () => {
-  const { track, timeline, onSelect, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  pointer(track, 'pointerdown', 180, 2);
-  pointer(track, 'pointermove', 180, 2);
-  pointer(track, 'pointerup', 180, 2);
-  expect(track.getAttribute('aria-valuenow')).toBe('1');
-  pointer(track, 'pointerup', 60);
-  expect(onSelect.mock.calls).toEqual([[1, 'push']]);
-  flush();
-  timeline.destroy();
-});
-
-it('lets a day pick and a key supersede pending drag work', () => {
-  vi.useFakeTimers();
-  const { host, track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  click(named(host.children[0]!, 'ct-day')[0]!);
-  expect(onSelect.mock.calls).toEqual([[3, 'push']]);
-  pointer(track, 'pointerup', 60);
-  expect(callbacks.size).toBe(0);
-  flush();
-  timeline.update([{ id: 'h0', validTime: '2026-11-14T00:00:00Z' }, { id: 'h6', validTime: '2026-11-14T06:00:00Z' }], 'h0');
-  onSelect.mockClear();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  key(track, 'Home');
-  expect(onSelect.mock.calls).toEqual([[0, 'replace']]);
-  pointer(track, 'pointerup', 60);
-  flush();
-  expect(onSelect).toHaveBeenCalledTimes(1);
-  timeline.destroy();
-});
-
-it('recognizes synchronous scene echoes and preserves a pending playhead on old scene updates', () => {
-  const { host, track, timeline, onSelect, hours, flush } = setupAnimationTimeline();
-  onSelect.mockImplementation((index: number) => timeline.update(hours, hours[index]!.id));
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  flush();
-  pointer(track, 'pointermove', 180);
-  timeline.update(hours.map(frame => ({ ...frame })), 'h6');
-  expect(byClass(host.children[0]!, 'ct-time').textContent).toBe('18:00 (18:00 UTC)');
-  flush();
-  pointer(track, 'pointerup', 180);
-  expect(onSelect.mock.calls).toEqual([[1, 'none'], [3, 'none'], [3, 'push']]);
-  timeline.destroy();
-});
-
 it('preserves the frozen night scale across old scene updates and synchronous echoes', () => {
-  const { host, track, timeline, onSelect, flush } = setupAnimationTimeline();
-  const hourly = Array.from({ length: 24 }, (_, hour) => ({
-    id: `h${hour}`, validTime: `2026-11-16T${String(hour).padStart(2, '0')}:00:00Z`
-  }));
-  const bounds = solarMinuteBounds(37.54, -77.46, '2026-11-16', -300);
-  timeline.setMapCenter(37.54, -77.46);
-  timeline.setTimeZone('Etc/GMT+5');
-  timeline.update(hourly, 'h21');
-  onSelect.mockImplementation((index: number) => timeline.update(hourly, hourly[index]!.id));
-  track.offsetWidth = 480;
-  const scale = buildDayScale(480, bounds, 16 * 60);
-  const evening = scale.segments.find(segment => segment.kind === 'evening')!;
-  pointer(track, 'pointerdown', minuteToX(scale, 16 * 60));
-  pointer(track, 'pointermove', (evening.x0 + evening.x1) / 2);
-  timeline.update(hourly, 'h21');
-  expect(named(host.children[0]!, 'ct-moon')).toHaveLength(2);
-  flush();
-  expect(named(host.children[0]!, 'ct-moon')).toHaveLength(2);
-  pointer(track, 'pointerup', (evening.x0 + evening.x1) / 2);
-  expect(named(host.children[0]!, 'ct-moon')).toHaveLength(1);
-  timeline.destroy();
+  const t = animated(), { root } = t;
+  openNight(t);
+  t.onSelect.mockImplementation(index => t.timeline.update(t.frames, t.frames[index]!.id));
+  const scale = buildDayScale(480, solarMinuteBounds(37.54, -77.46, '2026-11-16', -300), 16 * 60);
+  const evening = scale.segments.find(segment => segment.kind === 'evening')!, nightX = (evening.x0 + evening.x1) / 2;
+  play(t, `down ${minuteToX(scale, 16 * 60)}; move ${nightX}; select h21`);
+  expect(moons(root)).toBe(2);
+  play(t, 'flush');
+  expect(moons(root)).toBe(2);
+  play(t, `up ${nightX}`);
+  expect(moons(root)).toBe(1);
+  t.timeline.destroy();
 });
-
-it.each(['selection', 'frames', 'disabled'])('invalidates pending drag and release after external %s change', change => {
-  const { track, timeline, onSelect, hours, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  if (change === 'selection') timeline.update(hours, 'h6');
-  else if (change === 'frames') timeline.update(hours.map((frame, index) => index === 1 ? { ...frame, validTime: '2026-11-14T07:00:00Z' } : frame), 'h0');
-  else timeline.update(hours, 'h0', true);
-  expect(callbacks.size).toBe(0);
-  pointer(track, 'pointerup', 120);
-  flush();
-  expect(onSelect).not.toHaveBeenCalled();
-  timeline.destroy();
-});
-
-it('does not seek a pointercancel coordinate and permits reentrant RAF scheduling', () => {
-  const { track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  onSelect.mockImplementationOnce(() => pointer(track, 'pointermove', 120));
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  flush();
-  expect(callbacks.size).toBe(1);
-  flush();
-  pointer(track, 'pointercancel', 180);
-  // A cancelled gesture keeps its last frame and replaces the history entry.
-  expect(onSelect.mock.calls).toEqual([[1, 'none'], [2, 'none'], [2, 'replace']]);
-  timeline.destroy();
-});
-
-it.each(['day', 'key'])('commits same-frame %s selection after a drag scene was delivered', control => {
-  const { host, track, timeline, onSelect, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  flush();
-  if (control === 'day') click(named(host.children[0]!, 'ct-day')[0]!);
-  else key(track, 'End');
-  pointer(track, 'pointerup', 60);
-  expect(onSelect.mock.calls).toEqual([[3, 'none'], [3, control === 'day' ? 'push' : 'replace']]);
-  timeline.destroy();
-});
-
 it('cancels a pending gesture before an external selection of the acknowledged scene', () => {
-  const { host, track, timeline, onSelect, hours, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  flush();
-  pointer(track, 'pointermove', 180);
-  timeline.update(hours, 'h6');
+  const t = animated(), { track, timeline, onSelect, callbacks } = t;
+  play(t, 'down 0; move 60; flush; move 180; select h6');
   expect(track.getAttribute('aria-valuenow')).toBe('3');
   timeline.cancelGesture();
   expect(track.getAttribute('aria-valuenow')).toBe('1');
-  expect(byClass(host.children[0]!, 'ct-time').textContent).toBe('06:00 (06:00 UTC)');
+  expect(text(t.root, 'ct-time')).toBe('06:00 (06:00 UTC)');
   expect(callbacks.size).toBe(0);
-  timeline.update(hours, 'h6');
-  pointer(track, 'pointerup', 180);
-  flush();
+  play(t, 'select h6; up 180; flush');
   expect(onSelect.mock.calls).toEqual([[1, 'none']]);
   timeline.cancelGesture();
   timeline.destroy();
   timeline.cancelGesture();
 });
-
-it('ignores subpixel movement on release after opening a folded night', () => {
-  const { track, timeline, onSelect, flush } = setupAnimationTimeline();
-  const hourly = Array.from({ length: 24 }, (_, hour) => ({
-    id: `h${hour}`, validTime: `2026-11-16T${String(hour).padStart(2, '0')}:00:00Z`
-  }));
-  timeline.setMapCenter(37.54, -77.46);
-  timeline.setTimeZone('Etc/GMT+5');
-  timeline.update(hourly, 'h21');
-  track.offsetWidth = 480;
-  pointer(track, 'pointerdown', 10);
-  // aria-valuenow counts within the selected local day, which starts at h5 in Etc/GMT+5.
-  const selected = Number(track.getAttribute('aria-valuenow')) + 5;
-  pointer(track, 'pointermove', 10.5);
-  pointer(track, 'pointerup', 10.5);
-  expect(onSelect.mock.calls).toEqual([[selected, 'push']]);
-  flush();
-  timeline.destroy();
-});
-
-it('announces each changed drag intent before coalesced scene delivery', () => {
-  const onIntent = vi.fn();
-  const { track, timeline, onSelect, flush } = setupAnimationTimeline(onIntent);
-  pointer(track, 'pointerdown', 60);
-  pointer(track, 'pointermove', 60);
-  pointer(track, 'pointermove', 120);
-  pointer(track, 'pointermove', 120);
-  expect(onIntent.mock.calls).toEqual([[1], [2]]);
-  expect(onSelect).not.toHaveBeenCalled();
-  flush();
-  expect(onSelect.mock.calls).toEqual([[2, 'none']]);
-  pointer(track, 'pointerup', 180);
-  expect(onIntent.mock.calls).toEqual([[1], [2], [3]]);
-  expect(onSelect.mock.calls).toEqual([[2, 'none'], [3, 'push']]);
-  timeline.destroy();
-});
-
-it('cancels an obsolete Auto-like result before the next drag scene is delivered', async () => {
-  let generation = 0;
-  const onIntent = vi.fn(() => { generation++; });
-  const { track, timeline, onSelect, hours, flush } = setupAnimationTimeline(onIntent);
-  const requested = generation;
-  let resolve!: () => void;
-  const result = new Promise<void>(done => { resolve = done; }).then(() => {
-    if (requested === generation) timeline.update(hours, 'h6');
-  });
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 180);
-  resolve();
-  await result;
-  expect(track.getAttribute('aria-valuenow')).toBe('3');
-  expect(onSelect).not.toHaveBeenCalled();
-  flush();
-  expect(onSelect.mock.calls).toEqual([[3, 'none']]);
-  pointer(track, 'pointerup', 180);
-  timeline.destroy();
-});
-
-it.each(['destroy', 'disable', 'cancel'])('stops the gesture when onIntent synchronously calls %s', action => {
-  const onIntent = vi.fn(() => {
-    if (action === 'destroy') timeline.destroy();
-    else if (action === 'disable') timeline.update(hours, 'h0', true);
-    else timeline.cancelGesture();
-  });
-  const setup = setupAnimationTimeline(onIntent);
-  const { timeline, hours } = setup;
-  pointer(setup.track, 'pointerdown', 60);
-  pointer(setup.track, 'pointerup', 120);
-  setup.flush();
-  expect(onIntent.mock.calls).toEqual([[1]]);
-  expect(setup.callbacks.size).toBe(0);
-  expect(setup.onSelect).not.toHaveBeenCalled();
-  timeline.destroy();
-});
-
-it('does not commit release when onIntent invalidates the gesture', () => {
-  const onIntent = vi.fn(() => timeline.cancelGesture());
-  const setup = setupAnimationTimeline(onIntent);
-  const { timeline } = setup;
-  pointer(setup.track, 'pointerdown', 0);
-  pointer(setup.track, 'pointerup', 120);
-  setup.flush();
-  expect(onIntent.mock.calls).toEqual([[2]]);
-  expect(setup.onSelect).not.toHaveBeenCalled();
-  expect(setup.track.getAttribute('aria-valuenow')).toBe('0');
-  timeline.destroy();
-});
-
-it('does not let a reentrant release invalidate a newly started gesture', () => {
-  const onIntent = vi.fn().mockImplementationOnce(() => {
-    timeline.cancelGesture();
-    pointer(track, 'pointerdown', 180);
-  });
-  const setup = setupAnimationTimeline(onIntent);
-  const { timeline, track } = setup;
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointerup', 120);
-  expect(onIntent.mock.calls).toEqual([[2], [3]]);
-  expect(setup.callbacks.size).toBe(1);
-  pointer(track, 'pointerup', 180);
-  setup.flush();
-  expect(setup.onSelect.mock.calls).toEqual([[3, 'push']]);
-  timeline.destroy();
-});
-
-it.each(['pointerup', 'pointercancel'])('replaces a changed gesture returned to start before RAF on %s', type => {
-  const { track, timeline, onSelect, callbacks, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  pointer(track, 'pointermove', 0);
-  pointer(track, type, 0);
-  expect(onSelect.mock.calls).toEqual([[0, 'replace']]);
-  expect(callbacks.size).toBe(0);
-  flush();
-  expect(onSelect).toHaveBeenCalledTimes(1);
-  timeline.destroy();
-});
-
-it('pushes the final scene after a synchronous RAF echo', () => {
-  const events: string[] = [];
-  const { track, timeline, onSelect, hours, flush } = setupAnimationTimeline();
-  onSelect.mockImplementation((index: number, history: string) => {
-    events.push(`select:${index}:${history}`);
-    timeline.update(hours, hours[index]!.id);
-  });
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  flush();
-  pointer(track, 'pointerup', 60);
-  expect(events).toEqual(['select:1:none', 'select:1:push']);
-  timeline.destroy();
-});
-
-it('replaces restored starting scene after a previously delivered drag frame', () => {
-  const { track, timeline, onSelect, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  flush();
-  pointer(track, 'pointermove', 0);
-  pointer(track, 'pointerup', 0);
-  expect(onSelect.mock.calls).toEqual([[1, 'none'], [0, 'replace']]);
-  timeline.destroy();
-});
-
-it('allows final onSelect to start a new gesture without completing it twice', () => {
-  const { track, timeline, onSelect, flush } = setupAnimationTimeline();
-  onSelect.mockImplementationOnce(() => pointer(track, 'pointerdown', 120));
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointerup', 60);
-  expect(onSelect.mock.calls).toEqual([[1, 'push']]);
-  pointer(track, 'pointerup', 120);
-  flush();
-  expect(onSelect.mock.calls).toEqual([[1, 'push'], [2, 'push']]);
-  timeline.destroy();
-});
-
 it('returns cancellation state based on the acknowledged scene without completing', () => {
-  const { track, timeline, onSelect, flush } = setupAnimationTimeline();
+  const t = animated(), { track, timeline, onSelect } = t;
   expect(timeline.cancelGesture()).toBeNull();
-  pointer(track, 'pointerdown', 0);
+  play(t, 'down 0');
   expect(timeline.cancelGesture()).toEqual({ changed: false, delivered: false });
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
+  play(t, 'down 0; move 60');
   expect(timeline.cancelGesture()).toEqual({ changed: true, delivered: false });
-  flush();
+  play(t, 'flush');
   expect(onSelect).not.toHaveBeenCalled();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  flush();
-  pointer(track, 'pointermove', 120);
+  play(t, 'down 0; move 60; flush; move 120');
   expect(timeline.cancelGesture()).toEqual({ changed: true, delivered: true });
   expect(track.getAttribute('aria-valuenow')).toBe('1');
-  pointer(track, 'pointerup', 120);
-  flush();
+  play(t, 'up 120; flush');
   expect(onSelect.mock.calls).toEqual([[1, 'none']]);
   timeline.destroy();
   expect(timeline.cancelGesture()).toBeNull();
 });
-
-it.each(['day', 'key'])('does not select again on release when %s supersedes drag', control => {
-  vi.useFakeTimers();
-  const { host, track, timeline, onSelect, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  flush();
-  if (control === 'day') click(named(host.children[0]!, 'ct-day')[0]!);
-  else key(track, 'End');
-  const calls = onSelect.mock.calls.length;
-  pointer(track, 'pointerup', 60);
-  flush();
-  expect(onSelect).toHaveBeenCalledTimes(calls);
-  timeline.destroy();
-});
-
-it.each(['destroy', 'disable', 'external', 'new gesture'])('does not disturb state after final onSelect causes %s', action => {
-  const { track, timeline, onSelect, hours, flush } = setupAnimationTimeline();
-  onSelect.mockImplementationOnce(() => {
-    if (action === 'destroy') timeline.destroy();
-    else if (action === 'disable') timeline.update(hours, 'h6', true);
-    else if (action === 'external') timeline.update(hours, 'h12');
-    else pointer(track, 'pointerdown', 120);
-  });
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointerup', 60);
-  expect(onSelect.mock.calls).toEqual([[1, 'push']]);
-  if (action === 'new gesture') {
-    pointer(track, 'pointerup', 120);
-    expect(onSelect.mock.calls).toEqual([[1, 'push'], [2, 'push']]);
-  } else if (action === 'external') {
-    expect(track.getAttribute('aria-valuenow')).toBe('2');
-  }
-  flush();
-  timeline.destroy();
-});
-
-it('does not select for an unchanged click or invalidated external update', () => {
-  const { track, timeline, onSelect, hours, flush } = setupAnimationTimeline();
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointerup', 0);
-  pointer(track, 'pointerdown', 0);
-  pointer(track, 'pointermove', 60);
-  timeline.update(hours, 'h12');
-  pointer(track, 'pointerup', 60);
-  flush();
-  expect(onSelect).not.toHaveBeenCalled();
-  timeline.destroy();
+it('cancels an obsolete Auto-like result before the next drag scene is delivered', async () => {
+  let generation = 0, resolve!: () => void;
+  const t = animated({ onIntent: () => { generation++; } }), requested = generation;
+  const result = new Promise<void>(done => { resolve = done; }).then(() => { if (requested === generation) play(t, 'select h6'); });
+  play(t, 'down 0; move 180');
+  resolve();
+  await result;
+  expect(t.track.getAttribute('aria-valuenow')).toBe('3');
+  expect(t.onSelect).not.toHaveBeenCalled();
+  play(t, 'flush');
+  expect(t.onSelect.mock.calls).toEqual([[3, 'none']]);
+  play(t, 'up 180; destroy');
 });
 
 it('tracks pointer arbitrarily across sparse 3-hour intervals while dragging and snaps playhead to selected hour on release', () => {
-  const sparse3h: TimelineFrame[] = [9, 12, 15, 18].map(hour => ({
-    id: `h${hour}`,
-    validTime: `2026-11-14T${String(hour).padStart(2, '0')}:00:00Z`
-  }));
-  const { host, onSelect, timeline } = setup();
-  const root = host.children[0]!;
-  const track = byClass(root, 'ct-track');
-  const playhead = byClass(root, 'ct-playhead');
-  const snapGhost = byClass(root, 'ct-snap-ghost');
-  const loupe = byClass(root, 'ct-loupe');
-  track.offsetLeft = 0;
-  track.offsetWidth = 240; // 10 px per hour on linear 24h scale
-  timeline.update(sparse3h, 'h12');
-  expect(playhead.style.left).toBe('50%');
-  expect(snapGhost.getAttribute('hidden')).toBe('');
-  expect(loupe.getAttribute('hidden')).toBe('');
-
-  // Press at 12:00 (x = 120) and drag smoothly into the 3-hour gap at 13:12 (x = 132 -> 55%).
-  pointer(track, 'pointerdown', 120);
-  pointer(track, 'pointermove', 132);
+  const t = mount(), { root, onSelect, timeline, track } = t;
+  const [playhead, ghost, loupe] = ['ct-playhead', 'ct-snap-ghost', 'ct-loupe'].map(name => byClass(root, name)) as [Element, Element, Element];
+  track.offsetWidth = 240; // 10 px per hour on the linear 24 h scale
+  timeline.update(hourFrames([9, 12, 15, 18]), 'h12');
+  expect([playhead.style.left, hidden(ghost), hidden(loupe)]).toEqual(['50%', '', '']);
+  // Press at 12:00 and drag into the 3-hour gap at 13:12.
+  play(t, 'down 120; move 132');
   expect(root.hasAttribute('data-scrubbing')).toBe(true);
-  expect(playhead.style.left).toBe('55%');
-  expect(snapGhost.getAttribute('hidden')).toBeNull();
-  expect(snapGhost.style.left).toBe('50%');
-  expect(loupe.getAttribute('hidden')).toBeNull();
-  expect(loupe.textContent).toBe('Sat 14 · 12:00');
+  expect([playhead.style.left, hidden(ghost), ghost.style.left, hidden(loupe), loupe.textContent]).toEqual(['55%', null, '50%', null, 'Sat 14 · 12:00']);
   expect(onSelect).not.toHaveBeenCalled();
-
-  // Drag past midpoint to 14:00 (x = 140 -> 58.3%): nearest frame flips to h15 (62.5%) while playhead stays under finger!
-  pointer(track, 'pointermove', 140);
-  expect(playhead.style.left).toBe('58.3%');
-  expect(snapGhost.style.left).toBe('62.5%');
-  expect(loupe.textContent).toBe('Sat 14 · 15:00');
+  // Past the midpoint (14:00) the nearest frame flips to h15 while the playhead stays under the finger.
+  play(t, 'move 140');
+  expect([playhead.style.left, ghost.style.left, loupe.textContent]).toEqual(['58.3%', '62.5%', 'Sat 14 · 15:00']);
   expect(onSelect).toHaveBeenLastCalledWith(2, 'none');
-
-  // Drag into hatched tail at 22:00 (x = 220 -> 91.7%): still scrolls arbitrarily without freezing!
-  pointer(track, 'pointermove', 220);
-  expect(playhead.style.left).toBe('91.7%');
-  expect(snapGhost.style.left).toBe('75%');
-  expect(loupe.textContent).toBe('Sat 14 · 18:00');
-
-  // Release at 22:00: playhead jumps cleanly to the selected 18:00 frame (75%) and hides loupe/ghost!
-  pointer(track, 'pointerup', 220);
+  // Into the hatched tail at 22:00.
+  play(t, 'move 220');
+  expect([playhead.style.left, ghost.style.left, loupe.textContent]).toEqual(['91.7%', '75%', 'Sat 14 · 18:00']);
+  // Release: the playhead jumps to the selected 18:00 frame and the loupe and ghost hide.
+  play(t, 'up 220');
   expect(root.hasAttribute('data-scrubbing')).toBe(false);
-  expect(playhead.style.left).toBe('75%');
-  expect(snapGhost.getAttribute('hidden')).toBe('');
-  expect(loupe.getAttribute('hidden')).toBe('');
+  expect([playhead.style.left, hidden(ghost), hidden(loupe)]).toEqual(['75%', '', '']);
   expect(onSelect).toHaveBeenLastCalledWith(3, 'push');
   timeline.destroy();
 });
-
 it('shows overview readiness on the track', () => {
-  const { host, timeline } = setup();
-  const root = host.children[0]!;
-  const progress = byClass(root, 'ct-progress');
+  const { root, timeline } = mount(), progress = byClass(root, 'ct-progress');
   timeline.update(frames, 'a');
   timeline.setReadiness?.(10, 40, true);
-  expect(progress.getAttribute('hidden')).toBeNull();
+  expect(hidden(progress)).toBeNull();
   expect(byClass(root, 'ct-progress-bar').style.transform).toBe('scaleX(0.25)');
   timeline.setReadiness?.(40, 40, false);
-  expect(progress.getAttribute('hidden')).toBe('');
+  expect(hidden(progress)).toBe('');
   timeline.destroy();
 });
-
 it('highlights multi-day window pills cleanly and clears them when closed', () => {
-  const { host, timeline } = setup();
-  const root = host.children[0]!;
-  const multiDay: TimelineFrame[] = [
-    { id: 'f12', validTime: '2026-11-13T12:00:00Z' },
-    { id: 's12', validTime: '2026-11-15T12:00:00Z' },
-    { id: 'm12', validTime: '2026-11-16T12:00:00Z' }
-  ];
+  const { root, timeline } = mount();
+  const multiDay = [{ id: 'f12', validTime: '2026-11-13T12:00:00Z' }, { id: 's12', validTime: '2026-11-15T12:00:00Z' }, { id: 'm12', validTime: '2026-11-16T12:00:00Z' }];
   timeline.update(multiDay, 'f12');
-  const days = named(root, 'ct-day');
-  expect(days.map(d => d.dataset.day)).toEqual(['2026-11-13', '2026-11-14', '2026-11-15', '2026-11-16']);
-
-  // Highlight Fri 13, unavailable gap Sat 14, and Sun 15: only available days receive data-in-window.
+  const days = named(root, 'ct-day'), inWindow = () => days.map(day => day.hasAttribute('data-in-window'));
+  expect(days.map(day => day.dataset.day)).toEqual(['2026-11-13', '2026-11-14', '2026-11-15', '2026-11-16']);
+  // Only available days receive .is-in-window; the unavailable Sat 14 gap does not.
   timeline.setHighlightedDays?.(['2026-11-13', '2026-11-14', '2026-11-15']);
-  expect(days.map(d => d.hasAttribute('data-in-window'))).toEqual([true, false, true, false]);
-
-  // Preserved across frame selection updates.
+  expect(inWindow()).toEqual([true, false, true, false]);
   timeline.update(multiDay, 's12');
-  expect(days.map(d => d.hasAttribute('data-in-window'))).toEqual([true, false, true, false]);
-
-  // Cleared when point card closes.
+  expect(inWindow()).toEqual([true, false, true, false]);
   timeline.setHighlightedDays?.(null);
-  expect(days.map(d => d.hasAttribute('data-in-window'))).toEqual([false, false, false, false]);
+  expect(inWindow()).toEqual([false, false, false, false]);
   timeline.destroy();
 });
 
-// Day-preview redesign contracts (T1). Each starts as `it.fails` and flips when its behaviour lands.
 const comparison: TimelineFrame[] = [
   { id: 'd1-14', validTime: '2026-11-13T14:00:00Z' },
   { id: 'd2-03', validTime: '2026-11-14T03:00:00Z' },
@@ -1139,270 +617,200 @@ const comparison: TimelineFrame[] = [
   { id: 'd3-14', validTime: '2026-11-15T14:00:00Z' },
   { id: 'd3-15', validTime: '2026-11-15T15:00:00Z' }
 ];
+/** A UTC timeline over `comparison` showing `selected`, with day buttons laid out 60 px apart. */
+function days(selected = 'd1-14', options: Partial<CompactTimelineOptions> = {}, view?: object) {
+  const t = mount({ timeZone: 'UTC', ...options }, view);
+  t.frames = comparison;
+  t.timeline.update(comparison, selected);
+  const buttons = named(t.root, 'ct-day');
+  buttons.forEach((button, index) => { button.offsetLeft = index * 60; button.offsetWidth = 56; });
+  return { ...t, row: byClass(t.root, 'ct-days'), buttons };
+}
+const slide = (t: ReturnType<typeof days>, script: string) => play(t, script, t.row);
+const note = (root: Element) => byClass(root, 'ct-note');
 
 it('keeps the comparison hour across a sparse day', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd1-14');
-  const days = named(host.children[0]!, 'ct-day');
-  click(days[1]!);
+  const { buttons, onSelect, timeline } = days();
+  click(buttons[1]!);
   expect(onSelect).toHaveBeenLastCalledWith(2, 'push');
   timeline.update(comparison, 'd2-15');
-  click(days[2]!);
+  click(buttons[2]!);
   expect(onSelect).toHaveBeenLastCalledWith(3, 'push');
   timeline.destroy();
 });
-
 it('keeps the second repeated DST hour when its own day is picked again', () => {
-  const fallBack: TimelineFrame[] = [
-    { id: 'first-01', validTime: '2026-11-01T05:00:00Z' },
-    { id: 'second-01', validTime: '2026-11-01T06:00:00Z' }
-  ];
-  const { host, onSelect, timeline } = setup('America/New_York');
-  timeline.update(fallBack, 'second-01');
-  click(named(host.children[0]!, 'ct-day')[0]!);
+  const { root, onSelect, timeline } = mount({ timeZone: 'America/New_York' });
+  timeline.update([{ id: 'first-01', validTime: '2026-11-01T05:00:00Z' }, { id: 'second-01', validTime: '2026-11-01T06:00:00Z' }], 'second-01');
+  click(named(root, 'ct-day')[0]!);
   expect(onSelect).not.toHaveBeenCalled();
   timeline.destroy();
 });
-
 it('moves a focused day to the next day at the same hour, not the next frame', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd1-14');
-  const days = named(host.children[0]!, 'ct-day');
-  days[0]!.focus();
-  key(days[0]!, 'ArrowRight');
+  const { buttons, onSelect, timeline } = days();
+  buttons[0]!.focus();
+  key(buttons[0]!, 'ArrowRight');
   expect(onSelect).toHaveBeenLastCalledWith(2, 'push');
   timeline.destroy();
 });
-
 it('keeps an hour drag inside the selected day', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd2-15');
-  const track = byClass(host.children[0]!, 'ct-track');
-  track.offsetLeft = 0; track.offsetWidth = 240;
-  pointer(track, 'pointerdown', 200);
-  for (const x of [230, 250, 270, 300, 340]) pointer(track, 'pointermove', x);
-  pointer(track, 'pointerup', 340);
-  expect(onSelect.mock.calls.every(([index]) => index === 1 || index === 2)).toBe(true);
-  timeline.destroy();
+  const t = days('d2-15');
+  t.track.offsetWidth = 240;
+  play(t, 'down 200; move 230; move 250; move 270; move 300; move 340; up 340');
+  expect(t.onSelect.mock.calls.every(([index]) => index === 1 || index === 2)).toBe(true);
+  t.timeline.destroy();
 });
-
-function dayRow(host: Element) {
-  const root = host.children[0]!;
-  const row = byClass(root, 'ct-days');
-  const buttons = named(root, 'ct-day');
-  buttons.forEach((button, index) => { button.offsetLeft = index * 60; button.offsetWidth = 56; });
-  return { root, row, buttons };
-}
-
 it('drags across days at the comparison hour, then commits once and swallows the click', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd1-14');
-  const { root, row, buttons } = dayRow(host);
-  pointer(row, 'pointerdown', 20);
-  pointer(row, 'pointermove', 24);
+  const t = days(), { root, onSelect, buttons } = t;
+  slide(t, 'down 20; move 24');
   expect(onSelect).not.toHaveBeenCalled();
-  pointer(row, 'pointermove', 80);
+  slide(t, 'move 80');
   expect(onSelect).toHaveBeenLastCalledWith(2, 'none');
-  expect(byClass(root, 'ct-note').textContent).toBe('Nearest to 14:00');
-  pointer(row, 'pointermove', 140);
+  expect(note(root).textContent).toBe('Nearest to 14:00');
+  slide(t, 'move 140');
   expect(onSelect).toHaveBeenLastCalledWith(3, 'none');
-  pointer(row, 'pointermove', 900);
-  pointer(row, 'pointerup', 900);
+  slide(t, 'move 900; up 900');
   expect(onSelect).toHaveBeenLastCalledWith(3, 'push');
   expect(onSelect.mock.calls.filter(([, history]) => history !== 'none')).toHaveLength(1);
   click(buttons[2]!);
   expect(onSelect).toHaveBeenCalledTimes(3);
-  expect(byClass(root, 'ct-note').getAttribute('hidden')).toBe('');
-  timeline.destroy();
+  expect(hidden(note(root))).toBe('');
+  t.timeline.destroy();
 });
-
 it('returns to the starting frame when a day drag comes back, with no new history entry', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd2-03');
-  const { row } = dayRow(host);
-  pointer(row, 'pointerdown', 80);
-  pointer(row, 'pointermove', 140);
-  expect(onSelect).toHaveBeenLastCalledWith(3, 'none');
-  pointer(row, 'pointermove', 80);
-  pointer(row, 'pointerup', 80);
-  expect(onSelect).toHaveBeenLastCalledWith(1, 'replace');
-  timeline.destroy();
+  const t = days('d2-03');
+  slide(t, 'down 80; move 140');
+  expect(t.onSelect).toHaveBeenLastCalledWith(3, 'none');
+  slide(t, 'move 80; up 80');
+  expect(t.onSelect).toHaveBeenLastCalledWith(1, 'replace');
+  t.timeline.destroy();
 });
-
 it('leaves a day press under 6px to the click and drops a day drag on a zone change', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd1-14');
-  const { row, buttons } = dayRow(host);
-  pointer(row, 'pointerdown', 70);
-  pointer(row, 'pointermove', 74);
-  pointer(row, 'pointerup', 74);
-  click(buttons[1]!);
+  const t = days(), { onSelect, timeline } = t;
+  slide(t, 'down 70; move 74; up 74');
+  click(t.buttons[1]!);
   expect(onSelect.mock.calls).toEqual([[2, 'push']]);
-  timeline.update(comparison, 'd2-15');
-  pointer(row, 'pointerdown', 80);
-  pointer(row, 'pointermove', 140);
+  play(t, 'select d2-15');
+  slide(t, 'down 80; move 140');
   timeline.setTimeZone('Asia/Tokyo');
   // The frame the drag put on screen is committed, so the URL follows the map.
   expect(onSelect.mock.calls.slice(-2)).toEqual([[3, 'none'], [3, 'replace']]);
-  pointer(row, 'pointerup', 140);
+  slide(t, 'up 140');
   expect(onSelect.mock.calls.at(-1)).toEqual([3, 'replace']);
   timeline.destroy();
 });
-
 it('resets the comparison hour when the rail or an outside selection moves the time', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd1-14');
-  const { root, buttons } = dayRow(host);
+  const t = days(), { root, buttons } = t;
   click(buttons[1]!);
-  timeline.update(comparison, 'd2-15');
-  expect(byClass(root, 'ct-note').textContent).toBe('Nearest to 14:00');
-  timeline.update(comparison, 'd2-03');
-  expect(byClass(root, 'ct-note').getAttribute('hidden')).toBe('');
+  play(t, 'select d2-15');
+  expect(note(root).textContent).toBe('Nearest to 14:00');
+  play(t, 'select d2-03');
+  expect(hidden(note(root))).toBe('');
   click(buttons[2]!);
-  expect(onSelect).toHaveBeenLastCalledWith(3, 'push');
-  timeline.destroy();
+  expect(t.onSelect).toHaveBeenLastCalledWith(3, 'push');
+  t.timeline.destroy();
 });
-
 it('puts the on-screen hour ahead of the comparison note while it loads', () => {
-  const { host, timeline } = setup('UTC');
-  timeline.update(comparison, 'd1-14');
-  const { root, buttons } = dayRow(host);
-  click(buttons[1]!);
-  timeline.update(comparison, 'd2-15');
+  const t = days(), { root, timeline } = t;
+  click(t.buttons[1]!);
+  play(t, 'select d2-15');
   timeline.setShowing?.('Showing Fri 14:00 · loading');
-  expect(byClass(root, 'ct-note').textContent).toBe('Showing Fri 14:00 · loading');
+  expect(note(root).textContent).toBe('Showing Fri 14:00 · loading');
   timeline.setShowing?.('');
-  expect(byClass(root, 'ct-note').textContent).toBe('Nearest to 14:00');
+  expect(note(root).textContent).toBe('Nearest to 14:00');
   timeline.destroy();
 });
 
-function previewSetup(state: (index: number) => 'ready' | 'pending' | 'unavailable' = () => 'ready') {
-  doc = new Document();
-  const host = doc.createElement('div');
-  const onSelect = vi.fn();
-  const draw = vi.fn((index: number, _target: unknown, _width: number, _height: number) => state(index));
-  const prefer = vi.fn();
-  const timeline = createCompactTimeline(host as unknown as HTMLElement, { onSelect, timeZone: 'UTC', preview: { draw: draw as never, prefer } });
-  timeline.update(comparison, 'd1-14');
-  const { root, row, buttons } = dayRow(host);
-  timeline.refreshPreviews?.();
-  return { host, root, row, buttons, timeline, onSelect, draw, prefer };
+/** `days()` with day previews drawn in the state `state(index)` returns. */
+function previews(state: (index: number) => 'ready' | 'pending' | 'unavailable' = () => 'ready') {
+  const draw = vi.fn((index: number, _target: unknown, _width: number, _height: number) => state(index)), prefer = vi.fn();
+  const t = days('d1-14', { preview: { draw: draw as never, prefer } });
+  t.timeline.refreshPreviews?.();
+  return { ...t, draw, prefer, loupe: byClass(t.root, 'ct-day-loupe') };
 }
-
 it('draws each day card at its comparison-hour frame and asks for those frames first', () => {
-  const { buttons, timeline, draw, prefer } = previewSetup(index => index === 3 ? 'pending' : 'ready');
+  const { buttons, timeline, draw, prefer } = previews(index => index === 3 ? 'pending' : 'ready');
   expect(draw.mock.calls.map(([index]) => index)).toEqual(expect.arrayContaining([0, 2, 3]));
   expect(prefer).toHaveBeenLastCalledWith([0, 2, 3]);
   expect(buttons.map(button => button.classList.contains('has-thumb'))).toEqual([true, true, true]);
   expect(buttons[2]!.getAttribute('aria-busy') === 'true').toBe(true);
   timeline.destroy();
 });
-
 it('keeps plain date buttons when the source has no preview', () => {
-  const { buttons, timeline, root } = previewSetup(() => 'unavailable');
-  expect(buttons.some(button => button.classList.contains('has-thumb'))).toBe(false);
-  const { row } = dayRow({ children: [root] } as unknown as Element);
-  pointer(row, 'pointerdown', 70);
-  expect(byClass(root, 'ct-day-loupe').getAttribute('hidden')).toBe('');
-  timeline.destroy();
+  const t = previews(() => 'unavailable');
+  expect(t.buttons.some(button => button.classList.contains('has-thumb'))).toBe(false);
+  slide(t, 'down 70');
+  expect(hidden(t.loupe)).toBe('');
+  t.timeline.destroy();
 });
-
 it('shows the enlarged preview only once a press slides, follows it across days, and closes on release', () => {
-  const { root, row, timeline, draw } = previewSetup();
-  const loupe = byClass(root, 'ct-day-loupe'), title = byClass(root, 'ct-day-loupe-title');
-  pointer(row, 'pointerdown', 80);
-  expect(loupe.getAttribute('hidden')).toBe('');
-  pointer(row, 'pointermove', 88);
+  const t = previews(), title = byClass(t.root, 'ct-day-loupe-title');
+  slide(t, 'down 80');
+  expect(hidden(t.loupe)).toBe('');
+  slide(t, 'move 88');
   expect(title.textContent).toBe('Sat 14 Nov · 15:00');
-  draw.mockClear();
-  pointer(row, 'pointermove', 140);
+  t.draw.mockClear();
+  slide(t, 'move 140');
   expect(title.textContent).toBe('Sun 15 Nov · 14:00');
-  expect(draw.mock.calls.some(([index, , width]) => index === 3 && width === 36)).toBe(true);
-  pointer(row, 'pointerup', 140);
-  expect(loupe.getAttribute('hidden')).toBe('');
-  timeline.destroy();
+  expect(t.draw.mock.calls.some(([index, , width]) => index === 3 && width === 36)).toBe(true);
+  slide(t, 'up 140');
+  expect(hidden(t.loupe)).toBe('');
+  t.timeline.destroy();
 });
-
-function mediaSetup(matches: (query: string) => boolean) {
+it('shows the start day in the enlarged preview when a drag slides back onto it', () => {
+  const t = previews();
+  slide(t, 'down 80; move 20');
+  expect(text(t.root, 'ct-day-loupe-title')).toMatch(/^Fri 13 Nov/);
+  t.timeline.destroy();
+});
+/** Day previews under a `matchMedia` whose answer `matches(query)` decides; `media.matches` can flip mid-drag. */
+function mediaPreviews(matches: (query: string) => boolean) {
   const media = { matches: false };
-  doc = new Document();
-  Object.defineProperty(doc, 'defaultView', { value: { matchMedia: (query: string) => { media.matches = matches(query); return media; } } });
-  const host = doc.createElement('div');
-  const onSelect = vi.fn();
-  const timeline = createCompactTimeline(host as unknown as HTMLElement, { onSelect, timeZone: 'UTC', preview: { draw: (() => 'ready') as never, prefer: vi.fn() } });
-  timeline.update(comparison, 'd1-14');
-  const { root, row } = dayRow(host);
-  return { media, root, row, timeline, onSelect, loupe: byClass(root, 'ct-day-loupe') };
+  const t = days('d1-14', { preview: { draw: (() => 'ready') as never, prefer: vi.fn() } }, { matchMedia: (query: string) => { media.matches = matches(query); return media; } });
+  return { ...t, media, loupe: byClass(t.root, 'ct-day-loupe') };
 }
-
 it.each([
   ['an upright phone', (query: string) => query.includes('(max-width: 760px)')],
   ['a phone in landscape', (query: string) => query.includes('(max-height: 560px)')]
 ])('keeps the enlarged preview closed on %s', (_name, matches) => {
-  const { row, timeline, onSelect, loupe } = mediaSetup(matches);
+  const { row, timeline, onSelect, loupe } = mediaPreviews(matches);
   touch(row, 'pointerdown', 80);
   touch(row, 'pointermove', 140);
-  expect(loupe.getAttribute('hidden')).toBe('');
+  expect(hidden(loupe)).toBe('');
   expect(onSelect).toHaveBeenCalled();
   timeline.destroy();
 });
-
 it('shows the enlarged preview on larger screens and closes it when the screen shrinks mid-drag', () => {
-  const { media, row, timeline, loupe } = mediaSetup(() => false);
-  pointer(row, 'pointerdown', 80);
-  pointer(row, 'pointermove', 88);
-  expect(loupe.getAttribute('hidden')).toBeNull();
-  media.matches = true;
-  pointer(row, 'pointermove', 140);
-  expect(loupe.getAttribute('hidden')).toBe('');
-  timeline.destroy();
+  const t = mediaPreviews(() => false);
+  slide(t, 'down 80; move 88');
+  expect(hidden(t.loupe)).toBeNull();
+  t.media.matches = true;
+  slide(t, 'move 140');
+  expect(hidden(t.loupe)).toBe('');
+  t.timeline.destroy();
 });
-
 it('ends a day press released off the timeline, so the rail works again', () => {
-  const { row, timeline, onSelect } = previewSetup();
-  pointer(row, 'pointerdown', 80);
+  const t = previews(), { timeline } = t;
+  slide(t, 'down 80');
   expect(timeline.cancelGesture()).not.toBeNull();
-  pointer(row, 'pointerdown', 80);
+  slide(t, 'down 80');
   pointer(doc as unknown as Element, 'pointerup', 80);
   expect(timeline.cancelGesture()).toBeNull();
-  expect(onSelect).not.toHaveBeenCalled();
+  expect(t.onSelect).not.toHaveBeenCalled();
   timeline.destroy();
 });
-
 it('drops only the click that trails a day drag, not a later keyboard pick', () => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd1-14');
-  const { row, buttons } = dayRow(host);
-  pointer(row, 'pointerdown', 20);
-  pointer(row, 'pointermove', 80);
-  pointer(row, 'pointerup', 80);
+  const t = days(), { onSelect } = t;
+  slide(t, 'down 20; move 80; up 80');
   const calls = onSelect.mock.calls.length;
   now.mockReturnValue(5_000);
-  click(buttons[2]!);
+  click(t.buttons[2]!);
   expect(onSelect.mock.calls.length).toBe(calls + 1);
   now.mockRestore();
-  timeline.destroy();
+  t.timeline.destroy();
 });
-
-it('shows the start day in the enlarged preview when a drag slides back onto it', () => {
-  const { root, row, timeline } = previewSetup();
-  pointer(row, 'pointerdown', 80);
-  pointer(row, 'pointermove', 20);
-  expect(byClass(root, 'ct-day-loupe-title').textContent).toMatch(/^Fri 13 Nov/);
-  timeline.destroy();
-});
-
-function touch(element: Element, type: string, clientX: number): void {
-  const event = new Event(type);
-  Object.defineProperties(event, { clientX: { value: clientX }, button: { value: 0 }, pointerId: { value: 7 }, pointerType: { value: 'touch' } });
-  element.dispatchEvent(event);
-}
-
 it('moves the hour on a touch only once the finger slides or lifts', () => {
-  const { host, onSelect, timeline } = setup('UTC');
-  timeline.update(comparison, 'd3-14');
-  const track = byClass(host.children[0]!, 'ct-track');
+  const { onSelect, timeline, track } = days('d3-14');
   track.offsetWidth = 480;
   touch(track, 'pointerdown', 470);
   touch(track, 'pointermove', 472);
@@ -1411,77 +819,57 @@ it('moves the hour on a touch only once the finger slides or lifts', () => {
   expect(onSelect).toHaveBeenLastCalledWith(4, 'push');
   timeline.destroy();
 });
-
 it('opens the enlarged preview on touch only once the drag starts, and Escape closes just the preview', () => {
-  const { root, row, buttons, timeline } = previewSetup();
-  const loupe = byClass(root, 'ct-day-loupe');
+  const t = previews(), { row, buttons, loupe } = t;
   touch(row, 'pointerdown', 80);
-  expect(loupe.getAttribute('hidden')).toBe('');
+  expect(hidden(loupe)).toBe('');
   touch(row, 'pointermove', 140);
-  expect(loupe.getAttribute('hidden')).toBeNull();
+  expect(hidden(loupe)).toBeNull();
   touch(row, 'pointerup', 140);
   expect(key(buttons[0]!, 'Escape').defaultPrevented).toBe(false);
-  pointer(row, 'pointerdown', 80);
-  pointer(row, 'pointermove', 140);
+  slide(t, 'down 80; move 140');
   expect(key(buttons[1]!, 'Escape').defaultPrevented).toBe(true);
-  expect(loupe.getAttribute('hidden')).toBe('');
-  timeline.destroy();
+  expect(hidden(loupe)).toBe('');
+  t.timeline.destroy();
 });
-
 it('keeps every other day on its nearest valid frame while the rail scrubs the selected day', () => {
   vi.useFakeTimers();
-  const { root, timeline, prefer, draw } = previewSetup();
-  timeline.update(comparison, 'd2-03');
+  const t = previews(), { root, timeline, prefer, draw, track } = t;
+  play(t, 'select d2-03');
   timeline.refreshPreviews?.();
-  const track = byClass(root, 'ct-track');
   track.offsetWidth = 480;
-  const badges = () => named(root, 'ct-day-thumb-time').map(badge => badge.getAttribute('hidden') === null ? badge.textContent : '');
+  const badges = () => named(root, 'ct-day-thumb-time').map(badge => hidden(badge) === null ? badge.textContent : '');
   expect(prefer).toHaveBeenLastCalledWith([0, 1, 3]);
   expect(badges()).toEqual(['14:00', '', '14:00']);
   prefer.mockClear();
   draw.mockClear();
-  pointer(track, 'pointerdown', 470);
-  pointer(track, 'pointermove', 472);
+  play(t, 'down 470; move 472');
   // Cards follow the scrubbed hour, each to a frame of its own day; preparation waits for the release.
   const drawn = new Set(draw.mock.calls.map(([index]) => index));
-  expect(drawn.has(2) && drawn.has(4)).toBe(true);
-  expect(drawn.has(3)).toBe(false);
+  expect([drawn.has(2), drawn.has(4), drawn.has(3)]).toEqual([true, true, false]);
   expect(prefer).not.toHaveBeenCalled();
   vi.advanceTimersByTime(200);
   expect(prefer).toHaveBeenLastCalledWith([0, 2, 4]);
-  pointer(track, 'pointerup', 472);
+  play(t, 'up 472');
   expect(prefer).toHaveBeenLastCalledWith([0, 2, 4]);
   expect(badges()).toEqual(['14:00', '', '']);
   timeline.destroy();
-  vi.useRealTimers();
 });
-
 it('reports a committed move to another day, but not an hour change within the day', () => {
-  doc = new Document();
-  const host = doc.createElement('div');
-  const onSelect = vi.fn(), onDayChange = vi.fn();
-  const timeline = createCompactTimeline(host as unknown as HTMLElement, { onSelect, onDayChange, timeZone: 'UTC' });
-  timeline.update(comparison, 'd3-14');
-  const { buttons } = dayRow(host);
-  key(byClass(host.children[0]!, 'ct-track'), 'ArrowRight');
-  expect(onSelect).toHaveBeenLastCalledWith(4, 'replace');
+  const onDayChange = vi.fn(), t = days('d3-14', { onDayChange });
+  play(t, 'key ArrowRight');
+  expect(t.onSelect).toHaveBeenLastCalledWith(4, 'replace');
   expect(onDayChange).not.toHaveBeenCalled();
-  timeline.update(comparison, 'd3-15');
-  click(buttons[0]!);
+  play(t, 'select d3-15');
+  click(t.buttons[0]!);
   expect(onDayChange).toHaveBeenCalledTimes(1);
-  timeline.destroy();
+  t.timeline.destroy();
 });
-
 it('compares days by date, so an outside update during a press leaves a same-day pick quiet', () => {
-  doc = new Document();
-  const host = doc.createElement('div');
-  const onSelect = vi.fn(), onDayChange = vi.fn();
-  const timeline = createCompactTimeline(host as unknown as HTMLElement, { onSelect, onDayChange, timeZone: 'UTC' });
-  timeline.update(comparison, 'd1-14');
-  const { row } = dayRow(host);
-  pointer(row, 'pointerdown', 20);
-  timeline.update(comparison.slice(1), 'd3-14');
-  key(byClass(host.children[0]!, 'ct-track'), 'ArrowRight');
+  const onDayChange = vi.fn(), t = days('d1-14', { onDayChange });
+  slide(t, 'down 20');
+  t.timeline.update(comparison.slice(1), 'd3-14');
+  play(t, 'key ArrowRight');
   expect(onDayChange).not.toHaveBeenCalled();
-  timeline.destroy();
+  t.timeline.destroy();
 });

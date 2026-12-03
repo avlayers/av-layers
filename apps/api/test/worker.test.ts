@@ -1,17 +1,16 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
-import { createHash } from 'node:crypto';
+import { bodyOf, encodeJson, r2Object, sha256Hex } from '../../../tests/api-env';
+import { realCoverage, realPublication } from '../../../tests/api-real-publication';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
-import { layerSurface, renderedLayers, mapFrameCount, sourceIntervalHours, createRecipeIdentity, createWholeDomainDescriptors, encodeSparseCoverage, gridToGeographic, isCovered, manifestV5Schema, readerDigest, SAMPLE_BLOCK_SIZE, MAX_MANIFEST_BYTES, MAX_SAMPLE_VALUES, type ForecastSurfaceV5, type ManifestV5, type ProductDefinition } from '@av/contracts';
-
+import { createWholeDomainDescriptors, readerDigest, MAX_MANIFEST_BYTES, MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_VALUES, encodeSparseCoverage, gridToGeographic,
+  type ForecastSurfaceV5, type ProductDefinition } from '@av/contracts';
+import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } from '@av/forecast';
 import worker, { createApp } from '../src/index';
-import { prepareShardedSamplePackLayout } from '@av/forecast';
 import { createV5Fixture } from './v5-fixture';
-import { describeSparseCoverage, loadCoverage } from '../../batch/src/coverage';
-import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from '../../batch/src/whole-domain/coverage';
-import { coverageMemory } from '../src/coverage';
-import { inFlightAllocationBytes } from '../src/resources';
+import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
+import { inFlightAllocationBytes, ResourceLimitError } from '../src/resources';
 
 const now = Date.parse('2026-10-30T00:00:00Z');
 const cycle = '2026-10-29T18:00:00.000Z';
@@ -21,49 +20,65 @@ const primary = buildId(1), secondary = buildId(2), bad = buildId(3), archived =
 const fixtureGrid = { kind: 'regular-latlon' as const, width: 32, height: 18, lon0: -180, lat0: 8, dx: 11.25, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
 const ctx = { waitUntil(p: Promise<unknown>) { pending.push(p); }, passThroughOnException() {}, props: {} };
 let pending: Promise<unknown>[] = [];
+const tile = (id = primary, z = 1) => `/tiles/gfs/${id}/usable-lift-agl/f003/${z}/0/0.webp`;
+const provenancePath = (id = primary) => `/v1/models/gfs/runs/${id}/provenance`;
+const allFrames = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&layers=precip-rate`;
 
 function publication(id: string, expiry = new Date(now + 60_000).toISOString(), frameCount = 8) {
   const fixture = createV5Fixture({ product: INDEXED_PRODUCT, grid: fixtureGrid, bounds: [-180, -10, 180, 9],
     maxZoom: 5, buildId: id, cycleTime: Date.parse(cycle), frameHours: Array.from({ length: frameCount }, (_, i) => (i + 1) * 3),
     framePrefix: 'f', coveredTile: true });
-  const { manifest } = fixture;
-  manifest.expiresAt = expiry;
-  const retained = { buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle, expiresAt: expiry };
-  return { ...fixture, retained };
+  fixture.manifest.expiresAt = expiry;
+  return { ...fixture, retained: { buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle, expiresAt: expiry } };
 }
+type Publication = ReturnType<typeof publication>;
+const provenanceIndex = (pub: Publication) => ({ version: 2, model: 'gfs', buildId: pub.manifest.buildId, cycle, provider: 'NOAA',
+  frames: pub.manifest.frames.map(frame => ({ frame: frame.id, hour: Number(frame.id.slice(1)),
+    key: `builds/gfs/${pub.manifest.buildId}/provenance/${frame.id}.json`, bytes: 1, sha256: hash })) });
 
-function sidecar(pub: ReturnType<typeof publication>, payload: unknown = {
-  version: 2, model: 'gfs', buildId: pub.manifest.buildId, cycle, provider: 'NOAA',
-  frames: pub.manifest.frames.map(frame => ({
-    frame: frame.id, hour: Number(frame.id.slice(1)),
-    key: `builds/gfs/${pub.manifest.buildId}/provenance/${frame.id}.json`, bytes: 1, sha256: hash
-  }))
-}) {
+/** Points `pub`'s manifest at a provenance sidecar holding `payload`. */
+function sidecar(pub: Publication, payload: unknown = provenanceIndex(pub)) {
   const key = `builds/gfs/${pub.manifest.buildId}/provenance.json`;
-  const bytes = payload instanceof Uint8Array ? payload : new TextEncoder().encode(JSON.stringify(payload));
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const bytes = payload instanceof Uint8Array ? payload : encodeJson(payload), sha256 = sha256Hex(bytes);
   pub.manifest.source = { provider: 'NOAA', provenanceKey: key, provenanceSha256: sha256 };
-  return { key, bytes, sha256, payload };
+  return { key, bytes, sha256 };
+}
+/** Installs `pub` with its provenance index followed by `padding(index length)` spaces. */
+function paddedSidecar(pub: Publication, padding: (length: number) => number) {
+  const { provider: _provider, ...index } = provenanceIndex(pub), json = JSON.stringify(index);
+  const receipt = sidecar(pub, new TextEncoder().encode(json + ' '.repeat(padding(json.length))));
+  bucket.install(pub); bucket.objects.set(receipt.key, receipt.bytes);
+  return receipt;
+}
+function installedSidecar(pub = publication(primary)) {
+  const receipt = sidecar(pub);
+  bucket.install(pub); bucket.objects.set(receipt.key, receipt.bytes);
+  return receipt;
 }
 
+const isInternal = (request: Request) => new URL(request.url).pathname.startsWith('/__av-storage/');
 class MemoryCache {
   entries = new Map<string, Response>();
   internal = new Map<string, Response>();
   matches = 0;
   async match(request: Request) {
-    const internal = new URL(request.url).pathname.startsWith('/__av-storage/');
-    if (!internal) this.matches++;
-    return (internal ? this.internal : this.entries).get(request.url)?.clone();
+    if (!isInternal(request)) this.matches++;
+    return (isInternal(request) ? this.internal : this.entries).get(request.url)?.clone();
   }
   async put(request: Request, response: Response) {
-    const internal = new URL(request.url).pathname.startsWith('/__av-storage/');
-    (internal ? this.internal : this.entries).set(request.url, new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers }));
+    const stored = new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers });
+    (isInternal(request) ? this.internal : this.entries).set(request.url, stored);
   }
 }
 
+type Range = { offset: number; length: number };
+const stream = (bytes: Uint8Array, onRead = () => {}) =>
+  new ReadableStream<Uint8Array>({ pull(controller) { onRead(); controller.enqueue(bytes); controller.close(); } }, { highWaterMark: 0 });
+const bytesOf = (value: unknown) => value instanceof Uint8Array ? value : encodeJson(value);
+
 class MemoryBucket {
   objects = new Map<string, unknown>();
-  reads: { key: string; range?: { offset: number; length: number } }[] = [];
+  reads: { key: string; range?: Range }[] = [];
   active = 0;
   maxActive = 0;
   missingSamples = false;
@@ -71,7 +86,7 @@ class MemoryBucket {
   expireDuringRange = false;
   expireDuringProvenance = false;
   private shardSha = new Map<string, string>();
-  install(...pubs: ReturnType<typeof publication>[]) {
+  install(...pubs: Publication[]) {
     for (const pub of pubs) {
       for (const [key, value] of pub.objects) this.objects.set(key, value);
       for (const [key, value] of pub.shardSha) this.shardSha.set(key, value);
@@ -79,168 +94,86 @@ class MemoryBucket {
     }
     this.objects.set('catalog/gfs/latest.json', { version: 1, model: 'gfs', latestBuildId: pubs.at(-1)!.manifest.buildId, retained: pubs.map(p => p.retained) });
   }
-  async get(key: string, options?: { range?: { offset: number; length: number } }) {
-    const range = options?.range;
+  protected async slowRange() {
+    this.active++; this.maxActive = Math.max(this.maxActive, this.active);
+    await new Promise(resolve => setTimeout(resolve, 1));
+    this.active--;
+  }
+  async get(key: string, options?: { range?: Range }) {
+    const range = options?.range, value = this.objects.get(key), sha256 = this.shardSha.get(key);
     this.reads.push({ key, range });
-    const value = this.objects.get(key);
-    const sha256 = this.shardSha.get(key);
     if (sha256 && value instanceof Uint8Array) {
       if (this.missingSamples || !range) return null;
-      this.active++; this.maxActive = Math.max(this.maxActive, this.active);
-      await new Promise(resolve => setTimeout(resolve, 1));
-      this.active--;
+      await this.slowRange();
       if (this.expireDuringRange) vi.setSystemTime(now + 60_000);
       const bytes = value.slice(range.offset, range.offset + range.length - (this.shortRange ? 1 : 0));
       return { size: value.byteLength, range, customMetadata: { sha256 }, body: stream(bytes) };
     }
     if (value === undefined) return null;
-    const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(JSON.stringify(value));
-    const expire = this.expireDuringProvenance && key.endsWith('/provenance.json');
-    return {
-      size: bytes.byteLength,
-      body: stream(bytes, () => { if (expire) vi.setSystemTime(now + 60_000); })
-    };
+    const bytes = bytesOf(value), expire = this.expireDuringProvenance && key.endsWith('/provenance.json');
+    return { size: bytes.byteLength, body: stream(bytes, () => { if (expire) vi.setSystemTime(now + 60_000); }) };
   }
 }
 
-function stream(bytes: Uint8Array, onRead = () => {}): ReadableStream<Uint8Array> {
-  return new ReadableStream({ pull(controller) { onRead(); controller.enqueue(bytes); controller.close(); } }, { highWaterMark: 0 });
-}
-
-interface SparseShard { bytes: number; sha256: string }
-
+/** Serves real-coverage publications with zero-filled shard ranges and records the peak in-flight allocation. */
 class SparseMemoryBucket extends MemoryBucket {
   maxInFlight = 0;
-  constructor(private seeded: Map<string, unknown>, private shards: Map<string, SparseShard>) { super(); }
-  override async get(key: string, options?: { range?: { offset: number; length: number } }) {
+  constructor(private seeded: Map<string, unknown>, private shards: Map<string, { bytes: number; sha256: string }>) { super(); }
+  override async get(key: string, options?: { range?: Range }) {
     this.reads.push({ key, range: options?.range });
     this.maxInFlight = Math.max(this.maxInFlight, inFlightAllocationBytes());
-    const shard = this.shards.get(key);
+    const shard = this.shards.get(key), value = this.seeded.get(key);
     if (shard) {
       if (!options?.range) return null;
-      this.active++; this.maxActive = Math.max(this.maxActive, this.active);
-      await new Promise(resolve => setTimeout(resolve, 1));
-      this.active--;
-      const bytes = new Uint8Array(options.range.length);
-      return { size: shard.bytes, range: options.range, customMetadata: { sha256: shard.sha256 }, body: stream(bytes) };
+      await this.slowRange();
+      return { size: shard.bytes, range: options.range, customMetadata: { sha256: shard.sha256 }, body: stream(new Uint8Array(options.range.length)) };
     }
-    const value = this.seeded.get(key);
     if (value === undefined) return null;
-    const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(JSON.stringify(value));
+    const bytes = bytesOf(value);
     return { size: bytes.byteLength, body: stream(bytes) };
   }
 }
-
-async function realSurface(product: ProductDefinition, kind: 'fine' | 'native', prefix: string) {
-  const fine = kind === 'fine' ? await loadBundledFineCoverage(product, wholeDomainPlan(product)!) : undefined;
-  const mask = fine?.mask ?? nativeSparseMask(await loadCoverage(product));
-  const description = fine ?? describeSparseCoverage(mask, product);
-  const layers = product.layers.filter(layer => layerSurface(layer) === kind);
-  const frames = kind === 'fine' ? mapFrameCount(product) : product.frameHours.length;
-  const channels = frames * layers.length;
-  const id = kind;
-  const shards: Extract<ForecastSurfaceV5['samples'], { format: 'frame-group-block-shards-v1' }>['shards'] = [];
-  let firstFrame = 0;
-  for (let group = 0; group < 4; group++) {
-    const frameCount = Math.floor(frames * (group + 1) / 4) - firstFrame;
-    const layout = prepareShardedSamplePackLayout(mask.grid, mask.coverage.blockIds, frameCount * layers.length);
-    shards.push(...layout.shards.map((shard, blockShard) => ({
-      group, firstFrame, frameCount, blockShard,
-      firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (frameCount * layers.length * 5),
-      bytes: shard.byteLength, key: `${prefix}/surfaces/${id}/samples/g${group}-b${blockShard}.bin`, sha256: 'd'.repeat(64)
-    })));
-    firstFrame += frameCount;
-  }
-  const layout = prepareShardedSamplePackLayout(mask.grid, mask.coverage.blockIds, channels);
-  const shardInfo = new Map(shards.map(shard => [shard.key, { bytes: shard.bytes, sha256: shard.sha256 }]));
-  const gridHash = description.descriptor.gridHash;
-  const terrain = kind === 'fine' ? { dataId: 'e'.repeat(64), key: `terrain/prepared/${'e'.repeat(64)}/manifest.json`, sha256: 'e'.repeat(64), verticalDatum: 'EGM2008' as const, surface: 'DSM' as const, gridHash, coverageHash: description.hash, layoutVersion: 1 as const } : undefined;
-  const surface: ForecastSurfaceV5 = {
-    id, kind, grid: mask.grid, gridHash,
-    coverage: { id: product.coverageId, hash: description.hash, maskKey: `coverage/${description.hash}/manifest.json`, maxZoom: product.maxNativeZoom, gridHash },
-    layers,
-    samples: {
-      format: 'frame-group-block-shards-v1', blockSize: SAMPLE_BLOCK_SIZE, channelOrder: 'frame-then-layer', channelCount: channels,
-      coverageHash: description.hash, blockCount: layout.blockCount, storedCells: layout.storedCells, shards
-    },
-    ...(terrain ? { terrain } : {})
-  };
-  const prefixCoverage = `coverage/${description.hash}`;
-  const objects = new Map<string, unknown>([
-    [`${prefixCoverage}/manifest.json`, description.bytes],
-    [`${prefixCoverage}/sparse.bin`, encodeSparseCoverage(mask.coverage)],
-    [`${prefixCoverage}/tiles.bin`, mask.tiles]
-  ]);
-  let samplePoint: { lat: number; lon: number } | undefined;
-  const grid = mask.grid;
-  outer: for (let i = 0; i < layout.blockCount; i++) {
-    const block = layout.block(i);
-    for (let y = 0; y < block.height; y++) for (let x = 0; x < block.width; x++) {
-      const point = gridToGeographic(grid, block.column + x, block.row + y);
-      if (point && isCovered(mask, point.lat, point.lon)) { samplePoint = point; break outer; }
-    }
-  }
-  if (!samplePoint) throw new Error('No covered sparse cell');
-  return { surface, samplePoint, shards, shardInfo, objects };
-}
-
-async function realPublication(product: ProductDefinition, buildId: string) {
-  const prefix = `builds/${product.modelId}/${buildId}`, cycle = new Date(now).toISOString(), expiresAt = new Date(now + 60_000).toISOString();
-  const fine = await realSurface(product, 'fine', prefix);
-  const surfaces: ManifestV5['surfaces'] = [fine.surface];
-  const objects = new Map(fine.objects), shards = new Map(fine.shardInfo);
-  if (product.layers.some(layer => layerSurface(layer) === 'native')) {
-    const native = await realSurface(product, 'native', prefix);
-    surfaces.push(native.surface);
-    for (const [key, value] of native.objects) objects.set(key, value);
-    for (const [key, value] of native.shardInfo) shards.set(key, value);
-  }
-  const frames: ManifestV5['frames'] = product.frameHours.map(hour => ({
-    id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(now + hour * 3_600_000).toISOString(),
-    intervalStart: new Date(now + (hour - sourceIntervalHours(product, hour)) * 3_600_000).toISOString(), intervalEnd: new Date(now + hour * 3_600_000).toISOString()
-  }));
-  const artifacts: ManifestV5['artifacts'] = frames.slice(0, mapFrameCount(product)).flatMap(frame => renderedLayers(product.layers).map(layer => ({ layer, frame: frame.id, tilesKey: `${prefix}/${layer}/${frame.id}.pmtiles`, tilesSha256: 'f'.repeat(64) })));
-  const provenanceKey = `${prefix}/provenance.json`, provenance = new TextEncoder().encode(JSON.stringify({
-    version: 2, model: product.modelId, buildId, cycle,
-    frames: frames.map(frame => ({
-      frame: frame.id, hour: Number(frame.id.slice(1)),
-      key: `${prefix}/provenance/${frame.id}.json`, bytes: 1, sha256: hash
-    }))
-  }));
-  const manifest = manifestV5Schema.parse({
-    version: 5, model: product.modelId, buildId, cycle, createdAt: cycle, expiresAt,
-    descriptors: createWholeDomainDescriptors(product), recipe: createRecipeIdentity(product, 'a'.repeat(64)),
-    method: { id: Object.keys(createWholeDomainDescriptors(product).methods).join('+'), hash: 'a'.repeat(64) }, frames, mapFrameCount: mapFrameCount(product), layers: product.layers, artifacts, surfaces,
-    source: { provider: product.source.modelFamily.toUpperCase(), provenanceKey, provenanceSha256: createHash('sha256').update(provenance).digest('hex') },
-    tool: { useStoredMslNoLift: true }, palettes: ['lift', 'rain'], metrics: {}
-  });
-  const manifestKey = `${prefix}/manifest.json`;
-  objects.set(manifestKey, new TextEncoder().encode(JSON.stringify(manifest)));
-  objects.set(provenanceKey, provenance);
-  objects.set(`catalog/${product.modelId}/latest.json`, { version: 1, model: product.modelId, latestBuildId: buildId, retained: [{ buildId, manifestKey, cycle, expiresAt }] });
-  return { manifest, objects, shards, samplePoint: fine.samplePoint };
-}
-
-async function callSparse(bucket: SparseMemoryBucket, path: string, init?: RequestInit) {
-  const headers = new Headers(init?.headers);
-  if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', '192.0.2.1');
-  const result = await worker.fetch(new Request(`https://api.example${path}`, { ...init, headers }), { BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_RESPONSE_CACHE: 'off' }, ctx);
-  await Promise.all(pending.splice(0));
-  return result;
-}
+type RealPublication = Awaited<ReturnType<typeof realPublication>>;
+const realSample = ({ manifest, samplePoint }: RealPublication) =>
+  `/v1/models/${manifest.model}/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0]!.id}&layers=usable-lift-msl`;
+/** Replaces the stored manifest of `publication` with `manifest`. */
+const restore = (publication: RealPublication, manifest: object) => publication.objects.set(publication.manifestKey, encodeJson(manifest));
 
 let app: ReturnType<typeof createApp>;
 let bucket: MemoryBucket;
 let cache: MemoryCache;
 type RateLimit = Parameters<typeof worker.fetch>[1]['SAMPLE_RATE_LIMITER']['limit'];
 let limiter: { limit: ReturnType<typeof vi.fn<RateLimit>> };
-async function call(path: string, init?: RequestInit) {
+type Bindings = Parameters<typeof worker.fetch>[1];
+const bindings = (env: Partial<Bindings> = {}): Bindings => ({ BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, ...env });
+/** One request with a client IP unless `init` sets one; `env` adds or overrides bindings. */
+const request = (path: string, init?: RequestInit, env: Partial<Bindings> = {}, target: { fetch: typeof app.fetch } = app) => {
   const headers = new Headers(init?.headers);
   if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', '192.0.2.1');
-  const result = await app.fetch(new Request(`https://api.example${path}`, { ...init, headers }), { BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter }, ctx);
+  return target.fetch(new Request(`https://api.example${path}`, { ...init, headers }), bindings(env), ctx);
+};
+/** `request`, then waits for its background work. */
+async function call(path: string, init?: RequestInit, env?: Partial<Bindings>) {
+  const result = await request(path, init, env);
   await Promise.all(pending.splice(0));
   return result;
 }
+async function callSparse(sparse: SparseMemoryBucket, path: string) {
+  const result = await worker.fetch(new Request(`https://api.example${path}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }),
+    { ...bindings({ AV_RESPONSE_CACHE: 'off' }), BUCKET: sparse as unknown as R2Bucket }, ctx);
+  await Promise.all(pending.splice(0));
+  return result;
+}
+const reads = (match: (key: string) => boolean) => bucket.reads.filter(read => match(read.key));
+const sampleReads = () => reads(key => key.includes('/samples/'));
+const pointerReads = () => reads(key => key === 'catalog/gfs/latest.json');
+const buildManifestReads = () => reads(key => key.startsWith('builds/') && key.endsWith('/manifest.json'));
+/** Response cache entries other than coverage blobs. */
+const cachedResponses = () => [...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'));
+const cachedManifest = () => [...cache.internal.keys()].some(key => decodeURIComponent(key).includes('/manifest.json'));
+const replaceBucket = () => { bucket = new MemoryBucket(); cache.internal.clear(); return bucket; };
+const fakeTimeouts = () => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+async function advance<T>(promise: Promise<T>) { await vi.advanceTimersByTimeAsync(1_000); return promise; }
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -258,15 +191,15 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(
 
 describe('read-only worker', () => {
   it('serves configured real fine coverages concurrently and reuses warm sparse masks', async () => {
-    const publications = await Promise.all(PRODUCTS.map(product => realPublication(product, '20261030T000000Z-12345678-1234-4234-8234-123456789abc')));
+    const publications = await Promise.all(PRODUCTS.map(product => realPublication(product, '20261030T000000Z-12345678-1234-4234-8234-123456789abc', now)));
     const sparse = new SparseMemoryBucket(new Map(publications.flatMap(item => [...item.objects])), new Map(publications.flatMap(item => [...item.shards])));
-    const paths = publications.map(({ manifest, samplePoint }) => `/v1/models/${manifest.model}/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
+    const paths = publications.map(realSample), sparseReads = () => sparse.reads.filter(item => item.key.endsWith('/sparse.bin'));
     const binding = vi.spyOn(contracts, 'assertSampleLayoutBindingV5');
     for (const response of await Promise.all(paths.map(path => callSparse(sparse, path)))) {
       expect(response.status, await response.clone().text()).toBe(200);
       await response.arrayBuffer();
     }
-    const coldReads = sparse.reads.filter(item => item.key.endsWith('/sparse.bin')).length;
+    const coldReads = sparseReads().length;
     expect(coldReads).toBe(PRODUCTS.length);
     expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
     for (const path of [...paths, ...paths]) {
@@ -276,7 +209,7 @@ describe('read-only worker', () => {
       await response.arrayBuffer();
     }
     expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
-    expect(sparse.reads.filter(item => item.key.endsWith('/sparse.bin'))).toHaveLength(coldReads);
+    expect(sparseReads()).toHaveLength(coldReads);
     expect(coverageMemory(sparse as unknown as R2Bucket)).toMatchObject({ leasedBytes: 0 });
     expect(coverageMemory(sparse as unknown as R2Bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
     expect(sparse.maxInFlight).toBeLessThanOrEqual(32 * 1024 * 1024);
@@ -284,27 +217,27 @@ describe('read-only worker', () => {
 
   it('reads builds published with every earlier convergence method and refuses other method drift', async () => {
     const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
-    const legacy = createWholeDomainDescriptors(gfs, { legacyConvergence: 'pre-upfit' }), v1 = createWholeDomainDescriptors(gfs, { legacyConvergence: 'v1' }), v2 = createWholeDomainDescriptors(gfs, { legacyConvergence: 'v2' });
-    const methodId = legacy.layers['bl-convergence']!.methodId, v2Id = v2.layers['bl-convergence']!.methodId;
+    const [legacy, v1, v2] = (['pre-upfit', 'v1', 'v2'] as const).map(legacyConvergence => createWholeDomainDescriptors(gfs, { legacyConvergence }));
+    const methodId = legacy!.layers['bl-convergence']!.methodId, v2Id = v2!.layers['bl-convergence']!.methodId;
     expect([methodId, v2Id]).toEqual(['native-convergence-v1', 'native-convergence-v2']);
-    expect(legacy.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7, terrainDecayMeanFactor: 0.375 });
-    expect(v1.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, terrainDecayMeanFactor: 0.375 });
-    expect(v1.methods[methodId]!.requiredInputs).not.toContain('uWindMps');
-    expect(v2.methods[v2Id]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, aloftWaveReliefM: 500 });
-    expect(v2.methods[v2Id]!.parameters).not.toHaveProperty('aloftReachCells');
-    const drift = (descriptors: typeof legacy, id: string) => ({ ...descriptors, methods: { ...descriptors.methods, [id]: { ...descriptors.methods[id]!, parameters: { ...descriptors.methods[id]!.parameters, minimumFilterWeight: 0.6 } } } });
+    expect(legacy!.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7, terrainDecayMeanFactor: 0.375 });
+    expect(v1!.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, terrainDecayMeanFactor: 0.375 });
+    expect(v1!.methods[methodId]!.requiredInputs).not.toContain('uWindMps');
+    expect(v2!.methods[v2Id]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, aloftWaveReliefM: 500 });
+    expect(v2!.methods[v2Id]!.parameters).not.toHaveProperty('aloftReachCells');
+    const drift = (descriptors: typeof legacy, id: string) => ({ ...descriptors, methods: { ...descriptors!.methods,
+      [id]: { ...descriptors!.methods[id]!, parameters: { ...descriptors!.methods[id]!.parameters, minimumFilterWeight: 0.6 } } } });
     const cases = [[legacy, methodId, 200], [v1, methodId, 200], [v2, v2Id, 200], [drift(legacy, methodId), methodId, 503], [drift(v2, v2Id), v2Id, 503]] as const;
     const publications = await Promise.all(cases.map(async ([descriptors, id], i) => {
-      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000000${i}`);
-      const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
+      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000000${i}`, now);
       // An earlier build names its own method ids in the manifest's method identity.
       expect(publication.manifest.method.id).toContain('native-convergence-v4');
       const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v4', id) };
-      publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
+      restore(publication, { ...publication.manifest, method, descriptors });
       return publication;
     }));
-    for (const [i, { manifest, samplePoint, objects, shards }] of publications.entries()) {
-      const response = await callSparse(new SparseMemoryBucket(objects, shards), `/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${samplePoint.lat}&lon=${samplePoint.lon}&frame=${manifest.frames[0].id}&layers=usable-lift-msl`);
+    for (const [i, publication] of publications.entries()) {
+      const response = await callSparse(new SparseMemoryBucket(publication.objects, publication.shards), realSample(publication));
       expect(response.status, await response.clone().text()).toBe(cases[i]![2]);
       await response.arrayBuffer();
     }
@@ -321,7 +254,7 @@ describe('read-only worker', () => {
     const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
     const cases = [[both, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
-      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000001${i}`);
+      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000001${i}`, now);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
       const ids = new Set(publication.manifest.layers.map(layer => descriptors.layers[layer]!.methodId)), method = { ...publication.manifest.method, id: [...ids].join('+') };
       publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
@@ -333,24 +266,13 @@ describe('read-only worker', () => {
   }, 60_000);
 
   it('bounds outgoing copies for coalesced large provenance waiters before constructing their responses', async () => {
-    const pub = publication(primary);
-    const json = JSON.stringify({
-      version: 2, model: 'gfs', buildId: primary, cycle,
-      frames: pub.manifest.frames.map(frame => ({
-        frame: frame.id, hour: Number(frame.id.slice(1)),
-        key: `builds/gfs/${primary}/provenance/${frame.id}.json`, bytes: 1, sha256: hash
-      }))
-    });
-    const payload = new TextEncoder().encode(`${json}${' '.repeat(1024 * 1024 - json.length)}`);
-    const receipt = sidecar(pub, payload);
-    bucket.install(pub); bucket.objects.set(receipt.key, receipt.bytes);
-    const results = await Promise.all(Array.from({ length: 20 }, () => app.fetch(new Request(`https://api.example/v1/models/gfs/runs/${primary}/provenance`), {
-      BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_RESPONSE_CACHE: 'off'
-    }, ctx)));
+    const receipt = paddedSidecar(publication(primary), length => 1024 * 1024 - length);
+    const results = await Promise.all(Array.from({ length: 20 }, () => app.fetch(new Request(`https://api.example${provenancePath()}`),
+      bindings({ AV_RESPONSE_CACHE: 'off' }), ctx)));
     expect(results.every(response => response.status === 200 || response.status === 503)).toBe(true);
     const successes = results.filter(response => response.status === 200);
     expect(successes.length).toBeGreaterThan(0); expect(successes.length).toBeLessThanOrEqual(4);
-    expect(bucket.reads.filter(read => read.key === receipt.key)).toHaveLength(1);
+    expect(reads(key => key === receipt.key)).toHaveLength(1);
     await Promise.all(results.map(async response => {
       const body = await response.text();
       if (response.status === 200) expect(body).toBe(new TextDecoder().decode(receipt.bytes));
@@ -364,25 +286,9 @@ describe('read-only worker', () => {
 
   it('serves a multi-megabyte 24-frame provenance sidecar within MAX_PROVENANCE_BYTES', async () => {
     const pub = publication(primary, new Date(now + 60_000).toISOString(), 24);
-    const json = JSON.stringify({
-      version: 2,
-      model: 'gfs',
-      buildId: primary,
-      cycle,
-      frames: pub.manifest.frames.map(frame => ({
-        frame: frame.id,
-        hour: Number(frame.id.slice(1)),
-        key: `builds/gfs/${primary}/provenance/${frame.id}.json`,
-        bytes: 1,
-        sha256: hash
-      }))
-    });
-    const payload = new TextEncoder().encode(`${json}${' '.repeat(24 * 64 * 1024)}`);
-    const receipt = sidecar(pub, payload);
+    const receipt = paddedSidecar(pub, () => 24 * 64 * 1024);
     expect(receipt.bytes.byteLength).toBeGreaterThan(1024 * 1024);
-    bucket.install(pub);
-    bucket.objects.set(receipt.key, receipt.bytes);
-    const response = await call(`/v1/models/gfs/runs/${primary}/provenance`);
+    const response = await call(provenancePath());
     expect(response.status).toBe(200);
     expect((await response.arrayBuffer()).byteLength).toBe(receipt.bytes.byteLength);
   });
@@ -395,9 +301,7 @@ describe('read-only worker', () => {
     expect(new Set(Object.values(readers)).size).toBe(PRODUCTS.length);
     expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom'], readers });
     for (const deploymentId of [`${'a'.repeat(40)}-12345-1`, `${'a'.repeat(40)}-12345-2`]) {
-      const response = await app.fetch(new Request('https://api.example/healthz'), {
-        BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_DEPLOYMENT_ID: deploymentId
-      }, ctx);
+      const response = await app.fetch(new Request('https://api.example/healthz'), bindings({ AV_DEPLOYMENT_ID: deploymentId }), ctx);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom'], readers });
       expect(response.headers.get('cache-control')).toBe('no-store');
@@ -410,10 +314,9 @@ describe('read-only worker', () => {
   it('serves pinned Swagger assets with integrity and a CSP matching the inline initializer', async () => {
     const docs = await call('/docs');
     expect(docs.status).toBe(200);
-    const html = await docs.text();
+    const html = await docs.text(), init = html.match(/<script>([^<]+)<\/script>/)?.[1] ?? '';
     expect(html.match(/swagger-ui-dist@5\.34\.1\/swagger-ui(?:-bundle\.js|\.css)/g)).toHaveLength(2);
     expect(html.match(/integrity="sha384-[^"]+" crossorigin="anonymous"/g)).toHaveLength(2);
-    const init = html.match(/<script>([^<]+)<\/script>/)?.[1] ?? '';
     expect(init).toContain('validatorUrl:null');
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(init)));
     expect(docs.headers.get('content-security-policy')).toContain(`'sha256-${btoa(String.fromCharCode(...digest))}'`);
@@ -428,18 +331,20 @@ describe('read-only worker', () => {
     const tilejson = await call(`/v1/models/gfs/runs/${primary}/layers/usable-lift-agl/f003/tilejson.json`);
     expect(tilejson.status).toBe(200);
     expect(((await tilejson.json()) as { tiles: string[] }).tiles[0]).toContain('/usable-lift-agl/f003/');
-    const spec = await (await call('/openapi.json')).json() as { paths: Record<string, { get: { parameters: { name: string }[]; responses: Record<string, { content?: Record<string, { schema: { type?: string } }> }> } }> };
-    for (const path of ['/v1/catalog', '/v1/models/{model}/latest', '/v1/models/{model}/runs/{buildId}/sample', '/v1/models/{model}/runs/{buildId}/provenance', '/tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp']) expect(spec.paths[path].get).toBeDefined();
-    expect(spec.paths['/v1/models/{model}/runs/{buildId}/sample'].get.parameters.map((p: { name: string }) => p.name)).toEqual(expect.arrayContaining(['lat', 'lon', 'frame', 'layers']));
-    expect(spec.paths['/v1/models/{model}/runs/{buildId}/sample'].get.responses['200'].content?.['application/json'].schema).toHaveProperty('properties.version.enum', [5]);
-    expect(spec.paths['/tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp'].get.responses['200'].content?.['image/webp']).toBeDefined();
-    expect(spec.paths['/v1/models/{model}/runs/{buildId}/sample'].get.responses['429']).toBeDefined();
+    type Operation = { get: { parameters: { name: string }[]; responses: Record<string, { content?: Record<string, { schema: { type?: string } }> }> } };
+    const { paths } = await (await call('/openapi.json')).json() as { paths: Record<string, Operation> };
+    const sample = paths['/v1/models/{model}/runs/{buildId}/sample']!.get, webp = '/tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp';
+    for (const path of ['/v1/catalog', '/v1/models/{model}/latest', '/v1/models/{model}/runs/{buildId}/sample',
+      '/v1/models/{model}/runs/{buildId}/provenance', webp]) {
+      expect(paths[path]!.get).toBeDefined();
+    }
+    expect(sample.parameters.map(p => p.name)).toEqual(expect.arrayContaining(['lat', 'lon', 'frame', 'layers']));
+    expect(sample.responses['200']!.content?.['application/json']!.schema).toHaveProperty('properties.version.enum', [5]);
+    expect(paths[webp]!.get.responses['200']!.content?.['image/webp']).toBeDefined();
+    expect(sample.responses['429']).toBeDefined();
   });
   it('links verified provenance from latest and build metadata without changing stored manifests', async () => {
-    const pub = publication(primary), receipt = sidecar(pub);
-    bucket.install(pub);
-    bucket.objects.set(receipt.key, receipt.bytes);
-    const url = `https://api.example/v1/models/gfs/runs/${primary}/provenance`;
+    const pub = publication(primary), receipt = installedSidecar(pub), url = `https://api.example${provenancePath()}`;
     const latest = await (await call('/v1/models/gfs/latest?expand=manifest')).json();
     expect(latest).toMatchObject({ manifest: { source: { provenanceUrl: url, provenanceSha256: receipt.sha256 } } });
     const manifestPath = `/v1/models/gfs/runs/${primary}`;
@@ -448,68 +353,57 @@ describe('read-only worker', () => {
     expect(full.status).toBe(200);
     expect(await full.json()).toMatchObject({ source: { provenanceUrl: url } });
     const samplePath = `/v1/models/gfs/runs/${primary}/sample?lat=80&lon=0&frame=f003&layers=precip-rate`;
-    const sampleUrl = `https://api.example${samplePath}`;
-    const oldSampleTag = `"sample-${createHash('sha256').update(sampleUrl).digest('hex')}"`;
-    cache.entries.set(sampleUrl, new Response(JSON.stringify({ source: pub.manifest.source }), { headers: { etag: oldSampleTag } }));
+    const oldSampleTag = `"sample-${sha256Hex(`https://api.example${samplePath}`)}"`;
+    cache.entries.set(`https://api.example${samplePath}`, new Response(JSON.stringify({ source: pub.manifest.source }), { headers: { etag: oldSampleTag } }));
     const sample = await call(samplePath, { headers: { 'if-none-match': oldSampleTag } });
     expect(sample.status).toBe(200);
     expect(await sample.json()).toMatchObject({ source: { provenanceUrl: url } });
     expect(pub.manifest.source).not.toHaveProperty('provenanceUrl');
-    const result = await call(new URL(url).pathname);
+    const result = await call(provenancePath());
     expect(result.status).toBe(200);
     expect(result.headers.get('etag')).toBe(`"${receipt.sha256}"`);
     expect(await result.text()).toBe(new TextDecoder().decode(receipt.bytes));
   });
   it('caches verified provenance while enforcing expiry before cache hits and conditional responses', async () => {
-    const pub = publication(primary), receipt = sidecar(pub);
-    bucket.install(pub);
-    bucket.objects.set(receipt.key, receipt.bytes);
-    const path = `/v1/models/gfs/runs/${primary}/provenance`;
-    const first = await call(path);
+    const receipt = installedSidecar(), first = await call(provenancePath());
+    const conditional = { headers: { 'if-none-match': first.headers.get('etag')! } };
     expect(first.status).toBe(200);
     expect(first.headers.get('cache-control')).toBe('public, max-age=60, immutable');
     vi.setSystemTime(now + 10_000);
-    const hit = await call(path, { headers: { 'if-none-match': first.headers.get('etag')! } });
+    const hit = await call(provenancePath(), conditional);
     expect(hit.status).toBe(304);
     expect(hit.headers.get('cache-control')).toBe('public, max-age=50, immutable');
-    expect(bucket.reads.filter(read => read.key === receipt.key)).toHaveLength(1);
+    expect(reads(key => key === receipt.key)).toHaveLength(1);
     const cacheReads = cache.matches;
     vi.setSystemTime(now + 60_000);
-    const expired = await call(path, { headers: { 'if-none-match': first.headers.get('etag')! } });
+    const expired = await call(provenancePath(), conditional);
     expect(expired.status).toBe(404);
     expect(expired.headers.get('cache-control')).toBe('no-store');
     expect(cache.matches).toBe(cacheReads);
   });
   it('rechecks retained membership before serving cached provenance', async () => {
-    const pub = publication(primary), receipt = sidecar(pub);
-    bucket.install(pub);
-    bucket.objects.set(receipt.key, receipt.bytes);
-    const path = `/v1/models/gfs/runs/${primary}/provenance`;
-    expect((await call(path)).status).toBe(200);
+    installedSidecar();
+    expect((await call(provenancePath())).status).toBe(200);
     const cacheReads = cache.matches;
     bucket.install(publication(secondary));
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    fakeTimeouts();
     vi.setSystemTime(now + 15_000);
-    const refreshed = call(path);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect((await refreshed).status).toBe(404);
+    expect((await advance(call(provenancePath()))).status).toBe(404);
     expect(cache.matches).toBe(cacheReads);
   });
   it('keeps missing or corrupt provenance failures uncached', async () => {
-    const pub = publication(primary), receipt = sidecar(pub);
-    bucket.install(pub);
-    const path = `/v1/models/gfs/runs/${primary}/provenance`;
+    const receipt = installedSidecar();
     bucket.objects.delete(receipt.key);
     for (const corrupt of [false, true]) {
       if (corrupt) bucket.objects.set(receipt.key, new TextEncoder().encode('{"frames":[]}'));
-      const result = await call(path);
+      const result = await call(provenancePath());
       expect(result.status).toBe(503);
       expect(result.headers.get('cache-control')).toBe('no-store');
       expect(await result.json()).toMatchObject({ title: corrupt ? 'publication-invalid' : 'publication-incomplete' });
-      expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+      expect(cachedResponses()).toEqual([]);
     }
     bucket.objects.set(receipt.key, receipt.bytes);
-    expect((await call(path)).status).toBe(200);
+    expect((await call(provenancePath())).status).toBe(200);
   });
   it.each([
     { provenanceKey: 'private/other.json', provenanceSha256: hash },
@@ -520,44 +414,37 @@ describe('read-only worker', () => {
     const pub = publication(primary);
     bucket.install(pub);
     bucket.objects.set(pub.retained.manifestKey, { ...pub.manifest, source: { ...source, frames: [] } });
-    const result = await call(`/v1/models/gfs/runs/${primary}/provenance`);
+    const result = await call(provenancePath());
     expect(result.status).toBe(503);
     expect(await result.json()).toMatchObject({ title: 'publication-invalid' });
     expect(cache.matches).toBe(0);
     expect(bucket.reads.map(read => read.key)).toEqual(['catalog/gfs/latest.json', pub.retained.manifestKey]);
-    expect([...cache.internal.keys()].some(key => decodeURIComponent(key).includes('/manifest.json'))).toBe(false);
+    expect(cachedManifest()).toBe(false);
   });
   it('rejects hash-valid provenance with invalid JSON or mismatched identity', async () => {
-    const pub = publication(primary);
-    const receipt = sidecar(pub, { version: 1, model: 'gfs', buildId: 'another-build', cycle, frames: [] });
-    bucket.install(pub);
-    bucket.objects.set(receipt.key, receipt.bytes);
-    expect((await call(`/v1/models/gfs/runs/${primary}/provenance`)).status).toBe(503);
-    bucket = new MemoryBucket();
-    cache.internal.clear();
+    const pub = publication(primary), receipt = sidecar(pub, { version: 1, model: 'gfs', buildId: 'another-build', cycle, frames: [] });
+    bucket.install(pub); bucket.objects.set(receipt.key, receipt.bytes);
+    expect((await call(provenancePath())).status).toBe(503);
     const malformed = new TextEncoder().encode('not JSON');
-    pub.manifest.source.provenanceSha256 = createHash('sha256').update(malformed).digest('hex');
-    bucket.install(pub);
-    bucket.objects.set(receipt.key, malformed);
-    expect((await call(`/v1/models/gfs/runs/${primary}/provenance`)).status).toBe(503);
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+    pub.manifest.source.provenanceSha256 = sha256Hex(malformed);
+    replaceBucket().install(pub); bucket.objects.set(receipt.key, malformed);
+    expect((await call(provenancePath())).status).toBe(503);
+    expect(cachedResponses()).toEqual([]);
   });
   it('refuses provenance that expires during its object read', async () => {
-    const pub = publication(primary), receipt = sidecar(pub);
-    bucket.install(pub);
-    bucket.objects.set(receipt.key, receipt.bytes);
+    installedSidecar();
     bucket.expireDuringProvenance = true;
-    const result = await call(`/v1/models/gfs/runs/${primary}/provenance`);
+    const result = await call(provenancePath());
     expect(result.status).toBe(404);
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+    expect(cachedResponses()).toEqual([]);
   });
   it('rejects alpha manifests without the mandatory provenance sidecar reference', async () => {
     const pub = publication(archived);
     bucket.install(pub);
     bucket.objects.set(pub.retained.manifestKey, { ...pub.manifest, source: { provider: 'NOAA', frames: [] } });
     expect((await call('/v1/models/gfs/latest?expand=manifest')).status).toBe(503);
-    expect((await call(`/v1/models/gfs/runs/${archived}/provenance`)).status).toBe(503);
+    expect((await call(provenancePath(archived))).status).toBe(503);
   });
   it('advertises transparent no-lift and validates the exact palette JSON and SVG bytes', async () => {
     const latest = await (await call('/v1/models/gfs/latest?expand=manifest')).json() as { manifest: { descriptors: { palettes: { id: string; noLiftColor?: string }[] } } };
@@ -567,25 +454,20 @@ describe('read-only worker', () => {
       const result = await call(path, { headers: { 'if-none-match': '"palette-lift-v2"' } });
       expect(result.status).toBe(200);
       expect(result.headers.get('cache-control')).toMatch(/^public, max-age=\d+$/);
-      const text = await result.text(), etag = `"${createHash('sha256').update(text).digest('hex')}"`;
+      const text = await result.text(), etag = `"${sha256Hex(text)}"`;
       expect(result.headers.get('etag')).toBe(etag);
       if (extension === 'json') {
         expect(JSON.parse(text)).toMatchObject({ noLiftColor: '#00000000', interpolation: 'step' });
-        const legacy = JSON.parse(text) as Record<string, unknown>;
-        delete legacy.interpolation;
-        const legacyEtag = `"${createHash('sha256').update(JSON.stringify(legacy)).digest('hex')}"`;
-        expect(result.headers.get('etag')).not.toBe(legacyEtag);
+        const { interpolation: _interpolation, ...legacy } = JSON.parse(text) as Record<string, unknown>;
+        expect(result.headers.get('etag')).not.toBe(`"${sha256Hex(JSON.stringify(legacy))}"`);
       } else {
-        expect(text).toContain('font-size="12"');
-        expect(text).toContain('>0–300 m</text>');
-        expect(text).toContain('>6400–6700+ m</text>');
-        expect(text).toContain('no usable lift (transparent)');
+        for (const label of ['font-size="12"', '>0–300 m</text>', '>6400–6700+ m</text>', 'no usable lift (transparent)']) expect(text).toContain(label);
       }
       expect((await call(path, { headers: { 'if-none-match': etag } })).status).toBe(304);
       const rain = await call(`/v1/palettes/rain.${extension}`, { headers: { 'if-none-match': '"palette-rain-v2"' } });
       expect(rain.status).toBe(200);
       const rainText = await rain.text();
-      expect(rain.headers.get('etag')).toBe(`"${createHash('sha256').update(rainText).digest('hex')}"`);
+      expect(rain.headers.get('etag')).toBe(`"${sha256Hex(rainText)}"`);
       if (extension === 'json') expect(JSON.parse(rainText)).not.toHaveProperty('interpolation');
       else expect(rainText).toContain('&lt; 0.1 mm/h (transparent)');
     }
@@ -600,46 +482,41 @@ describe('read-only worker', () => {
     expect((await call(path, { headers: { 'if-none-match': 'W/"other"' } })).status).toBe(200);
   });
   it('validates route parameter lengths and rejects unknown models and layers', async () => {
-    expect((await call(`/v1/models/${'a'.repeat(129)}/latest`)).status).toBe(400);
-    expect((await call(`/v1/models/gfs/runs/${'a'.repeat(129)}`)).status).toBe(400);
-    expect((await call('/v1/models/unknown/latest')).status).toBe(404);
-    expect((await call(`/v1/models/gfs/runs/${primary}/layers/unknown/f003/tilejson.json`)).status).toBe(404);
+    for (const [path, status] of [[`/v1/models/${'a'.repeat(129)}/latest`, 400], [`/v1/models/gfs/runs/${'a'.repeat(129)}`, 400],
+      ['/v1/models/unknown/latest', 404], [`/v1/models/gfs/runs/${primary}/layers/unknown/f003/tilejson.json`, 404]] as const) {
+      expect((await call(path)).status).toBe(status);
+    }
   });
   it('rejects noncanonical encoded paths, duplicate/unknown query and bad tile coordinates', async () => {
-    for (const path of ['/v1/models/%67fs/latest', '/v1/models/gfs/latest?expand=manifest&expand=manifest', '/v1/models/gfs/latest?other=x', `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&lat=1`, `/tiles/gfs/${primary}/usable-lift-agl/f003/01/0/0.webp`, `/tiles/gfs/${primary}/usable-lift-agl/f003/1/2/0.webp`]) {
+    for (const path of ['/v1/models/%67fs/latest', '/v1/models/gfs/latest?expand=manifest&expand=manifest', '/v1/models/gfs/latest?other=x',
+      `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&lat=1`, tile().replace('/1/0/0', '/01/0/0'), tile().replace('/1/0/0', '/1/2/0')]) {
       const result = await call(path);
       expect(result.status, path).toBe(400);
       expect(result.headers.get('cache-control')).toBe('no-store');
     }
   });
   it('refreshes a stale per-model pointer once on membership miss before blank or cache', async () => {
-    const first = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    expect((await call(first)).status).toBe(200);
-    const newer = publication(secondary);
-    bucket.install(publication(primary), newer);
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    expect((await call(tile())).status).toBe(200);
+    bucket.install(publication(primary), publication(secondary));
+    fakeTimeouts();
     vi.setSystemTime(now + 1001);
-    const before = bucket.reads.filter(r => r.key === 'catalog/gfs/latest.json').length;
-    const promoted = call(`/tiles/gfs/${secondary}/usable-lift-agl/f003/1/0/0.webp`);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect((await promoted).status).toBe(200);
-    expect(bucket.reads.filter(r => r.key === 'catalog/gfs/latest.json').length - before).toBe(1);
+    const before = pointerReads().length;
+    expect((await advance(call(tile(secondary)))).status).toBe(200);
+    expect(pointerReads().length - before).toBe(1);
     const cacheReads = cache.matches;
-    const missingPending = call('/tiles/gfs/unknown/usable-lift-agl/f003/1/0/0.webp');
-    await vi.advanceTimersByTimeAsync(1_000);
-    const missing = await missingPending;
+    const missing = await advance(call(tile('unknown')));
     expect(missing.status).toBe(404);
     expect(((await missing.json()) as { title: string }).title).toBe('not-retained');
     expect(cache.matches).toBe(cacheReads);
-    expect(bucket.reads.filter(r => r.key === 'catalog/gfs/latest.json').length - before).toBe(2);
+    expect(pointerReads().length - before).toBe(2);
   });
   it('caches pointers and refreshes after fifteen seconds', async () => {
     expect((await call('/v1/models/gfs/runs')).status).toBe(200);
     expect((await call('/v1/models/gfs/runs')).status).toBe(200);
-    expect(bucket.reads.filter(r => r.key === 'catalog/gfs/latest.json')).toHaveLength(1);
+    expect(pointerReads()).toHaveLength(1);
     vi.setSystemTime(now + 15_000);
     expect((await call('/v1/models/gfs/runs')).status).toBe(200);
-    expect(bucket.reads.filter(r => r.key === 'catalog/gfs/latest.json')).toHaveLength(2);
+    expect(pointerReads()).toHaveLength(2);
   });
   it('advertises only admitted production products and identifies a missing manifest', async () => {
     const catalog = await (await call('/v1/catalog')).json() as { models: { model: string; available: boolean }[] };
@@ -648,67 +525,59 @@ describe('read-only worker', () => {
       ? { model: synthetic.modelId, bounds: synthetic.bounds, nominalDxMeters: nominalGridSpacingMeters(synthetic.grid, synthetic.bounds) }
       : { model: product.modelId, bounds: product.bounds, nominalDxMeters: product.nominalDxMeters }));
     expect((await call('/v1/models/hrrr/latest')).status).toBe(404);
-    bucket = new MemoryBucket();
-    cache.internal.clear();
     const broken = publication(bad);
-    bucket.install(broken);
+    replaceBucket().install(broken);
     bucket.objects.delete(broken.retained.manifestKey);
     const incomplete = await call('/v1/catalog');
     expect(incomplete.status).toBe(200);
-    expect(await incomplete.json()).toMatchObject({ models: expect.arrayContaining([
-      expect.objectContaining({ model: 'gfs', available: false, error: 'publication-incomplete' })
-    ]) });
-    bucket = new MemoryBucket();
-    cache.internal.clear();
+    expect(await incomplete.json())
+      .toMatchObject({ models: expect.arrayContaining([expect.objectContaining({ model: 'gfs', available: false, error: 'publication-incomplete' })]) });
+    replaceBucket();
     const unavailable = await call('/v1/catalog');
     expect(unavailable.status).toBe(200);
-    expect(await unavailable.json()).toMatchObject({
-      models: PRODUCTS.map(product => ({ model: product.modelId, available: false, error: 'publication-unavailable' }))
-    });
+    expect(await unavailable.json())
+      .toMatchObject({ models: PRODUCTS.map(product => ({ model: product.modelId, available: false, error: 'publication-unavailable' })) });
   });
   it('validates blank tiles and bounds each origin response by build expiry', async () => {
-    const url = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    const first = await call(url);
+    const first = await call(tile());
     expect(first.status).toBe(200);
     expect(first.headers.get('content-type')).toBe('image/webp');
     expect(first.headers.get('cache-control')).toBe('public, max-age=60, immutable');
-    const webp = await first.arrayBuffer();
-    expect(webp.byteLength).toBeGreaterThan(25);
-    const bytes = new Uint8Array(webp);
-    expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe('RIFF');
-    expect(new TextDecoder().decode(bytes.subarray(8, 12))).toBe('WEBP');
+    const bytes = new Uint8Array(await first.arrayBuffer()), text = (from: number, to: number) => new TextDecoder().decode(bytes.subarray(from, to));
+    expect(bytes.byteLength).toBeGreaterThan(25);
+    expect(text(0, 4)).toBe('RIFF');
+    expect(text(8, 12)).toBe('WEBP');
     const dims = (bytes[21]! | (bytes[22]! << 8) | (bytes[23]! << 16) | (bytes[24]! << 24)) >>> 0;
     expect((dims & 0x3fff) + 1).toBe(256);
     expect(((dims >>> 14) & 0x3fff) + 1).toBe(256);
     vi.setSystemTime(now + 10_000);
-    expect((await call(url)).headers.get('cache-control')).toBe('public, max-age=50, immutable');
+    expect((await call(tile())).headers.get('cache-control')).toBe('public, max-age=50, immutable');
     expect((await call(`/tiles/gfs/${primary}/usable-lift-agl/f999/1/0/0.webp`)).status).toBe(404);
     const hits = cache.matches;
     vi.setSystemTime(now + 60_000);
-    const expired = await call(url);
+    const expired = await call(tile());
     expect(expired.status).toBe(404);
     expect(expired.headers.get('cache-control')).toBe('no-store');
     expect(cache.matches).toBe(hits);
   });
   it('preserves pinned origin tiles across rollback and rejects them after retention removal', async () => {
-    const target = publication(secondary), previous = publication(primary);
-    bucket.install(target, previous);
-    const path = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    const tile = await call(path);
-    expect(tile.status).toBe(200);
-    await tile.arrayBuffer();
+    const target = publication(secondary);
+    bucket.install(target, publication(primary));
+    const first = await call(tile());
+    expect(first.status).toBe(200);
+    await first.arrayBuffer();
     const pointer = bucket.objects.get('catalog/gfs/latest.json') as { latestBuildId: string };
     bucket.objects.set('catalog/gfs/latest.json', { ...pointer, latestBuildId: target.manifest.buildId });
     vi.setSystemTime(now + 16_000);
     expect(await (await call('/v1/models/gfs/latest')).json()).toMatchObject({ pointer: { latestBuildId: target.manifest.buildId } });
-    const pinned = await call(path);
+    const pinned = await call(tile());
     expect(pinned.status).toBe(200);
     expect(pinned.headers.get('x-av-response-cache')).toBe('not-applicable');
     await pinned.arrayBuffer();
     const matches = cache.matches;
     bucket.install(target);
     vi.setSystemTime(now + 32_000);
-    const removed = await call(path);
+    const removed = await call(tile());
     expect(removed.status).toBe(404);
     expect(removed.headers.get('cache-control')).toBe('no-store');
     expect(cache.matches).toBe(matches);
@@ -718,51 +587,47 @@ describe('read-only worker', () => {
     const old = publication(bad);
     bucket.install(old, publication(primary));
     bucket.objects.set(old.retained.manifestKey, { ...old.manifest, version: 4 });
-    for (const path of [`/tiles/gfs/${bad}/usable-lift-agl/f003/1/0/0.webp`, `/v1/models/gfs/runs/${bad}/sample?lat=0&lon=0&frame=all&layers=precip-rate`]) {
+    for (const path of [tile(bad), `/v1/models/gfs/runs/${bad}/sample?lat=0&lon=0&frame=all&layers=precip-rate`]) {
       const result = await call(path);
       expect(result.status).toBe(503);
       expect(result.headers.get('cache-control')).toBe('no-store');
       expect(((await result.json()) as { title: string }).title).toBe('publication-invalid');
       expect([...cache.entries.keys()].some(url => url.startsWith('https://api.example'))).toBe(false);
     }
-    expect(bucket.reads.filter(r => r.key.includes('/samples/'))).toHaveLength(0);
+    expect(sampleReads()).toHaveLength(0);
   });
   it('limits sample requests before any R2 reads and fails closed if limiter or client IP is unavailable', async () => {
     const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0`;
     limiter.limit.mockResolvedValue({ success: false });
-    let result = await call(path, { headers: { 'cf-connecting-ip': '2001:db8::1', 'x-forwarded-for': '203.0.113.1' } });
-    expect(result.status).toBe(429);
-    expect(result.headers.get('cache-control')).toBe('no-store');
+    const limited = await call(path, { headers: { 'cf-connecting-ip': '2001:db8::1', 'x-forwarded-for': '203.0.113.1' } });
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('cache-control')).toBe('no-store');
     expect(limiter.limit).toHaveBeenCalledWith({ key: '2001:db8::1' });
     expect(bucket.reads).toHaveLength(0);
     limiter.limit.mockRejectedValue(new Error('unavailable'));
-    result = await call(path);
-    expect(result.status).toBe(503);
-    expect(result.headers.get('cache-control')).toBe('no-store');
+    const failed = await call(path);
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get('cache-control')).toBe('no-store');
     expect(bucket.reads).toHaveLength(0);
-    result = await app.fetch(new Request(`https://api.example${path}`, { headers: { 'x-forwarded-for': '192.0.2.7' } }), { BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter }, ctx);
-    expect(result.status).toBe(503);
-    result = await app.fetch(new Request(`https://api.example${path}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }), { BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: undefined as never }, ctx);
-    expect(result.status).toBe(503);
+    expect((await app.fetch(new Request(`https://api.example${path}`, { headers: { 'x-forwarded-for': '192.0.2.7' } }), bindings(), ctx)).status).toBe(503);
+    expect((await request(path, undefined, { SAMPLE_RATE_LIMITER: undefined as never })).status).toBe(503);
     expect(bucket.reads).toHaveLength(0);
   });
   it('allows a missing IP only with the explicit local flag and a working limiter', async () => {
-    const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`;
-    const request = () => new Request(`http://localhost:8787${path}`);
-    const bindings = { BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter };
-    expect((await app.fetch(request(), bindings, ctx)).status).toBe(503);
-    expect((await app.fetch(request(), { ...bindings, AV_LOCAL_DEVELOPMENT: 'false' }, ctx)).status).toBe(503);
-    expect((await app.fetch(request(), { ...bindings, AV_LOCAL_DEVELOPMENT: 'true', SAMPLE_RATE_LIMITER: undefined as never }, ctx)).status).toBe(503);
-    expect((await app.fetch(request(), { ...bindings, AV_LOCAL_DEVELOPMENT: 'true' }, ctx)).status).toBe(200);
+    const local = (env: Partial<Bindings> = {}) => app.fetch(new Request(`http://localhost:8787/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`),
+      bindings(env), ctx);
+    expect((await local()).status).toBe(503);
+    expect((await local({ AV_LOCAL_DEVELOPMENT: 'false' })).status).toBe(503);
+    expect((await local({ AV_LOCAL_DEVELOPMENT: 'true', SAMPLE_RATE_LIMITER: undefined as never })).status).toBe(503);
+    expect((await local({ AV_LOCAL_DEVELOPMENT: 'true' })).status).toBe(200);
     expect(limiter.limit).toHaveBeenCalledWith({ key: 'localhost' });
     limiter.limit.mockResolvedValue({ success: false });
-    expect((await app.fetch(request(), { ...bindings, AV_LOCAL_DEVELOPMENT: 'true' }, ctx)).status).toBe(429);
+    expect((await local({ AV_LOCAL_DEVELOPMENT: 'true' })).status).toBe(429);
   });
   it('rejects malformed client IPs even in local development', async () => {
-    const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0`;
     for (const ip of ['999.1.1.1', '1.2.3', '01.2.3.4', '1.2.3.4.5', 'abcd:ef', '::::', '2001:db8::1::2', '::ffff:999.1.1.1', 'garbage']) {
       for (const local of [undefined, 'true']) {
-        const result = await app.fetch(new Request(`https://api.example${path}`, { headers: { 'cf-connecting-ip': ip } }), { BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_LOCAL_DEVELOPMENT: local }, ctx);
+        const result = await request(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0`, { headers: { 'cf-connecting-ip': ip } }, { AV_LOCAL_DEVELOPMENT: local });
         expect(result.status, ip).toBe(503);
       }
     }
@@ -770,9 +635,8 @@ describe('read-only worker', () => {
     expect(bucket.reads).toHaveLength(0);
   });
   it('uses valid IPv4 and IPv6 addresses as limiter keys', async () => {
-    const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`;
     for (const ip of ['192.0.2.1', '2001:db8::1', '::1', '::ffff:192.0.2.1']) {
-      expect((await call(path, { headers: { 'cf-connecting-ip': ip } })).status, ip).toBe(200);
+      expect((await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`, { headers: { 'cf-connecting-ip': ip } })).status, ip).toBe(200);
       expect(limiter.limit).toHaveBeenLastCalledWith({ key: ip });
     }
   });
@@ -785,39 +649,35 @@ describe('read-only worker', () => {
     expect(bucket.reads).toHaveLength(readCount);
   });
   it('reports an expected but absent archive as 503 and does not cache it', async () => {
-    const result = await call(`/tiles/gfs/${primary}/usable-lift-agl/f003/0/0/0.webp`);
+    const result = await call(tile(primary, 0));
     expect(result.status).toBe(503);
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+    expect(cachedResponses()).toEqual([]);
   });
   it('serves HEAD, ETags, CORS and structured method errors', async () => {
-    const path = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    const first = await call(path);
+    const first = await call(tile());
     expect(first.headers.get('access-control-allow-origin')).toBe('*');
-    const head = await call(path, { method: 'HEAD' });
+    const head = await call(tile(), { method: 'HEAD' });
     expect(head.status).toBe(200);
     expect(await head.text()).toBe('');
     expect(head.headers.get('etag')).toBe(first.headers.get('etag'));
-    expect((await call(path, { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
-    const invalid = await call(path, { method: 'POST' });
+    expect((await call(tile(), { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
+    const invalid = await call(tile(), { method: 'POST' });
     expect(invalid.status).toBe(405);
     expect(invalid.headers.get('access-control-allow-origin')).toBe('*');
-    expect((await call(path, { method: 'OPTIONS' })).status).toBe(204);
+    expect((await call(tile(), { method: 'OPTIONS' })).status).toBe(204);
   });
   it.each(['missing', 'short', 'expired'] as const)('does one uncached read for a %s pack and permits a healthy retry', async defect => {
-    bucket.missingSamples = defect === 'missing';
-    bucket.shortRange = defect === 'short';
-    bucket.expireDuringRange = defect === 'expired';
-    const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&layers=precip-rate`;
-    const result = await call(path);
+    Object.assign(bucket, { missingSamples: defect === 'missing', shortRange: defect === 'short', expireDuringRange: defect === 'expired' });
+    const result = await call(allFrames);
     expect(result.status).toBe(defect === 'expired' ? 404 : 503);
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(bucket.reads.filter(read => read.key.includes('/samples/'))).toHaveLength(1);
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
-    bucket.missingSamples = false; bucket.shortRange = false; bucket.expireDuringRange = false;
+    expect(sampleReads()).toHaveLength(1);
+    expect(cachedResponses()).toEqual([]);
+    Object.assign(bucket, { missingSamples: false, shortRange: false, expireDuringRange: false });
     vi.setSystemTime(now);
-    expect((await call(path)).status).toBe(200);
-    expect(bucket.reads.filter(read => read.key.includes('/samples/'))).toHaveLength(2);
+    expect((await call(allFrames)).status).toBe(200);
+    expect(sampleReads()).toHaveLength(2);
   });
 
   it('cancels a sample body with mismatched object size before reading it and permits retry', async () => {
@@ -826,15 +686,14 @@ describe('read-only worker', () => {
     vi.spyOn(bucket, 'get').mockImplementation(async (key, options) => key.includes('/samples/') && invalid
       ? { size: 1, body: new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 }) }
       : get(key, options));
-    const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&layers=precip-rate`;
-    const result = await call(path);
+    const result = await call(allFrames);
     expect(result.status).toBe(503);
     expect(result.headers.get('cache-control')).toBe('no-store');
     expect(cancel).toHaveBeenCalledOnce();
     expect(pull).not.toHaveBeenCalled();
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+    expect(cachedResponses()).toEqual([]);
     invalid = false;
-    expect((await call(path)).status).toBe(200);
+    expect((await call(allFrames)).status).toBe(200);
   });
 
   it('rejects oversized manifests before result selection or numeric reads', async () => {
@@ -846,32 +705,30 @@ describe('read-only worker', () => {
       expect(result.status).toBe(503);
       expect(result.headers.get('cache-control')).toBe('no-store');
     }
-    expect(bucket.reads.filter(read => read.key.includes('/samples/'))).toHaveLength(0);
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+    expect(sampleReads()).toHaveLength(0);
+    expect(cachedResponses()).toEqual([]);
   });
 
   it.each(['storedCells', 'channelCount', 'bytes', 'key'] as const)('rejects inconsistent pack %s before numeric reads or response cache', async field => {
-    const pub = publication(bad);
-    const samples = pub.manifest.surfaces[0].samples;
-    if (field === 'key') samples.shards[0].key = 'builds/another/sample.bin';
-    else if (field === 'bytes') samples.shards[0].bytes++;
+    const pub = publication(bad), samples = pub.manifest.surfaces[0]!.samples;
+    if (field === 'key') samples.shards[0]!.key = 'builds/another/sample.bin';
+    else if (field === 'bytes') samples.shards[0]!.bytes++;
     else samples[field]++;
     bucket.install(pub);
-    const result = await call(`/v1/models/gfs/runs/${bad}/sample?lat=0&lon=0&frame=all&layers=precip-rate`);
-    expect(result.status).toBe(503);
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
-    expect(bucket.reads.filter(read => read.key.includes('/samples/'))).toHaveLength(0);
+    expect((await call(`/v1/models/gfs/runs/${bad}/sample?lat=0&lon=0&frame=all&layers=precip-rate`)).status).toBe(503);
+    expect(cachedResponses()).toEqual([]);
+    expect(sampleReads()).toHaveLength(0);
   });
 
   it('does zero numeric reads outside coverage and fails missing or short ranges visibly', async () => {
-    let result = await call(`/v1/models/gfs/runs/${primary}/sample?lat=-50&lon=0&frame=all`);
-    expect(result.status).toBe(200);
-    expect(((await result.json()) as { frames: { layers: Record<string, { status: string }> }[] }).frames[0].layers['precip-rate'].status).toBe('outside-domain');
-    expect(bucket.reads.filter(r => r.key.includes('/samples/'))).toHaveLength(0);
+    const outside = await call(`/v1/models/gfs/runs/${primary}/sample?lat=-50&lon=0&frame=all`);
+    expect(outside.status).toBe(200);
+    expect(((await outside.json()) as { frames: { layers: Record<string, { status: string }> }[] }).frames[0]!.layers['precip-rate']!.status).toBe('outside-domain');
+    expect(sampleReads()).toHaveLength(0);
     bucket.missingSamples = true;
-    result = await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`);
-    expect(result.status).toBe(503);
-    expect(result.headers.get('cache-control')).toBe('no-store');
+    const missing = await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`);
+    expect(missing.status).toBe(503);
+    expect(missing.headers.get('cache-control')).toBe('no-store');
     bucket.missingSamples = false; bucket.shortRange = true;
     expect((await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`)).status).toBe(503);
   });
@@ -883,57 +740,49 @@ describe('read-only worker', () => {
       expect(result.status).toBe(400);
       expect(result.headers.get('access-control-allow-origin')).toBe('*');
     }
-    const invalid = new MemoryBucket();
-    invalid.objects.set('catalog/gfs/latest.json', { version: 1, model: 'gfs', retained: [] });
-    bucket = invalid;
-    cache.internal.clear();
+    replaceBucket().objects.set('catalog/gfs/latest.json', { version: 1, model: 'gfs', retained: [] });
     const result = await call('/v1/models/gfs/latest');
     expect(result.status).toBe(503);
     expect(result.headers.get('cache-control')).toBe('no-store');
   });
   it('checks expiry again after an in-flight numeric read', async () => {
     bucket.expireDuringRange = true;
-    const result = await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`);
-    expect(result.status).toBe(404);
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+    expect((await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`)).status).toBe(404);
+    expect(cachedResponses()).toEqual([]);
   });
   it('serves warm tile GET, HEAD and 304 responses without re-reading manifest.json from R2', async () => {
-    const path = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    const first = await call(path);
+    const first = await call(tile()), manifestReads = () => reads(key => key === `builds/gfs/${primary}/manifest.json`);
     expect(first.status).toBe(200);
-    const manifestReadsAfterCold = bucket.reads.filter(r => r.key === `builds/gfs/${primary}/manifest.json`).length;
-    expect(manifestReadsAfterCold).toBe(1);
-    expect((await call(path)).status).toBe(200);
-    expect((await call(path, { method: 'HEAD' })).status).toBe(200);
-    expect((await call(path, { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
-    expect(bucket.reads.filter(r => r.key === `builds/gfs/${primary}/manifest.json`)).toHaveLength(1);
+    expect(manifestReads().length).toBe(1);
+    expect((await call(tile())).status).toBe(200);
+    expect((await call(tile(), { method: 'HEAD' })).status).toBe(200);
+    expect((await call(tile(), { headers: { 'if-none-match': first.headers.get('etag')! } })).status).toBe(304);
+    expect(manifestReads()).toHaveLength(1);
   });
   it('indexes every independently loaded manifest during concurrent cold requests', async () => {
-    const path = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    const responses = await Promise.all(Array.from({ length: 4 }, () => call(path)));
+    const responses = await Promise.all(Array.from({ length: 4 }, () => call(tile())));
     expect(responses.map(result => result.status)).toEqual([200, 200, 200, 200]);
-    const reads = bucket.reads.filter(read => read.key.startsWith('builds/') && read.key.endsWith('/manifest.json')).length;
-    expect((await call(path)).status).toBe(200);
-    expect(bucket.reads.filter(read => read.key.startsWith('builds/') && read.key.endsWith('/manifest.json'))).toHaveLength(reads);
+    const coldReads = buildManifestReads().length;
+    expect((await call(tile())).status).toBe(200);
+    expect(buildManifestReads()).toHaveLength(coldReads);
     vi.setSystemTime(now + 60_000);
     const matches = cache.matches;
-    expect((await call(path)).status).toBe(404);
+    expect((await call(tile())).status).toBe(404);
     expect(cache.matches).toBe(matches);
   });
 
   it('rejects ambiguous artifact records without caching the invalid manifest', async () => {
     const pub = publication(primary);
-    pub.manifest.artifacts.push({ ...pub.manifest.artifacts[0] });
+    pub.manifest.artifacts.push({ ...pub.manifest.artifacts[0]! });
     bucket.install(pub);
-    const path = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    const ambiguous = await call(path);
+    const ambiguous = await call(tile());
     expect(ambiguous.status).toBe(503);
     expect((await ambiguous.json() as { title: string }).title).toBe('publication-invalid');
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
-    expect([...cache.internal.keys()].some(key => decodeURIComponent(key).includes('/manifest.json'))).toBe(false);
+    expect(cachedResponses()).toEqual([]);
+    expect(cachedManifest()).toBe(false);
     pub.manifest.artifacts.pop();
-    expect((await call(path)).status).toBe(200);
-    expect(bucket.reads.filter(read => read.key.startsWith('builds/') && read.key.endsWith('/manifest.json'))).toHaveLength(2);
+    expect((await call(tile())).status).toBe(200);
+    expect(buildManifestReads()).toHaveLength(2);
   });
 
   it('does not cache a cold manifest that expires while its body is read', async () => {
@@ -946,63 +795,54 @@ describe('read-only worker', () => {
         controller.enqueue(chunk);
       } })) };
     });
-    const path = `/tiles/gfs/${primary}/usable-lift-agl/f003/1/0/0.webp`;
-    expect((await call(path)).status).toBe(404);
-    expect([...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'))).toEqual([]);
+    expect((await call(tile())).status).toBe(404);
+    expect(cachedResponses()).toEqual([]);
     spy.mockRestore();
     vi.setSystemTime(now);
-    expect((await call(path)).status).toBe(200);
-    expect(bucket.reads.filter(read => read.key.startsWith('builds/') && read.key.endsWith('/manifest.json'))).toHaveLength(2);
+    expect((await call(tile())).status).toBe(200);
+    expect(buildManifestReads()).toHaveLength(2);
   });
 
   it('coalesces concurrent cold pointer and manifest loads into materialized data', async () => {
     const results = await Promise.all(Array.from({ length: 24 }, () => call('/v1/models/gfs/latest?expand=manifest')));
     expect(results.every(result => result.status === 200)).toBe(true);
-    expect(bucket.reads.filter(read => read.key === 'catalog/gfs/latest.json')).toHaveLength(1);
-    expect(bucket.reads.filter(read => read.key === `builds/gfs/${primary}/manifest.json`)).toHaveLength(1);
-    expect((await results[0].json() as { manifest: { buildId: string } }).manifest.buildId).toBe(primary);
+    expect(pointerReads()).toHaveLength(1);
+    expect(reads(key => key === `builds/gfs/${primary}/manifest.json`)).toHaveLength(1);
+    expect((await results[0]!.json() as { manifest: { buildId: string } }).manifest.buildId).toBe(primary);
   });
 
   it('coalesces duplicate cold sample ranges and exposes request-scoped cost counters', async () => {
-    const results = await Promise.all(Array.from({ length: 8 }, () => call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&layers=precip-rate`)));
+    const results = await Promise.all(Array.from({ length: 8 }, () => call(allFrames)));
     expect(results.every(result => result.status === 200)).toBe(true);
-    expect(bucket.reads.filter(read => read.key.includes('/samples/'))).toHaveLength(1);
-    const totalReads = results.reduce((sum, result) => sum + Number(result.headers.get('x-av-r2-reads')), 0);
-    expect(totalReads).toBe(bucket.reads.length);
-    const warm = await call(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&layers=precip-rate`);
+    expect(sampleReads()).toHaveLength(1);
+    expect(results.reduce((sum, result) => sum + Number(result.headers.get('x-av-r2-reads')), 0)).toBe(bucket.reads.length);
+    const warm = await call(allFrames);
     expect(warm.headers.get('x-av-r2-reads')).toBe('0');
     expect(Number(warm.headers.get('x-av-cache-hits'))).toBeGreaterThan(0);
   });
 
   it('bypasses response caching through a deployment binding while retaining isolate metadata caches', async () => {
-    const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&layers=precip-rate`;
-    await call(path);
-    const before = bucket.reads.filter(read => read.key.includes('/samples/')).length;
-    const response = await app.fetch(new Request(`https://api.example${path}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }), { BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_RESPONSE_CACHE: 'off' }, ctx);
+    await call(allFrames);
+    const before = sampleReads().length, response = await request(allFrames, undefined, { AV_RESPONSE_CACHE: 'off' });
     expect(response.status).toBe(200);
     expect(response.headers.get('x-av-response-cache')).toBe('bypass');
     expect(response.headers.get('x-av-r2-reads')).toBe('1');
-    expect(bucket.reads.filter(read => read.key.includes('/samples/')).length).toBe(before + 1);
-    expect((await call(path)).headers.get('x-av-response-cache')).toBe('hit');
+    expect(sampleReads().length).toBe(before + 1);
+    expect((await call(allFrames)).headers.get('x-av-response-cache')).toBe('hit');
   });
 
   it('bounds unknown-build refreshes and briefly caches unavailable publications', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    fakeTimeouts();
     vi.setSystemTime(now);
-    const pending = Promise.all(Array.from({ length: 40 }, (_, i) => call(`/v1/models/gfs/runs/unknown-${i}`)));
-    await vi.advanceTimersByTimeAsync(1_000);
-    const unknown = await pending;
+    const unknown = await advance(Promise.all(Array.from({ length: 40 }, (_, i) => call(`/v1/models/gfs/runs/unknown-${i}`))));
     expect(unknown.filter(result => result.status === 404)).toHaveLength(32);
     expect(unknown.filter(result => result.status === 503)).toHaveLength(8);
     await Promise.all(unknown.map(async result => { if (result.status === 503) expect(await result.json()).toMatchObject({ title: 'resource-limit' }); else await result.body?.cancel(); }));
-    expect(bucket.reads.filter(read => read.key === 'catalog/gfs/latest.json')).toHaveLength(2);
+    expect(pointerReads()).toHaveLength(2);
     vi.setSystemTime(now + 1001);
-    const later = call('/v1/models/gfs/runs/unknown-41');
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect((await later).status).toBe(404);
-    expect(bucket.reads.filter(read => read.key === 'catalog/gfs/latest.json')).toHaveLength(3);
-    bucket = new MemoryBucket();
-    cache.internal.clear();
+    expect((await advance(call('/v1/models/gfs/runs/unknown-41'))).status).toBe(404);
+    expect(pointerReads()).toHaveLength(3);
+    replaceBucket();
     for (let i = 0; i < 10; i++) expect((await call('/v1/models/gfs/latest')).status).toBe(503);
     expect(bucket.reads).toHaveLength(1);
     bucket.install(publication(secondary));
@@ -1011,8 +851,7 @@ describe('read-only worker', () => {
   });
 
   it('rejects an oversized object before reading its body and rejects oversized URLs before storage', async () => {
-    const read = vi.fn();
-    const get = bucket.get.bind(bucket);
+    const read = vi.fn(), get = bucket.get.bind(bucket);
     vi.spyOn(bucket, 'get').mockImplementation(async (key, options) => key === 'catalog/gfs/latest.json'
       ? { size: 128 * 1024 + 1, body: new ReadableStream({ pull: read }, { highWaterMark: 0 }) }
       : get(key, options));
@@ -1024,60 +863,44 @@ describe('read-only worker', () => {
   });
 
   it('rejects inherited object property names on palette endpoints with 404', async () => {
-    for (const bad of ['constructor.json', 'toString.json', 'valueOf.svg']) {
-      const res = await call(`/v1/palettes/${bad}`);
-      expect(res.status, bad).toBe(404);
-    }
+    for (const name of ['constructor.json', 'toString.json', 'valueOf.svg']) expect((await call(`/v1/palettes/${name}`)).status, name).toBe(404);
     expect((await call('/v1/palettes/__proto__.json')).status).toBe(400);
   });
   it('reports one structured event with a matched route and stable failure code', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const failure = new TypeError('R2 backend timeout');
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {}), errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new TypeError('R2 backend timeout'), event = (index: number) => JSON.parse(log.mock.calls[index]![0]);
     vi.spyOn(bucket, 'get').mockRejectedValueOnce(failure);
     const res = await call('/v1/models/gfs/latest');
     expect(res.status).toBe(503);
     expect(res.headers.get('server-timing')).toMatch(/worker;dur=\d+\.\d+, r2;dur=\d+\.\d+/);
     expect(log).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
-      event: 'api-request', method: 'GET', route: '/v1/models/:model/latest', model: 'gfs',
-      status: 503, problemCode: 'publication-unavailable', r2Reads: 1
-    });
-    expect(log.mock.calls[0][0]).not.toContain('R2 backend timeout');
+    expect(event(0)).toMatchObject({ event: 'api-request', method: 'GET', route: '/v1/models/:model/latest', model: 'gfs', status: 503,
+      problemCode: 'publication-unavailable', r2Reads: 1 });
+    expect(log.mock.calls[0]![0]).not.toContain('R2 backend timeout');
     expect(errorLog).toHaveBeenCalledExactlyOnceWith('Worker request failed', failure);
 
     log.mockClear();
-    const path = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`;
-    const request = (method: string) => app.fetch(new Request(`https://api.example${path}`, { method, headers: { 'cf-connecting-ip': '192.0.2.1' } }), {
-      BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_REQUEST_METRICS: 'true'
-    }, ctx);
-    const valid = await request('GET');
+    const metered = (method: string) => request(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`, { method }, { AV_REQUEST_METRICS: 'true' });
+    const valid = await metered('GET');
     expect(valid.status).toBe(200); await valid.arrayBuffer();
     expect(valid.headers.get('server-timing')).toContain('admit;dur=');
-    const early = await request('POST');
+    const early = await metered('POST');
     expect(early.status).toBe(405); await early.arrayBuffer();
     expect(log).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
-      route: '/v1/models/:model/runs/:buildId/sample', model: 'gfs', buildId: primary, status: 200
-    });
-    expect(JSON.parse(log.mock.calls[1][0])).toMatchObject({ route: 'unmatched', status: 405, problemCode: 'method-not-allowed' });
+    expect(event(0)).toMatchObject({ route: '/v1/models/:model/runs/:buildId/sample', model: 'gfs', buildId: primary, status: 200 });
+    expect(event(1)).toMatchObject({ route: 'unmatched', status: 405, problemCode: 'method-not-allowed' });
     expect(log.mock.calls.flat().join(' ')).not.toContain('lat=0');
     await Promise.all(pending.splice(0));
   });
 
   it('records client cancellation without a publication failure', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {}), errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
     const controller = new AbortController();
-    const signal = controller.signal;
     let release!: (value: null) => void, reading!: () => void;
-    const read = new Promise<null>(resolve => { release = resolve; });
-    const started = new Promise<void>(resolve => { reading = resolve; });
+    const read = new Promise<null>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { reading = resolve; });
     vi.spyOn(bucket, 'get').mockImplementationOnce(() => { reading(); return read; });
-    const path = `/tiles/gfs/${primary}/precip-rate/f001/0/0/0.webp`;
-    const pendingResponse = app.fetch(new Request(`https://api.example${path}`, { signal }), {
-      BUCKET: bucket as unknown as R2Bucket, SAMPLE_RATE_LIMITER: limiter, AV_REQUEST_METRICS: 'true'
-    }, ctx);
+    const pendingResponse = app.fetch(new Request(`https://api.example/tiles/gfs/${primary}/precip-rate/f001/0/0/0.webp`, { signal: controller.signal }),
+      bindings({ AV_REQUEST_METRICS: 'true' }), ctx);
     await started;
     controller.abort(new DOMException('Map moved', 'AbortError'));
     try {
@@ -1085,10 +908,110 @@ describe('read-only worker', () => {
       expect(res.status).toBe(499);
       expect(res.body).toBeNull();
       expect(log).toHaveBeenCalledTimes(1);
-      const event = JSON.parse(log.mock.calls[0][0]);
+      const event = JSON.parse(log.mock.calls[0]![0]);
       expect(event).toMatchObject({ status: 499, aborted: true });
       expect(event).not.toHaveProperty('problemCode');
       expect(errorLog).not.toHaveBeenCalled();
     } finally { release(null); await Promise.all(pending.splice(0)); }
   });
+});
+
+/** A one-group surface over `product`'s real coverage with its coverage objects. */
+async function coverageFixture(product: ProductDefinition, native = false) {
+  const { mask, description } = await realCoverage(product, native ? 'native' : 'fine');
+  const sparse = encodeSparseCoverage(mask.coverage), channels = product.frameHours.length * (native ? 1 : 2);
+  const layout = prepareShardedSamplePackLayout(mask.grid, mask.coverage.blockIds, channels);
+  const hash = description.hash, prefix = `coverage/${hash}`;
+  const surface: ForecastSurfaceV5 = {
+    id: native ? 'native' : 'fine', kind: native ? 'native' : 'fine', grid: mask.grid, gridHash: description.descriptor.gridHash,
+    coverage: { id: product.coverageId, hash, maskKey: `${prefix}/manifest.json`, maxZoom: product.maxNativeZoom, gridHash: description.descriptor.gridHash },
+    layers: native ? ['precip-rate'] : ['usable-lift-msl', 'usable-lift-agl'],
+    samples: { format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer', channelCount: channels,
+      coverageHash: hash, blockCount: layout.blockCount, storedCells: layout.storedCells,
+      shards: layout.shards.map((shard, i) => ({ group: 0, firstFrame: 0, frameCount: product.frameHours.length, blockShard: i, firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (channels * 5), bytes: shard.byteLength, key: `shard-${i}`, sha256: 'a'.repeat(64) })) }
+  };
+  return { surface, descriptor: description.descriptor, bytes: description.bytes, sparse, tiles: mask.tiles, layout };
+}
+
+it('retains configured fine and native masks within the cache budget', async () => {
+  const fine = await Promise.all(PRODUCTS.map(product => coverageFixture(product)));
+  const fixtures = [...fine, ...await Promise.all(PRODUCTS.filter(product => product.layers.includes('precip-rate')).map(product => coverageFixture(product, true)))];
+  const objects = new Map<string, Uint8Array>();
+  for (const item of fixtures) {
+    const prefix = `coverage/${item.surface.coverage.hash}`;
+    objects.set(`${prefix}/manifest.json`, item.bytes); objects.set(`${prefix}/sparse.bin`, item.sparse); objects.set(`${prefix}/tiles.bin`, item.tiles);
+  }
+  let reads = 0;
+  const bucket = { get: async (key: string) => { reads++; return r2Object(objects.get(key)); } } as unknown as R2Bucket;
+  for (const item of fixtures) {
+    const grid = item.surface.grid, block = item.layout.block(0);
+    const point = gridToGeographic(grid, block.column + block.width - 1.5, block.row + block.height - 1.5)!;
+    const sample = planSample(grid, point.lat, point.lon)!;
+    const plan = planShardedPackedSample(item.layout, sample, Array.from({ length: item.surface.samples.channelCount }, (_, i) => i));
+    expect(plan.byteRange.length).toBe((block.width + 2) * item.surface.samples.channelCount * 5);
+    expect(plan.byteRange.length).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
+    (await resolveSparseCoverage(bucket, item.surface, undefined, item.descriptor.bounds)).release();
+  }
+  const coldReads = reads;
+  for (const item of fixtures) (await resolveSparseCoverage(bucket, item.surface, undefined, item.descriptor.bounds)).release();
+  expect(reads).toBe(coldReads);
+  expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+  expect(coverageMemory(bucket).leasedBytes).toBe(0);
+  let peakCold = 0;
+  const concurrent = { get: async (key: string) => {
+    peakCold = Math.max(peakCold, inFlightAllocationBytes());
+    return r2Object(objects.get(key));
+  } } as unknown as R2Bucket;
+  const concurrentLeases = await Promise.all(fine.map(item => resolveSparseCoverage(concurrent, item.surface, undefined, item.descriptor.bounds)));
+  for (const lease of concurrentLeases) lease.release();
+  expect(peakCold).toBeLessThanOrEqual(32 * 1024 * 1024);
+  expect(coverageMemory(concurrent).leasedBytes).toBe(0);
+});
+
+it('bounds rotating retained masks and coalesces leases until delayed reads settle', async () => {
+  const item = await coverageFixture(INDEXED_PRODUCT), objects = new Map<string, Uint8Array>();
+  const surfaces = Array.from({ length: 8 }, (_, i) => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ ...item.descriptor, policy: `rotation-${i}` })), hash = sha256Hex(bytes), prefix = `coverage/${hash}`;
+    objects.set(`${prefix}/manifest.json`, bytes); objects.set(`${prefix}/sparse.bin`, item.sparse); objects.set(`${prefix}/tiles.bin`, item.tiles);
+    return { ...item.surface, coverage: { ...item.surface.coverage, hash, maskKey: `${prefix}/manifest.json` }, samples: { ...item.surface.samples, coverageHash: hash } };
+  });
+  const gates: (() => void)[] = [];
+  let peakReserved = 0;
+  const bucket = { get: async (key: string) => {
+    peakReserved = Math.max(peakReserved, inFlightAllocationBytes());
+    if (key.startsWith('range-')) {
+      await new Promise<void>(resolve => { gates.push(resolve); });
+      return { size: 1, body: bodyOf(Uint8Array.of(0)) };
+    }
+    return r2Object(objects.get(key));
+  } } as unknown as R2Bucket;
+  const first = await resolveSparseCoverage(bucket, surfaces[0]);
+  const charged = coverageMemory(bucket).leasedBytes;
+  const same = await resolveSparseCoverage(bucket, surfaces[0]);
+  expect(coverageMemory(bucket).leasedBytes).toBe(charged);
+  same.release();
+  const leases = [first];
+  const requests: Promise<void>[] = [];
+  const delay = (lease: typeof first) => {
+    requests.push((async () => { try { await bucket.get(`range-${requests.length}`, { range: { offset: 0, length: 1 } }); } finally { lease.release(); } })());
+  };
+  delay(first);
+  let peak = charged, rejected = false;
+  try {
+    for (const surface of surfaces.slice(1)) {
+      try { const lease = await resolveSparseCoverage(bucket, surface); leases.push(lease); delay(lease); }
+      catch (error) { expect(error).toBeInstanceOf(ResourceLimitError); rejected = true; break; }
+      peak = Math.max(peak, coverageMemory(bucket).leasedBytes);
+      expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+      expect(coverageMemory(bucket).leasedBytes).toBeLessThanOrEqual(32 * 1024 * 1024);
+    }
+    expect(rejected).toBe(true);
+    expect(leases.length).toBeGreaterThan(1);
+    const again = await resolveSparseCoverage(bucket, surfaces[0]);
+    expect(again.coverage.mask).toBe(first.coverage.mask);
+    expect(coverageMemory(bucket).leasedBytes).toBe(peak);
+    again.release();
+  } finally { for (const gate of gates) gate(); await Promise.all(requests); }
+  expect(coverageMemory(bucket).leasedBytes).toBe(0);
+  expect(peakReserved).toBeLessThanOrEqual(32 * 1024 * 1024);
 });

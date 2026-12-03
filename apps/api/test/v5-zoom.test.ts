@@ -3,9 +3,10 @@ import { PRODUCTS } from '@av/contracts/models';
 import { LAYER_IDS, LAYERS, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
 import { describeSparseCoverage } from '../../batch/src/coverage.js';
 import { createApp } from '../src/index';
+import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from '../../../tests/api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture } from './v5-fixture';
 
-const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+const noRanges = (fixture: ReturnType<typeof createV5Fixture>) => expect(rangeCalls(fixture.get).length > 0).toBe(false);
 const upgrades = PRODUCTS.map(product => ({ product, olderZoom: MAX_NATIVE_ZOOM - 2, zoom: MAX_NATIVE_ZOOM }));
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -29,7 +30,7 @@ describe('retained v5 zoom compatibility', () => {
   it('keeps a missing rendered archive descriptor as a publication failure', async () => {
     const fixture = createV5Fixture({ legacyRainTiles: true });
     fixture.manifest.artifacts = fixture.manifest.artifacts.filter(artifact => artifact.layer !== 'precip-rate' || artifact.frame !== 'h001');
-    fixture.objects.set(`builds/gfs/${fixture.buildId}/manifest.json`, json(fixture.manifest));
+    storeManifest(fixture);
     for (const path of [`/v1/models/gfs/runs/${fixture.buildId}/layers/precip-rate/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/precip-rate/h001/0/0/0.webp`]) {
       const response = await fixture.request(path);
       expect(response.status).toBe(503);
@@ -47,7 +48,7 @@ describe('retained v5 zoom compatibility', () => {
     fixture.objects.set(`${prefix}/manifest.json`, coverage.bytes);
     fixture.objects.set(`${prefix}/sparse.bin`, coverage.sparseBytes);
     fixture.objects.set(`${prefix}/tiles.bin`, fixture.native.mask.tiles);
-    fixture.objects.set(`builds/gfs/${fixture.buildId}/manifest.json`, json(fixture.manifest));
+    storeManifest(fixture);
     const response = await fixture.request(`/tiles/gfs/${fixture.buildId}/precip-rate/h001/0/0/0.webp`);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ title: 'publication-unavailable' });
@@ -57,13 +58,8 @@ describe('retained v5 zoom compatibility', () => {
   it.each(upgrades)('serves retained and new $product.modelId builds after upgrading z$olderZoom to z$zoom', async ({ product, olderZoom, zoom }) => {
     const previous = createV5Fixture({ product, maxZoom: olderZoom });
     const current = createV5Fixture({ product, maxZoom: zoom, buildId: '20261101T000000Z-00000000-0000-0000-0000-000000000002' });
-    for (const [key, value] of previous.objects) if (!key.startsWith('catalog/')) current.objects.set(key, value);
-    for (const [key, value] of previous.shardSha) current.shardSha.set(key, value);
     const manifests = [previous.manifest, current.manifest];
-    current.objects.set(`catalog/${product.modelId}/latest.json`, json({
-      version: 1, model: product.modelId, latestBuildId: current.buildId,
-      retained: manifests.map(({ buildId, cycle, expiresAt }) => ({ buildId, cycle, expiresAt, manifestKey: `builds/${product.modelId}/${buildId}/manifest.json` }))
-    }));
+    retainBuilds(current, [previous]);
     const latest = await current.request(`/v1/models/${product.modelId}/latest?expand=manifest`);
     expect(latest.status).toBe(200);
     expect(await latest.json()).toMatchObject({ manifest: { buildId: current.buildId, surfaces: current.manifest.surfaces.map(surface => ({ coverage: { maxZoom: surface.coverage.maxZoom } })) } });
@@ -107,12 +103,12 @@ describe('retained v5 zoom compatibility', () => {
     expect(accepted.status).toBe(200);
     await accepted.body?.cancel();
     const limited = createApp({ products: { [product.modelId]: { ...fixture.product, maxNativeZoom: 0 } } });
-    const response = await limited.fetch(new Request(`https://api.test${path}`), { BUCKET: fixture.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) } }, { waitUntil() {} });
+    const response = await fetchApi(limited, path, workerEnv(fixture.bucket), { ip: null });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ manifest: { buildId: fixture.buildId } });
-    expect(fixture.get.mock.calls.some(([, options]) => options?.range)).toBe(false);
-    const retainedSample = await limited.fetch(new Request(`https://api.test/v1/models/${product.modelId}/runs/${fixture.buildId}/sample?lat=${commonPoint.lat}&lon=${commonPoint.lon}&frame=all`,
-      { headers: { 'cf-connecting-ip': '192.0.2.1' } }), { BUCKET: fixture.bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) } }, { waitUntil() {} });
+    noRanges(fixture);
+    const samplePath = `/v1/models/${product.modelId}/runs/${fixture.buildId}/sample?lat=${commonPoint.lat}&lon=${commonPoint.lon}&frame=all`;
+    const retainedSample = await fetchApi(limited, samplePath, workerEnv(fixture.bucket));
     expect(retainedSample.status).toBe(200);
     expect(sampleResponseV5Schema.parse(await retainedSample.json()).frames[0].layers['usable-lift-msl'].value).toBe(310.25);
   });
@@ -122,10 +118,7 @@ describe('retained v5 zoom compatibility', () => {
     const current = createGroupedV5Fixture({ product, maxZoom: MAX_NATIVE_ZOOM, renderZoom: 8, groups: [[1], [2]],
       buildId: '20261101T000000Z-00000000-0000-0000-0000-000000000002' });
     expect(current.manifest.surfaces.map(surface => surface.coverage.hash)).toEqual(older.manifest.surfaces.map(surface => surface.coverage.hash));
-    for (const [key, bytes] of older.objects) if (!key.startsWith('catalog/')) current.objects.set(key, bytes);
-    for (const [key, sha] of older.shardSha) current.shardSha.set(key, sha);
-    current.objects.set(`catalog/${product.modelId}/latest.json`, json({ version: 1, model: product.modelId, latestBuildId: current.buildId,
-      retained: [older.manifest, current.manifest].map(({ buildId, cycle, expiresAt }) => ({ buildId, cycle, expiresAt, manifestKey: `builds/${product.modelId}/${buildId}/manifest.json` })) }));
+    retainBuilds(current, [older]);
     for (const expected of [older.manifest, current.manifest, older.manifest]) {
       const root = `/v1/models/${product.modelId}/runs/${expected.buildId}`;
       const response = await current.request(`${root}/sample?lat=${commonPoint.lat}&lon=${commonPoint.lon}&frame=all`);
@@ -146,17 +139,17 @@ describe('retained v5 zoom compatibility', () => {
   it('rejects a manifest above the hard wire zoom limit', async () => {
     const fixture = createV5Fixture({ maxZoom: MAX_NATIVE_ZOOM });
     fixture.manifest.surfaces[0].coverage.maxZoom = MAX_NATIVE_ZOOM + 1;
-    fixture.objects.set(`builds/${fixture.product.modelId}/${fixture.buildId}/manifest.json`, json(fixture.manifest));
+    storeManifest(fixture);
     const response = await fixture.request(`/v1/models/${fixture.product.modelId}/latest?expand=manifest`);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ title: 'publication-invalid' });
-    expect(fixture.get.mock.calls.some(([, options]) => options?.range)).toBe(false);
+    noRanges(fixture);
   });
 
   it.each(upgrades)('rejects a $product.modelId descriptor below its rendered zoom', async ({ product, olderZoom }) => {
     const fixture = createV5Fixture({ product, maxZoom: olderZoom });
     fixture.manifest.surfaces[0].coverage.maxZoom++;
-    fixture.objects.set(`builds/${product.modelId}/${fixture.buildId}/manifest.json`, json(fixture.manifest));
+    storeManifest(fixture);
     const latest = await fixture.request(`/v1/models/${product.modelId}/latest?expand=manifest`);
     expect(latest.status).toBe(200);
     await latest.body?.cancel();
@@ -168,6 +161,6 @@ describe('retained v5 zoom compatibility', () => {
       expect(response.status).toBe(503);
       expect(await response.json()).toMatchObject({ title: 'coverage-unavailable' });
     }
-    expect(fixture.get.mock.calls.some(([, options]) => options?.range)).toBe(false);
+    noRanges(fixture);
   });
 });

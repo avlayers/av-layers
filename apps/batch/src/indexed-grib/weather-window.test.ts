@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { useTempDirs } from '../../../../tests/sources-temp.js';
 import { join } from 'node:path';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
 import { canonicalGridJson, planWholeDomainGrid, setBit, sourceIntervalHours, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, type CoverageMask, type Grid } from '@av/contracts';
@@ -26,6 +26,7 @@ import { createIndexedGribProvider } from './provider.ts';
 import { selectUniqueRecord } from './transport.ts';
 import { splitSource } from '../split-grib/source.ts';
 
+const temp = useTempDirs();
 function index(lines: string[]) {
   const text = [...lines, `${lines.length + 1}:1000:d=2026111600:DUMMY:surface:other:`].join('\n');
   return { text, records: parseIdx(text) };
@@ -56,10 +57,6 @@ function boundaryFrame() {
     pblHeightM: aux(800), capeJkg: aux(250), cloudTotalPct: aux(60), cloudLowPct: aux(25) };
   frame.auxLevels = { rhPercent: [60, 70, 90, 90].map(aux), uWindMps: [4, 5, 6, 7].map(aux), vWindMps: [-1, -2, -3, -4].map(aux) };
   return { frame, mask, coverage };
-}
-
-function structuredCloneFrame(frame: NormalizedFrame): NormalizedFrame {
-  return structuredClone(frame);
 }
 
 describe('weather source selection', () => {
@@ -115,7 +112,7 @@ describe('weather source selection', () => {
     const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
     const original = deriveFrame(frame, mask, { layers: [...boundary], nativeCoverage: coverage });
     const kept = indexedSource({ ...gfs, layers: [...boundary] } as ModelDefinition);
-    const selected = structuredCloneFrame(frame);
+    const selected = structuredClone(frame);
     selected.auxSurface = pick(selected.auxSurface, Object.keys(kept.upstream.auxSurface ?? {})) as typeof selected.auxSurface;
     selected.auxLevels = pick(selected.auxLevels, Object.keys(kept.upstream.auxLevels ?? {})) as typeof selected.auxLevels;
     const acquired = deriveFrame(selected, mask, { layers: [...boundary], nativeCoverage: coverage });
@@ -129,32 +126,31 @@ describe('weather source selection', () => {
     expect(dropped['bl-mean-wind-u']!.flags[slot] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
     expect(dropped['bl-mean-wind-v']!.flags[slot] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
 
-    const root = await mkdtemp(join(tmpdir(), 'av-wind-reduced-'));
-    try {
-      const grid = { kind: 'regular-latlon' as const, width: 1, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
-      const values = (n: number) => new Float32Array([n]);
-      const missing = () => new Uint8Array(1);
-      const aux = (n: number) => ({ values: values(n), missing: missing() });
-      const windFrame = {
-        activeIndices: Uint32Array.of(0), terrainM: values(100), surfacePressurePa: values(100000), pressureLevelsHpa: [900],
-        hgtM: [values(1500)], missing: { terrain: missing(), surfacePressure: missing(), hgt: [missing()] },
-        auxSurface: { u10mMps: aux(3.5), v10mMps: aux(-1.5) }, auxLevels: { uWindMps: [aux(8)], vWindMps: [aux(-4)] }
-      } as unknown as NormalizedFrame;
-      expect(normalizedWindColumn(windFrame, 0)).toMatchObject({ surface: { u: 3.5, v: -1.5 } });
-      const bare = { ...windFrame, auxSurface: undefined, auxLevels: undefined } as NormalizedFrame;
-      expect(normalizedWindColumn(bare, 0)).toMatchObject({ surface: null, levels: [null, null] });
-      const output = Uint8Array.of(1);
-      const windCoverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output, halo: new Uint8Array(1) });
-      const plan = { native: grid, fine: grid };
-      const prepared = { plan, fine: { mask: { coverage: windCoverage } } } as unknown as WholeDomainPrepared;
-      const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
-      await writer.writeFrame(windFrame, 'f1', { msl: { values: values(0), flags: missing() }, agl: { values: values(0), flags: missing() } }, prepared, { elevationM: values(100), valid: Uint8Array.of(1) });
-      const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/wind-0.bin'));
-      const chunk = decodePackedWindChunk(bytes);
-      const samplePlan = { contributors: [{ index: 0, row: 0, column: 0, weight: 1 }], byteRange: { offset: 0, length: 1 } };
-      expect(samplePackedWindColumns(samplePlan, [chunk], [0], 'surface')).toMatchObject({ u: 3.5, v: -1.5, status: STATUS_VALID });
-      expect(samplePackedWindColumns(samplePlan, [chunk], [0], 1500)).toMatchObject({ u: 8, v: -4, status: STATUS_VALID });
-    } finally { await rm(root, { recursive: true, force: true }); }
+    const root = await temp.dir('av-wind-reduced-');
+    const grid = { kind: 'regular-latlon' as const, width: 1, height: 1, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+    const values = (n: number) => new Float32Array([n]);
+    const missing = () => new Uint8Array(1);
+    const aux = (n: number) => ({ values: values(n), missing: missing() });
+    const windFrame = {
+      activeIndices: Uint32Array.of(0), terrainM: values(100), surfacePressurePa: values(100000), pressureLevelsHpa: [900],
+      hgtM: [values(1500)], missing: { terrain: missing(), surfacePressure: missing(), hgt: [missing()] },
+      auxSurface: { u10mMps: aux(3.5), v10mMps: aux(-1.5) }, auxLevels: { uWindMps: [aux(8)], vWindMps: [aux(-4)] }
+    } as unknown as NormalizedFrame;
+    expect(normalizedWindColumn(windFrame, 0)).toMatchObject({ surface: { u: 3.5, v: -1.5 } });
+    const bare = { ...windFrame, auxSurface: undefined, auxLevels: undefined } as NormalizedFrame;
+    expect(normalizedWindColumn(bare, 0)).toMatchObject({ surface: null, levels: [null, null] });
+    const output = Uint8Array.of(1);
+    const windCoverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output, halo: new Uint8Array(1) });
+    const plan = { native: grid, fine: grid };
+    const prepared = { plan, fine: { mask: { coverage: windCoverage } } } as unknown as WholeDomainPrepared;
+    const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { mapFrames: 1, numericBytes: 0, estimatedPeakBytes: 0 });
+    await writer.writeFrame(windFrame, 'f1', { msl: { values: values(0), flags: missing() }, agl: { values: values(0), flags: missing() } }, prepared,
+      { elevationM: values(100), valid: Uint8Array.of(1) });
+    const bytes = await readFile(join(root, 'builds/gfs/build/map-data/f1/wind-0.bin'));
+    const chunk = decodePackedWindChunk(bytes);
+    const samplePlan = { contributors: [{ index: 0, row: 0, column: 0, weight: 1 }], byteRange: { offset: 0, length: 1 } };
+    expect(samplePackedWindColumns(samplePlan, [chunk], [0], 'surface')).toMatchObject({ u: 3.5, v: -1.5, status: STATUS_VALID });
+    expect(samplePackedWindColumns(samplePlan, [chunk], [0], 1500)).toMatchObject({ u: 8, v: -4, status: STATUS_VALID });
   });
 
   it('keeps PBL height when surface LCL runs the native diagnostic', () => {
@@ -198,7 +194,7 @@ describe('weather source selection', () => {
     for (const source of [indexedSource({ ...gfs, layers: [...layers] } as ModelDefinition), splitSource({ ...icon, layers: [...layers] } as ModelDefinition)]) {
       expect(source.upstream.auxSurface).toHaveProperty('pblHeightM');
       expect(source.upstream.auxSurface).not.toHaveProperty('cloudTotalPct');
-      const selected = structuredCloneFrame(frame);
+      const selected = structuredClone(frame);
       selected.auxSurface = pick(selected.auxSurface, Object.keys(source.upstream.auxSurface ?? {})) as typeof selected.auxSurface;
       selected.auxLevels = pick(selected.auxLevels, Object.keys(source.upstream.auxLevels ?? {})) as typeof selected.auxLevels;
       const unpruned = deriveFine(frame);
@@ -231,17 +227,11 @@ describe('weather source selection', () => {
     expect(current.find(spec => spec.key === 'precipitation')!.forecast).toBe('24-27 hour acc fcst');
     expect(indexedGribCompanionSpecs(source, 27).find(spec => spec.key === 'precipitation')!.forecast).toBe('24-26 hour acc fcst');
     expect(current.find(spec => spec.key === 'auxSurface.cloudTotalPct')!.forecast).toBe('27 hour fcst');
-    const cloud = index([
-      '1:0:d=2026111600:TCDC:entire atmosphere:0-27 hour ave fcst:',
-      '2:100:d=2026111600:TCDC:entire atmosphere:27 hour fcst:'
-    ]);
+    const cloud = index(['1:0:d=2026111600:TCDC:entire atmosphere:0-27 hour ave fcst:', '2:100:d=2026111600:TCDC:entire atmosphere:27 hour fcst:']);
     expect(selectUniqueRecord(cloud.records, cloud.text, { key: 'cloud', variable: 'TCDC', level: 'entire atmosphere', forecast: '27 hour fcst' }).record.offset).toBe(100);
     const rrfsSource = indexedSource(rrfs);
     expect(indexedGribCurrentSpecs(rrfsSource, 4).find(spec => spec.key === 'precipitation')!.forecast).toBe('3-4 hour acc fcst');
-    const precip = index([
-      '1:0:d=2026111600:APCP:surface:0-4 hour acc fcst:',
-      '2:80:d=2026111600:APCP:surface:3-4 hour acc fcst:'
-    ]);
+    const precip = index(['1:0:d=2026111600:APCP:surface:0-4 hour acc fcst:', '2:80:d=2026111600:APCP:surface:3-4 hour acc fcst:']);
     expect(selectUniqueRecord(precip.records, precip.text, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '3-4 hour acc fcst' }).record.offset).toBe(80);
   });
 
@@ -289,13 +279,10 @@ describe('weather source selection', () => {
     expect(createIndexedGribProvider(gfs).auxiliaryLevelFields).toBe(4);
 
     const levelIds = Object.keys(source.upstream.auxLevels ?? {}) as AuxLevelId[];
-    const scheduled = new Set(
-      specs.filter(spec => spec.auxId && spec.levelHpa !== undefined)
-        .map(spec => `${spec.auxId}:${source.pressureLevels.indexOf(spec.levelHpa!)}`),
-    );
-    const sparseTargets = createAuxiliaryTargets(4, source.pressureLevels.length, [], levelIds, undefined, (id, levelIndex) =>
-      scheduled.has(`${id}:${levelIndex}`),
-    );
+    const scheduled = new Set(specs.filter(spec => spec.auxId && spec.levelHpa !== undefined)
+      .map(spec => `${spec.auxId}:${source.pressureLevels.indexOf(spec.levelHpa!)}`));
+    const sparseTargets = createAuxiliaryTargets(4, source.pressureLevels.length, [], levelIds, undefined, (id,
+      levelIndex) => scheduled.has(`${id}:${levelIndex}`));
     expect(sparseTargets.auxLevels.spfhKgKg!.filter(Boolean)).toHaveLength(spfhLevels.length);
     expect(sparseTargets.auxLevels.rhPercent!.filter(Boolean)).toHaveLength(rhLevels.length);
     expect(sparseTargets.auxLevels.spfhKgKg![source.pressureLevels.indexOf(875)]).toBeUndefined();
@@ -310,31 +297,15 @@ describe('weather source selection', () => {
     frame.temp2mK = Float32Array.of(276.15, 278.15);
     frame.specificHumidity2mKgKg = Float32Array.of(0.004, 0.0045);
     frame.pressureLevelsHpa = [875, 450, 400];
-    frame.hgtM = [
-      Float32Array.of(1220, 1250),
-      Float32Array.of(6150, 6280),
-      Float32Array.of(7020, 7180),
-    ];
-    frame.tempK = [
-      Float32Array.of(-12 + 273.15, -6 + 273.15),
-      Float32Array.of(-34.406195 + 273.15, -21.0 + 273.15),
-      Float32Array.of(-41.870703 + 273.15, -27.19 + 273.15),
-    ];
+    frame.hgtM = [Float32Array.of(1220, 1250), Float32Array.of(6150, 6280), Float32Array.of(7020, 7180)];
+    frame.tempK = [[-12, -6], [-34.406195, -21.0], [-41.870703, -27.19]].map(level => Float32Array.from(level, celsius => celsius + 273.15));
     frame.missing.hgt = frame.hgtM.map(() => new Uint8Array(2));
     frame.missing.temp = frame.tempK.map(() => new Uint8Array(2));
     frame.rhReference = 'gfs-v16-mixed';
-    frame.auxLevels = {
-      spfhKgKg: [
-        undefined, // 875 hPa secondary: SPFH unscheduled
-        { values: Float32Array.of(0.0002356488985, 0.0006), missing: Uint8Array.of(0, 0) },
-        { values: Float32Array.of(0.0001077765628, 0.00078861), missing: Uint8Array.of(0, 0) },
-      ],
-      rhPercent: [
-        { values: Float32Array.of(80, 75), missing: Uint8Array.of(0, 0) }, // 875 hPa secondary: RH scheduled
-        undefined,
-        undefined,
-      ],
-    };
+    const pair = (a: number, b: number) => ({ values: Float32Array.of(a, b), missing: Uint8Array.of(0, 0) });
+    // 875 hPa is secondary: RH is scheduled there and SPFH is not.
+    frame.auxLevels = { spfhKgKg: [undefined, pair(0.0002356488985, 0.0006), pair(0.0001077765628, 0.00078861)], rhPercent: [pair(80, 75), undefined,
+      undefined] };
     validateNormalizedFrame(frame, active, grid, 3);
     const output = Uint8Array.of(0b11);
     const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'b'.repeat(64), output, halo: new Uint8Array(1) });
@@ -342,10 +313,7 @@ describe('weather source selection', () => {
     const cascades = readProfileRecord(reader.readRecord(0));
     expect(cascades.levels).toHaveLength(3);
     // 875 hPa secondary RH-only level preserves true vapor pressure from GFS v16 RH
-    expect(saturationVaporPressureHpa(cascades.levels[0]!.dewPointC!)).toBeCloseTo(
-      0.8 * gfsV16SaturationVaporPressureHpa(-12),
-      2,
-    );
+    expect(saturationVaporPressureHpa(cascades.levels[0]!.dewPointC!)).toBeCloseTo(0.8 * gfsV16SaturationVaporPressureHpa(-12), 2);
     // 450 hPa & 400 hPa Cascades negative control within +-0.1% across packed boundary
     expect(Math.abs(effectiveCloudHumidityPercent(cascades.levels[1]!.temperatureC!, cascades.levels[1]!.dewPointC!) - 71.53)).toBeLessThanOrEqual(0.1);
     expect(Math.abs(effectiveCloudHumidityPercent(cascades.levels[2]!.temperatureC!, cascades.levels[2]!.dewPointC!) - 66.79)).toBeLessThanOrEqual(0.1);
@@ -356,14 +324,8 @@ describe('weather source selection', () => {
   });
 
   it('binds WRF definitions to the v3 contract strings', () => {
-    const published = {
-      capeParcelDefinition: contract.capeParcelDefinition,
-      lowCloudDefinition: contract.lowCloudDefinition,
-      precipitationField: 'precip_mm_hr',
-      totalCloudField: 'cloud_total_pct',
-      lowCloudField: 'cloud_low_pct',
-      capeField: 'cape_jkg'
-    };
+    const published = { capeParcelDefinition: contract.capeParcelDefinition, lowCloudDefinition: contract.lowCloudDefinition,
+      precipitationField: 'precip_mm_hr', totalCloudField: 'cloud_total_pct', lowCloudField: 'cloud_low_pct', capeField: 'cape_jkg' };
     expect(() => assertWrfWeatherDefinitions('wrf-fixture', published)).not.toThrow();
     expect(() => assertWrfWeatherDefinitions('av-wrf', published)).not.toThrow();
     expect(() => assertWrfWeatherDefinitions('av-wrf', { ...published, capeParcelDefinition: 'other' })).toThrow(/CAPE/);
