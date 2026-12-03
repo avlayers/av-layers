@@ -14,7 +14,7 @@
     "@av/forecast": "workspace:*",
     "@hono/zod-openapi": "1.6.3",
     "fresh": "2.0.0",
-    "hono": "4.13.14",
+    "hono": "4.13.19",
     "lru-cache": "11.5.3",
     "pmtiles": "catalog:",
     "zod": "catalog:"
