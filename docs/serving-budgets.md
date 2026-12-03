@@ -179,7 +179,9 @@ covered native cell.
 `/route-pack` samples the centres of one 16 × 16 block of the route grid (the
 fine grid, else the native one) × 24 frames × the route layers with the
 `/samples` reader. Ranges within 64 KiB join, so a pack reads one range per
-shard under a 4 MiB budget; a WRF-NZ Alps pack reads about 0.9 MB. Clients
+shard under a 4 MiB budget; a WRF-NZ Alps pack reads about 0.8 MB. Samples
+stream into typed arrays: a full 24-frame fixture pack takes 60–80 ms and under
+10 MB of heap in Node. Clients
 reduce the cells around a point as `/samples` does and reject packs over
 [`MAX_ROUTE_PACK_BYTES`](../packages/contracts/src/route-pack.ts). Packs are
 immutable per build, so the edge and the browser serve repeats.

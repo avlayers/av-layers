@@ -132,24 +132,29 @@ async function readSamples(request: Request, bucket: R2Bucket, ctx: WaitContext,
   }));
 }
 
+/** Takes one sample of `readSampleValues`; a later surface's sample replaces an earlier one's. */
+type SampleSink = (point: number, frameId: string, layer: LayerId, sample: Sample, surfaceId: string) => void;
+
 /**
  * Each point's samples keyed `frame/layer`, with raw status codes; every selected frame and layer is present.
  * `read.maxBytes` caps the bytes read from R2, `read.gapBytes` joins ranges this close into one read, and
- * `read.retainNoLiftValue` keeps no-lift samples' own values.
+ * `read.retainNoLiftValue` keeps no-lift samples' own values. With `read.sink`, each sample goes there instead of
+ * the maps, and the caller checks that every one arrived.
  * A layer several surfaces publish takes the sample of the last one in the manifest.
  */
-export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], read: { readonly maxBytes: number; readonly gapBytes: number; readonly retainNoLiftValue: boolean } = { maxBytes: MAX_SAMPLE_RANGE_BYTES, gapBytes: 0, retainNoLiftValue: false }): Promise<Map<string, Sample & { surfaceId: string }>[]> {
+export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], read: { readonly maxBytes: number; readonly gapBytes: number; readonly retainNoLiftValue: boolean; readonly sink?: SampleSink } = { maxBytes: MAX_SAMPLE_RANGE_BYTES, gapBytes: 0, retainNoLiftValue: false }): Promise<Map<string, Sample & { surfaceId: string }>[]> {
   const releases: (() => void)[] = [];
   try {
     const plans: PointPlan[] = [];
-    const values = points.map(() => new Map<string, Sample & { surfaceId: string }>());
+    const values = read.sink ? [] : points.map(() => new Map<string, Sample & { surfaceId: string }>());
+    const put = read.sink ?? ((point: number, frameId: string, layer: LayerId, sample: Sample, surfaceId: string) => values[point]!.set(`${frameId}/${layer}`, { ...sample, surfaceId }));
     const pending = [];
     for (const surface of m.surfaces) {
       const selected = layers.filter(layer => surface.layers.includes(layer));
       if (!selected.length) continue;
       const count = surfaceFrameCount(m, surface), available = frames.filter(frame => m.frames.indexOf(frame) < count);
-      for (const frame of frames) if (m.frames.indexOf(frame) >= count) for (const point of values) for (const layer of selected) {
-        point.set(`${frame.id}/${layer}`, { value: null, status: STATUS_UNAVAILABLE, support: 0, interpolated: false, surfaceId: surface.id });
+      for (const frame of frames) if (m.frames.indexOf(frame) >= count) for (const point of points.keys()) for (const layer of selected) {
+        put(point, frame.id, layer, { value: null, status: STATUS_UNAVAILABLE, support: 0, interpolated: false }, surface.id);
       }
       if (!available.length) continue;
       pending.push((async () => {
@@ -206,7 +211,7 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
       if (packed && (!contributors || packed.contributorRanks.some((_, index) => !contributors[index]))) fail(503, 'publication-invalid', 'Sample range lacks a contributor');
       const value = plan && contributors ? sampleCells(plan, contributors, publishedReduction(job.layer, m.descriptors.layers[job.layer]), read.retainNoLiftValue)
         : { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
-      values[point]!.set(`${job.frameId}/${job.layer}`, { ...value, surfaceId: surface.id });
+      put(point, job.frameId, job.layer, value, surface.id);
     }
     for (const point of values) for (const frame of frames) for (const layer of layers) {
       if (!point.has(`${frame.id}/${layer}`)) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');

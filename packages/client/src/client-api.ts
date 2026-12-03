@@ -396,7 +396,7 @@ export class ApiClient {
     return { ...payload, frames: collected };
   }
 
-  /** Route pack for native grid block `block` of `build`, frames `chunk * ROUTE_PACK_FRAMES` onward. */
+  /** Route pack for block `block` of `build`'s route grid, frames `chunk * ROUTE_PACK_FRAMES` onward. */
   async routePack(build: PinnedBuild, block: readonly [number, number], chunk: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
     const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&frames=${chunk}`, signal, 'application/octet-stream', async response => {
