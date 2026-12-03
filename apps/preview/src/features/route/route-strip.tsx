@@ -2,14 +2,14 @@ import { formatAltitude, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { AltitudeReference } from '../../layers/registry';
 import { cardHour, HAZARD_WORD } from '../point/point-card';
-import { FINE_MEDIA, SIDE_PANEL_MEDIA } from '../../platform/layout';
+import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
 import { roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
 import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
+import type { RecentRoute } from './route-types';
 
 export type { RouteProfile };
 
@@ -23,13 +23,14 @@ interface RouteActions {
   undo(): void;
   draw(): void;
   add(): void;
-  recent(): readonly (readonly Turnpoint[])[];
+  recent(): readonly RecentRoute[];
   openRecent(route: readonly Turnpoint[]): void;
   closeLoop(): void;
   reverse(): void;
   clear(): void;
   fit(): void;
-  speed(step: number): void;
+  /** Sets the cruise speed, km/h. */
+  speed(kmh: number): void;
   scrub(atM: number | null): void;
   sheet(next: Sheet): void;
   /** Starts the route at frame `id`. */
@@ -48,7 +49,6 @@ interface StripProps {
   readonly loading: boolean;
   readonly speedKmh: number;
   readonly units: UnitSystem;
-  readonly reference: AltitudeReference;
   readonly timeZone: string;
   readonly drawing: boolean;
   /** Add mode: the aim is over the map. */
@@ -120,18 +120,20 @@ export function RouteStrip(props: StripProps) {
   const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
+  // Recent routes are read and named only while ⋯ is open.
+  const [menuOpen, setMenuOpen] = useState(false);
   if (sheet !== 'peek') opened.current = sheet;
   const clear = <button type="button" class="route-tool route-wide" aria-label="Clear the route" title="Clear" onClick={actions.clear}><Glyph id="trash" width={18} height={18} /></button>;
   return (
-    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet} data-loading={(props.loading && !fresh?.pending) || !fresh ? '' : undefined}>
+    <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet}>
       {/* Undo and close sit in the top corners: neither changes the sheet's height, so neither moves under the finger. */}
       <div class="route-top">
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
-        {profile ? <RouteProfileChart profile={profile} units={units} reference={props.reference} timeZone={props.timeZone} tall={sheet === 'full' && !matchMedia(SIDE_PANEL_MEDIA).matches} onScrub={actions.scrub} />
-          : <div class="route-profile" data-empty aria-busy="true" />}
+        {profile ? <RouteProfileChart profile={profile} units={units} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} onScrub={actions.scrub} />
+          : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
@@ -149,28 +151,19 @@ export function RouteStrip(props: StripProps) {
           {clear}
           <Download actions={actions} />
           <SizeButton sheet={sheet} onSheet={actions.sheet} />
-          <details id="route-more" class="pop route-menu">
+          <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
-            {/* The menu opens upward from ⋯: Send sits at the bottom, nearest the thumb, and its body opens above it. */}
             <div class="route-pop">
-              <button type="button" class="route-clear route-narrow" data-dismiss onClick={actions.clear}><Glyph id="trash" width={16} height={16} />Clear</button>
-              <hr class="route-narrow" />
-              <div class="route-speed">
-                <button type="button" aria-label="Slower" onClick={() => actions.speed(-1)}>−</button>
-                <span>{speedText(props.speedKmh, units)}</span>
-                <button type="button" aria-label="Faster" onClick={() => actions.speed(1)}>+</button>
+              <Speed kmh={props.speedKmh} units={units} onSpeed={actions.speed} />
+              <div class="route-grid" role="group" aria-label="Route tools">
+                <Tool glyph="fit" label="Fit" onClick={actions.fit} />
+                <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
+                <Tool glyph="reverse" label="Reverse" disabled={props.points.length < 2} onClick={actions.reverse} />
+                <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions)} />
+                <Tool glyph="draw" label="Draw" narrow onClick={actions.draw} />
+                <Tool glyph="trash" label="Clear" narrow danger onClick={actions.clear} />
               </div>
-              <hr />
-              <div class="route-row">
-                <button type="button" class="route-narrow" data-dismiss onClick={actions.draw}>Draw</button>
-                <button type="button" data-dismiss onClick={actions.fit}>Fit</button>
-                <button type="button" data-dismiss onClick={actions.closeLoop}>Close loop</button>
-                <button type="button" data-dismiss onClick={actions.reverse}>Reverse</button>
-              </div>
-              <div class="route-row">
-                <button type="button" data-dismiss onClick={() => copyCoordinates(props.points, actions)}>Copy coordinates</button>
-              </div>
-              <Recent actions={actions} units={units} />
+              {menuOpen ? <Recent actions={actions} units={units} /> : null}
             </div>
           </details>
         </span>
@@ -253,7 +246,7 @@ function SizeButton({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): vo
   // Up from hidden to large; down from large to small to hidden.
   const grow = sheet === 'peek';
   return (
-    <button type="button" class="route-tool" aria-label={`Profile size: ${SHEET_WORD[sheet]}`} title="Profile size" onClick={() => onSheet(NEXT_SHEET[sheet])}>
+    <button type="button" class="route-tool route-size" data-grow={grow ? '' : undefined} aria-label={`Profile size: ${SHEET_WORD[sheet]}`} title={grow ? 'Show the profile' : 'Profile size'} onClick={() => onSheet(NEXT_SHEET[sheet])}>
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d={grow ? 'M4 11.5 9 6.5l5 5' : 'M4 6.5 9 11.5l5-5'} />
         <path d={grow ? 'M3 3h12' : 'M3 15h12'} />
@@ -302,29 +295,66 @@ function XcTrack({ actions }: { actions: RouteActions }) {
   );
 }
 
-/** Routes closed lately, each as its outline and length; a tap brings it back. */
+/** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
+const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40], imperial: [10, 12, 15, 20, 25] };
+const MPH = 1.609344;
+
+/** Cruise speed: presets in a row, and − / + a shown unit for the rest. */
+function Speed({ kmh, units, onSpeed }: { kmh: number; units: UnitSystem; onSpeed(kmh: number): void }) {
+  const unit = units === 'imperial' ? MPH : 1, shown = Math.round(kmh / unit);
+  return (
+    <div class="route-speed" role="group" aria-label="Cruise speed">
+      <div class="route-speed-head">
+        <span class="route-pop-label">Speed</span>
+        <button type="button" aria-label="Slower" onClick={() => onSpeed((shown - 1) * unit)}>−</button>
+        <output>{speedText(kmh, units)}</output>
+        <button type="button" aria-label="Faster" onClick={() => onSpeed((shown + 1) * unit)}>+</button>
+      </div>
+      <div class="route-chips">
+        {SPEED_PRESETS[units].map(value => <button key={value} type="button" aria-pressed={shown === value} onClick={() => onSpeed(value * unit)}>{value}</button>)}
+      </div>
+    </div>
+  );
+}
+
+/** One route tool: its glyph over a one-word label. */
+function Tool({ glyph, label, title, disabled, narrow, danger, onClick }: { glyph: GlyphId; label: string; title?: string; disabled?: boolean; narrow?: boolean; danger?: boolean; onClick(): void }) {
+  return (
+    <button type="button" class={narrow ? 'route-narrow' : undefined} data-danger={danger ? '' : undefined} title={title ?? label} disabled={disabled} data-dismiss onClick={onClick}>
+      <Glyph id={glyph} width={22} height={22} /><span>{label}</span>
+    </button>
+  );
+}
+
+/** The last turnpoint back on the first: the route is a loop already. */
+const closed = (points: readonly Turnpoint[]) => points.length > 2 && points[0]!.lat === points.at(-1)!.lat && points[0]!.lon === points.at(-1)!.lon;
+
+/** When a recent route closed: today's clock time, else the weekday. */
+function savedWhen(ms: number | null): string {
+  if (ms === null) return '';
+  const at = new Date(ms), now = new Date();
+  return at.toDateString() === now.toDateString() ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : now.getTime() - ms < 6 * 86_400_000 ? WEEKDAYS[at.getDay()]! : at.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+/** Routes closed lately: the launch it starts on, its length and turnpoints, and when; a tap brings it back. */
 function Recent({ actions, units }: { actions: RouteActions; units: UnitSystem }) {
   const routes = actions.recent();
   if (!routes.length) return null;
   return (
-    <div class="route-row route-recent" role="group" aria-label="Recent routes">
+    <div class="route-recent" role="group" aria-label="Recent routes">
+      <span class="route-pop-label">Recent</span>
       {routes.map((route, i) => {
-        const length = cumulativeM(route).at(-1) ?? 0, label = distanceText(length, units);
+        const length = cumulativeM(route.points).at(-1) ?? 0, turnpoints = Math.max(0, route.points.length - 2), start = route.points[0]!;
+        const name = route.name ?? `${Math.abs(start.lat).toFixed(2)}°${start.lat < 0 ? 'S' : 'N'} ${Math.abs(start.lon).toFixed(2)}°${start.lon < 0 ? 'W' : 'E'}`;
         return (
-          <button key={i} type="button" aria-label={`Recent route, ${label}`} data-dismiss onClick={() => actions.openRecent(route)}>
-            <svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d={routeShape(route, 40, 24, 3)} /></svg>
-            <span>{label}</span>
+          <button key={i} type="button" data-dismiss onClick={() => actions.openRecent(route.points)}>
+            <span class="route-recent-start" aria-hidden="true"><Glyph id={closed(route.points) ? 'loop' : 'play'} width={12} height={12} /></span>
+            <span class="route-recent-name">{name}</span>
+            <span class="route-recent-meta">{distanceText(length, units)}{turnpoints ? ` · ${turnpoints} TP` : ''}</span>
+            <span class="route-recent-when">{savedWhen(route.savedMs)}</span>
           </button>
         );
       })}
     </div>
   );
-}
-
-/** A route's outline fitted into `w`×`h` with `pad`, north up. */
-function routeShape(route: readonly Turnpoint[], w: number, h: number, pad: number): string {
-  const k = Math.cos((route[0]?.lat ?? 0) * Math.PI / 180), xs = route.map(p => p.lon * k), ys = route.map(p => -p.lat);
-  const x0 = Math.min(...xs), y0 = Math.min(...ys), span = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) || 1;
-  const s = Math.min(w, h) - pad * 2, ox = (w - (Math.max(...xs) - x0) / span * s) / 2, oy = (h - (Math.max(...ys) - y0) / span * s) / 2;
-  return route.map((_, i) => `${i ? 'L' : 'M'}${(ox + (xs[i]! - x0) / span * s).toFixed(1)} ${(oy + (ys[i]! - y0) / span * s).toFixed(1)}`).join('');
 }

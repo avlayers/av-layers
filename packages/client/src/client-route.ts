@@ -27,10 +27,17 @@ export interface RouteSampleValues {
   readonly windMps: number | null;
   /** The star rating's hazard at this hour, or null. */
   readonly hazard: StarFactor | null;
+  /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
+  readonly surfaceTempC: number | null;
+  readonly dewPointC: number | null;
+  readonly cloudCoverPercent: number | null;
+  readonly lowCloudPercent: number | null;
+  readonly precipMmHr: number | null;
 }
 
 export const ROUTE_SAMPLE_LAYERS = [
-  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason'
+  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason',
+  'sfc-temp-c', 'sfc-dewpoint-c', 'cloud-cover-total', 'cloud-cover-low', 'precip-rate'
 ] as const satisfies readonly LayerId[];
 
 export function routeSampleValues(frame: FrameSample): RouteSampleValues {
@@ -50,6 +57,8 @@ export function routeSampleValues(frame: FrameSample): RouteSampleValues {
     cloudBaseM: support & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED) ? read('surface-lcl-msl') : null,
     overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
-    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard,
+    surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
+    lowCloudPercent: read('cloud-cover-low'), precipMmHr: read('precip-rate')
   };
 }
