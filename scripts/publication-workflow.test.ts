@@ -8,13 +8,13 @@ import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
-const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), reader: vi.fn() }));
+const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), capability: vi.fn(), reader: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
   completeForecastControlShard: async (_store: unknown, _plan: unknown, _shard: unknown, _path: unknown, build: () => Promise<string>) => { await build(); }
 }));
-vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiReaderDigest: fake.reader }));
+vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiHasCapability: fake.capability, apiReaderDigest: fake.reader }));
 vi.mock('../apps/batch/src/parallel.js', () => ({ createForecastPlan: fake.plan, readBuildPlan: fake.readPlan, buildForecastShard: fake.shard, finalizeForecastBuild: fake.finalize, verifyBuildReceipts: fake.verifyReceipts }));
 vi.mock('../apps/batch/src/providers.js', async () => {
   const { sourceCycle } = await import('../apps/batch/src/source.js');
@@ -145,17 +145,17 @@ it.each([
   { wind: 'true', coarse: 'true', capable: false, expected: { numericWind: true }, probed: true },
   { wind: 'true', coarse: 'false', capable: true, expected: { numericWind: true }, probed: false },
   { wind: 'false', coarse: 'true', capable: true, expected: {}, probed: false }
-])('plans a coarse raster only when opted in, numeric, and read alike by the API ($wind/$coarse/$capable)', async ({ wind, coarse, capable, expected, probed }) => {
+])('plans a coarse raster only when opted in, numeric, and served by the API ($wind/$coarse/$capable)', async ({ wind, coarse, capable, expected, probed }) => {
   vi.stubEnv('AV_NUMERIC_WIND', wind); vi.stubEnv('AV_COARSE_RASTER', coarse);
-  if (!capable) fake.reader.mockResolvedValue('f'.repeat(64));
+  fake.capability.mockReset().mockResolvedValue(capable);
   await planForecast();
   const options = fake.plan.mock.calls.at(-1)![1];
   expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: undefined, coarseRaster: undefined, ...expected });
-  expect(fake.reader).toHaveBeenCalledTimes(probed ? 1 : 0);
-  if (probed) expect(fake.reader).toHaveBeenCalledWith(new URL('https://api.example'), 'gfs', { signal: expect.any(AbortSignal) });
+  expect(fake.capability).toHaveBeenCalledTimes(probed ? 1 : 0);
+  if (probed) expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), 'artifact-max-zoom', { signal: expect.any(AbortSignal) });
 });
 it.each([[undefined, 'unreachable or reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
-  const validate = () => validated(manifest);
+  const validate = () => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
   validate(); fake.reader.mockReset().mockResolvedValue(digest);
   await expect(finalizeAndPublish()).rejects.toThrow(message);
   expect(fake.reader).toHaveBeenCalledWith(new URL('https://api.example'), 'gfs', { signal: expect.any(AbortSignal) });
@@ -163,6 +163,15 @@ it.each([[undefined, 'unreachable or reports no reader for gfs'], ['f'.repeat(64
   validate(); fake.reader.mockResolvedValue(await readerDigest(getProduct('gfs')!));
   await finalizeAndPublish();
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
+});
+it('refuses to publish coarse raster archives to an API that does not serve them', async () => {
+  const coarse = { ...manifest, artifacts: manifest.artifacts.map(artifact => ({ ...artifact, maxZoom: 0 })) };
+  validated(coarse); fake.capability.mockReset().mockResolvedValue(false);
+  await expect(finalizeAndPublish()).rejects.toThrow('does not serve coarse raster archives');
+  expect(fake.publish).not.toHaveBeenCalled();
+  validated(coarse); fake.capability.mockResolvedValue(true);
+  await finalizeAndPublish();
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', coarse, expect.anything());
 });
 
 it.each(MODEL_IDS)('passes the same global catalog pin for configured %s zones', async model => {

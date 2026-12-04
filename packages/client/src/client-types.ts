@@ -49,4 +49,3 @@ export interface PointSeriesLoader {
   }): Promise<PointSeries>;
   dispose(): void;
 }
-
