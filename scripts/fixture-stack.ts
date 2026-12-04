@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 export interface FixtureStack {
   readonly baseUrl: string;
   readonly apiUrl: string;
+  /** The served production build, for a `built` stack. */
+  readonly outDir?: string;
   close(): Promise<void>;
 }
 
@@ -66,8 +68,10 @@ export async function prepareFixtureData(): Promise<FixtureData> {
   };
 }
 
-/** Start the API and preview from `repoRoot` (default: this checkout) against seeded fixture data. */
-/** `built` serves a production build through `vite preview`, so the service worker runs. */
+/**
+ * Start the API and preview from `repoRoot` (default: this checkout) against seeded fixture data.
+ * `built` serves a production build through `vite preview`, so the service worker runs.
+ */
 export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT, built = false): Promise<FixtureStack> {
   const children: ChildProcess[] = [];
   const terminate = (signal: NodeJS.Signals) => {
@@ -106,7 +110,7 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
       waitForHttp(`http://127.0.0.1:${apiPort}/healthz`, deadline),
       waitForHttp(`http://127.0.0.1:${webPort}/`, deadline)
     ]);
-    return { baseUrl: `http://127.0.0.1:${webPort}`, apiUrl: `http://127.0.0.1:${apiPort}`, close };
+    return { baseUrl: `http://127.0.0.1:${webPort}`, apiUrl: `http://127.0.0.1:${apiPort}`, ...(built ? { outDir } : {}), close };
   } catch (error) {
     await close();
     throw error;

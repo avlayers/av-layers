@@ -20,22 +20,27 @@ repository's patched `minimatch` override.
 - The `serviceWorker` plugin in [vite.config.ts](../../apps/preview/vite.config.ts)
   builds it after the app and passes the precache list: the page, web manifest
   and icons by content hash, and every hashed script and stylesheet.
-- The page comes from the network first, so a deploy shows on the next load,
-  and from the precache after 2.5 s, on failure or offline. Hashed assets come
-  from the precache.
-- A new worker activates once every tab of the old one has closed. It never
-  takes over an open page.
+- The page comes from the network, so a deploy shows on the next load, and
+  from the precache on a network failure, a 5xx or after 2.5 s. Hashed assets
+  come from the precache.
+- A new worker waits until every tab of the old one has closed. On first
+  install it claims the page that registered it.
 - [worker-registration.ts](../../apps/preview/src/features/packs/worker-registration.ts)
-  registers the worker after the first forecast is drawn. `/sw-off.json` with
-  `{"off": true}` unregisters it and deletes its caches and database on the
-  next load.
+  registers the worker after the first forecast is drawn.
+- `/sw-off.json` with `{"off": true}` is the kill switch. The worker reads it
+  on every page load and unregisters itself and deletes its caches; the page
+  stops registering it. A worker too broken to do that is replaced by
+  deploying an `sw.js` that unregisters on activation.
+- `/404.html` makes Cloudflare Pages answer 404 for a missing file, so a
+  precache install during a deploy fails cleanly and retries.
 - Only `apps/preview/src/sw` and `apps/preview/src/features/packs` use
-  `caches`, `indexedDB` or `navigator.serviceWorker`.
+  `caches`, `indexedDB` or `navigator.serviceWorker`; `pnpm lint` enforces it.
 
 ## Consequences
 
-- The precache list is ours: a new static file the shell needs offline joins
-  the list in the plugin.
+- The precache list is ours: everything the page's import graph reaches, the
+  worker scripts, the web manifest and icons. Another static file the shell
+  needs offline joins the list in the plugin.
 - Development (`vite`) runs without the worker. `pnpm smoke:packs` checks it
   against a production build of the fixture.
 - A long-lived tab keeps its worker until it closes.

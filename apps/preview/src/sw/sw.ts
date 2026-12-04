@@ -1,33 +1,46 @@
 /// <reference lib="webworker" />
-// The app's service worker: the precached shell now; held forecast builds join it (docs/decisions/0006).
+// The app's service worker: the precached shell now; held forecast builds join it (docs/decisions/0006-service-worker.md).
 import { setCacheNameDetails } from 'workbox-core';
 import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
 
-declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<string | { url: string; revision: string | null }> };
+declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
-const SHELL = '/index.html', SHELL_WAIT_MS = 2_500;
+const SHELL = '/index.html', SHELL_WAIT_MS = 2_500, KILL_DELAY_MS = 2_000;
+/**
+ * Pages the network answered. Their hashed assets come from the browser's HTTP cache as without a
+ * worker; pages served the precached shell, and any page after a worker restart, get them from the precache.
+ */
+const networkPages = new Set<string>();
 
 setCacheNameDetails({ prefix: 'av', precache: 'shell', suffix: 'v1' });
 precache(self.__WB_MANIFEST);
 
 self.addEventListener('activate', event => {
-  // A worker activates with no open page except on first install, where claiming lets that page download packs.
+  // Claiming lets the page that installed the worker download packs without a reload.
   event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.enable()]));
 });
 
-/** The page from the network, so a deploy shows on the next load; the precached shell after `SHELL_WAIT_MS`, on failure or offline. */
+/** Removes this worker and its caches when `/sw-off.json` says `{"off": true}`. Runs on every page load, whatever the page's own scripts do. */
+async function killSwitch(): Promise<void> {
+  try {
+    const { off } = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
+    if (off !== true) return;
+    await self.registration.unregister();
+    for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
+  } catch { /* unreachable or not JSON: the worker stays */ }
+}
+
+/** The page from the network, so a deploy shows on the next load; the precached shell on a network failure, a 5xx or after `SHELL_WAIT_MS`. */
 async function shell(event: FetchEvent): Promise<Response> {
-  const cached = async () => (await matchPrecache(SHELL)) ?? Response.error();
-  if (!self.navigator.onLine) return cached();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const network = (async () => (await event.preloadResponse as Response | undefined) ?? fetch(event.request))();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const response = await Promise.race([network, new Promise<null>(resolve => { timer = setTimeout(resolve, SHELL_WAIT_MS, null); })]);
-    if (response?.ok) return response;
-  } catch { /* offline or unreachable: the precached shell answers */ }
+    // Redirects (opaque to the worker) and client errors are the server's answer.
+    if (response && (response.type === 'opaqueredirect' || response.status < 500)) { networkPages.add(event.resultingClientId); return response; }
+  } catch { /* offline or unreachable */ }
   finally { clearTimeout(timer); }
-  network.catch(() => {});
-  return cached();
+  return (await matchPrecache(SHELL).catch(() => undefined)) ?? network;
 }
 
 self.addEventListener('fetch', event => {
@@ -36,8 +49,12 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    if (url.pathname === '/' || url.pathname === SHELL) event.respondWith(shell(event));
-    return;
+    if (url.pathname !== '/' && url.pathname !== SHELL) return;
+    const page = shell(event);
+    event.respondWith(page);
+    // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
+    event.waitUntil(page.then(() => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)), () => {}).then(killSwitch));
+  } else if (!networkPages.has(event.clientId) && getCacheKeyForURL(url.pathname)) {
+    event.respondWith(matchPrecache(url.pathname).catch(() => undefined).then(hit => hit ?? fetch(request)));
   }
-  if (getCacheKeyForURL(url.pathname)) event.respondWith(matchPrecache(url.pathname).then(hit => hit ?? fetch(request)));
 });

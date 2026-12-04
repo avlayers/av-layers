@@ -1,7 +1,7 @@
 // Size of an offline pack: the map-data chunks `packTiles` lists for a box, fetched as the app's spans.
 // Usage: node --import tsx scripts/pack-size.ts --bbox west,south,east,north [--models gfs,icon-eu] [--detail west,south,east,north]
-//   [--frames 3] [--api https://windy-av-api-production.jdorrance.workers.dev]
-// Fetches `--frames` evenly spaced frames per model (0 = every frame) and scales to the whole run.
+//   [--frames 5] [--api https://windy-av-api-production.jdorrance.workers.dev]
+// Fetches `--frames` frames spread over the run per model (0 = every frame) and scales to the whole run.
 // Prints one row per model and kind: requests, wire bytes and stored bytes for the run.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -19,7 +19,7 @@ const box = (value: string | undefined): GeographicBounds | undefined => {
   return parts as unknown as GeographicBounds;
 };
 const api = (arg('api') ?? 'https://windy-av-api-production.jdorrance.workers.dev').replace(/\/+$/, '');
-const bounds = box(arg('bbox')), detail = box(arg('detail')), sample = Number(arg('frames') ?? 3);
+const bounds = box(arg('bbox')), detail = box(arg('detail')), sample = Number(arg('frames') ?? 5);
 if (!bounds) throw new Error('Pass --bbox west,south,east,north');
 
 const body = async (url: string): Promise<Uint8Array> => new Uint8Array((await run('curl', ['-sf', '--compressed', url], { encoding: 'buffer', maxBuffer: 64 << 20 })).stdout);
@@ -49,7 +49,7 @@ for (const model of models) {
   const layout = parseFrameLayout(await body(`${root}/data-layout`));
   const tiles = packTiles(layout, { native, fine }, bounds, detail ? { detail: [detail] } : {}), spans = packSpans(tiles);
   const frames = manifest.frames.slice(0, manifest.mapFrameCount ?? manifest.frames.length);
-  const picked = sample > 0 && sample < frames.length ? Array.from({ length: sample }, (_, index) => frames[Math.round(index * (frames.length - 1) / Math.max(1, sample - 1))]!) : frames;
+  const picked = sample > 0 && sample < frames.length ? Array.from({ length: sample }, (_, index) => frames[Math.floor((index + 0.5) * frames.length / sample)]!) : frames;
   const started = Date.now();
   const fetched = await pool(picked.flatMap(frame => spans.map(span => ({ frame: frame.id, span }))), 8, async ({ frame, span }) =>
     ({ kind: span.kind, wire: await wire(`${root}/data/${frame}/${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`) }));

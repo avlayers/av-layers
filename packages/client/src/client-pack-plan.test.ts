@@ -35,6 +35,12 @@ it('holds every height of the finest wind overview and native wind only for deta
   const finest = layout.overview![0]!.stride, shape = windOverviewLayout(native, finest), covered = tilesForBounds(native, pack, 32 * finest, 2 * finest)!;
   expect(ids(`overview-${finest}`)).toEqual(Array.from({ length: WIND_OVERVIEW_MODES }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
   expect(tiles.some(tile => tile.kind.startsWith('overview-') && tile.kind !== `overview-${finest}`)).toBe(false);
+  // A pack too wide for 64 tiles of a level also holds the next one, which a view of the whole pack loads.
+  const big: Grid = { ...native, width: 8192, height: 4096, dx: 0.01, dy: 0.01 }, box: GeographicBounds = [1, 1, 60, 39];
+  const strides = overviewStrides(big), fits = strides.findIndex(stride => tilesForBounds(big, box, 32 * stride, 2 * stride) !== null);
+  const kinds = new Set(packTiles({ ...layout, overview: strides.map(stride => ({ stride, shards })), fields: [] }, { native: big, fine }, box).map(tile => tile.kind).filter(kind => kind.startsWith('overview-')));
+  expect(fits).toBeGreaterThan(0);
+  expect([...kinds].sort()).toEqual(strides.slice(0, fits + 1).map(stride => `overview-${stride}`).sort());
   expect(ids('wind')).toEqual(tilesForBounds(native, [4.9, 2.9, 5.1, 3.1], 16, 2));
   expect(packTiles(layout, { native, fine }, pack).some(tile => tile.kind === 'wind')).toBe(false);
 });
@@ -46,4 +52,8 @@ it('groups chunks into the transport spans', () => {
     expect(Math.floor(span.first / spanStripe(span.bytes))).toBe(Math.floor(span.last / spanStripe(span.bytes)));
     expect((span.last - span.first + 1) * span.bytes).toBeLessThanOrEqual(1024 * 1024);
   }
+});
+
+it('rejects a box wider than half the globe', () => {
+  expect(() => packTiles(layout, { native, fine }, [-91, 0, 90, 10])).toThrow(RangeError);
 });

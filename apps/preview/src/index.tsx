@@ -43,7 +43,6 @@ try {
   activeApp = app;
   render(<App store={app.store} commands={app.commands} />, root);
   app.start(root);
-  void import('./features/packs/worker-registration').then(({ registerWorkerWhenPresented }) => registerWorkerWhenPresented());
   if (new URLSearchParams(search).has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
 } catch (error) { showError(error); }
 

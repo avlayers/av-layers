@@ -2,7 +2,7 @@ import preact from '@preact/preset-vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
@@ -68,11 +68,22 @@ function serviceWorker(): Plugin {
     name: 'service-worker',
     apply: 'build',
     configResolved(resolved) { config = resolved; },
-    async closeBundle() {
+    async writeBundle(_options, bundle) {
+      const page = Object.values(bundle).find(item => item.type === 'chunk' && item.facadeModuleId === fileURLToPath(new URL('index.html', import.meta.url)));
+      if (!page) return;
+      // Everything the page can load: its chunks and their styles, and the worker scripts, which the bundle emits as assets.
+      const files = new Set<string>(), visit = (file: string) => {
+        const item = bundle[file];
+        if (files.has(file) || item?.type !== 'chunk') return;
+        files.add(file);
+        for (const style of item.viteMetadata?.importedCss ?? []) files.add(style);
+        for (const next of [...item.imports, ...item.dynamicImports]) visit(next);
+      };
+      visit(page.fileName);
+      for (const item of Object.values(bundle)) if (item.type === 'asset' && /\.js$/.test(item.fileName)) files.add(item.fileName);
       const dist = resolve(config.root, config.build.outDir);
       const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
-      const assets = (await readdir(join(dist, 'assets'))).filter(file => /\.(?:js|css)$/.test(file) && !file.startsWith('windgram-fixtures')).sort();
-      const precache = [...await Promise.all(['index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...assets.map(file => ({ url: `/assets/${file}`, revision: null }))];
+      const precache = [...await Promise.all(['index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...[...files].sort().map(file => ({ url: `/${file}`, revision: null }))];
       await build({
         configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
         define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
@@ -85,7 +96,7 @@ function serviceWorker(): Plugin {
 }
 
 /** gzip budget for the service worker script. */
-const SW_BUDGET_BYTES = 12_000;
+const SW_BUDGET_BYTES = 8_000;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -101,7 +112,7 @@ function swBudget(limit: number): Plugin {
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_000, firstForecast: 742_000, lazy: 157_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 9_850, firstForecast: 22_100, lazy: 4_450 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_000, firstForecast: 742_000, lazy: 156_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 9_850, firstForecast: 22_100, lazy: 4_450 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

@@ -1,3 +1,4 @@
+import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
@@ -75,6 +76,7 @@ export function createPreviewApp(options: {
 
   function start(root: HTMLElement): void {
     if (live.map || state.destroyed) return;
+    registerWorkerWhenPresented();
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
