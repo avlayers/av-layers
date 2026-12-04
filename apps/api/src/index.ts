@@ -32,10 +32,10 @@ import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
-import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_TILES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
-import { frameLayout, windChunk, windFrame } from './wind-data';
+import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
+import { frameLayout, windChunk, windFrame, windSpanBytes } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
-import { Problem, fail, query, response, json, finish, cached, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
+import { Problem, fail, query, response, json, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
 
 type Env = {
@@ -113,7 +113,7 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   await next();
 };
 for (const path of ['sample', 'samples', 'profile', 'route-pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
-for (const path of ['data-layout', 'data/:frame', 'data/:frame/:kind/:tile']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
+for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 const problemSchema = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() });
 const problemResponses = {
@@ -383,6 +383,17 @@ app.openAPIRegistry.registerPath(
 app.openAPIRegistry.registerPath(
   createRoute({
     method: 'get',
+    path: '/v1/models/{model}/runs/{buildId}/data/{frame}/pack',
+    request: { params: z.object({ model: param, buildId: param, frame: param }), query: z.object({ spans: z.string() }) },
+    responses: {
+      200: { description: 'The named chunk spans of one frame (`kind:first-last`, comma separated), verified and joined in order', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
+      ...problemResponses
+    }
+  })
+);
+app.openAPIRegistry.registerPath(
+  createRoute({
+    method: 'get',
     path: '/v1/models/{model}/runs/{buildId}/data-layout',
     request: { params: z.object({ model: param, buildId: param }), query: z.object({}) },
     responses: {
@@ -409,14 +420,54 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame', async c => {
   }));
 });
 
+/** A chunk span as its URL names it (`kind`, then `tile` or `first-last`), or a 400. */
+function chunkSpan(kind: string, tile: string): { kind: string; start: number; count: number } {
+  const span = /^(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(tile), start = span ? Number(span[1]) : -1, end = span ? Number(span[2] ?? span[1]) : -1;
+  if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= WIND_SPAN_MAX_TILES || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
+  return { kind, start, count: end - start + 1 };
+}
+/** R2 reads one frame pack keeps in flight: a dozen packs at once stay well inside the isolate's read queue. */
+const PACK_READS = 3;
+/**
+ * `GET …/data/{frame}/pack?spans=kind:first-last,…`: the named chunk spans of one frame, verified as single spans are and
+ * joined in the order asked. A download reads a frame in one request, and the frame's descriptor and indexes once.
+ * 404 when any chunk is absent: the caller reads that frame span by span.
+ */
+app.get('/v1/models/:model/runs/:buildId/data/:frame/pack', async c => {
+  const url = new URL(c.req.url);
+  query(url, ['spans']);
+  const frame = validateId(requiredParam(c, 'frame')), named = url.searchParams.get('spans') ?? '', list = named.split(',');
+  if (named.length > 2048 || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid wind pack');
+  const spans = list.map(item => { const at = item.indexOf(':'); return chunkSpan(item.slice(0, Math.max(0, at)), item.slice(at + 1)); });
+  const { entry, manifest: m } = await pinnedBuild(c);
+  return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { spans: named }), m.expiresAt, c.executionCtx, async () => {
+    // Sized from the descriptor before any chunk is read.
+    const bytes = await windSpanBytes(c.env.BUCKET, m, entry, frame, spans, c.executionCtx, c.req.raw.signal);
+    if (bytes > WIND_PACK_MAX_BYTES) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
+    const body = new Uint8Array(bytes), parts: Uint8Array[] = new Array(spans.length), failed = new AbortController(), reads = AbortSignal.any([c.req.raw.signal, failed.signal]);
+    let next = 0;
+    // The first failed read stops the others.
+    await Promise.all(Array.from({ length: Math.min(PACK_READS, spans.length) }, async () => {
+      try {
+        while (next < spans.length) {
+          const index = next++, span = spans[index]!, part = await windChunk(c.env.BUCKET, m, entry, frame, span.kind, span.start, c.executionCtx, reads, span.count);
+          parts[index] = part;
+        }
+      } catch (error) { failed.abort(error); throw error; }
+    }));
+    let offset = 0;
+    for (const part of parts) { if (offset + part.byteLength > bytes) fail(503, 'publication-invalid', 'Wind pack size mismatch'); body.set(part, offset); offset += part.byteLength; }
+    if (offset !== bytes) fail(503, 'publication-invalid', 'Wind pack size mismatch');
+    return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(named))}`);
+  })));
+});
+
 app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
   query(new URL(c.req.url), []);
-  const frame = validateId(requiredParam(c, 'frame')), kind = requiredParam(c, 'kind'), span = /^(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(requiredParam(c, 'tile'));
-  const start = span ? Number(span[1]) : -1, end = span ? Number(span[2] ?? span[1]) : -1;
-  if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= WIND_SPAN_MAX_TILES || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
+  const frame = validateId(requiredParam(c, 'frame')), { kind, start, count } = chunkSpan(requiredParam(c, 'kind'), requiredParam(c, 'tile'));
   const { entry, manifest: m } = await pinnedBuild(c);
   return gzipOnSend(edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
-    const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, end - start + 1);
+    const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, count);
     return response(chunk as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, chunk.etag);
   })));
 });

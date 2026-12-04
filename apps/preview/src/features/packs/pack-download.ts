@@ -2,13 +2,13 @@ import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } 
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
 import { ROUTE_PACK_SIDE, routePackDays, routePackSurface } from '@av/contracts/route-pack';
-import { parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
+import { parseFrameLayout, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { ASSET_CACHE, buildCache, fromApi, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, fromApi, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -16,7 +16,7 @@ const PACK_MODELS = 3;
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput, to the count past which
  * production gained nothing (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
-const API_LANES = { min: 6, max: 16 }, ASSET_LANES = 4;
+const API_LANES = { min: 6, max: 12 }, ASSET_LANES = 4;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 /** Stored bytes per raw chunk byte (docs/preview-performance.md). */
@@ -83,12 +83,12 @@ const FRESH: RequestInit = { cache: 'no-store' };
 
 async function loadRun(deps: ApiDeps, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
   const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/latest?expand=manifest`;
-  const latest = await deps.fetch(latestUrl, { ...FRESH, signal });
+  const latest = await ask(deps, latestUrl, signal);
   if (!latest.ok) throw new Error(`latest ${latest.status}`);
   const { manifest } = projectClientManifest(((await latest.clone().json()) as { manifest: unknown }).manifest);
   const root = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/runs/${encodeURIComponent(manifest.buildId)}`;
   if (!manifest.mapData) return { entry, root, latestUrl, latest, manifest, layout: null };
-  const response = fromApi(await deps.fetch(`${root}/data-layout`, { ...FRESH, signal }));
+  const response = await ask(deps, `${root}/data-layout`, signal);
   // A run without a shared layout holds no map data to pack; any other failure is the network's.
   if (response.status !== 404 && !response.ok) throw new Error(`layout ${response.status}`);
   return { entry, root, latestUrl, latest, manifest, layout: response.ok ? parseFrameLayout(new Uint8Array(await response.arrayBuffer())) : null };
@@ -167,7 +167,7 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
 }
 
 async function catalogOf(deps: ApiDeps, signal: AbortSignal): Promise<{ text: string; models: CatalogEntry[] }> {
-  const response = await deps.fetch(`${deps.api}/v1/catalog`, { ...FRESH, signal });
+  const response = await ask(deps, `${deps.api}/v1/catalog`, signal);
   if (!response.ok) throw new Error(`catalog ${response.status}`);
   const text = await response.text();
   return { text, models: (JSON.parse(text) as { models: CatalogEntry[] }).models };
@@ -199,27 +199,50 @@ export function createEstimator(deps: ApiDeps): (pack: Pick<Pack, 'bounds' | 'de
   };
 }
 
+const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * span.bytes;
+/**
+ * What one frame-pack request asks for: spans under the API's `WIND_PACK_MAX_SPANS`, bytes at half its `WIND_PACK_MAX_BYTES`
+ * (the API holds each response several times over, and every lane asks at once), and a query its 2,048-character limit takes.
+ */
+const PACK_SPANS = 24, PACK_BYTES = WIND_PACK_MAX_BYTES / 2, PACK_QUERY = 1_800;
+/** A busy API (503, 429) is asked again after this long, then four times as long, `BUSY_TRIES` times in all. */
+const BUSY_MS = 400, BUSY_TRIES = 4;
+
+/** Fetches from the API past the worker, asking again while it answers that it is busy. */
+async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const response = fromApi(await deps.fetch(url, { ...FRESH, signal }));
+    if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
+    void response.body?.cancel().catch(() => {});
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, BUSY_MS * 4 ** (attempt - 1) * (1 + Math.random()));
+      const stop = () => { clearTimeout(timer); reject(signal.reason as Error); };
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+    });
+  }
+}
 const spanPath = (span: PackSpan): string => `${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`;
 
 /** Stores every document and chunk of `plan` not yet stored. */
 async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: AbortSignal, step: () => void): Promise<void> {
   const cache = await deps.caches.open(buildCache(plan.build.buildId)), { buildId } = plan.build;
   await cache.put(plan.latestUrl, plan.latest.clone()).catch(quota);
-  const work: Array<(signal: AbortSignal) => Promise<void>> = plan.documents.map(url => async lane => {
+  const work: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = plan.documents.map(url => ({ steps: 1, run: async lane => {
     if (await cache.match(url)) return;
-    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: lane }));
+    const response = await ask(deps, url, lane);
     if (!response.ok) throw new Error(`${response.status} ${url}`);
     await cache.put(url, response).catch(quota);
-  });
-  for (const url of plan.extras) work.push(async lane => {
+  } }));
+  for (const url of plan.extras) work.push({ steps: 1, run: async lane => {
     if (await cache.match(url)) return;
-    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: lane }));
+    const response = await ask(deps, url, lane);
     if (response.ok) await cache.put(url, response).catch(quota);
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${url}`);
-  });
+  } });
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
-    const response = fromApi(await deps.fetch(`${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, { ...FRESH, signal: lane }));
+    const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, lane);
     if (response.status === 404) return false;
     if (!response.ok) throw new Error(`${response.status} ${response.url}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -228,14 +251,41 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     return true;
   };
   const held = await storedTiles(deps.store, buildId);
-  for (const frame of plan.frames) for (const span of plan.spans) work.push(async lane => {
-    const missing: number[] = [];
-    for (let tile = span.first; tile <= span.last; tile++) if (!held.has(tileKey(frame, span.kind, tile))) missing.push(tile);
-    if (!missing.length || await store(frame, span, lane) || span.first === span.last) return;
-    // A span answers 404 when any chunk of it is absent: the rest come one by one, as the map fetches them.
-    for (const tile of missing) await store(frame, { ...span, first: tile, last: tile }, lane);
-  });
-  await pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, signal, async (item, lane) => { await item(lane); step(); });
+  /** A span's chunks one request at a time when the span itself is refused: it answers 404 when any chunk of it is absent. */
+  const single = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<void> => {
+    if (await store(frame, span, lane)) return;
+    for (let tile = span.first; tile <= span.last && span.first !== span.last; tile++) if (!held.has(tileKey(frame, span.kind, tile))) await store(frame, { ...span, first: tile, last: tile }, lane);
+  };
+  // An API without frame packs does not know the route: the rest of the run then asks span by span.
+  let packed = true;
+  for (const frame of plan.frames) {
+    const missing = plan.spans.filter(span => { for (let tile = span.first; tile <= span.last; tile++) if (!held.has(tileKey(frame, span.kind, tile))) return true; return false; });
+    if (missing.length < plan.spans.length) work.push({ steps: plan.spans.length - missing.length, run: async () => {} });
+    // One request reads a frame's spans together, up to the API's limits.
+    for (let from = 0; from < missing.length;) {
+      let to = from, bytes = 0, query = 0;
+      while (to < missing.length && to - from < PACK_SPANS && (bytes += spanBytes(missing[to]!)) <= PACK_BYTES && (query += spanPath(missing[to]!).length + 1) <= PACK_QUERY) to++;
+      const batch = missing.slice(from, Math.max(to, from + 1));
+      from += batch.length;
+      work.push({ steps: batch.length, run: async lane => {
+        if (packed && batch.length > 1) {
+          const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/pack?spans=${batch.map(span => spanPath(span).replace('/', ':')).join()}`, lane);
+          if (response.ok) {
+            const all = new Uint8Array(await response.arrayBuffer());
+            if (all.length !== batch.reduce((sum, span) => sum + spanBytes(span), 0)) throw new Error(`Short pack ${response.url}`);
+            let offset = 0;
+            await writeFrame(deps.store, buildId, frame, batch.map(span => ({ kind: span.kind, first: span.first, span: all.subarray(offset, offset += spanBytes(span)), tileBytes: span.bytes }))).catch(quota);
+            return;
+          }
+          if (response.status !== 404 && response.status !== 400) throw new Error(`${response.status} ${response.url}`);
+          // `not-found` is the route itself; any other refusal is this frame's, which lacks a chunk.
+          if (await response.json().then((problem: { title?: unknown }) => problem.title === 'not-found', () => false)) packed = false;
+        }
+        for (const span of batch) await single(frame, span, lane);
+      } });
+    }
+  }
+  await pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, signal, async (item, lane) => { await item.run(lane); for (let count = item.steps; count > 0; count--) step(); });
 }
 
 /**

@@ -350,6 +350,17 @@ it('sets edge cache revalidation on frame descriptors and validates multi-tile c
   const liftRes = await call(`${base}/lift-2/0`);
   expect(liftRes.status).toBe(200);
   expect((await liftRes.arrayBuffer()).byteLength).toBe(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES);
+  // A frame pack is its spans, verified and joined in the order asked.
+  const windBytes = new Uint8Array(await spanRes.arrayBuffer()), liftBytes = new Uint8Array(await (await call(`${base}/lift-2/0`)).arrayBuffer());
+  const packRes = await call(`${base}/pack?spans=lift-2:0,wind:0-0`);
+  expect(packRes.status, await packRes.clone().text()).toBe(200);
+  expect(packRes.headers.get('content-encoding')).toBe('gzip');
+  expect(new Uint8Array(await packRes.arrayBuffer())).toEqual(Uint8Array.from([...liftBytes, ...windBytes]));
+  for (const spans of ['', 'wind', 'wind:2-1', 'lifts-2:0', 'wind:0;fine:0', Array.from({ length: 33 }, () => 'wind:0').join()]) expect((await call(`${base}/pack?spans=${spans}`)).status, spans).toBe(400);
+  expect((await call(`${base}/pack`)).status).toBe(400);
+  expect((await call(`${base}/pack?spans=wind:0&x=1`)).status).toBe(400);
+  // An absent chunk fails the whole pack.
+  expect((await call(`${base}/pack?spans=wind:0,wind:511`)).status).toBe(404);
   for (const path of [`${base}/lift-02/0`, `${base}/lift-0/0`, `${base}/lifts-2/0`, `${base}/wind/511-512`, `${runs}/data/${'f'.repeat(129)}`]) {
     expect((await call(path)).status).toBe(400);
   }
