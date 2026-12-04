@@ -446,5 +446,6 @@ export class ApiClient {
         }
       }
     }
+    assertNotExpired(payload.expiresAt, this.now());
   }
 }
