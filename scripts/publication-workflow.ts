@@ -15,10 +15,10 @@ import { getForecastProvider } from '../apps/batch/src/providers.js';
 import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/source.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
+import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
 import { localPath, sha256, type ValidatedBuild } from '../apps/batch/src/validate.js';
 import { apiReaderDigest, validateApiBaseUrl, verifyPublishedForecast } from './smoke-api.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
-import { terrainCatalogInput } from './terrain-inputs.js';
 import pRetry from 'p-retry';
 
 const TERRAIN_ATTEMPTS = 3;
@@ -36,7 +36,6 @@ export const PUBLISHER_SCRIPTS = [
   'scripts/publication-workflow.ts',
   'scripts/setup-pmtiles.mjs',
   'scripts/smoke-api.ts',
-  'scripts/terrain-inputs.ts',
   'scripts/workflow-models.ts'
 ] as const;
 /** Workflow files that run a forecast build: the caller, the reusable model workflow and the shared setup action. */
@@ -224,7 +223,7 @@ export function configuredWholeDomain(model: string, env: NodeJS.ProcessEnv, sto
   if (factor === undefined || !Number.isSafeInteger(factor) || factor < 1) throw new Error(`Invalid terrain subdivision factor for ${model}`);
   const catalog = env.TERRAIN_CATALOG_REF;
   if (!catalog) throw new Error(`TERRAIN_CATALOG_REF is required for configured whole-domain ${model} build`);
-  return { catalogRef: terrainCatalogInput(catalog), storage: store };
+  return { catalogRef: parseJson(Buffer.from(catalog), terrainAssetSchema, 16 * 1024), storage: store };
 }
 
 async function publishedTerrainRef(store: ObjectStorage, model: string, signal?: AbortSignal) {
