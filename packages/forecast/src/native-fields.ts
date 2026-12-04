@@ -8,7 +8,7 @@ import {
   deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starReasonCode,
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
-import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC } from '@av/thermodynamics';
+import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
 import type { GridField } from './sampler.js';
@@ -17,6 +17,7 @@ import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
 import { convergencePass } from './convergence.js';
 import { starRatingPass } from './star-rating.js';
 
+const { kelvinOffset: K, pascalsPerHectopascal: PA } = THERMODYNAMIC_CONSTANTS;
 const number = (n: number): number | null => Number.isFinite(n) ? n : null;
 const at = (field: AuxField | undefined, i: number): number | null => field && !field.missing[i] ? number(field.values[i]!) : null;
 const read = (values: Float32Array, missing: Uint8Array, i: number): number => missing[i] ? NaN : values[i]!;
@@ -32,8 +33,8 @@ function columnReader(frame: NormalizedFrame, includeLevels = true) {
   const input: NativeDiagnosticInput = { terrainM: NaN, surfaceTemperatureC: NaN, levels };
   const readColumn = (i: number): number => {
     const terrain = read(frame.terrainM, frame.missing.terrain, i);
-    const pressure = read(frame.surfacePressurePa, frame.missing.surfacePressure, i) / 100;
-    const temperature = read(frame.temp2mK, frame.missing.temp2m, i) - 273.15;
+    const pressure = read(frame.surfacePressurePa, frame.missing.surfacePressure, i) / PA;
+    const temperature = read(frame.temp2mK, frame.missing.temp2m, i) - K;
     const aux = (id: AuxSurfaceId) => at(frame.auxSurface?.[id], i);
     const dewpoint = dewPointFromSpecificHumidityC(readSurfaceSpecificHumidityKgKg(frame, i), pressure);
     input.terrainM = terrain; input.surfaceTemperatureC = temperature; input.surfaceDewPointC = number(dewpoint); input.surfacePressureHpa = number(pressure);
@@ -42,10 +43,10 @@ function columnReader(frame: NormalizedFrame, includeLevels = true) {
     input.pblHeightM = aux('pblHeightM'); input.wind10mU = aux('u10mMps'); input.wind10mV = aux('v10mMps');
     let count = 0;
     for (let j = 0; includeLevels && j < maxLevels; j++) {
-      const p = frame.pressurePa ? read(frame.pressurePa[j]!, frame.missing.pressure![j]!, i) / 100 : frame.pressureLevelsHpa![j]!;
+      const p = frame.pressurePa ? read(frame.pressurePa[j]!, frame.missing.pressure![j]!, i) / PA : frame.pressureLevelsHpa![j]!;
       const height = read(frame.hgtM[j]!, frame.missing.hgt[j]!, i);
       if ((Number.isFinite(p) && p >= pressure) || (Number.isFinite(height) && height <= terrain)) continue;
-      const t = read(frame.tempK[j]!, frame.missing.temp[j]!, i) - 273.15;
+      const t = read(frame.tempK[j]!, frame.missing.temp[j]!, i) - K;
       const q = at(frame.auxLevels?.spfhKgKg?.[j], i), relativeHumidity = at(frame.auxLevels?.rhPercent?.[j], i);
       const td = q !== null
         ? dewPointFromSpecificHumidityC(q, p)
