@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
@@ -10,12 +9,11 @@ import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
 import { forecastFrame, type ForecastInputs } from './frame-build.js';
 import { buildIdentity } from './identity.js';
-import { createLocalFileReader, readLocalFile } from './local-file.js';
+import { createLocalFileReader, localPath, readLocalFile, sha256, writeFileAtomic } from './local-file.js';
 import { getForecastProvider } from './providers.js';
 import { forecastSourcePinSchema, type ForecastSourcePin } from './provider.js';
 import { pinnedSourcePrefix } from './source.js';
 import { validateArchive, validateSampleGroup } from './validate.js';
-import { localPath, sha256 } from './local-file.js';
 import { failureReason } from './failure.js';
 import { sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './terrain/staging.js';
@@ -309,14 +307,8 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
 }
 
 async function writeReceipt(path: string, receipt: unknown): Promise<string> {
-  const tmp = `${path}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(tmp, encodeBoundedJson(receipt, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_FORECAST_RECEIPT_ENTRIES), { flag: 'wx' });
-    await rename(tmp, path);
-    return path;
-  } finally {
-    await rm(tmp, { force: true }).catch(() => {});
-  }
+  await writeFileAtomic(path, encodeBoundedJson(receipt, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_FORECAST_RECEIPT_ENTRIES));
+  return path;
 }
 
 /** One job owns one group; completion is recorded only after its pack and archives finish. */

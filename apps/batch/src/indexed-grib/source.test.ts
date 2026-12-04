@@ -370,7 +370,7 @@ describe('bounded NOAA field transport', () => {
     const result = await new IndexedGribTransport({ cacheDir: dir, fetchImpl: streamingFetch([10], () => {}) }).field(url, record);
     await appendFile(join(dir, result.asset.file!), Buffer.alloc(1));
     const second = new IndexedGribTransport({ cacheDir: dir, fetchImpl: async () => { throw new Error('unexpected fetch'); } });
-    await expect(second.field(url, record)).rejects.toMatchObject({ code: 'transport', message: expect.stringContaining('cache file size') });
+    await expect(second.field(url, record)).rejects.toThrow('changed length');
     expect(second.stats).toMatchObject({ cacheReads: 0, networkRequests: 0 });
   });
 });

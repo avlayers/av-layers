@@ -1,8 +1,8 @@
 import { MAX_SPLIT_OBJECT_BYTES, type SplitSource } from './source.js';
 import { copySourceIndices, sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow } from '@av/forecast/intervals';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { retriable } from '../retriable.js';
@@ -10,7 +10,7 @@ import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.gri
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
-import { readLocalFile, sha256 } from '../local-file.js';
+import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
 import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
 import {
   formatSplitGribRunStamp,
@@ -170,12 +170,7 @@ async function loadSplitGribField(
     stats.downloads += 1;
     stats.downloadedBytes += buffer.byteLength;
     await mkdir(dirname(cachePath), { recursive: true });
-    const tmpPath = `${cachePath}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(tmpPath, buffer, { flag: 'wx', signal: options.signal });
-      options.signal?.throwIfAborted();
-      await rename(tmpPath, cachePath);
-    } finally { await rm(tmpPath, { force: true }).catch(() => {}); }
+    await writeFileAtomic(cachePath, buffer, options.signal);
     return { decoded, compressedBytes: buffer.byteLength, sha256: sha256(buffer), cacheHit: false };
   };
 

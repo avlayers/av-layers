@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { byteRange, parseIdx, type IdxRecord } from '@azohra/meteo.grib';
@@ -7,33 +6,10 @@ import pRetry from 'p-retry';
 import { retriable } from '../retriable.ts';
 import { IndexedGribError } from './errors.ts';
 import type { IndexedGribDuplicateVerification, SelectedIdxRecord, SourceAssetReceipt, IndexedGribFetchOptions } from './types.ts';
-import { sha256 } from '../local-file.js';
-
-async function atomicWrite(path: string, bytes: Uint8Array | string): Promise<void> {
-  const partial = `${path}.${randomUUID()}.partial`;
-  try {
-    await writeFile(partial, bytes);
-    await rename(partial, path);
-  } finally {
-    await rm(partial, { force: true });
-  }
-}
+import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
 
 export const MAX_NOAA_INDEX_BYTES = 1024 * 1024;
 const MAX_NOAA_RECORD_BYTES = 128 * 1024 * 1024;
-
-async function readCachedFile(path: string, expectedSize?: number): Promise<Buffer> {
-  const file = await open(path, 'r');
-  try {
-    const { size } = await file.stat();
-    const limit = expectedSize ?? 65_536;
-    if (!Number.isSafeInteger(size) || size <= 0 || size > limit || (expectedSize !== undefined && size !== expectedSize)) throw new IndexedGribError('transport', `Wrong NOAA cache file size ${path}`);
-    const bytes = Buffer.alloc(size);
-    const { bytesRead } = await file.read(bytes, 0, size, 0);
-    if (bytesRead !== size || (await file.stat()).size !== size) throw new IndexedGribError('transport', `Changed NOAA cache file size ${path}`);
-    return bytes;
-  } finally { await file.close(); }
-}
 
 class RetryableTransportError extends Error {
   constructor(message: string, readonly retryAfterMs = 0) { super(message); }
@@ -164,7 +140,7 @@ export class IndexedGribTransport {
   }
 
   private async readFromCache(url: string, rangeHeader: string | null, record: IdxRecord | null, receiptPath: string): Promise<{ bytes: Buffer; asset: SourceAssetReceipt } | null> {
-    const receiptBytes = await readCachedFile(receiptPath).catch(error => {
+    const receiptBytes = await readLocalFile(receiptPath, 65_536).catch(error => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     });
@@ -183,7 +159,7 @@ export class IndexedGribTransport {
       throw new IndexedGribError('transport', `Invalid NOAA cache receipt ${receiptPath}`);
     }
     if (record && receipt.size !== record.length) throw new IndexedGribError('transport', `Wrong NOAA cache size ${receipt.file}`);
-    const bytes = await readCachedFile(join(this.cacheDir!, receipt.file), receipt.size);
+    const bytes = await readLocalFile(join(this.cacheDir!, receipt.file), receipt.size, receipt.size);
     if (bytes.length !== receipt.size || sha256(bytes) !== receipt.sha256) {
       throw new IndexedGribError('transport', `Corrupt cached NOAA bytes ${receipt.file}`);
     }
@@ -221,8 +197,8 @@ export class IndexedGribTransport {
     };
     if (this.cacheDir) {
       await mkdir(this.cacheDir, { recursive: true });
-      await atomicWrite(join(this.cacheDir, asset.file!), bytes);
-      await atomicWrite(receiptPath!, `${JSON.stringify(asset)}\n`);
+      await writeFileAtomic(join(this.cacheDir, asset.file!), bytes);
+      await writeFileAtomic(receiptPath!, `${JSON.stringify(asset)}\n`);
     }
     return { bytes, asset };
   }
