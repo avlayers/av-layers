@@ -10,7 +10,7 @@ import z from 'zod';
 import { LAYER_IDS, LIFT_METHOD, MAX_METADATA_JSON_TOKENS, PRECIPITATION_ALL_HOURS_METHOD, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, TERRAIN_COLUMN_METHOD, canonicalGridJson, coverageIndices, createProductDescriptors, createProductMethodId, getBit, manifestV5Schema, modelPointerSchema, storedModelPointerSchema, parseBoundedJson, planWholeDomainGrid, sampleResponseV5Schema, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_MASK, surfaceFrameCount, wholeDomainDonorSupport, type CoverageMask, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
 import { deriveTerrainM } from '@av/client';
 import { deriveFrame, profileRecordBytes, readProfileRecord, prepareShardedSamplePackLayout } from '@av/forecast';
-import { preparePackedTerrainColumns, prepareTerrainColumns } from '@av/forecast/refinement';
+import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
 import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan } from './parallel.js';
@@ -960,21 +960,6 @@ describe('whole-domain v5 production', () => {
     expect(expected.metrics.clearance).toBeGreaterThan(0);
     const target = Array.from(expected.fields['usable-lift-agl'].flags).findIndex((flag, i) => flag !== noFallback.fields['usable-lift-agl'].flags[i]);
     expect(target).toBeGreaterThanOrEqual(0);
-    const fineCells = prepared.plan.fine.width * prepared.plan.fine.height;
-    const denseMask: CoverageMask = { grid: prepared.plan.fine, output: new Uint8Array(Math.ceil(fineCells / 8)), halo: new Uint8Array(Math.ceil(fineCells / 8)), tiles: Uint8Array.of(1), maxZoom: 0 };
-    const denseTerrain = { elevationM: new Float32Array(fineCells), valid: new Uint8Array(fineCells) };
-    let targetIndex = -1;
-    for (let i = 0; i < fineCells; i++) {
-      const lookup = sparseCoverageLookup(prepared.fine.mask.coverage, i % prepared.plan.fine.width, Math.floor(i / prepared.plan.fine.width));
-      if (!lookup) continue;
-      setBit(lookup.output ? denseMask.output : denseMask.halo, i);
-      denseTerrain.elevationM[i] = terrain.elevationM[lookup.offset]!; denseTerrain.valid[i] = terrain.valid[lookup.offset]!;
-      if (lookup.offset === target) targetIndex = i;
-    }
-    const reference = prepareTerrainColumns(nativeMask, denseMask, prepared.acquisitionActive, 3, { clearanceFallback: 'unsupported' }).derive(frame, denseTerrain, descriptor, options);
-    expect(targetIndex).toBeGreaterThanOrEqual(0);
-    expect(expected.fields['usable-lift-agl'].flags[target]).toBe(reference.fields['usable-lift-agl'].flags[targetIndex]);
-    expect(expected.fields['usable-lift-agl'].values[target]).toBe(reference.fields['usable-lift-agl'].values[targetIndex]);
     const result = await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
       ...run('fallback-test', 'fallback-journal'), hours: [2], deriveOptions: { daylightOnly: false } });
     const fine = result.surfaces.find(item => item.id === 'fine')!, coverage = prepared.fine.mask.coverage;

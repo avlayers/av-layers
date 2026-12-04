@@ -144,9 +144,8 @@ transformation.
 
 ## Terrain columns
 
-Production uses [`preparePackedTerrainColumns`](../packages/forecast/src/terrain-column.ts)
-(and [`prepareTerrainColumns`](../packages/forecast/src/terrain-column.ts) on dense masks)
-to reconstruct an environmental profile at each DEM cell from native donors.
+[`preparePackedTerrainColumns`](../packages/forecast/src/terrain-column.ts)
+reconstructs an environmental profile at each DEM cell from native donors.
 [Method descriptors](../packages/contracts/src/methods.ts) select the configured
 isobaric or per-column model-level pressure axis. Surface
 excess is evaluated at each native ground: $\delta_i=T_{2m,i}-E_i(h_i)$.

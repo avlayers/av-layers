@@ -61,8 +61,8 @@ non-convective neighbors are unavailable. See
 
 ## Terrain columns
 
-`prepareTerrainColumns` compiles compact donor slots and returns a per-frame
-`derive` operation for DEM elevations. [terrain-column.ts](src/terrain-column.ts)
+`preparePackedTerrainColumns` compiles compact donor slots and returns a per-frame
+`derive` operation for DEM elevations in sparse active-cell offset order. [terrain-column.ts](src/terrain-column.ts)
 owns surface transfer, pressure and humidity closure, failure counters and probes.
 The solver-owned [workspace](../soaring/src/column.ts) validates native donors
 and merges their breakpoints into an environmental profile above each fine cell.
@@ -74,8 +74,7 @@ have separate lifetimes. [Build admission](../../apps/batch/src/capacity.ts) ret
 the prepared mapping for frame execution and accounts for these buffers.
 
 `packedTerrainColumnBudget` returns those byte counters after the same admission
-checks. `preparePackedTerrainColumns` derives whole-domain fields in sparse
-active-cell offset order. `PackedGridField` shares immutable coverage with the sampler and
+checks. `PackedGridField` shares immutable coverage with the sampler and
 raster consumers. Native-grid donor support comes from
 [`planWholeDomainGrid`](../contracts/src/whole-domain-grid.ts).
 

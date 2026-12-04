@@ -103,20 +103,12 @@ it('merges distinct donor heights exactly, preserving an inversion', () => {
   expect(result.depthM).toBeLessThan(400);
 });
 
-it('distinguishes neutral and lowest-layer valley extrapolation', () => {
-  const workspace = new ReconstructedProfileWorkspace(1, 3);
-  expect([workspace.admit(0, donor(), 3), workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 500, 1000, 'neutral')]).toEqual([true, true]);
-  const neutral = workspace.environmentAtGroundC;
-  expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 500, 1000, 'lowest-layer')).toBe(true);
-  expect(neutral - workspace.environmentAtGroundC).toBeCloseTo(3.8, 10);
-});
-
 it('refreshes admitted lapse rates for one-level, clamped and failed donors', () => {
   const input = donor(), workspace = new ReconstructedProfileWorkspace(1, 3);
   const slots = Uint32Array.of(0), weights = Float64Array.of(1);
   const check = (levels: ColumnInput['levels'], lapse: number) => {
-    expect([workspace.admit(0, { ...input, levels }, levels.length), workspace.reconstruct(slots, weights, 0, 1, 1400, 1000, 'lowest-layer'),
-      workspace.environmentAtGroundC]).toEqual([true, true, levels[0]!.temperatureC + lapse * (levels[0]!.heightM - 1500) + lapse * 100]);
+    expect([workspace.admit(0, { ...input, levels }, levels.length), workspace.reconstruct(slots, weights, 0, 1, 1400, 1000),
+      workspace.environmentAtGroundC]).toEqual([true, true, levels[0]!.temperatureC + lapse * (levels[0]!.heightM - 1500) + 0.98]);
   };
   check(input.levels, 0.006);
   check([{ heightM: 2500, temperatureC: 14 }], 0.0098);
@@ -234,7 +226,7 @@ it('reuses sorted donor knots without changing reconstruction across active sets
   expect([reused.admit(0, inputs[0]!, 3), reused.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, 0, 1000)]).toEqual([true, true]);
 });
 
-it('matches reference knot temperatures and support across bridge modes', () => {
+it('matches reference knot temperatures and support', () => {
   const workspace = new ReconstructedProfileWorkspace(2, 3);
   for (let i = 0; i < 2; i++) expect(workspace.admit(i, { ...donor(), terrainM: i * 2000,
     levels: [500, 1000, 1500].map((heightM, j) => ({ heightM: i * 2000 + heightM, temperatureC: 17 - j * 3 })) }, 3)).toBe(true);
@@ -242,36 +234,30 @@ it('matches reference knot temperatures and support across bridge modes', () => 
     sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 };
   // At 1000 m the high donor sits at its bound and adds nothing; at 1200 m it carries a fifth of its weight.
   const cases = [
-    { height: 0, bridge: 1000, mode: 'neutral' as const, levels: 7, ground: 20, surface: 20,
+    { height: 0, levels: 7, ground: 20, surface: 20,
       result: { status: 'valid', usableDepthM: 243.10541761262942, branch: 'parcel-crossing', depthM: 263.1578947368423, thermalVelocityMps: 1.180380467927981 } },
-    { height: 1000, bridge: 1000, mode: 'neutral' as const, levels: 5, ground: 14, surface: 14,
+    { height: 1000, levels: 5, ground: 14, surface: 14,
       result: { status: 'valid', usableDepthM: 496.4432594969815, branch: 'profile-top', depthM: 500, thermalVelocityMps: 1.461974782206831 } },
-    { height: 1001, bridge: 1000, mode: 'neutral' as const, levels: 5, ground: 14.009780419580421, surface: 14.00326231473663,
+    { height: 1001, levels: 5, ground: 14.009780419580421, surface: 14.00326231473663,
       result: { status: 'valid', usableDepthM: 495.35662725620836, branch: 'profile-top', depthM: 499, thermalVelocityMps: 1.4609994818625298 } },
-    { height: 1001, bridge: 1000, mode: 'lowest-layer' as const, levels: 5, ground: 14.005988011988014, surface: 14.00199733555304,
-      result: { status: 'valid', usableDepthM: 495.35662725620836, branch: 'profile-top', depthM: 499, thermalVelocityMps: 1.4609994818625298 } },
-    { height: 1200, bridge: 1000, mode: 'neutral' as const, levels: 3, ground: 15.306666666666667, surface: 14.502564102564104,
-      result: { status: 'valid', usableDepthM: 281.8466807809347, branch: 'profile-top', depthM: 300, thermalVelocityMps: 1.233077287160652 } },
-    { height: 1200, bridge: 1000, mode: 'lowest-layer' as const, levels: 3, ground: 14.799999999999999, surface: 14.307692307692308,
-      result: { status: 'valid', usableDepthM: 281.8466807809347, branch: 'profile-top', depthM: 300, thermalVelocityMps: 1.233077287160652 } },
-    { height: 500, bridge: 1500, mode: 'lowest-layer' as const, levels: 8, ground: 17, surface: 17,
-      result: { status: 'valid', usableDepthM: 384.43913218187436, branch: 'parcel-crossing', depthM: 396.3239517518666, thermalVelocityMps: 1.353006822680244 } }
+    { height: 1200, levels: 3, ground: 15.306666666666667, surface: 14.502564102564104,
+      result: { status: 'valid', usableDepthM: 281.8466807809347, branch: 'profile-top', depthM: 300, thermalVelocityMps: 1.233077287160652 } }
   ];
   for (const item of cases) {
-    expect([workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, item.height, item.bridge, item.mode), workspace.levelCount,
+    expect([workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, item.height, 1000), workspace.levelCount,
       workspace.environmentAtGroundC, workspace.surfaceEnvironmentAtGroundC, workspace.solve(solve)])
       .toEqual([true, item.levels, item.ground, item.surface, item.result]);
   }
 });
 
-it.each(['neutral', 'lowest-layer'] as const)('shares quad knot rows without adding inactive donor knots in %s mode', mode => {
+it('shares quad knot rows without adding inactive donor knots', () => {
   const inputs = Array.from({ length: 4 }, (_, i) => ({ ...donor(), terrainM: i * 100,
     levels: [500, 1000, 1500].map((heightM, j) => ({ heightM: heightM + i * 100, temperatureC: 17 - j * 3 + i })) }));
   const sets = [[0, 1, 2, 3], [0, 1], [0, 2], [0]];
   const solve = { surfaceTemperatureC: 21, surfacePressureHpa: 900, humidity: { specificHumidityKgKg: 0.005 },
     sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0 };
   const run = (workspace: ReconstructedProfileWorkspace, set: number[]) => {
-    expect(workspace.reconstruct(Uint32Array.from(set), new Float64Array(set.length).fill(1 / set.length), 0, set.length, 0, 1000, mode)).toBe(true);
+    expect(workspace.reconstruct(Uint32Array.from(set), new Float64Array(set.length).fill(1 / set.length), 0, set.length, 0, 1000)).toBe(true);
     return { levels: workspace.levelCount, ground: workspace.environmentAtGroundC, surface: workspace.surfaceEnvironmentAtGroundC,
       result: workspace.solve(solve) };
   };

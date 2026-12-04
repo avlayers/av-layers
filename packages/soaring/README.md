@@ -36,7 +36,7 @@ environment at `terrainM`; omission retains native lowest-layer extrapolation.
 
 `ReconstructedProfileWorkspace` snapshots and validates native donors before
 merging their temperature profiles. Its admitted synthetic extensions use the
-bridge mode and height bound supplied to `reconstruct`. `reset` invalidates the
+below-ground height bound supplied to `reconstruct`. `reset` invalidates the
 current reconstruction and donor cache; each successful reconstruction owns the
 profile consumed by `solve`. Native observation checks remain in
 [column.ts](src/column.ts).

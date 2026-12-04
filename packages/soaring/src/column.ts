@@ -284,7 +284,6 @@ export class ReconstructedProfileWorkspace {
   #knotSlots: number[] = [];
   #knotBridge = NaN;
   #knotCount = 0;
-  #knotMode: 'neutral' | 'lowest-layer' = 'neutral';
 
   constructor(donorCount: number, maxLevels: number) {
     if (!Number.isSafeInteger(donorCount) || donorCount < 0 || !Number.isSafeInteger(maxLevels) || maxLevels < 1 ||
@@ -378,7 +377,7 @@ export class ReconstructedProfileWorkspace {
   }
 
   reconstruct(slots: Uint32Array, weights: Float64Array, offset: number, count: number,
-    terrainM: number, bridgeM: number, bridgeMode: 'neutral' | 'lowest-layer' = 'neutral'): boolean {
+    terrainM: number, bridgeM: number): boolean {
     if (this.#admitting) throw new Error('Donor admission is in progress');
     this.#count = 0;
     this.#failure = null;
@@ -388,8 +387,7 @@ export class ReconstructedProfileWorkspace {
     this.#surfaceGroundEnvironment = NaN;
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(count) || count < 1 || count > 4 ||
         offset + count > slots.length || offset + count > weights.length || !Number.isFinite(terrainM) ||
-        !Number.isFinite(bridgeM) || bridgeM < 0 || bridgeM > 1500 ||
-        (bridgeMode !== 'neutral' && bridgeMode !== 'lowest-layer')) return false;
+        !Number.isFinite(bridgeM) || bridgeM < 0 || bridgeM > 1500) return false;
     let top = Infinity, h0 = 0, weightSum = 0;
     for (let i = 0; i < count; i++) {
       const slot = slots[offset + i]!, weight = weights[offset + i]!, n = this.#counts[slot] ?? 0;
@@ -422,7 +420,7 @@ export class ReconstructedProfileWorkspace {
           this.#bridgeUsed = true;
           const dz = ground - height;
           const effDz = dampBelowGround && bridgeM > 0 ? dz / (1 + dz / (0.5 * bridgeM)) : dz;
-          temperature = t + lapse * (first - ground) + (bridgeMode === 'neutral' ? DRY_LAPSE_RATE : lapse) * effDz;
+          temperature = t + lapse * (first - ground) + DRY_LAPSE_RATE * effDz;
         } else if (height <= first) {
           temperature = t + lapse * (first - height);
         } else {
@@ -444,7 +442,7 @@ export class ReconstructedProfileWorkspace {
     const groundEnvironment = environment(terrainM);
     if (!Number.isFinite(groundEnvironment)) return false;
     const surfaceGroundEnvironment = environment(terrainM, true);
-    let cached = this.#knotBridge === bridgeM && this.#knotMode === bridgeMode;
+    let cached = this.#knotBridge === bridgeM;
     let activeMask = 0;
     for (let i = 0; i < count; i++) {
       const position = this.#knotSlots.indexOf(slots[offset + i]!);
@@ -455,7 +453,6 @@ export class ReconstructedProfileWorkspace {
     if (!cached) {
       this.#knotSlots = [];
       this.#knotBridge = bridgeM;
-      this.#knotMode = bridgeMode;
       this.#knotCount = 0;
       for (let i = 0; i < count; i++) {
         const slot = slots[offset + i]!, base = slot * this.#maxLevels, n = this.#counts[slot]!;
@@ -479,7 +476,7 @@ export class ReconstructedProfileWorkspace {
           const lapse = this.#lowestLapses[slot]!;
           let temperature: number;
           if (height < ground) {
-            temperature = t + lapse * (first - ground) + (bridgeMode === 'neutral' ? DRY_LAPSE_RATE : lapse) * (ground - height);
+            temperature = t + lapse * (first - ground) + DRY_LAPSE_RATE * (ground - height);
           } else if (height <= first) {
             temperature = t + lapse * (first - height);
           } else {
