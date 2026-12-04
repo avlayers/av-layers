@@ -13,6 +13,8 @@ export interface PackBuild {
 /** A downloaded area. `builds` holds at most one held run per model, plus the run a refresh is downloading beside it. */
 export interface Pack {
   readonly id: string;
+  /** What the list calls it: the launch it holds, or the place it was framed over. */
+  readonly name: string;
   readonly bounds: GeographicBounds;
   /** Areas that also hold native wind: saved launches. */
   readonly detail: readonly GeographicBounds[];
@@ -35,6 +37,10 @@ export type PackStore = IDBPDatabase<Schema>;
 export const PACK_DATABASE = 'av-packs';
 /** Announces registry changes to the worker and other tabs. */
 export const PACK_CHANNEL = 'av-packs';
+/** Basemap, terrain, launch and font files of every pack, by URL. */
+export const ASSET_CACHE = 'av-assets-v1';
+/** Marks a stored response the worker serves only when the network does not answer. */
+export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 

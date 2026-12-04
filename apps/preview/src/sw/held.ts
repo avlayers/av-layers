@@ -1,4 +1,4 @@
-import { buildCache, heldBuilds, readTiles, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { ASSET_CACHE, buildCache, heldBuilds, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -32,6 +32,10 @@ interface HeldResponder {
   /** Whether `respond` may answer `url`. False costs nothing: the request goes to the network untouched. */
   handles(url: URL): boolean;
   respond(request: Request, url: URL): Promise<Response>;
+  /** Whether packs may hold basemap, terrain and launch files; false sends those requests to the network untouched. */
+  holdsAssets(): boolean;
+  /** A stored pack file when there is one, the network otherwise. */
+  asset(request: Request): Promise<Response>;
   /** Re-reads the registry after a pack changed. */
   refresh(): void;
 }
@@ -105,6 +109,14 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         if (hit) return hit;
       }
       return network(request, RESOURCE_WAIT_MS, async () => notFound());
+    },
+    holdsAssets: () => !held || held.builds.size > 0,
+    async asset(request) {
+      await loading;
+      if (!held!.builds.size) return deps.fetch(request);
+      const hit = await (await deps.caches.open(ASSET_CACHE)).match(request.url, { ignoreVary: true });
+      if (!hit) return deps.fetch(request);
+      return hit.headers.has(REVALIDATE_HEADER) ? network(request, DISCOVERY_WAIT_MS, async () => hit, true) : hit;
     },
     refresh() { loading = load().catch(() => {}); }
   };

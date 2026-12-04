@@ -6,14 +6,14 @@ import { createHeldResponder } from './held';
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
 const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', expiresAtMs: EXPIRES, held: true, ...patch });
-const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
+const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
 /** Chunk `tile` of 64 bytes, each byte the tile number. */
 const chunk = (tile: number) => new Uint8Array(64).fill(tile);
 
 /** `caches` over a map of cache name to URL to body. */
-function cacheStorage(contents: Record<string, Record<string, string>> = {}) {
+function cacheStorage(contents: Record<string, Record<string, string>> = {}, headers: Record<string, string> = {}) {
   return {
-    open: async (name: string) => ({ match: async (url: string) => contents[name]?.[url] === undefined ? undefined : new Response(contents[name]![url], { headers: { 'content-type': 'application/json' } }) }) as unknown as Cache,
+    open: async (name: string) => ({ match: async (url: string) => contents[name]?.[url] === undefined ? undefined : new Response(contents[name]![url], { headers: { 'content-type': 'application/json', ...(url === headers.url ? headers : {}) } }) }) as unknown as Cache,
     keys: async () => Object.keys(contents),
     delete: async (name: string) => delete contents[name]
   };
@@ -121,4 +121,21 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
   for (const id of ['orphan', 'build-ab', 'old']) expect(await storedTiles(db, id, 'f000', 'fine', 0, 0)).toEqual(new Set());
   expect(Object.keys(contents).sort()).toEqual(['av-assets-v1', buildCache('build-a')].sort());
   expect((await db.get('packs', 'stale'))?.builds).toEqual([]);
+});
+
+it('answers basemap files from the device while a pack is held, and revalidates the ones marked for it', async () => {
+  const tile = 'https://tiles.test/v1/13/1/2.pbf', document = 'https://tiles.test/planet';
+  const caches = cacheStorage({ 'av-assets-v1': { [tile]: 'stored tile', [document]: 'stored document' } }, { url: document, 'x-av-revalidate': '1' });
+  const online = vi.fn<typeof fetch>(async () => new Response('net')), held = responder(online, caches);
+  expect(held.holdsAssets()).toBe(true);
+  expect(await (await held.asset(new Request(tile))).text()).toBe('stored tile');
+  expect(online).not.toHaveBeenCalled();
+  expect(await (await held.asset(new Request(document))).text()).toBe('net');
+  expect(await (await held.asset(new Request('https://tiles.test/v1/14/1/2.pbf'))).text()).toBe('net');
+  expect(await (await responder(offline, caches).asset(new Request(document))).text()).toBe('stored document');
+  // Without a held run nothing is intercepted.
+  await db.clear('packs');
+  const none = responder(online, caches);
+  await none.asset(new Request(tile));
+  expect(none.holdsAssets()).toBe(false);
 });

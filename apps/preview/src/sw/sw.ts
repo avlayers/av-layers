@@ -60,7 +60,11 @@ self.addEventListener('fetch', event => {
     if (held.handles(url)) event.respondWith(held.respond(request, url));
     return;
   }
-  if (url.origin !== self.location.origin) return;
+  // Basemap, terrain and font hosts, and the app's own launch files: stored copies while a pack is held.
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/sites/')) {
+    if (request.mode !== 'navigate' && held.holdsAssets()) event.respondWith(held.asset(request));
+    return;
+  }
   if (request.mode === 'navigate') {
     if (url.pathname !== '/' && url.pathname !== SHELL) return;
     const page = shell(event);

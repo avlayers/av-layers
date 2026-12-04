@@ -5,9 +5,9 @@ import { MAX_CHUNKS, tileCellsForBounds } from './client-wind-sampling.ts';
 import { spanStripe } from './client-wind-transport.ts';
 
 /** One stored chunk of a frame: the `{kind}/{tile}` the map requests, and its size. */
-interface PackTile { readonly kind: string; readonly tile: number; readonly bytes: number }
+export interface PackTile { readonly kind: string; readonly tile: number; readonly bytes: number }
 /** Consecutive chunks of one kind fetched as `{kind}/{first}-{last}`, or `{kind}/{first}` when `first === last`. */
-interface PackSpan { readonly kind: string; readonly first: number; readonly last: number; readonly bytes: number }
+export interface PackSpan { readonly kind: string; readonly first: number; readonly last: number; readonly bytes: number }
 
 interface PackPlanOptions {
   /** Areas that also hold native wind columns (`wind`), the detail a zoomed-in wind view draws. */
