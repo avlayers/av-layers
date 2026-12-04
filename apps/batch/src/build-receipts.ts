@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
 import z from 'zod';
 import { encodeBoundedJson, getProvenanceReference, mapFrameCount, MAX_MANIFEST_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS,
   parseBoundedJson, parseProvenance, sameJsonValue, sourceIntervalHours, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { runConcurrent } from './concurrent.js';
 import { forecastFrame } from './frame-build.js';
-import { verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { hashRemoteObject, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { readLocalFile } from './local-file.js';
 import type { BuildPlan, WholeDomainReceipt } from './parallel.js';
 import { servingSampleShards, type HourSamplePart } from './serving-groups.js';
@@ -102,16 +101,7 @@ export async function verifyPublicationReceipts(options: {
       return;
     }
     if (shard.bytes > MAX_V5_SHARD_BYTES) throw new Error(`Remote object exceeds byte budget: ${shard.key}`);
-    const hash = createHash('sha256');
-    for (let offset = 0; offset < shard.bytes; offset += 4 * 1024 * 1024) {
-      signal?.throwIfAborted();
-      const length = Math.min(4 * 1024 * 1024, shard.bytes - offset);
-      const part = await store.get(shard.key, { offset, length }, length, signal, undefined, { etag: head.etag, bytes: head.size });
-      signal?.throwIfAborted();
-      if (!part || part.bytes.length !== length || part.etag !== head.etag) throw new Error(`Remote object range mismatch: ${shard.key}`);
-      hash.update(part.bytes);
-    }
-    if (hash.digest('hex') !== shard.sha256) throw new Error(`Remote object hash mismatch: ${shard.key}`);
+    if (await hashRemoteObject(store, shard.key, head, signal) !== shard.sha256) throw new Error(`Remote object hash mismatch: ${shard.key}`);
     published[index] = { key: shard.key, bytes: shard.bytes, sha256: shard.sha256, etag: head.etag };
   });
   const workerObjects: ObjectReceipt[] = [];

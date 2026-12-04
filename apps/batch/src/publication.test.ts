@@ -174,7 +174,7 @@ describe('immutable publication', () => {
     await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
     const pointer = store.objects.get(POINTER)!.bytes.slice();
     store.objects.get(surface.samples.shards[0]!.key)!.bytes[0] ^= 1;
-    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('Rollback object corrupt');
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('Remote object corrupt');
     expect(store.objects.get(POINTER)!.bytes).toEqual(pointer);
   });
 
@@ -616,7 +616,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     else store.objects.get(key)!.bytes[0] ^= 1;
     const pointer = store.objects.get(POINTER)!.bytes.slice(), writes: string[] = [];
     store.beforePut = key => { writes.push(key); };
-    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow(/coverage|Rollback object/);
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow(/coverage|Remote object/);
     expect(writes).toEqual([]);
     expect(store.objects.get(POINTER)!.bytes).toEqual(pointer);
   });

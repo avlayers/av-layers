@@ -1,5 +1,4 @@
 import { stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { getProduct } from '@av/contracts/models';
 import { assertSparseCoverageHalo, CELL_BYTES, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
@@ -11,7 +10,7 @@ import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { assertAuthority, type PublicationAuthority } from './authority.js';
-import { putImmutable, putImmutableReceipt, uploadBounded, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { hashRemoteObject, putImmutable, putImmutableReceipt, uploadBounded, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { readLocalFile } from './local-file.js';
 import { readLocalProvenance } from './frame-provenance.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
@@ -19,6 +18,9 @@ import { localWindData } from './wind-data.js';
 import { runConcurrent } from './concurrent.js';
 
 const decode = parseBoundedJson;
+type RetainedBuild = StoredModelPointer['retained'][number];
+const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buildId === b.buildId && a.manifestKey === b.manifestKey && a.cycle === b.cycle
+  && a.expiresAt === b.expiresAt && a.mapData?.sha256 === b.mapData?.sha256 && a.mapData?.bytes === b.mapData?.bytes;
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
 const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
@@ -154,10 +156,10 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   const uploadedManifest = await store.get(key, undefined, MAX_MANIFEST_BYTES, options.signal);
   if (!uploadedManifest || !Buffer.from(uploadedManifest.bytes).equals(content)) throw new Error('Manifest readback mismatch');
   if (options.timings) options.timings.r2UploadWallMs = Date.now() - uploadStarted;
+  const entry: RetainedBuild = { buildId: manifest.buildId, manifestKey: key, cycle: manifest.cycle, expiresAt: manifest.expiresAt, ...(numeric ? { mapData: numeric.reference } : {}) };
   if (alreadyRetained) {
     const current = (await readPointer(store, manifest.model, options.signal)).pointer;
-    const retained = current?.retained.find(item => item.buildId === manifest.buildId);
-    if (current?.latestBuildId !== manifest.buildId || retained?.manifestKey !== key || retained.cycle !== manifest.cycle || retained.expiresAt !== manifest.expiresAt || retained.mapData?.sha256 !== existing.mapData?.sha256 || retained.mapData?.bytes !== existing.mapData?.bytes) throw new Error('Committed latest build changed during validation');
+    if (current?.latestBuildId !== manifest.buildId || !sameRetained(current.retained.find(item => item.buildId === manifest.buildId), { ...entry, mapData: existing.mapData })) throw new Error('Committed latest build changed during validation');
     if (options.timings) options.timings.casCommitWallMs = 0;
     return;
   }
@@ -165,13 +167,13 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   const deadline = options.deadlineAt === undefined ? Date.parse(manifest.createdAt) + BUILD_BUDGETS.elapsedMs : Date.parse(options.deadlineAt);
   if (!isForecastPlanDeadline(manifest.createdAt, deadline)) throw new Error('Invalid publication deadline');
   if (now() > deadline - SMOKE_VERIFY_RESERVE_MS) throw new Error('Build exceeds pre-publication deadline');
-  retained.unshift({ buildId: manifest.buildId, manifestKey: key, cycle: manifest.cycle, expiresAt: manifest.expiresAt, ...(numeric ? { mapData: numeric.reference } : {}) });
+  retained.unshift(entry);
   const casStarted = Date.now();
   try { await casPointer(store, manifest.model, { version: 1, model: manifest.model, latestBuildId: manifest.buildId, retained }, captured.etag); }
   catch (error) {
     // Cancellation/network failure after CAS is ambiguous. Read the authority before reporting failure.
     const reconciled = await readPointer(store, manifest.model);
-    if (!reconciled.pointer?.retained.some(item => item.buildId === manifest.buildId && item.manifestKey === key && item.cycle === manifest.cycle && item.expiresAt === manifest.expiresAt && item.mapData?.sha256 === numeric?.reference.sha256 && item.mapData?.bytes === numeric?.reference.bytes)) throw error;
+    if (!reconciled.pointer?.retained.some(item => sameRetained(item, entry))) throw error;
     const committed = await store.get(key, undefined, MAX_MANIFEST_BYTES);
     if (!committed || !Buffer.from(committed.bytes).equals(content)) throw error;
   } finally { if (options.timings) options.timings.casCommitWallMs = Date.now() - casStarted; }
@@ -290,7 +292,7 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   catch (error) {
     // Never let cancellation suppress authoritative reconciliation after a possible commit.
     const reconciled = await readPointer(store, model);
-    if (reconciled.pointer?.latestBuildId !== target || !reconciled.pointer.retained.some(item => item.buildId === target && item.manifestKey === retained.manifestKey && item.cycle === retained.cycle && item.expiresAt === retained.expiresAt && item.mapData?.sha256 === retained.mapData?.sha256 && item.mapData?.bytes === retained.mapData?.bytes)) throw error;
+    if (reconciled.pointer?.latestBuildId !== target || !reconciled.pointer.retained.some(item => sameRetained(item, retained))) throw error;
   }
   options.onPointerOutcome?.('confirmed');
 }
@@ -340,16 +342,8 @@ async function verifyRemoteHash(store: ObjectStorage, key: string, expectedHash:
   signal?.throwIfAborted();
   const head = await store.head(key, signal);
   signal?.throwIfAborted();
-  if (!head || !Number.isSafeInteger(head.size) || head.size < 1 || head.size > maxBytes || (expectedBytes !== undefined && head.size !== expectedBytes) || (requireMetadata && head.metadata?.sha256 !== expectedHash)) throw new Error(`Rollback object missing or invalid size or metadata: ${key}`);
-  const hash = createHash('sha256');
-  for (let offset = 0; offset < head.size; offset += 4 * 1024 * 1024) {
-    signal?.throwIfAborted();
-    const length = Math.min(4 * 1024 * 1024, head.size - offset), part = await store.get(key, { offset, length }, length, signal);
-    signal?.throwIfAborted();
-    if (!part || part.bytes.byteLength !== length || part.etag !== head.etag) throw new Error(`Rollback object range mismatch: ${key}`);
-    hash.update(part.bytes);
-  }
-  if (hash.digest('hex') !== expectedHash) throw new Error(`Rollback object corrupt: ${key}`);
+  if (!head || !Number.isSafeInteger(head.size) || head.size < 1 || head.size > maxBytes || (expectedBytes !== undefined && head.size !== expectedBytes) || (requireMetadata && head.metadata?.sha256 !== expectedHash)) throw new Error(`Remote object missing or invalid size or metadata: ${key}`);
+  if (await hashRemoteObject(store, key, head, signal) !== expectedHash) throw new Error(`Remote object corrupt: ${key}`);
 }
 
 interface CleanupObjects { objects: number; knownBytes: number; unknownSizeObjects: number }
