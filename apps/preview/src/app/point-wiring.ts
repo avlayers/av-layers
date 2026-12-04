@@ -207,7 +207,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const active = root.ownerDocument?.activeElement;
     return !!active && !!root.querySelector(selector)?.contains(active);
   };
-  const modelsButton = () => root.querySelector<HTMLElement>('#point-body [data-point-view="models"]');
+  const modelsButton = () => root.querySelector<HTMLElement>('#windgram-bar [data-point-view="models"], #point-body [data-point-view="models"]');
   const expand = (models = false): void => {
     if (!view.point.value.open) return;
     const focusFollows = focusIn('#point-summary');
@@ -227,8 +227,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const collapse = (): void => {
     if (!view.point.value.expanded) return;
     direct = false;
-    const focusFollows = focusIn('#point-card');
-    for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open]')) open.open = false;
+    // The Windgram's bar and day switch sit in the dock and hide with it.
+    const focusFollows = focusIn('#point-card') || focusIn('#windgram-bar') || focusIn('.day-views');
+    for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
     writer.point({ expanded: false });
     feature.collapse();
     // The card shows once the store renders.

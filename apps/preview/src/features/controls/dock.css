@@ -133,8 +133,8 @@
   .windgram-bar { grid-area: key; justify-self: end; }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { grid-template-areas: "readout key" "days days"; row-gap: 18px; }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) :is(.ct-track, .capsule-legend) { display: none; }
-  /* The dock paints over the Windgram card, so the key opens above the dock clear of the chart's edge. */
-  .map-controls:has(> .map-dock > .windgram-bar:not([hidden])) { z-index: 7; }
+  /* While the key is open the dock paints over the Windgram card, so the key shows above the dock. */
+  .map-controls:has(> .map-dock > .windgram-bar .av-windgram-key-pop[open]) { z-index: 7; }
   .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: 0; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); max-height: min(520px, 60dvh); }
   .day-views { display: none; z-index: 4; grid-area: days; align-self: start; justify-self: center; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); transform: translateY(-76%); }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }

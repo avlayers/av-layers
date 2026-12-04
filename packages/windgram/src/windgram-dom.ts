@@ -152,7 +152,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         cy: fmt(view.bottom), r: '4.5', class: 'wg-playhead',
         visibility: 'hidden', 'pointer-events': 'none', 'data-selected-head': '',
       })) head.setAttribute(key, String(value));
-      svg.append?.(head);
+      svg.insertBefore?.(head, inspectorGroup);
     }
     bindInspector();
   };
