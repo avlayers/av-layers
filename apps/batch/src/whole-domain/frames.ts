@@ -15,7 +15,7 @@ import { planWholeDomainCapacity, wholeDomainCapacityInput, type WholeDomainCapa
 import { writeFrameProvenance } from '../frame-provenance.js';
 import { createShardedSamplePackWriter } from '../sample-pack-v5.js';
 import type { ShardedSamplePackShard } from '../sample-pack-v5.js';
-import { loadWholeDomainTerrain } from './prepare.js';
+import { loadSparsePreparedTerrain } from '../terrain/staging.js';
 import type { WholeDomainPrepared } from './prepare.js';
 import { createWholeDomainDerivePool } from './derive-pool.js';
 
@@ -96,7 +96,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const admission = planWholeDomainCapacity(capacityInput);
     if (admission.capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${admission.capacity.violations.join('; ')}`);
     phase = 'load-terrain';
-    const terrainData = capacityInput.mapFrames ? await loadWholeDomainTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
+    const terrainData = capacityInput.mapFrames ? await loadSparsePreparedTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
       coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal }) : undefined;
     phase = 'open-provider';
     acquisition = await provider.open({ cycle: options.cycle, activeIndices: prepared.acquisitionActive, cacheDir, signal,

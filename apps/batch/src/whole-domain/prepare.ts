@@ -5,7 +5,7 @@ import { describeSparseCoverage, readSparseCoverage } from '../coverage.js';
 import type { SparseTerrainRef } from '../terrain/sparse.js';
 import { MAX_PACKED_COLUMN_BYTES, wholeDomainSurfaceLayers } from './capacity.js';
 import { acquisitionSupport, loadBundledFineCoverage, stageFineCoverage, wholeDomainPlan, writeNativeCoverage } from './coverage.js';
-import { loadWholeDomainTerrain, prepareWholeDomainTerrain, type WholeDomainTerrainOptions } from './terrain.js';
+import { prepareWholeDomainTerrain, type WholeDomainTerrainOptions } from './terrain.js';
 
 interface WholeDomainCoverage { mask: SparseCoverageMask; descriptor: SparseCoverageDescriptor; bytes: Uint8Array; hash: string }
 export type WholeDomainOptions = (WholeDomainTerrainOptions & { fine?: WholeDomainCoverage })
@@ -111,7 +111,6 @@ function dense(mask: SparseCoverageMask, name: 'output' | 'halo'): Uint8Array {
   return bits;
 }
 
-export { loadWholeDomainTerrain };
 export function frozenWholeDomain(prepared: WholeDomainPrepared): WholeDomainFrozenPlan {
   return { k: prepared.plan.k, nativeCoverageHash: prepared.native.hash,
     fineCoverage: { id: prepared.fine.descriptor.id, hash: prepared.fine.hash, maskKey: `coverage/${prepared.fine.hash}/manifest.json`,

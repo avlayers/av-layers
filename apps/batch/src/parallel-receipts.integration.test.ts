@@ -15,11 +15,15 @@ import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-f
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, temporaryRoot } from '../parallel-fixtures.js';
 
 const metricsHooks = vi.hoisted(() => ({ afterPrepare: undefined as (() => void) | undefined, afterMerge: undefined as (() => void) | undefined, afterValidate: undefined as (() => void) | undefined, afterShardValidate: undefined as (() => void) | undefined }));
+vi.mock('./terrain/staging.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./terrain/staging.js')>();
+  return { ...actual, loadSparsePreparedTerrain: async (...args: Parameters<typeof actual.loadSparsePreparedTerrain>) => {
+    const result = await actual.loadSparsePreparedTerrain(...args); metricsHooks.afterMerge?.(); return result;
+  } };
+});
 vi.mock('./whole-domain/prepare.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./whole-domain/prepare.js')>();
-  return { ...actual, loadWholeDomainTerrain: async (...args: Parameters<typeof actual.loadWholeDomainTerrain>) => {
-    const result = await actual.loadWholeDomainTerrain(...args); metricsHooks.afterMerge?.(); return result;
-  }, prepareWholeDomain: async (...args: Parameters<typeof actual.prepareWholeDomain>) => {
+  return { ...actual, prepareWholeDomain: async (...args: Parameters<typeof actual.prepareWholeDomain>) => {
     const result = await actual.prepareWholeDomain(...args); metricsHooks.afterPrepare?.(); return result;
   } };
 });

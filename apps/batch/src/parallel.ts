@@ -18,12 +18,12 @@ import { validateArchive, validateSampleGroup } from './validate.js';
 import { localPath, sha256 } from './local-file.js';
 import { failureReason } from './failure.js';
 import { sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
-import { stageSparsePreparedTerrain } from './terrain/staging.js';
+import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './terrain/staging.js';
 import type { ObjectStorage } from './storage.js';
 import { admitWholeDomain, partitionForecastHours, planWholeDomainCapacity, wholeDomainCapacityInput, wholeDomainSurfaceLayers } from './whole-domain/capacity.js';
 import { buildWholeDomainFrames, type WholeDomainSurfaceResult } from './whole-domain/frames.js';
 import { finishWholeDomain, type FinishWholeDomainOptions } from './whole-domain/finish.js';
-import { frozenWholeDomain, loadFrozenWholeDomain, loadWholeDomainTerrain, prepareWholeDomain, type WholeDomainOptions, type WholeDomainPrepared } from './whole-domain/prepare.js';
+import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain, type WholeDomainOptions, type WholeDomainPrepared } from './whole-domain/prepare.js';
 import { adoptStoredFrameProvenance, readFrameProvenance } from './frame-provenance.js';
 import { sampleShardKey } from './sample-pack-v5.js';
 import { writeServingGroups } from './serving-groups.js';
@@ -475,7 +475,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   const { capacity, layouts, profileLayout } = planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, whole, plan.groups, false, plan.coarseRaster === true));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
   if (receipts.some(receipt => receipt.artifacts.some(artifact => (artifact.maxZoom ?? options.product.maxNativeZoom) !== capacity.rasterMaxZoom))) throw new Error('Forecast shard raster zoom mismatch');
-  const terrainData = await loadWholeDomainTerrain({ ref: whole.terrain, out: root, grid: whole.plan.fine,
+  const terrainData = await loadSparsePreparedTerrain({ ref: whole.terrain, out: root, grid: whole.plan.fine,
     coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal: options.signal, collect: false });
   const surfaces: WholeDomainSurfaceResult[] = [];
   const sampleGroups: Partial<Record<'native' | 'fine', ManifestV5['surfaces'][number]['samples']['shards']>> = {};

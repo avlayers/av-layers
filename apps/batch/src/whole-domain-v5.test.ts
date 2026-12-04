@@ -24,7 +24,8 @@ import { fixtureProvider, PublicationStore } from '../parallel-fixtures.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import type { ForecastProvider } from './provider.js';
-import { frozenWholeDomain, loadFrozenWholeDomain, loadWholeDomainTerrain, prepareWholeDomain } from './whole-domain/prepare.js';
+import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain } from './whole-domain/prepare.js';
+import { loadSparsePreparedTerrain } from './terrain/staging.js';
 import { prepareWholeDomainTerrain } from './whole-domain/terrain.js';
 import { buildWholeDomainFrames } from './whole-domain/frames.js';
 import { assertValidatedBuild, validateBuild, validateSampleGroup, type ValidatedBuild } from './validate.js';
@@ -944,7 +945,7 @@ describe('whole-domain v5 production', () => {
 
   it('emits lazy native clearance fallback for bridge-exceeded fine cells', async () => {
     const { out, source, prepared } = await preparedFixture('wd-fallback');
-    const terrain = await loadWholeDomainTerrain({ ref: prepared.terrain, out, grid: prepared.plan.fine, coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes });
+    const terrain = await loadSparsePreparedTerrain({ ref: prepared.terrain, out, grid: prepared.plan.fine, coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes });
     const session = await source.provider.open({ cycle: CYCLE, activeIndices: prepared.acquisitionActive, cacheDir: out });
     const frame = await session.acquire(2); await session.close();
     const diagnostics = { ceilingMslM: new Float32Array(cells), buoyancyM2S3: new Float32Array(cells), branch: new Uint8Array(cells) };
@@ -1012,7 +1013,7 @@ describe('whole-domain v5 production', () => {
     const loaded = await loadFrozenWholeDomain({ product, frozen, out, maxLevels: source.provider.maxLevels });
     expect(loaded.native.bytes).toEqual(native.bytes);
     expect(loaded.fine.bytes).toEqual(fine.bytes);
-    const data = await loadWholeDomainTerrain({ ref: terrain, out, grid: loaded.plan.fine, coverage: loaded.fine.mask.coverage, coverageDescriptor: loaded.fine.bytes });
+    const data = await loadSparsePreparedTerrain({ ref: terrain, out, grid: loaded.plan.fine, coverage: loaded.fine.mask.coverage, coverageDescriptor: loaded.fine.bytes });
     expect(data.descriptor.coverageHash).toBe(fine.hash);
   });
 
