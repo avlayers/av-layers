@@ -191,7 +191,7 @@ async function loadSplitGribField(
     mirror.tries += 1;
     const started = performance.now();
     let bytes: Uint8Array;
-    try { bytes = await transfer(mirrorUrl, MIRROR_TIMEOUT_MS, MIRROR_TIMEOUT_MS); } catch {
+    try { bytes = await transfer(mirrorUrl, MIRROR_TIMEOUT_MS / 2, MIRROR_TIMEOUT_MS); } catch {
       options.signal?.throwIfAborted();
       mirror.failures += 1;
       stats.mirrorFallbacks += 1;
@@ -229,7 +229,7 @@ async function loadSplitGribField(
     // Past the object deadline p-retry throws the deadline's reason; the last finished try says why the earlier tries failed.
     const plural = (count: number) => `${count} ${count === 1 ? 'try' : 'tries'}`;
     const message = deadline.aborted
-      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(failedTries)} failed${lastFailure === undefined ? '' : `; last: ${transferFailure(lastFailure)}`}`
+      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off)${lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`}`
       : `Split GRIB object ${url} failed after ${plural(tries)}: ${transferFailure(error)}`;
     throw new Error(message, { cause: lastFailure ?? error });
   }
