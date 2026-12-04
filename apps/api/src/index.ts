@@ -33,7 +33,7 @@ import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
-import { frameLayout, windChunk, windFrame, windSpanBytes } from './wind-data';
+import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { Problem, fail, query, response, json, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
@@ -428,6 +428,8 @@ function chunkSpan(kind: string, tile: string): { kind: string; start: number; c
 }
 /** R2 reads one frame pack keeps in flight: a dozen packs at once stay well inside the isolate's read queue. */
 const PACK_READS = 3;
+/** The longest range one pack read covers when it joins spans of one shard: what lies between them is read and dropped. */
+const PACK_RANGE_BYTES = 256 * 1024;
 /**
  * `GET …/data/{frame}/pack?spans=kind:first-last,…`: the named chunk spans of one frame, verified as single spans are and
  * joined in the order asked. A download reads a frame in one request, and the frame's descriptor and indexes once.
@@ -442,16 +444,24 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/pack', async c => {
   const { entry, manifest: m } = await pinnedBuild(c);
   return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { spans: named }), m.expiresAt, c.executionCtx, async () => {
     // Sized from the descriptor before any chunk is read.
-    const bytes = await windSpanBytes(c.env.BUCKET, m, entry, frame, spans, c.executionCtx, c.req.raw.signal);
+    const { bytes, chunkBytes } = await windSpanBytes(c.env.BUCKET, m, entry, frame, spans, c.executionCtx, c.req.raw.signal);
     if (bytes > WIND_PACK_MAX_BYTES) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
-    const body = new Uint8Array(bytes), parts: Uint8Array[] = new Array(spans.length), failed = new AbortController(), reads = AbortSignal.any([c.req.raw.signal, failed.signal]);
+    // Neighbouring spans of one shard are one R2 read: a download names a shard's chunks in order.
+    const groups: Array<{ kind: string; spans: Array<{ start: number; count: number }> }> = [];
+    for (const [i, span] of spans.entries()) {
+      const group = groups.at(-1), head = group?.spans[0], tail = group?.spans.at(-1);
+      if (group && head && tail && group.kind === span.kind && Math.floor(head.start / WIND_INDEX_ENTRIES) === Math.floor(span.start / WIND_INDEX_ENTRIES)
+        && span.start >= tail.start + tail.count && (span.start + span.count - head.start) * chunkBytes[i]! <= PACK_RANGE_BYTES) group.spans.push(span);
+      else groups.push({ kind: span.kind, spans: [span] });
+    }
+    const body = new Uint8Array(bytes), parts: Uint8Array[] = new Array(groups.length), failed = new AbortController(), reads = AbortSignal.any([c.req.raw.signal, failed.signal]);
     let next = 0;
     // The first failed read stops the others.
-    await Promise.all(Array.from({ length: Math.min(PACK_READS, spans.length) }, async () => {
+    await Promise.all(Array.from({ length: Math.min(PACK_READS, groups.length) }, async () => {
       try {
-        while (next < spans.length) {
-          const index = next++, span = spans[index]!, part = await windChunk(c.env.BUCKET, m, entry, frame, span.kind, span.start, c.executionCtx, reads, span.count);
-          parts[index] = part;
+        while (next < groups.length) {
+          const index = next++, group = groups[index]!;
+          parts[index] = await windSpans(c.env.BUCKET, m, entry, frame, group.kind, group.spans, c.executionCtx, reads);
         }
       } catch (error) { failed.abort(error); throw error; }
     }));
