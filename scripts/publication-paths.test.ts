@@ -51,9 +51,11 @@ it('lists exactly the scripts that forecast workflows run and import', () => {
 });
 
 it('lists exactly the client files the serving check reaches', () => {
-  const smoke = readFileSync(join(ROOT, 'scripts/smoke-api.ts'), 'utf8');
-  // Any other @av/client entry would run client code outside the list.
-  expect([...smoke.matchAll(/from\s*['"](@av\/client[^'"]*)['"]/g)].map(match => match[1])).toEqual(['@av/client/api']);
+  // Every client import in code a forecast workflow runs goes through the api entry; any other entry would run client code outside the list.
+  const producerRoots = PRODUCER_SOURCE_PATHS.filter(path => path !== 'scripts' && existsSync(join(ROOT, path)) && !SOURCE.test(path) && !path.endsWith('.json') && !path.endsWith('.yaml'));
+  const clientImports = [...PUBLISHER_SCRIPTS, ...producerRoots.flatMap(files)].flatMap(path =>
+    [...readFileSync(join(ROOT, path), 'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](@av\/client(?:\/[^'"]*)?)['"]/g)].map(match => `${path}: ${match[1]}`));
+  expect(clientImports).toEqual(['scripts/smoke-api.ts: @av/client/api']);
   const { exports } = JSON.parse(readFileSync(join(ROOT, 'packages/client/package.json'), 'utf8')) as { exports: Record<string, string> };
   expect(exports['./api']).toBe('./src/api.ts');
   const closure = new Set<string>(), pending = ['packages/client/src/api.ts'];

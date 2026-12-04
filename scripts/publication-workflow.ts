@@ -75,7 +75,7 @@ async function mainRevision(repository: string, signal?: AbortSignal): Promise<s
   return stdout.trim();
 }
 
-/** Check before starting new work: new plans, resumes, deploys and maintenance run only from current main. */
+/** Check before resumes, deploys and maintenance, which run only from current main. New terrain and plans use `assertPublishableRevision`. */
 export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
   const { repository, revision } = workflowContext();
   if (await mainRevision(repository, signal) !== revision) throw new Error(SUPERSEDED);
@@ -94,7 +94,7 @@ export async function assertPublishableRevision(signal?: AbortSignal): Promise<v
   const { stdout } = await git('git', ['diff', '--name-only', revision, main, '--', ...PUBLICATION_PATHS], { timeout: 30_000, maxBuffer: 1024 * 1024, signal });
   const changed = stdout.split('\n').filter(Boolean);
   if (changed.length) throw new Error(`${SUPERSEDED} (changed: ${changed.slice(0, 5).join(', ')})`);
-  console.log(`Main advanced to ${main} without producer changes; publishing the ${revision} build`);
+  console.log(`Main advanced to ${main} without producer changes; continuing with the ${revision} build`);
 }
 
 export async function downloadForecastArtifact(runId: string, root = 'output'): Promise<string> {

@@ -39,8 +39,10 @@ const MIRROR_TIMEOUT_MS = 10_000;
  * DWD serves some below 100 kB/s, so a fixed limit on the whole transfer failed slow reads that were still making progress.
  */
 const OBJECT_STALL_MS = 30_000;
-/** Upper bound on one primary read however steadily it trickles. */
-const OBJECT_TIMEOUT_MS = 300_000;
+/** Upper bound on one primary read however steadily it trickles: 4.8 MB at 32 kB/s. A retry restarts from byte 0. */
+const OBJECT_TIMEOUT_MS = 150_000;
+/** All tries of one object, backoff included, so a server that trickles every read cannot hold a fetch slot for long. */
+const OBJECT_DEADLINE_MS = 8 * 60_000;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -92,8 +94,17 @@ interface SplitGribAcquisitionOptions {
   readonly transferTiming?: TransferTiming;
 }
 
-interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly backoffMs: number }
-const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, backoffMs: RETRY_BACKOFF_MS };
+interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly backoffMs: number }
+const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS };
+
+/** The innermost cause's code and message: undici reports a reset socket as TypeError('fetch failed') with the code on its cause. */
+function transferFailure(error: unknown): string {
+  let inner = error;
+  for (let depth = 0; depth < 4 && inner instanceof Error && inner.cause !== undefined; depth++) inner = inner.cause;
+  const describe = (value: unknown): string => value instanceof Error ? `${value.name}: ${value.message}` : String(value);
+  const code = inner && typeof inner === 'object' && 'code' in inner ? ` (${String(inner.code)})` : '';
+  return inner === error ? `${describe(error)}${code}` : `${describe(error)}; cause ${describe(inner)}${code}`;
+}
 
 interface SplitGribStaticGeometryCache {
   readonly cycle: string;
@@ -195,11 +206,11 @@ async function loadSplitGribField(
   }
 
   const fetchFn = options.fetchImpl ?? fetch;
-  const transfer = async (target: string, stallMs: number, timeoutMs: number): Promise<Uint8Array> => {
+  const transfer = async (target: string, stallMs: number, timeoutMs: number, signal = options.signal): Promise<Uint8Array> => {
     const stalled = new AbortController();
     const stall = () => stalled.abort(new DOMException(`No bytes for ${stallMs / 1000} s from ${target}`, 'TimeoutError'));
     let timer = setTimeout(stall, stallMs);
-    const signals = [AbortSignal.timeout(timeoutMs), stalled.signal, ...options.signal ? [options.signal] : []];
+    const signals = [AbortSignal.timeout(timeoutMs), stalled.signal, ...signal ? [signal] : []];
     try {
       const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: AbortSignal.any(signals) });
       if (!response.ok) {
@@ -250,19 +261,21 @@ async function loadSplitGribField(
   }
 
   const transferStarted = performance.now(), timing = options.timing ?? TRANSFER_TIMING;
-  let buffer: Uint8Array;
+  const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  let buffer: Uint8Array, tries = 0;
   try {
     buffer = await pRetry(async attempt => {
+      tries = attempt;
       if (attempt > 1) stats.retries += 1;
-      try { return await transfer(url, timing.stallMs, timing.timeoutMs); } catch (error) { throw retriable(error); }
-    }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: options.signal,
+      try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); } catch (error) { throw retriable(error); }
+    }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
   } catch (error) {
     options.signal?.throwIfAborted();
     if (error instanceof InvalidSplitGribResponse) throw error;
     // A DOMException keeps its message on the prototype, so the failure log showed only "Unknown failure"; name the object.
-    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    throw new Error(`Split GRIB object ${url} failed after ${MAX_TRANSFER_ATTEMPTS} tries: ${reason}`, { cause: error });
+    const limit = deadline.aborted ? ` within ${timing.deadlineMs / 1000} s` : '';
+    throw new Error(`Split GRIB object ${url} failed after ${tries} ${tries === 1 ? 'try' : 'tries'}${limit}: ${transferFailure(error)}`, { cause: error });
   } finally { stats.downloadMs += performance.now() - transferStarted; }
   options.signal?.throwIfAborted();
   const decoded = await timedDecode(buffer);

@@ -36,7 +36,7 @@ decode of a shard's millions of cells is about 200x slower.
 Object reads try the configured `mirrorUrlTemplates` first (ECCC's HPFX
 server, same path as Datamart). Each object gets one mirror try, decode
 included, with a 10 s timeout; any failure reads it from `urlTemplate`, which
-keeps five tries per object; a try is abandoned after 30 s without bytes or 5 min in all. A session stops using a mirror once it has failed three
+keeps five tries per object; a try is abandoned after 30 s without bytes or 150 s in all, and an object gets 8 min for all its tries. A session stops using a mirror once it has failed three
 objects and more than a fifth of its tries. Receipts and the cache key keep the
 primary URL, and run discovery probes only the primary.
 `fetchConcurrency` sets object reads in flight per frame (12 for HRDPS); JPEG

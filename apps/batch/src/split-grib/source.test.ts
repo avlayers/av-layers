@@ -351,7 +351,7 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  const quick = { stallMs: 50, timeoutMs: 2_000, backoffMs: 1 };
+  const quick = { stallMs: 300, timeoutMs: 5_000, deadlineMs: 20_000, backoffMs: 1 };
   it('shares its attempts across a transient HTTP error and an interrupted body', async () => {
     const fetchImpl = vi.fn(syntheticFetch()).mockResolvedValueOnce(new Response('busy', { status: 503 }))
       .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('connection reset')); } })));
@@ -368,8 +368,10 @@ describe('DWD ICON-EU native adapter', () => {
     return new Response(new ReadableStream<Uint8Array>({
       async pull(controller) {
         if (sent) await new Promise<void>((accept, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-          if (!stall) setTimeout(accept, gapMs);
+          signal.throwIfAborted();
+          const abort = () => { clearTimeout(timer); reject(signal.reason); };
+          const timer = stall ? undefined : setTimeout(() => { signal.removeEventListener('abort', abort); accept(); }, gapMs);
+          signal.addEventListener('abort', abort, { once: true });
         });
         controller.enqueue(bytes.subarray(sent, sent + size));
         sent += size;
@@ -386,8 +388,8 @@ describe('DWD ICON-EU native adapter', () => {
       const url = String(input);
       if (!hsurf(url)) return good(input, init);
       const bytes = new Uint8Array(await (await good(input, init)).arrayBuffer());
-      // Four 30 ms gaps outlast the 50 ms stall limit in total but never between chunks.
-      return trickle(bytes, 5, 30, init!.signal!, stalls++ === 0);
+      // Five 100 ms gaps outlast the 300 ms stall limit in total but never come close to it between chunks.
+      return trickle(bytes, 6, 100, init!.signal!, stalls++ === 0);
     };
     const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
     await session.acquire(4);
@@ -402,6 +404,27 @@ describe('DWD ICON-EU native adapter', () => {
     const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
     await expect(session.acquire(4)).rejects.toThrow(/Split GRIB object https:\/\/\S+HSURF\S+ failed after 5 tries: Error: HTTP 503/);
     expect(tries).toBe(5);
+  });
+
+  it('reports the socket cause of a network failure', async () => {
+    const good = syntheticFetch();
+    const reset = () => new TypeError('fetch failed', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
+    const fetchImpl: typeof fetch = async (input, init) => { if (hsurf(String(input))) throw reset(); return good(input, init); };
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await expect(session.acquire(4)).rejects.toThrow(/failed after 5 tries: .*cause Error: other side closed \(UND_ERR_SOCKET\)/);
+  });
+
+  it('gives up on an object once all its tries pass the object deadline', async () => {
+    const good = syntheticFetch();
+    let tries = 0;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (!hsurf(String(input))) return good(input, init);
+      tries++;
+      return trickle(new Uint8Array(await (await good(input, init)).arrayBuffer()), 1000, 50, init!.signal!);
+    };
+    const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 1_000, timeoutMs: 400, deadlineMs: 1_000, backoffMs: 1 } });
+    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ failed after [23] tries within 1 s/);
+    expect(tries).toBeLessThan(5);
   });
 
   it('fails a permanent HTTP status once and preserves an unrelated cache filesystem error', async () => {
