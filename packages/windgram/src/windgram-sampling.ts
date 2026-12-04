@@ -9,7 +9,6 @@ import {
 } from './internal-meteo.ts';
 import {
   effectiveCloudHumidityPercent,
-  interpretUpperAirMoisture,
   relativeHumidityFromTempAndDewpointPercent,
 } from '@av/thermodynamics';
 import { finiteScalar } from './windgram-format.ts';
@@ -117,12 +116,10 @@ export function hourSampling(hour: ProfileHour): HourSampling {
   const gaps = profileHeightGaps(hour.levels);
   const missingValue = (altitudeM: number) => ({ altitudeM, value: NaN });
   const interpretedLevels = levels.map(l => {
-    const temp = finiteScalar(l.temperatureC);
-    const moisture = interpretUpperAirMoisture(temp, finiteScalar(l.dewPointC));
     return {
       altitudeM: finiteScalar(l.heightM)!,
-      temperatureC: temp ?? NaN,
-      dewPointC: moisture.dewPointC ?? NaN,
+      temperatureC: finiteScalar(l.temperatureC) ?? NaN,
+      dewPointC: finiteScalar(l.dewPointC) ?? NaN,
     };
   });
   const anchorNodes = (values: { altitudeM: number; value: number }[], surfaceVal: number | null) => {

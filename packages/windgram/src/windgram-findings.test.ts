@@ -25,7 +25,6 @@ describe('Windgram review findings', () => {
       level(400, 7200, -27.19, dewPointFromSpecificHumidityC(0.00078861, 400), 18, 0),
     ];
     const normSite = forecastOf(normBuild, { lat: 38.75, lon: -78.25 }, normProfile.frames);
-    expect(normSite.hours[0]!.upperAirDewpointReference).toBe('liquid-vapor-pressure');
     const normScene = dayView(normSite, { heightRange: 'full' });
     expect(readWindgram(normScene, 0, 6200).cloud).toBeNull();
     expect(readWindgram(normScene, 0, 6200).cloudHumidityPercent).toBeCloseTo(71.53, 0);
