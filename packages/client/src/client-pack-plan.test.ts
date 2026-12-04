@@ -1,0 +1,49 @@
+import { expect, it } from 'vitest';
+import type { GeographicBounds, Grid } from '@av/contracts/geometry';
+import { encodeTileMask, fieldLayout, fieldLevelOffsets, fieldStrides, liftOverviewStrides, overviewStrides, windLayout, windOverviewLayout, WIND_OVERVIEW_MODES, type FrameLayout } from '@av/contracts/wind-data';
+import { packSpans, packTiles } from './client-pack-plan.ts';
+import { tilesForBounds } from './client-wind-sampling.ts';
+import { spanStripe } from './client-wind-transport.ts';
+
+const fine: Grid = { kind: 'regular-latlon', width: 1024, height: 512, lon0: 0, lat0: 0, dx: 0.02, dy: 0.02, earthRadiusM: 6371000, wrapLongitude: false };
+const native: Grid = { ...fine, width: 256, height: 128, dx: 0.08, dy: 0.08 };
+const shards = [{ bytes: 1, count: 1 }];
+/** Every fine tile but the first is stored. */
+const fineTotal = windLayout(fine.width, fine.height, 64).total, present = new Uint8Array(Math.ceil(fineTotal / 8)).fill(0xff);
+present[0] = 0xfe;
+const layout: FrameLayout = {
+  version: 5, levels: 20, tileSize: 16, fineTileSize: 64, fineMask: encodeTileMask(present, fineTotal), wind: shards, fine: shards,
+  overview: overviewStrides(native).map(stride => ({ stride, shards })),
+  lift: liftOverviewStrides(fine).map(stride => ({ stride, shards })),
+  fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels: fieldStrides(native).map(stride => ({ stride })), shards }]
+};
+const pack: GeographicBounds = [4, 2, 6, 4];
+const tiles = packTiles(layout, { native, fine }, pack, { detail: [[4.9, 2.9, 5.1, 3.1]] });
+const ids = (kind: string) => tiles.filter(tile => tile.kind === kind).map(tile => tile.tile);
+
+it('holds every chunk a view inside the pack requests', () => {
+  for (const view of [pack, [4.2, 2.1, 5.3, 3.9], [5.5, 3.5, 6, 4]] as GeographicBounds[]) {
+    expect(ids('fine')).toEqual(expect.arrayContaining(tilesForBounds(fine, view, 64, 2)!.map(tile => tile - 1)));
+    for (const { stride } of layout.lift) expect(ids(`lift-${stride}`)).toEqual(expect.arrayContaining(tilesForBounds(fine, view, 32 * stride, 2 * stride)!.map(tile => stride === 2 ? tile - 1 : tile)));
+    const offsets = fieldLevelOffsets(native, layout.fields![0]!.levels);
+    for (const [index, { stride }] of layout.fields![0]!.levels.entries()) expect(ids('field-precip-rate')).toEqual(expect.arrayContaining(tilesForBounds(native, view, 64 * stride, 2 * stride)!.map(tile => offsets[index]! + tile)));
+  }
+  expect(fieldLayout(native, 1).total).toBeGreaterThan(ids('field-precip-rate').length);
+});
+
+it('holds every height of the finest wind overview and native wind only for detail areas', () => {
+  const finest = layout.overview![0]!.stride, shape = windOverviewLayout(native, finest), covered = tilesForBounds(native, pack, 32 * finest, 2 * finest)!;
+  expect(ids(`overview-${finest}`)).toEqual(Array.from({ length: WIND_OVERVIEW_MODES }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
+  expect(tiles.some(tile => tile.kind.startsWith('overview-') && tile.kind !== `overview-${finest}`)).toBe(false);
+  expect(ids('wind')).toEqual(tilesForBounds(native, [4.9, 2.9, 5.1, 3.1], 16, 2));
+  expect(packTiles(layout, { native, fine }, pack).some(tile => tile.kind === 'wind')).toBe(false);
+});
+
+it('groups chunks into the transport spans', () => {
+  const spans = packSpans(tiles);
+  expect(spans.flatMap(span => Array.from({ length: span.last - span.first + 1 }, (_, index) => `${span.kind}/${span.first + index}`))).toEqual(tiles.map(tile => `${tile.kind}/${tile.tile}`));
+  for (const span of spans) {
+    expect(Math.floor(span.first / spanStripe(span.bytes))).toBe(Math.floor(span.last / spanStripe(span.bytes)));
+    expect((span.last - span.first + 1) * span.bytes).toBeLessThanOrEqual(1024 * 1024);
+  }
+});
