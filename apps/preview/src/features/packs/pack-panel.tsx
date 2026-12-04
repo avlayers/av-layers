@@ -6,7 +6,7 @@ import type { PackPanelModule, PackSessionDeps } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
-import { packWhole, type Pack } from './pack-store';
+import { packMap, packWhole, type Pack } from './pack-store';
 import { coverage, covers } from './pack-cover';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
@@ -99,8 +99,12 @@ function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state'][
     </span>
   );
   if (status === 'waiting') return <span class="packs-state" data-status="waiting" role="img" aria-label="Waiting"><Glyph id="busy" width={16} height={16} /></span>;
+  // Stopped short: the forecasts it holds still say how far they reach, beside the retry.
   if (status === 'stopped') return (
-    <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
+    <>
+      {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}>{last.text}</span> : null}
+      <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
+    </>
   );
   return <span class="packs-state" data-status="whole" data-tone={last?.past ? 'warn' : undefined}><Glyph id="check" width={14} height={14} />{last?.text}</span>;
 }
@@ -119,15 +123,17 @@ function Mark({ pack, state, pending, onRetry }: { pack: Pack; state: Packs['sta
   );
 }
 
+/** What a download of the frame takes: the map, and the forecasts over it. */
+type Size = Awaited<ReturnType<Packs['estimate']>>;
 /** The frame the last press of Download took, and the pack it made. */
 interface Kept { readonly frame: string; readonly id: string }
 
 function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload, onClose, onFly, onRetry, onDelete }: {
-  packs: Packs; bounds: Signal<GeographicBounds | null>; bytes: Signal<number | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>;
+  packs: Packs; bounds: Signal<GeographicBounds | null>; bytes: Signal<Size | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>;
   onDownload(): void; onClose(): void; onFly(pack: Pack): void; onRetry(): void; onDelete(pack: Pack): void;
 }) {
   const state = packs.state.value, { packs: held, active, failed, usage, quota, busy } = state;
-  const room = bytes.value === null || usage === null || quota === null || bytes.value < quota - usage;
+  const room = bytes.value === null || usage === null || quota === null || bytes.value.map + bytes.value.weather < quota - usage;
   // The pack this frame was downloaded as: the button shows its state in place of its label.
   // Or an area that covers it and is downloading, or stopped before it held a run: a second press, after a reload too, makes no second area.
   const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
@@ -153,6 +159,8 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
               {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => (
                 <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
                   <button type="button" class="packs-name" onClick={() => onFly(pack)}><span>{pack.name}<small>{facts(pack)}</small></span></button>
+                  {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
+                  <span class="packs-part" data-held={packMap(pack) ? '' : undefined} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
                   <RowState pack={pack} state={state} onRetry={onRetry} />
                   {followsSaved(pack)
                     ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
@@ -167,7 +175,9 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
             ) : null}
           </div>
         </details>
-        <span class="packs-size" data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? megabytes(bytes.value) : ''}</span>
+        <span class="packs-size" data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
+          <><Glyph id="terrain" width={14} height={14} />{megabytes(bytes.value.map)}<Glyph id="wind" width={14} height={14} />{megabytes(bytes.value.weather)}</>
+        ) : null}</span>
         {stopped && status !== 'stopped' ? (
           <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry downloads" onClick={onRetry}><Glyph id="retry" width={20} height={20} /></button>
         ) : null}
@@ -192,7 +202,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     worker: wanted => wanted ? ensureWorker() : removeWorker(), off: switchedOff,
     awake: async () => { const lock = await navigator.wakeLock.request('screen'); return () => { void lock.release().catch(() => {}); }; }
   });
-  const bounds = signal<GeographicBounds | null>(null), bytes = signal<number | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
+  const bounds = signal<GeographicBounds | null>(null), bytes = signal<Size | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
   const deleted = new Set<string>(), pending = signal<Pack | null>(null);
   let open = false, asked = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopProgress = effect(() => {

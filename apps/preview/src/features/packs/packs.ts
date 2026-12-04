@@ -73,7 +73,8 @@ function savedPacks(saved: SavedPlaces, withRoute: boolean): SavedPack[] {
 export interface Packs {
   readonly state: ReadonlySignal<PacksState>;
   /** Bytes a pack of `bounds` would store. */
-  estimate(bounds: GeographicBounds, signal: AbortSignal): Promise<number>;
+  /** Bytes a download of `bounds` takes: the map, stored once, and the forecasts, stored again at each refresh. */
+  estimate(bounds: GeographicBounds, signal: AbortSignal): Promise<{ map: number; weather: number }>;
   /** Records a pack and downloads it. A pack with an `id` that exists is replaced when its area changed. */
   /** With `saved`, the same job then brings the other packs up to date, as `sync` does. */
   add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail'>>, saved?: SavedPlaces): Promise<void>;
@@ -178,9 +179,9 @@ export function createPacks(env: Environment): Packs {
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
       // A pack that moved keeps serving what it holds; the next sync fills the new area.
-      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false } : area ? { ...pack, name: area.name } : pack;
+      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false } : area ? { ...pack, name: area.name } : pack;
     });
-    for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [] });
+    for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
     for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);
     for (const pack of next) {
       const points = launches.filter(({ lat, lon }) => withinGeographicBounds(lat, lon, pack.bounds)).map(({ lat, lon }) => ({ lat, lon }))
@@ -207,14 +208,14 @@ export function createPacks(env: Environment): Packs {
   void list().catch(() => {});
   return {
     state,
-    async estimate(bounds, signal) { return await estimate({ bounds, detail: [] }, signal) + estimateAssetBytes(bounds); },
+    async estimate(bounds, signal) { return { map: estimateAssetBytes(bounds), weather: await estimate({ bounds, detail: [] }, signal) }; },
     async add(area, saved) {
       // A pass that waits behind this download follows what is saved now.
       if (saved) wanted = saved;
       const db = await open(), old = area.id === undefined ? undefined : await db.get('packs', area.id);
       if (await switchedOff(db)) return;
       // A pack whose area moved keeps serving what it holds until its download fills the new area.
-      if (old) await db.put('packs', { ...old, name: area.name, bounds: area.bounds, detail: area.detail ?? [], moved: true, whole: false });
+      if (old) await db.put('packs', { ...old, name: area.name, bounds: area.bounds, detail: area.detail ?? [], moved: true, whole: false, map: false });
       const pack = old ?? await createPack(db, area, (env.now ?? Date.now)());
       void env.storage?.persist?.().catch(() => false);
       await env.worker?.(true).catch(() => {});
