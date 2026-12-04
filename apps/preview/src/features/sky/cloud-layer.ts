@@ -16,7 +16,7 @@ export const CLOUD_CONTOUR_LEVELS = [
   { tier: 'broken', percent: SKY_COVER_TIERS.broken },
   { tier: 'overcast', percent: SKY_COVER_TIERS.overcast }
 ] as const;
-import { invMercY, mercY } from './mercator';
+import { invMercY, mercY } from '../map/mercator';
 
 type Coordinates = [[number, number], [number, number], [number, number], [number, number]];
 interface ImageSourceLike {

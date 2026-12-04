@@ -19,6 +19,7 @@ import { matches, type RasterSelection } from '../raster/raster-slots';
 import { colourMosaic, sampleTexel, type TexelSample } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 import type { NumericMapKind } from './numeric-kinds';
+import { invMercY, MAX_LAT, mercY } from '../map/mercator';
 
 /** Mosaics kept for the current build and view: the selected frame and its neighbours. */
 export const LIFT_RETAINED_MOSAICS = 8;
@@ -34,7 +35,7 @@ const WARM_CONCURRENCY = 4;
 const PARKED_VIEWS = 2;
 /** The loaded box extends this share of the view past each edge, then out to the lattice. */
 const VIEW_PAD = 0.2;
-const MAX_LAT = 85.05112878, EARTH_CIRCUMFERENCE_M = 40075016.686;
+const EARTH_CIRCUMFERENCE_M = 40075016.686;
 
 /** Where the lift map draws: the shared deck overlay in the app, a stub in tests. */
 export interface LiftLayerHost {
@@ -148,12 +149,11 @@ export function mosaicCrop(mosaic: MosaicBox, grid: Grid, bounds: readonly [numb
 
 /** The centred part of a lon/lat box with `aspect` (width / height) on a Mercator map. */
 function fitBox(box: readonly [number, number, number, number], aspect: number): [number, number, number, number] {
-  const [west, south, east, north] = box, mercator = (lat: number) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
-  const latOf = (y: number) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
-  const width = (east - west) * Math.PI / 180, bottom = mercator(south), top = mercator(north), height = top - bottom;
+  const [west, south, east, north] = box;
+  const width = (east - west) * Math.PI / 180, bottom = mercY(south), top = mercY(north), height = top - bottom;
   if (width / height > aspect) { const half = height * aspect * 90 / Math.PI, middle = (west + east) / 2; return [middle - half, south, middle + half, north]; }
   const middle = (top + bottom) / 2, half = width / aspect / 2;
-  return [west, latOf(middle - half), east, latOf(middle + half)];
+  return [west, invMercY(middle - half), east, invMercY(middle + half)];
 }
 
 function scratchCanvas(width: number, height: number): OffscreenCanvas | HTMLCanvasElement | null {

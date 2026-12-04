@@ -2,6 +2,7 @@ import { IconLayer } from '@deck.gl/layers';
 import { windFromComponents, windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
 import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
+import { MAX_LAT, tileLat, worldY } from '../map/mercator';
 import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, type WindSpeedSystem } from '@av/contracts/units';
 import { encodeWindByte } from '@av/contracts/wind-data';
 import type { Map } from 'maplibre-gl';
@@ -23,7 +24,7 @@ interface BarbWindow {
   readonly north: number;
 }
 
-const MAX_LAT = 85.05112878, DEG = Math.PI / 180, DISPLAY_BYTES = 8 * 1024 * 1024, FALLBACK_GRID_SIZE = 128;
+const DISPLAY_BYTES = 8 * 1024 * 1024, FALLBACK_GRID_SIZE = 128;
 const PREMULT_PARAMS = {
   depthWriteEnabled: false,
   depthCompare: 'always' as const,
@@ -37,8 +38,6 @@ const ATLAS_SAMPLER = { magFilter: 'linear' as const, minFilter: 'linear' as con
 
 const valid = (sample: ReturnType<WindField['sample']>): sample is { u: number; v: number; status: number } =>
   (sample.status & STATUS_MASK) === STATUS_VALID && sample.u !== null && sample.v !== null && Number.isFinite(sample.u) && Number.isFinite(sample.v);
-const worldY = (lat: number, size: number) => (1 - Math.asinh(Math.tan(Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * DEG)) / Math.PI) * size / 2;
-const latitude = (y: number, size: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / size))) / DEG;
 const worldShift = (bounds: readonly [number, number, number, number], centerLon: number) =>
   bounds[2] - bounds[0] >= 359 ? 0 : 360 * Math.round((centerLon - (bounds[0] + bounds[2]) * 0.5) / 360);
 
@@ -419,7 +418,7 @@ export class WindDeck {
     const stride = Math.max(1, Math.ceil(Math.sqrt(Math.max(0, x1 - x0 + 1) * Math.max(0, y1 - y0 + 1) / 5000)));
     const features: BarbFeature[] = [];
     for (let y = Math.ceil(y0 / stride) * stride; y <= y1; y += stride) for (let x = Math.ceil(x0 / stride) * stride; x <= x1; x += stride) {
-      const lon = (x * step + 16) / size * 360 - 180, lat = latitude(y * step + 16, size), sample = this.field.sample(lat, lon);
+      const lon = (x * step + 16) / size * 360 - 180, lat = tileLat(y * step + 16, size), sample = this.field.sample(lat, lon);
       if (!valid(sample)) continue;
       const { speedMps: speed, directionDeg } = windFromComponents(sample.u, sample.v), speedText = speed === null ? null : displayedWindSpeed(speed, this.options.units);
       if (speed === null || speedText === null) continue;

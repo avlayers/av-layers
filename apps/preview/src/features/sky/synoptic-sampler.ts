@@ -3,7 +3,7 @@ import { ApiClient, ForecastCapacityError, normalizePoint, type PinnedBuild, typ
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
-import { MAX_LAT } from './mercator';
+import { MAX_LAT } from '../map/mercator';
 
 export interface SynopticField {
   readonly id: string;
