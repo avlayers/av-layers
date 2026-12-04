@@ -32,13 +32,10 @@ export const WAVE_ASCENT_MIN_MPS = 0.6;
 const WAVE_ASCENT_STRONG_MPS = 1.5;
 /** Filter near-adiabatic convective chimneys (<= -2.45 °C/1kft) and light-wind (<12 kt) plumes on background ascent contours. */
 const WAVE_MIN_LAPSE_C_PER_1000FT = -2.45;
-export const WAVE_MIN_WIND_KT = 12;
+const WAVE_MIN_WIND_KT = 12;
 
-/** Cool dark stratified indigo-slate lids for temperature inversions. */
-export const WINDGRAM_INVERSION_BANDS = [
-  { className: 'wg-inversion-weak', minLapse: 0, maxLapse: 0.5, color: '#2c355d' },
-  { className: 'wg-inversion-strong', minLapse: 0.5, maxLapse: Infinity, color: '#171c36' },
-] as const;
+/** `.wg-inversion-strong` fill, for the key's icon. */
+export const WINDGRAM_STRONG_INVERSION_COLOR = '#171c36';
 
 /**
  * Hydrostatic conversion from pressure vertical velocity ω (Pa/s, negative = ascent)

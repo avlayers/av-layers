@@ -1,13 +1,13 @@
 // Visual chart key: climb bands, wind barb strip, and mark legend.
 
 import { SINK_RATE_MPS } from '@av/soaring';
-import { WINDGRAM_HYBRID_SKY_COLOR, WINDGRAM_INVERSION_BANDS } from './windgram-atmosphere.ts';
+import { WINDGRAM_HYBRID_SKY_COLOR, WINDGRAM_STRONG_INVERSION_COLOR } from './windgram-atmosphere.ts';
 import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import { formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
-import { escapeMarkup as escape, SVG_NS } from './windgram-markup.ts';
+import { escapeMarkup as escape, missingDataPattern, SVG_NS } from './windgram-markup.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { barbGeometry } from './wind-barb.ts';
 
@@ -66,8 +66,7 @@ export function renderWindgramKey(
     `<path d="M1 11H31" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${SNOWFLAKE_PATH}" transform="translate(16 11)" fill="none" stroke="#67e8f9"/>`,
   );
   const missing = icon(
-    '<rect x="2" y="2" width="28" height="18" rx="3" fill="#a7a4c0"/>' +
-    '<path d="M4 19L19 4M12 19L27 4M4 11L11 4M20 19L27 12" stroke="#5b5875" stroke-width="1.2"/>',
+    `<defs>${missingDataPattern('wg-key-missing')}</defs><rect x="2" y="2" width="28" height="18" rx="3" fill="url(#wg-key-missing)"/>`,
   );
   const windStrip = renderKeyWindStrip(southernHemisphere);
 
@@ -114,7 +113,7 @@ export function renderWindgramKey(
   );
   const ascentIcon = icon(
     `<rect x="2" y="2" width="28" height="18" rx="3" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>` +
-    `<rect x="2" y="12" width="28" height="6" fill="${WINDGRAM_INVERSION_BANDS[1].color}" fill-opacity=".75"/>` +
+    `<rect x="2" y="12" width="28" height="6" fill="${WINDGRAM_STRONG_INVERSION_COLOR}" fill-opacity=".75"/>` +
     '<ellipse cx="16" cy="6.5" rx="10" ry="3.2" fill="#38bdf8" fill-opacity=".42" stroke="none"/>',
   );
 
