@@ -32,7 +32,7 @@ import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
-import { WIND_INDEX_ENTRIES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
+import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_TILES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { Problem, fail, query, response, json, finish, cached, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
@@ -413,7 +413,7 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame')), kind = requiredParam(c, 'kind'), span = /^(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(requiredParam(c, 'tile'));
   const start = span ? Number(span[1]) : -1, end = span ? Number(span[2] ?? span[1]) : -1;
-  if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= 64 || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
+  if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= WIND_SPAN_MAX_TILES || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
   const { entry, manifest: m } = await pinnedBuild(c);
   return gzipOnSend(edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, end - start + 1);

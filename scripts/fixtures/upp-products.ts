@@ -15,7 +15,7 @@ function uppProduct(region: string, grid: Extract<Grid, { kind: 'lambert-conform
   const upper = (values: number[]) => Math.ceil(Math.max(...values) * 1e6) / 1e6;
   return {
     ...base, id: `${modelId}-v5`, modelId, label: `UPP ${region} fixture`, coverageId: `${modelId}-land`,
-    source: { modelFamily: 'wrf', configurationId: `${modelId}-source`, domainId: region }, tier: 'high', expectedRunsPerDay: 4,
+    source: { modelFamily: 'wrf', configurationId: `${modelId}-source`, domainId: region }, expectedRunsPerDay: 4,
     bounds: [lower(longitudes), lower(latitudes), upper(longitudes), upper(latitudes)],
     attribution: 'Synthetic indexed GRIB2', coverageDescription: 'Synthetic Lambert coverage', grid,
     maxNativeZoom: 0, nominalDxMeters: Math.abs(grid.dxM), terrainSubdivisionFactor, frameHours: forecastHours, mapEndHour,

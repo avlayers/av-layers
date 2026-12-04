@@ -1,4 +1,4 @@
-import type { LayerId, ManifestV5 } from '@av/contracts';
+import { STATUS_MASK, STATUS_OUTSIDE, type LayerId, type ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { encodeRoutePack, routePackBlocks, routePackDays, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE } from '@av/contracts/route-pack';
 import { cached, canonicalRequest, edgeRevalidate, fail, gzipOnSend, response } from './http';
@@ -35,13 +35,13 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
     const count = columns * rows, frameAt = new Map(frames.map((frame, f) => [frame.id, f])), layerAt = new Map<LayerId, number>(layers.map((layer, l) => [layer, l]));
     const entry = (l: number, f: number, cell: number) => (l * frames.length + f) * count + cell;
     // Cells the grid cannot place read as outside; every other entry must arrive.
-    const raw = new Float32Array(layers.length * frames.length * count).fill(NaN), flags = new Uint8Array(raw.length).fill(3), filled = new Uint8Array(raw.length).fill(1);
+    const raw = new Float32Array(layers.length * frames.length * count).fill(NaN), flags = new Uint8Array(raw.length).fill(STATUS_OUTSIDE), filled = new Uint8Array(raw.length).fill(1);
     for (const cell of at) for (let l = 0; l < layers.length; l++) for (let f = 0; f < frames.length; f++) filled[entry(l, f, cell)] = 0;
     if (points.length) await readSampleValues(request, bucket, ctx, m, points, frames, [...layers], {
       maxBytes: MAX_ROUTE_PACK_READ_BYTES, gapBytes: ROUTE_PACK_GAP_BYTES, retainNoLiftValue: true,
       sink: (point, frameId, layer, sample) => {
         const index = entry(layerAt.get(layer)!, frameAt.get(frameId)!, at[point]!);
-        raw[index] = sample.value ?? NaN; flags[index] = (sample.status & 3) | (sample.support & ~3); filled[index] = 1;
+        raw[index] = sample.value ?? NaN; flags[index] = (sample.status & STATUS_MASK) | (sample.support & ~STATUS_MASK); filled[index] = 1;
       }
     });
     if (filled.includes(0)) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');

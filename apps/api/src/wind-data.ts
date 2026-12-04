@@ -1,11 +1,10 @@
-import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive, fail } from './http';
 import { binaryRead, ByteCache, perBucket, countCacheHit, getR2Object, parseBoundedJson, readObjectBytes, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
-const MAX_WIND_SPAN_BYTES = 1024 * 1024;
 const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
 const hexSlice = (bytes: Uint8Array, start: number, end: number): string => {
   let out = '';
@@ -133,7 +132,7 @@ export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   const page = Math.floor(tile / WIND_INDEX_ENTRIES), index = tile % WIND_INDEX_ENTRIES, shard = parts.get(kind)?.[page];
   if (!shard || count < 1 || index + count > shard.count) return fail(404, 'unknown-resource', 'Unknown wind chunk');
   const chunkBytes = shard.bytes / shard.count, offset = index * chunkBytes, length = count * chunkBytes;
-  if (length > MAX_WIND_SPAN_BYTES) return fail(400, 'invalid-parameter', 'Wind chunk span exceeds byte budget');
+  if (length > WIND_SPAN_MAX_BYTES) return fail(400, 'invalid-parameter', 'Wind chunk span exceeds byte budget');
   const indexes = await verified(bucket, `${prefix}/map-data/${frame}/${kind}-${page}.idx`, { bytes: shard.count * 32, sha256: shard.indexSha256 }, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, signal);
   const expected = Array.from({ length: count }, (_, k) => hexSlice(indexes, (index + k) * 32, (index + k + 1) * 32));
   const key = `${prefix}/map-data/${frame}/${kind}-${page}.bin`;

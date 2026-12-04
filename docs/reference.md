@@ -50,7 +50,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `av-wrf`; model family: `wrf`; source configuration: `av-wrf-pilot-v1`; domain: `pilot`.
 - Attribution: av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers.
-- Resolution tier: `high`.
 - Grid: `lambert-conformal`; 204 columns × 174 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 204 columns × 174 rows.
 - Bounds [west, south, east, north]: `[40.78698,37.812119,48.21302,42.534384]`.
@@ -75,7 +74,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `gfs`; model family: `gfs`; source configuration: `noaa-gfs-0p25`; domain: `global`.
 - Attribution: NOAA GFS · Aviation Forecast Layers.
-- Resolution tier: `low`.
 - Grid: `regular-latlon`; 1440 columns × 721 rows; spherical Earth radius 6371229 m; periodic longitude: true.
 - Terrain subdivision factor: `10`; fine grid: 14400 columns × 7201 rows.
 - Bounds [west, south, east, north]: `[-180,-55,180,65]`.
@@ -100,7 +98,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `hrdps`; model family: `gem`; source configuration: `eccc-hrdps-continental-2p5km`; domain: `canada-continental`.
 - Attribution: ECCC HRDPS (Open Government Licence – Canada) · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `rotated-latlon`; 2540 columns × 1290 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `2`; fine grid: 5079 columns × 2579 rows.
 - Bounds [west, south, east, north]: `[-151,27,-52,65]`.
@@ -123,7 +120,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `icon`; model family: `icon`; source configuration: `dwd-icon-global-r03b07`; domain: `new-zealand`.
 - Attribution: DWD ICON (CC BY 4.0) · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `regular-latlon`; 105 columns × 113 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `10`; fine grid: 1041 columns × 1121 rows.
 - Bounds [west, south, east, north]: `[166,-48,179,-34]`.
@@ -147,7 +143,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `icon-eu`; model family: `icon`; source configuration: `dwd-icon-eu-regular-0p0625`; domain: `europe`.
 - Attribution: DWD ICON-EU (CC BY 4.0) · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `regular-latlon`; 1377 columns × 657 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `5`; fine grid: 6881 columns × 3281 rows.
 - Bounds [west, south, east, north]: `[-23.5,29.5,62.5,70.5]`.
@@ -171,7 +166,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `rrfs`; model family: `rrfs`; source configuration: `noaa-rrfs-conus-3km`; domain: `conus`.
 - Attribution: NOAA RRFS · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `lambert-conformal`; 1799 columns × 1059 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `2`; fine grid: 3597 columns × 2117 rows.
 - Bounds [west, south, east, north]: `[-134.121428,21.122192,-60.891244,52.628704]`.
@@ -195,7 +189,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `wrf-nz-alps-1p5km`; model family: `wrf`; source configuration: `nz-alps-1p5km-v1`; domain: `nz-alps-1p5km-v1`.
 - Attribution: av-wrf · WRF-ARW / DWD ICON (CC BY 4.0) · Aviation Forecast Layers.
-- Resolution tier: `high`.
 - Grid: `lambert-conformal`; 267 columns × 204 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 267 columns × 204 rows.
 - Bounds [west, south, east, north]: `[166.600325,-45.726658,171.759675,-42.946277]`.
@@ -219,7 +212,6 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `wrf-va-1km`; model family: `wrf`; source configuration: `va-1km-v1`; domain: `va-1km-v1`.
 - Attribution: av-wrf · WRF-ARW / NOAA RRFS · Aviation Forecast Layers.
-- Resolution tier: `high`.
 - Grid: `lambert-conformal`; 156 columns × 114 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 156 columns × 114 rows.
 - Bounds [west, south, east, north]: `[-79.405534,38.183827,-77.594466,39.212755]`.

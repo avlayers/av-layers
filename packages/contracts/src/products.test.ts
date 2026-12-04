@@ -23,9 +23,7 @@ describe('model configuration', () => {
     for (const settings of configuration.models) {
       const product = getProduct(settings.modelId)!, window = settings.forecast.window;
       if ('expectedRunsPerDay' in settings.forecast) expect(product.expectedRunsPerDay).toBe(settings.forecast.expectedRunsPerDay);
-      const { source, tier } = settings;
-      expect(product.tier).toBe(tier);
-      expect(product.source).toEqual(source);
+      expect(product.source).toEqual(settings.source);
       expect(product.frameHours).toBe(product.forecast.hours);
       expect(product.frameHours.every((hour, index, hours) => Number.isSafeInteger(hour) && hour > 0 && (!index || hour > hours[index - 1]))).toBe(true);
       expect(product.mapEndHour).toBe(product.frameHours.at(-1));

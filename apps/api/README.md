@@ -95,7 +95,7 @@ defines the cache and read limits.
 ## Source layout
 
 [src/index.ts](src/index.ts) holds the Hono OpenAPI routes and Worker entry
-point; each route's reader is one file beside it in [src/](src/).
+point; each route's reader is one file beside it in `src/`.
 [resources.ts](src/resources.ts) owns concurrency, memory and cache limits.
 [wrangler.json](wrangler.json) holds bindings and environment settings.
 

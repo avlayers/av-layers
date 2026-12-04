@@ -14,6 +14,8 @@ export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
 export const WIND_SPEED_SCALE = 100;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
+/** One chunk-span request: at most this many tiles of one index page and this many bytes. */
+export const WIND_SPAN_MAX_TILES = 64, WIND_SPAN_MAX_BYTES = 1024 * 1024;
 export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
@@ -65,6 +67,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
+/** `FINE_CELL.packed` bit set on output cells; halo cells lack it. */
+export const FINE_CELL_OUTPUT = 16;
+export const WIND_FINE_TILE_SIZE = 64;
 
 /** True when a descriptor's fine and lift chunks are stored as byte planes (version 5). */
 export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;
@@ -186,7 +191,7 @@ export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.s
 });
 /** Descriptor fields shared by every frame of a build, with shards described by `shardSchema`. */
 const frameShape = <S extends z.ZodType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().int().min(1).max(256),
-  tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(64),
+  tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(WIND_FINE_TILE_SIZE),
   windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
   wind: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES),
   overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),

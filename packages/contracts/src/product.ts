@@ -1,7 +1,7 @@
 import z from 'zod';
 import { gridSchema } from './grid-schema.js';
 import { normalizeLon, prepareGridGeometry, type Grid } from './geometry.js';
-import { MAX_NATIVE_ZOOM, MAX_SAMPLE_VALUES, MAX_FORECAST_SHARDS, RESOLUTION_TIERS } from './format.js';
+import { MAX_NATIVE_ZOOM, MAX_SAMPLE_VALUES, MAX_FORECAST_SHARDS } from './format.js';
 import { isConvergenceLayer, isStarRatingLayer, LAYER_IDS, type LayerId } from './layers.js';
 
 const capabilitiesSchema = z.object({
@@ -11,9 +11,6 @@ const capabilitiesSchema = z.object({
 }).strict().readonly();
 export type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
 export type VerticalCoordinateKind = ProductCapabilities['verticalCoordinate'];
-
-export { RESOLUTION_TIERS } from './format.js';
-export type ResolutionTier = (typeof RESOLUTION_TIERS)[number];
 
 export const MAX_MODEL_WORKERS = 3;
 const workerLimit = z.number().int().min(0).max(MAX_MODEL_WORKERS);
@@ -71,7 +68,6 @@ export interface ProductDefinition {
   readonly coverageDir: string;
   readonly source: { readonly modelFamily: string; readonly configurationId: string; readonly domainId: string };
   readonly label: string;
-  readonly tier?: ResolutionTier;
   readonly attribution: string;
   readonly bounds: readonly [number, number, number, number];
   readonly coverageDescription: string;
@@ -151,7 +147,6 @@ const productConfigSchema = z.object({
   modelId: identifier.refine(id => id !== 'all', 'Model ID is reserved for workflow selection'), id: identifier,
   coverageDir: z.string().regex(/^coverage(?:\/[a-z0-9-]+)*$/),
   source: z.object({ modelFamily: identifier, configurationId: identifier, domainId: identifier }),
-  tier: z.enum(RESOLUTION_TIERS).optional(),
   label: z.string().min(1), attribution: z.string().min(1),
   layers: z.array(z.enum(LAYER_IDS)).min(1).max(LAYER_IDS.length).refine(
     layers => new Set(layers).size === layers.length, 'Product requires unique scalar layers'
@@ -214,7 +209,6 @@ export function defineProduct(raw: unknown, workers = 0): ModelDefinition {
   return Object.freeze({
     modelId: config.modelId, id: config.id,
     coverageDir: config.coverageDir, source: Object.freeze(config.source), label: config.label,
-    ...(config.tier === undefined ? {} : { tier: config.tier }),
     attribution: config.attribution,
     bounds, nominalDxMeters: nominalGridSpacingMeters(config.grid, bounds),
     coverageDescription: config.coverage.description, freshness: config.freshness, monitoring: config.monitoring,
