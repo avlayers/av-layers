@@ -62,7 +62,7 @@ interface SplitGribTransportStats {
   cacheHits: number;
   downloadedBytes: number;
   retries: number;
-  /** Summed wall time of object transfers, including failed mirror tries and retry backoff; overlapping transfers each count. */
+  /** Summed wall time of object transfers, including failed mirror and primary tries but not retry backoff; overlapping transfers each count. */
   downloadMs: number;
   /** Summed wall time of object decodes, including any wait for a JPEG 2000 decoder worker. */
   decodeMs: number;
@@ -215,6 +215,7 @@ async function loadSplitGribField(
     const signals = [stalled.signal, ...signal ? [signal] : []];
     try {
       const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: AbortSignal.any(signals) });
+      clearTimeout(timer); timer = setTimeout(stall, stallMs);
       if (!response.ok) {
         await response.body?.cancel().catch(() => {});
         const message = `HTTP ${response.status} for ${target}`;
@@ -262,25 +263,28 @@ async function loadSplitGribField(
     return await keep(bytes, decoded);
   }
 
-  const transferStarted = performance.now(), timing = options.timing ?? TRANSFER_TIMING;
+  const timing = options.timing ?? TRANSFER_TIMING;
   const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   let buffer: Uint8Array, tries = 0, lastFailure: unknown;
   try {
     buffer = await pRetry(async attempt => {
       tries = attempt;
       if (attempt > 1) stats.retries += 1;
-      try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); } catch (error) { if (!deadline.aborted) lastFailure = error; throw retriable(error); }
+      const started = performance.now();
+      try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); }
+      catch (error) { if (!deadline.aborted) lastFailure = error; throw retriable(error); }
+      finally { stats.downloadMs += performance.now() - started; }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
   } catch (error) {
     options.signal?.throwIfAborted();
     if (error instanceof InvalidSplitGribResponse) throw error;
-    // A DOMException keeps its message on the prototype, so the failure log showed only "Unknown failure"; name the object.
-    // Past the object deadline p-retry throws the deadline's reason; the last try's own failure says why the tries failed.
-    const reason = deadline.aborted ? `deadline of ${timing.deadlineMs / 1000} s passed${lastFailure === undefined ? '' : `; last try ${transferFailure(lastFailure)}`}`
+    // The failure log must name the object and why its tries failed; a bare timeout reason says neither.
+    // Past the object deadline p-retry throws the deadline's reason; the last completed try says why the earlier tries failed.
+    const reason = deadline.aborted ? `deadline of ${timing.deadlineMs / 1000} s passed${lastFailure === undefined ? '' : `; last completed try ${transferFailure(lastFailure)}`}`
       : transferFailure(error);
     throw new Error(`Split GRIB object ${url} failed after ${tries} ${tries === 1 ? 'try' : 'tries'}: ${reason}`, { cause: lastFailure ?? error });
-  } finally { stats.downloadMs += performance.now() - transferStarted; }
+  }
   options.signal?.throwIfAborted();
   const decoded = await timedDecode(buffer);
   options.signal?.throwIfAborted();

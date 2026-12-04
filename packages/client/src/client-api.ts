@@ -7,6 +7,8 @@ import { decodeRoutePack, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contr
 import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema,
   profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
+/** The serving check imports this module alone as `@av/client/api`; see SERVING_CLIENT_PATHS in scripts/publication-workflow.ts. */
+export type { PinnedBuild } from './client-types.ts';
 import { createPointSeriesLoader, fieldSeriesPages } from './client-point.ts';
 import { PointTerrainCache } from './client-point-terrain.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';

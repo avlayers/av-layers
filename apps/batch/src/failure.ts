@@ -5,7 +5,7 @@ export function failureReason(error: unknown) {
   const result: { name: string; message: string; code?: string; details?: unknown; detailsTruncated?: boolean } = {
     name: text(own(error, 'name'), error instanceof Error ? error.name.slice(0, 128) : 'Error', 128),
     // A DOMException (an AbortSignal.timeout reason) keeps its message on the prototype.
-    message: text(own(error, 'message') ?? (error instanceof Error ? error.message : undefined), typeof error === 'string' ? error.slice(0, 2048) : 'Unknown failure', 2048)
+    message: text(own(error, 'message') ?? (error instanceof DOMException ? error.message : undefined), typeof error === 'string' ? error.slice(0, 2048) : 'Unknown failure', 2048)
   };
   const code = own(error, 'code');
   if (typeof code === 'string') result.code = code.slice(0, 128);

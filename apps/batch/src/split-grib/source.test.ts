@@ -423,7 +423,7 @@ describe('DWD ICON-EU native adapter', () => {
       return trickle(new Uint8Array(await (await good(input, init)).arrayBuffer()), 1000, 50, init!.signal!);
     };
     const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 1_000, timeoutMs: 400, deadlineMs: 1_000, backoffMs: 1 } });
-    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ failed after [1-4] tr(?:y|ies): deadline of 1 s passed; last try TimeoutError: Read of \S+ exceeded 0.4 s/);
+    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ failed after [1-4] tr(?:y|ies): deadline of 1 s passed; last completed try TimeoutError: Read of \S+ exceeded 0.4 s/);
     expect(tries).toBeLessThan(5);
   });
 

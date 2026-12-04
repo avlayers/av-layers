@@ -46,7 +46,6 @@ export const PUBLISHER_SCRIPTS = [
  */
 export const SERVING_CLIENT_PATHS = [
   'packages/client/package.json',
-  'packages/client/src/api.ts',
   'packages/client/src/client-api.ts',
   'packages/client/src/client-point-terrain.ts',
   'packages/client/src/client-point.ts',

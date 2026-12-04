@@ -57,14 +57,16 @@ it('lists exactly the client files the serving check reaches', () => {
     [...readFileSync(join(ROOT, path), 'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](@av\/client(?:\/[^'"]*)?)['"]/g)].map(match => `${path}: ${match[1]}`));
   expect(clientImports).toEqual(['scripts/smoke-api.ts: @av/client/api']);
   const { exports } = JSON.parse(readFileSync(join(ROOT, 'packages/client/package.json'), 'utf8')) as { exports: Record<string, string> };
-  expect(exports['./api']).toBe('./src/api.ts');
-  const closure = new Set<string>(), pending = ['packages/client/src/api.ts'];
+  expect(exports['./api']).toBe('./src/client-api.ts');
+  const closure = new Set<string>(), pending = ['packages/client/src/client-api.ts'];
   while (pending.length) {
     const path = pending.pop()!;
     if (closure.has(path)) continue;
     expect(existsSync(join(ROOT, path)), path).toBe(true);
     closure.add(path);
     pending.push(...imports(path));
+    // A self-import by package name would reach files this relative walk misses.
+    expect(readFileSync(join(ROOT, path), 'utf8'), path).not.toMatch(/['"]@av\/client(?:\/[^'"]*)?['"]/);
   }
   // Imports that leave packages/client land in producer packages PUBLICATION_PATHS already holds.
   const local = [...closure].filter(path => path.startsWith('packages/client/'));
@@ -77,7 +79,7 @@ it('lists exactly the client files the serving check reaches', () => {
 
 it('ignores bench, smoke, test and Markdown changes but not producer, client or forecast workflow changes', () => {
   const relevant = ['apps/api/wrangler.json', '.npmrc', 'scripts/publication-workflow.ts', 'scripts/setup-pmtiles.mjs', 'apps/batch/src/render.ts', 'apps/batch/pmtiles.json',
-    'packages/contracts/config/models.json', 'packages/client/src/client-api.ts', 'packages/client/src/api.ts', 'package.json', 'pnpm-lock.yaml',
+    'packages/contracts/config/models.json', 'packages/client/src/client-api.ts', 'package.json', 'pnpm-lock.yaml',
     '.github/workflows/forecast.yml', '.github/workflows/forecast-model.yml', '.github/actions/setup/action.yml'];
   const ignored = ['scripts/preview-layer-bench.ts', 'scripts/wind-feature-smoke.ts', 'scripts/publication-workflow.test.ts', 'apps/batch/src/render.test.ts',
     'apps/batch/src/split-grib/README.md', 'packages/client/src/client-view.ts', 'packages/client/src/client-route.ts', 'packages/client/src/index.ts', '.github/workflows/ci.yml', '.github/workflows/deploy.yml', 'docs/science.md'];
