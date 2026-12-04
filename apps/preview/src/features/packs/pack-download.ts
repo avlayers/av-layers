@@ -8,7 +8,7 @@ import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { ASSET_CACHE, buildCache, fromApi, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, fromApi, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -16,7 +16,8 @@ const PACK_MODELS = 3;
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput, to the count past which
  * production gained nothing (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
-const API_LANES = { min: 6, max: 12 }, ASSET_LANES = 4;
+/** OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
+const API_LANES = { min: 6, max: 12 }, ASSET_LANES = 4, ASSET_TRIES = 3;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 /** Stored bytes per raw chunk byte (docs/preview-performance.md). */
@@ -305,17 +306,30 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
     if (!stored) throw error;
     tileJson = await stored.json() as { tiles: string[] };
   }
-  const needed = new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tileJson.tiles[0]!, deps.origin)));
-  const stored = new Set((await cache.keys()).map(request => request.url));
-  const missing = [...needed].filter(url => !stored.has(url));
+  // Stored under `assetKey`: a tile the device holds is not fetched again when the basemap host dates a new version.
+  const needed = new Map(packs.flatMap(pack => packAssetUrls(pack.bounds, tileJson.tiles[0]!, deps.origin)).map(url => [assetKey(url), url]));
+  const stored = new Set<string>();
+  for (const { url } of await cache.keys()) {
+    const key = assetKey(url);
+    // A tile stored under its dated address, before keys left the date out, moves to its key.
+    if (key !== url) { const held = await cache.match(url); if (held && !(await cache.match(key))) await cache.put(key, held).catch(quota); await cache.delete(url); }
+    stored.add(key);
+  }
+  const missing = [...needed].filter(([key]) => !stored.has(key));
   return {
     count: missing.length,
     async download(step) {
-      await pool(missing, ASSET_LANES, signal, async (url, lane) => {
-        const response = await deps.fetch(url, { signal: lane });
+      await pool(missing, ASSET_LANES, signal, async ([key, url], lane) => {
+        // A host that fails once is asked again: one tile in two thousand must not fail the area.
+        let response: Response | undefined;
+        for (let attempt = 0; ; attempt++) {
+          try { response = await deps.fetch(url, { signal: lane }); if (response.status < 500 || attempt === ASSET_TRIES - 1) break; }
+          catch (error) { if (lane.aborted || attempt === ASSET_TRIES - 1) throw error; }
+          await new Promise<void>((resolve, reject) => { const timer = setTimeout(resolve, BUSY_MS * 2 ** attempt); lane.addEventListener('abort', () => { clearTimeout(timer); reject(lane.reason as Error); }, { once: true }); });
+        }
         // A tile over open sea or a font range the host lacks is absent: the host answers 404 or 204 for it.
-        if (response.ok) await cache.put(url, response).catch(quota);
-        else if (response.status !== 404 && response.status !== 204) throw new Error(`${response.status} ${url}`);
+        if (response!.ok) await cache.put(key, response!).catch(quota);
+        else if (response!.status !== 404 && response!.status !== 204) throw new Error(`${response!.status} ${url}`);
         step();
       });
       // Written last, so the stored document never names tiles that are not stored. The worker answers

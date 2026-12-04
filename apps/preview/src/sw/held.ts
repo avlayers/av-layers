@@ -1,4 +1,4 @@
-import { ASSET_CACHE, buildCache, heldBuilds, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, assetKey, buildCache, heldBuilds, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -138,10 +138,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       try { return await deps.fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return notFound(); }
     },
-    holdsAsset: url => assets?.has(url) ?? true,
+    holdsAsset: url => assets?.has(assetKey(url)) ?? true,
     async asset(request) {
       await loading;
-      const hit = assets!.has(request.url) ? await (await deps.caches.open(ASSET_CACHE)).match(request.url, { ignoreVary: true }).catch(() => undefined) : undefined;
+      const key = assetKey(request.url), hit = assets!.has(key) ? await (await deps.caches.open(ASSET_CACHE)).match(key, { ignoreVary: true }).catch(() => undefined) : undefined;
       if (!hit) return deps.fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },

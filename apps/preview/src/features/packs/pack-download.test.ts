@@ -220,6 +220,33 @@ it('holds the forecasts when the basemap host is down', async () => {
   expect((await db.get('packs', pack.id))?.whole).toBeFalsy();
 });
 
+it('keeps the map when its host dates a new version, moves tiles stored under a dated address, and asks a failed tile again', async () => {
+  const net = network({ buildId: A }), dated = (version: string) => `https://tiles.test/planet/${version}/{z}/{x}/{y}.pbf`;
+  let version = '20261122_124456_pt', failures = 1;
+  const tiles: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: [dated(version)], maxzoom: 14 });
+    if (url.startsWith('https://tiles.test/planet/')) { tiles.push(url); if (failures-- > 0) return new Response(null, { status: 503 }); }
+    return net.fetchImpl(input, init);
+  }) as typeof fetch;
+  const env = deps(fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  // The one 503 was asked again, and every tile is stored without the date.
+  const assets = await env.caches.open(ASSET_CACHE), first = tiles.length, keys = async () => (await assets.keys()).map(request => request.url).filter(url => url.includes('/planet/'));
+  expect(new Set(tiles).size).toBe(first - 1);
+  expect((await keys()).every(url => /\/planet\/\d+\/\d+\/\d+\.pbf$/.test(url))).toBe(true);
+  // A tile stored under its dated address by an older app moves to its key.
+  const [moved] = await keys(), old = moved!.replace('/planet/', '/planet/20261101_000000_pt/');
+  await assets.put(old, (await assets.match(moved!))!); await assets.delete(moved!);
+  // A new version of the map: nothing is fetched again.
+  version = '20261201_001001_pt';
+  await syncPack(env, pack.id, live);
+  expect(tiles.length).toBe(first);
+  expect((await keys()).sort()).toContain(moved);
+  expect(await assets.match(old)).toBeUndefined();
+});
+
 it('takes the worker\'s own 404 for a failure, never for a chunk the API lacks', async () => {
   const net = network({ buildId: A });
   const answered = (async (input: RequestInfo | URL, init?: RequestInit) => /[/=,]fine[/:]/.test(String(input)) ? new Response(null, { status: 404, headers: { 'x-av-miss': '1' } }) : net.fetchImpl(input, init)) as typeof fetch;

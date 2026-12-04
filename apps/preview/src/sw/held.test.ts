@@ -167,7 +167,7 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
 
 it('answers basemap files from the device while a pack is held, and revalidates the ones marked for it', async () => {
   const tile = 'https://tiles.test/v1/13/1/2.pbf', document = 'https://tiles.test/planet', other = 'https://tiles.test/v1/14/1/2.pbf';
-  const stored = { 'av-assets-v1': { [tile]: 'stored tile', [document]: 'stored document' } };
+  const stored: Record<'av-assets-v1', Record<string, string>> = { 'av-assets-v1': { [tile]: 'stored tile', [document]: 'stored document' } };
   const caches = { ...cacheStorage(stored, { url: document, 'x-av-revalidate': '1' }) };
   const open = caches.open;
   caches.open = async (name: string) => ({ ...await open(name), keys: async () => Object.keys(stored[name as 'av-assets-v1'] ?? {}).map(url => ({ url })) }) as unknown as Cache;
@@ -180,6 +180,12 @@ it('answers basemap files from the device while a pack is held, and revalidates 
   expect(held.holdsAsset(other)).toBe(false);
   expect(await (await held.asset(new Request(document))).text()).toBe('net');
   expect(await (await responder(offline, caches).asset(new Request(document))).text()).toBe('stored document');
+  // A basemap tile is held whatever version its host dates it: the stored one answers a newer address.
+  stored['av-assets-v1']['https://tiles.test/planet/13/1/3.pbf'] = 'kept tile';
+  const kept = responder(online, caches), dated = 'https://tiles.test/planet/20261201_001001_pt/13/1/3.pbf';
+  expect(await (await kept.asset(new Request(dated))).text()).toBe('kept tile');
+  expect(kept.holdsAsset(dated)).toBe(true);
+  expect(kept.holdsAsset('https://tiles.test/planet/20261201_001001_pt/13/1/4.pbf')).toBe(false);
   // Without a held run nothing is intercepted.
   await db.clear('packs');
   const none = responder(online, caches);

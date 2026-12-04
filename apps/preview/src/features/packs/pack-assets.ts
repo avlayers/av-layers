@@ -29,7 +29,8 @@ function tilesIn(bounds: GeographicBounds, zoom: number, margin = 0): Array<[z: 
   return tiles;
 }
 
-const pyramid = (bounds: GeographicBounds, maxZoom: number, margin: number) => Array.from({ length: maxZoom + 1 }, (_, zoom) => tilesIn(bounds, zoom, margin)).flat();
+/** Tiles of zooms 0 to `maxZoom`, coarse first; `margin` tiles wider from zoom `marginFrom` up. */
+const pyramid = (bounds: GeographicBounds, maxZoom: number, margin: number, marginFrom = 0) => Array.from({ length: maxZoom + 1 }, (_, zoom) => tilesIn(bounds, zoom, zoom < marginFrom ? 0 : margin)).flat();
 const fill = (template: string, [z, x, y]: [number, number, number]) => template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
 
 /** Vector tiles a pack of `bounds` holds, as `[z, x, y]`: zooms 0 to `PACK_VECTOR_MAX_ZOOM`, fewer for a box whose pyramid would pass `PACK_MAX_VECTOR_TILES`. */
@@ -38,8 +39,12 @@ const vectorTiles = (bounds: GeographicBounds): Array<[number, number, number]> 
 export function vectorMaxZoom(bounds: GeographicBounds): number {
   for (let zoom = PACK_VECTOR_MAX_ZOOM; ; zoom--) if (zoom === 0 || pyramid(bounds, zoom, 0).length <= PACK_MAX_VECTOR_TILES) return zoom;
 }
-/** Terrain tiles a pack of `bounds` holds: one tile of margin, since relief and the route profile read past the view's edge. */
-const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_MAX_ZOOM, 1);
+/**
+ * Terrain tiles a pack of `bounds` holds: one tile of margin at the detailed zooms, since relief and the route profile read past
+ * the view's edge. A coarse tile already reaches far past it, and a margin there is most of a hemisphere.
+ */
+const TERRAIN_MARGIN_ZOOM = 9;
+const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_MAX_ZOOM, 1, TERRAIN_MARGIN_ZOOM);
 
 /** Bytes the basemap and terrain of a pack take, before download. */
 export const estimateAssetBytes = (bounds: GeographicBounds): number => vectorTiles(bounds).length * VECTOR_TILE_BYTES + terrainTiles(bounds).length * TERRAIN_TILE_BYTES;
