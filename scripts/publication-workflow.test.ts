@@ -142,12 +142,11 @@ it('uses all retained cycles after rollback, including expired entries', async (
   none(fake.plan, fake.publish);
 });
 it.each([
-  { wind: 'true', coarse: 'true', capable: true, expected: { numericWind: true, coarseRaster: true }, probed: true },
-  { wind: 'true', coarse: 'true', capable: false, expected: { numericWind: true }, probed: true },
-  { wind: 'true', coarse: 'false', capable: true, expected: { numericWind: true }, probed: false },
-  { wind: 'false', coarse: 'true', capable: true, expected: {}, probed: false }
-])('plans a coarse raster only when opted in, numeric, and served by the API ($wind/$coarse/$capable)', async ({ wind, coarse, capable, expected, probed }) => {
-  vi.stubEnv('AV_NUMERIC_WIND', wind); vi.stubEnv('AV_COARSE_RASTER', coarse);
+  { wind: 'true', capable: true, expected: { numericWind: true, coarseRaster: true }, probed: true },
+  { wind: 'true', capable: false, expected: { numericWind: true }, probed: true },
+  { wind: 'false', capable: true, expected: {}, probed: false }
+])('plans a coarse raster for numeric builds the API serves ($wind/$capable)', async ({ wind, capable, expected, probed }) => {
+  vi.stubEnv('AV_NUMERIC_WIND', wind);
   fake.capability.mockReset().mockResolvedValue(capable);
   await planForecast();
   const options = fake.plan.mock.calls.at(-1)![1];

@@ -159,7 +159,7 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
   if (!tiles.length || !shown.length) return null;
   const frames = shown.map(frame => frame.id);
   return {
-    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, expiresAtMs: Date.parse(manifest.expiresAt), throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
+    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
     root, frames, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [`${root}/data-layout`, ...frames.map(frame => `${root}/data/${encodeURIComponent(frame)}`)],
     extras: routePackUrls(root, manifest, pack, now),
@@ -373,7 +373,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const { text, models } = await catalogOf(deps, signal);
   const wanted = packModels(models, pack.bounds);
   // A moved pack's runs lack the new area: each is planned again, and only its missing chunks download.
-  const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && build.expiresAtMs > now());
+  const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && build.throughMs > now());
   const runs = await Promise.all(wanted.filter(entry => !holds(entry.latestBuildId)).map(entry => loadRun(deps, entry, signal)));
   const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays

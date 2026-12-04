@@ -255,9 +255,8 @@ export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | n
     const { createForecastPlan } = await import('../apps/batch/src/parallel.js');
     const wholeDomain = configuredWholeDomain(model, process.env, store);
     const numericWind = process.env.AV_NUMERIC_WIND === 'true';
-    // Opt-in, and only once the deployed API bounds tiles by artifact maxZoom; otherwise shards render the full pyramid.
-    const coarseRaster = numericWind && process.env.AV_COARSE_RASTER === 'true'
-      && await apiHasCapability(validateApiBaseUrl(process.env.API_BASE_URL), ARTIFACT_MAX_ZOOM_CAPABILITY, { signal });
+    // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
+    const coarseRaster = numericWind && await apiHasCapability(validateApiBaseUrl(process.env.API_BASE_URL), ARTIFACT_MAX_ZOOM_CAPABILITY, { signal });
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
       ...(pinned ? { sourcePin: pinned.sourcePin } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);

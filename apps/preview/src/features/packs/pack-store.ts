@@ -6,8 +6,7 @@ export interface PackBuild {
   readonly model: string;
   readonly buildId: string;
   readonly cycle: string;
-  readonly expiresAtMs: number;
-  /** Valid time of the run's last stored hour. */
+  /** Valid time of the run's last stored hour: the device keeps and draws the run until then, past the API's expiry. */
   readonly throughMs: number;
   readonly held: boolean;
   /** When the run became held: of two runs of one cycle, the later one is the correction. */
@@ -82,7 +81,7 @@ export const fromApi = (response: Response): Response => { if (response.headers.
  * Whether the pack holds everything its area needs and a run to draw. A pack stored before `whole` existed counts by its runs.
  */
 export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
-  (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && build.expiresAtMs > now);
+  (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && build.throughMs > now);
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 
@@ -170,7 +169,7 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
   return JSON.stringify({ ...JSON.parse(rest) as object, frames: picked });
 }
 
-const live = (build: PackBuild, now: number): boolean => build.held && build.expiresAtMs > now;
+const live = (build: PackBuild, now: number): boolean => build.held && build.throughMs > now;
 
 /**
  * The run of each model the device serves, by build id: the newest one every pack of the model holds, so a refresh
@@ -210,7 +209,7 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
   }
   // Every run begun answers for what it has stored; of two, the first is the one served: a later one has stored less.
   const whole = new Set(latest.keys());
-  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.expiresAtMs > now && !whole.has(build.model)) { builds.set(build.buildId, build); if (!latest.has(build.model)) latest.set(build.model, build); }
+  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.throughMs > now && !whole.has(build.model)) { builds.set(build.buildId, build); if (!latest.has(build.model)) latest.set(build.model, build); }
   return { builds, latest };
 }
 
@@ -223,7 +222,7 @@ export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 
   const listed = new Set<string>(), tx = db.transaction('packs', 'readwrite'), packs = await tx.store.getAll(), served = servedBuilds(packs, now);
   for (const pack of packs) {
     const last = new Map(pack.builds.filter(build => live(build, now)).map(build => [build.model, build.buildId]));
-    const builds = pack.builds.filter(build => build.expiresAtMs > now && (!build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model)));
+    const builds = pack.builds.filter(build => build.throughMs > now && (!build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model)));
     if (builds.length < pack.builds.length) await tx.store.put({ ...pack, builds });
     for (const build of builds) listed.add(build.buildId);
   }
