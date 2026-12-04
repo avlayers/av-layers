@@ -1,10 +1,9 @@
 import { stat } from 'node:fs/promises';
 import { getProduct } from '@av/contracts/models';
-import { assertSparseCoverageHalo, CELL_BYTES, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
+import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
-import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { ObjectStorage } from './storage.js';
-import { assertTerrainManifestBinding, assertValidatedBuild, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
+import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
 import { localPath, sha256 } from './local-file.js';
 import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './capacity.js';
 import { loadCoverage, readSparseCoverage } from './coverage.js';
@@ -224,17 +223,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
     const binding = { grid: descriptor.grid, gridHash: descriptor.gridHash, coverageHash: surface.coverage.hash, blockIds: coverage.blockIds };
     assertSampleLayoutBindingV5(surface, binding);
     if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
-    const groups = surface.samples.shards.filter(shard => shard.blockShard === 0).map(first => ({
-      channels: first.frameCount * surface.layers.length, shards: surface.samples.shards.filter(shard => shard.group === first.group)
-    }));
-    const packedGroups = [...groups.map(group => ({ ...group, recordBytes: CELL_BYTES })),
-      ...(surface.profiles?.groups.map(group => ({
-        channels: group.frameCount, recordBytes: surface.profiles!.recordBytes, shards: group.shards
-      })) ?? [])];
-    for (const group of packedGroups) {
-      const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, group.channels, undefined, group.recordBytes);
-      if (layout.shards.length !== group.shards.length || layout.shards.some((item, i) => item.firstBlock !== group.shards[i].firstBlock || item.blockCount !== group.shards[i].blockCount || item.byteLength !== group.shards[i].bytes)) throw new Error('Rollback sample layout mismatch');
-    }
+    for (const group of packedGroups(surface)) packedGroupLayout(surface, coverage, group);
     for (const shard of [...surface.samples.shards, ...(surface.profiles?.groups.flatMap(group => group.shards) ?? [])]) await verifyRemoteHash(store, shard.key, shard.sha256, shard.bytes, shard.bytes, signal, true);
     if (surface.terrain) {
       const terrain = surface.terrain, terrainDescriptor = await store.get(terrain.key, undefined, PREPARED_DESCRIPTOR_MAX_BYTES, signal);

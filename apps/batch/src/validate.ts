@@ -15,7 +15,7 @@ import { readLocalProvenance, readFrameProvenance } from './frame-provenance.js'
 import { buildObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData } from './wind-data.js';
 import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from './whole-domain/coverage.js';
-import { validateSparsePreparedTerrain } from './terrain/sparse.js';
+import { PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import type { ObjectStorage } from './storage.js';
 import { runConcurrent } from './concurrent.js';
@@ -160,28 +160,15 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
     assertSampleLayoutBindingV5(surface, binding);
     if (surface.kind === 'native' && publishesNativeProfiles(product.layers) && !surface.profiles) throw new Error('Native profiles are required for point products');
     if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
-    const groups = surface.samples.shards.filter(shard => shard.blockShard === 0).map(first => ({
-      channels: first.frameCount * surface.layers.length, shards: surface.samples.shards.filter(shard => shard.group === first.group)
-    }));
-    for (const group of groups) {
-      if (!remote) await validateSampleGroup(root, surface, coverage.mask.coverage, manifest.descriptors, group);
-      else {
-        packedGroupLayout(surface, coverage.mask.coverage, group);
-      }
-    }
-    if (surface.profiles) {
-      const profiles = surface.profiles;
-      if (profiles.levelCount > product.capabilities.maxVerticalLevels) throw new Error('Profile levels exceed product capacity');
-      for (const part of profiles.groups) {
-        const group = { channels: part.frameCount, recordBytes: profiles.recordBytes, shards: part.shards };
-        if (remote) packedGroupLayout(surface, coverage.mask.coverage, group);
-        else await validateSampleGroup(root, surface, coverage.mask.coverage, manifest.descriptors, group);
-      }
+    if (surface.profiles && surface.profiles.levelCount > product.capabilities.maxVerticalLevels) throw new Error('Profile levels exceed product capacity');
+    for (const group of packedGroups(surface)) {
+      if (remote) packedGroupLayout(surface, coverage.mask.coverage, group);
+      else await validateSampleGroup(root, surface, coverage.mask.coverage, manifest.descriptors, group);
     }
     masks.set(surface.kind, coverageAtZoom(coverage.mask, surface.coverage.maxZoom));
     if (surface.terrain) {
       const terrain = surface.terrain, path = localPath(root, terrain.key), { size } = await stat(path);
-      const ref = { key: terrain.key, sha256: terrain.sha256, bytes: size, arrayBytes: coverage.mask.coverage.offsets[coverage.mask.coverage.blockIds.length] * 5 };
+      const ref = { key: terrain.key, sha256: terrain.sha256, bytes: size, arrayBytes: coverage.mask.coverage.offsets[coverage.mask.coverage.blockIds.length] * PREPARED_TERRAIN_CELL_BYTES };
       const verified = await validateSparsePreparedTerrain(ref, asset => readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes), surface.grid, coverage.mask.coverage, coverage.bytes);
       assertTerrainManifestBinding(manifest, terrain, verified.descriptor, ref.arrayBytes, product);
     }
@@ -217,7 +204,13 @@ interface PackedGroup {
   recordBytes?: number;
   shards: Array<{ firstBlock: number; blockCount: number; bytes: number; key: string; sha256: string }>;
 }
-function packedGroupLayout(surface: Pick<ManifestV5['surfaces'][number], 'grid'>, coverage: Awaited<ReturnType<typeof readSparseCoverage>>['mask']['coverage'], group: PackedGroup) {
+/** Sample groups first, then profile groups, each with its canonical shard list. */
+export function packedGroups(surface: Pick<ManifestV5['surfaces'][number], 'samples' | 'profiles' | 'layers'>): PackedGroup[] {
+  return [...surface.samples.shards.filter(shard => shard.blockShard === 0).map(first => ({
+    channels: first.frameCount * surface.layers.length, shards: surface.samples.shards.filter(shard => shard.group === first.group)
+  })), ...(surface.profiles?.groups.map(part => ({ channels: part.frameCount, recordBytes: surface.profiles!.recordBytes, shards: part.shards })) ?? [])];
+}
+export function packedGroupLayout(surface: Pick<ManifestV5['surfaces'][number], 'grid'>, coverage: Awaited<ReturnType<typeof readSparseCoverage>>['mask']['coverage'], group: PackedGroup) {
   const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, group.channels, undefined, group.recordBytes ?? CELL_BYTES);
   if (layout.shards.length !== group.shards.length || layout.shards.some((shard, i) => shard.firstBlock !== group.shards[i].firstBlock || shard.blockCount !== group.shards[i].blockCount || shard.byteLength !== group.shards[i].bytes)) throw new Error('Noncanonical sample shard layout');
   return layout;
