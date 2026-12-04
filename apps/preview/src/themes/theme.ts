@@ -29,7 +29,7 @@ export interface IsobarThemeTokens {
 }
 
 /** Rain cell edge strokes and the inner cuff drawn by the rain animation. */
-export interface RainEdgeTokens {
+interface RainEdgeTokens {
   readonly haloCasingColor: string;
   readonly dryHaloColor: string;
   readonly rimStrokeColor: string;
@@ -38,7 +38,7 @@ export interface RainEdgeTokens {
   readonly cuffMaxAlpha: number;
 }
 
-export interface CloudContourTokens {
+interface CloudContourTokens {
   readonly brokenColor: string;
   readonly overcastColor: string;
   readonly haloColor: string;
