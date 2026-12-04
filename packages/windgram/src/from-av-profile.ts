@@ -1,5 +1,6 @@
 import type { LayerId } from '@av/contracts/layers';
 import {
+  isUtcZone,
   pointMapLift,
   type GeoPoint,
   type PinnedBuild,
@@ -187,7 +188,7 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
   const siteTz = options?.timeZone
     ? {
         timeZone: options.timeZone,
-        isUtcFallback: options.timeZone === 'UTC' || options.timeZone === 'Etc/UTC',
+        isUtcFallback: isUtcZone(options.timeZone),
       }
     : resolveSiteTimeZone(lat, lon);
   const metadata: Omit<SiteForecast, 'hours'> = {

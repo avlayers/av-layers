@@ -1,6 +1,6 @@
 // Assemble time, altitude and profile geometry for a Windgram day.
 
-import { longitudeOffsetHours } from '@av/client';
+import { isUtcZone, longitudeOffsetHours } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { windFromComponents } from '@av/soaring';
 import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast } from './internal-meteo.ts';
@@ -158,7 +158,7 @@ export function resolveSceneTimeZoneMeta(
   timeZone: string,
   firstHour: ProfileHour | undefined,
 ): { isUtcFallback: boolean; offsetMinutes: number } {
-  const isUtcFallback = Boolean(profile.site.isUtcFallback) || timeZone === 'UTC' || timeZone === 'Etc/UTC';
+  const isUtcFallback = Boolean(profile.site.isUtcFallback) || isUtcZone(timeZone);
   const refInstantMs = firstHour ? Date.parse(firstHour.validAt) : NaN;
   const offsetMinutes = Number.isFinite(refInstantMs)
     ? timeZoneOffsetMinutesAt(refInstantMs, timeZone)
