@@ -1,4 +1,5 @@
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
+import pRetry from 'p-retry';
+import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
@@ -93,28 +94,17 @@ export function assertNotExpired(expiresAt: string, now = Date.now()): void {
 }
 
 async function readError(response: Response, signal?: AbortSignal, budget?: PreparationBudget, priority: RequestPriority = 'foreground'): Promise<ApiError> {
-  let code = `http-${response.status}`;
-  let detail = response.statusText || `HTTP ${response.status}`;
+  let code = `http-${response.status}`, detail = response.statusText || `HTTP ${response.status}`;
   try {
     const result = await readJsonBounded(response, 64 * 1024, signal, budget, priority);
-    try {
-      const body = result.value as { code?: unknown; type?: unknown; detail?: unknown; title?: unknown };
-      if (typeof body.code === 'string') code = body.code;
-      else if (typeof body.title === 'string') code = body.title;
-      else if (typeof body.type === 'string') code = body.type.replace(/^urn:windy-av:/, '');
-      if (typeof body.detail === 'string') detail = body.detail;
-      else if (typeof body.title === 'string') detail = body.title;
-    } finally { result.release(); }
+    const body = result.value as { title?: unknown; detail?: unknown } | null;
+    result.release();
+    if (typeof body?.title === 'string') code = detail = body.title;
+    if (typeof body?.detail === 'string') detail = body.detail;
   } catch (error) {
     if (error instanceof ForecastCapacityError) throw error;
-    return new ApiError(response.status, code, detail);
   }
   return new ApiError(response.status, code, detail);
-}
-
-function requireObject(value: unknown, name: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InvalidApiResponseError(`${name} must be an object`);
-  return value as Record<string, unknown>;
 }
 
 function requireString(value: unknown, name: string): string {
@@ -243,7 +233,7 @@ export class ApiClient {
     }, priority);
   }
 
-  /** GET `path` with the client's deadline, one retry on network and 5xx failures, and a metric. */
+  /** GET `path` with the client's deadline, one retry on network and 502–504 failures, and a metric. */
   private async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
@@ -253,25 +243,17 @@ export class ApiClient {
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => controller.abort(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded')), this.requestTimeoutMs);
     const canceled = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }));
-    const load = async () => {
-      for (;;) {
-        controller.signal.throwIfAborted();
-        attempts++;
-        let responseLease: PreparationLease | undefined;
-        try {
-          if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
-          const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
-          if (!response.ok) throw await readError(response, controller.signal, this.budget, priority);
-          return await read(response, controller.signal);
-        } catch (error) {
-          controller.signal.throwIfAborted();
-          const retryable = error instanceof TypeError || (error instanceof ApiError && [502, 503, 504].includes(error.status));
-          if (attempts >= 2 || !retryable) throw error;
-          responseLease?.release(); responseLease = undefined;
-          await Promise.race([new Promise(resolve => setTimeout(resolve, this.retryDelayMs * (1 + Math.random() / 2))), canceled]);
-        } finally { responseLease?.release(); }
-      }
-    };
+    const load = () => pRetry(async () => {
+      attempts++;
+      let responseLease: PreparationLease | undefined;
+      try {
+        if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
+        const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
+        if (!response.ok) throw await readError(response, controller.signal, this.budget, priority);
+        return await read(response, controller.signal);
+      } finally { responseLease?.release(); }
+    }, { retries: 1, minTimeout: this.retryDelayMs, randomize: true, signal: controller.signal,
+      shouldRetry: ({ error }) => error instanceof TypeError || (error instanceof ApiError && isTransientStatus(error.status)) });
     try {
       const result = await Promise.race([load(), canceled]);
       outcome = 'success';
@@ -314,11 +296,8 @@ export class ApiClient {
     const retained = pointer.retained.find(entry => entry.buildId === manifestRaw.buildId);
     if (!retained || retained.cycle !== manifestRaw.cycle || retained.expiresAt !== manifestRaw.expiresAt || retained.manifestKey !== `builds/${model}/${manifestRaw.buildId}/manifest.json`) throw new InvalidApiResponseError('manifest does not match retained entry');
     if (options.requireLive !== false) assertNotExpired(manifestRaw.expiresAt, this.now());
-    const templateRaw = requireObject(raw.templates, 'templates');
     const templates: PinnedBuild['templates'] = {};
-    for (const layer of renderedLayers(manifestRaw.layers, manifestRaw.descriptors.layers)) {
-      templates[layer] = requireString(templateRaw[layer], `templates.${layer}`);
-    }
+    for (const layer of renderedLayers(manifestRaw.layers, manifestRaw.descriptors.layers)) templates[layer] = requireString(raw.templates?.[layer], `templates.${layer}`);
     return {
       manifest: manifestRaw,
       templates,
@@ -511,6 +490,5 @@ export class ApiClient {
         }
       }
     }
-    assertNotExpired(payload.expiresAt, this.now());
   }
 }

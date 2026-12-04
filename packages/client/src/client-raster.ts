@@ -1,5 +1,5 @@
 import pRetry from 'p-retry';
-import { DEFAULT_REQUEST_TIMEOUT_MS, MAX_TILE_BYTES } from '@av/contracts/format';
+import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus, MAX_TILE_BYTES } from '@av/contracts/format';
 import { ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 export { createForecastRequestScheduler } from './client-request-scheduler.ts';
@@ -334,7 +334,7 @@ function createProtocol(baseUrl: string, options: RasterTileOptions, sourceRegis
         if (response.status !== 200) {
           await response.body?.cancel().catch(() => {});
           const failure = new Error(`Raster request failed: HTTP ${response.status}`);
-          throw [502, 503, 504].includes(response.status) ? new RasterTransientError(failure) : failure;
+          throw isTransientStatus(response.status) ? new RasterTransientError(failure) : failure;
         }
         task.retain = true;
         const cacheControl = response.headers.get('cache-control') ?? undefined, expires = response.headers.get('expires') ?? undefined;

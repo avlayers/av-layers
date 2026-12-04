@@ -1,4 +1,5 @@
 import pRetry from 'p-retry';
+import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
@@ -23,7 +24,6 @@ export interface WindTransportOptions {
  */
 const FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
 const spanStripe = (bytes: number) => 2 ** Math.floor(Math.log2(Math.max(1, Math.min(WIND_SPAN_MAX_TILES, Math.floor(WIND_SPAN_MAX_BYTES / bytes)))));
-const REQUEST_TIMEOUT_MS = 15_000;
 /** Cancel reason for a queued request moved behind newer work; it re-runs without spending a retry. */
 const DEMOTED_REQUEST = new Error('Demoted wind request');
 
@@ -244,7 +244,7 @@ export class WindTransport implements WindOwner {
         throw error;
       }
     }
-    const reqCtrl = new AbortController(), timer = setTimeout(() => reqCtrl.abort(new DOMException('Numeric request timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+    const reqCtrl = new AbortController(), timer = setTimeout(() => reqCtrl.abort(new DOMException('Numeric request timed out', 'TimeoutError')), DEFAULT_REQUEST_TIMEOUT_MS);
     const reqSig = AbortSignal.any([attemptSignal, reqCtrl.signal]);
     let handle: ForecastRequestHandle | undefined;
     let demoted = false;
@@ -267,7 +267,7 @@ export class WindTransport implements WindOwner {
       if (targets.length > 1 && res.status === 404) { await res.body?.cancel(); return 'retry-single'; }
       if (res.status === 409) { await res.body?.cancel(); return 'product-unavailable'; }
       if (res.status === 404) { await res.body?.cancel(); return null; }
-      if (res.status === 502 || res.status === 503 || res.status === 504) { await res.body?.cancel(); throw new WindTransientError(`Transient numeric response ${res.status}`); }
+      if (isTransientStatus(res.status)) { await res.body?.cancel(); throw new WindTransientError(`Transient numeric response ${res.status}`); }
       if (!res.ok || res.headers.get('content-type')?.split(';')[0] !== type) { await res.body?.cancel(); throw new Error('Invalid numeric response'); }
       const declared = res.headers.get('content-length'), identity = (res.headers.get('content-encoding') ?? 'identity') === 'identity';
       if (declared !== null && identity && (!/^\d+$/.test(declared) || Number(declared) > limit)) { await res.body?.cancel(); throw new Error('Numeric response exceeds budget'); }
