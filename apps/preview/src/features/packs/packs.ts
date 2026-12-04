@@ -75,7 +75,8 @@ export interface Packs {
   /** Bytes a pack of `bounds` would store. */
   estimate(bounds: GeographicBounds, signal: AbortSignal): Promise<number>;
   /** Records a pack and downloads it. A pack with an `id` that exists is replaced when its area changed. */
-  add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail'>>): Promise<void>;
+  /** With `saved`, the same job then brings the other packs up to date, as `sync` does. */
+  add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail'>>, saved?: SavedPlaces): Promise<void>;
   /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
   progress(): number | null;
   remove(id: string): Promise<void>;
@@ -192,11 +193,22 @@ export function createPacks(env: Environment): Packs {
     else await env.worker?.(false).catch(() => {});
   }
 
+  /** Brings every pack up to date, but `done`, which the job just synced; with `saved`, first makes the packs follow it. */
+  async function refresh(db: PackStore, signal: AbortSignal, saved?: SavedPlaces, done?: string): Promise<void> {
+    if (saved) await follow(db, saved);
+    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+    await list();
+    // One pack failing (a model's run not yet whole) leaves the others their turn; a full device ends the pass.
+    const ids = (await db.getAll('packs')).map(pack => pack.id).filter(id => id !== done), count = ids.length + (done === undefined ? 0 : 1);
+    for (const [index, id] of ids.entries()) if (!signal.aborted && state.value.failed !== 'full') { patch({ pass: { index: index + count - ids.length, count } }); await syncOne(id, signal); }
+    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+  }
+
   void list().catch(() => {});
   return {
     state,
     async estimate(bounds, signal) { return await estimate({ bounds, detail: [] }, signal) + estimateAssetBytes(bounds); },
-    async add(area) {
+    async add(area, saved) {
       const db = await open(), old = area.id === undefined ? undefined : await db.get('packs', area.id);
       if (await switchedOff(db)) return;
       // A pack whose area moved keeps serving what it holds until its download fills the new area.
@@ -205,7 +217,11 @@ export function createPacks(env: Environment): Packs {
       void env.storage?.persist?.().catch(() => false);
       await env.worker?.(true).catch(() => {});
       await list();
-      return serial(async signal => { patch({ failed: null }); await syncOne(pack.id, signal); }, true);
+      return serial(async signal => {
+        patch({ failed: null, pass: { index: 0, count: 1 } });
+        await syncOne(pack.id, signal);
+        if (saved) await refresh(db, signal, saved, pack.id);
+      }, true);
     },
     async remove(id) {
       // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
@@ -228,14 +244,8 @@ export function createPacks(env: Environment): Packs {
         pass = running;
         const db = await open();
         if (await switchedOff(db)) return;
-        if (saved) await follow(db, wanted ?? saved);
-        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
-        await list();
         patch({ failed: null });
-        // One pack failing (a model's run not yet whole) leaves the others their turn; a full device ends the pass.
-        const ids = (await db.getAll('packs')).map(pack => pack.id);
-        for (const [index, id] of ids.entries()) if (!signal.aborted && state.value.failed !== 'full') { patch({ pass: { index, count: ids.length } }); await syncOne(id, signal); }
-        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+        await refresh(db, signal, saved && (wanted ?? saved));
       }, awake);
     },
     dispose() { running?.abort(); channel?.close(); void store?.then(db => db.close()); }

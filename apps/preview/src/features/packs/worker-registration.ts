@@ -11,8 +11,29 @@ export async function removeWorker(): Promise<void> {
 /** Whether `/sw-off.json` switches packs off; the worker checks the same switch on every page load. */
 export const switchedOff = (): Promise<boolean> => fetch('/sw-off.json', { cache: 'no-store' }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
 
+/**
+ * Keeps a long-lived page on the current worker: a home-screen app is resumed, not reopened, so it never navigates
+ * and a new worker would wait for good. Each return to the front checks for one; a worker that waits takes over once
+ * the page is hidden, and the page reloads into its shell when it is next shown.
+ */
+function keepCurrent(registration: ServiceWorkerRegistration): void {
+  let replaced = false, controlled = navigator.serviceWorker.controller !== null;
+  // The first worker claiming the page that installed it replaces nothing.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { replaced = controlled; controlled = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') registration.waiting?.postMessage('skip-waiting');
+    else if (replaced) window.location.reload();
+    else void registration.update().catch(() => {});
+  });
+}
+
+let watched = false;
 async function register(): Promise<void> {
-  if (!(await switchedOff())) { await navigator.serviceWorker.register('/sw.js'); return; }
+  if (!(await switchedOff())) {
+    const registration = await navigator.serviceWorker.register('/sw.js');
+    if (!watched) { watched = true; keepCurrent(registration); }
+    return;
+  }
   // Switched off: the worker deletes what it stored; the page forgets its packs and removes the worker too.
   flagPacks(false);
   await removeWorker();

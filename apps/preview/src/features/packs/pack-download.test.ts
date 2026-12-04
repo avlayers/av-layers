@@ -260,19 +260,3 @@ it('keeps the held run of a model the catalog lists as unavailable', async () =>
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   expect(await db.count('tiles')).toBeGreaterThan(0);
 });
-
-it('opens more lanes while that raises throughput, up to its limit', async () => {
-  const net = network({ buildId: A });
-  let open = 0, most = 0, time = NOW;
-  const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    most = Math.max(most, ++open);
-    // Every request takes one tick however many run, so each added lane adds throughput.
-    await new Promise(resolve => setTimeout(resolve, 1));
-    open--; time += 40 / most;
-    return net.fetchImpl(input, init);
-  }) as typeof fetch;
-  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
-  await syncPack({ ...deps(slow), now: () => time }, pack.id, live);
-  expect(most).toBeGreaterThan(6);
-  expect(most).toBeLessThanOrEqual(16);
-});

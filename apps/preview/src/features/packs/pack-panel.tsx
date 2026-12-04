@@ -6,10 +6,11 @@ import type { PackPanelModule, PackSessionDeps } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
-import type { Pack } from './pack-store';
+import { packWhole, type Pack } from './pack-store';
 import { ensureWorker, removeWorker, switchedOff } from './worker-registration';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
 import { decodeRoute, ROUTE_KEY } from '../route/route-model';
+import { constrainedNetwork } from '../../platform/network';
 import './packs.css';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
@@ -55,7 +56,7 @@ const through = (pack: Pack, now: number): { text: string; past: boolean } | nul
 /** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
 type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';
 const statusOf = (pack: Pack, state: Packs['state']['value']): PackStatus =>
-  state.active?.id === pack.id ? 'active' : pack.whole ? 'whole' : state.busy ? 'waiting' : 'stopped';
+  state.active?.id === pack.id ? 'active' : packWhole(pack, Date.now()) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 const percent = (active: NonNullable<Packs['state']['value']['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
 
 /** Delete takes two presses on the same spot: the first arms it for `ARMED_MS`. */
@@ -99,7 +100,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, onDownload, onClos
   const mine = kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined;
   // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
   const status = mine ? statusOf(mine, state) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting' : null, overall = packs.progress();
-  const stopped = !busy && (failed !== null || held.some(pack => !pack.whole));
+  const stopped = !busy && (failed !== null || held.some(pack => !packWhole(pack, Date.now())));
   return (
     <>
       <div class="packs-frame" data-off={bounds.value ? undefined : ''} />
@@ -129,16 +130,17 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, onDownload, onClos
           </div>
         </details>
         <span class="packs-size" data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null ? megabytes(bytes.value) : ''}</span>
-        {status === 'stopped' ? (
-          <button type="button" class="packs-download" data-status="stopped" aria-label="Retry download" onClick={onRetry}><Glyph id="retry" width={20} height={20} /></button>
-        ) : status ? (
-          <span class="packs-download" data-status={status} role="status" aria-label={status === 'active' ? `Downloading, ${percent(active!)}` : status === 'whole' ? 'Downloaded' : 'Waiting'}
-            style={status === 'active' && active!.total ? { '--progress': active!.done / active!.total } : undefined}>
-            {status === 'active' ? percent(active!) : <Glyph id={status === 'whole' ? 'check' : 'busy'} width={20} height={20} />}
-          </span>
-        ) : (
-          <button type="button" class="packs-download" disabled={!bounds.value || !room} onClick={onDownload}>Download</button>
-        )}
+        {stopped && status !== 'stopped' ? (
+          <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry downloads" onClick={onRetry}><Glyph id="retry" width={20} height={20} /></button>
+        ) : null}
+        {/* One button through every state, so it keeps the focus the press gave it. */}
+        <button type="button" class="packs-download" data-status={status ?? undefined} disabled={!status && (!bounds.value || !room)}
+          aria-disabled={status && status !== 'stopped' ? 'true' : undefined}
+          aria-label={status === 'active' ? 'Downloading' : status === 'whole' ? 'Downloaded' : status === 'waiting' ? 'Waiting' : status === 'stopped' ? 'Retry download' : undefined}
+          style={status === 'active' && active!.total ? { '--progress': active!.done / active!.total } : undefined}
+          onClick={status === 'stopped' ? onRetry : status ? undefined : onDownload}>
+          {status === 'active' ? percent(active!) : status ? <Glyph id={status === 'whole' ? 'check' : status === 'waiting' ? 'busy' : 'retry'} width={20} height={20} /> : 'Download'}
+        </button>
         <button type="button" class="packs-tool packs-close" aria-label="Close downloads" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
       </section>
     </>
@@ -157,7 +159,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopProgress = effect(() => {
     const { packs: held, busy, failed } = packs.state.value, fraction = packs.progress();
     // Whole percents: the rail redraws a hundred times a download.
-    deps.progress(fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100, !busy && (failed !== null || held.some(pack => !pack.whole)), held.length > 0 && held.every(pack => pack.whole));
+    const now = Date.now();
+    deps.progress(fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100, !busy && (failed !== null || held.some(pack => !packWhole(pack, now))), held.length > 0 && held.every(pack => packWhole(pack, now)));
   });
   // A pilot who pressed Download and filled the device is told once; the storage line shows it after.
   let full = false;
@@ -168,8 +171,11 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     try { const kept = localStorage.getItem(ROUTE_KEY); route = kept ? decodeRoute(kept) : null; } catch { /* private mode */ }
     return { launches, recent, route };
   };
-  /** Picks up a download that stopped short: the connection came back, or the app did. */
-  const resume = () => { const { packs: held, busy, failed } = packs.state.value; if (!busy && (failed !== null || held.some(pack => !pack.whole))) void packs.sync(saved(), true); };
+  /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */
+  const resume = () => {
+    const { packs: held, busy, failed } = packs.state.value;
+    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.some(pack => !packWhole(pack, Date.now())))) void packs.sync(saved());
+  };
   window.addEventListener('online', resume);
 
   let drawn: readonly Pack[] | null = null;
@@ -212,7 +218,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           kept.value = { frame: area.join(), id };
           // Switched off, or refused by the browser: the button offers Download again.
           const dropped = () => { if (kept.value?.id === id && !packs.state.value.packs.some(pack => pack.id === id)) kept.value = null; };
-          void packs.add({ id, name: placeName(area, deps.launch), bounds: area }).then(() => { dropped(); return packs.sync(saved()); }, dropped);
+          void packs.add({ id, name: placeName(area, deps.launch), bounds: area }, saved()).then(dropped, dropped);
         }}
         onDelete={pack => { if (kept.value?.id === pack.id) kept.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={() => { void packs.sync(saved(), true); }}

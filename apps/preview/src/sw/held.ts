@@ -29,7 +29,7 @@ function target(url: URL): Target | null {
 
 /** The API's answer for a resource it does not have; the app's loaders already handle it. */
 const notFound = (): Response => new Response(JSON.stringify({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }),
-  { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store', [MISS_HEADER]: '1' } });
+  { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store', [MISS_HEADER]: '1', 'access-control-expose-headers': MISS_HEADER } });
 
 /** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;

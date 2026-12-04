@@ -23,9 +23,12 @@ repository's patched `minimatch` override.
 - The page comes from the network, so a deploy shows on the next load, and
   from the precache on a network failure, a 5xx or after 2.5 s. Hashed assets
   come from the precache.
-- A new worker waits until every tab of the old one has closed. On
-  activation it claims open pages, so the page that registered it is served
-  without a reload.
+- A new worker waits while a page of the old one is in front. Each return to
+  the front checks for one; a waiting worker takes over once the page is
+  hidden, and the page reloads into the new shell when it is next shown, so a
+  home-screen app that is resumed for weeks stays current. On activation a
+  worker claims open pages, so the page that registered it is served without a
+  reload.
 - Only a device that holds a pack runs the worker.
   [worker-registration.ts](../../apps/preview/src/features/packs/worker-registration.ts)
   registers it on the first download (or the first saved launch), on later
@@ -67,7 +70,6 @@ repository's patched `minimatch` override.
   and the kill switch with a saved launch.
 - The first visit after a download is the first one the precached shell can
   serve offline: the worker installs while the pack downloads.
-- A long-lived tab keeps its worker until it closes.
 - Only Chromium is exercised; the code guards the APIs Safari lacks before iOS 17 (`navigator.storage.estimate`, wake lock, compression streams). Safari deletes the storage of a site that is
   not on the home screen after seven days without a visit; packs go with it
   and download again on the next visit with a network.

@@ -4,10 +4,11 @@ import { renderedFrames } from '@av/contracts/publication';
 import { ROUTE_PACK_SIDE, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
+import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { ASSET_CACHE, buildCache, MISS_HEADER, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, fromApi, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -44,55 +45,6 @@ function packModels(catalog: readonly CatalogEntry[], bounds: GeographicBounds):
   const picked = reach.slice(0, PACK_MODELS), fallback = reach.find(entry => isGlobal(entry.bounds));
   return fallback && !picked.includes(fallback) ? [...picked, fallback] : picked;
 }
-
-/** How many requests run at once: a fixed count, or a range the pool moves in as the connection allows. */
-type Lanes = number | { readonly min: number; readonly max: number; readonly now?: () => number };
-/** How long the pool measures before it changes its lanes, how many it adds or drops, and the change in throughput that counts. */
-const LANE_WINDOW_MS = 1_000, LANE_STEP = 2, LANE_GAIN = 1.1;
-
-/**
- * Runs `work` over `items` in parallel. With a range of lanes it starts at `min`, adds `LANE_STEP` each
- * `LANE_WINDOW_MS` while that raised the items finished per second by `LANE_GAIN`, and drops the step that
- * did not pay. The first failure stops the other lanes, and is thrown once they have all stopped.
- */
-async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<void>): Promise<void> {
-  const stop = new AbortController(), abort = () => stop.abort(signal.reason);
-  signal.addEventListener('abort', abort, { once: true });
-  if (signal.aborted) abort();
-  const range = typeof lanes === 'number' ? { min: lanes, max: lanes } : lanes, clock = range.now ?? Date.now;
-  let next = 0, failure: { error: unknown } | undefined, open = Math.min(range.min, items.length), running = 0;
-  let windowStart = clock(), finished = 0, lastRate = 0, grew = false;
-  const lane = async (index: number): Promise<void> => {
-    running++;
-    // A lane past the open count ends after its item: that is how the pool narrows.
-    while (index < open && next < items.length && !stop.signal.aborted) {
-      try { await work(items[next++]!, stop.signal); }
-      catch (error) { failure ??= { error }; stop.abort(); }
-      finished++;
-      const elapsed = clock() - windowStart;
-      if (range.max > range.min && elapsed >= LANE_WINDOW_MS) {
-        const rate = finished / elapsed;
-        // A step up that did not pay is taken back; one that paid, or the first window, earns another.
-        if (grew && rate < lastRate * LANE_GAIN) { open = Math.max(range.min, open - LANE_STEP); grew = false; }
-        else if (open < range.max) { open = Math.min(range.max, open + LANE_STEP); grew = true; }
-        lastRate = rate; windowStart = clock(); finished = 0;
-        for (let extra = running; extra < open && next < items.length; extra++) lanesRunning.push(lane(extra));
-      }
-    }
-    running--;
-  };
-  const lanesRunning: Promise<void>[] = [];
-  try {
-    for (let index = 0; index < open; index++) lanesRunning.push(lane(index));
-    // Lanes added while waiting join the list.
-    for (let waited = 0; waited < lanesRunning.length; waited++) await lanesRunning[waited];
-  } finally { signal.removeEventListener('abort', abort); }
-  signal.throwIfAborted();
-  if (failure) throw failure.error;
-}
-
-/** The API's answer, or a failure when the worker answered for it (Safari may not report `no-store` to the worker). */
-const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
 
 const quota = (error: unknown): never => { throw error instanceof DOMException && error.name === 'QuotaExceededError' ? new PackQuotaError('Storage is full') : error; };
 
@@ -136,7 +88,7 @@ async function loadRun(deps: ApiDeps, entry: CatalogEntry, signal: AbortSignal):
   const { manifest } = projectClientManifest(((await latest.clone().json()) as { manifest: unknown }).manifest);
   const root = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/runs/${encodeURIComponent(manifest.buildId)}`;
   if (!manifest.mapData) return { entry, root, latestUrl, latest, manifest, layout: null };
-  const response = await deps.fetch(`${root}/data-layout`, { ...FRESH, signal });
+  const response = fromApi(await deps.fetch(`${root}/data-layout`, { ...FRESH, signal }));
   // A run without a shared layout holds no map data to pack; any other failure is the network's.
   if (response.status !== 404 && !response.ok) throw new Error(`layout ${response.status}`);
   return { entry, root, latestUrl, latest, manifest, layout: response.ok ? parseFrameLayout(new Uint8Array(await response.arrayBuffer())) : null };
@@ -374,12 +326,14 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
     await save(current => current.filter(build => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available)), { moved: false });
     // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here.
-    for (const build of pack.builds) if (build.held && points.length) await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; });
+    let pointsMissed = false;
+    for (const build of pack.builds) if (build.held && points.length) await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; pointsMissed = true; });
     while (pointSteps-- > 0) step();
     if (!assets) throw basemapFailure;
     await assets.download(step);
     signal.throwIfAborted();
-    await save(current => current, { whole: true });
+    // A launch forecast that failed leaves the pack short of whole: the next sync fetches it.
+    await save(current => current, { whole: !pointsMissed });
     await sweepPackStore(deps.store, deps.caches, now());
     return pack;
   } finally { announce(); }

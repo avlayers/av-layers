@@ -27,6 +27,9 @@ self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.enable()]));
 });
 
+// The page asks a waiting worker to take over while it is hidden (worker-registration.ts), then reloads into the new shell.
+self.addEventListener('message', event => { if (event.data === 'skip-waiting') void self.skipWaiting(); });
+
 /** Set once `/sw-off.json` switched the worker off: it answers nothing from then on. */
 let off = false;
 
@@ -39,12 +42,14 @@ async function killSwitch(): Promise<void> {
     const body = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
     if (body.off !== true) return;
     off = true;
-    // Emptied rather than only deleted: a page that holds the database open blocks its deletion.
-    const db = await (store ??= openPackStore(() => { store = undefined; }));
-    await Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
-    await held.refresh();
-    db.close(); store = undefined;
-    indexedDB.deleteDatabase(PACK_DATABASE);
+    // Emptied rather than only deleted: a page that holds the database open blocks its deletion. A database that will not open still leaves the caches and the registration to go.
+    try {
+      const db = await (store ??= openPackStore(() => { store = undefined; }));
+      await Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
+      await held.refresh();
+      db.close(); store = undefined;
+      indexedDB.deleteDatabase(PACK_DATABASE);
+    } catch { /* the caches still go */ }
     for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
     // Not awaited: the browser runs it after the update check it holds back while this event is open.
     void self.registration.unregister();

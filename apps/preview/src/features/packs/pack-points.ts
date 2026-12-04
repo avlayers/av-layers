@@ -1,6 +1,6 @@
 import { ApiClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { buildCache, PackQuotaError, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
+import { buildCache, fromApi, PackQuotaError, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
 
 const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+\/data\/([^/?]+)(?:\/([a-z0-9-]+)\/(\d+))?$/;
 
@@ -21,7 +21,7 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
       const url = input instanceof Request ? input.url : String(input);
       if (url === latestUrl) return latest.clone();
       // Past the worker, as every download reads (pack-download.ts).
-      const response = await deps.fetch(input, { ...init, cache: 'no-store' }), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined, data = DATA_URL.exec(url);
+      const response = fromApi(await deps.fetch(input, { ...init, cache: 'no-store' })), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined, data = DATA_URL.exec(url);
       if (route && response.ok) {
         const query = new URL(url).searchParams, point = { lat: Number(query.get('lat')), lon: Number(query.get('lon')) };
         writes.push(response.clone().json().then((body: { frames: Array<{ id: string }> }) => writePoint(deps.store, build.buildId, route, point, body)));

@@ -71,6 +71,13 @@ export const ASSET_CACHE = 'av-assets-v1';
 export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** Marks the worker's own 404 for something the device lacks, so a download never takes it for the API's. */
 export const MISS_HEADER = 'x-av-miss';
+/** The API's answer to a download, or a failure when the worker answered for it (a browser may not tell the worker a request was `no-store`). */
+export const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
+/**
+ * Whether the pack holds everything its area needs and a run to draw. A pack stored before `whole` existed counts by its runs.
+ */
+export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
+  (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && build.expiresAtMs > now);
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 

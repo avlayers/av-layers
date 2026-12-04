@@ -92,10 +92,12 @@ requests replayed from the live page), while a 30 MB Alpine area of 3,816
 requests took 65 to 99 s. Each chunk cost a database read to see whether it
 was stored and a redraw of the panel. One read per run and ten redraws a
 second took the fixture download in headless Chromium from 20.7 s to 5.7 s at
-eight requests in parallel. The pool now starts at 6 and adds two each second
-while that raises the chunks finished per second by a tenth, to 16, where
-production stopped gaining (510 a second at 12, 540 at 16): 3.1 s on the
-fixture.
+eight requests in parallel. The pool
+([pack-pool.ts](../apps/preview/src/features/packs/pack-pool.ts)) now starts
+at 6 and adds two while each step raises the chunks finished per second by a
+tenth, to 16, where production stopped gaining (510 a second at 12, 540 at
+16). A step that did not pay is taken back and the count held for five
+seconds. 3.1 to 4.7 s on the fixture.
 
 ## 3 December 2026 pan and zoom
 
