@@ -34,6 +34,15 @@ export function cumulativeM(points: readonly Turnpoint[]): number[] {
   return out;
 }
 
+/** `lon` moved by whole turns to within 180° of `near`, so a leg across ±180° stays short; `lonNear(lon, 0)` wraps it. */
+export const lonNear = (lon: number, near: number): number => lon - 360 * Math.round((lon - near) / 360);
+
+/** `points` as one unbroken line: each longitude within 180° of the one before, as a map draws across ±180°. */
+export const unwrapped = <T extends { lon: number }>(points: readonly T[]): T[] => {
+  let near = points[0]?.lon ?? 0;
+  return points.map(point => ({ ...point, lon: near = lonNear(point.lon, near) }));
+};
+
 /** The point `atM` metres along the route and the leg it lies on (linear in degrees within a leg, as drawn). */
 export function pointAlong(points: readonly Turnpoint[], cumulative: readonly number[], atM: number): { lat: number; lon: number; leg: number } {
   const last = points.length - 1;
@@ -41,15 +50,13 @@ export function pointAlong(points: readonly Turnpoint[], cumulative: readonly nu
   while (leg < last - 1 && cumulative[leg + 1]! < atM) leg++;
   const a = points[leg]!, b = points[Math.min(leg + 1, last)]!, span = (cumulative[leg + 1] ?? 0) - cumulative[leg]!;
   const t = span > 0 ? Math.min(1, Math.max(0, (atM - cumulative[leg]!) / span)) : 0;
-  return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, leg };
+  return { lat: a.lat + (b.lat - a.lat) * t, lon: lonNear(a.lon + (lonNear(b.lon, a.lon) - a.lon) * t, 0), leg };
 }
 
-/** The route's line from `startM` to `endM` metres along it, turnpoints included, as `[lon, lat]`. */
+/** The route's line from `startM` to `endM` metres along it, turnpoints included, as unbroken `[lon, lat]`. */
 export function pathBetween(points: readonly Turnpoint[], cumulative: readonly number[], startM: number, endM: number): [number, number][] {
-  const a = pointAlong(points, cumulative, startM), b = pointAlong(points, cumulative, endM), out: [number, number][] = [[a.lon, a.lat]];
-  for (let i = 1; i < points.length - 1; i++) if (cumulative[i]! > startM && cumulative[i]! < endM) out.push([points[i]!.lon, points[i]!.lat]);
-  out.push([b.lon, b.lat]);
-  return out;
+  const inner = points.slice(1, -1).filter((_, i) => cumulative[i + 1]! > startM && cumulative[i + 1]! < endM);
+  return unwrapped([pointAlong(points, cumulative, startM), ...inner, pointAlong(points, cumulative, endM)]).map(p => [p.lon, p.lat]);
 }
 
 /** One forecast sample along the route: where, and the hour it is read at. */
@@ -77,14 +84,16 @@ export function planSamples(points: readonly Turnpoint[], options: {
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
   const hours = Math.max(1, Math.ceil(length / options.speedMps / 3600));
   const count = Math.max(2, Math.min(Math.floor(length / options.minSpacingM) + 1, options.perFrame * hours));
-  const nearest = (ms: number) => nearestFrame(options.frames, ms);
-  const samples: RouteSample[] = [];
-  for (let i = 0; i < count; i++) {
-    const atM = (length * i) / (count - 1), at = pointAlong(points, cumulative, atM), etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
-    // Four decimals (about 11 m) keep request URLs identical between edits that leave a point in place.
-    samples.push({ atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame: nearest(etaMs) });
-  }
-  return samples;
+  return Array.from({ length: count }, (_, i) => {
+    const atM = (length * i) / (count - 1), etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
+    return sampleAt(points, cumulative, atM, etaMs, nearestFrame(options.frames, etaMs));
+  });
+}
+
+/** The sample `atM` along the route, read at `frame`: four decimals (about 11 m) keep request URLs identical between edits that leave a point in place. */
+export function sampleAt(points: readonly Turnpoint[], cumulative: readonly number[], atM: number, etaMs: number, frame: string | null): RouteSample {
+  const at = pointAlong(points, cumulative, atM);
+  return { atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame };
 }
 
 /** Time (ms) to fly `atM` along a route with legs ending at `cumulative`, each at its `legSpeedMps` or `speedMps`. */
