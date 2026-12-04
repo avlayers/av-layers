@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hourConditions, hourSamples, startHours } from './route-hours';
+import { hourConditions, hourLegSpeeds, hourSamples, startFrame, startHours } from './route-hours';
 
 const HOUR = 3_600_000;
 // Two days of hourly frames from midnight UTC; the map's clock is UTC.
@@ -15,6 +15,12 @@ describe('route start hours', () => {
     expect(startHours(frames, 'missing', 'UTC', daylight).hours).toEqual([]);
   });
 
+  it('finds the start time in a new run, by time', () => {
+    expect(startFrame(frames, frames[2]!.validMs + 600_000)).toBe(frames[2]!.id);
+    expect(startFrame(frames, frames[0]!.validMs - 7_200_000)).toBeNull();
+    expect(startFrame(frames, frames.at(-1)!.validMs + 7_200_000)).toBeNull();
+  });
+
   it('keeps the minutes of a zone off the hour', () => {
     expect(startHours(frames, 'f9', 'Asia/Kolkata', () => true).hours.find(item => item.frame === 'f9')).toEqual({ frame: 'f9', hour: 14, minute: 30 });
   });
@@ -27,6 +33,10 @@ describe('route start hours', () => {
     expect(samples.map(sample => sample.frame)).toEqual(['f10', 'f11', 'f11', 'f11', 'f12', 'f12']);
     expect(byStart[1]).toEqual([3, 4, 5]);
     expect(hourSamples(points, ['f10', 'f10'], frames, 10).samples).toHaveLength(3);
+    // Each start flies at its own ground speed: a 5 m/s headwind on the 11:00 start doubles its flight.
+    const still = hourSamples(points, ['f10', 'f11'], frames, 10), wind = (windFromDeg: number) => ({ covered: true, windMps: 5, windFromDeg }) as never;
+    expect(hourLegSpeeds(points, still, still.samples.map((_, i) => wind(still.byStart[0]!.includes(i) ? 270 : 90)), 10).map(legs => legs.map(Math.round))).toEqual([[15], [5]]);
+    expect(hourSamples(points, ['f10', 'f11'], frames, 10, [[10], [5]]).samples.map(sample => sample.frame)).toEqual(['f10', 'f11', 'f11', 'f11', 'f12', 'f13']);
     const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     const values = samples.map((_, i) => i === 5 ? { ...value, hazard: 'storm' as const } : value);
     expect(hourConditions(byStart, values, () => 0, samples)).toEqual([{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true }]);

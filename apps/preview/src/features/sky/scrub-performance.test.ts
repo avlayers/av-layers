@@ -144,7 +144,8 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
       closePath: vi.fn(), fill: vi.fn(), stroke: vi.fn(), drawImage: vi.fn(), createLinearGradient: () => ({ addColorStop: vi.fn() }),
       lineCap: 'round', lineWidth: 1, strokeStyle: '#fff', fillStyle: '#fff', globalAlpha: 1
     };
-    const origDoc = globalThis.document, origWin = globalThis.window;
+    const origDoc = globalThis.document, origWin = globalThis.window, origOffscreen = globalThis.OffscreenCanvas;
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return fakeCtx; } });
     // A static reduced-motion draw runs drawFrame(0) synchronously.
     vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: true }) });
     vi.stubGlobal('document', {
@@ -175,6 +176,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
     } finally {
       vi.stubGlobal('document', origDoc);
       vi.stubGlobal('window', origWin);
+      vi.stubGlobal('OffscreenCanvas', origOffscreen);
     }
   });
 

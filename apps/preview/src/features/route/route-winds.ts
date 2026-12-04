@@ -1,7 +1,7 @@
 import { windFromComponents, type PinnedBuild } from '@av/client';
 import { WindDataCache, WindDataSource } from '@av/client/wind';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
-import type { RouteSample } from './route-model';
+import { lonNear, unwrapped, type RouteSample } from './route-model';
 
 /** Wind at one height over one point of the route. */
 export interface RouteWind {
@@ -39,10 +39,11 @@ export class RouteWinds {
     // A source holds one view: one per hour, so the hours load side by side.
     const source = new WindDataSource(this.baseUrl, { cache: this.cache, fetchImpl: (input, init) => this.fetchImpl(input, { ...init, priority: 'low' } as RequestInit), priority: 'background' });
     try {
-      const lats = list.map(sample => sample.lat), lons = list.map(sample => sample.lon);
+      // Across ±180° the box wraps (west > east) instead of spanning the globe.
+      const lats = list.map(sample => sample.lat), lons = unwrapped(list).map(sample => sample.lon);
       const bounds: [number, number, number, number] = [
-        Math.max(-180, Math.min(...lons) - PAD_DEG), Math.max(-90, Math.min(...lats) - PAD_DEG),
-        Math.min(180, Math.max(...lons) + PAD_DEG), Math.min(90, Math.max(...lats) + PAD_DEG)
+        lonNear(Math.min(...lons) - PAD_DEG, 0), Math.max(-90, Math.min(...lats) - PAD_DEG),
+        lonNear(Math.max(...lons) + PAD_DEG, 0), Math.min(90, Math.max(...lats) + PAD_DEG)
       ];
       if (await source.load({ build, frame, bounds, signal, overview: true, height: WIND_HEIGHTS[0] }) !== 'ready') return [];
       const reads = list.flatMap(sample => {

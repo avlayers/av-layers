@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/index';
 import { reserveAllocation } from '../src/resources';
-import { apiRequest, encodeJson, narrowBounds, waitContext, workerEnv } from '../../../tests/api-env';
+import { apiRequest, encodeJson, narrowBounds, waitContext, workerEnv } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 type Fixture = ReturnType<typeof createV5Fixture>;

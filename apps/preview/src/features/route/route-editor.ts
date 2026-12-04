@@ -443,6 +443,8 @@ export class RouteEditor implements MapChannel {
     // The aim and the toolbar are buttons: a press on them is never a handle drag or a long press.
     if (event.target instanceof Node && (this.aimer?.contains(event.target) || this.bubble?.contains(event.target))) return;
     this.lastPointer = event.pointerType;
+    // A pen barrel's right button sets this again from its mousedown, which follows.
+    if (event.pointerType !== 'mouse') this.rightDown = null;
     if (this.isDrawing) return;
     if (this.gesture) { this.cancel(); return; } // A second finger: the map's pinch wins.
     if (event.button !== 0) return;
@@ -558,8 +560,8 @@ export class RouteEditor implements MapChannel {
     const start = this.rightDown;
     this.rightDown = null;
     event.originalEvent.preventDefault();
-    // A finger's long press fires contextmenu too; the press timer owns that gesture.
-    if (this.lastPointer === 'touch' || this.isDrawing || (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > SLOP_PX)) return;
+    // A finger's or pen's long press fires contextmenu too, with no right button down; the press timer owns that gesture.
+    if ((!start && this.lastPointer !== 'mouse') || this.isDrawing || (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > SLOP_PX)) return;
     event.preventDefault();
     const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
     if (hit?.kind === 'tp') { this.remove(hit.index); return; }

@@ -4,7 +4,7 @@ import { LAYERS, MAX_SAMPLE_POINTS, MAX_SAMPLE_RANGE_BYTES, layerSurface, multiP
 import { serveSample, serveSamples } from '../src/sample';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
-import { gate, rangeCalls, sha256Hex } from '../../../tests/api-env';
+import { gate, rangeCalls, sha256Hex } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });

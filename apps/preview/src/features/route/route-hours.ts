@@ -1,12 +1,18 @@
 import { timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
 import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteSample, type Turnpoint } from './route-model';
-import { condition, CONDITIONS, type Condition } from './route-reading';
+import { condition, CONDITIONS, legSpeeds, type Condition } from './route-reading';
 
 interface Frame { readonly id: string; readonly validMs: number }
 /** Points read per start hour: turnpoints and leg middles, thinned to this many. */
 const POINTS = 16;
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
+
+/** The frame within half an hour of `ms`, or null when the run has none. */
+export function startFrame(frames: readonly Frame[], ms: number): string | null {
+  const id = nearestFrame(frames, ms), at = frames.find(frame => frame.id === id);
+  return at && Math.abs(at.validMs - ms) <= 1_800_000 ? id : null;
+}
 
 /** The days of the run and the start times of the selected frame's day with the sun up (`daylight`), on the clock of `timeZone`. */
 export function startHours(frames: readonly Frame[], selected: string, timeZone: string, daylight: (ms: number) => boolean): {
@@ -30,19 +36,22 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
   return { day, days, hours };
 }
 
-/** A few points along the route at their ETA from each start, sharing samples across starts; -1 marks a point past the run. */
-export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly number[]): {
+/**
+ * A few points along the route at their ETA from each start (each at its own leg ground speeds, else `speedMps`),
+ * sharing samples across starts; -1 marks a point past the run.
+ */
+export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly number[])[]): {
   samples: RouteSample[]; byStart: number[][];
 } {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   const along = [...cumulative, ...cumulative.slice(1).map((m, i) => (m + cumulative[i]!) / 2)].sort((a, b) => a - b);
   const kept = along.length <= POINTS ? along : Array.from({ length: POINTS }, (_, i) => along[Math.round(i * (along.length - 1) / (POINTS - 1))]!);
   const samples: RouteSample[] = [], seen = new Map<string, number>();
-  const byStart = starts.map(id => {
+  const byStart = starts.map((id, s) => {
     const start = frames.find(frame => frame.id === id);
     if (!start || length <= 0) return [];
     return kept.flatMap(atM => {
-      const etaMs = start.validMs + flightMs(cumulative, atM, speedMps, legSpeedMps), frame = nearestFrame(frames, etaMs);
+      const etaMs = start.validMs + flightMs(cumulative, atM, speedMps, legSpeedMps?.[s]), frame = nearestFrame(frames, etaMs);
       if (!frame) return [-1];
       const key = `${frame}|${atM}`;
       let index = seen.get(key);
@@ -51,6 +60,14 @@ export function hourSamples(points: readonly Turnpoint[], starts: readonly strin
     });
   });
   return { samples, byStart };
+}
+
+/** Each start's leg ground speeds, from the winds of its still-air `hourSamples` read. */
+export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: readonly RouteSample[]; byStart: readonly number[][] }, values: readonly (RouteSampleValues | null)[], speedMps: number): number[][] {
+  return still.byStart.map(indices => {
+    const kept = indices.filter(i => i >= 0);
+    return legSpeeds(points, kept.map(i => still.samples[i]!), kept.map(i => values[i] ?? null), speedMps);
+  });
 }
 
 /**

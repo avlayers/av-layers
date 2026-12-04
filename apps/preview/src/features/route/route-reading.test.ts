@@ -1,6 +1,6 @@
 import { usableCeilingM, type RouteSampleValues } from '@av/client';
 import { describe, expect, it } from 'vitest';
-import { condition, conditionRuns, legWinds, verdict } from './route-reading';
+import { clearedGround, condition, conditionRuns, legWinds, verdict } from './route-reading';
 import type { RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
@@ -31,7 +31,9 @@ describe('route reading', () => {
     const two = [sample(0), sample(10_000)], three = [sample(0), sample(5000), sample(10_000)];
     expect(verdict(two, [value(), value({ hazard: 'gusts' })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'hazard', factor: 'gusts' });
     expect(verdict(two, [value(), value()], [500, 500], [calm[0]!, { along: -6, towardDeg: 270, speedMps: 6 }], 10_000, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -6 });
-    expect(verdict(two, [value(), value({ cloudBaseM: 1600 })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 1600 });
+    expect(verdict(two, [value({ cloudBaseM: 1600 }), value()], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 1600 });
+    // The final glide lands: the goal's ceiling limits nothing.
+    expect(verdict(two, [value(), value({ cloudBaseM: 1600 })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual(verdict(two, [value(), value()], [500, 500], calm, 10_000, 20 / 3.6));
     expect(verdict(three, [value({ climbMps: 0.4 }), value({ climbMps: 0.4 }), value()], [0, 0, 0], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'weak' });
     expect(verdict(two, [null, null], [0, 0], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'none' });
     expect(verdict(two, [value({ noLift: true, liftMslM: null }), value()], [0, 0], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'nolift' });
@@ -64,5 +66,12 @@ describe('route reading', () => {
 
   it('merges neighbouring samples into runs', () => {
     expect(conditionRuns([sample(0), sample(1000), sample(2000)], ['good', 'good', 'hazard'], 2000)).toEqual([[0, 1500, 'good'], [1500, 2000, 'hazard']]);
+  });
+
+  it('clears no ground at the goal, whatever the rounding of its distance', () => {
+    for (let lengthM = 1000.3; lengthM < 200_000; lengthM *= 1.37) {
+      const groundAt = Array.from({ length: 200 }, (_, i) => lengthM * i / 199), ground = groundAt.map(() => 500);
+      expect([clearedGround(groundAt, ground, lengthM), clearedGround(groundAt, ground, lengthM * 9 / 9), clearedGround(groundAt, ground, lengthM / 2)]).toEqual([NaN, NaN, 500]);
+    }
   });
 });

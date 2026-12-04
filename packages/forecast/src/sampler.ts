@@ -49,9 +49,13 @@ export function validateSamplingField(grid: Grid, field: GridField, mask?: Sampl
   }
 }
 
+/** Where grid cell `index` sits in `field`'s values: undefined outside a packed field's coverage. */
+export function coveredOffset(field: GridField, index: number, width: number): number | undefined {
+  return 'coverage' in field ? sparseCoverageLookup((field as PackedGridField).coverage, index % width, Math.floor(index / width))?.offset : index;
+}
+
 export function fieldOffset(field: GridField, index: number, width: number): number {
-  if (!('coverage' in field)) return index;
-  const offset = sparseCoverageLookup((field as PackedGridField).coverage, index % width, Math.floor(index / width))?.offset;
+  const offset = coveredOffset(field, index, width);
   if (offset === undefined) throw new RangeError('Sampling contributor is outside active coverage');
   return offset;
 }

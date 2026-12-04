@@ -5,7 +5,7 @@ import { ApiClient, layerMaxZoom, previewRasterSource } from '@av/client';
 import { createApp } from '../src/index';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes } from '../src/resources';
-import { apiRequest, gate, rangeCalls, retainBuilds, waitContext, workerEnv } from '../../../tests/api-env';
+import { apiRequest, gate, rangeCalls, retainBuilds, waitContext, workerEnv } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture, finePoint } from './v5-fixture';
 
 const regionalGroups = [[1, 9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24]];
