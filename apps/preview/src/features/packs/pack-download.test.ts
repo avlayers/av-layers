@@ -45,7 +45,7 @@ function cacheStorage() {
 }
 
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
-function network(state: { buildId: string; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+function network(state: { buildId: string; packs?: boolean; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
   const seen: string[] = [], past: string[] = [];
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -58,13 +58,24 @@ function network(state: { buildId: string; cycle?: string; catalog?: unknown[]; 
     if (url === `${API}/v1/catalog`) return Response.json({ models: state.catalog ?? [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
     if (url === `${API}/v1/models/gfs/latest?expand=manifest`) return Response.json(fixtureLatest(manifest, API));
     if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
-    const chunk = /\/data\/[^/]+\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
-    if (url.startsWith(root) && chunk) {
-      const bytes = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS).find(tile => tile.kind === chunk[1])!.bytes;
-      const first = Number(chunk[2]), last = Number(chunk[3] ?? chunk[2]), body = new Uint8Array((last - first + 1) * bytes);
+    const span = (kind: string, first: number, last: number): Uint8Array => {
+      const bytes = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS).find(tile => tile.kind === kind)!.bytes, body = new Uint8Array((last - first + 1) * bytes);
       for (let tile = first; tile <= last; tile++) body.fill(tile % 251, (tile - first) * bytes, (tile - first + 1) * bytes);
-      return new Response(body);
+      return body;
+    };
+    const pack = /\/data\/([^/]+)\/pack\?spans=(.+)$/.exec(url);
+    if (url.startsWith(root) && pack) {
+      // A frame pack is 404 when the API has no such route, or lacks any span it names.
+      const spans = pack[2]!.split(',').map(item => /^([a-z0-9-]+):(\d+)(?:-(\d+))?$/.exec(item)!), urls = spans.map(item => `${root}/data/${pack[1]}/${item[1]}/${item[2]}${item[3] ? `-${item[3]}` : ''}`);
+      // What a test says of a span holds for the pack that names it.
+      if (urls.some(item => state.fail?.(item))) throw new TypeError('Failed to fetch');
+      const refused = urls.map(item => state.status?.(item)).find(Boolean);
+      if (state.packs === false) return Response.json({ title: 'not-found' }, { status: 404 });
+      if (refused) return Response.json({ title: 'unknown-resource' }, { status: refused });
+      return new Response(Uint8Array.from(spans.flatMap(item => [...span(item[1]!, Number(item[2]), Number(item[3] ?? item[2]))])));
     }
+    const chunk = /\/data\/[^/]+\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
+    if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, Number(chunk[2]), Number(chunk[3] ?? chunk[2])) as Uint8Array<ArrayBuffer>);
     if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
     if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample(fixtureBuild({ buildId: state.buildId, mapData: { sha256: sha, bytes: 100 } }, API), url));
     if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
@@ -96,7 +107,7 @@ it('takes the finest models that reach the area and a global one behind them', a
 });
 
 it('stores a run so the worker can serve it, and resumes without fetching what is stored', async () => {
-  const { fetchImpl, seen } = network({ buildId: A, fail: url => url.includes('/lift-') && seen.filter(item => item.includes('/lift-')).length > 3 });
+  const { fetchImpl, seen } = network({ buildId: A, fail: url => url.includes('/lift-') && seen.filter(item => item.includes('/pack?')).length > 3 });
   const env = deps(fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
   // Nothing is servable until every chunk is stored.
@@ -108,9 +119,13 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   expect(done.whole).toBe(true);
   expect(progress.at(-1)).toBe(1);
   // The resumed call fetched no chunk the first one stored.
-  const chunks = resumed.seen.filter(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url));
-  expect(chunks.filter(url => first.has(url)).length).toBeLessThanOrEqual(6);
-  expect(before).toBeGreaterThan(10);
+  const chunks = resumed.seen.filter(url => url.includes('/pack?'));
+  // What the first call stored is not asked for again: its first three frame packs arrived before the failure.
+  const stored = [...first].filter(url => url.includes('/pack?')).slice(0, 3);
+  expect(stored).toHaveLength(3);
+  expect(chunks.filter(url => stored.includes(url))).toEqual([]);
+  expect(chunks.length).toBeGreaterThan(0);
+  expect(before).toBeGreaterThan(8);
   // Every API read goes past the worker, so a failed chunk is never the worker's 404 for a chunk the device lacks.
   expect(resumed.seen.filter(url => url.startsWith(API) && !resumed.past.includes(url))).toEqual([]);
   const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frame = manifest.frames[0]!.id;
@@ -181,7 +196,7 @@ it('leaves a pack deleted mid-download deleted', async () => {
   let deleted = false;
   const net = network({ buildId: A });
   const env = deps(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (!deleted && String(input).includes('/fine/')) { deleted = true; await deletePack(env, 'alps'); }
+    if (!deleted && /[/=,]fine[/:]/.test(String(input))) { deleted = true; await deletePack(env, 'alps'); }
     return net.fetchImpl(input, init);
   }) as typeof fetch);
   await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
@@ -200,7 +215,7 @@ it('holds the forecasts when the basemap host is down', async () => {
 
 it('takes the worker\'s own 404 for a failure, never for a chunk the API lacks', async () => {
   const net = network({ buildId: A });
-  const answered = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/fine/') ? new Response(null, { status: 404, headers: { 'x-av-miss': '1' } }) : net.fetchImpl(input, init)) as typeof fetch;
+  const answered = (async (input: RequestInfo | URL, init?: RequestInit) => /[/=,]fine[/:]/.test(String(input)) ? new Response(null, { status: 404, headers: { 'x-av-miss': '1' } }) : net.fetchImpl(input, init)) as typeof fetch;
   const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(deps(answered), pack.id, live)).rejects.toThrow('Failed to fetch');
   expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
@@ -236,6 +251,24 @@ it('leaves a pack whose launch forecast failed short of whole, and fetches only 
   expect((await syncPack(deps(again.fetchImpl, caches), pack.id, live)).whole).toBe(true);
   expect(again.seen.some(url => url.includes('/sample?'))).toBe(true);
   expect(again.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
+});
+
+it('reads a frame in one request, and span by span from an API without frame packs', async () => {
+  const net = network({ buildId: A }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), spans = (seen: string[]) => seen.filter(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url));
+  const progress: number[] = [];
+  await syncPack(deps(net.fetchImpl), pack.id, live, value => progress.push(value.done / value.total));
+  const packs = net.seen.filter(url => url.includes('/pack?')).length;
+  expect(spans(net.seen)).toEqual([]);
+  expect(progress.at(-1)).toBe(1);
+  await deletePack(deps(net.fetchImpl), pack.id);
+  // The old API: the first pack is refused, its spans arrive one by one, and no later frame asks for a pack.
+  const old = network({ buildId: A, packs: false }), again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), tiles = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS);
+  expect((await syncPack(deps(old.fetchImpl), again.id, live)).whole).toBe(true);
+  // Only the lanes already asking when the first refusal lands ask for a pack.
+  expect(old.seen.filter(url => url.includes('/pack?')).length).toBeLessThanOrEqual(8);
+  // A pack carries many spans.
+  expect(spans(old.seen).length).toBeGreaterThan(packs * 4);
+  for (const frame of manifestOf(A).frames) for (const tile of tiles) expect((await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
 });
 
 it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {

@@ -70,6 +70,8 @@
     color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; cursor: pointer;
   }
   .packs-name > :first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .packs-name small { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; color: var(--av-text-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .packs-list > li[data-picked] { border-radius: 7px; box-shadow: inset 3px 0 0 var(--av-accent); }
   @media (hover: hover) { .packs-name:hover { background: var(--av-surface-hover); } }
   .packs-storage { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .packs-storage > progress { flex: 1 1 auto; height: 4px; }
@@ -90,6 +92,18 @@
   }
   .packs-badge[data-tone="warn"] { background: var(--av-text-warn); }
   .packs-button[aria-pressed="true"][data-progress]::after { background: conic-gradient(currentColor calc(var(--progress, 0) * 360deg), color-mix(in srgb, currentColor 22%, transparent) 0); }
+  /* Each area's state at its corner on the map. */
+  .packs-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .packs-mark {
+    position: absolute; top: 4px; left: 4px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px;
+    border: 0; border-radius: 10px; background: var(--av-surface-popover); box-shadow: 0 0 0 1px var(--av-accent); color: var(--av-text);
+    font: 750 11px/1 var(--av-font-sans); font-variant-numeric: tabular-nums;
+  }
+  .packs-mark[data-status="whole"] { padding: 0; background: var(--av-accent); color: var(--av-accent-on); }
+  .packs-mark[data-status="waiting"] { color: var(--av-text-muted); }
+  .packs-mark[data-tone="warn"] { background: var(--av-text-warn); box-shadow: none; }
+  .packs-mark[data-status="stopped"] { padding: 0; box-shadow: 0 0 0 1px currentColor; color: var(--av-text-warn); pointer-events: auto; cursor: pointer; }
+  .packs-mark[data-status="stopped"]::before { content: ""; position: absolute; inset: -12px; }
   @media (max-width: 760px) {
     /* Download focus: the frame takes the map; the dock, Field row and top bar come back when it closes. */
     .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }

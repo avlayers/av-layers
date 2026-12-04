@@ -16,6 +16,8 @@ export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
 export const WIND_SPAN_MAX_TILES = 64, WIND_SPAN_MAX_BYTES = 1024 * 1024;
+/** One frame-pack request (`data/{frame}/pack?spans=`): at most this many spans of one frame and this many bytes in all. */
+export const WIND_PACK_MAX_SPANS = 32, WIND_PACK_MAX_BYTES = 4 * 1024 * 1024;
 export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;

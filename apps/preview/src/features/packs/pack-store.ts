@@ -97,20 +97,27 @@ export const openPackStore = (closed: () => void = () => {}): Promise<PackStore>
 const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
   new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream)).arrayBuffer();
 
+/** Chunks of one kind as the API sends them: `first`, `first + 1`, …, each `tileBytes` of `span`. */
+interface TileSpan { readonly kind: string; readonly first: number; readonly span: Uint8Array; readonly tileBytes: number }
+
 /**
- * Stores the chunks `first`, `first + 1`, … of `kind`, each `tileBytes` of `span`. Map chunks are
- * mostly empty cells and planes, so they are deflated where the browser can. Returns the bytes stored.
+ * Stores `spans` of one frame in one transaction. Map chunks are mostly empty cells and planes, so they are
+ * deflated where the browser can. Returns the bytes stored.
  */
-export async function writeTiles(db: PackStore, buildId: string, frame: string, kind: string, first: number, span: Uint8Array, tileBytes: number): Promise<number> {
-  if (span.length % tileBytes) throw new RangeError('Span is not a whole number of chunks');
-  const tiles = await Promise.all(Array.from({ length: span.length / tileBytes }, async (_, index): Promise<StoredTile> => {
-    const raw = span.subarray(index * tileBytes, (index + 1) * tileBytes);
-    return typeof CompressionStream === 'function' ? { bytes: await through(raw, new CompressionStream('deflate-raw')), rawBytes: tileBytes } : { bytes: raw.slice().buffer };
+export async function writeFrame(db: PackStore, buildId: string, frame: string, spans: readonly TileSpan[]): Promise<number> {
+  const tiles = await Promise.all(spans.flatMap(({ kind, first, span, tileBytes }) => {
+    if (span.length % tileBytes) throw new RangeError('Span is not a whole number of chunks');
+    return Array.from({ length: span.length / tileBytes }, async (_, index): Promise<{ key: [string, string, string, number]; tile: StoredTile }> => {
+      const raw = span.subarray(index * tileBytes, (index + 1) * tileBytes);
+      return { key: [buildId, frame, kind, first + index], tile: typeof CompressionStream === 'function' ? { bytes: await through(raw, new CompressionStream('deflate-raw')), rawBytes: tileBytes } : { bytes: raw.slice().buffer } };
+    });
   }));
   const tx = db.transaction('tiles', 'readwrite');
-  await Promise.all([...tiles.map((tile, index) => tx.store.put(tile, [buildId, frame, kind, first + index])), tx.done]);
-  return tiles.reduce((sum, tile) => sum + tile.bytes.byteLength, 0);
+  await Promise.all([...tiles.map(({ key, tile }) => tx.store.put(tile, key)), tx.done]);
+  return tiles.reduce((sum, { tile }) => sum + tile.bytes.byteLength, 0);
 }
+/** Stores one span: see `writeFrame`. */
+export const writeTiles = (db: PackStore, buildId: string, frame: string, kind: string, first: number, span: Uint8Array, tileBytes: number): Promise<number> => writeFrame(db, buildId, frame, [{ kind, first, span, tileBytes }]);
 
 /** The chunks `first`…`last` of `kind` joined as the API sends a span, or null unless every one is stored. */
 export async function readTiles(db: PackStore, buildId: string, frame: string, kind: string, first: number, last: number): Promise<Uint8Array | null> {
