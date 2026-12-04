@@ -18,19 +18,25 @@ p95 frame time on the page, for a real device.
 ## 4 December 2026 offline packs
 
 A pack is a box the pilot frames in the download panel
-([packs.ts](../apps/preview/src/features/packs/packs.ts)); every saved launch and
-the saved route get one of their own. It holds, for the three finest models
-that reach the box and the finest global one, every remaining hour of the
-current run: fine cells, every lift and scalar-field level, the wind overview
-levels a view of the box loads at every height, and native wind near saved
-launches and along the saved route. It also holds the basemap to zoom 13,
-terrain to zoom 11, the launches, the point forecasts of saved and lately
-opened launches inside it, and the route planner's packs for its grid blocks.
+([packs.ts](../apps/preview/src/features/packs/packs.ts)). The first eight
+saved launches get one of their own (0.5° of latitude a side), and so does the
+route the planner last held, on a device that holds another pack. A pack
+holds, for the three finest models that reach the box and the finest global
+one, every remaining hour of the current run: fine cells, every lift and
+scalar-field level, the wind overview levels a view of the box loads at every
+height, and native wind within 0.06° of saved launches and route turnpoints.
+It also holds the basemap to zoom 13 (shallower for a box whose pyramid would
+pass 2,500 tiles), terrain to zoom 11, the launches, the point forecasts and
+terrain of saved and lately opened launches inside it, and the route planner's
+packs: the grid blocks along the route, or every block of the box, for the
+days not yet over, 240 a run at most.
 
-A visit without a pack is unchanged: no service worker, no precache, no
-request intercepted, and the panel's chunk (10.6 KB gzip) is not preloaded.
-The entry and first-forecast groups did not grow. `pnpm smoke:packs` checks
-this on every CI run.
+A visit without a pack or a saved launch runs no service worker, downloads no
+precache, has no request intercepted, and does not preload the panel's chunk
+(10.6 KB gzip). The button and its wiring added 128 B gzip to the entry group
+(82,517 B) and 1,317 B to the first-forecast group (741,725 B); the lazy
+group grew by 10,793 B and lazy CSS by 1,370 B. The worker is 8.5 KB gzip and
+precaches 44 files, 1.09 MB gzip, on the first download.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the
@@ -49,18 +55,29 @@ pack holds it only near saved launches and along the saved route. Holding
 every wind overview level took RRFS to 50.6 MB; a pack holds the finest levels
 that cover it in 64 tiles.
 
-Basemap and terrain add about 3.7 KB a vector tile and 134 KB a terrain tile;
-a box is capped at 250 km a side and 2,500 vector tiles, inside OpenFreeMap's
-limit for offline downloads.
+Basemap and terrain add about 3.7 KB a vector tile and 134 KB a terrain tile,
+measured on a 60 km square; a box is capped at 250 km a side and 2,500 vector
+tiles, inside OpenFreeMap's limit for one offline download.
 
-On the synthetic fixture in headless Chromium, the median warm reload to the
-first forecast was 665 ms with a pack held and 865 ms without a worker (three
-reloads each; the difference is within the noise of this container, the check
-only fails past 25% slower). With the network cut the same reload draws the
-held forecast.
+A saved launch in the Alps (46.2°N 7.1°E) takes ICON-EU and GFS: 8.5 MB and
+7.9 MB on the wire for a whole 40 h run, 5,200 requests, and about 3 MB of
+route packs; its 451 vector and 172 terrain tiles, about 25 MB, download once.
+Both models publish four runs a day, so eight launches refreshed on every run
+would cost about 650 MB a day. Chunks are keyed by run, so packs that overlap
+store and fetch them once.
 
-New runs download 4 s after the first forecast is drawn, four requests at a
-time at low fetch priority, and not at all on Save-Data or 2G connections.
+On the synthetic fixture in headless Chromium, the median of three warm
+reloads to the first forecast was 665 ms with a pack held and 865 ms without a
+worker. `pnpm smoke:packs` prints both. With the network cut the same reload
+draws the held forecast.
+
+New runs download 4 s after the first forecast is drawn, and again when the
+app returns to the front 30 minutes or more after the last check: four
+requests at a time at low fetch priority, past the worker, and not at all on
+Save-Data or 2G connections. A refresh keeps each pack's older run until every
+pack of the model holds the newer one, so one that stops half way leaves every
+pack drawing. A request for something a held run lacks goes to the network
+with no deadline of the worker's.
 
 ## 3 December 2026 pan and zoom
 

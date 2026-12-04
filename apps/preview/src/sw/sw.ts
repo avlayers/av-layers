@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-// The app's service worker: the precached shell now; held forecast builds join it (docs/decisions/0006-service-worker.md).
+// The app's service worker: it serves the precached shell and the forecast builds packs hold (docs/decisions/0006-service-worker.md).
 import { setCacheNameDetails } from 'workbox-core';
 import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
 import { openPackStore, PACK_CHANNEL, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
@@ -19,7 +19,7 @@ precache(self.__WB_MANIFEST);
 
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;
-const held = createHeldResponder({ store: () => store ??= openPackStore().catch(error => { store = undefined; throw error; }), caches, fetch: (input, init) => fetch(input, init) });
+const held = createHeldResponder({ store: () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; }), caches, fetch: (input, init) => fetch(input, init) });
 new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
 
 self.addEventListener('activate', event => {
@@ -40,7 +40,7 @@ async function killSwitch(): Promise<void> {
     if (body.off !== true) return;
     off = true;
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion.
-    const db = await (store ??= openPackStore());
+    const db = await (store ??= openPackStore(() => { store = undefined; }));
     await Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
     await held.refresh();
     db.close(); store = undefined;

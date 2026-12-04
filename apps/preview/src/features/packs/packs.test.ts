@@ -6,15 +6,15 @@ import { openPackStore } from './pack-store';
 afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
 /** A device whose API is unreachable: packs are recorded, nothing downloads. */
-function device() {
+function device(off = false) {
   const worker = vi.fn(async () => {});
   const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, off: async () => off, fetch: async () => { throw new TypeError('Failed to fetch'); } });
   return { packs, worker };
 }
 const launch = { lat: 46.2, lon: 7.1, name: 'Verbier' }, other = { lat: 45.9, lon: 6.9, name: 'Planpraz' };
 
-it('keeps a pack for each saved launch and the saved route, and drops them when they are unsaved', async () => {
+it('keeps a pack for each saved launch and the route, and drops them when they are unsaved', async () => {
   const { packs, worker } = device();
   await packs.sync({ launches: [launch, other], recent: [{ lat: 46.21, lon: 7.12 }], route: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }] });
   const held = packs.state.value.packs;
@@ -23,6 +23,7 @@ it('keeps a pack for each saved launch and the saved route, and drops them when 
   const verbier = held.find(pack => pack.name === 'Verbier')!;
   // Full wind detail close to the launch, and the forecasts of the launches inside the pack.
   expect(verbier.detail).toHaveLength(1);
+  expect(held.find(pack => pack.name === 'Route')).toMatchObject({ line: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }] });
   expect(verbier.bounds[3] - verbier.bounds[1]).toBeCloseTo(0.5);
   expect(verbier.points).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 46.21, lon: 7.12 }]);
   expect(packs.state.value.failed).toBe('network');
@@ -48,5 +49,24 @@ it('leaves a pack the pilot framed alone, and gives it the launches inside it', 
   expect(packs.state.value.packs.map(item => item.name)).toEqual(['Valais']);
   await packs.remove(pack!.id);
   expect(await (await openPackStore()).count('packs')).toBe(0);
+  packs.dispose();
+});
+
+it('packs a route only beside another pack, and at most eight saved launches', async () => {
+  const { packs, worker } = device(), route = [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }];
+  await packs.sync({ launches: [], recent: [], route });
+  expect(packs.state.value.packs).toEqual([]);
+  expect(worker).not.toHaveBeenCalledWith(true);
+  await packs.sync({ launches: Array.from({ length: 10 }, (_, index) => ({ lat: 40 + index, lon: 7, name: `Launch ${index}` })), recent: [], route: null });
+  expect(packs.state.value.packs).toHaveLength(8);
+  packs.dispose();
+});
+
+it('stores nothing while packs are switched off', async () => {
+  const { packs, worker } = device(true);
+  await packs.add({ name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });
+  await packs.sync({ launches: [launch], recent: [], route: null });
+  expect(packs.state.value.packs).toEqual([]);
+  expect(worker).not.toHaveBeenCalledWith(true);
   packs.dispose();
 });

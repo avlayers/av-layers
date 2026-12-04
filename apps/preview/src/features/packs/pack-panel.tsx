@@ -7,9 +7,9 @@ import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import type { Pack } from './pack-store';
-import { ensureWorker, removeWorker } from './worker-registration';
+import { ensureWorker, removeWorker, switchedOff } from './worker-registration';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
-import { decodeRoute } from '../route/route-model';
+import { decodeRoute, ROUTE_KEY } from '../route/route-model';
 import './packs.css';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
@@ -116,7 +116,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const { map } = deps, host = deps.root.querySelector<HTMLElement>('#packs-host')!;
   const packs = createPacks({
     api: apiBaseUrl.replace(/\/+$/, ''), origin: window.location.origin, fetch: (input, init) => fetch(input, { priority: 'low', ...init } as RequestInit), caches, locks: navigator.locks, storage: navigator.storage,
-    worker: wanted => wanted ? ensureWorker() : removeWorker(),
+    worker: wanted => wanted ? ensureWorker() : removeWorker(), off: switchedOff,
     awake: async () => { const lock = await navigator.wakeLock.request('screen'); return () => { void lock.release().catch(() => {}); }; }
   });
   /** `kept` is the frame the last press of Download took, so a second press on the same frame does nothing. */
@@ -124,13 +124,13 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   let open = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopProgress = effect(() => {
     const { active, failed } = packs.state.value;
-    // Whole percents, so the rail redraws a hundred times a download, not once a chunk.
+    // Whole percents: the rail redraws a hundred times a download.
     deps.progress(active ? active.total ? Math.floor(active.done / active.total * 100) / 100 : 0 : null, failed !== null && !active);
   });
   const saved = (): SavedPlaces => {
     const { saved: launches, recent } = deps.launches();
     let route: SavedPlaces['route'] = null;
-    try { const kept = localStorage.getItem('av.route.v1'); route = kept ? decodeRoute(kept) : null; } catch { /* private mode */ }
+    try { const kept = localStorage.getItem(ROUTE_KEY); route = kept ? decodeRoute(kept) : null; } catch { /* private mode */ }
     return { launches, recent, route };
   };
   const retry = () => { if (packs.state.value.failed) void packs.sync(saved()); };

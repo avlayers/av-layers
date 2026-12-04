@@ -12,7 +12,10 @@ export interface PackBuild {
   readonly held: boolean;
 }
 
-/** A downloaded area. `builds` holds at most one held run per model, plus the run a refresh is downloading beside it. */
+/**
+ * A downloaded area. `builds` holds a model's held runs, newest last to arrive, plus the run a refresh is downloading
+ * beside them: an older run stays until every pack of the model holds a newer one (`servedCycles`).
+ */
 export interface Pack {
   readonly id: string;
   /** What the list calls it: the launch it holds, or the place it was framed over. */
@@ -22,6 +25,10 @@ export interface Pack {
   readonly detail: readonly GeographicBounds[];
   /** Launches whose point forecasts the pack holds: the saved and lately opened ones inside it. */
   readonly points?: readonly PackPoint[];
+  /** The route a route's pack follows: the planner's data is held along it. */
+  readonly line?: readonly PackPoint[];
+  /** Set when the area changed since its runs were stored: they serve what they hold until the next sync fills the new area. */
+  readonly moved?: boolean;
   readonly createdAt: number;
   readonly builds: readonly PackBuild[];
 }
@@ -48,6 +55,9 @@ interface Schema extends DBSchema {
 }
 export type PackStore = IDBPDatabase<Schema>;
 
+/** The device has no room for the pack. */
+export class PackQuotaError extends Error { override name = 'PackQuotaError'; }
+
 export const PACK_DATABASE = 'av-packs';
 /** Announces registry changes to the worker and other tabs. */
 export const PACK_CHANNEL = 'av-packs';
@@ -58,17 +68,17 @@ export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 
-export const openPackStore = (): Promise<PackStore> => openDB<Schema>(PACK_DATABASE, 2, {
-  upgrade(db, from) {
-    if (from < 1) {
-      db.createObjectStore('tiles');
-      db.createObjectStore('packs', { keyPath: 'id' });
-      db.createObjectStore('meta');
-    }
+/** Opens the pack database. `closed` runs when the connection is given up, so the caller opens a new one for its next read. */
+export const openPackStore = (closed: () => void = () => {}): Promise<PackStore> => openDB<Schema>(PACK_DATABASE, 1, {
+  upgrade(db) {
+    db.createObjectStore('tiles');
     db.createObjectStore('points');
+    db.createObjectStore('packs', { keyPath: 'id' });
+    db.createObjectStore('meta');
   },
   // The kill switch deletes the database: let go of it.
-  blocking(_current, _blocked, event) { (event.target as IDBDatabase).close(); }
+  blocking(_current, _blocked, event) { (event.target as IDBDatabase).close(); closed(); },
+  terminated: closed
 });
 
 const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
@@ -134,29 +144,46 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
   return JSON.stringify({ ...JSON.parse(rest) as object, frames: picked });
 }
 
-/** Held runs by build id, and each model's newest held run. */
+const live = (build: PackBuild, now: number): boolean => build.held && build.expiresAtMs > now;
+
+/**
+ * The cycle of each model the device serves: the one most packs hold, and the newest of those. A refresh that
+ * stopped half way leaves the older run in every pack, so the packs it did not reach still draw.
+ */
+function servedCycles(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
+  const counts = new Map<string, Map<string, number>>();
+  for (const pack of packs) for (const build of pack.builds) if (live(build, now)) {
+    const cycles = counts.get(build.model) ?? new Map<string, number>();
+    counts.set(build.model, cycles.set(build.cycle, (cycles.get(build.cycle) ?? 0) + 1));
+  }
+  return new Map([...counts].map(([model, cycles]) => [model, [...cycles].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1))[0]![0]]));
+}
+
+/** Held runs by build id, and the run of each model the device serves. */
 export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild> }> {
-  const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>();
-  for (const pack of await db.getAll('packs')) for (const build of pack.builds) {
-    if (!build.held || build.expiresAtMs <= now) continue;
+  const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), packs = await db.getAll('packs'), served = servedCycles(packs, now);
+  for (const pack of packs) for (const build of pack.builds) {
+    if (!live(build, now)) continue;
     builds.set(build.buildId, build);
-    const newest = latest.get(build.model);
-    if (!newest || newest.cycle < build.cycle) latest.set(build.model, build);
+    if (served.get(build.model) === build.cycle) latest.set(build.model, build);
   }
   return { builds, latest };
 }
 
 /**
- * Drops expired runs from every pack, then deletes the chunks and cached responses of every build
- * no pack lists. Runs after a refresh, a delete and on open, so an interrupted change leaves nothing behind.
+ * Drops from every pack its expired runs and the held runs older than the one the device serves, then deletes the
+ * chunks and cached responses of every build no pack lists, and the basemap files once no pack is left. Runs after
+ * a refresh, a delete and on open, so an interrupted change leaves nothing behind.
  */
 export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 'keys' | 'delete'>, now = Date.now()): Promise<void> {
-  const listed = new Set<string>();
-  for (const pack of await db.getAll('packs')) {
-    const builds = pack.builds.filter(build => build.expiresAtMs > now);
-    if (builds.length < pack.builds.length) await db.put('packs', { ...pack, builds });
+  const listed = new Set<string>(), tx = db.transaction('packs', 'readwrite'), packs = await tx.store.getAll(), served = servedCycles(packs, now);
+  for (const pack of packs) {
+    const builds = pack.builds.filter(build => build.expiresAtMs > now && !(build.held && build.cycle < served.get(build.model)! && pack.builds.some(other => live(other, now) && other.model === build.model && other.cycle > build.cycle)));
+    if (builds.length < pack.builds.length) await tx.store.put({ ...pack, builds });
     for (const build of builds) listed.add(build.buildId);
   }
+  await tx.done;
+  if (!packs.length) await storage.delete(ASSET_CACHE);
   const stored = new Set<string>();
   for (let cursor = await db.transaction('tiles').store.openKeyCursor(); cursor;) {
     const buildId = cursor.key[0];

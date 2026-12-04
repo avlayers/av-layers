@@ -45,18 +45,15 @@ it('answers a held chunk and a held span with the bytes the API sends', async ()
   expect(network).not.toHaveBeenCalled();
 });
 
-it('sends a partly held span to the network, and answers 404 at once while the network is down', async () => {
+it('sends a partly held span to the network, and answers 404 when the network fails', async () => {
   const online = vi.fn<typeof fetch>(async () => new Response('net'));
   expect(await (await get(responder(online), `${RUN}/data/f000/lift-2/5-7`)).text()).toBe('net');
-  let time = 1_000;
-  const down = vi.fn(offline), held = responder(down, cacheStorage(), () => time);
+  const down = vi.fn(offline), held = responder(down);
   const missing = await get(held, `${RUN}/data/f000/lift-2/5-7`);
   expect(missing.status).toBe(404);
   expect(await missing.json()).toMatchObject({ title: 'unknown-resource', status: 404 });
+  // Each request for what the device lacks tries the network: one failure does not answer for the next.
   expect((await get(held, `${RUN}/data/f000/lift-2/7`)).status).toBe(404);
-  expect(down).toHaveBeenCalledTimes(1);
-  time += 30_001;
-  await get(held, `${RUN}/data/f000/lift-2/7`);
   expect(down).toHaveBeenCalledTimes(2);
 });
 
@@ -92,8 +89,23 @@ it('answers latest and the catalog from the network, and from the device when it
   const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
   const held = responder(slow, caches), pending = get(held, latestUrl);
   await vi.waitFor(() => expect(slow).toHaveBeenCalled());
-  await vi.advanceTimersByTimeAsync(1_500);
+  await vi.advanceTimersByTimeAsync(3_000);
   expect(await (await pending).json()).toEqual({ held: true });
+});
+
+it('serves the run most packs hold, so a refresh that reached one pack leaves the others drawing', async () => {
+  const newer = build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' });
+  await db.put('packs', pack([build(), newer], 'refreshed'));
+  await db.put('packs', pack([build()], 'waiting'));
+  await db.put('packs', pack([build({ held: false, buildId: 'build-b', cycle: newer.cycle })]));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  await sweepPackStore(db, cacheStorage());
+  expect((await db.get('packs', 'refreshed'))?.builds).toHaveLength(2);
+  // Once every pack holds the newer run it is served, and the older one goes.
+  for (const id of ['pack', 'waiting']) await db.put('packs', pack([build(), newer], id));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-b');
+  await sweepPackStore(db, cacheStorage());
+  expect((await db.getAll('packs')).map(item => item.builds.map(held => held.buildId))).toEqual([['build-b'], ['build-b'], ['build-b']]);
 });
 
 it('picks each model\'s newest held run and re-reads the registry on refresh', async () => {

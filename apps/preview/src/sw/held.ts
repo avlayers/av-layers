@@ -31,8 +31,8 @@ function target(url: URL): Target | null {
 const notFound = (): Response => new Response(JSON.stringify({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }),
   { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store' } });
 
-/** How long discovery and a held build's missing resources wait for the network, and how long one failure answers for. */
-const DISCOVERY_WAIT_MS = 1_500, RESOURCE_WAIT_MS = 4_000, NETWORK_DOWN_MS = 30_000;
+/** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
+const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;
 
 interface HeldResponder {
   /** Whether `respond` may answer `url`. False costs nothing: the request goes to the network untouched. */
@@ -49,13 +49,15 @@ interface HeldResponder {
 /**
  * Answers API requests for builds held on the device (features/packs/pack-store.ts) with the
  * bytes the API sent: map chunks joined from stored chunks, other resources from the build's
- * cache. What a held build lacks goes to the network, and gets the API's 404 when that fails.
- * `/v1/catalog` and a model's `latest` come from the network; the stored copies answer when it
- * fails, errors or takes longer than `DISCOVERY_WAIT_MS`.
+ * cache. What a held build lacks goes to the network as without a worker, and gets the API's 404
+ * when the network fails. `/v1/catalog` and a model's `latest` come from the network; the stored
+ * copies answer when it fails, errors or takes longer than `DISCOVERY_WAIT_MS`.
  */
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number }): HeldResponder {
   const now = deps.now ?? Date.now;
-  let held: Awaited<ReturnType<typeof heldBuilds>> | null = null, downUntil = 0;
+  let held: Awaited<ReturnType<typeof heldBuilds>> | null = null;
+  /** Hosts that failed lately, and until when their stored copies answer first. */
+  const down = new Map<string, number>();
   let loads = 0, assets: Set<string> | null = null;
   // The latest call wins, whichever read finishes first.
   const load = async () => {
@@ -65,22 +67,23 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Set(); });
 
   /**
-   * `request` from the network within `waitMs`; `stored` when it fails, takes longer, answers 5xx when
-   * `orOnError`, or failed within the last `NETWORK_DOWN_MS`. A slow answer is not a failure: the next request tries again.
+   * `request` from the network within `DISCOVERY_WAIT_MS`; `stored` when it fails, takes longer, answers 5xx,
+   * or its host failed within the last `NETWORK_DOWN_MS`. A slow answer is no failure: the next request tries again.
    */
-  async function network(request: Request, waitMs: number, stored: () => Promise<Response>, orOnError = false): Promise<Response> {
-    if (now() < downUntil) return stored();
+  async function network(request: Request, stored: () => Promise<Response>): Promise<Response> {
+    const host = new URL(request.url).origin;
+    if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, waitMs), abort = () => controller.abort();
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, DISCOVERY_WAIT_MS), abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
-      downUntil = 0;
-      if (!orOnError || response.status < 500) return response;
+      down.delete(host);
+      if (response.status < 500) return response;
     } catch (error) {
       if (request.signal.aborted) throw error;
-      if (!timedOut) downUntil = now() + NETWORK_DOWN_MS;
+      if (!timedOut) down.set(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
   }
@@ -109,10 +112,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     async respond(request, url) {
       await loading;
       const item = target(url), state = held!;
-      if (item?.type === 'catalog' && state.latest.size) return network(request, DISCOVERY_WAIT_MS, catalog, true);
+      if (item?.type === 'catalog' && state.latest.size) return network(request, catalog);
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (build && build.expiresAtMs > now()) return network(request, DISCOVERY_WAIT_MS, async () => (await cached(build, url)) ?? notFound(), true);
+        if (build && build.expiresAtMs > now()) return network(request, async () => (await cached(build, url)) ?? notFound());
       }
       const build = item && 'buildId' in item ? state.builds.get(item.buildId) : undefined;
       if (!build || !item) return deps.fetch(request);
@@ -129,14 +132,16 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           if (hit) return hit;
         }
       } catch { /* fall through */ }
-      return network(request, RESOURCE_WAIT_MS, async () => notFound());
+      // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
+      try { return await deps.fetch(request); }
+      catch (error) { if (request.signal.aborted) throw error; return notFound(); }
     },
     holdsAsset: url => assets?.has(url) ?? true,
     async asset(request) {
       await loading;
       const hit = assets!.has(request.url) ? await (await deps.caches.open(ASSET_CACHE)).match(request.url, { ignoreVary: true }).catch(() => undefined) : undefined;
       if (!hit) return deps.fetch(request);
-      return hit.headers.has(REVALIDATE_HEADER) ? network(request, DISCOVERY_WAIT_MS, async () => hit, true) : hit;
+      return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },
     refresh: () => loading = load().catch(() => {})
   };

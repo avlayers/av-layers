@@ -23,27 +23,34 @@ repository's patched `minimatch` override.
 - The page comes from the network, so a deploy shows on the next load, and
   from the precache on a network failure, a 5xx or after 2.5 s. Hashed assets
   come from the precache.
-- A new worker waits until every tab of the old one has closed. On first
-  install it claims the page that registered it.
+- A new worker waits until every tab of the old one has closed. On
+  activation it claims open pages, so the page that registered it is served
+  without a reload.
 - Only a device that holds a pack runs the worker.
   [worker-registration.ts](../../apps/preview/src/features/packs/worker-registration.ts)
-  registers it on the first download (or the first saved launch or route), on
-  later visits after the first forecast is drawn, and removes it with the last
+  registers it on the first download (or the first saved launch), on later
+  visits after the first forecast is drawn, and removes it with the last
   pack. A visit without packs has no worker, no precache download and no
   intercepted request.
 - The worker answers API requests only for runs held on the device
   ([held.ts](../../apps/preview/src/sw/held.ts)), and basemap, terrain, font
   and launch requests only for URLs a pack stored. `/v1/catalog` and a model's
   `latest` come from the network, and from the device when it fails or takes
-  longer than 1.5 s. A slow answer is not remembered as a dead network.
+  longer than 3 s. Only a failed request marks its host down, for 30 s. What a
+  held run lacks goes to the network untimed, and reads as the API's 404 when
+  the network fails. Downloads read past the worker.
+- The device serves, of each model, the run most packs hold. A pack keeps its
+  older run until every pack of the model holds the newer one.
 - `/sw-off.json` with `{"off": true}` is the kill switch. The worker reads it
-  on every page load, stops answering, empties its database and caches and
-  unregisters; the page forgets its packs, unregisters the worker too and stops
-  registering it. The browser may run the unregistration late, behind its own
-  update check; nothing is stored or served meanwhile. A worker too broken to
+  2 s after each load of the page it serves, stops answering, empties its
+  database and caches and unregisters. The page reads it before every download
+  and refresh: it deletes its packs, stores nothing, unregisters the worker
+  and stops registering it. The browser may run the unregistration late,
+  behind its own update check; nothing is stored or served meanwhile. A worker too broken to
   do that is replaced by deploying an `sw.js` that unregisters on activation.
-- `/404.html` makes Cloudflare Pages answer 404 for a missing file, so a
-  precache install during a deploy fails cleanly and retries.
+- `/404.html` makes Cloudflare Pages answer 404 for a missing file in place of
+  the page, site-wide, so a precache install during a deploy fails cleanly and
+  retries. The app has one page, `/`.
 - Only `apps/preview/src/sw` and `apps/preview/src/features/packs` use
   `caches`, `indexedDB` or `navigator.serviceWorker`; `pnpm lint` enforces it.
 
@@ -54,11 +61,15 @@ repository's patched `minimatch` override.
   needs offline joins the list in the plugin.
 - Development (`vite`) runs without the worker and without the download
   button. `pnpm smoke:packs` checks both against a production build of the
-  fixture: no worker without a pack, a download, its forecast with the network
-  cut, and the kill switch.
+  fixture: no worker without a pack, a download with its basemap (the
+  basemap hosts answered by the script), its forecast with the network cut,
+  and the kill switch with a saved launch.
 - The first visit after a download is the first one the precached shell can
   serve offline: the worker installs while the pack downloads.
 - A long-lived tab keeps its worker until it closes.
+- Only Chromium is exercised. Safari deletes the storage of a site that is
+  not on the home screen after seven days without a visit; packs go with it
+  and download again on the next visit with a network.
 
 ## Revisit when
 

@@ -191,7 +191,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         catch {
           signal.throwIfAborted();
           // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
-          recordFallback(build, frame, 0, spacing);
+          if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, spacing);
           continue;
         }
         signal.throwIfAborted();

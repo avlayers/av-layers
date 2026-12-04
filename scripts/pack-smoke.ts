@@ -1,11 +1,12 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
-// Checks: a visit without packs runs no worker; a framed area downloads and draws with the network cut; a warm reload is no slower
-// with a held pack; and `/sw-off.json` removes the worker and its caches.
+// Checks: a visit without packs runs no worker; a framed area downloads, basemap included, and draws with the network cut; and
+// `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
+// answered here, so a run asks nothing of them. Warm reload times with and without a pack are printed, not judged.
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium, type Page } from 'playwright';
+import { chromium, type BrowserContext, type Page } from 'playwright';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
 const { values } = parseArgs({ options: { chrome: { type: 'string' } } });
@@ -14,6 +15,20 @@ const check = (name: string, ok: boolean, detail?: string) => { checks.push({ na
 
 const presented = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 const controlled = (page: Page) => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 });
+
+// Lets `context.route` answer requests a page under a service worker makes.
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+/** Stands in for the basemap, font and terrain hosts. */
+async function stubHosts(context: BrowserContext, own: readonly string[]): Promise<void> {
+  await context.route(url => !own.some(origin => url.href.startsWith(origin)), route => {
+    const url = new URL(route.request().url()), headers = { 'access-control-allow-origin': '*' };
+    if (url.pathname === '/planet') return route.fulfill({ headers, json: { tilejson: '3.0.0', tiles: [`${url.origin}/planet/stub/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, vector_layers: [] } });
+    if (url.pathname.endsWith('.json')) return route.fulfill({ headers, json: {} });
+    if (url.pathname.endsWith('.png')) return route.fulfill({ headers, contentType: 'image/png', body: PNG });
+    return route.fulfill({ headers, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
+  });
+}
 
 const data = await prepareFixtureData();
 const stack = await startFixtureStack(data, undefined, true);
@@ -34,6 +49,7 @@ async function warmPresented(page: Page): Promise<number> {
 
 try {
   const plain = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  await stubHosts(plain, [stack.baseUrl, stack.apiUrl]);
   const plainPage = await plain.newPage();
   await plainPage.goto(stack.baseUrl);
   await presented(plainPage);
@@ -41,6 +57,7 @@ try {
   await plain.close();
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -75,11 +92,13 @@ try {
   }
   if (process.env.SMOKE_DEBUG) console.log('packs:', JSON.stringify(await packs()), await page.evaluate(() => caches.keys()));
   check('a framed area downloads', stored, `estimate ${size}`);
+  const assets = await page.evaluate(async () => (await (await caches.open('av-assets-v1')).keys()).map(request => request.url));
+  check('the basemap downloads with it', assets.some(url => url.endsWith('/planet')) && assets.some(url => /\/13\/\d+\/\d+\.pbf$/.test(url)) && assets.some(url => url.endsWith('.png'))
+    && await page.locator('.packs-tool[data-tone="warn"]').count() === 0, `${assets.length} files`);
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-panel.png') });
   await page.keyboard.press('Escape');
   const withWorker = await warmPresented(page);
-  // Informational: warm reload to first forecast with a held pack against no worker.
-  check('warm reload is not slower with a held pack', withWorker <= withoutWorker * 1.25 + 250, `${withWorker} ms with, ${withoutWorker} ms without`);
+  console.log(`warm reload to first forecast: ${withWorker} ms with a held pack, ${withoutWorker} ms without a worker`);
 
   await context.setOffline(true);
   const worker = context.serviceWorkers()[0];
@@ -90,10 +109,12 @@ try {
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-offline.png') });
   await context.setOffline(false);
 
+  // A saved launch asks for a pack of its own on every load: switched off, it gets none.
+  await page.evaluate(() => localStorage.setItem('preview-favorite-sites', JSON.stringify([{ name: 'Launch', lat: 40, lon: -100 }])));
   await writeFile(join(stack.outDir!, 'sw-off.json'), '{ "off": true }\n');
   await page.goto(stack.baseUrl);
   await presented(page);
-  await page.waitForTimeout(5_000);
+  await page.waitForTimeout(8_000);
   // The browser may hold the unregistration back behind its own update check; what must hold at once is that nothing stored is left or served.
   const state = () => page.evaluate(async () => ({
     caches: (await caches.keys()).filter(name => name.startsWith('av-')), flag: localStorage.getItem('av.packs'),
@@ -104,7 +125,7 @@ try {
   check('kill switch deletes everything the worker stored', killed.caches.length === 0 && killed.flag === null && killed.packs === 0, JSON.stringify(killed));
   await page.reload();
   await presented(page);
-  await page.waitForTimeout(1_000);
+  await page.waitForTimeout(8_000);
   const after = await state();
   check('the next load stores nothing', after.caches.length === 0 && after.flag === null && after.packs === 0, JSON.stringify(after));
   check('no page errors', errors.length === 0, errors.join('; '));

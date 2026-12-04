@@ -1,5 +1,5 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { DEM_MAX_ZOOM, DEM_TILES, GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
+import { DEM_MAX_ZOOM, DEM_TILES, GLYPHS_URL, SPRITE_URL } from '../map/basemap';
 import { SITE_TILES } from '../sites/site-tiles';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
@@ -9,7 +9,7 @@ const PACK_MAX_VECTOR_TILES = 2_500;
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Italic', 'Noto Sans Bold'];
 /** Latin, Latin Extended, Greek and Cyrillic, and general punctuation: the labels of the regions with launches. */
 const GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
-/** Mean stored bytes of a vector and a terrain tile, measured on a 60 km square and a z11 view (docs/preview-performance.md). */
+/** Mean stored bytes of a vector and a terrain tile, measured on a 60 km square (docs/preview-performance.md). */
 const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 134_000;
 
 const column = (lon: number, zoom: number): number => Math.min(2 ** zoom - 1, Math.max(0, Math.floor((lon + 180) / 360 * 2 ** zoom)));
@@ -33,11 +33,10 @@ const pyramid = (bounds: GeographicBounds, maxZoom: number, margin: number) => A
 const fill = (template: string, [z, x, y]: [number, number, number]) => template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
 
 /** Vector tiles a pack of `bounds` holds, as `[z, x, y]`: zooms 0 to `PACK_VECTOR_MAX_ZOOM`, fewer for a box whose pyramid would pass `PACK_MAX_VECTOR_TILES`. */
-function vectorTiles(bounds: GeographicBounds): Array<[number, number, number]> {
-  for (let zoom = PACK_VECTOR_MAX_ZOOM; ; zoom--) {
-    const tiles = pyramid(bounds, zoom, 0);
-    if (tiles.length <= PACK_MAX_VECTOR_TILES || zoom === 0) return tiles;
-  }
+const vectorTiles = (bounds: GeographicBounds): Array<[number, number, number]> => pyramid(bounds, vectorMaxZoom(bounds), 0);
+/** The deepest basemap zoom a pack of `bounds` holds. */
+export function vectorMaxZoom(bounds: GeographicBounds): number {
+  for (let zoom = PACK_VECTOR_MAX_ZOOM; ; zoom--) if (zoom === 0 || pyramid(bounds, zoom, 0).length <= PACK_MAX_VECTOR_TILES) return zoom;
 }
 /** Terrain tiles a pack of `bounds` holds: one tile of margin, since relief and the route profile read past the view's edge. */
 const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_MAX_ZOOM, 1);
@@ -59,5 +58,3 @@ export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, 
     ...['.json', '.png', '@2x.json', '@2x.png'].map(suffix => `${SPRITE_URL}${suffix}`)
   ];
 }
-
-export { PACK_VECTOR_MAX_ZOOM, VECTOR_TILEJSON_URL };

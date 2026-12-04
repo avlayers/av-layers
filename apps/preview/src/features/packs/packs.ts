@@ -2,8 +2,8 @@ import { signal, type ReadonlySignal } from '@preact/signals';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import { estimateAssetBytes } from './pack-assets';
 import { flagPacks } from './pack-flag';
-import { createEstimator, createPack, deletePack, PackQuotaError, syncPack, type PackDownloadDeps } from './pack-download';
-import { openPackStore, PACK_CHANNEL, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 
 /** One tab downloads at a time. */
 const LOCK = 'av-packs';
@@ -19,18 +19,21 @@ interface PacksState {
   readonly quota: number | null;
 }
 
-/** What the pilot saved: each saved launch and the saved route get a pack of their own, kept as long as they stay saved. */
+/** What the pilot saved: each saved launch and the route get a pack of their own, kept as long as they stay saved. */
 export interface SavedPlaces {
   readonly launches: ReadonlyArray<PackPoint & { readonly name: string }>;
   /** Launches opened lately: their forecasts join the packs they lie in. */
   readonly recent: readonly PackPoint[];
+  /** The route the planner last held. It is packed on a device that holds another pack: opening the planner alone downloads nothing. */
   readonly route: readonly PackPoint[] | null;
 }
 
 /** Half the side of a saved launch's pack, and of the area inside it that holds full wind detail, in degrees of latitude. */
 const LAUNCH_HALF = 0.25, DETAIL_HALF = 0.06;
-/** Margin around a saved route, and the longest side a route pack may have, in degrees of latitude. */
-const ROUTE_MARGIN = 0.1, ROUTE_MAX = 2.4;
+/** Saved launches that get a pack, first saved first: eight launch packs stay near the basemap host's limit for one download (pack-assets.ts). */
+const MAX_LAUNCH_PACKS = 8;
+/** Margin around a route, and the longest side a route pack may have (250 km, the panel's limit), in degrees of latitude. */
+const ROUTE_MARGIN = 0.1, ROUTE_MAX = 2.25;
 const ROUTE_PACK = 'route', launchPack = (point: PackPoint): string => `site:${point.lat},${point.lon}`;
 /** Whether the pack follows something saved, so it is not the pilot's to delete here. */
 export const followsSaved = (pack: Pick<Pack, 'id'>): boolean => pack.id === ROUTE_PACK || pack.id.startsWith('site:');
@@ -40,17 +43,22 @@ const around = (lat: number, lon: number, half: number): GeographicBounds => {
   return [wrap(lon - wide), Math.max(-85, lat - half), wrap(lon + wide), Math.min(85, lat + half)];
 };
 
-/** The packs `saved` asks for. A route across the antimeridian, or longer than `ROUTE_MAX`, gets none. */
-function savedPacks(saved: SavedPlaces): Array<Pick<Pack, 'id' | 'name' | 'bounds' | 'detail'>> {
-  const packs: Array<Pick<Pack, 'id' | 'name' | 'bounds' | 'detail'>> = saved.launches.filter(({ lat }) => Math.abs(lat) < 84).map(launch =>
+type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
+
+/**
+ * The packs `saved` asks for. The route gets one when `withRoute`, with full wind detail at its turnpoints;
+ * a route across the antimeridian, or longer than `ROUTE_MAX`, gets none.
+ */
+function savedPacks(saved: SavedPlaces, withRoute: boolean): SavedPack[] {
+  const packs: SavedPack[] = saved.launches.filter(({ lat }) => Math.abs(lat) < 84).slice(0, MAX_LAUNCH_PACKS).map(launch =>
     ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] }));
-  if (saved.route?.length) {
+  if (withRoute && saved.route?.length) {
     const lats = saved.route.map(point => point.lat), lons = saved.route.map(point => point.lon);
     const south = Math.min(...lats) - ROUTE_MARGIN, north = Math.max(...lats) + ROUTE_MARGIN, wide = ROUTE_MARGIN / Math.max(0.2, Math.cos((south + north) / 2 * Math.PI / 180));
     const west = Math.min(...lons) - wide, east = Math.max(...lons) + wide;
     if (south > -85 && north < 85 && west > -180 && east < 180 && north - south <= ROUTE_MAX && (east - west) * Math.cos((south + north) / 2 * Math.PI / 180) <= ROUTE_MAX) {
-      const bounds: GeographicBounds = [west, south, east, north];
-      packs.push({ id: ROUTE_PACK, name: 'Route', bounds, detail: [bounds] });
+      const line = saved.route.map(({ lat, lon }) => ({ lat, lon }));
+      packs.push({ id: ROUTE_PACK, name: 'Route', bounds: [west, south, east, north], detail: line.map(point => around(point.lat, point.lon, DETAIL_HALF)), line });
     }
   }
   return packs;
@@ -75,10 +83,12 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
   readonly store?: () => Promise<PackStore>;
   readonly locks?: Pick<LockManager, 'request'>;
   readonly storage?: Pick<StorageManager, 'estimate' | 'persist'>;
-  /** Keeps the screen on while a download runs; resolves to its release. */
+  /** Keeps the screen on while a download the pilot started runs; resolves to its release. */
   readonly awake?: () => Promise<() => void>;
   /** Called when the device holds its first pack, and when it holds none again. */
   readonly worker?: (wanted: boolean) => Promise<void>;
+  /** Whether packs are switched off (`/sw-off.json`): the device then stores none. */
+  readonly off?: () => Promise<boolean>;
 };
 
 /** The device's packs: the list, and the one download that runs at a time. */
@@ -86,7 +96,7 @@ export function createPacks(env: Environment): Packs {
   const state = signal<PacksState>({ packs: [], active: null, failed: null, usage: null, quota: null });
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
   let store: Promise<PackStore> | undefined, running: AbortController | null = null, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
-  const open = () => store ??= (env.store ?? openPackStore)();
+  const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
 
   async function list(): Promise<void> {
@@ -97,17 +107,17 @@ export function createPacks(env: Environment): Packs {
   }
   if (channel) channel.onmessage = () => { void list(); };
 
-  /** Runs `work` after the work before it, in this tab and in others. */
-  const serial = (work: (signal: AbortSignal) => Promise<void>): Promise<void> => queue = queue.catch(() => {}).then(async () => {
+  /** Runs `work` after the work before it, in this tab and in others; `awake` keeps the screen on meanwhile. */
+  const serial = (work: (signal: AbortSignal) => Promise<void>, awake = false): Promise<void> => queue = queue.catch(() => {}).then(async () => {
     const controller = running = new AbortController();
-    const release = await env.awake?.().catch(() => undefined);
+    const release = awake ? await env.awake?.().catch(() => undefined) : undefined;
     try { await (env.locks ? env.locks.request(LOCK, () => work(controller.signal)) : work(controller.signal)); }
     finally { release?.(); running = null; patch({ active: null }); await list().catch(() => {}); }
   });
 
   /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
   async function syncOne(id: string, outer: AbortSignal): Promise<boolean> {
-    const deps = { ...env, store: await open() }, controller = current = new AbortController(), { signal } = controller;
+    const deps = { ...env, store: await open(), room }, controller = current = new AbortController(), { signal } = controller;
     const abort = () => controller.abort();
     outer.addEventListener('abort', abort, { once: true });
     if (outer.aborted) abort();
@@ -121,24 +131,37 @@ export function createPacks(env: Environment): Packs {
     return true;
   }
   const estimate = createEstimator(env);
+  const room = async (): Promise<number | null> => { const { usage, quota } = await env.storage?.estimate() ?? {}; return usage === undefined || quota === undefined ? null : quota - usage; };
 
-  /** Makes the stored packs follow `saved`: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
+  /** Whether packs are switched off; the device then forgets the ones it holds. */
+  async function switchedOff(db: PackStore): Promise<boolean> {
+    if (!(await env.off?.().catch(() => false))) return false;
+    await Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
+    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+    await env.worker?.(false).catch(() => {});
+    await list();
+    return true;
+  }
+
+  /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
   async function follow(db: PackStore, saved: SavedPlaces): Promise<void> {
-    const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack])), launches = [...saved.launches, ...saved.recent];
-    const stored = await db.getAll('packs');
-    for (const pack of stored) if (followsSaved(pack) && !wanted.has(pack.id)) await db.delete('packs', pack.id);
-    for (const area of wanted.values()) {
-      const old = stored.find(pack => pack.id === area.id);
-      if (!old) await createPack(db, area, (env.now ?? Date.now)());
-      // A route that moved starts over; what the old line held is swept once the new one is whole.
-      else if (old.bounds.join() !== area.bounds.join()) await db.put('packs', { ...old, ...area, builds: old.builds.map(build => ({ ...build, held: false })) });
-    }
-    for (const pack of await db.getAll('packs')) {
+    const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
+    const wanted = new Map(savedPacks(saved, stored.some(pack => pack.id !== ROUTE_PACK) || saved.launches.length > 0).map(pack => [pack.id, pack]));
+    const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
+      const area = wanted.get(pack.id);
+      // A pack that moved keeps serving what it holds; the next sync fills the new area.
+      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true } : area ? { ...pack, name: area.name } : pack;
+    });
+    for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [] });
+    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);
+    for (const pack of next) {
       const points = launches.filter(({ lat, lon }) => withinGeographicBounds(lat, lon, pack.bounds)).map(({ lat, lon }) => ({ lat, lon }))
         .filter((point, index, all) => all.findIndex(other => other.lat === point.lat && other.lon === point.lon) === index);
-      if (JSON.stringify(points) !== JSON.stringify(pack.points ?? [])) await db.put('packs', { ...pack, points });
+      const kept = { ...pack, points };
+      if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) await tx.store.put(kept);
     }
-    if (await db.count('packs')) { void env.storage?.persist().catch(() => false); await env.worker?.(true).catch(() => {}); }
+    await tx.done;
+    if (next.length) { void env.storage?.persist().catch(() => false); await env.worker?.(true).catch(() => {}); }
     else await env.worker?.(false).catch(() => {});
   }
 
@@ -148,13 +171,14 @@ export function createPacks(env: Environment): Packs {
     async estimate(bounds, signal) { return await estimate({ bounds, detail: [] }, signal) + estimateAssetBytes(bounds); },
     async add(area) {
       const db = await open(), old = area.id === undefined ? undefined : await db.get('packs', area.id);
-      // A pack whose area moved starts over; the sweep after its download drops what the old area held.
-      if (old) await db.put('packs', { ...old, name: area.name, bounds: area.bounds, detail: area.detail ?? [], builds: old.builds.map(build => ({ ...build, held: false })) });
+      if (await switchedOff(db)) return;
+      // A pack whose area moved keeps serving what it holds until its download fills the new area.
+      if (old) await db.put('packs', { ...old, name: area.name, bounds: area.bounds, detail: area.detail ?? [], moved: true });
       const pack = old ?? await createPack(db, area, (env.now ?? Date.now)());
       void env.storage?.persist().catch(() => false);
       await env.worker?.(true).catch(() => {});
       await list();
-      return serial(async signal => { patch({ failed: null }); await syncOne(pack.id, signal); });
+      return serial(async signal => { patch({ failed: null }); await syncOne(pack.id, signal); }, true);
     },
     async remove(id) {
       // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
@@ -164,15 +188,21 @@ export function createPacks(env: Environment): Packs {
       if (!(await db.count('packs'))) await env.worker?.(false).catch(() => {});
       await list();
     },
-    sync: saved => serial(async signal => {
-      const db = await open();
-      if (saved) await follow(db, saved);
-      await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
-      await list();
-      patch({ failed: null });
-      // One pack failing (a model's run not yet whole) leaves the others their turn.
-      for (const pack of await db.getAll('packs')) if (!signal.aborted) await syncOne(pack.id, signal);
-    }),
+    sync(saved) {
+      // What was saved changed: the running pass stops after the requests in flight, and this one starts from the new list.
+      if (saved) running?.abort();
+      return serial(async signal => {
+        const db = await open();
+        if (await switchedOff(db)) return;
+        if (saved) await follow(db, saved);
+        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+        await list();
+        patch({ failed: null });
+        // One pack failing (a model's run not yet whole) leaves the others their turn; a full device ends the pass.
+        for (const pack of await db.getAll('packs')) if (!signal.aborted && state.value.failed !== 'full') await syncOne(pack.id, signal);
+        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+      });
+    },
     dispose() { running?.abort(); channel?.close(); void store?.then(db => db.close()); }
   };
 }

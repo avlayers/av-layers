@@ -1,4 +1,3 @@
-import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
@@ -9,6 +8,7 @@ import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
+import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog } from '../features/sites/site-catalog';
@@ -330,7 +330,7 @@ export function createPreviewApp(options: {
       // A shared route opens with the sender's view, or fits the map when the link has none.
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }
-    // Imported here, not from the entry, so the page does not preload the chunk.
+    // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
     reticle = installMapReticle(map, {

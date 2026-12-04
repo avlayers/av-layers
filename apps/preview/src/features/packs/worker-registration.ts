@@ -8,10 +8,11 @@ export async function removeWorker(): Promise<void> {
   await caches.delete('av-shell-v1');
 }
 
-/** Registers the worker unless `/sw-off.json` switched it off; the worker checks the same switch on every page load. */
+/** Whether `/sw-off.json` switches packs off; the worker checks the same switch on every page load. */
+export const switchedOff = (): Promise<boolean> => fetch('/sw-off.json', { cache: 'no-store' }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
+
 async function register(): Promise<void> {
-  const off = await fetch('/sw-off.json', { cache: 'no-store' }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
-  if (!off) { await navigator.serviceWorker.register('/sw.js'); return; }
+  if (!(await switchedOff())) { await navigator.serviceWorker.register('/sw.js'); return; }
   // Switched off: the worker deletes what it stored; the page forgets its packs and removes the worker too.
   flagPacks(false);
   await removeWorker();

@@ -3,12 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
 import { packTiles } from '@av/client/pack-plan';
+import { routePackReads } from '../../../../../packages/client/src/client-route';
 import { fixturePointSample } from '../../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
 import { createHeldResponder } from '../../sw/held';
-import { VECTOR_TILEJSON_URL } from './pack-assets';
-import { createPack, deletePack, packModels, PackQuotaError, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, readTiles, type PackStore } from './pack-store';
+import { VECTOR_TILEJSON_URL } from '../map/basemap';
+import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, PackQuotaError, readTiles, type PackStore } from './pack-store';
 
 const API = 'https://api.test', BOUNDS: GeographicBounds = [6, 45, 7, 46];
 const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000', B = '20261030T060000Z-11111111-1111-4111-8111-111111111111';
@@ -44,16 +45,17 @@ function cacheStorage() {
 }
 
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
-function network(state: { buildId: string; cycle?: string; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
-  const seen: string[] = [];
-  const fetchImpl = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+function network(state: { buildId: string; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+  const seen: string[] = [], past: string[] = [];
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     seen.push(url);
+    if (init?.cache === 'no-store') past.push(url);
     if (state.fail?.(url)) throw new TypeError('Failed to fetch');
     const status = state.status?.(url);
     if (status) return new Response(null, { status });
     const manifest = manifestOf(state.buildId, state.cycle), root = `${API}/v1/models/gfs/runs/${state.buildId}`;
-    if (url === `${API}/v1/catalog`) return Response.json({ models: [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
+    if (url === `${API}/v1/catalog`) return Response.json({ models: state.catalog ?? [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
     if (url === `${API}/v1/models/gfs/latest?expand=manifest`) return Response.json(fixtureLatest(manifest, API));
     if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
     const chunk = /\/data\/[^/]+\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
@@ -69,7 +71,7 @@ function network(state: { buildId: string; cycle?: string; fail?: (url: string) 
     if (url.startsWith(API)) return new Response(null, { status: 404 });
     return new Response('asset');
   });
-  return { fetchImpl, seen };
+  return { fetchImpl, seen, past };
 }
 
 let db: PackStore;
@@ -80,12 +82,17 @@ const NOW = Date.parse('2026-10-30T00:30:00.000Z');
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
 const live = new AbortController().signal;
 
-it('picks the finest models that reach the area and a global one behind them', () => {
+it('takes the finest models that reach the area and a global one behind them', async () => {
   const model = (name: string, dx: number, bounds: GeographicBounds, available = true) => ({ model: name, available, nominalDxMeters: dx, bounds, latestBuildId: 'b' });
   const catalog = [model('global-fine', 13_000, [-180, -90, 180, 90]), model('global', 27_800, [-180, -55, 180, 65]), model('alps-1', 1_000, [5, 44, 8, 47]), model('alps-2', 2_000, [0, 40, 10, 50]),
     model('alps-3', 3_000, [0, 40, 10, 50]), model('alps-4', 4_000, [0, 40, 10, 50]), model('down', 500, [0, 40, 10, 50], false), model('elsewhere', 500, [100, 0, 110, 10])];
-  expect(packModels(catalog, BOUNDS).map(entry => entry.model)).toEqual(['alps-1', 'alps-2', 'alps-3', 'global-fine']);
-  expect(packModels(catalog, [150, -40, 151, -39]).map(entry => entry.model)).toEqual(['global-fine', 'global']);
+  const asked = async (bounds: GeographicBounds) => {
+    const net = network({ buildId: A, catalog }), pack = await createPack(db, { name: 'Area', bounds }, NOW);
+    await expect(syncPack(deps(net.fetchImpl), pack.id, live)).rejects.toThrow('latest 404');
+    return net.seen.flatMap(url => /models\/([^/]+)\/latest/.exec(url)?.[1] ?? []).sort();
+  };
+  expect(await asked(BOUNDS)).toEqual(['alps-1', 'alps-2', 'alps-3', 'global-fine']);
+  expect(await asked([150, -40, 151, -39])).toEqual(['global', 'global-fine']);
 });
 
 it('stores a run so the worker can serve it, and resumes without fetching what is stored', async () => {
@@ -103,6 +110,8 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   const chunks = resumed.seen.filter(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url));
   expect(chunks.filter(url => first.has(url)).length).toBeLessThanOrEqual(6);
   expect(before).toBeGreaterThan(10);
+  // Every API read goes past the worker, so a failed chunk is never the worker's 404 for a chunk the device lacks.
+  expect(resumed.seen.filter(url => url.startsWith(API) && !resumed.past.includes(url))).toEqual([]);
   const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frame = manifest.frames[0]!.id;
   for (const tile of tiles) expect((await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
   const cache = env.caches.stores.get(buildCache(A))!;
@@ -206,4 +215,21 @@ it('stores the forecast of a launch inside the pack, and the worker answers any 
   const again = network({ buildId: A });
   await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live);
   expect(again.seen.filter(item => item.includes('/sample?'))).toEqual([]);
+});
+
+it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
+  const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);
+  await syncPack(env, pack.id, live);
+  const build = fixtureBuild({ buildId: A, mapData: { sha256: sha, bytes: 100 } }, API), frame = build.manifest.frames.at(-1)!.id;
+  const wanted = routePackReads(build, [...line, { lat: 45.5, lon: 6.5 }].map(point => ({ ...point, frame }))).packs;
+  expect(wanted.length).toBeGreaterThan(0);
+  for (const { block, day } of wanted) expect(net.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
+
+  await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true });
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  const wider = network({ buildId: A });
+  const moved = await syncPack({ ...env, fetch: wider.fetchImpl }, pack.id, live);
+  expect(moved).toMatchObject({ moved: false, builds: [{ buildId: A, held: true }] });
+  expect(wider.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(true);
 });

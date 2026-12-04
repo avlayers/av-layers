@@ -1,28 +1,34 @@
 import { ApiClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { buildCache, hasPoint, markPoint, writePoint, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
+import { buildCache, PackQuotaError, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
 
-const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/;
+const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+\/data\/([^/?]+)(?:\/([a-z0-9-]+)\/(\d+))?$/;
 
 /**
  * Stores the point forecast of each of `points` for the held run `build`: the app's own point loader
  * runs over the whole forecast, and every response it reads is kept by frame, so the worker can
- * answer whichever pages the Windgram later asks for. A point that fails is left for the next sync.
+ * answer whichever pages the Windgram later asks for. The terrain chunks the loader reads under the
+ * point are kept too. A point that fails is left for the next sync; a full device throws `PackQuotaError`.
  */
 export async function downloadPoints(deps: { api: string; store: PackStore; caches: CacheStorage; fetch: typeof fetch; now?: () => number }, build: PackBuild, points: readonly PackPoint[], signal: AbortSignal, step: () => void): Promise<void> {
   const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`;
-  const latest = await (await deps.caches.open(buildCache(build.buildId))).match(latestUrl);
+  const cache = await deps.caches.open(buildCache(build.buildId)), latest = await cache.match(latestUrl);
   if (!latest) return;
-  let writes: Promise<void>[] = [];
+  let writes: Promise<unknown>[] = [];
   const api = new ApiClient({
     baseUrl: deps.api, ...(deps.now ? { now: deps.now } : {}),
     fetchImpl: async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url === latestUrl) return latest.clone();
-      const response = await deps.fetch(input, init), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined;
+      // Past the worker, as every download reads (pack-download.ts).
+      const response = await deps.fetch(input, { ...init, cache: 'no-store' }), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined, data = DATA_URL.exec(url);
       if (route && response.ok) {
         const query = new URL(url).searchParams, point = { lat: Number(query.get('lat')), lon: Number(query.get('lon')) };
         writes.push(response.clone().json().then((body: { frames: Array<{ id: string }> }) => writePoint(deps.store, build.buildId, route, point, body)));
+      } else if (data && response.ok) {
+        const [, frame, kind, tile] = data, copy = response.clone();
+        writes.push(kind === undefined ? cache.put(url, copy)
+          : copy.arrayBuffer().then(bytes => writeTiles(deps.store, build.buildId, decodeURIComponent(frame!), kind, Number(tile), new Uint8Array(bytes), bytes.byteLength)));
       }
       return response;
     }
@@ -36,7 +42,11 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
         await loader.load('forecast', signal);
         await Promise.all(writes);
         await markPoint(deps.store, build.buildId, point);
-      } catch { signal.throwIfAborted(); await Promise.allSettled(writes); }
+      } catch (error) {
+        signal.throwIfAborted();
+        await Promise.allSettled(writes);
+        if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new PackQuotaError('Storage is full');
+      }
       finally { loader.dispose(); writes = []; }
     }
     step();
