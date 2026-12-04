@@ -56,9 +56,9 @@ interface BuildIdentity {
   readonly components: { readonly adapter: string; readonly science: string; readonly contracts: string; readonly configuration: string };
   readonly scienceHash: string;
 }
-/** Content identity includes actual files, even in a dirty local checkout; Git SHA alone is not a recipe. */
 interface WholeDomainIdentityInput { k: number; nativeCoverageHash: string; fineCoverageHash: string; fineGridHash: string; terrain: import('./terrain/sparse.js').SparseTerrainRef }
 
+/** Content identity includes actual files, even in a dirty local checkout; Git SHA alone is not a recipe. */
 export async function buildIdentity(product: ProductDefinition, coverageHash: string, { root = ROOT, wholeDomain }: { root?: string; wholeDomain?: WholeDomainIdentityInput } = {}): Promise<BuildIdentity> {
   const components = {} as Record<'adapter' | 'science' | 'contracts', string>;
   const fixtureProduct = join(root, 'packages/contracts/src/fixture-product.ts');

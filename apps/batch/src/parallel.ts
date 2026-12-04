@@ -28,7 +28,7 @@ import { writeServingGroups } from './serving-groups.js';
 import { putImmutableReceipt, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
-import { createWindDataWriter, localWindData } from './wind-data.js';
+import { createWindDataWriter, estimateWindData, localWindData } from './wind-data.js';
 import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
 
 // Frame descriptors are small JSON reads; validateBuild owns the receipt HEADs.
@@ -241,7 +241,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind), Boolean(options.numericWind && options.coarseRaster)));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
   const numericWind = Boolean(options.numericWind && capacity.mapFrames), coarseRaster = numericWind && options.coarseRaster === true;
-  if (numericWind) createWindDataWriter(root, product.modelId, stamp.buildId, provider.maxLevels, prepared.plan, capacity, options.signal, windSparsity(prepared));
+  if (numericWind) estimateWindData(provider.maxLevels + 1, prepared.plan, capacity, windSparsity(prepared));
   const source = !options.sourcePin && provider.resolveRun ? await provider.resolveRun({ cycle: options.cycle,
     cacheDir: localPath(root, '.cache/source'), store: options.store, signal: options.signal }) : undefined;
   if (source && Date.parse(source.cycle) !== Date.parse(options.cycle)) throw new Error('Pinned upstream cycle differs from the planned cycle');
@@ -302,7 +302,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   // Receipt-only resume can cross unrelated commits; producer content and dirty state stay pinned.
   const recipe = resume ? { ...identity.recipe, sourceRevision: plan.recipe.sourceRevision } : identity.recipe;
   if (!sameJsonValue(plan.recipe, recipe)) throw new Error('Forecast plan recipe or source revision changed; start a fresh forecast');
-  if (plan.numericWind) createWindDataWriter(resolve(inputs.out), plan.model, plan.buildId, provider.maxLevels, prepared.plan, admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, plan.groups, true, plan.coarseRaster === true)), inputs.signal, windSparsity(prepared));
+  if (plan.numericWind) estimateWindData(provider.maxLevels + 1, prepared.plan, admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, plan.groups, true, plan.coarseRaster === true)), windSparsity(prepared));
   return { plan, prepared, identity, product };
 }
 
@@ -334,7 +334,7 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
     withProcessPeakRss(result.metrics);
     const numericReader = createLocalFileReader(MAX_V5_SHARD_BYTES), validation = { reader: numericReader, signal: options.signal };
     for (const surface of result.surfaces) {
-      const coverage = surface.id === 'native' ? whole.native : whole.fine;
+      const coverage = surface.kind === 'native' ? whole.native : whole.fine;
       await validateSampleGroup(root, surface, coverage.mask.coverage, createWholeDomainDescriptors(options.product), { channels: surface.layout.channelCount, shards: surface.shards! }, validation);
       if (surface.profiles) await validateSampleGroup(root, surface, coverage.mask.coverage, createWholeDomainDescriptors(options.product), {
         channels: surface.profiles.layout.channelCount, recordBytes: surface.profiles.recordBytes, shards: surface.profiles.shards
@@ -371,7 +371,7 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
     }
     const receipt: WholeDomainReceipt = wholeDomainReceiptSchema.parse({ version: 2, planHash: planHash(plan), shard,
       artifacts: result.artifacts, provenance,
-      surfaces: result.surfaces.map(surface => ({ id: surface.id, channelCount: surface.layout.channelCount,
+      surfaces: result.surfaces.map(surface => ({ id: surface.kind, channelCount: surface.layout.channelCount,
         shards: surface.shards!,
         ...(surface.profiles ? { profiles: { levelCount: surface.profiles.levelCount, recordBytes: surface.profiles.recordBytes, shards: surface.profiles.shards } } : {}) })), metrics: withProcessPeakRss(result.metrics), ...(objects.length ? { objects } : {}), ...(plan.numericWind ? { numeric: { frames: numericResult.frames, objects: numericObjects } } : {}) });
     options.signal?.throwIfAborted();
@@ -499,7 +499,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
       profiles = { levelCount: options.provider.maxLevels, recordBytes, shards: groups.flatMap(group => group.shards),
         layout: profileLayout };
     }
-    surfaces.push({ id, kind: id, grid: id === 'native' ? whole.plan.native : whole.plan.fine, gridHash: info.descriptor.gridHash,
+    surfaces.push({ kind: id, grid: id === 'native' ? whole.plan.native : whole.plan.fine, gridHash: info.descriptor.gridHash,
       coverage: { id: info.descriptor.id, hash: info.hash, maskKey: `coverage/${info.hash}/manifest.json`, maxZoom: options.product.maxNativeZoom, gridHash: info.descriptor.gridHash },
       layers: [...layers], layout, shards, ...(profiles ? { profiles } : {}), ...(id === 'fine' ? { terrain: { dataId: terrainData.descriptor.dataId, verticalDatum: terrainData.descriptor.source.verticalDatum,
       surface: terrainData.descriptor.source.surface, ref: whole.terrain, layoutVersion: 1 as const } } : {}) });

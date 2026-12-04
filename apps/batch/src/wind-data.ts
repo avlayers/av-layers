@@ -87,10 +87,6 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   return { tileSize, encodedBytes, objects, shardBytes, peakWithWindBytes, frameDescriptorBytes, fieldPages, fieldMasks };
 }
 
-function admitWindData(maxLevels: number, plan: WindGrids, capacity: WindCapacity, sparsity?: WindSparsity): number {
-  return estimateWindData(maxLevels, plan, capacity, sparsity).tileSize;
-}
-
 interface WindLift { msl: GridField; agl: GridField }
 
 const INT16_MIN = -32768, INT16_MAX = 32767;
@@ -103,7 +99,7 @@ function liftCell(field: GridField, offset: number | undefined): { stored: numbe
   return { stored: status >= STATUS_UNAVAILABLE ? 0 : stored, flags };
 }
 
-/** One v4 fine tile: int16 terrain, uint16 MSL and AGL lift, both flag bytes and the packed terrain status. */
+/** One fine tile: int16 terrain, uint16 MSL and AGL lift, both flag bytes and the packed terrain status. */
 export function encodeFineTargets(prepared: Pick<WholeDomainPrepared, 'plan' | 'fine'>, terrain: WindTerrain, lift: WindLift, x0: number, y0: number): Uint8Array {
   const grid = prepared.plan.fine, size = 64, data = new Uint8Array(size * size * WIND_FINE_CELL_BYTES);
   const view = new DataView(data.buffer);
@@ -506,7 +502,7 @@ async function encodeOverview(directory: string, id: string, stride: number, x0:
 
 /** Stream bounded wind chunks and retain their publication receipts until finish. */
 export function createWindDataWriter(root: string, model: string, buildId: string, maxLevels: number, plan: WindGrids, capacity: WindCapacity, signalOuter?: AbortSignal, sparsity?: WindSparsity) {
-  const tileSize = admitWindData(maxLevels + 1, plan, capacity, sparsity);
+  const { tileSize } = estimateWindData(maxLevels + 1, plan, capacity, sparsity);
   const prefix = `builds/${model}/${buildId}/map-data`, directory = resolve(root, prefix);
   const frames: Array<{ id: string; bytes: number; sha256: string }> = [];
   const objects: WindObject[] = [];
@@ -615,7 +611,6 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       return shards;
     };
     const fieldSels = selectFieldLevels(plan.native, frameSparsity), fieldStrideList = fieldStrides(plan.native);
-    /** Writes one scalar field's pyramid: native tiles from the field, then each level from the one below. */
     const fieldLevelList = fieldStrideList.map((stride, index) => ({ stride, ...(fieldSels[index]!.mask ? { mask: fieldSels[index]!.mask } : {}) }));
     const fieldOffsets = fieldLevelOffsets(plan.native, fieldLevelList);
     /**

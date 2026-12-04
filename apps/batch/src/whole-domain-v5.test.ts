@@ -975,7 +975,7 @@ describe('whole-domain v5 production', () => {
     expect(expected.fields['usable-lift-agl'].values[target]).toBe(reference.fields['usable-lift-agl'].values[targetIndex]);
     const result = await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
       ...run('fallback-test', 'fallback-journal'), hours: [2], deriveOptions: { daylightOnly: false } });
-    const fine = result.surfaces.find(item => item.id === 'fine')!, coverage = prepared.fine.mask.coverage;
+    const fine = result.surfaces.find(item => item.kind === 'fine')!, coverage = prepared.fine.mask.coverage;
     let checked = false;
     for (let ordinal = 0; ordinal < fine.layout.blockCount; ordinal++) {
       const block = fine.layout.block(ordinal), bytes = await readFile(join(out, fine.shards![block.shard]!.key));

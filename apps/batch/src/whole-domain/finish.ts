@@ -55,15 +55,15 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       const layout = surface.layout, channelCount = surfaceFrames * surface.layers.length;
       const baseSamples = { blockSize: SAMPLE_BLOCK_SIZE, channelOrder: 'frame-then-layer' as const,
         channelCount, coverageHash: surface.coverage.hash, blockCount: layout.blockCount, storedCells: layout.storedCells };
-      const groups = options.sampleGroups?.[surface.id] ?? (surfaceFrames > 24
-        ? (await writeServingGroups({ root, model: product.modelId, buildId, surfaceId: surface.id, grid: surface.grid,
+      const groups = options.sampleGroups?.[surface.kind] ?? (surfaceFrames > 24
+        ? (await writeServingGroups({ root, model: product.modelId, buildId, surfaceId: surface.kind, grid: surface.grid,
             blockIds: (surface.kind === 'native' ? prepared.native : prepared.fine).mask.coverage.blockIds, layers: surface.layers.length,
             parts: [{ firstFrame: 0, frameCount: surfaceFrames, shards: surface.shards! }], signal: options.signal })).shards
         : surface.shards!.map((shard, blockShard) => ({ group: 0, firstFrame: 0, frameCount: surfaceFrames, blockShard,
             firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.storedCells,
             bytes: shard.bytes, key: shard.key, sha256: shard.sha256 })));
       const samples = { ...baseSamples, format: 'frame-group-block-shards-v1' as const, shards: groups };
-      return { id: surface.id, kind: surface.kind, grid: surface.grid, gridHash: surface.gridHash,
+      return { id: surface.kind, kind: surface.kind, grid: surface.grid, gridHash: surface.gridHash,
         coverage: { ...surface.coverage }, layers: [...surface.layers], samples,
         ...(surface.profiles ? { profiles: { format: PROFILE_PACK_FORMAT, blockSize: SAMPLE_BLOCK_SIZE,
           levelCount: surface.profiles.levelCount, recordBytes: surface.profiles.recordBytes, coverageHash: surface.coverage.hash,
@@ -97,8 +97,8 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       peakRssBytes: Math.max(result.metrics.peakRssBytes, options.preparation?.peakRssBytes ?? 0, process.resourceUsage().maxRSS * 1024),
       phasesMs: { ...result.metrics.phasesMs, ...(options.preparation ? { preparationMs: options.preparation.elapsedMs } : {}), assemblyMs: tValidate - assemblyStartedAt, validateMs: Date.now() - tValidate },
       active: prepared.acquisitionActive.length, capacity: result.capacity,
-      packing: { nativeIndexBytes: result.surfaces.find(s => s.id === 'native')?.layout.indexBytes ?? 0,
-        fineIndexBytes: result.surfaces.find(s => s.id === 'fine')?.layout.indexBytes ?? 0 }
+      packing: { nativeIndexBytes: result.surfaces.find(s => s.kind === 'native')?.layout.indexBytes ?? 0,
+        fineIndexBytes: result.surfaces.find(s => s.kind === 'fine')?.layout.indexBytes ?? 0 }
     });
     const performance = checkPerformance(completed.manifest);
     if (!performance.passed) throw new Error(`Whole-domain build exceeds performance budget: ${performance.failures.join('; ')}`);

@@ -20,7 +20,6 @@ import type { WholeDomainPrepared } from './prepare.js';
 import { createWholeDomainDerivePool } from './derive-pool.js';
 
 export interface WholeDomainSurfaceResult {
-  id: 'native' | 'fine';
   kind: 'native' | 'fine';
   grid: WholeDomainPrepared['plan']['fine'];
   gridHash: string;
@@ -255,7 +254,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       if (!layout || !selected) continue;
       const terrain = surface === 'fine' ? { dataId: terrainData!.descriptor.dataId, verticalDatum: terrainData!.descriptor.source.verticalDatum,
         surface: terrainData!.descriptor.source.surface, ref: prepared.terrain, layoutVersion: 1 as const } : undefined;
-      surfaces.push({ id: surface, kind: surface, grid: surface === 'native' ? prepared.plan.native : prepared.plan.fine,
+      surfaces.push({ kind: surface, grid: surface === 'native' ? prepared.plan.native : prepared.plan.fine,
         gridHash: surface === 'native' ? prepared.native.descriptor.gridHash : prepared.fine.descriptor.gridHash,
         coverage: coverageFor(surface), layers: surface === 'native' ? [...prepared.nativeSurfaceLayers] : [...prepared.fineSurfaceLayers],
         layout, shards: [...selected], ...(surface === 'native' && profileLayout && shards.profiles ? { profiles: { layout: profileLayout, levelCount: provider.maxLevels, recordBytes: profileBytes, shards: [...shards.profiles] } } : {}), ...(terrain ? { terrain } : {}) });
