@@ -29,6 +29,27 @@
     background: var(--av-accent); color: var(--av-accent-on); font: 750 13px/1 var(--av-font-sans); cursor: pointer;
   }
   .packs-download:disabled { opacity: var(--av-disabled); cursor: default; }
+  /* Pressed, the button keeps its box and shows the download: a fill behind the percent, a waiting mark, a check, or retry. */
+  .packs-download { display: inline-flex; align-items: center; justify-content: center; min-width: 104px; font-variant-numeric: tabular-nums; }
+  .packs-download[data-status] { border-width: 2px; background: transparent; color: var(--av-text); font-size: 15px; cursor: default; }
+  .packs-download[data-status="active"] {
+    background: linear-gradient(to right, color-mix(in srgb, var(--av-accent) 50%, transparent) calc(var(--progress, 0) * 100%), var(--av-surface-subtle) 0);
+  }
+  .packs-download[data-status="waiting"] { border-style: dashed; color: var(--av-text-muted); }
+  .packs-download[data-status="whole"] { color: var(--av-accent); }
+  .packs-download[data-status="stopped"] { border-color: currentColor; color: var(--av-text-warn); cursor: pointer; }
+  .packs-tool[data-armed] { color: var(--av-text-warn); box-shadow: inset 0 0 0 2px currentColor; }
+  /* How far every running download is, under the list's count. */
+  .packs-menu > summary { position: relative; }
+  .packs-pass { position: absolute; left: 6px; right: 6px; bottom: 3px; width: auto; height: 4px; }
+  .packs-menu[open] .packs-pass { display: none; }
+  .packs-state {
+    display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 4px; min-width: 64px;
+    color: var(--av-text-muted); font: 600 12px/1 var(--av-font-sans); font-variant-numeric: tabular-nums;
+  }
+  .packs-state[data-status="active"] { flex-direction: column; align-items: stretch; gap: 3px; color: var(--av-text); font-weight: 750; text-align: right; }
+  .packs-state[data-status="active"] > progress { width: 64px; height: 5px; }
+  .packs-state[data-tone="warn"] { color: var(--av-text-warn); }
   .packs-menu { position: relative; }
   /* No area yet: the slot stays, so nothing moves when the first lands. */
   .packs-menu[data-empty] { visibility: hidden; }
@@ -47,9 +68,7 @@
     color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; cursor: pointer;
   }
   .packs-name > :first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .packs-through { flex: none; min-width: 48px; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
   @media (hover: hover) { .packs-name:hover { background: var(--av-surface-hover); } }
-  .packs-progress { flex: none; width: 48px; height: 4px; }
   .packs-storage { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .packs-storage > progress { flex: 1 1 auto; height: 4px; }
   .packs-storage[data-tone="warn"] { color: var(--av-text-warn); }
@@ -57,14 +76,18 @@
   .packs-sheet progress::-webkit-progress-bar { background: var(--av-surface-subtle); }
   .packs-sheet progress::-webkit-progress-value { background: var(--av-accent); }
   .packs-sheet progress::-moz-progress-bar { background: var(--av-accent); }
-  /* The running download, along the sheet's foot. */
-  .packs-bar { position: absolute; left: 12px; right: 12px; bottom: 3px; width: auto; height: 3px; }
-  /* The rail button fills as a download runs. */
+  /* The rail button with the panel closed: a ring that closes as downloads run, then a mark for areas held whole or stopped short. */
   .packs-button[data-progress]::after {
-    content: ""; position: absolute; left: 4px; bottom: 3px; height: 3px; width: calc((100% - 8px) * var(--progress, 0)); border-radius: 2px; background: var(--av-accent);
+    content: ""; position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; pointer-events: none;
+    background: conic-gradient(currentColor calc(var(--progress, 0) * 360deg), color-mix(in srgb, currentColor 22%, transparent) 0);
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), var(--av-accent) calc(100% - 3px));
   }
-  .packs-button[aria-pressed="true"][data-progress]::after { background: var(--av-accent-on); }
-  .packs-button[data-tone="warn"]:not([aria-pressed="true"]) { color: var(--av-text-warn); }
+  .packs-badge {
+    position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; width: 17px; height: 17px;
+    border: 2px solid var(--av-surface-popover); border-radius: 50%; background: var(--av-accent); color: var(--av-accent-on);
+  }
+  .packs-badge[data-tone="warn"] { background: var(--av-text-warn); }
+  .packs-button[aria-pressed="true"][data-progress]::after { background: conic-gradient(currentColor calc(var(--progress, 0) * 360deg), color-mix(in srgb, currentColor 22%, transparent) 0); }
   @media (max-width: 760px) {
     /* Download focus: the frame takes the map; the dock, Field row and top bar come back when it closes. */
     .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }

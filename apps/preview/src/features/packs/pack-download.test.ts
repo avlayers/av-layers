@@ -105,6 +105,7 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   const resumed = network({ buildId: A }), progress: number[] = [];
   const done = await syncPack({ ...env, fetch: resumed.fetchImpl }, pack.id, live, ({ done: count, total }) => progress.push(count / total));
   expect(done.builds).toEqual([expect.objectContaining({ model: 'gfs', buildId: A, held: true })]);
+  expect(done.whole).toBe(true);
   expect(progress.at(-1)).toBe(1);
   // The resumed call fetched no chunk the first one stored.
   const chunks = resumed.seen.filter(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url));
@@ -193,6 +194,16 @@ it('holds the forecasts when the basemap host is down', async () => {
   const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  // Without its basemap the pack is not whole.
+  expect((await db.get('packs', pack.id))?.whole).toBeFalsy();
+});
+
+it('takes the worker\'s own 404 for a failure, never for a chunk the API lacks', async () => {
+  const net = network({ buildId: A });
+  const answered = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/fine/') ? new Response(null, { status: 404, headers: { 'x-av-miss': '1' } }) : net.fetchImpl(input, init)) as typeof fetch;
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(deps(answered), pack.id, live)).rejects.toThrow('Failed to fetch');
+  expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
 });
 
 it('stores the forecast of a launch inside the pack, and the worker answers any page of it', async () => {
@@ -230,8 +241,9 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true });
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   const wider = network({ buildId: A }), during: string[][] = [];
+  let seen = false;
   const watched = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (/\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(String(input)) && !during.length) during.push([...(await heldBuilds(db, NOW)).builds.keys()]);
+    if (/\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(String(input)) && !seen) { seen = true; during.push([...(await heldBuilds(db, NOW)).builds.keys()]); }
     return wider.fetchImpl(input, init);
   }) as typeof fetch;
   const moved = await syncPack({ ...env, fetch: watched }, pack.id, live);
@@ -247,4 +259,20 @@ it('keeps the held run of a model the catalog lists as unavailable', async () =>
   await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   expect(await db.count('tiles')).toBeGreaterThan(0);
+});
+
+it('opens more lanes while that raises throughput, up to its limit', async () => {
+  const net = network({ buildId: A });
+  let open = 0, most = 0, time = NOW;
+  const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    most = Math.max(most, ++open);
+    // Every request takes one tick however many run, so each added lane adds throughput.
+    await new Promise(resolve => setTimeout(resolve, 1));
+    open--; time += 40 / most;
+    return net.fetchImpl(input, init);
+  }) as typeof fetch;
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack({ ...deps(slow), now: () => time }, pack.id, live);
+  expect(most).toBeGreaterThan(6);
+  expect(most).toBeLessThanOrEqual(16);
 });

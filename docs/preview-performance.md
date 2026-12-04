@@ -72,14 +72,30 @@ worker. `pnpm smoke:packs` prints both. With the network cut the same reload
 draws the held forecast.
 
 New runs download 4 s after the first forecast is drawn, and again when the
-app returns to the front 30 minutes or more after the last check: four
-requests at a time at low fetch priority, past the worker, and not at all on
+app returns to the front 30 minutes or more after the last check: 6 to 16
+requests at a time, as many as raise throughput, at low fetch priority, past the worker, and not at all on
 Save-Data or 2G connections. The device serves, of each model, the newest run every
 pack holds, and a pack keeps that run beside its newest, so a refresh that
 stops half way leaves every pack drawing. A pack framed while the others hold
 an older run has no run in common with them: the run most packs hold is
 served until the refresh that follows the download reaches them all. A request for something a held run lacks goes to the network
 with no deadline of the worker's.
+
+A download that the phone's lock or another app cut short goes on when the app
+returns to the front. The pressed Download button shows its percent, the rail
+button a ring that closes over every running download, then a check when every
+area is whole or a retry mark when one stopped short.
+
+Download speed was bound by the device, not the network: production answered
+223 chunk requests a second at four in parallel and 380 at eight (1,200
+requests replayed from the live page), while a 30 MB Alpine area of 3,816
+requests took 65 to 99 s. Each chunk cost a database read to see whether it
+was stored and a redraw of the panel. One read per run and ten redraws a
+second took the fixture download in headless Chromium from 20.7 s to 5.7 s at
+eight requests in parallel. The pool now starts at 6 and adds two each second
+while that raises the chunks finished per second by a tenth, to 16, where
+production stopped gaining (510 a second at 12, 540 at 16): 3.1 s on the
+fixture.
 
 ## 3 December 2026 pan and zoom
 

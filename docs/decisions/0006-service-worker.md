@@ -68,7 +68,7 @@ repository's patched `minimatch` override.
 - The first visit after a download is the first one the precached shell can
   serve offline: the worker installs while the pack downloads.
 - A long-lived tab keeps its worker until it closes.
-- Only Chromium is exercised. Safari deletes the storage of a site that is
+- Only Chromium is exercised; the code guards the APIs Safari lacks before iOS 17 (`navigator.storage.estimate`, wake lock, compression streams). Safari deletes the storage of a site that is
   not on the home screen after seven days without a visit; packs go with it
   and download again on the next visit with a network.
 

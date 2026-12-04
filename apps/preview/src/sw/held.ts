@@ -1,4 +1,4 @@
-import { ASSET_CACHE, buildCache, heldBuilds, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, buildCache, heldBuilds, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -29,7 +29,7 @@ function target(url: URL): Target | null {
 
 /** The API's answer for a resource it does not have; the app's loaders already handle it. */
 const notFound = (): Response => new Response(JSON.stringify({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }),
-  { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store' } });
+  { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store', [MISS_HEADER]: '1' } });
 
 /** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;
@@ -97,7 +97,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
       const build = held!.latest.get(entry.model);
-      return build && build.expiresAtMs > now() ? [{ ...entry, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
+      // The stored entry's freshness and error describe the run the API had, which may be another.
+      return build && build.expiresAtMs > now() ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
     });
     return new Response(JSON.stringify({ ...body, models }), { headers: { 'content-type': 'application/json' } });
   }

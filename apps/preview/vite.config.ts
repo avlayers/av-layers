@@ -96,7 +96,7 @@ function serviceWorker(): Plugin {
 }
 
 /** gzip budget for the service worker script. */
-const SW_BUDGET_BYTES = 8_800;
+const SW_BUDGET_BYTES = 8_900;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -112,7 +112,7 @@ function swBudget(limit: number): Plugin {
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_000, firstForecast: 742_000, lazy: 160_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 10_300, firstForecast: 13_500, lazy: 6_000 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_000, firstForecast: 742_000, lazy: 160_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 10_300, firstForecast: 13_500, lazy: 6_300 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

@@ -152,7 +152,7 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
   const contents = { [buildCache('build-a')]: {}, [buildCache('orphan')]: {}, 'av-assets-v1': {} }, caches = cacheStorage(contents);
   await sweepPackStore(db, caches);
   expect(await readTiles(db, 'build-a', 'f000', 'lift-2', 4, 6)).toHaveLength(192);
-  for (const id of ['orphan', 'build-ab', 'old']) expect(await storedTiles(db, id, 'f000', 'fine', 0, 0)).toEqual(new Set());
+  for (const id of ['orphan', 'build-ab', 'old']) expect(await storedTiles(db, id)).toEqual(new Set());
   expect(Object.keys(contents).sort()).toEqual(['av-assets-v1', buildCache('build-a')].sort());
   expect((await db.get('packs', 'stale'))?.builds).toEqual([]);
 });

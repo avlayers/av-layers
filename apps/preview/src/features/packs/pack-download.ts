@@ -7,12 +7,15 @@ import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { ASSET_CACHE, buildCache, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, MISS_HEADER, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
-/** Parallel requests to the API, beside the map's own, and to the basemap host (OpenFreeMap asks for four at most). */
-const API_LANES = 4, ASSET_LANES = 4;
+/**
+ * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput, to the count past which
+ * production gained nothing (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
+ */
+const API_LANES = { min: 6, max: 16 }, ASSET_LANES = 4;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 /** Stored bytes per raw chunk byte (docs/preview-performance.md). */
@@ -42,23 +45,54 @@ function packModels(catalog: readonly CatalogEntry[], bounds: GeographicBounds):
   return fallback && !picked.includes(fallback) ? [...picked, fallback] : picked;
 }
 
-/** Runs `work` over `items` in `lanes` lanes. The first failure stops the other lanes, and is thrown once they have all stopped. */
-async function pool<T>(items: readonly T[], lanes: number, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<void>): Promise<void> {
+/** How many requests run at once: a fixed count, or a range the pool moves in as the connection allows. */
+type Lanes = number | { readonly min: number; readonly max: number; readonly now?: () => number };
+/** How long the pool measures before it changes its lanes, how many it adds or drops, and the change in throughput that counts. */
+const LANE_WINDOW_MS = 1_000, LANE_STEP = 2, LANE_GAIN = 1.1;
+
+/**
+ * Runs `work` over `items` in parallel. With a range of lanes it starts at `min`, adds `LANE_STEP` each
+ * `LANE_WINDOW_MS` while that raised the items finished per second by `LANE_GAIN`, and drops the step that
+ * did not pay. The first failure stops the other lanes, and is thrown once they have all stopped.
+ */
+async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<void>): Promise<void> {
   const stop = new AbortController(), abort = () => stop.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) abort();
-  let next = 0, failure: { error: unknown } | undefined;
-  try {
-    await Promise.all(Array.from({ length: Math.min(lanes, items.length) }, async () => {
-      while (next < items.length && !stop.signal.aborted) {
-        try { await work(items[next++]!, stop.signal); }
-        catch (error) { failure ??= { error }; stop.abort(); }
+  const range = typeof lanes === 'number' ? { min: lanes, max: lanes } : lanes, clock = range.now ?? Date.now;
+  let next = 0, failure: { error: unknown } | undefined, open = Math.min(range.min, items.length), running = 0;
+  let windowStart = clock(), finished = 0, lastRate = 0, grew = false;
+  const lane = async (index: number): Promise<void> => {
+    running++;
+    // A lane past the open count ends after its item: that is how the pool narrows.
+    while (index < open && next < items.length && !stop.signal.aborted) {
+      try { await work(items[next++]!, stop.signal); }
+      catch (error) { failure ??= { error }; stop.abort(); }
+      finished++;
+      const elapsed = clock() - windowStart;
+      if (range.max > range.min && elapsed >= LANE_WINDOW_MS) {
+        const rate = finished / elapsed;
+        // A step up that did not pay is taken back; one that paid, or the first window, earns another.
+        if (grew && rate < lastRate * LANE_GAIN) { open = Math.max(range.min, open - LANE_STEP); grew = false; }
+        else if (open < range.max) { open = Math.min(range.max, open + LANE_STEP); grew = true; }
+        lastRate = rate; windowStart = clock(); finished = 0;
+        for (let extra = running; extra < open && next < items.length; extra++) lanesRunning.push(lane(extra));
       }
-    }));
+    }
+    running--;
+  };
+  const lanesRunning: Promise<void>[] = [];
+  try {
+    for (let index = 0; index < open; index++) lanesRunning.push(lane(index));
+    // Lanes added while waiting join the list.
+    for (let waited = 0; waited < lanesRunning.length; waited++) await lanesRunning[waited];
   } finally { signal.removeEventListener('abort', abort); }
   signal.throwIfAborted();
   if (failure) throw failure.error;
 }
+
+/** The API's answer, or a failure when the worker answered for it (Safari may not report `no-store` to the worker). */
+const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
 
 const quota = (error: unknown): never => { throw error instanceof DOMException && error.name === 'QuotaExceededError' ? new PackQuotaError('Storage is full') : error; };
 
@@ -221,19 +255,19 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   await cache.put(plan.latestUrl, plan.latest.clone()).catch(quota);
   const work: Array<(signal: AbortSignal) => Promise<void>> = plan.documents.map(url => async lane => {
     if (await cache.match(url)) return;
-    const response = await deps.fetch(url, { ...FRESH, signal: lane });
+    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: lane }));
     if (!response.ok) throw new Error(`${response.status} ${url}`);
     await cache.put(url, response).catch(quota);
   });
   for (const url of plan.extras) work.push(async lane => {
     if (await cache.match(url)) return;
-    const response = await deps.fetch(url, { ...FRESH, signal: lane });
+    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: lane }));
     if (response.ok) await cache.put(url, response).catch(quota);
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${url}`);
   });
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
-    const response = await deps.fetch(`${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, { ...FRESH, signal: lane });
+    const response = fromApi(await deps.fetch(`${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, { ...FRESH, signal: lane }));
     if (response.status === 404) return false;
     if (!response.ok) throw new Error(`${response.status} ${response.url}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -241,13 +275,15 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     await writeTiles(deps.store, buildId, frame, span.kind, span.first, bytes, span.bytes).catch(quota);
     return true;
   };
+  const held = await storedTiles(deps.store, buildId);
   for (const frame of plan.frames) for (const span of plan.spans) work.push(async lane => {
-    const held = await storedTiles(deps.store, buildId, frame, span.kind, span.first, span.last);
-    if (held.size === span.last - span.first + 1 || await store(frame, span, lane) || span.first === span.last) return;
+    const missing: number[] = [];
+    for (let tile = span.first; tile <= span.last; tile++) if (!held.has(tileKey(frame, span.kind, tile))) missing.push(tile);
+    if (!missing.length || await store(frame, span, lane) || span.first === span.last) return;
     // A span answers 404 when any chunk of it is absent: the rest come one by one, as the map fetches them.
-    for (let tile = span.first; tile <= span.last; tile++) if (!held.has(tile)) await store(frame, { ...span, first: tile, last: tile }, lane);
+    for (const tile of missing) await store(frame, { ...span, first: tile, last: tile }, lane);
   });
-  await pool(work, API_LANES, signal, async (item, lane) => { await item(lane); step(); });
+  await pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, signal, async (item, lane) => { await item(lane); step(); });
 }
 
 /**
@@ -305,11 +341,11 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const first = await deps.store.get('packs', id);
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
-  /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile. `whole` records that the area is filled. */
-  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], whole = false) => {
+  /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
+  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
-    pack = { ...current, builds: builds(current.builds), ...(whole ? { moved: false } : {}) };
+    pack = { ...current, builds: builds(current.builds), ...patch };
     await Promise.all([tx.store.put(pack), tx.done]).catch(quota);
   };
   const { text, models } = await catalogOf(deps, signal);
@@ -331,18 +367,19 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     onProgress({ done, total });
     for (const plan of plans) {
       await downloadBuild(deps, plan, signal, step);
-      await save(current => [...current.filter(build => build.buildId !== plan.build.buildId), { ...plan.build, held: true }]);
+      await save(current => [...current.filter(build => build.buildId !== plan.build.buildId), { ...plan.build, held: true, heldAt: now() }]);
       await deps.store.put('meta', text, 'catalog');
       announce();
     }
     // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
-    await save(current => current.filter(build => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available)), true);
+    await save(current => current.filter(build => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available)), { moved: false });
     // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here.
     for (const build of pack.builds) if (build.held && points.length) await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; });
     while (pointSteps-- > 0) step();
     if (!assets) throw basemapFailure;
     await assets.download(step);
     signal.throwIfAborted();
+    await save(current => current, { whole: true });
     await sweepPackStore(deps.store, deps.caches, now());
     return pack;
   } finally { announce(); }

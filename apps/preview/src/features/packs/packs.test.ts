@@ -62,6 +62,16 @@ it('packs a route only beside another pack, and at most eight saved launches', a
   packs.dispose();
 });
 
+it('lists packs where the browser has no storage estimate, and leaves a pack that stopped short not whole', async () => {
+  const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, storage: {} as StorageManager, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  await packs.add({ id: 'valais', name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });
+  expect(packs.state.value).toMatchObject({ busy: false, failed: 'network', usage: null, packs: [{ id: 'valais' }] });
+  expect(packs.state.value.packs[0]!.whole).toBeFalsy();
+  expect(packs.progress()).toBeNull();
+  packs.dispose();
+});
+
 it('stores nothing while packs are switched off', async () => {
   const { packs, worker } = device(true);
   await packs.add({ name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });
