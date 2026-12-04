@@ -69,13 +69,14 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   /**
    * `request` from the network within `DISCOVERY_WAIT_MS`; `stored` when it fails, takes longer, answers 5xx,
    * or its host failed within the last `NETWORK_DOWN_MS`. A slow answer is no failure: the next request tries again.
+   * Not `quick`, the network has all the time it takes: a run still downloading is no better answer than a slow one.
    */
-  async function network(request: Request, stored: () => Promise<Response>): Promise<Response> {
+  async function network(request: Request, stored: () => Promise<Response>, quick = true): Promise<Response> {
     const host = new URL(request.url).origin;
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, DISCOVERY_WAIT_MS), abort = () => controller.abort();
+    const timer = quick ? setTimeout(() => { timedOut = true; controller.abort(); }, DISCOVERY_WAIT_MS) : undefined, abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
@@ -113,10 +114,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     async respond(request, url) {
       await loading;
       const item = target(url), state = held!;
-      if (item?.type === 'catalog' && state.latest.size) return network(request, catalog);
+      if (item?.type === 'catalog' && state.latest.size) return network(request, catalog, [...state.latest.values()].every(build => build.held));
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (build && build.expiresAtMs > now()) return network(request, async () => (await cached(build, url)) ?? notFound());
+        if (build && build.expiresAtMs > now()) return network(request, async () => (await cached(build, url)) ?? notFound(), build.held);
       }
       const build = item && 'buildId' in item ? state.builds.get(item.buildId) : undefined;
       if (!build || !item) return deps.fetch(request);

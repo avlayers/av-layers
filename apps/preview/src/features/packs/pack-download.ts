@@ -227,7 +227,6 @@ const spanPath = (span: PackSpan): string => `${span.kind}/${span.first}${span.l
 /** Stores every document and chunk of `plan` not yet stored. */
 async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: AbortSignal, step: () => void): Promise<void> {
   const cache = await deps.caches.open(buildCache(plan.build.buildId)), { buildId } = plan.build;
-  await cache.put(plan.latestUrl, plan.latest.clone()).catch(quota);
   const work: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = plan.documents.map(url => ({ steps: 1, run: async lane => {
     if (await cache.match(url)) return;
     const response = await ask(deps, url, lane);
@@ -356,9 +355,17 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && build.expiresAtMs > now());
   const runs = await Promise.all(wanted.filter(entry => !holds(entry.latestBuildId)).map(entry => loadRun(deps, entry, signal)));
   const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
-  // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored.
-  await save(current => [...current.filter(build => build.held), ...plans.map(plan => plan.build).filter(build => !current.some(held => held.held && held.buildId === build.buildId))]);
+  // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
+  // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
+  await save(current => {
+    const kept = current.filter((build, index) => build.held || current.findIndex(other => !other.held && other.model === build.model) === index);
+    return [...kept, ...plans.map(plan => plan.build).filter(build => !kept.some(other => other.buildId === build.buildId))];
+  });
   try {
+    // The worker serves a begun run to a model with no whole one: it needs the catalog and each run's listing from the start.
+    if (plans.length) await deps.store.put('meta', text, 'catalog').catch(quota);
+    for (const plan of plans) await (await deps.caches.open(buildCache(plan.build.buildId))).put(plan.latestUrl, plan.latest.clone()).catch(quota);
+    announce();
     const points = pack.points ?? [];
     // A basemap host that does not answer costs only the map under the forecasts: they download, then the failure is thrown.
     let basemapFailure: unknown;
@@ -369,7 +376,8 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     onProgress({ done, total });
     for (const plan of plans) {
       await downloadBuild(deps, plan, signal, step);
-      await save(current => [...current.filter(build => build.buildId !== plan.build.buildId), { ...plan.build, held: true, heldAt: now() }]);
+      // The run is whole: runs of its model begun and never finished go.
+      await save(current => [...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model), { ...plan.build, held: true, heldAt: now() }]);
       await deps.store.put('meta', text, 'catalog');
       announce();
     }

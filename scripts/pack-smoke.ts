@@ -114,6 +114,25 @@ try {
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
   check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-offline.png') });
+  // A download that stopped half way: the run is not whole and lacks its last hour, and what is stored of it still draws.
+  // A string: the bundler's helpers do not exist in the page.
+  const cut = await page.evaluate<{ gone: number; kept: number }>(`(async () => {
+    const open = indexedDB.open('av-packs');
+    const db = await new Promise((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
+    const tx = db.transaction(['packs', 'tiles'], 'readwrite');
+    const packs = await new Promise(resolve => { const request = tx.objectStore('packs').getAll(); request.onsuccess = () => resolve(request.result); });
+    for (const pack of packs) tx.objectStore('packs').put({ ...pack, whole: false, builds: pack.builds.map(build => ({ ...build, held: false })) });
+    const keys = await new Promise(resolve => { const request = tx.objectStore('tiles').getAllKeys(); request.onsuccess = () => resolve(request.result); });
+    const last = keys.map(key => key[1]).sort().at(-1), gone = keys.filter(key => key[1] === last);
+    for (const key of gone) tx.objectStore('tiles').delete(key);
+    await new Promise(resolve => { tx.oncomplete = resolve; });
+    db.close();
+    const channel = new BroadcastChannel('av-packs'); channel.postMessage('changed'); channel.close();
+    return { gone: gone.length, kept: keys.length - gone.length };
+  })()`);
+  await page.waitForTimeout(500);
+  await page.reload();
+  check('an unfinished download draws offline', stored && cut.gone > 0 && cut.kept > 0 && await presented(page).then(() => true, () => false), JSON.stringify(cut));
   await context.setOffline(false);
 
   // A saved launch asks for a pack of its own on every load: switched off, it gets none.
