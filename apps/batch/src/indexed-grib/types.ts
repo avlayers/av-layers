@@ -17,16 +17,6 @@ export interface DiscoverIndexedGribRunOptions extends IndexedGribFetchOptions {
   cacheDir?: string;
 }
 
-export interface DiscoveredIndexedGribRun {
-  cycle: string;
-  products: Record<string, string>;
-  availableHours: readonly number[];
-  inventoryComplete: true;
-  decodedAdmission: 'not-checked';
-  duplicates: { key: string; role: 'current' | 'companion'; url: string; verification: IndexedGribDuplicateVerification }[];
-  checkedAt: string;
-}
-
 export interface AcquireIndexedGribFrameOptions extends IndexedGribFetchOptions {
   cycle: string;
   hour: number;

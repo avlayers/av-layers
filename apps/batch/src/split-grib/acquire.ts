@@ -378,17 +378,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
   const concurrency = options.concurrency ?? source.upstream.fetchConcurrency ?? DEFAULT_CONCURRENCY;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > maxConcurrency) throw new Error(`Split GRIB concurrency must be an integer from 1 to ${maxConcurrency}`);
   const activeIndices = copySourceIndices(options.activeIndices, source.grid.width * source.grid.height);
-  const cycle = validateSplitGribCycle(source,
-    options.cycle ??
-      (
-        await discoverSplitGribRun(source, {
-          baseUrl,
-          fetchImpl: options.fetchImpl,
-          signal: options.signal,
-          cacheDir: options.cacheDir
-        })
-      ).cycle
-  );
+  const cycle = validateSplitGribCycle(source, options.cycle ?? await discoverSplitGribRun(source, { baseUrl, fetchImpl: options.fetchImpl, signal: options.signal }));
 
   const stats: SplitGribTransportStats = {
     downloads: 0,

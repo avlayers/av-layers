@@ -109,7 +109,7 @@ export async function createIndexedGribAcquisitionSession(source: IndexedSource,
   const cancelDecoder = () => { void sampler.close().catch(() => {}); };
   signal.addEventListener('abort', cancelDecoder, { once: true });
   let cycle: string;
-  try { cycle = validateCycle(source, options.cycle ?? (await discoverIndexedGribRunWithTransport(source, { ...options, signal }, transport)).cycle); }
+  try { cycle = validateCycle(source, options.cycle ?? await discoverIndexedGribRunWithTransport(source, { ...options, signal }, transport)); }
   catch (error) { controller.abort(error); signal.removeEventListener('abort', cancelDecoder); await sampler.close(); throw error; }
   const stats: IndexedGribAcquisitionStats = { transport: transport.stats, byPacking: sampler.stats, loadMs: 0, admitMs: 0, rawCompanionHits: 0, peakPrefetchBytes: 0 };
   const context: AcquisitionContext = {

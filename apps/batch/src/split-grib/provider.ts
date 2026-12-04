@@ -19,10 +19,10 @@ export function createSplitGribProvider(model: ModelDefinition, requirements?: A
       if (options.cycle !== undefined) {
         const cycle = validateSplitGribCycle(source, options.cycle);
         const { admitSplitGribRun } = await import('./discover.js');
-        return validateSplitGribCycle(source, (await admitSplitGribRun(source, cycle, options)).cycle);
+        return admitSplitGribRun(source, cycle, options);
       }
       const { discoverSplitGribRun } = await import('./discover.js');
-      return validateSplitGribCycle(source, (await discoverSplitGribRun(source, options)).cycle);
+      return validateSplitGribCycle(source, await discoverSplitGribRun(source, options));
     },
     async proveInputs(options) { return (await import('../input-proof.js')).proveForecastInputs(model, this, options); },
     async open(options) { return (await import('./acquire.js')).createSplitGribAcquisitionSession(source, options); }

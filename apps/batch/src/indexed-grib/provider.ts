@@ -17,8 +17,8 @@ export function createIndexedGribProvider(model: ModelDefinition, requirements?:
       options.signal?.throwIfAborted();
       const { validateCycle } = await import('./fields.js');
       const { admitIndexedGribRun, discoverIndexedGribRun } = await import('./discover.js');
-      if (options.cycle !== undefined) return (await admitIndexedGribRun(source, validateCycle(source, options.cycle), options)).cycle;
-      return validateCycle(source, (await discoverIndexedGribRun(source, options)).cycle);
+      if (options.cycle !== undefined) return admitIndexedGribRun(source, validateCycle(source, options.cycle), options);
+      return validateCycle(source, await discoverIndexedGribRun(source, options));
     },
     async proveInputs(options) { return (await import('../input-proof.js')).proveForecastInputs(model, this, options); },
     async open(options) { return (await import('./acquire.js')).createIndexedGribAcquisitionSession(source, options); }
