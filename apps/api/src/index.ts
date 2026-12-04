@@ -33,7 +33,7 @@ import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
-import { frameLayout, windChunk, windFrame } from './wind-data';
+import { frameLayout, windChunk, windFrame, windSpanBytes } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { Problem, fail, query, response, json, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
@@ -426,8 +426,8 @@ function chunkSpan(kind: string, tile: string): { kind: string; start: number; c
   if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= WIND_SPAN_MAX_TILES || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
   return { kind, start, count: end - start + 1 };
 }
-/** R2 reads one frame pack keeps in flight: the runtime opens six connections a request. */
-const PACK_READS = 6;
+/** R2 reads one frame pack keeps in flight: a dozen packs at once stay well inside the isolate's read queue. */
+const PACK_READS = 4;
 /**
  * `GET …/data/{frame}/pack?spans=kind:first-last,…`: the named chunk spans of one frame, verified as single spans are and
  * joined in the order asked. A download reads a frame in one request, and the frame's descriptor and indexes once.
@@ -441,21 +441,23 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/pack', async c => {
   const spans = list.map(item => { const at = item.indexOf(':'); return chunkSpan(item.slice(0, Math.max(0, at)), item.slice(at + 1)); });
   const { entry, manifest: m } = await pinnedBuild(c);
   return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { spans: named }), m.expiresAt, c.executionCtx, async () => {
-    const parts: Uint8Array[] = new Array(spans.length), failed = new AbortController(), reads = AbortSignal.any([c.req.raw.signal, failed.signal]);
-    let next = 0, bytes = 0;
+    // Sized from the descriptor before any chunk is read.
+    const bytes = await windSpanBytes(c.env.BUCKET, m, entry, frame, spans, c.executionCtx, c.req.raw.signal);
+    if (bytes > WIND_PACK_MAX_BYTES) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
+    const body = new Uint8Array(bytes), parts: Uint8Array[] = new Array(spans.length), failed = new AbortController(), reads = AbortSignal.any([c.req.raw.signal, failed.signal]);
+    let next = 0;
     // The first failed read stops the others.
     await Promise.all(Array.from({ length: Math.min(PACK_READS, spans.length) }, async () => {
       try {
         while (next < spans.length) {
-          const index = next++, span = spans[index]!;
-          parts[index] = await windChunk(c.env.BUCKET, m, entry, frame, span.kind, span.start, c.executionCtx, reads, span.count);
-          if ((bytes += parts[index]!.byteLength) > WIND_PACK_MAX_BYTES) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
+          const index = next++, span = spans[index]!, part = await windChunk(c.env.BUCKET, m, entry, frame, span.kind, span.start, c.executionCtx, reads, span.count);
+          parts[index] = part;
         }
       } catch (error) { failed.abort(error); throw error; }
     }));
-    const body = new Uint8Array(bytes);
     let offset = 0;
-    for (const part of parts) { body.set(part, offset); offset += part.byteLength; }
+    for (const part of parts) { if (offset + part.byteLength > bytes) fail(503, 'publication-invalid', 'Wind pack size mismatch'); body.set(part, offset); offset += part.byteLength; }
+    if (offset !== bytes) fail(503, 'publication-invalid', 'Wind pack size mismatch');
     return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(named))}`);
   })));
 });

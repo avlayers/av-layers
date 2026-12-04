@@ -271,6 +271,20 @@ it('reads a frame in one request, and span by span from an API without frame pac
   for (const frame of manifestOf(A).frames) for (const tile of tiles) expect((await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
 });
 
+it('asks a busy API again, and gives up on one that stays busy', async () => {
+  let busy = 2;
+  const net = network({ buildId: A, status: url => url.includes('/fine/') && busy-- > 0 ? 503 : undefined }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  expect((await syncPack(deps(net.fetchImpl), pack.id, live)).whole).toBe(true);
+  await deletePack(deps(net.fetchImpl), pack.id);
+  const down = network({ buildId: A, status: url => url.includes('/fine/') ? 429 : undefined }), again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(down.fetchImpl), again.id, live).then(() => 'stored', (error: Error) => error.message);
+    for (let turn = 0; turn < 200; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect(await result).toContain('429');
+  } finally { vi.useRealTimers(); }
+}, 20_000);
+
 it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
   const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);

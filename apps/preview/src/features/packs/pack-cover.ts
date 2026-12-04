@@ -20,9 +20,12 @@ export function coverage(boxes: readonly GeographicBounds[]): Box[] {
   return out;
 }
 
-/** Whether `boxes` together cover all of `box`. */
+/** How much of each side of a frame may reach past what is held and still count as covered: a frame is read back from pixels. */
+const EDGE = 0.02;
+
+/** Whether `boxes` together cover `box`, but for `EDGE` of each side. */
 export function covers(boxes: readonly GeographicBounds[], box: GeographicBounds): boolean {
-  const [west, south, east, north] = span(box), all = boxes.map(span).flatMap(([a, b, c, d]) => [-360, 0, 360].map((turn): Box => [a + turn, b, c + turn, d]));
+  const [w, s, e, n] = span(box), west = w + (e - w) * EDGE, east = e - (e - w) * EDGE, south = s + (n - s) * EDGE, north = n - (n - s) * EDGE, all = boxes.map(span).flatMap(([a, b, c, d]) => [-360, 0, 360].map((turn): Box => [a + turn, b, c + turn, d]));
   const xs = cuts([west, east, ...all.flatMap(item => [item[0], item[2]])], west, east), ys = cuts([south, north, ...all.flatMap(item => [item[1], item[3]])], south, north);
   return xs.length > 1 && ys.length > 1 && xs.slice(1).every((x, column) => ys.slice(1).every((y, row) => holds(all, (xs[column]! + x) / 2, (ys[row]! + y) / 2)));
 }

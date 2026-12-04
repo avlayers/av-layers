@@ -16,7 +16,7 @@ const PACK_MODELS = 3;
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput, to the count past which
  * production gained nothing (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
-const API_LANES = { min: 8, max: 16 }, ASSET_LANES = 4;
+const API_LANES = { min: 6, max: 12 }, ASSET_LANES = 4;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 /** Stored bytes per raw chunk byte (docs/preview-performance.md). */
@@ -200,8 +200,28 @@ export function createEstimator(deps: ApiDeps): (pack: Pick<Pack, 'bounds' | 'de
 }
 
 const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * span.bytes;
-/** Spans one frame-pack request asks for: under the API's `WIND_PACK_MAX_SPANS`, and the storage reads a Worker request may make. */
-const PACK_SPANS = 24;
+/**
+ * What one frame-pack request asks for: spans under the API's `WIND_PACK_MAX_SPANS`, bytes at half its `WIND_PACK_MAX_BYTES`
+ * (the API holds each response several times over, and every lane asks at once), and a query its 2,048-character limit takes.
+ */
+const PACK_SPANS = 24, PACK_BYTES = WIND_PACK_MAX_BYTES / 2, PACK_QUERY = 1_800;
+/** A busy API (503, 429) is asked again after this long, then four times as long, `BUSY_TRIES` times in all. */
+const BUSY_MS = 400, BUSY_TRIES = 4;
+
+/** Fetches from the API past the worker, asking again while it answers that it is busy. */
+async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const response = fromApi(await deps.fetch(url, { ...FRESH, signal }));
+    if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
+    void response.body?.cancel().catch(() => {});
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, BUSY_MS * 4 ** (attempt - 1) * (1 + Math.random()));
+      const stop = () => { clearTimeout(timer); reject(signal.reason as Error); };
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+    });
+  }
+}
 const spanPath = (span: PackSpan): string => `${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`;
 
 /** Stores every document and chunk of `plan` not yet stored. */
@@ -222,7 +242,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   } });
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
-    const response = fromApi(await deps.fetch(`${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, { ...FRESH, signal: lane }));
+    const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, lane);
     if (response.status === 404) return false;
     if (!response.ok) throw new Error(`${response.status} ${response.url}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -243,13 +263,13 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     if (missing.length < plan.spans.length) work.push({ steps: plan.spans.length - missing.length, run: async () => {} });
     // One request reads a frame's spans together, up to the API's limits.
     for (let from = 0; from < missing.length;) {
-      let to = from, bytes = 0;
-      while (to < missing.length && to - from < PACK_SPANS && (bytes += spanBytes(missing[to]!)) <= WIND_PACK_MAX_BYTES) to++;
+      let to = from, bytes = 0, query = 0;
+      while (to < missing.length && to - from < PACK_SPANS && (bytes += spanBytes(missing[to]!)) <= PACK_BYTES && (query += spanPath(missing[to]!).length + 1) <= PACK_QUERY) to++;
       const batch = missing.slice(from, Math.max(to, from + 1));
       from += batch.length;
       work.push({ steps: batch.length, run: async lane => {
         if (packed && batch.length > 1) {
-          const response = fromApi(await deps.fetch(`${plan.root}/data/${encodeURIComponent(frame)}/pack?spans=${batch.map(span => spanPath(span).replace('/', ':')).join()}`, { ...FRESH, signal: lane }));
+          const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/pack?spans=${batch.map(span => spanPath(span).replace('/', ':')).join()}`, lane);
           if (response.ok) {
             const all = new Uint8Array(await response.arrayBuffer());
             if (all.length !== batch.reduce((sum, span) => sum + spanBytes(span), 0)) throw new Error(`Short pack ${response.url}`);

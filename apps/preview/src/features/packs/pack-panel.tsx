@@ -1,5 +1,5 @@
 import { effect, signal, type Signal } from '@preact/signals';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import type { PackPanelModule, PackSessionDeps } from '../../app/pack-wiring';
@@ -131,6 +131,8 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
   const status = mine ? statusOf(mine, state) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
     : bounds.value && covers(held.filter(pack => packWhole(pack, Date.now())).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
   const stopped = !busy && (failed !== null || held.some(pack => !packWhole(pack, Date.now())));
+  // Ordered when the list opens or an area comes or goes: a row never moves under the finger as its download ends.
+  const order = useMemo(() => listed(held, state).map(pack => pack.id), [listOpen.value, held.map(pack => pack.id).join()]);
   return (
     <>
       <div class="packs-frame" data-off={bounds.value ? undefined : ''} />
@@ -142,7 +144,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
           </summary>
           <div class="packs-pop">
             <ul class="packs-list">
-              {listed(held, state).map(pack => (
+              {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => (
                 <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
                   <button type="button" class="packs-name" onClick={() => onFly(pack)}><span>{pack.name}<small>{facts(pack)}</small></span></button>
                   <RowState pack={pack} state={state} onRetry={onRetry} />
@@ -208,7 +210,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   };
   window.addEventListener('online', resume);
 
-  const retry = () => { void packs.sync(saved(), true); };
+  const retry = () => { asked = true; void packs.sync(saved(), true); };
   // Each area's state sits at its corner on the map.
   const marks = Object.assign(document.createElement('div'), { className: 'packs-marks' });
   map.getContainer().append(marks);
@@ -267,7 +269,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           if (!area) return;
           kept.value = { frame: area.join(), id }; asked = true;
           // Switched off, or refused by the browser: the button offers Download again.
-          const dropped = () => { if (kept.value?.id === id && !packs.state.value.packs.some(pack => pack.id === id)) kept.value = null; };
+          const dropped = () => { if (packs.state.value.packs.some(pack => pack.id === id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
           void packs.add({ id, name: placeName(area, deps.launch), bounds: area }, saved()).then(dropped, dropped);
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);

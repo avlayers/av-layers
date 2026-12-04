@@ -127,6 +127,18 @@ export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry,
   return bytes.length ? bytes.slice() : differ();
 }
 
+/** The bytes the chunk spans of one frame hold together, from the frame's descriptor alone; 404 for a span the frame lacks. */
+export async function windSpanBytes(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, spans: ReadonlyArray<{ kind: string; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<number> {
+  const { parts } = await loadFrame(bucket, m, entry, frame, ctx, signal);
+  let bytes = 0;
+  for (const { kind, start, count } of spans) {
+    const shard = parts.get(kind)?.[Math.floor(start / WIND_INDEX_ENTRIES)];
+    if (!shard || start % WIND_INDEX_ENTRIES + count > shard.count) return fail(404, 'unknown-resource', 'Unknown wind chunk');
+    bytes += count * (shard.bytes / shard.count);
+  }
+  return bytes;
+}
+
 export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, tile: number, ctx: WaitContext, signal: AbortSignal, count = 1): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
   const { parts, prefix } = await loadFrame(bucket, m, entry, frame, ctx, signal);
   const page = Math.floor(tile / WIND_INDEX_ENTRIES), index = tile % WIND_INDEX_ENTRIES, shard = parts.get(kind)?.[page];
