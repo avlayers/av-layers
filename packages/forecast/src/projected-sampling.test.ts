@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../contracts/src/fixtures/lambert.json';
 import { gridSchema, isCovered, setBit, sparseCoverageFromDense, STATUS_UNAVAILABLE, type LambertConformalGrid } from '@av/contracts';
 import { cellMask } from '../../../tests/science-fixtures.js';
-import { MAX_PREPARED_SAMPLES, planSample, prepareGridSampling, sampleGrid, type Sample } from './sampler.js';
+import { planSample, prepareGridSampling, sampleGrid, type Sample } from './sampler.js';
 import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout } from './sample-pack.js';
 
 const grid = gridSchema.parse(fixture.grid) as LambertConformalGrid;
@@ -56,7 +56,6 @@ describe('offline projected-grid scalar fixture', () => {
 
   it('rejects oversized prepared geometry before projection/allocation and validates mask dimensions', () => {
     expect(() => prepareGridSampling(mask, new Float64Array(513), new Float64Array(512))).toThrow('budget');
-    expect(MAX_PREPARED_SAMPLES).toBe(512 * 512);
     expect(() => prepareGridSampling({ ...mask, output: new Uint8Array(1) }, Float64Array.of(45), Float64Array.of(-90))).toThrow('Coverage size');
     expect(() => prepareGridSampling(mask, Float64Array.of(45), Float64Array.of(-90)).bind({ values: new Float32Array(1), flags: new Uint8Array(1) }, 'precip-rate')).toThrow('field size');
   });

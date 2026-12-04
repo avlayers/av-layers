@@ -5,7 +5,7 @@ import { useTempDirs } from '../../../../tests/sources-temp.js';
 import { join } from 'node:path';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
 import { canonicalGridJson, planWholeDomainGrid, setBit, sourceIntervalHours, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, type CoverageMask, type Grid } from '@av/contracts';
-import { intervalMeanAmountMm, recoverTrailingWindow } from '@av/forecast/intervals';
+import { recoverTrailingWindow } from '@av/forecast/intervals';
 import { assertWrfWeatherDefinitions } from '@av/forecast/direct-scalars';
 import { deriveFrame } from '@av/forecast/frame';
 import { prepareNativeProfiles, readProfileRecord } from '@av/forecast';
@@ -251,13 +251,10 @@ describe('weather source selection', () => {
     const hour27 = recover(27, 3, 2);
     expect(hour27.derivedHours).toBe(1);
     expect(hour27.values[0]).toBe(1);
-    expect(intervalMeanAmountMm(hour27.values[0]!, 1)).toBe(1);
     expect(indexedGribWindowStart(source, 126)).toBe(120);
     expect(sourceIntervalHours(gfs, 126)).toBe(3);
     const tail = recover(126, 9, 6);
     expect(tail.derivedHours).toBe(3);
-    expect(intervalMeanAmountMm(tail.values[0]!, 3)).toBe(3);
-    expect(intervalMeanAmountMm(1, Number.NaN)).toBeNull();
     const packed = recoverTrailingWindow({
       currentValues: Float64Array.of(1, 1), currentMissing: Uint8Array.of(0, 0), companionValues: Float64Array.of(1.05, 1.2), companionMissing: Uint8Array.of(0, 0),
       currentHours: 2, previousHours: 1, statistic: 'accumulation', packingErrorCurrent: 0.05, packingErrorPrevious: 0.05

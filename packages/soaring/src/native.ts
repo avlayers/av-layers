@@ -1,7 +1,7 @@
 /** Native-column diagnostics use model terrain, ascending levels and Earth-relative wind. */
 import {
   boltonLclHeightMetersAgl, dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg,
-  relativeHumidityFromTempAndDewpointPercent, THERMODYNAMIC_CONSTANTS as C
+  relativeHumidityFromTempAndDewpointPercent, THERMODYNAMIC_CONSTANTS as C, virtualHeatFluxKmPerS, virtualTemperatureK
 } from '@av/thermodynamics';
 import { parcelExcessTolerance } from './column.js';
 import { NATIVE_DIAGNOSTIC_PARAMETERS as P } from './parameters.js';
@@ -79,11 +79,8 @@ function thermalVelocity(input: NativeDiagnosticInput, depth: number | null, pre
   if (!finite(r)) return null;
   if (input.daylight === false) return 0;
   if (!finite(sh) || !finite(lh)) return null;
-  const tk = t + C.kelvinOffset, q = r / (1 + r), delta = (1 - C.waterDryAirMolarMassRatio) / C.waterDryAirMolarMassRatio;
-  const tv = tk * (1 + r / C.waterDryAirMolarMassRatio) / (1 + r);
-  const density = pressure * C.pascalsPerHectopascal / (C.dryAirGasConstantJkgK * tv);
-  const flux = (1 + delta * q) * sh / (density * C.dryAirHeatCapacityJkgK) + delta * tk * lh / (density * C.latentHeatVaporizationJkg);
-  return value(flux <= 0 ? 0 : Math.cbrt(C.gravityMps2 * depth * flux / tv));
+  const tk = t + C.kelvinOffset, flux = virtualHeatFluxKmPerS(tk, r, pressure, sh, lh);
+  return value(flux <= 0 ? 0 : Math.cbrt(C.gravityMps2 * depth * flux / virtualTemperatureK(tk, r)));
 }
 
 /** Integrate complete thermodynamic segments in pressure mass, clipping the upper bracket. */

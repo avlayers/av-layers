@@ -23,7 +23,7 @@ const column: ColumnInput = {
   ]
 };
 
-const lift = deriveLift(column, column.levels.length, { sinkRateMps: 1.2 });
+const lift = deriveLift(column, column.levels.length);
 if (lift.status === 'valid') {
   console.log(lift.usableDepthM); // metres AGL
 }
@@ -34,9 +34,9 @@ Inputs use `°C` for temperature, `hPa` for surface pressure, upward-positive
 elements of `levels`). Optional `surfaceEnvironmentTemperatureC` anchors the
 environment at `terrainM`; omission retains native lowest-layer extrapolation.
 
-`ReconstructedProfileWorkspace` snapshots and validates native donors before
+`ReconstructedProfileWorkspace` copies and validates native donor levels before
 merging their temperature profiles. Its admitted synthetic extensions use the
-bridge mode and height bound supplied to `reconstruct`. `reset` invalidates the
+below-ground height bound supplied to `reconstruct`. `reset` invalidates the
 current reconstruction and donor cache; each successful reconstruction owns the
 profile consumed by `solve`. Native observation checks remain in
 [column.ts](src/column.ts).
@@ -45,7 +45,7 @@ profile consumed by `solve`. Native observation checks remain in
 
 `deriveLift` returns `{ status, depthM, thermalVelocityMps, usableDepthM, branch }`:
 
-- `valid`: `usableDepthM > 0` for the configured `sinkRateMps`.
+- `valid`: `usableDepthM > 0` for `SINK_RATE_MPS` (1.2 m/s).
 - `no-lift`: `usableDepthM === 0`.
 - `unavailable`: missing or invalid inputs; numeric fields are `null`.
 
@@ -81,7 +81,7 @@ for whole-grid callers.
 
 - [`@av/soaring`](src/index.ts): fine/native column calculations and point views.
 - [`@av/soaring/velocity`](src/velocity.ts): Lenschow updraft profile,
-  `usableLiftDepthM`, and `SINK_RATE_PRESETS_MPS`.
+  `usableLiftDepthM` and sink-rate constants.
 - [`@av/soaring/parameters`](src/parameters.ts): default solver parameters.
 
 See [science](../../docs/science.md#lift-depth-and-usable-top).

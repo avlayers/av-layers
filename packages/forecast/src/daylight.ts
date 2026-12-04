@@ -11,8 +11,6 @@ import { anyProjectedSampleInDaylight, createGridDaylightTester, prepareProjecte
 interface ResolveProductFrameHoursOptions {
   /** When false, returns all candidate product.frameHours without solar filtering. */
   readonly daylightOnly?: boolean;
-  /** Minimum solar elevation angle in degrees considered daylight (default: -0.833°). */
-  readonly minimumSolarElevationDeg?: number;
   /** Optional precomputed output cell indices from coverageIndices(mask).output. */
   readonly outputIndices?: Uint32Array;
 }
@@ -30,11 +28,9 @@ export function buildIntervalDaylightTimestampsMs(
   return [endMs];
 }
 
-export function createMaskDaylightTester(
-  grid: Grid,
-  timestampsMs: readonly number[],
-  minimumSolarElevationDeg: number = LIFT_METHOD_PARAMETERS.minimumSolarElevationDeg
-): (cellIndex: number) => boolean {
+const { minimumSolarElevationDeg } = LIFT_METHOD_PARAMETERS;
+
+export function createMaskDaylightTester(grid: Grid, timestampsMs: readonly number[]): (cellIndex: number) => boolean {
   if (timestampsMs.length === 0) {
     return () => true;
   }
@@ -83,8 +79,6 @@ export function resolveProductFrameHours(
     return candidates;
   }
 
-  const minimumSolarElevationDeg =
-    options?.minimumSolarElevationDeg ?? LIFT_METHOD_PARAMETERS.minimumSolarElevationDeg;
   const geometry = mask.grid.kind === 'regular-latlon' ? undefined : prepareGridGeometry(mask.grid);
   const projected = geometry ? prepareProjectedDaylightSamples({
     kind: 'projected', width: mask.grid.width, height: mask.grid.height,
@@ -99,7 +93,7 @@ export function resolveProductFrameHours(
     let anyDaylight = false;
     if (projected) anyDaylight = anyProjectedSampleInDaylight(projected, timestampsMs, minimumSolarElevationDeg);
     else {
-      const isDaylight = createMaskDaylightTester(mask.grid, timestampsMs, minimumSolarElevationDeg);
+      const isDaylight = createMaskDaylightTester(mask.grid, timestampsMs);
       for (let i = 0; i < outputIndices.length; i += 1) {
         if (isDaylight(outputIndices[i]!)) { anyDaylight = true; break; }
       }

@@ -91,7 +91,7 @@ New physics outputs map to three storage tiers within
 
 - **Trig-free projected daylight and solar incidence (`@av/solar`, `@av/forecast`):**
   cache per-cell $(\sin\phi, \cos\phi, \sin\lambda, \cos\lambda)$ and DEM normal
-  $(n_E, n_N, n_U)$ once during `prepareTerrainColumns` (when `gridToGeographic`
+  $(n_E, n_N, n_U)$ once during `preparePackedTerrainColumns` (when `gridToGeographic`
   already runs), and evaluate Greenwich solar hour angle $(\sin\omega_0, \cos\omega_0)$
   once per timestamp so per-cell daylight and 3D slope incidence $(s_E, s_N, s_U)$
   reduce to 6 multiplies and 3 adds with zero per-frame inverse-projection or

@@ -1,6 +1,5 @@
 import type { PointFrame, pointMapLift } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import type { UpperAirMoistureReference } from '@av/thermodynamics';
 import type { WindgramReading } from './scene-types.ts';
 import { METRES_PER_THOUSAND_FEET } from './windgram-format.ts';
 
@@ -26,7 +25,6 @@ export interface PublishedForecastHour {
   readonly modelTerrainM: number | null;
   readonly fineTerrainM?: number | null;
   readonly finePointInterpolated?: boolean;
-  readonly upperAirDewpointReference?: UpperAirMoistureReference;
   readonly mapLift: ReturnType<typeof pointMapLift>;
   readonly surface: {
     readonly temperatureC: number | null;

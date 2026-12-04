@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { canonicalGridJson, planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, CLOUD_SUPPORT_MASK, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, STATUS_NO_LIFT, STATUS_OUTSIDE, TERRAIN_CLEARANCE_METHOD,
-  type Grid, type SparseCoverage } from '@av/contracts';
+import { canonicalGridJson, planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, CLOUD_SUPPORT_MASK, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
+  SUPPORT_CLOUD_CAPPED, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, type CoverageMask, type Grid, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { ReconstructedProfileWorkspace } from '@av/soaring';
 import { deriveFrame, FRAME_BRANCH } from './frame.js';
-import { preparePackedTerrainColumns, prepareTerrainColumns, terrainColumnDaylightBufferBytes } from './refinement.js';
+import type { NormalizedFrame } from './inputs.js';
+import { preparePackedTerrainColumns, terrainColumnDaylightBufferBytes, type TerrainColumnNativeClearance, type TerrainColumnProbe } from './refinement.js';
 
 const day = { intervalStart: '2026-03-20T11:00:00Z', validTime: '2026-03-20T12:00:00Z' };
 const gridHash = (grid: Grid) => createHash('sha256').update(canonicalGridJson(grid)).digest('hex');
@@ -18,20 +19,53 @@ it('carries positive-weight native cloud support through fine columns without ch
   const diagnostics = { ceilingMslM: new Float32Array(4), buoyancyM2S3: new Float32Array(4), branch: new Uint8Array(4) };
   const flags = deriveFrame(frame, source, { daylightOnly: false, diagnostics })['usable-lift-msl']!.flags;
   const nativeClearance = { validTime: day.validTime, grid: native, diagnostics, flags };
-  const columns = prepareTerrainColumns(source, target, active, 3);
-  const terrain = { elevationM: new Float32Array(9).fill(100), valid: new Uint8Array(9).fill(1) };
+  const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
+  const columns = preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: 1_000_000, expectedGridHash: gridHash(plan.fine) });
+  const cells = coverage.offsets[coverage.blockIds.length]!, at = (i: number) => sparseCoverageLookup(coverage, i % 3, Math.floor(i / 3))!.offset;
+  const terrain = { elevationM: new Float32Array(cells).fill(100), valid: new Uint8Array(cells).fill(1) };
   const baseline = columns.derive(frame, terrain, day, { daylightOnly: false, nativeClearance });
   flags[0] |= SUPPORT_CUMULUS; flags[1] |= SUPPORT_OVERDEVELOPED; flags[2] |= SUPPORT_CLOUD_CAPPED;
   const enriched = columns.derive(frame, terrain, day, { daylightOnly: false, nativeClearance });
   for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
     expect(new Uint8Array(enriched.fields[layer].values.buffer)).toEqual(new Uint8Array(baseline.fields[layer].values.buffer));
-    expect(enriched.fields[layer].flags[0]! & CLOUD_SUPPORT_MASK).toBe(SUPPORT_CUMULUS);
-    expect(enriched.fields[layer].flags[4]! & CLOUD_SUPPORT_MASK).toBe(CLOUD_SUPPORT_MASK);
+    expect(enriched.fields[layer].flags[at(0)]! & CLOUD_SUPPORT_MASK).toBe(SUPPORT_CUMULUS);
+    expect(enriched.fields[layer].flags[at(4)]! & CLOUD_SUPPORT_MASK).toBe(CLOUD_SUPPORT_MASK);
     expect(enriched.fields[layer].flags.map(flag => flag & ~CLOUD_SUPPORT_MASK)).toEqual(baseline.fields[layer].flags);
   }
 });
 
 type LiftFields = Record<'usable-lift-msl' | 'usable-lift-agl', { values: Float32Array; flags: Uint8Array }>;
+/**
+ * Derives each covered cell under a coverage holding only that cell, so no shared quad state can influence it. Returns fields in
+ * dense cell order, probes in that order and metrics summed over cells without `outside`.
+ */
+function isolatedReference(plan: WholeDomainGrid, target: CoverageMask, active: Uint32Array, frame: NormalizedFrame,
+  terrain: { elevationM: Float32Array; valid: Uint8Array }, options: { daylightOnly: boolean; nativeClearance?: TerrainColumnNativeClearance;
+    probeIndices?: number[] }, clearanceFallback?: 'unsupported') {
+  const { width, height } = plan.fine, count = width * height, expectedGridHash = gridHash(plan.fine);
+  const fields = { 'usable-lift-msl': { values: new Float32Array(count), flags: new Uint8Array(count) },
+    'usable-lift-agl': { values: new Float32Array(count), flags: new Uint8Array(count) } };
+  const metrics: Record<string, number> = {}, probes: TerrainColumnProbe[] = [];
+  for (let i = 0; i < count; i++) {
+    const byte = i >> 3, bit = 1 << (i % 8);
+    if (((target.output[byte]! | target.halo[byte]!) & bit) === 0) continue;
+    const output = new Uint8Array(target.output.length), halo = new Uint8Array(target.halo.length);
+    (target.output[byte]! & bit ? output : halo)[byte] = bit;
+    const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: expectedGridHash, output, halo });
+    const offset = sparseCoverageLookup(coverage, i % width, Math.floor(i / width))!.offset, cells = coverage.offsets[coverage.blockIds.length]!;
+    const cell = { elevationM: new Float32Array(cells), valid: new Uint8Array(cells) };
+    cell.elevationM[offset] = terrain.elevationM[i]!; cell.valid[offset] = terrain.valid[i]!;
+    const result = preparePackedTerrainColumns(plan, coverage, active, 3, { clearanceFallback, maxBytes: 10_000_000, expectedGridHash })
+      .derive(frame, cell, day, options);
+    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+      fields[layer].values[i] = result.fields[layer].values[offset]!; fields[layer].flags[i] = result.fields[layer].flags[offset]!;
+    }
+    for (const [key, value] of Object.entries(result.metrics)) if (key !== 'outside') metrics[key] = (metrics[key] ?? 0) + value;
+    probes.push(...result.probes);
+  }
+  return { fields, metrics, probes };
+}
+
 /** Compares every packed cell with its dense cell (value, optionally its bits, and flags) in one assertion. */
 function expectCells(coverage: SparseCoverage, count: number, width: number, packed: LiftFields, dense: LiftFields, bits = false) {
   const actual: unknown[] = [], expected: unknown[] = [];
@@ -51,7 +85,7 @@ it.each([
   { wrap: false, coordinate: 'isobaric', projected: false }, { wrap: false, coordinate: 'model-levels', projected: false },
   { wrap: true, coordinate: 'isobaric', projected: false }, { wrap: true, coordinate: 'model-levels', projected: false },
   { wrap: false, coordinate: 'isobaric', projected: true }
-] as const)('matches dense reference on $coordinate $wrap grids (projected=$projected) in sparse block order', async ({ wrap, coordinate, projected }) => {
+] as const)('matches isolated cells on $coordinate $wrap grids (projected=$projected) in sparse block order', async ({ wrap, coordinate, projected }) => {
   const native: Grid = projected ? { kind: 'lambert-conformal', width: 5, height: 3, earthRadiusM: 6371229,
     centralMeridianDeg: -97.5, latitudeOfOriginDeg: 38.5, standardParallel1Deg: 38.5, standardParallel2Deg: 38.5,
     x0M: -6000, y0M: -3000, dxM: 3000, dyM: 3000, wrapLongitude: false }
@@ -85,17 +119,10 @@ it.each([
   const diagnostics = { ceilingMslM: new Float32Array(active.length), buoyancyM2S3: new Float32Array(active.length), branch: new Uint8Array(active.length) };
   const flags = deriveFrame(frame, source, { daylightOnly: false, diagnostics })['usable-lift-agl']!.flags;
   const nativeClearance = { grid: native, validTime: day.validTime, diagnostics, flags };
-  const dense = prepareTerrainColumns(source, target, active, 3, { clearanceFallback: 'unsupported' });
   const packed = preparePackedTerrainColumns(plan, coverage, active, 3, { clearanceFallback: 'unsupported', maxBytes: 10_000_000, expectedGridHash: gridHash(plan.fine) });
-  const clearance = { daylightOnly: false, clearance: { methodId: TERRAIN_CLEARANCE_METHOD.id, validTime: day.validTime,
-    grid: plan.fine, fields: { 'usable-lift-msl': { values: new Float32Array(count), flags: new Uint8Array(count) },
-      'usable-lift-agl': { values: new Float32Array(count), flags: new Uint8Array(count) } } } };
-  expect(() => packed.derive(frame, packedTerrain, day, clearance)).toThrow(/packed.*clearance/i);
-  await expect(packed.deriveAsync(frame, packedTerrain, day, { ...clearance,
-    yieldControl: () => new Promise(resolve => setImmediate(resolve)) })).rejects.toThrow(/packed.*clearance/i);
   const probeIndices = [3, 17, plan.fine.width * 4 + 4, plan.fine.width * 9 + 7];
   const compare = async (daylightOnly: boolean) => {
-    const expected = dense.derive(frame, denseTerrain, day, { daylightOnly, nativeClearance, probeIndices });
+    const expected = isolatedReference(plan, target, active, frame, denseTerrain, { daylightOnly, nativeClearance, probeIndices }, 'unsupported');
     const actual = packed.derive(frame, packedTerrain, day, { daylightOnly, nativeClearance, probeIndices });
     const asynchronous = await packed.deriveAsync(frame, packedTerrain, day, { daylightOnly, nativeClearance, probeIndices,
       yieldControl: () => new Promise(resolve => setImmediate(resolve)) });
@@ -127,14 +154,9 @@ it.each([
       expect(new Uint8Array(output[layer].values.buffer)).toEqual(new Uint8Array(actual.fields[layer].values.buffer));
       expect(output[layer].flags).toEqual(actual.fields[layer].flags);
     }
-    expect(actual.metrics).toEqual(expected.metrics);
+    expect({ ...actual.metrics, outside: undefined }).toEqual(expected.metrics);
     const packedOffset = (index: number) => sparseCoverageLookup(coverage, index % plan.fine.width, Math.floor(index / plan.fine.width))!.offset;
-    // Geographic projection roundtrips perturb diagnostic doubles; published Float32 fields below stay exact.
-    const approximate = (value: unknown): unknown => typeof value === 'number' ? expect.closeTo(value, 8)
-      : Array.isArray(value) ? value.map(approximate)
-        : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, approximate(child)])) : value;
-    const probes = [...expected.probes].sort((a, b) => packedOffset(a.index) - packedOffset(b.index));
-    expect(actual.probes).toEqual(projected ? approximate(probes) : probes);
+    expect(actual.probes).toEqual([...expected.probes].sort((a, b) => packedOffset(a.index) - packedOffset(b.index)));
     for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) expect(actual.fields[layer].coverage).toBe(coverage);
     expectCells(coverage, count, plan.fine.width, actual.fields, expected.fields, true);
     return actual;
@@ -156,17 +178,14 @@ it.each([
 it('ignores absent zero-weight neighbors and rejects absent positive donors', () => {
   const native = latlon({ width: 2, height: 2, lat0: 1 });
   const plan = planWholeDomainGrid(native, 2), active = Uint32Array.of(0);
-  const source = cellMask(native, index => index === 0 ? 1 : 0);
   const target = cellMask(plan.fine, index => index === 0 ? 1 : 0);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);
   const options = { maxBytes: 1_000_000, expectedGridHash: gridHash(plan.fine) };
   const packed = preparePackedTerrainColumns(plan, coverage, active, 3, options);
   const actual = packed.derive(frame, { elevationM: Float32Array.of(100), valid: Uint8Array.of(1) }, day, { daylightOnly: false });
-  const reference = prepareTerrainColumns(source, target, active, 3).derive(frame,
-    { elevationM: new Float32Array(9).fill(100), valid: new Uint8Array(9).fill(1) }, day, { daylightOnly: false });
-  expect(actual.fields['usable-lift-agl'].values[0]).toBe(reference.fields['usable-lift-agl'].values[0]);
-  expect(actual.fields['usable-lift-agl'].flags[0]).toBe(reference.fields['usable-lift-agl'].flags[0]);
+  expect(actual.metrics.missingDonor).toBe(0);
+  expect(actual.fields['usable-lift-agl'].flags[0]! & STATUS_MASK).toBeLessThan(STATUS_UNAVAILABLE);
   const middle = cellMask(plan.fine, index => index === 1 ? 1 : 0);
   const incomplete = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: middle.output, halo: middle.halo });
   expect(() => preparePackedTerrainColumns(plan, incomplete, active, 3, options)).toThrow(/donor 1/);
@@ -212,7 +231,6 @@ it('admits a large native frame and small output under a bounded donor-workspace
 it('groups native edges without requiring a missing diagonal donor', () => {
   const native = latlon({ width: 3, height: 3, lat0: 2 });
   const plan = planWholeDomainGrid(native, 10), active = Uint32Array.of(0, 1, 3);
-  const source = cellMask(native, index => active.includes(index) ? 1 : 0);
   const target = cellMask(plan.fine, index => {
     const x = index % plan.fine.width, y = Math.floor(index / plan.fine.width);
     return (y === 0 && x < 10) || (x === 0 && y < 10) ? 1 : 0;
@@ -220,12 +238,12 @@ it('groups native edges without requiring a missing diagonal donor', () => {
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);
   const count = plan.fine.width * plan.fine.height;
-  const dense = prepareTerrainColumns(source, target, active, 3).derive(frame,
-    { elevationM: new Float32Array(count).fill(100), valid: new Uint8Array(count).fill(1) }, day, { daylightOnly: false });
+  const dense = isolatedReference(plan, target, active, frame,
+    { elevationM: new Float32Array(count).fill(100), valid: new Uint8Array(count).fill(1) }, { daylightOnly: false });
   const packedCount = coverage.offsets[coverage.blockIds.length]!;
   const packed = preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: 1_000_000, expectedGridHash: gridHash(plan.fine) }).derive(frame,
     { elevationM: new Float32Array(packedCount).fill(100), valid: new Uint8Array(packedCount).fill(1) }, day, { daylightOnly: false });
-  expect(packed.metrics).toEqual(dense.metrics);
+  expect({ ...packed.metrics, outside: undefined }).toEqual(dense.metrics);
   expectCells(coverage, count, plan.fine.width, packed.fields, dense.fields);
 });
 

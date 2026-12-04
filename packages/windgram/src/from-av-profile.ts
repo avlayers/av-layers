@@ -12,9 +12,7 @@ import {
   LENSCHOW_F_MAX,
   LENSCHOW_PEAK_ZETA,
   lenschowNormalizedUpdraft,
-  resolveUpperAirMoistureReference,
   SINK_RATE_MPS,
-  type UpperAirMoistureReference,
   usableLiftDepthM,
   windFromComponents,
 } from '@av/soaring';
@@ -46,7 +44,7 @@ function resolveNativeFallbackLiftTopM(args: {
     return null;
   }
   const depth = thermalTopM - groundTerrainM;
-  const usableDepth = usableLiftDepthM(depth, thermalVelocityMps, { sinkRateMps: SINK_RATE_MPS });
+  const usableDepth = usableLiftDepthM(depth, thermalVelocityMps);
   if (usableDepth === null) return derivedV2TopM;
   const cap = effectiveCloudLimitM !== null && Number.isFinite(effectiveCloudLimitM)
     ? Math.min(thermalTopM, effectiveCloudLimitM)
@@ -140,7 +138,6 @@ function chartHour(
   build: PinnedBuild,
   fineTerrainM: number | null,
   finePointInterpolated: boolean,
-  upperAirDewpointReference: UpperAirMoistureReference,
 ): PublishedForecastHour {
   const read = (layer: LayerId) => {
     const cell = frame?.layers[layer];
@@ -184,7 +181,6 @@ function chartHour(
     modelTerrainM,
     fineTerrainM,
     finePointInterpolated,
-    upperAirDewpointReference,
     mapLift,
     surface: {
       temperatureC: read('sfc-temp-c'),
@@ -243,7 +239,6 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
         isUtcFallback: options.timeZone === 'UTC' || options.timeZone === 'Etc/UTC',
       }
     : resolveSiteTimeZone(lat, lon);
-  const upperAirDewpointReference = resolveUpperAirMoistureReference();
   const fineSurface = build.manifest.surfaces.find(surface => surface.kind === 'fine');
   const fineLocated = fineSurface
     ? locateSampleCell(fineSurface.grid, lat, lon, prepareGridGeometry(fineSurface.grid))
@@ -307,7 +302,6 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
           build,
           effectiveFineTerrainM,
           finePointInterpolated,
-          upperAirDewpointReference,
         );
         cache.set(id, { frame, fineTerrainM: effectiveFineTerrainM, hour });
         return hour;

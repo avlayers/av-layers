@@ -1,17 +1,17 @@
 # `@av/thermodynamics`
 
 Dry-air thermodynamic conversions, saturation vapor pressure and mixing ratio,
-lifted condensation level (LCL), surface virtual heat flux, and bulk Richardson
-boundary-layer depth.
+virtual temperature and surface virtual heat flux, lifted condensation level
+(LCL), and bulk Richardson boundary-layer depth.
 
 ## Usage
 
 ```ts
-import { dewpointFromTempAndRhC, lclHeightMetersAgl } from '@av/thermodynamics';
+import { boltonLclHeightMetersAgl, dewpointFromTempAndRhC } from '@av/thermodynamics';
 
 const temperatureC = 25;
 const dewpointC = dewpointFromTempAndRhC(temperatureC, 50);
-const condensationHeightAglM = lclHeightMetersAgl(temperatureC, dewpointC);
+const condensationHeightAglM = boltonLclHeightMetersAgl(temperatureC, dewpointC);
 ```
 
 Function names carry their units (`C`, `K`, `Hpa`, `MetersAgl`, `KgKg`,

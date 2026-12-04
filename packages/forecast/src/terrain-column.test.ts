@@ -1,13 +1,15 @@
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { getBit, prepareGridGeometry, setBit, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PROFILE_TOP, TERRAIN_CLEARANCE_METHOD, type CoverageMask, type RegularLatLonGrid } from '@av/contracts';
+import { canonicalGridJson, planWholeDomainGrid, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE,
+  STATUS_VALID, SUPPORT_PROFILE_TOP, type Grid, type RegularLatLonGrid } from '@av/contracts';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { saturationVaporPressureHpa } from '@av/thermodynamics';
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { clearanceCell } from './clearance-cell.js';
 import { deriveFrame, FRAME_BRANCH } from './frame.js';
-import { prepareTerrainColumns, terrainColumnCapacity, terrainColumnDaylightBufferBytes } from './refinement.js';
-import { planSample } from './sampler.js';
+import type { NormalizedFrame } from './inputs.js';
+import { preparePackedTerrainColumns, terrainColumnDaylightBufferBytes, type TerrainColumnNativeClearance } from './refinement.js';
 
 const grid = latlon(), mask = cellMask(grid);
 const day = { intervalStart: '2026-03-20T11:00:00Z', validTime: '2026-03-20T12:00:00Z' };
@@ -33,19 +35,58 @@ function raisedFrame() {
   return value;
 }
 
-const terrain = (height: number) => ({ elevationM: Float32Array.of(height), valid: Uint8Array.of(1) });
+/**
+ * Packed columns over `native` refined by `k` that cover the fine `cells` [x, y]. `derive` takes one elevation per cell
+ * (NaN is invalid DEM), probes by cell position, and returns fields and probes in cell order.
+ */
+function columns(native: Grid, k: number, cells: readonly (readonly [number, number])[], active: Uint32Array, maxLevels: number,
+  clearanceFallback?: 'unsupported' | 'none') {
+  const plan = planWholeDomainGrid(native, k), { width, height } = plan.fine;
+  const output = new Uint8Array(Math.ceil(width * height / 8));
+  for (const [x, y] of cells) setBit(output, y * width + x);
+  const gridHash = createHash('sha256').update(canonicalGridJson(plan.fine)).digest('hex');
+  const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash, output, halo: new Uint8Array(output.length) });
+  const prepared = preparePackedTerrainColumns(plan, coverage, active, maxLevels, { clearanceFallback, maxBytes: 10_000_000, expectedGridHash: gridHash });
+  const offsets = cells.map(([x, y]) => sparseCoverageLookup(coverage, x, y)!.offset), globals = cells.map(([x, y]) => y * width + x);
+  const total = coverage.offsets[coverage.blockIds.length]!;
+  return {
+    derive(frame: NormalizedFrame, elevations: number | readonly number[], time: typeof day,
+      options: { daylightOnly?: boolean; probeIndices?: number[]; nativeClearance?: TerrainColumnNativeClearance } = {}) {
+      const terrain = { elevationM: new Float32Array(total), valid: new Uint8Array(total) };
+      offsets.forEach((offset, i) => {
+        const h = typeof elevations === 'number' ? elevations : elevations[i]!;
+        terrain.elevationM[offset] = h; terrain.valid[offset] = Number.isNaN(h) ? 0 : 1;
+      });
+      const result = prepared.derive(frame, terrain, time, { ...options, probeIndices: options.probeIndices?.map(i => globals[i]!) });
+      const pick = ({ values, flags }: { values: Float32Array; flags: Uint8Array }) =>
+        ({ values: Float32Array.from(offsets, o => values[o]!), flags: Uint8Array.from(offsets, o => flags[o]!) });
+      return { ...result, fields: { 'usable-lift-msl': pick(result.fields['usable-lift-msl']), 'usable-lift-agl': pick(result.fields['usable-lift-agl']) },
+        probes: (options.probeIndices ?? []).map(i => result.probes.find(probe => probe.index === globals[i])!) };
+    }
+  };
+}
 
-it('rejects removed surface-mode options instead of silently relabeling a forecast', () => {
-  const input = frame();
-  for (const surfaceMode of ['profile-anomaly', 'ridge-topographic', 'ridge-topographic-capped']) {
-    const obsolete = { bridgeMode: 'neutral' as const, surfaceMode };
-    expect(() => prepareTerrainColumns(mask, mask, input.activeIndices, 5, obsolete)).toThrow('surfaceMode');
-  }
-});
+/** Columns over the one-cell `frame()` grid. */
+const single = (maxLevels = 5, clearanceFallback?: 'unsupported' | 'none') => columns(grid, 1, [[0, 0]], Uint32Array.of(0), maxLevels, clearanceFallback);
+
+/** Native convective clearance with a uniform ceiling on every native cell. */
+function nativeClearance(ceilingMslM = 2000, native: Grid = grid) {
+  const cells = native.width * native.height;
+  return { validTime: day.validTime, grid: native, flags: new Uint8Array(cells).fill(STATUS_VALID | SUPPORT_PROFILE_TOP), diagnostics: {
+    ceilingMslM: new Float32Array(cells).fill(ceilingMslM), buoyancyM2S3: new Float32Array(cells).fill(1),
+    branch: new Uint8Array(cells).fill(FRAME_BRANCH.profileTop) } };
+}
+
+/** The clearance AGL a uniform `nativeClearance(ceilingMslM)` yields at `height`. */
+function clearanceAgl(height: number, ceilingMslM = 2000) {
+  const { diagnostics, flags } = nativeClearance(ceilingMslM), out = { msl: 0, agl: 0, flags: 0 };
+  clearanceCell(diagnostics, flags, Uint32Array.of(0), Float64Array.of(1), 0, 1, height, out);
+  return out.agl;
+}
 
 it('preserves native bytes for one donor at its own terrain', () => {
   const input = frame(), native = deriveFrame(input, mask, { daylightOnly: false });
-  const result = prepareTerrainColumns(mask, mask, input.activeIndices, 5).derive(input, terrain(1000), day, { daylightOnly: false });
+  const result = single().derive(input, 1000, day, { daylightOnly: false });
   for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
     expect(result.fields[layer].values).toEqual(native[layer]!.values);
     expect(result.fields[layer].flags).toEqual(native[layer]!.flags);
@@ -54,26 +95,25 @@ it('preserves native bytes for one donor at its own terrain', () => {
 
 it('resolves an analytic profile with the native surface excess', () => {
   const input = frame(), options = { daylightOnly: false, probeIndices: [0] };
-  const control = prepareTerrainColumns(mask, mask, input.activeIndices, 5).derive(input, terrain(2000), day, options);
+  const control = single().derive(input, 2000, day, options);
   expect(control.probes[0]!.depthM).toBeCloseTo(263.1578947, 1);
   expect(control.probes[0]!.surfacePressurePa!).toBeLessThan(input.surfacePressurePa[0]);
 });
 
 it('skips weather admission in darkness and resets donor cache for every frame', () => {
-  const input = frame(), prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5);
+  const input = frame(), prepared = single();
   input.missing.temp[1]![0] = 1;
-  const dark = prepared.derive(input, terrain(1000), night);
+  const dark = prepared.derive(input, 1000, night);
   expect(dark.metrics.dark).toBe(1);
   expect(dark.fields['usable-lift-agl'].flags[0]).toBe(STATUS_NO_LIFT);
-  const bad = prepared.derive(input, terrain(1000), day, { daylightOnly: false });
+  const bad = prepared.derive(input, 1000, day, { daylightOnly: false });
   expect(bad.metrics.missingDonor).toBe(1);
   expect(bad.fields['usable-lift-agl'].flags[0] & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
   input.missing.temp[1]![0] = 0;
-  const good = prepared.derive(input, terrain(1000), day, { daylightOnly: false });
+  const good = prepared.derive(input, 1000, day, { daylightOnly: false });
   expect(good.metrics.valid + good.metrics.noLift).toBe(1);
-  expect(good.fields['usable-lift-agl'].values.buffer).not.toBe(dark.fields['usable-lift-agl'].values.buffer);
   input.activeIndices[0] = 1;
-  expect(() => prepared.derive(input, terrain(1000), day)).toThrow(/identity/);
+  expect(() => prepared.derive(input, 1000, day)).toThrow(/identity/);
 });
 
 it('preserves native output and missing-pressure screening for model-level columns', () => {
@@ -81,21 +121,19 @@ it('preserves native output and missing-pressure screening for model-level colum
   const pressurePa = source.pressureLevelsHpa!.map(p => Float32Array.of(p * 100));
   const input = { ...source, pressureLevelsHpa: undefined, pressurePa,
     missing: { ...source.missing, pressure: pressurePa.map(() => Uint8Array.of(0)) } };
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5);
-  const result = prepared.derive(input, terrain(1000), day, { daylightOnly: false });
+  const prepared = single();
+  const result = prepared.derive(input, 1000, day, { daylightOnly: false });
   const native = deriveFrame(input, mask, { daylightOnly: false });
   expect(result.fields['usable-lift-agl']).toEqual(native['usable-lift-agl']);
   input.missing.pressure[1]![0] = 1;
-  const missing = prepared.derive(input, terrain(1000), day, { daylightOnly: false });
+  const missing = prepared.derive(input, 1000, day, { daylightOnly: false });
   expect(missing.metrics.missingDonor).toBe(1);
 });
 
-it('enforces bridge bounds without rejecting an admitted synthetic gap', () => {
-  const input = raisedFrame();
-  const short = prepareTerrainColumns(mask, mask, input.activeIndices, 5);
-  const long = prepareTerrainColumns(mask, mask, input.activeIndices, 5, { maximumBelowGroundExtrapolationM: 1500 });
-  expect(short.derive(input, terrain(-500), day, { daylightOnly: false }).metrics.belowGroundBridgeExceeded).toBe(1);
-  const admitted = long.derive(input, terrain(-500), day, { daylightOnly: false, probeIndices: [0] });
+it('enforces the bridge bound without rejecting an admitted synthetic gap', () => {
+  const input = raisedFrame(), prepared = single();
+  expect(prepared.derive(input, -500, day, { daylightOnly: false }).metrics.belowGroundBridgeExceeded).toBe(1);
+  const admitted = prepared.derive(input, 100, day, { daylightOnly: false, probeIndices: [0] });
   expect(admitted.metrics.belowGroundBridge).toBe(1);
   expect(admitted.metrics.valid + admitted.metrics.noLift).toBe(1);
   expect(admitted.probes[0]!.surfacePressurePa!).toBeGreaterThan(90000);
@@ -103,45 +141,38 @@ it('enforces bridge bounds without rejecting an admitted synthetic gap', () => {
 });
 
 it('validates raw donors before a non-convective flux decision', () => {
-  const input = frame(), prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5);
+  const input = frame(), prepared = single();
   input.sensibleHeatFluxWm2[0] = -100;
   input.hgtM[1]![0] = 2600;
-  const result = prepared.derive(input, terrain(1100), day, { daylightOnly: false });
+  const result = prepared.derive(input, 1100, day, { daylightOnly: false });
   expect(result.metrics.invalidDonorInput).toBe(1);
   input.hgtM[1]![0] = 2000;
   input.latentHeatFluxWm2[0] = 3000;
-  const latent = prepared.derive(input, terrain(1100), day, { daylightOnly: false, probeIndices: [0] });
+  const latent = prepared.derive(input, 1100, day, { daylightOnly: false, probeIndices: [0] });
   expect(latent.probes[0]!.branch).not.toBe('non-convective');
 });
 
+/** Four active donors on a 4x2 native grid; `at` prepares columns at fine points given in native lon/lat. */
 function sparseFixture(targetLon = 1.5, targetLat = 0.5) {
   const sourceGrid: RegularLatLonGrid = { ...grid, width: 4, height: 2, lat0: 1 };
-  const targetGrid: RegularLatLonGrid = { ...grid, lon0: targetLon, lat0: targetLat };
-  const active = Uint32Array.of(1, 2, 5, 6);
-  const sourceMask: CoverageMask = { grid: sourceGrid, output: Uint8Array.of(0), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
-  for (const index of active) setBit(sourceMask.output, index);
-  const targetMask: CoverageMask = { ...mask, grid: targetGrid };
+  const active = Uint32Array.of(1, 2, 5, 6), sourceMask = cellMask(sourceGrid, index => active.includes(index) ? 1 : 0);
+  const at = (maxLevels: number, clearanceFallback?: 'unsupported', points: readonly (readonly [number, number])[] = [[targetLon, targetLat]]) =>
+    columns(sourceGrid, 4, points.map(([lon, lat]) => [lon * 4, (1 - lat) * 4] as const), active, maxLevels, clearanceFallback);
   const input = normalizedFixtureFrame(sourceGrid, active, '2026-03-20T00:00:00Z', 12, 1);
   input.terrainM.set([100, 200, 300, 400]);
   input.temp2mK.fill(293.15);
   input.specificHumidity2mKgKg.fill(0.005);
   input.hgtM = [800, 1300, 1800].map(height => new Float32Array(4).fill(height));
   input.tempK = [289, 285, 280].map(temperature => new Float32Array(4).fill(temperature));
-  return { input, active, sourceMask, targetMask };
+  return { input, active, sourceMask, at };
 }
 
 it('maps sparse global contributors to compact slots and conserves RH at zero displacement', () => {
-  const { input, active, sourceMask, targetMask } = sparseFixture();
+  const { input, active, at } = sparseFixture();
   // Level donors: a donor above the fine ground carries less of the surface state, which would displace it.
   input.terrainM.fill(250);
-  const prepared = prepareTerrainColumns(sourceMask, targetMask, active, 3);
-  const capacity = terrainColumnCapacity(4, 1, 3, targetMask.grid, 4);
-  expect(capacity.mappingBufferBytes).toBe(prepared.byteLength);
-  expect(capacity.workspaceBytes).toBe(prepared.workspaceBytes);
-  expect(terrainColumnCapacity(4, 1, 3, targetMask.grid).mappingBufferBytes).toBeGreaterThanOrEqual(prepared.byteLength);
-  expect(prepared.workspaceBytes).toBe(prepared.workspaceBufferBytes + prepared.workspaceObjectBudgetBytes);
-  expect(prepared.workspaceBufferBytes).toBe(4 * (3 * 16 + 53) + 4 * (3 + 12) * 58 + 4 + 88);
-  const result = prepared.derive(input, terrain(250), day, { daylightOnly: false, probeIndices: [0] });
+  const prepared = at(3);
+  const result = prepared.derive(input, 250, day, { daylightOnly: false, probeIndices: [0] });
   expect(result.daylightBufferBytes).toBe(0);
   const probe = result.probes[0]!;
   expect(probe).toMatchObject({ donorIndices: [1, 2, 5, 6], donorWeights: [0.25, 0.25, 0.25, 0.25], referenceTerrainM: 250 });
@@ -152,55 +183,43 @@ it('maps sparse global contributors to compact slots and conserves RH at zero di
   expect(relativeHumidity(probe.humidityKgKg!, probe.surfacePressurePa!, probe.surfaceTemperatureK!))
     .toBeCloseTo(relativeHumidity(input.specificHumidity2mKgKg[0]!, input.surfacePressurePa[0]!, input.temp2mK[0]!), 10);
   expect(probe.surfacePressurePa).toBe(input.surfacePressurePa[0]);
-  const low = prepared.derive(input, terrain(200), day, { daylightOnly: false, probeIndices: [0] });
-  const high = prepared.derive(input, terrain(300), day, { daylightOnly: false, probeIndices: [0] });
+  const low = prepared.derive(input, 200, day, { daylightOnly: false, probeIndices: [0] });
+  const high = prepared.derive(input, 300, day, { daylightOnly: false, probeIndices: [0] });
   expect(low.probes[0]!.surfacePressurePa!).toBeGreaterThan(probe.surfacePressurePa!);
   expect(high.probes[0]!.surfacePressurePa!).toBeLessThan(probe.surfacePressurePa!);
-  expect(low.fields['usable-lift-msl'].values.buffer).not.toBe(result.fields['usable-lift-msl'].values.buffer);
-  expect(low.fields['usable-lift-agl'].values.buffer).not.toBe(low.fields['usable-lift-msl'].values.buffer);
-  expect(low.fields['usable-lift-msl'].values.buffer).not.toBe(input.terrainM.buffer);
   active[0] = 0;
-  expect(() => prepared.derive(input, terrain(250), day)).toThrow(/identity/);
+  expect(() => prepared.derive(input, 250, day)).toThrow(/identity/);
 });
 
 it('ignores zero-weight missing donors but rejects a missing positive-weight donor', () => {
-  const { input, active, sourceMask } = sparseFixture();
+  const { input, at } = sparseFixture(1, 1);
   input.missing.temp[0]![1] = 1;
-  const node: CoverageMask = { ...mask, grid: { ...grid, lon0: 1, lat0: 1 } };
-  const prepared = prepareTerrainColumns(sourceMask, node, active, 3);
-  const result = prepared.derive(input, terrain(100), day, { daylightOnly: false, probeIndices: [0] });
+  const prepared = at(3);
+  const result = prepared.derive(input, 100, day, { daylightOnly: false, probeIndices: [0] });
   expect(result.probes[0]!.donorIndices).toEqual([1]);
   expect(result.metrics.valid + result.metrics.noLift).toBe(1);
   const middle = sparseFixture();
   middle.input.missing.temp[0]![1] = 1;
-  const missing = prepareTerrainColumns(middle.sourceMask, middle.targetMask, middle.active, 3)
-    .derive(middle.input, terrain(250), day, { daylightOnly: false });
+  const missing = middle.at(3).derive(middle.input, 250, day, { daylightOnly: false });
   expect(missing.metrics.missingDonor).toBe(1);
 });
 
 it('does not access weather for dark supported cells', () => {
-  const input = frame(), prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5);
+  const input = frame(), prepared = single();
   Object.defineProperty(input, 'tempK', { get() { throw new Error('weather accessed'); } });
-  const result = prepared.derive(input, terrain(1000), night);
+  const result = prepared.derive(input, 1000, night);
   expect(result.metrics.dark).toBe(1);
   expect(result.fields['usable-lift-msl'].values[0]).toBe(1000);
-  expect(prepared.derive(input, { elevationM: Float32Array.of(0), valid: Uint8Array.of(0) }, night).metrics.invalidDem).toBe(1);
-  const sparse = sparseFixture();
-  sparse.sourceMask.output[0] = 0;
-  setBit(sparse.sourceMask.output, 1);
-  const noGeometry = prepareTerrainColumns(sparse.sourceMask, sparse.targetMask, Uint32Array.of(1), 3);
-  const sparseFrame = normalizedFixtureFrame(sparse.input.grid, Uint32Array.of(1), sparse.input.cycle, 12, 1);
-  Object.defineProperty(sparseFrame, 'tempK', { get() { throw new Error('weather accessed'); } });
-  expect(noGeometry.derive(sparseFrame, terrain(250), night).metrics.missingDonor).toBe(1);
+  expect(prepared.derive(input, NaN, night).metrics.invalidDem).toBe(1);
 });
 
 it('preserves dry-neutral profile-anomaly crossing across elevations', () => {
   const input = frame();
   input.tempK = [1500, 2000, 2500, 3000, 3500].map(h => Float32Array.of(273.15 + 19 - 0.0098 * (Math.min(h, 3000) - 1000)));
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5);
+  const prepared = single();
   const options = { daylightOnly: false, probeIndices: [0] };
-  const low = prepared.derive(input, terrain(1500), day, options).probes[0]!;
-  const high = prepared.derive(input, terrain(2000), day, options).probes[0]!;
+  const low = prepared.derive(input, 1500, day, options).probes[0]!;
+  const high = prepared.derive(input, 2000, day, options).probes[0]!;
   expect(low.depthM! + 1500).toBeCloseTo(3102.040816, 1);
   expect(high.depthM! + 2000).toBeCloseTo(3102.040816, 1);
 });
@@ -210,7 +229,7 @@ it.each(['isobaric', 'model-levels'] as const)('matches frozen native golden byt
   const pressures = source.pressureLevelsHpa!.map(p => Float32Array.of(p * 100));
   const input = coordinate === 'isobaric' ? source : { ...source, pressureLevelsHpa: undefined, pressurePa: pressures,
     missing: { ...source.missing, pressure: pressures.map(() => Uint8Array.of(0)) } };
-  const { fields } = prepareTerrainColumns(mask, mask, input.activeIndices, 3).derive(input, terrain(100), day, { daylightOnly: false });
+  const { fields } = single(3).derive(input, 100, day, { daylightOnly: false });
   expect(fields).toMatchObject({ 'usable-lift-msl': { values: Float32Array.of(1253.84619140625), flags: Uint8Array.of(4) },
     'usable-lift-agl': { values: Float32Array.of(1153.84619140625), flags: Uint8Array.of(4) } });
 });
@@ -222,18 +241,15 @@ it('charges regular and projected daylight buffers for the actual timestamp coun
     x0M: 0, y0M: 0, dxM: 1000, dyM: -1000, wrapLongitude: false as const };
   expect([regular, projected].flatMap(target => [0, 1, 3].map(count => terrainColumnDaylightBufferBytes(target, count))))
     .toEqual([0, 16 * 7 + 8 * 8 + 16, 16 * 7 + 24 * 8 + 48, 0, 24, 72]);
-  const input = frame(), prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5);
-  expect(prepared.daylightBufferBytes).toBe(88);
-  expect(prepared.derive(input, terrain(1000), day).daylightBufferBytes).toBe(88);
-  expect(prepared.derive(input, terrain(1000), { intervalStart: day.validTime, validTime: day.validTime }).daylightBufferBytes).toBe(40);
-  expect(prepared.derive(input, terrain(1000), day, { daylightOnly: false }).daylightBufferBytes).toBe(0);
+  const input = frame(), prepared = single();
+  expect(prepared.derive(input, 1000, day).daylightBufferBytes).toBe(88);
+  expect(prepared.derive(input, 1000, { intervalStart: day.validTime, validTime: day.validTime }).daylightBufferBytes).toBe(40);
+  expect(prepared.derive(input, 1000, day, { daylightOnly: false }).daylightBufferBytes).toBe(0);
   const projectedGrid = { ...projected, width: 1, height: 1 };
-  const projectedMask = { ...mask, grid: projectedGrid };
   const projectedInput = normalizedFixtureFrame(projectedGrid, Uint32Array.of(0), '2026-03-20T00:00:00Z', 12, 1);
-  const projectedPrepared = prepareTerrainColumns(projectedMask, projectedMask, projectedInput.activeIndices, 3);
-  expect(projectedPrepared.daylightBufferBytes).toBe(72);
-  expect(projectedPrepared.derive(projectedInput, terrain(100), day).daylightBufferBytes).toBe(72);
-  expect(projectedPrepared.derive(projectedInput, terrain(100), { intervalStart: day.validTime, validTime: day.validTime }).daylightBufferBytes).toBe(24);
+  const projectedPrepared = columns(projectedGrid, 1, [[0, 0]], projectedInput.activeIndices, 3);
+  expect(projectedPrepared.derive(projectedInput, 100, day).daylightBufferBytes).toBe(72);
+  expect(projectedPrepared.derive(projectedInput, 100, { intervalStart: day.validTime, validTime: day.validTime }).daylightBufferBytes).toBe(24);
 });
 
 it.each(['isobaric', 'model-levels'] as const)('matches pre-extraction branch goldens in %s at native terrain', coordinate => {
@@ -254,8 +270,8 @@ it.each(['isobaric', 'model-levels'] as const)('matches pre-extraction branch go
     const diagnostics = { ceilingMslM: new Float32Array(1), buoyancyM2S3: new Float32Array(1), branch: new Uint8Array(1) };
     const native = deriveFrame(input, mask, { daylightOnly: false, diagnostics });
     expect(diagnostics.branch[0], item.name).toBe(item.branch);
-      const refined = prepareTerrainColumns(mask, mask, input.activeIndices, 3)
-        .derive(input, terrain(100), day, { daylightOnly: false });
+      const refined = single(3)
+        .derive(input, 100, day, { daylightOnly: false });
       for (const [layer, expected] of [['usable-lift-msl', item.msl], ['usable-lift-agl', item.agl]] as const) {
         expect(Buffer.from(native[layer]!.values.buffer).toString('hex'), item.name).toBe(expected);
         expect(Buffer.from(refined.fields[layer].values.buffer).toString('hex'), item.name).toBe(expected);
@@ -265,15 +281,8 @@ it.each(['isobaric', 'model-levels'] as const)('matches pre-extraction branch go
   }
 });
 
-function clearance(height: number, agl = 400, flags = STATUS_VALID | SUPPORT_PROFILE_TOP) {
-  return { methodId: TERRAIN_CLEARANCE_METHOD.id, validTime: day.validTime, grid: mask.grid, fields: {
-    'usable-lift-msl': { values: Float32Array.of(height + agl), flags: Uint8Array.of(flags) },
-    'usable-lift-agl': { values: Float32Array.of(agl), flags: Uint8Array.of(flags) }
-  } };
-}
-
 it('uses both original surface anomalies while excluding an unsupported high donor at fine ground', () => {
-  const { input, active, sourceMask } = sparseFixture(1.5, 1);
+  const { input, at } = sparseFixture(1.5, 1);
   input.terrainM.set([800, 2800, 800, 2800]);
   input.temp2mK.fill(293.15);
   input.pressureLevelsHpa = [950, 900, 850, 800, 750, 700];
@@ -281,9 +290,8 @@ it('uses both original surface anomalies while excluding an unsupported high don
   input.tempK = [0, 1, 2, 3, 4, 5].map(i => Float32Array.of(285 - 3 * i, 280 - 3 * i, 285 - 3 * i, 280 - 3 * i));
   input.missing.hgt = input.hgtM.map(() => new Uint8Array(4));
   input.missing.temp = input.tempK.map(() => new Uint8Array(4));
-  const targetMask = { ...mask, grid: { ...grid, lon0: 1.5, lat0: 1 } };
-  const prepared = prepareTerrainColumns(sourceMask, targetMask, active, 6, { clearanceFallback: 'unsupported' });
-  const result = prepared.derive(input, terrain(1000), day, { daylightOnly: false, probeIndices: [0] });
+  const prepared = at(6, 'unsupported');
+  const result = prepared.derive(input, 1000, day, { daylightOnly: false, probeIndices: [0] });
   const probe = result.probes[0]!;
   expect(probe).toMatchObject({ referenceTerrainM: 1800, donorWeights: [0.5, 0.5], donorGroundWeights: [1, 0],
     donorGroundEnvironmentK: [expect.closeTo(288, 10), expect.closeTo(283, 10)], groundEnvironmentK: expect.closeTo(286.8, 10),
@@ -291,22 +299,19 @@ it('uses both original surface anomalies while excluding an unsupported high don
   expect(probe.surfaceTemperatureK).toBeCloseTo(probe.groundEnvironmentK! + probe.surfaceExcessK!, 10);
   expect(result.metrics.column).toBe(1);
   expect(result.fields['usable-lift-msl'].values[0]).toBeCloseTo(1000 + result.fields['usable-lift-agl'].values[0]!, 3);
-  const offsetMask = { ...mask, grid: { ...grid, lon0: 1.25, lat0: 1 } };
-  const offset = prepareTerrainColumns(sourceMask, offsetMask, active, 6)
-    .derive(input, terrain(1000), day, { daylightOnly: false, probeIndices: [0] });
+  const offset = at(6, undefined, [[1.25, 1]]).derive(input, 1000, day, { daylightOnly: false, probeIndices: [0] });
   expect(offset.probes[0]).toMatchObject({ referenceTerrainM: 1300, donorWeights: [0.75, 0.25], donorGroundWeights: [1, 0] });
   expect(offset.metrics.column).toBe(1);
   const invalid = { ...input, missing: { ...input.missing, temp: input.missing.temp.map(a => a.slice()) } };
   invalid.missing.temp[1]![1] = 1;
-  expect(prepared.derive(invalid, terrain(1000), day, { daylightOnly: false }).metrics.missingDonor).toBe(1);
+  expect(prepared.derive(invalid, 1000, day, { daylightOnly: false }).metrics.missingDonor).toBe(1);
 });
 
 it('matches the original anomaly formula for equal donor terrain', () => {
-  const { input, active, sourceMask, targetMask } = sparseFixture();
+  const { input, at } = sparseFixture();
   input.terrainM.fill(250);
   input.temp2mK.set([290, 291, 292, 293]);
-  const result = prepareTerrainColumns(sourceMask, targetMask, active, 3)
-    .derive(input, terrain(300), day, { daylightOnly: false, probeIndices: [0] });
+  const result = at(3).derive(input, 300, day, { daylightOnly: false, probeIndices: [0] });
   const p = result.probes[0]!;
   const meanSurface = (290 + 291 + 292 + 293) / 4;
   const meanEnvironment = p.donorGroundEnvironmentK.reduce((sum, value) => sum + value / 4, 0);
@@ -314,38 +319,31 @@ it('matches the original anomaly formula for equal donor terrain', () => {
   expect(p.donorGroundWeights).toEqual(p.donorWeights);
 });
 
-it.each([1000, 1500] as const)('uses fallback only beyond the %i m bridge endpoint', bound => {
-  const input = raisedFrame();
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5,
-    { maximumBelowGroundExtrapolationM: bound, clearanceFallback: 'unsupported' });
-  const sample = (depth: number) => {
-    const height = Math.fround(1000 - depth);
-    return prepared.derive(input, terrain(height), day, { daylightOnly: false, probeIndices: [0], clearance: clearance(height) });
-  };
-  const epsilon = 0.01;
+it('uses fallback only beyond the bridge endpoint', () => {
+  const input = raisedFrame(), prepared = single(5, 'unsupported'), bound = 1000, epsilon = 0.01;
+  const sample = (depth: number) =>
+    prepared.derive(input, Math.fround(1000 - depth), day, { daylightOnly: false, probeIndices: [0], nativeClearance: nativeClearance() });
   expect(sample(bound - epsilon).probes[0]!.provenance).toBe('column');
   expect(sample(bound).probes[0]!.provenance).toBe('column');
   const beyond = sample(bound + epsilon);
   expect(beyond.probes[0]).toMatchObject({ provenance: 'clearance', surfaceTemperatureK: null, surfacePressurePa: null, humidityKgKg: null,
     branch: null, depthM: null });
-  expect(beyond.fields['usable-lift-agl'].values[0]).toBe(400);
+  expect(beyond.fields['usable-lift-agl'].values[0]).toBe(clearanceAgl(Math.fround(1000 - bound - epsilon)));
   expect(sample(bound + epsilon).metrics.filledBelowGroundBridgeExceeded).toBe(1);
 });
 
 it('uses empirical clearance beyond the bound without inventing a local surface state', () => {
   const input = raisedFrame();
   input.temp2mK[0] = 273.15 + 59;
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5, { clearanceFallback: 'unsupported' });
+  const prepared = single(5, 'unsupported');
   for (const height of [100, 0]) {
-    const result = prepared.derive(input, terrain(height), day,
-      { daylightOnly: false, probeIndices: [0], clearance: clearance(height) });
+    const result = prepared.derive(input, height, day, { daylightOnly: false, probeIndices: [0], nativeClearance: nativeClearance() });
     expect(result.metrics).toMatchObject({ solverRejected: 1, clearance: 0 });
     expect(result.probes[0]!.reason).toBe('solverRejected');
     expect(result.fields['usable-lift-agl'].flags[0]! & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
   }
-  const result = prepared.derive(input, terrain(-1), day,
-    { daylightOnly: false, probeIndices: [0], clearance: clearance(-1) });
-  expect(result.fields['usable-lift-agl'].values[0]).toBe(400);
+  const result = prepared.derive(input, -1, day, { daylightOnly: false, probeIndices: [0], nativeClearance: nativeClearance() });
+  expect(result.fields['usable-lift-agl'].values[0]).toBe(clearanceAgl(-1));
   expect(result.metrics).toMatchObject({ filledBelowGroundBridgeExceeded: 1, belowGroundBridgeExceededObserved: 1, solverRejected: 0 });
   expect(result.probes[0]).toMatchObject({ provenance: 'clearance', reason: 'belowGroundBridgeExceeded',
     surfaceTemperatureK: null, surfacePressurePa: null, humidityKgKg: null, branch: null, depthM: null });
@@ -355,7 +353,7 @@ it.each([
   { lon: 1.5, humidity: [0.99, 0.99], expected: 0.99 },
   { lon: 1.25, humidity: [0.4, 0.9], expected: 0.525 }
 ])('interpolates donor RH across different temperatures at longitude $lon', ({ lon, humidity, expected }) => {
-  const { input, active, sourceMask, targetMask } = sparseFixture(lon, 1);
+  const { input, active, sourceMask, at } = sparseFixture(lon, 1);
   input.terrainM.fill(1000); input.surfacePressurePa.fill(100000); input.sensibleHeatFluxWm2.fill(200); input.latentHeatFluxWm2.fill(0);
   input.temp2mK.set([273.15, 293.15, 273.15, 293.15]);
   input.pressureLevelsHpa = [900, 850, 800, 750, 700];
@@ -371,24 +369,23 @@ it.each([
   }
   const native = deriveFrame(input, sourceMask, { daylightOnly: false });
   for (const index of active) expect(native['usable-lift-agl']!.flags[index]! & STATUS_MASK).toBe(STATUS_VALID);
-  const prepared = prepareTerrainColumns(sourceMask, targetMask, active, 5, { clearanceFallback: 'unsupported' });
-  const column = prepared.derive(input, terrain(1100), day, { daylightOnly: false, probeIndices: [0] });
+  const prepared = at(5, 'unsupported');
+  const column = prepared.derive(input, 1100, day, { daylightOnly: false, probeIndices: [0] });
   expect(column.metrics).toMatchObject({ invalidSurfaceState: 0, column: 1 });
   const probe = column.probes[0]!, q = probe.humidityKgKg!, r = q / (1 - q);
   const rh = probe.surfacePressurePa! / 100 * r / (epsilon + r) / saturationVaporPressureHpa(probe.surfaceTemperatureK! - 273.15);
   expect(rh).toBeCloseTo(expected, 6);
-  const fallback = prepared.derive(input, terrain(-1), day, { daylightOnly: false,
-    clearance: { ...clearance(-1), grid: targetMask.grid } });
-  expect([fallback.metrics.clearance, fallback.fields['usable-lift-agl'].values[0]]).toEqual([1, 400]);
+  const fallback = prepared.derive(input, -1, day, { daylightOnly: false, nativeClearance: nativeClearance(2000, sourceMask.grid) });
+  expect([fallback.metrics.clearance, fallback.fields['usable-lift-agl'].values[0]]).toEqual([1, clearanceAgl(-1)]);
 });
 
 it('rejects corrupt donor humidity before using column or clearance fields', () => {
-  const { input, active, sourceMask, targetMask } = sparseFixture();
+  const { input, sourceMask, at } = sparseFixture();
   input.specificHumidity2mKgKg[0] = 0.1;
-  const prepared = prepareTerrainColumns(sourceMask, targetMask, active, 3, { clearanceFallback: 'unsupported' });
+  const prepared = at(3, 'unsupported');
   for (const height of [-500, -700]) {
-    const result = prepared.derive(input, terrain(height), day, { daylightOnly: false, probeIndices: [0],
-      clearance: { ...clearance(height), grid: targetMask.grid } });
+    const result = prepared.derive(input, height, day, { daylightOnly: false, probeIndices: [0],
+      nativeClearance: nativeClearance(2000, sourceMask.grid) });
     expect(result.metrics).toMatchObject({ invalidDonorInput: 1, clearance: 0 });
     expect(result.fields['usable-lift-agl'].flags[0]! & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
   }
@@ -396,75 +393,59 @@ it('rejects corrupt donor humidity before using column or clearance fields', () 
 
 it('does not fill missing raw surface fields or interior observations', () => {
   const input = raisedFrame();
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5, { clearanceFallback: 'unsupported' });
-  const options = { daylightOnly: false, clearance: clearance(-1) };
+  const prepared = single(5, 'unsupported');
+  const options = { daylightOnly: false, nativeClearance: nativeClearance() };
   for (const missing of [input.missing.terrain, input.missing.surfacePressure, input.missing.temp2m,
     input.missing.humidity2m, input.missing.sensibleHeatFlux, input.missing.latentHeatFlux, input.missing.hgt[1]!, input.missing.temp[1]!]) {
     missing[0] = 1;
-    expect(prepared.derive(input, terrain(-1), day, options).metrics).toMatchObject({ missingDonor: 1, clearance: 0 });
+    expect(prepared.derive(input, -1, day, options).metrics).toMatchObject({ missingDonor: 1, clearance: 0 });
     missing[0] = 0;
   }
   input.tempK[1]![0] = NaN;
-  expect(prepared.derive(input, terrain(-1), day, options).metrics).toMatchObject({ missingDonor: 1, clearance: 0 });
+  expect(prepared.derive(input, -1, day, options).metrics).toMatchObject({ missingDonor: 1, clearance: 0 });
 });
 
 it('validates fallback fields without masking weather or terrain failures', () => {
-  const input = raisedFrame();
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5, { clearanceFallback: 'unsupported' });
-  const height = -1, fallback = clearance(height), options = { daylightOnly: false, probeIndices: [0], clearance: fallback };
-  const before = fallback.fields['usable-lift-agl'].values.slice();
-  const filled = prepared.derive(input, terrain(height), day, options);
+  const input = raisedFrame(), prepared = single(5, 'unsupported');
+  const height = -1, fallback = nativeClearance(), options = { daylightOnly: false, probeIndices: [0], nativeClearance: fallback };
+  const filled = prepared.derive(input, height, day, options);
   expect(filled.probes[0]!.surfaceTemperatureK).toBeNull();
   expect(filled.metrics).toMatchObject({ filledBelowGroundBridgeExceeded: 1, belowGroundBridgeExceededObserved: 1, belowGroundBridgeExceeded: 0 });
-  const frozenLegacy = { ...fallback, methodHash: 'frozen-legacy-source-hash' };
-  expect(prepared.derive(input, terrain(height), day, { ...options, clearance: frozenLegacy }).fields).toEqual(filled.fields);
-  expect(fallback.fields['usable-lift-agl'].values).toEqual(before);
-  expect(filled.fields['usable-lift-agl'].values.buffer).not.toBe(fallback.fields['usable-lift-agl'].values.buffer);
   input.missing.temp[1]![0] = 1;
-  expect(prepared.derive(input, terrain(height), day, options).metrics.missingDonor).toBe(1);
+  expect(prepared.derive(input, height, day, options).metrics.missingDonor).toBe(1);
   input.missing.temp[1]![0] = 0;
-  expect(prepared.derive(input, { elevationM: Float32Array.of(height), valid: Uint8Array.of(0) }, day, options).metrics.invalidDem).toBe(1);
-  expect(prepared.derive(input, terrain(3500), day, { ...options, clearance: clearance(3500) }).metrics.unsupportedHeight).toBe(1);
-  const mismatches = [{ validTime: night.validTime }, { grid: { ...grid, lon0: 2 } }, { methodId: 'unrelated-method' },
-    { methodId: undefined as unknown as string }];
-  for (const mismatch of mismatches) {
-    expect(() => prepared.derive(input, terrain(height), day, { ...options, clearance: { ...fallback, ...mismatch } })).toThrow(/clearance/);
-  }
-  fallback.fields['usable-lift-agl'].values[0] = NaN;
-  expect(prepared.derive(input, terrain(height), day, options).metrics.belowGroundBridgeExceeded).toBe(1);
-  fallback.fields['usable-lift-agl'].values[0] = 400;
-  fallback.fields['usable-lift-agl'].flags[0] = 128;
-  expect(prepared.derive(input, terrain(height), day, options).metrics.belowGroundBridgeExceeded).toBe(1);
-  expect(prepared.derive(input, terrain(200), day, options).metrics.column).toBe(1);
-  const without = prepared.derive(input, terrain(100), day, { daylightOnly: false });
-  const invalidFallback = prepared.derive(input, terrain(100), day, options);
-  expect(invalidFallback.fields).toEqual(without.fields);
-  const stable = clearance(height, 0, STATUS_NO_LIFT);
-  expect(prepared.derive(input, terrain(height), day, { ...options, clearance: stable }).fields['usable-lift-agl'].flags[0]).toBe(STATUS_NO_LIFT);
+  expect(prepared.derive(input, NaN, day, options).metrics.invalidDem).toBe(1);
+  expect(prepared.derive(input, 3500, day, options).metrics.unsupportedHeight).toBe(1);
+  fallback.diagnostics.ceilingMslM[0] = NaN;
+  expect(prepared.derive(input, height, day, options).metrics.belowGroundBridgeExceeded).toBe(1);
+  fallback.diagnostics.ceilingMslM[0] = 2000;
+  fallback.flags[0] = STATUS_UNAVAILABLE;
+  expect(prepared.derive(input, height, day, options).metrics.belowGroundBridgeExceeded).toBe(1);
+  expect(prepared.derive(input, 200, day, options).metrics.column).toBe(1);
+  const without = prepared.derive(input, 100, day, { daylightOnly: false });
+  expect(prepared.derive(input, 100, day, options).fields).toEqual(without.fields);
+  Object.assign(fallback, nativeClearance());
+  fallback.diagnostics.branch[0] = FRAME_BRANCH.surfaceStable; fallback.diagnostics.buoyancyM2S3[0] = 0; fallback.flags[0] = STATUS_NO_LIFT;
+  expect(prepared.derive(input, height, day, options).fields['usable-lift-agl'].flags[0]).toBe(STATUS_NO_LIFT);
 });
 
 it.each(['unsupported', 'none'] as const)('preserves a valid column with nonfinite clearance in %s mode', fallbackMode => {
-  const input = raisedFrame();
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5, { clearanceFallback: fallbackMode });
+  const input = raisedFrame(), prepared = single(5, fallbackMode);
   for (const height of [100, 1000]) {
-    const expected = prepared.derive(input, terrain(height), day, { daylightOnly: false });
+    const expected = prepared.derive(input, height, day, { daylightOnly: false });
     for (const value of [NaN, Infinity, -Infinity]) {
-      const fallback = clearance(height);
-      fallback.fields['usable-lift-agl'].values[0] = value;
-      const actual = prepared.derive(input, terrain(height), day, { daylightOnly: false, clearance: fallback, probeIndices: [0] });
+      const actual = prepared.derive(input, height, day, { daylightOnly: false, nativeClearance: nativeClearance(value), probeIndices: [0] });
       expect(actual.fields).toEqual(expected.fields);
       expect([Number.isFinite(actual.fields['usable-lift-agl'].values[0]), actual.probes[0]!.provenance, actual.metrics.column]).toEqual([true, 'column', 1]);
     }
   }
-  const fallback = clearance(-1);
-  fallback.fields['usable-lift-agl'].values[0] = NaN;
-  const unavailable = prepared.derive(input, terrain(-1), day, { daylightOnly: false, clearance: fallback });
+  const unavailable = prepared.derive(input, -1, day, { daylightOnly: false, nativeClearance: nativeClearance(NaN) });
   expect(unavailable.fields['usable-lift-agl'].flags[0]! & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
   expect(unavailable.metrics.belowGroundBridgeExceeded).toBe(1);
 });
 
-it.each(['isobaric', 'model-levels'] as const)('matches dense clearance fallback for %s donors and boundary targets', coordinate => {
-  const { input: source, active, sourceMask } = sparseFixture();
+it.each(['isobaric', 'model-levels'] as const)('fills bridge-exceeded %s cells with their donors\' native clearance', coordinate => {
+  const { input: source, active, sourceMask, at } = sparseFixture();
   source.terrainM.fill(1200);
   source.pressureLevelsHpa = [900, 850, 800];
   source.hgtM = [1700, 2200, 2700].map(height => new Float32Array(4).fill(height));
@@ -472,37 +453,25 @@ it.each(['isobaric', 'model-levels'] as const)('matches dense clearance fallback
   const pressure = source.pressureLevelsHpa.map(value => new Float32Array(4).fill(value * 100));
   const input = coordinate === 'isobaric' ? source : { ...source, pressureLevelsHpa: undefined, pressurePa: pressure,
     missing: { ...source.missing, pressure: pressure.map(() => new Uint8Array(4)) } };
-  const targetGrid = { ...grid, width: 3, height: 3, lon0: 1, lat0: 1, dx: 0.5, dy: -0.5 };
-  const targetMask: CoverageMask = { grid: targetGrid, output: Uint8Array.of(255, 1), halo: Uint8Array.of(0, 0), tiles: Uint8Array.of(1), maxZoom: 0 };
-  const dem = { elevationM: Float32Array.of(200, 199, -50, 1200, 199, 2700, 199, 200, 0), valid: new Uint8Array(9).fill(1) };
+  const dem = [200, 199, -50, 1200, 199, 2700, 199, 200, 0];
   const diagnostics = { ceilingMslM: new Float32Array(8), buoyancyM2S3: new Float32Array(8), branch: new Uint8Array(8) };
   const flags = deriveFrame(input, sourceMask, { daylightOnly: false, diagnostics })['usable-lift-agl']!.flags;
-  const nativeClearance = { validTime: day.validTime, grid: sourceMask.grid, diagnostics, flags };
-  const prepared = prepareTerrainColumns(sourceMask, targetMask, active, 3, { clearanceFallback: 'unsupported' });
-  const targetGeo = prepareGridGeometry(targetGrid);
+  const clearance = { validTime: day.validTime, grid: sourceMask.grid, diagnostics, flags };
+  const prepared = at(3, 'unsupported', dem.map((_, i) => [1 + 0.5 * (i % 3), 1 - 0.5 * Math.floor(i / 3)] as const));
   const compare = () => {
-    const msl = new Float32Array(9).fill(NaN), agl = new Float32Array(9).fill(NaN), outFlags = new Uint8Array(9).fill(STATUS_UNAVAILABLE);
+    const result = prepared.derive(input, dem, day, { daylightOnly: false, nativeClearance: clearance, probeIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8] });
     const out = { msl: 0, agl: 0, flags: 0 };
-    for (let index = 0; index < 9; index++) {
-      if (!dem.valid[index] || !Number.isFinite(dem.elevationM[index])) continue;
-      const point = targetGeo.gridToGeographic(index % 3, Math.floor(index / 3));
-      const plan = point && planSample(sourceMask.grid, point.lat, point.lon);
-      if (!plan || plan.contributors.some(c => c.weight > 0 && !getBit(sourceMask.output, c.index) && !getBit(sourceMask.halo, c.index))) continue;
-      const indices = Uint32Array.from(plan.contributors, contributor => contributor.index);
-      const weights = Float64Array.from(plan.contributors, contributor => contributor.weight);
-      if (clearanceCell(diagnostics, flags, indices, weights, 0, indices.length, dem.elevationM[index]!, out)) {
-        msl[index] = out.msl; agl[index] = out.agl; outFlags[index] = out.flags;
+    result.probes.forEach((probe, i) => {
+      if (probe.reason !== 'belowGroundBridgeExceeded') return;
+      const filled = clearanceCell(diagnostics, flags, Uint32Array.from(probe.donorIndices), Float64Array.from(probe.donorWeights), 0,
+        probe.donorIndices.length, dem[i]!, out);
+      expect(probe.provenance === 'clearance').toBe(filled);
+      if (filled) {
+        expect([result.fields['usable-lift-msl'].values[i], result.fields['usable-lift-agl'].values[i], result.fields['usable-lift-agl'].flags[i]])
+          .toEqual([out.msl, out.agl, out.flags]);
       }
-    }
-    const fields = { 'usable-lift-msl': { values: msl, flags: outFlags }, 'usable-lift-agl': { values: agl, flags: outFlags.slice() } };
-    const reference = prepared.derive(input, dem, day, { daylightOnly: false, clearance: {
-      methodId: TERRAIN_CLEARANCE_METHOD.id, validTime: day.validTime, grid: targetGrid, fields
-    }, probeIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8] });
-    const lazy = prepared.derive(input, dem, day, { daylightOnly: false, nativeClearance, probeIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8] });
-    expect(lazy.fields).toEqual(reference.fields);
-    expect(lazy.metrics).toEqual(reference.metrics);
-    expect(lazy.probes).toEqual(reference.probes);
-    return lazy;
+    });
+    return result;
   };
   const convective = compare();
   expect(convective.metrics.clearance).toBeGreaterThan(0);
@@ -536,16 +505,15 @@ it('validates native clearance identity and reads diagnostics only on eligible f
       return Reflect.get(target, key, target);
     } }) };
   const nativeClearance = { validTime: day.validTime, grid, diagnostics, flags: Uint8Array.of(STATUS_VALID) };
-  const prepared = prepareTerrainColumns(mask, mask, input.activeIndices, 5, { clearanceFallback: 'unsupported' });
-  expect(prepared.derive(input, terrain(1000), day, { daylightOnly: false, nativeClearance }).metrics.column).toBe(1);
-  expect(prepared.derive({ ...input, validAt: night.validTime }, terrain(-1), night,
+  const prepared = single(5, 'unsupported');
+  expect(prepared.derive(input, 1000, day, { daylightOnly: false, nativeClearance }).metrics.column).toBe(1);
+  expect(prepared.derive({ ...input, validAt: night.validTime }, -1, night,
     { nativeClearance: { ...nativeClearance, validTime: night.validTime }, daylightOnly: true }).metrics.dark).toBe(1);
-  expect(prepareTerrainColumns(mask, mask, input.activeIndices, 5).derive(input, terrain(-1), day,
+  expect(single().derive(input, -1, day,
     { daylightOnly: false, nativeClearance }).metrics.belowGroundBridgeExceeded).toBe(1);
-  expect(() => prepared.derive(input, terrain(-1), day, { daylightOnly: false, nativeClearance })).toThrow('diagnostics accessed');
-  expect(() => prepared.derive(input, terrain(-1), day, { daylightOnly: false,
+  expect(() => prepared.derive(input, -1, day, { daylightOnly: false, nativeClearance })).toThrow('diagnostics accessed');
+  expect(() => prepared.derive(input, -1, day, { daylightOnly: false,
     nativeClearance: { ...nativeClearance, validTime: night.validTime } })).toThrow(/native terrain clearance/);
-  expect(() => prepared.derive(input, terrain(-1), day, { daylightOnly: false,
+  expect(() => prepared.derive(input, -1, day, { daylightOnly: false,
     nativeClearance: { ...nativeClearance, grid: { ...grid, lon0: 1 } } })).toThrow(/native terrain clearance/);
-  expect(() => prepared.derive(input, terrain(-1), day, { daylightOnly: false, nativeClearance, clearance: clearance(-1) })).toThrow(/one terrain clearance/);
 });

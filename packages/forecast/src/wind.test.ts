@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { windLayout } from '@av/contracts/wind-data';
-import { planSample, sampleCells } from './sampler.ts';
-import { decodePackedWindChunk, encodeWindColumns, normalizedWindColumn, samplePackedWindColumns, windTargetHeight, type WindVector } from './wind.ts';
-import type { ModelLevelFrame } from './inputs.ts';
+import { planSample, sampleCells } from './sampler.js';
+import { decodePackedWindChunk, encodeWindColumns, normalizedWindColumn, samplePackedWindColumns, type WindVector } from './wind.js';
+import type { ModelLevelFrame } from './inputs.js';
 
 type WindColumn = { surface: WindVector | null; levels: ({ height: number; wind: WindVector } | null)[] };
 const column: WindColumn = { surface: { u: 0, v: 0 }, levels: [{ height: 100, wind: { u: 1, v: -1 } }, null, { height: 300, wind: { u: 3, v: -3 } }, { height: 400, wind: { u: 4, v: -4 } }] };
@@ -116,9 +116,9 @@ describe('wind columns', () => {
   });
   it('preserves lift majority and stored MSL interpolation', () => {
     const cells = [2000, 500, 500, 500].map((value, index) => ({ value, flags: index ? STATUS_NO_LIFT : STATUS_VALID }));
-    expect(windTargetHeight(plan, cells, { lift: true }).status).toBe(STATUS_NO_LIFT);
+    expect(sampleCells(plan, cells, 'usable-lift-msl').status).toBe(STATUS_NO_LIFT);
     cells[1] = { value: 2000, flags: STATUS_VALID };
-    expect(windTargetHeight(plan, cells, { lift: true })).toMatchObject({ status: STATUS_VALID, value: 1250 });
+    expect(sampleCells(plan, cells, 'usable-lift-msl')).toMatchObject({ status: STATUS_VALID, value: 1250 });
   });
   it('matches object sampling for exact levels, gaps, interpolation and nearest ties', () => {
     const other: WindColumn = { surface: { u: -2, v: 8 }, levels: [{ height: 100, wind: { u: -1, v: 4 } }, null, { height: 300, wind: { u: -3, v: 12 } }, { height: 400, wind: { u: -4, v: 16 } }] };

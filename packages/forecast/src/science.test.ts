@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP } from '@av/contracts';
-import { deriveColumn as deriveCountedColumn, dewPointMixingRatioKgKg, LENSCHOW_F_MAX, precipitationRateStatus, usableLiftDepthM, type ColumnInput } from './science.js';
+import type { ColumnInput } from '@av/soaring';
+import { mixingRatioFromDewPointKgKg } from '@av/thermodynamics';
+import { deriveColumn as deriveCountedColumn, precipitationRateStatus } from './science.js';
 
 const base: ColumnInput = { terrainM: 0, surfaceTemperatureC: 20, surfacePressureHpa: 1000, humidity: { specificHumidityKgKg: 0.008 }, sensibleHeatFluxWm2: 250, latentHeatFluxWm2: 100, levels: [{ heightM: 500, temperatureC: 13 }, { heightM: 1000, temperatureC: 9 }, { heightM: 1500, temperatureC: 8 }] };
 const deriveColumn = (input: ColumnInput) => deriveCountedColumn(input, input.levels.length);
@@ -16,28 +18,6 @@ describe('dry column science', () => {
       expect(deriveCountedColumn({ ...base, levels }, count)).toEqual(deriveColumn({ ...base, levels: base.levels.slice(0, count) }));
     }
     for (const count of [-1, 0.5, 5, NaN, Infinity]) expect(() => deriveCountedColumn({ ...base, levels }, count)).toThrow('level count');
-  });
-  it('preserves the fixed-iteration lift-depth result at thresholds and across seeded brackets', () => {
-    // Frozen algorithm before the stagnation optimization; exact doubles matter.
-    const reference = (depth: number, velocity: number): number | null => {
-      const curve = (z: number) => 4 * Math.cbrt(z) * (1 - 0.8 * z);
-      if (!Number.isFinite(depth) || !Number.isFinite(velocity) || depth <= 0 || velocity <= 0 || velocity * LENSCHOW_F_MAX < 1.2) return null;
-      if (velocity * curve(1) >= 1.2) return depth;
-      let lo = 0.3125, hi = 1;
-      for (let i = 0; i < 60; i++) {
-        const mid = (lo + hi) / 2;
-        if (velocity * curve(mid) >= 1.2) lo = mid; else hi = mid;
-      }
-      return depth * (lo + hi) / 2;
-    };
-    let seed = 0x6352e7;
-    const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
-    const thresholds = [Number.MIN_VALUE, 1, 10_000, Number.MAX_VALUE, NaN, -1].flatMap(depth =>
-      [0, 1.2 / LENSCHOW_F_MAX, (1.2 / LENSCHOW_F_MAX) * (1 + Number.EPSILON), 1.5, 10, NaN].map(velocity => [depth, velocity] as const));
-    const seeded = Array.from({ length: 10_000 }, () => [10 ** (random() * 8 - 3), 0.5 + random() * 1.2] as const);
-    for (const cases of [thresholds, seeded]) {
-      expect(cases.map(([depth, velocity]) => usableLiftDepthM(depth, velocity))).toEqual(cases.map(([depth, velocity]) => reference(depth, velocity)));
-    }
   });
   it('validates upper levels even when crossing or non-convection could return early', () => {
     const levels = [{ heightM: 500, temperatureC: 20 }, { heightM: 400, temperatureC: 0 }];
@@ -76,14 +56,14 @@ describe('dry column science', () => {
     expect(y.msl.value! - y.agl.value!).toBeCloseTo(-100, 8);
   });
   it('uses equivalent direct specific humidity and dew point mixing ratios', () => {
-    const r = dewPointMixingRatioKgKg(10, 1000)!;
+    const r = mixingRatioFromDewPointKgKg(10, 1000);
     const a = deriveColumn({ ...base, humidity: { dewPointC: 10 } });
     const b = deriveColumn({ ...base, humidity: { specificHumidityKgKg: r / (1 + r) } });
     expect(a.thermalVelocityMps).toBeCloseTo(b.thermalVelocityMps!, 12); expect(a.agl.value).toBeCloseTo(b.agl.value!, 10);
   });
   it('admits equivalent humidity below, at, and within 1 ppm vapor-pressure saturation tolerance', () => {
     for (const dewPointC of [10, 20, 20.000005]) {
-      const r = dewPointMixingRatioKgKg(dewPointC, 1000)!;
+      const r = mixingRatioFromDewPointKgKg(dewPointC, 1000);
       const dew = deriveColumn({ ...base, humidity: { dewPointC } });
       const specific = deriveColumn({ ...base, humidity: { specificHumidityKgKg: r / (1 + r) } });
       expect(dew.msl.flags & STATUS_MASK).toBe(STATUS_VALID);
@@ -93,7 +73,7 @@ describe('dry column science', () => {
   });
   it('rejects equivalent humidity beyond 1 ppm vapor-pressure saturation tolerance', () => {
     for (const dewPointC of [20.0001, 30]) {
-      const r = dewPointMixingRatioKgKg(dewPointC, 1000)!;
+      const r = mixingRatioFromDewPointKgKg(dewPointC, 1000);
       for (const humidity of [{ dewPointC }, { specificHumidityKgKg: r / (1 + r) }]) {
         expect(deriveColumn({ ...base, humidity }).msl.flags & STATUS_MASK).toBe(STATUS_UNAVAILABLE);
       }
@@ -109,7 +89,7 @@ describe('dry column science', () => {
         expect(deriveColumn({ ...base, humidity }).msl.flags & STATUS_MASK).toBe(expected);
       }
     }
-    const r = dewPointMixingRatioKgKg(20, 1000)!;
+    const r = mixingRatioFromDewPointKgKg(20, 1000);
     expect(deriveColumn({ ...base, humidity: { specificHumidityKgKg: Math.fround(r / (1 + r)) } }).msl.flags & STATUS_MASK).toBe(STATUS_VALID);
   });
   it('rejects missing and invalid humidity without a dry-air fallback', () => {
@@ -120,18 +100,12 @@ describe('dry column science', () => {
     expect(deriveColumn({ ...base, humidity: undefined as unknown as ColumnInput['humidity'] }).branch).toBe('unavailable');
   });
   it('admits physically possible warm saturated humidity above 0.1 kg/kg in either representation', () => {
-    const r = dewPointMixingRatioKgKg(60, 1000)!;
+    const r = mixingRatioFromDewPointKgKg(60, 1000);
     const specificHumidityKgKg = r / (1 + r);
     expect(specificHumidityKgKg).toBeGreaterThan(0.1);
     const dew = deriveColumn({ ...base, surfaceTemperatureC: 60, humidity: { dewPointC: 60 } });
     const specific = deriveColumn({ ...base, surfaceTemperatureC: 60, humidity: { specificHumidityKgKg } });
     expect(dew.msl.flags & STATUS_MASK).toBe(STATUS_VALID);
     expect(specific.thermalVelocityMps).toBeCloseTo(dew.thermalVelocityMps!, 12);
-  });
-  it('applies the 1.2 m/s threshold at peak and resolved top', () => {
-    expect(usableLiftDepthM(1000, 1.2 / LENSCHOW_F_MAX - 1e-6)).toBeNull();
-    expect(usableLiftDepthM(1000, 1.2 / LENSCHOW_F_MAX)).toBeCloseTo(312.5, 3);
-    expect(usableLiftDepthM(1000, 1.5)).toBe(1000);
-    expect(usableLiftDepthM(1000, 1)).toBeGreaterThan(312.5); expect(usableLiftDepthM(1000, 1)).toBeLessThan(1000);
   });
 });
