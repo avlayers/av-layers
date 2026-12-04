@@ -3,7 +3,6 @@ import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
-import { packsSupported } from './features/packs/pack-flag';
 import './styles/index.css';
 import './app-layout.css';
 import './features/controls/model-picker.css';
@@ -39,8 +38,7 @@ try {
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
   const app = createPreviewApp({
     services, handoff,
-    routePlanner: () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession })),
-    ...(packsSupported() ? { packPanel: () => import('./features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })) } : {})
+    routePlanner: () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }))
   });
   activeApp = app;
   render(<App store={app.store} commands={app.commands} />, root);

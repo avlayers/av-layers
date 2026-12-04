@@ -2,19 +2,19 @@
   /* The area a download takes: fixed on the screen, the map moves under it. */
   .packs-frame {
     position: absolute; z-index: 1; pointer-events: none;
-    top: 76px; left: 16px; right: 76px; bottom: calc(var(--dock-clearance, 160px) + 76px);
+    top: 76px; left: 16px; right: 76px; bottom: calc(var(--dock-clearance, 160px) + 80px);
     border: 2px solid var(--av-accent); border-radius: 10px; box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--av-scrim) 55%, transparent);
   }
   .packs-frame[data-off] { border-style: dashed; border-color: var(--av-text-muted); }
   .packs-sheet {
     position: absolute; z-index: 3; left: 50%; transform: translateX(-50%);
     bottom: calc(var(--dock-clearance, 160px) + 8px); width: min(420px, calc(100% - 16px));
-    display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 8px;
+    display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 6px;
     border: 1px solid var(--av-border); border-radius: 13px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     color: var(--av-text); font-size: 13px;
   }
   .packs-tool {
-    display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 40px; padding: 0 6px; list-style: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 6px; list-style: none;
     border: 0; border-radius: 8px; background: transparent; color: inherit; font: 700 12px/1 var(--av-font-sans); cursor: pointer;
   }
   .packs-tool::-webkit-details-marker { display: none; }
@@ -24,11 +24,16 @@
   .packs-count { font-variant-numeric: tabular-nums; }
   .packs-size { flex: 1 1 auto; min-width: 64px; text-align: right; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
   .packs-download {
-    height: 36px; padding: 0 14px; border: 1px solid var(--av-accent-border); border-radius: 8px;
+    height: 44px; padding: 0 16px; border: 1px solid var(--av-accent-border); border-radius: 8px;
     background: var(--av-accent); color: var(--av-accent-on); font: 750 13px/1 var(--av-font-sans); cursor: pointer;
   }
   .packs-download:disabled { opacity: var(--av-disabled); cursor: default; }
   .packs-menu { position: relative; }
+  /* No area yet: the slot stays, so nothing moves when the first lands. */
+  .packs-menu[data-empty] { visibility: hidden; }
+  .packs-close { margin-left: 8px; }
+  .packs-size[data-stale] { opacity: var(--av-disabled); }
+  .packs-size[data-tone="warn"] { color: var(--av-text-warn); }
   .packs-pop {
     position: absolute; z-index: 9; left: 0; bottom: calc(100% + 10px);
     display: flex; flex-direction: column; gap: 4px; width: min(300px, calc(100vw - 32px)); max-height: min(60vh, 420px); overflow-y: auto; padding: 6px;
@@ -37,12 +42,13 @@
   .packs-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
   .packs-list > li { display: flex; align-items: center; gap: 6px; min-height: 44px; }
   .packs-name {
-    flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 7px; background: transparent;
-    color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+    display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent;
+    color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; cursor: pointer;
   }
+  .packs-name > :first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .packs-through { flex: none; min-width: 48px; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
   @media (hover: hover) { .packs-name:hover { background: var(--av-surface-hover); } }
-  .packs-progress { flex: none; width: 64px; height: 4px; }
-  .packs-retry { height: 36px; border: 0; border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 13px/1 var(--av-font-sans); cursor: pointer; }
+  .packs-progress { flex: none; width: 48px; height: 4px; }
   .packs-storage { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .packs-storage > progress { flex: 1 1 auto; height: 4px; }
   .packs-storage[data-tone="warn"] { color: var(--av-text-warn); }
@@ -57,11 +63,12 @@
     content: ""; position: absolute; left: 4px; bottom: 3px; height: 3px; width: calc((100% - 8px) * var(--progress, 0)); border-radius: 2px; background: var(--av-accent);
   }
   .packs-button[aria-pressed="true"][data-progress]::after { background: var(--av-accent-on); }
+  .packs-button[data-tone="warn"]:not([aria-pressed="true"]) { color: var(--av-text-warn); }
   @media (max-width: 760px) {
     /* Download focus: the frame takes the map; the dock, Field row and top bar come back when it closes. */
     .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }
     [data-packs] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
-    .packs-frame { top: calc(env(safe-area-inset-top, 0px) + 16px); bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); }
+    .packs-frame { top: calc(env(safe-area-inset-top, 0px) + 16px); bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
     .packs-sheet { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
   }
 }

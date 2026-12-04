@@ -1,5 +1,5 @@
 import type { PreviewCommands } from '../../app/preview-commands';
-import { packsOpen, packsProgress } from '../../app/pack-wiring';
+import { packsFailed, packsOpen, packsProgress } from '../../app/pack-wiring';
 import { routeOpen } from '../../app/route-wiring';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
@@ -32,8 +32,8 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
       {packsSupported() ? (
         <button
           id="packs-button" type="button" class="rail-button packs-button glass" aria-pressed={packsOpen.value} aria-label="Download for offline"
-          data-progress={packsProgress.value === null ? undefined : ''} style={packsProgress.value === null ? undefined : { '--progress': packsProgress.value }}
-          disabled={forecast.mapFailed} onClick={commands.togglePacks}
+          data-progress={packsProgress.value === null ? undefined : ''} data-tone={packsFailed.value ? 'warn' : undefined} style={packsProgress.value === null ? undefined : { '--progress': packsProgress.value }}
+          onClick={commands.togglePacks}
         >
           <Glyph id="download" width={20} height={20} />
         </button>

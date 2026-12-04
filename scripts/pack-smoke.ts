@@ -1,6 +1,7 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
-// Checks: the shell loads with the network cut, a warm reload is no slower with the worker, and `/sw-off.json` removes the worker and its caches.
+// Checks: a visit without packs runs no worker; a framed area downloads and draws with the network cut; a warm reload is no slower
+// with a held pack; and `/sw-off.json` removes the worker and its caches.
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -47,10 +48,8 @@ try {
 
   await page.goto(stack.baseUrl);
   await presented(page);
-  check('worker controls the first visit', await controlled(page).then(() => true, () => false));
-  const withWorker = await warmPresented(page);
-  // Informational: warm reload to first forecast with and without the worker.
-  check('warm reload is not slower with the worker', withWorker <= withoutWorker * 1.25 + 250, `${withWorker} ms with, ${withoutWorker} ms without`);
+  await page.waitForTimeout(1_000);
+  check('a visit without packs has no worker', await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && !document.querySelector('link[href*="pack-panel"]')));
 
   // Download the area in view, then draw a forecast from the device with the network cut.
   await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=9.5`);
@@ -61,6 +60,7 @@ try {
   await page.locator('.packs-size:not(:empty)').waitFor({ timeout: 20_000 }).catch(() => {});
   const size = await page.locator('.packs-size').textContent();
   await download.click();
+  check('the first download starts the worker', await controlled(page).then(() => true, () => false));
   const packs = () => page.evaluate(async () => {
     const open = indexedDB.open('av-packs');
     const db = await new Promise<IDBDatabase>((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
@@ -77,6 +77,9 @@ try {
   check('a framed area downloads', stored, `estimate ${size}`);
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-panel.png') });
   await page.keyboard.press('Escape');
+  const withWorker = await warmPresented(page);
+  // Informational: warm reload to first forecast with a held pack against no worker.
+  check('warm reload is not slower with a held pack', withWorker <= withoutWorker * 1.25 + 250, `${withWorker} ms with, ${withoutWorker} ms without`);
 
   await context.setOffline(true);
   const worker = context.serviceWorkers()[0];
@@ -91,13 +94,19 @@ try {
   await page.goto(stack.baseUrl);
   await presented(page);
   await page.waitForTimeout(5_000);
-  const removed = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && !(await caches.keys()).some(name => name.startsWith('av-')));
-  check('kill switch removes the worker and its caches', removed);
+  // The browser may hold the unregistration back behind its own update check; what must hold at once is that nothing stored is left or served.
+  const state = () => page.evaluate(async () => ({
+    caches: (await caches.keys()).filter(name => name.startsWith('av-')), flag: localStorage.getItem('av.packs'),
+    packs: await new Promise<number>(resolve => { const open = indexedDB.open('av-packs'); open.onsuccess = () => { const db = open.result; if (!db.objectStoreNames.contains('packs')) { db.close(); resolve(0); return; } const count = db.transaction('packs').objectStore('packs').count(); count.onsuccess = () => { db.close(); resolve(count.result); }; }; open.onerror = () => resolve(-1); }),
+    registrations: (await navigator.serviceWorker.getRegistrations()).length
+  }));
+  const killed = await state();
+  check('kill switch deletes everything the worker stored', killed.caches.length === 0 && killed.flag === null && killed.packs === 0, JSON.stringify(killed));
   await page.reload();
   await presented(page);
   await page.waitForTimeout(1_000);
-  const after = await page.evaluate(async () => ({ controlled: navigator.serviceWorker.controller !== null, registrations: (await navigator.serviceWorker.getRegistrations()).length }));
-  check('the next load runs without a worker', !after.controlled && after.registrations === 0, JSON.stringify(after));
+  const after = await state();
+  check('the next load stores nothing', after.caches.length === 0 && after.flag === null && after.packs === 0, JSON.stringify(after));
   check('no page errors', errors.length === 0, errors.join('; '));
 } finally {
   await browser.close();

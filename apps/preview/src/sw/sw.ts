@@ -19,7 +19,7 @@ precache(self.__WB_MANIFEST);
 
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;
-const held = createHeldResponder({ store: () => store ??= openPackStore(), caches, fetch: (input, init) => fetch(input, init) });
+const held = createHeldResponder({ store: () => store ??= openPackStore().catch(error => { store = undefined; throw error; }), caches, fetch: (input, init) => fetch(input, init) });
 new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
 
 self.addEventListener('activate', event => {
@@ -39,9 +39,13 @@ async function killSwitch(): Promise<void> {
     const body = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
     if (body.off !== true) return;
     off = true;
-    for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
-    (await (store ??= openPackStore())).close();
+    // Emptied rather than only deleted: a page that holds the database open blocks its deletion.
+    const db = await (store ??= openPackStore());
+    await Promise.all([db.clear('tiles'), db.clear('packs'), db.clear('meta')]);
+    await held.refresh();
+    db.close(); store = undefined;
     indexedDB.deleteDatabase(PACK_DATABASE);
+    for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
     // Not awaited: the browser runs it after the update check it holds back while this event is open.
     void self.registration.unregister();
   } catch { /* unreachable or not JSON: the worker stays */ }
@@ -65,12 +69,13 @@ self.addEventListener('fetch', event => {
   if (off || request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin === API_ORIGIN) {
-    if (held.handles(url)) event.respondWith(held.respond(request, url));
+    // The downloader reads past the stored copies with `no-store`.
+    if (request.cache !== 'no-store' && held.handles(url)) event.respondWith(held.respond(request, url));
     return;
   }
   // Basemap, terrain and font hosts, and the app's own launch files: stored copies while a pack is held.
   if (url.origin !== self.location.origin || url.pathname.startsWith('/sites/')) {
-    if (request.mode !== 'navigate' && held.holdsAssets()) event.respondWith(held.asset(request));
+    if (request.mode !== 'navigate' && held.holdsAsset(request.url)) event.respondWith(held.asset(request));
     return;
   }
   if (request.mode === 'navigate') {

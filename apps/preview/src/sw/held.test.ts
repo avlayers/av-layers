@@ -5,7 +5,7 @@ import { createHeldResponder } from './held';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
-const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', expiresAtMs: EXPIRES, held: true, ...patch });
+const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', expiresAtMs: EXPIRES, throughMs: EXPIRES, held: true, ...patch });
 const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
 /** Chunk `tile` of 64 bytes, each byte the tile number. */
 const chunk = (tile: number) => new Uint8Array(64).fill(tile);
@@ -13,7 +13,7 @@ const chunk = (tile: number) => new Uint8Array(64).fill(tile);
 /** `caches` over a map of cache name to URL to body. */
 function cacheStorage(contents: Record<string, Record<string, string>> = {}, headers: Record<string, string> = {}) {
   return {
-    open: async (name: string) => ({ match: async (url: string) => contents[name]?.[url] === undefined ? undefined : new Response(contents[name]![url], { headers: { 'content-type': 'application/json', ...(url === headers.url ? headers : {}) } }) }) as unknown as Cache,
+    open: async (name: string) => ({ keys: async () => Object.keys(contents[name] ?? {}).map(url => ({ url })), match: async (url: string) => contents[name]?.[url] === undefined ? undefined : new Response(contents[name]![url], { headers: { 'content-type': 'application/json', ...(url === headers.url ? headers : {}) } }) }) as unknown as Cache,
     keys: async () => Object.keys(contents),
     delete: async (name: string) => delete contents[name]
   };
@@ -94,9 +94,6 @@ it('answers latest and the catalog from the network, and from the device when it
   await vi.waitFor(() => expect(slow).toHaveBeenCalled());
   await vi.advanceTimersByTimeAsync(1_500);
   expect(await (await pending).json()).toEqual({ held: true });
-  // The second call answers from the device without waiting.
-  expect(await (await get(held, latestUrl)).json()).toEqual({ held: true });
-  expect(slow).toHaveBeenCalledTimes(1);
 });
 
 it('picks each model\'s newest held run and re-reads the registry on refresh', async () => {
@@ -124,18 +121,36 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
 });
 
 it('answers basemap files from the device while a pack is held, and revalidates the ones marked for it', async () => {
-  const tile = 'https://tiles.test/v1/13/1/2.pbf', document = 'https://tiles.test/planet';
-  const caches = cacheStorage({ 'av-assets-v1': { [tile]: 'stored tile', [document]: 'stored document' } }, { url: document, 'x-av-revalidate': '1' });
+  const tile = 'https://tiles.test/v1/13/1/2.pbf', document = 'https://tiles.test/planet', other = 'https://tiles.test/v1/14/1/2.pbf';
+  const stored = { 'av-assets-v1': { [tile]: 'stored tile', [document]: 'stored document' } };
+  const caches = { ...cacheStorage(stored, { url: document, 'x-av-revalidate': '1' }) };
+  const open = caches.open;
+  caches.open = async (name: string) => ({ ...await open(name), keys: async () => Object.keys(stored[name as 'av-assets-v1'] ?? {}).map(url => ({ url })) }) as unknown as Cache;
   const online = vi.fn<typeof fetch>(async () => new Response('net')), held = responder(online, caches);
-  expect(held.holdsAssets()).toBe(true);
+  // Until the registry is read every file may be held.
+  expect(held.holdsAsset(other)).toBe(true);
   expect(await (await held.asset(new Request(tile))).text()).toBe('stored tile');
   expect(online).not.toHaveBeenCalled();
+  expect(held.holdsAsset(tile)).toBe(true);
+  expect(held.holdsAsset(other)).toBe(false);
   expect(await (await held.asset(new Request(document))).text()).toBe('net');
-  expect(await (await held.asset(new Request('https://tiles.test/v1/14/1/2.pbf'))).text()).toBe('net');
   expect(await (await responder(offline, caches).asset(new Request(document))).text()).toBe('stored document');
   // Without a held run nothing is intercepted.
   await db.clear('packs');
   const none = responder(online, caches);
   await none.asset(new Request(tile));
-  expect(none.holdsAssets()).toBe(false);
+  expect(none.holdsAsset(tile)).toBe(false);
+});
+
+it('does not take a slow answer for a dead network', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
+  const held = responder(slow), first = get(held, `${RUN}/data/f000/lift-2/7`);
+  await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect((await first).status).toBe(404);
+  const second = get(held, `${RUN}/data/f000/lift-2/7`);
+  await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(4_000);
+  await second;
 });

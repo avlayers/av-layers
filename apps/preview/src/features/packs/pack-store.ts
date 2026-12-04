@@ -7,6 +7,8 @@ export interface PackBuild {
   readonly buildId: string;
   readonly cycle: string;
   readonly expiresAtMs: number;
+  /** Valid time of the run's last stored hour. */
+  readonly throughMs: number;
   readonly held: boolean;
 }
 
@@ -49,7 +51,9 @@ export const openPackStore = (): Promise<PackStore> => openDB<Schema>(PACK_DATAB
     db.createObjectStore('tiles');
     db.createObjectStore('packs', { keyPath: 'id' });
     db.createObjectStore('meta');
-  }
+  },
+  // The kill switch deletes the database: let go of it.
+  blocking(_current, _blocked, event) { (event.target as IDBDatabase).close(); }
 });
 
 const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>

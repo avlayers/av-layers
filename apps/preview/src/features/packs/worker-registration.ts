@@ -1,14 +1,29 @@
+import { flagPacks, hasPacks } from './pack-flag';
+
 const PRESENTED_WAIT_MS = 15_000;
 
-async function register(): Promise<void> {
-  // The worker checks the same switch on every page load and removes itself; a switched-off worker is not registered again.
-  const off = await fetch('/sw-off.json', { cache: 'no-store' }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
-  if (!off) await navigator.serviceWorker.register('/sw.js');
+/** Removes the worker and its shell once the last pack is deleted. */
+export async function removeWorker(): Promise<void> {
+  for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
+  await caches.delete('av-shell-v1');
 }
 
-/** Registers the service worker of a production build once the first forecast is on screen (`av:presented`), or after `PRESENTED_WAIT_MS`. */
+/** Registers the worker unless `/sw-off.json` switched it off; the worker checks the same switch on every page load. */
+async function register(): Promise<void> {
+  const off = await fetch('/sw-off.json', { cache: 'no-store' }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
+  if (!off) { await navigator.serviceWorker.register('/sw.js'); return; }
+  // Switched off: the worker deletes what it stored; the page forgets its packs and removes the worker too.
+  flagPacks(false);
+  await removeWorker();
+}
+
+/**
+ * The service worker serves packs, so only a device that holds one runs it: a visit without packs
+ * has no worker, and pays nothing for one. Registers once the first forecast is on screen
+ * (`av:presented`), or after `PRESENTED_WAIT_MS`.
+ */
 export function registerWorkerWhenPresented(): void {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator) || !hasPacks()) return;
   let started = false;
   const start = () => {
     if (started) return;
@@ -20,3 +35,7 @@ export function registerWorkerWhenPresented(): void {
   const timer = setTimeout(start, PRESENTED_WAIT_MS);
   observer?.observe({ type: 'mark', buffered: true });
 }
+
+/** Registers the worker for a first download; it claims the page, so what downloads is served without a reload. */
+export const ensureWorker = (): Promise<void> => register();
+

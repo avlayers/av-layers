@@ -32,12 +32,12 @@ interface HeldResponder {
   /** Whether `respond` may answer `url`. False costs nothing: the request goes to the network untouched. */
   handles(url: URL): boolean;
   respond(request: Request, url: URL): Promise<Response>;
-  /** Whether packs may hold basemap, terrain and launch files; false sends those requests to the network untouched. */
-  holdsAssets(): boolean;
+  /** Whether a pack may hold the basemap, terrain or launch file `url`; false sends the request to the network untouched. */
+  holdsAsset(url: string): boolean;
   /** A stored pack file when there is one, the network otherwise. */
   asset(request: Request): Promise<Response>;
   /** Re-reads the registry after a pack changed. */
-  refresh(): void;
+  refresh(): Promise<unknown>;
 }
 
 /**
@@ -50,14 +50,23 @@ interface HeldResponder {
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number }): HeldResponder {
   const now = deps.now ?? Date.now;
   let held: Awaited<ReturnType<typeof heldBuilds>> | null = null, downUntil = 0;
-  const load = async () => (held = await heldBuilds(await deps.store(), now()));
-  let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; });
+  let loads = 0, assets: Set<string> | null = null;
+  // The latest call wins, whichever read finishes first.
+  const load = async () => {
+    const turn = ++loads, [next, keys] = await Promise.all([heldBuilds(await deps.store(), now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
+    if (turn === loads) { held = next; assets = next.builds.size ? new Set(keys.map(key => key.url)) : new Set(); }
+  };
+  let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Set(); });
 
-  /** `request` from the network within `waitMs`; `stored` on a failure, a timeout, a 5xx when `orOnError`, or while the network is known down. */
+  /**
+   * `request` from the network within `waitMs`; `stored` when it fails, takes longer, answers 5xx when
+   * `orOnError`, or failed within the last `NETWORK_DOWN_MS`. A slow answer is not a failure: the next request tries again.
+   */
   async function network(request: Request, waitMs: number, stored: () => Promise<Response>, orOnError = false): Promise<Response> {
     if (now() < downUntil) return stored();
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), waitMs);
-    const abort = () => controller.abort();
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, waitMs), abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
@@ -65,7 +74,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (!orOnError || response.status < 500) return response;
     } catch (error) {
       if (request.signal.aborted) throw error;
-      downUntil = now() + NETWORK_DOWN_MS;
+      if (!timedOut) downUntil = now() + NETWORK_DOWN_MS;
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
   }
@@ -79,7 +88,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     // Only models with a held run, each naming that run.
     const models = body.models.flatMap(entry => {
       const build = held!.latest.get(entry.model);
-      return build ? [{ ...entry, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
+      return build && build.expiresAtMs > now() ? [{ ...entry, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
     });
     return new Response(JSON.stringify({ ...body, models }), { headers: { 'content-type': 'application/json' } });
   }
@@ -101,23 +110,25 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       }
       const build = item && 'buildId' in item ? state.builds.get(item.buildId) : undefined;
       if (!build || !item) return deps.fetch(request);
-      if (item.type === 'tiles') {
-        const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
-        if (bytes) return new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
-      } else {
-        const hit = await cached(build, url);
-        if (hit) return hit;
-      }
+      // A stored copy that cannot be read is a miss: the network answers.
+      try {
+        if (item.type === 'tiles') {
+          const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
+          if (bytes) return new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+        } else {
+          const hit = await cached(build, url);
+          if (hit) return hit;
+        }
+      } catch { /* fall through */ }
       return network(request, RESOURCE_WAIT_MS, async () => notFound());
     },
-    holdsAssets: () => !held || held.builds.size > 0,
+    holdsAsset: url => assets?.has(url) ?? true,
     async asset(request) {
       await loading;
-      if (!held!.builds.size) return deps.fetch(request);
-      const hit = await (await deps.caches.open(ASSET_CACHE)).match(request.url, { ignoreVary: true });
+      const hit = assets!.has(request.url) ? await (await deps.caches.open(ASSET_CACHE)).match(request.url, { ignoreVary: true }).catch(() => undefined) : undefined;
       if (!hit) return deps.fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, DISCOVERY_WAIT_MS, async () => hit, true) : hit;
     },
-    refresh() { loading = load().catch(() => {}); }
+    refresh: () => loading = load().catch(() => {})
   };
 }
