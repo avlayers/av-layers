@@ -75,7 +75,7 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
   const point = from === null ? null : compassPoint(from);
   const label = mps === null ? 'Ground wind unavailable'
     : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
-  // The ring takes the gust's colour only where the gust stands out: the Windgram tile's rule.
+  // The ring takes the gust's colour only where the gust stands out from the ground wind.
   const face = windSwatch(mps), ring = gustStandsOut(mps && mps * KNOTS_PER_MPS, gust && gust * KNOTS_PER_MPS) ? windSwatch(gust) : face;
   return (
     <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
@@ -89,7 +89,7 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
       <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={ring ? { '--swatch-bg': ring.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
-      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 14.5 L28 7.2 L36 7.2 Z" stroke-width="0.8" />}
+      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
       <text x="32" y={gust === null ? 34 : 31.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
       {mps === null ? null : <text x="32" y={gust === null ? 42 : 38.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="47" class="rose-num" font-size="9">G{speed(gust, units)}</text>}
