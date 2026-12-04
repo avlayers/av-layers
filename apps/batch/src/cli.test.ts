@@ -8,7 +8,7 @@ import { BUILD_BUDGETS } from './capacity.js';
 
 const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn() }));
 vi.mock('./build.js', () => ({ buildProduct: fake.build }));
-vi.mock('./local-file.js', () => ({ readLocalFile: fake.read }));
+vi.mock('./local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('./local-file.js')>(), readLocalFile: fake.read }));
 vi.mock('./storage.js', () => ({ r2Storage: fake.storage }));
 import { runBatch } from './cli.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
