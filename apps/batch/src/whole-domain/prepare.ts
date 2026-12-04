@@ -6,6 +6,7 @@ import type { SparseTerrainRef } from '../terrain/sparse.js';
 import { MAX_PACKED_COLUMN_BYTES, wholeDomainSurfaceLayers } from './capacity.js';
 import { acquisitionSupport, loadBundledFineCoverage, stageFineCoverage, wholeDomainPlan, writeNativeCoverage } from './coverage.js';
 import { prepareWholeDomainTerrain, type WholeDomainTerrainOptions } from './terrain.js';
+import { toShared } from '../shared-memory.js';
 
 interface WholeDomainCoverage { mask: SparseCoverageMask; descriptor: SparseCoverageDescriptor; bytes: Uint8Array; hash: string }
 export type WholeDomainOptions = (WholeDomainTerrainOptions & { fine?: WholeDomainCoverage })
@@ -29,17 +30,9 @@ interface WholeDomainFrozenPlan {
 }
 
 function sharedFineCoverage(fine: WholeDomainCoverage): WholeDomainCoverage {
-  const bytes = (source: Uint8Array) => {
-    if (source.buffer instanceof SharedArrayBuffer) return source;
-    const result = new Uint8Array(new SharedArrayBuffer(source.byteLength)); result.set(source); return result;
-  };
-  const words = (source: Uint32Array) => {
-    if (source.buffer instanceof SharedArrayBuffer) return source;
-    const result = new Uint32Array(new SharedArrayBuffer(source.byteLength)); result.set(source); return result;
-  };
   const coverage = fine.mask.coverage;
-  return { ...fine, mask: { ...fine.mask, tiles: bytes(fine.mask.tiles), coverage: { ...coverage,
-    blockIds: words(coverage.blockIds), offsets: words(coverage.offsets), output: bytes(coverage.output), halo: bytes(coverage.halo) } } };
+  return { ...fine, mask: { ...fine.mask, tiles: toShared(fine.mask.tiles), coverage: { ...coverage,
+    blockIds: toShared(coverage.blockIds), offsets: toShared(coverage.offsets), output: toShared(coverage.output), halo: toShared(coverage.halo) } } };
 }
 
 /** Recipe identity input for a prepared whole domain. */
@@ -68,13 +61,7 @@ export async function prepareWholeDomain(options: {
     ? await prepareWholeDomainTerrain({ ...inputs, out: options.out, grid: plan.fine,
       coverage: fine.mask.coverage, coverageDescriptor: fine.bytes, signal: options.signal })
     : inputs.terrain;
-  const { required, active } = acquisitionSupport(plan, fine.mask.coverage, options.mask);
-  const layers = wholeDomainSurfaceLayers(options.product);
-  if (!layers.fine.length) throw new Error('Whole-domain product requires fine lift layers');
-  const sharedFine = sharedFineCoverage(fine);
-  const columns = preparePackedTerrainColumns(plan, sharedFine.mask.coverage, active, options.maxLevels, { maxBytes: MAX_PACKED_COLUMN_BYTES, clearanceFallback: 'unsupported', expectedGridHash: fine.descriptor.gridHash });
-  return { plan, nativeMask: options.mask, native, fine: sharedFine, terrain, requiredDonors: required, acquisitionActive: active,
-    columns, nativeSurfaceLayers: layers.native, fineSurfaceLayers: layers.fine };
+  return assemblePrepared(plan, options.mask, native, fine, terrain, options.product, options.maxLevels);
 }
 
 export async function loadFrozenWholeDomain(options: {
@@ -91,12 +78,16 @@ export async function loadFrozenWholeDomain(options: {
   if (!sameGrid(fine.mask.grid, plan.fine) || fine.descriptor.gridHash !== frozen.fineCoverage.gridHash || fine.descriptor.id !== frozen.fineCoverage.id || fine.descriptor.id !== product.coverageId || JSON.stringify(fine.descriptor.bounds) !== JSON.stringify(product.bounds) || fine.mask.maxZoom !== frozen.fineCoverage.maxZoom || fine.mask.maxZoom < product.maxNativeZoom || frozen.fineCoverage.maskKey !== `coverage/${fine.hash}/manifest.json`) throw new Error('Frozen fine coverage differs from its plan');
   const nativeGridHash = createHash('sha256').update(canonicalGridJson(plan.native)).digest('hex');
   if (!sameGrid(native.mask.grid, plan.native) || native.descriptor.gridHash !== nativeGridHash || native.mask.coverage.gridHash !== nativeGridHash || native.mask.maxZoom < product.maxNativeZoom || JSON.stringify(describeSparseCoverage(native.mask, product).descriptor) !== JSON.stringify(native.descriptor)) throw new Error('Frozen native coverage differs from its plan');
-  const nativeMask = denseCoverageMask(native.mask);
+  return assemblePrepared(plan, denseCoverageMask(native.mask), native, fine, frozen.terrain, product, options.maxLevels);
+}
+
+function assemblePrepared(plan: WholeDomainPrepared['plan'], nativeMask: CoverageMask, native: WholeDomainPrepared['native'], fine: WholeDomainCoverage, terrain: SparseTerrainRef, product: ProductDefinition, maxLevels: number): WholeDomainPrepared {
   const { required, active } = acquisitionSupport(plan, fine.mask.coverage, nativeMask);
   const layers = wholeDomainSurfaceLayers(product);
+  if (!layers.fine.length) throw new Error('Whole-domain product requires fine lift layers');
   const sharedFine = sharedFineCoverage(fine);
-  const columns = preparePackedTerrainColumns(plan, sharedFine.mask.coverage, active, options.maxLevels, { maxBytes: MAX_PACKED_COLUMN_BYTES, clearanceFallback: 'unsupported', expectedGridHash: fine.descriptor.gridHash });
-  return { plan, nativeMask, native, fine: sharedFine, terrain: frozen.terrain, requiredDonors: required, acquisitionActive: active,
+  const columns = preparePackedTerrainColumns(plan, sharedFine.mask.coverage, active, maxLevels, { maxBytes: MAX_PACKED_COLUMN_BYTES, clearanceFallback: 'unsupported', expectedGridHash: fine.descriptor.gridHash });
+  return { plan, nativeMask, native, fine: sharedFine, terrain, requiredDonors: required, acquisitionActive: active,
     columns, nativeSurfaceLayers: layers.native, fineSurfaceLayers: layers.fine };
 }
 
