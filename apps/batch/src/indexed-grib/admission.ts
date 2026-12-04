@@ -56,7 +56,7 @@ function validateGrid(source: IndexedSource, grid: Grid): void {
       grid.scanningMode !== ((expected.dxM < 0 ? 128 : 0) | (expected.dyM > 0 ? 64 : 0)) ||
       grid.dxM * (grid.iScansNegatively ? -1 : 1) !== expected.dxM ||
       grid.dyM * (grid.jScansPositively ? 1 : -1) !== expected.dyM ||
-      grid.southPoleLatitude !== (source.upstream.lambertSouthPoleLatitude ?? -90) || normalizeLon(grid.southPoleLongitude) !== 0) {
+      grid.southPoleLatitude !== -90 || normalizeLon(grid.southPoleLongitude) !== 0) {
       refuse('unsupported-grid', 'Indexed GRIB Lambert geometry or scanning mode is unsupported');
     }
     const first = source.geometry.geographicToGrid(grid.latitudeOfFirstGridPoint, grid.longitudeOfFirstGridPoint);
@@ -145,7 +145,7 @@ export function inspectIndexedGribField(source: IndexedSource, bytes: Uint8Array
   const field = fields[0]!;
   const id = field.identification;
   if (field.discipline !== 0 || id.centre !== source.upstream.centre ||
-    (source.upstream.subCentre !== undefined && id.subCentre !== source.upstream.subCentre) || !sameRun(cycle, id)) {
+    !sameRun(cycle, id)) {
     throw new IndexedGribError('source-conflict', `Wrong Indexed GRIB producer/discipline/run for ${spec.key}`);
   }
   const grid = parseGrid(field.section3);

@@ -21,20 +21,6 @@ export function describeCoverage(mask: CoverageMask, product: CoverageDefinition
   return { descriptor, bytes, hash: hash(bytes) };
 }
 
-/** Write once or prove equality. Repeated builds reuse the same immutable coverage object. */
-export async function writeCoverage(root: string, mask: CoverageMask, product: CoverageDefinition): Promise<string> {
-  const description = describeCoverage(mask, product), dir = join(root, coveragePrefix(description.hash));
-  await mkdir(dir, { recursive: true });
-  for (const [name, bytes] of [...names.map(name => [`${name}.bin`, mask[name]] as const), ['manifest.json', description.bytes] as const]) {
-    const path = join(dir, name);
-    try { await writeFile(path, bytes, { flag: 'wx' }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !Buffer.from(await readLocalFile(path, bytes.byteLength, bytes.byteLength)).equals(bytes)) throw error;
-    }
-  }
-  return description.hash;
-}
-
 async function readCoverageDirectory(dir: string): Promise<{ mask: CoverageMask; descriptor: CoverageDescriptor }> {
   const bytes = await readLocalFile(join(dir, 'manifest.json'), MAX_COVERAGE_DESCRIPTOR_BYTES);
   const descriptor = coverageDescriptorSchema.parse(parseBoundedJson(bytes));

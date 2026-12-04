@@ -1,5 +1,5 @@
 import { INDEXED_GRID, INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
-import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage, writeCoverage, writeSparseCoverage } from './coverage.js';
+import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage, writeSparseCoverage } from './coverage.js';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,23 +18,12 @@ let cachedIndexedCoverage: Promise<CoverageMask> | undefined;
 const indexedCoverage = () => cachedIndexedCoverage ??= loadCoverage(INDEXED_PRODUCT);
 
 describe('coverage integrity', () => {
-  it('uses identical bundled/published descriptors and rejects changed persisted bitsets', async () => {
+  it('describes the bundled coverage exactly', async () => {
     const mask = await indexedCoverage(), description = describeCoverage(mask, INDEXED_PRODUCT);
     const bundled = await readFile(new URL('../../../packages/contracts/coverage/manifest.json', import.meta.url));
     expect(bundled.equals(description.bytes)).toBe(true);
     const source = JSON.parse(await readFile(new URL('../../../packages/contracts/coverage/source.json', import.meta.url), 'utf8'));
-    const root = await tempRoot('coverage-format');
-    const hash = await writeCoverage(root, mask, INDEXED_PRODUCT);
-    expect(hash).toBe(description.hash);
-    expect(await writeCoverage(root, mask, INDEXED_PRODUCT)).toBe(hash);
-    for (const name of ['output', 'halo', 'tiles'] as const) {
-      expect(description.descriptor.files[name].sha256).toBe(source[name].sha256);
-      const path = join(root, 'coverage', hash, `${name}.bin`), changed = Uint8Array.from(mask[name]);
-      changed[0] ^= 1;
-      await writeFile(path, changed);
-      await expect(writeCoverage(root, mask, INDEXED_PRODUCT)).rejects.toThrow();
-      await writeFile(path, mask[name]);
-    }
+    for (const name of ['output', 'halo', 'tiles'] as const) expect(description.descriptor.files[name].sha256).toBe(source[name].sha256);
   });
   it('rejects incompatible grids, domains and targets above the coverage ceiling', async () => {
     const mask = await indexedCoverage();
