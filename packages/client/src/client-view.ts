@@ -1,5 +1,5 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
-import { KNOTS_PER_MPS, KPH_PER_MPS, MPH_PER_MPS, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
+import { KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
@@ -25,7 +25,7 @@ export function formatNumber(value: number, digits = 0): string {
 }
 
 export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {
-  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / 0.3048 : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
+  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / METRES_PER_FOOT : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
 }
 
 /** A climb rate in m/s, or ft/min in imperial; '—' without one. */
