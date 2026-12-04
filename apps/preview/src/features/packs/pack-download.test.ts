@@ -1,0 +1,250 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { GeographicBounds } from '@av/contracts/geometry';
+import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
+import { packTiles } from '@av/client/pack-plan';
+import { routePackReads } from '../../../../../packages/client/src/client-route';
+import { fixturePointSample } from '../../../../../tests/client-point-fixture';
+import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
+import { createHeldResponder } from '../../sw/held';
+import { VECTOR_TILEJSON_URL } from '../map/basemap';
+import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, PackQuotaError, readTiles, type PackStore } from './pack-store';
+
+const API = 'https://api.test', BOUNDS: GeographicBounds = [6, 45, 7, 46];
+const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000', B = '20261030T060000Z-11111111-1111-4111-8111-111111111111';
+const sha = 'a'.repeat(64), shards = [{ bytes: 1, count: 1 }];
+const manifests = new Map<string, ReturnType<typeof fixtureManifestV5>>();
+const manifestOf = (buildId: string, cycle = '2026-10-30T00:00:00.000Z') => manifests.get(buildId) ?? manifests.set(buildId, fixtureManifestV5({ buildId, cycle, mapData: { sha256: sha, bytes: 100 } })).get(buildId)!;
+const gridsOf = (manifest: ReturnType<typeof manifestOf>) => ({ native: manifest.surfaces.find(surface => surface.kind === 'native')!.grid, fine: manifest.surfaces.find(surface => surface.kind === 'fine')!.grid });
+const layoutOf = (manifest: ReturnType<typeof manifestOf>): FrameLayout => {
+  const { native, fine } = gridsOf(manifest);
+  return { version: 5, levels: 4, tileSize: 16, fineTileSize: 64, wind: shards, fine: shards,
+    overview: overviewStrides(native).map(stride => ({ stride, shards })), lift: liftOverviewStrides(fine).map(stride => ({ stride, shards })),
+    fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels: fieldStrides(native).map(stride => ({ stride })), shards }] };
+};
+
+/** `caches` held in memory. */
+function cacheStorage() {
+  const stores = new Map<string, Map<string, Response>>();
+  const storage = {
+    stores,
+    open: async (name: string) => {
+      const store = stores.get(name) ?? stores.set(name, new Map()).get(name)!;
+      return {
+        match: async (url: string) => store.get(url)?.clone(),
+        put: async (url: string, response: Response) => { store.set(url, response); },
+        keys: async () => [...store.keys()].map(url => ({ url })),
+        delete: async (url: string) => store.delete(url)
+      } as unknown as Cache;
+    },
+    keys: async () => [...stores.keys()],
+    delete: async (name: string) => stores.delete(name)
+  };
+  return storage as typeof storage & CacheStorage;
+}
+
+/** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
+function network(state: { buildId: string; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+  const seen: string[] = [], past: string[] = [];
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    seen.push(url);
+    if (init?.cache === 'no-store') past.push(url);
+    if (state.fail?.(url)) throw new TypeError('Failed to fetch');
+    const status = state.status?.(url);
+    if (status) return new Response(null, { status });
+    const manifest = manifestOf(state.buildId, state.cycle), root = `${API}/v1/models/gfs/runs/${state.buildId}`;
+    if (url === `${API}/v1/catalog`) return Response.json({ models: state.catalog ?? [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
+    if (url === `${API}/v1/models/gfs/latest?expand=manifest`) return Response.json(fixtureLatest(manifest, API));
+    if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
+    const chunk = /\/data\/[^/]+\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
+    if (url.startsWith(root) && chunk) {
+      const bytes = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS).find(tile => tile.kind === chunk[1])!.bytes;
+      const first = Number(chunk[2]), last = Number(chunk[3] ?? chunk[2]), body = new Uint8Array((last - first + 1) * bytes);
+      for (let tile = first; tile <= last; tile++) body.fill(tile % 251, (tile - first) * bytes, (tile - first + 1) * bytes);
+      return new Response(body);
+    }
+    if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
+    if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample(fixtureBuild({ buildId: state.buildId, mapData: { sha256: sha, bytes: 100 } }, API), url));
+    if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
+    if (url.startsWith(API)) return new Response(null, { status: 404 });
+    return new Response('asset');
+  });
+  return { fetchImpl, seen, past };
+}
+
+let db: PackStore;
+beforeEach(async () => { db = await openPackStore(); });
+afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
+
+const NOW = Date.parse('2026-10-30T00:30:00.000Z');
+const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
+const live = new AbortController().signal;
+
+it('takes the finest models that reach the area and a global one behind them', async () => {
+  const model = (name: string, dx: number, bounds: GeographicBounds, available = true) => ({ model: name, available, nominalDxMeters: dx, bounds, latestBuildId: 'b' });
+  const catalog = [model('global-fine', 13_000, [-180, -90, 180, 90]), model('global', 27_800, [-180, -55, 180, 65]), model('alps-1', 1_000, [5, 44, 8, 47]), model('alps-2', 2_000, [0, 40, 10, 50]),
+    model('alps-3', 3_000, [0, 40, 10, 50]), model('alps-4', 4_000, [0, 40, 10, 50]), model('down', 500, [0, 40, 10, 50], false), model('elsewhere', 500, [100, 0, 110, 10])];
+  const asked = async (bounds: GeographicBounds) => {
+    const net = network({ buildId: A, catalog }), pack = await createPack(db, { name: 'Area', bounds }, NOW);
+    await expect(syncPack(deps(net.fetchImpl), pack.id, live)).rejects.toThrow('latest 404');
+    return net.seen.flatMap(url => /models\/([^/]+)\/latest/.exec(url)?.[1] ?? []).sort();
+  };
+  expect(await asked(BOUNDS)).toEqual(['alps-1', 'alps-2', 'alps-3', 'global-fine']);
+  expect(await asked([150, -40, 151, -39])).toEqual(['global', 'global-fine']);
+});
+
+it('stores a run so the worker can serve it, and resumes without fetching what is stored', async () => {
+  const { fetchImpl, seen } = network({ buildId: A, fail: url => url.includes('/lift-') && seen.filter(item => item.includes('/lift-')).length > 3 });
+  const env = deps(fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
+  // Nothing is servable until every chunk is stored.
+  expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
+  const before = seen.length, first = new Set(seen);
+  const resumed = network({ buildId: A }), progress: number[] = [];
+  const done = await syncPack({ ...env, fetch: resumed.fetchImpl }, pack.id, live, ({ done: count, total }) => progress.push(count / total));
+  expect(done.builds).toEqual([expect.objectContaining({ model: 'gfs', buildId: A, held: true })]);
+  expect(progress.at(-1)).toBe(1);
+  // The resumed call fetched no chunk the first one stored.
+  const chunks = resumed.seen.filter(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url));
+  expect(chunks.filter(url => first.has(url)).length).toBeLessThanOrEqual(6);
+  expect(before).toBeGreaterThan(10);
+  // Every API read goes past the worker, so a failed chunk is never the worker's 404 for a chunk the device lacks.
+  expect(resumed.seen.filter(url => url.startsWith(API) && !resumed.past.includes(url))).toEqual([]);
+  const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frame = manifest.frames[0]!.id;
+  for (const tile of tiles) expect((await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
+  const cache = env.caches.stores.get(buildCache(A))!;
+  expect([...cache.keys()]).toEqual(expect.arrayContaining([`${API}/v1/models/gfs/latest?expand=manifest`, `${API}/v1/models/gfs/runs/${A}/data-layout`, `${API}/v1/models/gfs/runs/${A}/data/${frame}`]));
+  expect(await db.get('meta', 'catalog')).toContain(A);
+  const assets = env.caches.stores.get(ASSET_CACHE)!;
+  expect(await (await assets.get(VECTOR_TILEJSON_URL)!.clone().json() as { maxzoom: number }).maxzoom).toBe(13);
+  expect([...assets.keys()].some(url => url.startsWith('https://tiles.test/v1/13/'))).toBe(true);
+  expect([...assets.keys()].some(url => url.startsWith('https://app.test/sites/'))).toBe(true);
+});
+
+it('holds the old run until the new one is whole, then drops it', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const next = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z', fail: url => url.includes(`${B}/data/`) && url.includes('/fine/') });
+  await expect(syncPack({ ...env, fetch: next.fetchImpl }, pack.id, live)).rejects.toThrow();
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  const again = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z' });
+  await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live);
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([B]);
+  expect(env.caches.stores.has(buildCache(A))).toBe(false);
+  expect(await readTiles(db, A, manifestOf(A).frames[0]!.id, 'fine', 0, 0)).toBeNull();
+  // An up-to-date pack costs the catalog and the basemap document.
+  const idle = network({ buildId: B });
+  await syncPack({ ...env, fetch: idle.fetchImpl }, pack.id, live);
+  expect(idle.seen).toEqual([`${API}/v1/catalog`, VECTOR_TILEJSON_URL]);
+  expect((await db.get('packs', pack.id))?.builds[0]?.throughMs).toBe(Date.parse(manifestOf(B).frames.at(-1)!.validTime));
+});
+
+it('deletes a pack with everything it held, and reports a full device', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  await deletePack(env, pack.id);
+  expect(await db.count('tiles')).toBe(0);
+  expect([...env.caches.stores.keys()]).toEqual([]);
+  const full = cacheStorage();
+  full.open = async () => ({ match: async () => undefined, keys: async () => [], put: async () => { throw new DOMException('full', 'QuotaExceededError'); } }) as unknown as Cache;
+  const second = await createPack(db, { id: 'full', name: 'Full', bounds: BOUNDS }, NOW);
+  await expect(syncPack(deps(network({ buildId: A }).fetchImpl, full), second.id, live)).rejects.toBeInstanceOf(PackQuotaError);
+});
+
+it('stops every lane on the first failure', async () => {
+  const net = network({ buildId: A, status: url => url.includes('/lift-') ? 500 : undefined });
+  const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('500');
+  const after = net.seen.length;
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(net.seen.length).toBe(after);
+});
+
+it('fetches a span the API lacks chunk by chunk, and holds the run without the absent ones', async () => {
+  const manifest = manifestOf(A), frame = manifest.frames[0]!.id, tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS);
+  const absent = tiles.find(tile => tile.kind.startsWith('overview-'))!;
+  // The absent chunk answers 404, and so does any span that covers it.
+  const net = network({ buildId: A, status: url => {
+    const chunk = /\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
+    return chunk && chunk[1] === absent.kind && Number(chunk[2]) <= absent.tile && absent.tile <= Number(chunk[3] ?? chunk[2]) ? 404 : undefined;
+  } });
+  const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  expect((await syncPack(env, pack.id, live)).builds[0]).toMatchObject({ held: true });
+  expect(await readTiles(db, A, frame, absent.kind, absent.tile, absent.tile)).toBeNull();
+  for (const tile of tiles) if (tile !== absent) expect((await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
+});
+
+it('leaves a pack deleted mid-download deleted', async () => {
+  let deleted = false;
+  const net = network({ buildId: A });
+  const env = deps(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!deleted && String(input).includes('/fine/')) { deleted = true; await deletePack(env, 'alps'); }
+    return net.fetchImpl(input, init);
+  }) as typeof fetch);
+  await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, 'alps', live)).rejects.toThrow('changed');
+  expect(await db.count('packs')).toBe(0);
+});
+
+it('holds the forecasts when the basemap host is down', async () => {
+  const net = network({ buildId: A, fail: url => url === VECTOR_TILEJSON_URL });
+  const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+});
+
+it('stores the forecast of a launch inside the pack, and the worker answers any page of it', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl), launch = { lat: 45.5, lon: 6.5 };
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS, points: [launch] }, NOW);
+  await syncPack(env, pack.id, live);
+  const asked = net.seen.filter(url => url.includes('/sample?'));
+  expect(asked.length).toBeGreaterThan(0);
+  const held = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
+  // A page the download never asked for: two frames, two of the layers.
+  const layers = new URL(asked[0]!).searchParams.get('layers')!.split(',').slice(0, 2), frames = manifestOf(A).frames.slice(1, 3).map(frame => frame.id);
+  const url = `${API}/v1/models/gfs/runs/${A}/sample?lat=${launch.lat}&lon=${launch.lon}&frame=${frames.join('%2C')}&layers=${layers.join('%2C')}`;
+  const answer = await held.respond(new Request(url), new URL(url));
+  expect(answer.status).toBe(200);
+  expect(await answer.json()).toEqual(fixturePointSample(fixtureBuild({ buildId: A, mapData: { sha256: sha, bytes: 100 } }, API), url));
+  // Another place is not held.
+  const elsewhere = url.replace('lat=45.5', 'lat=45.6');
+  expect((await held.respond(new Request(elsewhere), new URL(elsewhere))).status).toBe(404);
+  // A second sync asks for nothing more.
+  const again = network({ buildId: A });
+  await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live);
+  expect(again.seen.filter(item => item.includes('/sample?'))).toEqual([]);
+});
+
+it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
+  const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);
+  await syncPack(env, pack.id, live);
+  const build = fixtureBuild({ buildId: A, mapData: { sha256: sha, bytes: 100 } }, API), frame = build.manifest.frames.at(-1)!.id;
+  const along = Array.from({ length: 401 }, (_, step) => ({ lat: 45.2 + 0.6 * step / 400, lon: 6.2 + 0.6 * step / 400 }));
+  const wanted = routePackReads(build, along.map(point => ({ ...point, frame }))).packs;
+  expect(wanted.length).toBeGreaterThan(0);
+  for (const { block, day } of wanted) expect(net.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
+
+  await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true });
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  const wider = network({ buildId: A }), during: string[][] = [];
+  const watched = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (/\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(String(input)) && !during.length) during.push([...(await heldBuilds(db, NOW)).builds.keys()]);
+    return wider.fetchImpl(input, init);
+  }) as typeof fetch;
+  const moved = await syncPack({ ...env, fetch: watched }, pack.id, live);
+  expect(during).toEqual([[A]]);
+  expect(moved).toMatchObject({ moved: false, builds: [{ buildId: A, held: true }] });
+  expect(wider.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(true);
+});
+
+it('keeps the held run of a model the catalog lists as unavailable', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const down = network({ buildId: A, catalog: [{ model: 'gfs', available: false, bounds: [-180, -55, 180, 65] }] });
+  await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  expect(await db.count('tiles')).toBeGreaterThan(0);
+});

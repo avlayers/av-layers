@@ -8,6 +8,7 @@ import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
+import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog } from '../features/sites/site-catalog';
@@ -40,6 +41,8 @@ import { reportLiftFallback } from './lift-fallback-report';
 import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
+import { createPackWiring } from './pack-wiring';
+import { packsSupported } from '../features/packs/pack-flag';
 import { createRouteWiring } from './route-wiring';
 import type { RoutePlannerModule } from '../features/route/route-types';
 
@@ -73,6 +76,7 @@ export function createPreviewApp(options: {
 
   function start(root: HTMLElement): void {
     if (live.map || state.destroyed) return;
+    registerWorkerWhenPresented();
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
@@ -305,7 +309,7 @@ export function createPreviewApp(options: {
       },
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
-      route: { escape: () => live.route?.escape() ?? false, key: event => live.route?.key(event) ?? false }
+      route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false }
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
     if (timeInput) {
@@ -326,6 +330,9 @@ export function createPreviewApp(options: {
       // A shared route opens with the sender's view, or fits the map when the link has none.
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }
+    // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
+    if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
+      launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
     reticle = installMapReticle(map, {
       read: (lat, lon) => overlay.readAt(lat, lon), hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,

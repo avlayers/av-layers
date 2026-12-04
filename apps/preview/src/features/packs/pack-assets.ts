@@ -1,0 +1,60 @@
+import type { GeographicBounds } from '@av/contracts/geometry';
+import { DEM_MAX_ZOOM, DEM_TILES, GLYPHS_URL, SPRITE_URL } from '../map/basemap';
+import { SITE_TILES } from '../sites/site-tiles';
+
+/** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
+const PACK_VECTOR_MAX_ZOOM = 13;
+/** OpenFreeMap asks offline downloads to stay under 3,000 tiles (https://openfreemap.org/tos/). */
+const PACK_MAX_VECTOR_TILES = 2_500;
+const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Italic', 'Noto Sans Bold'];
+/** Latin, Latin Extended, Greek and Cyrillic, and general punctuation: the labels of the regions with launches. */
+const GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
+/** Mean stored bytes of a vector and a terrain tile, measured on a 60 km square (docs/preview-performance.md). */
+const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 134_000;
+
+const column = (lon: number, zoom: number): number => Math.min(2 ** zoom - 1, Math.max(0, Math.floor((lon + 180) / 360 * 2 ** zoom)));
+const row = (lat: number, zoom: number): number => {
+  const y = (1 - Math.asinh(Math.tan(Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180)) / Math.PI) / 2;
+  return Math.min(2 ** zoom - 1, Math.max(0, Math.floor(y * 2 ** zoom)));
+};
+
+/** Web Mercator tiles of `zoom` that touch `bounds`, `margin` tiles wider on each side. A box across the antimeridian wraps. */
+function tilesIn(bounds: GeographicBounds, zoom: number, margin = 0): Array<[z: number, x: number, y: number]> {
+  const [west, south, east, north] = bounds, size = 2 ** zoom, tiles: Array<[number, number, number]> = [];
+  const y0 = Math.max(0, row(north, zoom) - margin), y1 = Math.min(size - 1, row(south, zoom) + margin);
+  let x0 = column(west, zoom) - margin, x1 = column(east, zoom) + margin;
+  if (west > east) x1 += size;
+  if (x1 - x0 >= size) { x0 = 0; x1 = size - 1; }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tiles.push([zoom, ((x % size) + size) % size, y]);
+  return tiles;
+}
+
+const pyramid = (bounds: GeographicBounds, maxZoom: number, margin: number) => Array.from({ length: maxZoom + 1 }, (_, zoom) => tilesIn(bounds, zoom, margin)).flat();
+const fill = (template: string, [z, x, y]: [number, number, number]) => template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+
+/** Vector tiles a pack of `bounds` holds, as `[z, x, y]`: zooms 0 to `PACK_VECTOR_MAX_ZOOM`, fewer for a box whose pyramid would pass `PACK_MAX_VECTOR_TILES`. */
+const vectorTiles = (bounds: GeographicBounds): Array<[number, number, number]> => pyramid(bounds, vectorMaxZoom(bounds), 0);
+/** The deepest basemap zoom a pack of `bounds` holds. */
+export function vectorMaxZoom(bounds: GeographicBounds): number {
+  for (let zoom = PACK_VECTOR_MAX_ZOOM; ; zoom--) if (zoom === 0 || pyramid(bounds, zoom, 0).length <= PACK_MAX_VECTOR_TILES) return zoom;
+}
+/** Terrain tiles a pack of `bounds` holds: one tile of margin, since relief and the route profile read past the view's edge. */
+const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_MAX_ZOOM, 1);
+
+/** Bytes the basemap and terrain of a pack take, before download. */
+export const estimateAssetBytes = (bounds: GeographicBounds): number => vectorTiles(bounds).length * VECTOR_TILE_BYTES + terrainTiles(bounds).length * TERRAIN_TILE_BYTES;
+
+/**
+ * Every static URL a pack of `bounds` needs beside forecasts: basemap tiles from the TileJSON's
+ * `vectorTemplate`, terrain, launches, and the fonts, sprite and search index every pack shares.
+ */
+export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, origin: string): string[] {
+  const sites = tilesIn(bounds, 6).map(([, x, y]) => x * 64 + y).filter(key => (SITE_TILES.keys as readonly number[]).includes(key));
+  return [
+    ...vectorTiles(bounds).map(tile => fill(vectorTemplate, tile)),
+    ...terrainTiles(bounds).map(tile => fill(DEM_TILES[0]!, tile)),
+    ...sites.map(key => `${origin}/sites/${SITE_TILES.version}/${key}.json`), `${origin}/sites/${SITE_TILES.version}/index.json`,
+    ...FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range))),
+    ...['.json', '.png', '@2x.json', '@2x.png'].map(suffix => `${SPRITE_URL}${suffix}`)
+  ];
+}

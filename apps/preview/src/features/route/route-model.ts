@@ -7,6 +7,8 @@ export interface Turnpoint {
   readonly name?: string;
 }
 
+/** Where the planner keeps the route it last held, encoded as `encodeRoute` writes it. */
+export const ROUTE_KEY = 'av.route.v1';
 export const MAX_TURNPOINTS = 30;
 export const MAX_ROUTE_M = 500_000;
 export const DEFAULT_SPEED_KMH = 20;

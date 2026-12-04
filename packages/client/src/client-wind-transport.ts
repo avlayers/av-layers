@@ -23,7 +23,8 @@ export interface WindTransportOptions {
  * in flight and a background one 4, under the scheduler's 24 active and 64 queued.
  */
 const FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
-const spanStripe = (bytes: number) => 2 ** Math.floor(Math.log2(Math.max(1, Math.min(WIND_SPAN_MAX_TILES, Math.floor(WIND_SPAN_MAX_BYTES / bytes)))));
+/** Tiles per aligned span stripe for chunks of `bytes` bytes. */
+export const spanStripe = (bytes: number): number => 2 ** Math.floor(Math.log2(Math.max(1, Math.min(WIND_SPAN_MAX_TILES, Math.floor(WIND_SPAN_MAX_BYTES / bytes)))));
 /** Cancel reason for a queued request moved behind newer work; it re-runs without spending a retry. */
 const DEMOTED_REQUEST = new Error('Demoted wind request');
 
@@ -131,8 +132,10 @@ export class WindTransport implements WindOwner {
   /**
    * Hold, fetch and decode `rawTasks` under `root`. Adjacent tiles coalesce into span requests
    * when the server supports them. Returns every task's decoded chunk once all fills settle.
+   * With `allowMissing`, chunks the server does not have (404) are left out of the result
+   * while at least one chunk loads: a view at the edge of what a device holds draws the rest.
    */
-  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
+  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView, allowMissing = false): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
     const admission = this.cache.horizonCost(root, rawTasks, 1);
     if (admission.resource) throw new WindCapacityError(undefined, admission.resource);
     const coalesce = (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
@@ -146,6 +149,7 @@ export class WindTransport implements WindOwner {
     const batches: Array<typeof tasks> = [];
     for (const item of coalesce ? [...tasks].sort((a, b) => a.kind.localeCompare(b.kind) || a.tile - b.tile) : tasks) {
       if (item.entry.used !== null || item.entry.pending) continue;
+      item.entry.missing = false;
       const batch = batches.at(-1), first = batch?.[0], last = batch?.at(-1);
       if (coalesce && first && last && first.kind === item.kind && last.tile + 1 === item.tile
         && Math.floor(item.tile / spanStripe(item.bytes)) === Math.floor(first.tile / spanStripe(item.bytes))) batch!.push(item);
@@ -179,10 +183,14 @@ export class WindTransport implements WindOwner {
             else if (used !== 'retry-single') this.cache.recordSpanResult(true);
           }
           if (used === 'unsupported-span' || used === 'retry-single') {
-            for (const item of batch) check(await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner), item.bytes);
+            for (const item of batch) {
+              const single = await this.read(`${root}/${item.kind}/${item.tile}`, 'application/octet-stream', [item.entry], owner);
+              if (single === null && allowMissing) item.entry.missing = true;
+              else check(single, item.bytes);
+            }
           } else check(used, entries.length * first.bytes);
-          for (const item of batch) item.entry.decoded = decode(item.kind, item.entry.bytes);
-          for (const item of batch) item.entry.used = item.bytes;
+          for (const item of batch) if (!item.entry.missing) item.entry.decoded = decode(item.kind, item.entry.bytes);
+          for (const item of batch) if (!item.entry.missing) item.entry.used = item.bytes;
           return entries.length * first.bytes;
         } catch (error) { failure ??= error; throw error; }
       });
@@ -202,7 +210,12 @@ export class WindTransport implements WindOwner {
       throw error;
     }
     signal.throwIfAborted();
-    return tasks.map(({ kind, tile, bytes, entry }) => {
+    const present = tasks.filter(item => !item.entry.missing);
+    if (present.length < tasks.length) {
+      for (const item of tasks) if (item.entry.missing) this.release(item.entry);
+      if (!allowMissing || !present.length) { for (const item of present) this.release(item.entry); throw new Error('Numeric chunk missing'); }
+    }
+    return present.map(({ kind, tile, bytes, entry }) => {
       entry.decoded ??= decode(kind, entry.bytes);
       entry.used = entry.bytes.length;
       return { kind, tile, bytes, decoded: entry.decoded };

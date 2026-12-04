@@ -398,7 +398,8 @@ export class WindDataSource {
 
     const fetchTasks = async (tasks: WindChunkTask[], targetOverview?: Overview) => {
       const decode = (kind: string, bytes: Uint8Array) => validateChunk(kind, bytes, descriptor.tileSize, descriptor.levels, !!targetOverview, planarChunks(descriptor));
-      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode)) {
+      // Native detail needs every chunk, so a view past what the device holds falls back to the overview, which draws what it has.
+      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview)) {
         if (chunk.kind === 'wind') wind.set(chunk.tile, chunk.decoded as PackedWindChunk);
         else if (targetOverview) targetOverview.modes.get(mode)!.set(chunk.tile - mode * targetOverview.tileCount, chunk.decoded as DataView);
         else fineData.set(chunk.tile, chunk.decoded as DataView);
@@ -530,7 +531,7 @@ export class WindDataSource {
     if (!loading) {
       const layout = windOverviewLayout(current.native, overview.stride), kind = `overview-${overview.stride}`;
       const tasks = overview.tiles.map(tile => ({ kind, tile: overviewChunkId(mode, tile, overview.tileCount), bytes: layout.chunkBytes }));
-      const fetch = () => this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (_, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true));
+      const fetch = () => this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (_, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true);
       loading = fetch().catch(error => {
         // A full budget still holds the heights this one replaces: give them back and ask once more.
         // Only the height asked for last may do that: an older fetch still in flight must not evict the one in use.

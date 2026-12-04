@@ -14,7 +14,7 @@ export default {
       project: ['src/**/*.ts!']
     },
     'apps/preview': {
-      entry: ['src/index.tsx!', 'src/env.d.ts!', 'src/windgram-fixtures.ts!', 'src/features/raster/tile-remap.worker.ts!', 'lift-map-check.ts!'],
+      entry: ['src/index.tsx!', 'src/env.d.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'src/features/raster/tile-remap.worker.ts!', 'lift-map-check.ts!'],
       project: ['src/**/*.{ts,tsx}!', '*.ts!']
     },
     'packages/*': { project: ['src/**/*.ts!', '!src/windgram-test-fixture.ts!'] }

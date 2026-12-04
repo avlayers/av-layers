@@ -57,6 +57,15 @@ export default tseslint.config(
     }
   },
   {
+    // Features request URLs; only the service worker and the pack feature know where bytes are stored (docs/decisions/0006-service-worker.md).
+    files: ['packages/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
+    ignores: ['apps/preview/src/sw/**', 'apps/preview/src/features/packs/**'],
+    rules: {
+      'no-restricted-globals': ['error', 'caches', 'indexedDB'],
+      'no-restricted-properties': ['error', { object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }]
+    }
+  },
+  {
     files: ['packages/{windgram,client}/src/**/*.ts'],
     ignores: ['**/*.test.ts'],
     rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }

@@ -1,0 +1,193 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildCache, heldBuilds, openPackStore, readTiles, storedTiles, sweepPackStore, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { createHeldResponder } from './held';
+
+const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
+const EXPIRES = Date.now() + 3_600_000;
+const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', expiresAtMs: EXPIRES, throughMs: EXPIRES, held: true, ...patch });
+const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
+/** Chunk `tile` of 64 bytes, each byte the tile number. */
+const chunk = (tile: number) => new Uint8Array(64).fill(tile);
+
+/** `caches` over a map of cache name to URL to body. */
+function cacheStorage(contents: Record<string, Record<string, string>> = {}, headers: Record<string, string> = {}) {
+  return {
+    open: async (name: string) => ({ keys: async () => Object.keys(contents[name] ?? {}).map(url => ({ url })), match: async (url: string) => contents[name]?.[url] === undefined ? undefined : new Response(contents[name]![url], { headers: { 'content-type': 'application/json', ...(url === headers.url ? headers : {}) } }) }) as unknown as Cache,
+    keys: async () => Object.keys(contents),
+    delete: async (name: string) => delete contents[name]
+  };
+}
+
+let db: PackStore;
+beforeEach(async () => {
+  db = await openPackStore();
+  await db.put('packs', pack([build()]));
+  await writeTiles(db, 'build-a', 'f000', 'lift-2', 4, new Uint8Array([...chunk(4), ...chunk(5), ...chunk(6)]), 64);
+});
+afterEach(async () => { vi.useRealTimers(); db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
+
+const responder = (fetchImpl: typeof fetch, caches = cacheStorage(), now?: () => number) => createHeldResponder({ store: async () => db, caches, fetch: fetchImpl, ...(now ? { now } : {}) });
+const get = (held: ReturnType<typeof responder>, url: string) => held.respond(new Request(url), new URL(url));
+const offline: typeof fetch = async () => { throw new TypeError('Failed to fetch'); };
+
+it('answers a held chunk and a held span with the bytes the API sends', async () => {
+  const network = vi.fn(offline), held = responder(network);
+  const single = await get(held, `${RUN}/data/f000/lift-2/5`), span = await get(held, `${RUN}/data/f000/lift-2/4-6`);
+  expect(new Uint8Array(await single.arrayBuffer())).toEqual(chunk(5));
+  expect(new Uint8Array(await span.arrayBuffer())).toEqual(new Uint8Array([...chunk(4), ...chunk(5), ...chunk(6)]));
+  for (const [response, bytes] of [[single, 64], [span, 192]] as const) {
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/octet-stream');
+    expect(response.headers.get('content-length')).toBe(String(bytes));
+    expect(response.headers.get('content-encoding')).toBeNull();
+  }
+  expect(network).not.toHaveBeenCalled();
+});
+
+it('sends a partly held span to the network, and answers 404 when the network fails', async () => {
+  const online = vi.fn<typeof fetch>(async () => new Response('net'));
+  expect(await (await get(responder(online), `${RUN}/data/f000/lift-2/5-7`)).text()).toBe('net');
+  const down = vi.fn(offline), held = responder(down);
+  const missing = await get(held, `${RUN}/data/f000/lift-2/5-7`);
+  expect(missing.status).toBe(404);
+  expect(await missing.json()).toMatchObject({ title: 'unknown-resource', status: 404 });
+  // Each request for what the device lacks tries the network: one failure does not answer for the next.
+  expect((await get(held, `${RUN}/data/f000/lift-2/7`)).status).toBe(404);
+  expect(down).toHaveBeenCalledTimes(2);
+});
+
+it('leaves builds the device does not hold to the network', async () => {
+  await db.put('packs', pack([build({ buildId: 'loading', held: false }), build({ buildId: 'expired', expiresAtMs: Date.now() - 1 })], 'other'));
+  const held = responder(offline);
+  await get(held, `${RUN}/data/f000/lift-2/5`);
+  for (const id of ['loading', 'expired', 'unknown']) expect(held.handles(new URL(`${API}/v1/models/gfs/runs/${id}/data/f000/lift-2/5`))).toBe(false);
+  expect(held.handles(new URL(`${API}/v1/models/icon-eu/latest?expand=manifest`))).toBe(false);
+  expect(held.handles(new URL(`${RUN}/sample?lat=1&lon=2`))).toBe(true);
+  expect(held.handles(new URL('https://api.test/healthz'))).toBe(false);
+});
+
+it('serves a held build\'s cached responses, and 404 for the rest when offline', async () => {
+  const caches = cacheStorage({ [buildCache('build-a')]: { [`${RUN}/data-layout`]: '{"layout":1}', [`${RUN}/profile?lat=1&lon=2`]: '{"profile":1}' } });
+  const held = responder(offline, caches);
+  expect(await (await get(held, `${RUN}/data-layout`)).json()).toEqual({ layout: 1 });
+  expect(await (await get(held, `${RUN}/profile?lat=1&lon=2`)).json()).toEqual({ profile: 1 });
+  expect((await get(held, `${RUN}/profile?lat=3&lon=4`)).status).toBe(404);
+});
+
+it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: '{"held":true}' } });
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
+  expect(await (await get(responder(async () => new Response('{"live":true}'), caches), latestUrl)).json()).toEqual({ live: true });
+  for (const failing of [offline, (async () => new Response('down', { status: 503 })) as typeof fetch]) {
+    const held = responder(failing, caches);
+    expect(await (await get(held, latestUrl)).json()).toEqual({ held: true });
+    expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().expiresAtMs).toISOString() }] });
+  }
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
+  const held = responder(slow, caches), pending = get(held, latestUrl);
+  await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(await (await pending).json()).toEqual({ held: true });
+});
+
+it('serves the run most packs hold, so a refresh that reached one pack leaves the others drawing', async () => {
+  const newer = build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' });
+  await db.put('packs', pack([build(), newer], 'refreshed'));
+  await db.put('packs', pack([build()], 'waiting'));
+  await db.put('packs', pack([build({ held: false, buildId: 'build-b', cycle: newer.cycle })]));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  await sweepPackStore(db, cacheStorage());
+  expect((await db.get('packs', 'refreshed'))?.builds).toHaveLength(2);
+  // Once every pack holds the newer run it is served, and the older one goes.
+  for (const id of ['pack', 'waiting']) await db.put('packs', pack([build(), newer], id));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-b');
+  await sweepPackStore(db, cacheStorage());
+  expect((await db.getAll('packs')).map(item => item.builds.map(held => held.buildId))).toEqual([['build-b'], ['build-b'], ['build-b']]);
+});
+
+it('replaces a run corrected within its cycle, and keeps one run beside the served one in a pack that ran ahead', async () => {
+  const fixed = build({ buildId: 'build-a2' }), later = [build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' }), build({ buildId: 'build-c', cycle: '2026-12-04T00:00:00.000Z' })];
+  await db.put('packs', pack([build(), fixed]));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a2');
+  await db.put('packs', pack([build(), ...later], 'ahead'));
+  await db.put('packs', pack([build()]));
+  await sweepPackStore(db, cacheStorage());
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  expect((await db.get('packs', 'ahead'))?.builds.map(held => held.buildId)).toEqual(['build-a', 'build-c']);
+});
+
+it('serves the run most packs hold when they share none, the same one before and after a sweep', async () => {
+  const fixed = build({ buildId: 'build-a2' }), stale = build({ buildId: 'build-0', cycle: '2026-12-03T06:00:00.000Z' });
+  await db.put('packs', pack([stale, build()], 'second'));
+  await db.put('packs', pack([fixed], 'third'));
+  // Two packs hold `build-a`, one only its correction.
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  await sweepPackStore(db, cacheStorage());
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  await db.delete('packs', 'pack');
+  const before = (await heldBuilds(db)).latest.get('gfs')?.buildId;
+  await sweepPackStore(db, cacheStorage());
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe(before);
+});
+
+it('picks each model\'s newest held run and re-reads the registry on refresh', async () => {
+  const held = responder(offline);
+  await get(held, `${RUN}/data/f000/lift-2/5`);
+  await db.put('packs', pack([build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' })], 'second'));
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-b/data-layout`))).toBe(false);
+  held.refresh();
+  await get(held, `${RUN}/data/f000/lift-2/5`);
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-b/data-layout`))).toBe(true);
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-b');
+});
+
+it('sweeps chunks and caches of unlisted builds and drops expired runs', async () => {
+  await writeTiles(db, 'orphan', 'f000', 'fine', 0, chunk(1), 64);
+  await writeTiles(db, 'build-ab', 'f000', 'fine', 0, chunk(1), 64);
+  await db.put('packs', pack([build({ buildId: 'old', expiresAtMs: Date.now() - 1 })], 'stale'));
+  await writeTiles(db, 'old', 'f000', 'fine', 0, chunk(1), 64);
+  const contents = { [buildCache('build-a')]: {}, [buildCache('orphan')]: {}, 'av-assets-v1': {} }, caches = cacheStorage(contents);
+  await sweepPackStore(db, caches);
+  expect(await readTiles(db, 'build-a', 'f000', 'lift-2', 4, 6)).toHaveLength(192);
+  for (const id of ['orphan', 'build-ab', 'old']) expect(await storedTiles(db, id, 'f000', 'fine', 0, 0)).toEqual(new Set());
+  expect(Object.keys(contents).sort()).toEqual(['av-assets-v1', buildCache('build-a')].sort());
+  expect((await db.get('packs', 'stale'))?.builds).toEqual([]);
+});
+
+it('answers basemap files from the device while a pack is held, and revalidates the ones marked for it', async () => {
+  const tile = 'https://tiles.test/v1/13/1/2.pbf', document = 'https://tiles.test/planet', other = 'https://tiles.test/v1/14/1/2.pbf';
+  const stored = { 'av-assets-v1': { [tile]: 'stored tile', [document]: 'stored document' } };
+  const caches = { ...cacheStorage(stored, { url: document, 'x-av-revalidate': '1' }) };
+  const open = caches.open;
+  caches.open = async (name: string) => ({ ...await open(name), keys: async () => Object.keys(stored[name as 'av-assets-v1'] ?? {}).map(url => ({ url })) }) as unknown as Cache;
+  const online = vi.fn<typeof fetch>(async () => new Response('net')), held = responder(online, caches);
+  // Until the registry is read every file may be held.
+  expect(held.holdsAsset(other)).toBe(true);
+  expect(await (await held.asset(new Request(tile))).text()).toBe('stored tile');
+  expect(online).not.toHaveBeenCalled();
+  expect(held.holdsAsset(tile)).toBe(true);
+  expect(held.holdsAsset(other)).toBe(false);
+  expect(await (await held.asset(new Request(document))).text()).toBe('net');
+  expect(await (await responder(offline, caches).asset(new Request(document))).text()).toBe('stored document');
+  // Without a held run nothing is intercepted.
+  await db.clear('packs');
+  const none = responder(online, caches);
+  await none.asset(new Request(tile));
+  expect(none.holdsAsset(tile)).toBe(false);
+});
+
+it('does not take a slow answer for a dead network', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
+  const held = responder(slow), first = get(held, `${RUN}/data/f000/lift-2/7`);
+  await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect((await first).status).toBe(404);
+  const second = get(held, `${RUN}/data/f000/lift-2/7`);
+  await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(4_000);
+  await second;
+});

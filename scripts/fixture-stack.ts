@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 interface FixtureStack {
   readonly baseUrl: string;
   readonly apiUrl: string;
+  /** The served production build, for a `built` stack. */
+  readonly outDir?: string;
   close(): Promise<void>;
 }
 
@@ -66,8 +68,11 @@ export async function prepareFixtureData(): Promise<FixtureData> {
   };
 }
 
-/** Start the API and preview from `repoRoot` (default: this checkout) against seeded fixture data. */
-export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT): Promise<FixtureStack> {
+/**
+ * Start the API and preview from `repoRoot` (default: this checkout) against seeded fixture data.
+ * `built` serves a production build through `vite preview`, so the service worker runs.
+ */
+export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT, built = false): Promise<FixtureStack> {
   const children: ChildProcess[] = [];
   const terminate = (signal: NodeJS.Signals) => {
     for (const child of children) {
@@ -92,16 +97,20 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT)
       wranglerJs, 'dev', join(apiDir, 'test', 'fixture-worker.ts'), '--local', '--var', 'AV_LOCAL_DEVELOPMENT:true',
       '--ip', '127.0.0.1', '--port', String(apiPort), '--persist-to', data.persistTo, '--log-level', 'error', '--show-interactive-dev-session=false'
     ], { cwd: apiDir, stdio: 'inherit', detached: process.platform !== 'win32' }));
-    children.push(spawn(process.execPath, [join(previewDir, 'node_modules', 'vite', 'bin', 'vite.js'), '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], {
-      cwd: previewDir, stdio: 'inherit', detached: process.platform !== 'win32',
-      env: { ...process.env, AV_API_BASE: `http://127.0.0.1:${apiPort}`, VITE_MODEL: data.model, VITE_OFFLINE_FIXTURE: 'true', VITE_BUILD_REVISION: 'smoke' }
-    }));
+    const viteJs = join(previewDir, 'node_modules', 'vite', 'bin', 'vite.js'), outDir = join(data.root, 'preview-dist');
+    const vite = { cwd: previewDir, stdio: 'inherit' as const, detached: process.platform !== 'win32',
+      env: { ...process.env, AV_API_BASE: `http://127.0.0.1:${apiPort}`, VITE_MODEL: data.model, VITE_OFFLINE_FIXTURE: 'true', VITE_BUILD_REVISION: 'smoke' } };
+    if (built) {
+      const exit = await new Promise<number | null>(done => spawn(process.execPath, [viteJs, 'build', '--outDir', outDir, '--logLevel', 'error'], vite).once('close', done));
+      if (exit !== 0) throw new Error(`Preview build failed with exit code ${exit}`);
+    }
+    children.push(spawn(process.execPath, [viteJs, ...(built ? ['preview', '--outDir', outDir] : []), '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], vite));
     const deadline = Date.now() + 30_000;
     await Promise.all([
       waitForHttp(`http://127.0.0.1:${apiPort}/healthz`, deadline),
       waitForHttp(`http://127.0.0.1:${webPort}/`, deadline)
     ]);
-    return { baseUrl: `http://127.0.0.1:${webPort}`, apiUrl: `http://127.0.0.1:${apiPort}`, close };
+    return { baseUrl: `http://127.0.0.1:${webPort}`, apiUrl: `http://127.0.0.1:${apiPort}`, ...(built ? { outDir } : {}), close };
   } catch (error) {
     await close();
     throw error;

@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./api": "./src/client-api.ts",
     "./timezone": "./src/client-timezone.ts",
-    "./wind": "./src/client-wind.ts"
+    "./wind": "./src/client-wind.ts",
+    "./pack-plan": "./src/client-pack-plan.ts"
   },
   "dependencies": {
     "@av/contracts": "workspace:*",
