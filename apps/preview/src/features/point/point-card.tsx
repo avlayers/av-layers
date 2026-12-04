@@ -75,11 +75,10 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
   const point = from === null ? null : compassPoint(from);
   const label = mps === null ? 'Ground wind unavailable'
     : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
-  // The ring takes the gust's colour only where the Windgram tile calls the gust out, so both dials agree.
+  // The ring takes the gust's colour only where the gust stands out: the Windgram tile's rule.
   const face = windSwatch(mps), ring = gustStandsOut(mps && mps * KNOTS_PER_MPS, gust && gust * KNOTS_PER_MPS) ? windSwatch(gust) : face;
   return (
-    <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" style={face ? { '--swatch-ink': face.ink } : undefined}>
-      <title>{label}</title>
+    <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
         <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill="#2f9e57" /></pattern>
       </defs>

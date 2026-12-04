@@ -47,7 +47,7 @@ export const WIND_SPEED_KNOT_THRESHOLDS = {
 } as const;
 
 /** A 10 m gust that stands out from the wind it rides on: 4 kt over it from white-tier gusts up, 5 kt below. */
-export function gustStandsOut(windKt: number | null, gustKt: number | null): gustKt is number {
+export function gustStandsOut(windKt: number | null, gustKt: number | null): boolean {
   if (windKt === null || gustKt === null || !Number.isFinite(windKt) || !Number.isFinite(gustKt)) return false;
   return gustKt - windKt >= (gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt ? 4 : 5);
 }
