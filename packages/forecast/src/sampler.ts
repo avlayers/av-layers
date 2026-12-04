@@ -71,7 +71,7 @@ function validateSamplingMask(mask: SamplingMask): void {
 export const QUAD_OFFSETS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 const snap = snapGridCoordinate;
 /** One 256px tile at four quarter-pixel coordinates; reject oversized geometry before allocating. */
-export const MAX_PREPARED_SAMPLES = 512 * 512;
+const MAX_PREPARED_SAMPLES = 512 * 512;
 
 function reductionBuffer(length: number) {
   return { values: new Float64Array(length), flags: new Uint8Array(length), weights: new Float64Array(length), rows: new Float64Array(length), columns: new Float64Array(length) };
@@ -212,30 +212,6 @@ export function planSample(grid: Grid, lat: number, lon: number): SamplePlan | n
     first = Math.min(first, index); last = Math.max(last, index);
   }
   return { contributors, byteRange: { offset: first * CELL_BYTES, length: (last - first + 1) * CELL_BYTES } };
-}
-
-export function packCells(field: GridField): Uint8Array {
-  if (field.values.length !== field.flags.length) throw new RangeError('field lengths differ');
-  const bytes = new Uint8Array(field.values.length * CELL_BYTES), view = new DataView(bytes.buffer);
-  for (let i = 0; i < field.values.length; i++) { view.setFloat32(i * CELL_BYTES, field.values[i], true); view.setUint8(i * CELL_BYTES + 4, field.flags[i]); }
-  return bytes;
-}
-
-export function unpackCells(bytes: Uint8Array): GridField {
-  if (bytes.byteLength % CELL_BYTES !== 0) throw new RangeError('invalid cell byte count');
-  const values = new Float32Array(bytes.byteLength / CELL_BYTES), flags = new Uint8Array(values.length), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let i = 0; i < values.length; i++) { values[i] = view.getFloat32(i * CELL_BYTES, true); flags[i] = view.getUint8(i * CELL_BYTES + 4); }
-  return { values, flags };
-}
-
-export function cellsFromRange(plan: SamplePlan, bytes: Uint8Array): Cell[] {
-  if (bytes.byteLength !== plan.byteRange.length) throw new RangeError('unexpected range byte count');
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return plan.contributors.map(c => {
-    const offset = c.index * CELL_BYTES - plan.byteRange.offset;
-    if (offset < 0 || offset + CELL_BYTES > bytes.byteLength) throw new RangeError('cell outside range');
-    return { value: view.getFloat32(offset, true), flags: view.getUint8(offset + 4) };
-  });
 }
 
 /** `sampleCells` reduces in one synchronous step, so samples of up to four cells share this buffer. */
@@ -453,27 +429,6 @@ function recordLocatedSample(
   cache.contributed |= needed;
 }
 
-/** Locate one admitted geographic pair and record its covered cell, fractions and contributors. */
-function prepareLocatedSample(
-  grid: Grid,
-  geometry: GridGeometry | null,
-  mask: SamplingMask,
-  lat: number,
-  lon: number,
-  index: number,
-  lowerX: Uint32Array,
-  lowerY: Uint32Array,
-  fractionX: Float64Array,
-  fractionY: Float64Array,
-  covered: Uint8Array,
-  contributorSet: Set<number>,
-  cache: ReturnType<typeof locatedSampleCache>
-): void {
-  const located = locateSampleCell(grid, lat, lon, geometry);
-  if (!located) return;
-  recordLocatedSample(grid, mask, located.column, located.row, located.fractionX, located.fractionY, index, lowerX, lowerY, fractionX, fractionY, covered, contributorSet, cache);
-}
-
 const RAD = Math.PI / 180;
 const wrapRadians = (value: number) => ((value + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 const wrapDegrees = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
@@ -548,23 +503,6 @@ function prepareProjectedSampling(mask: SamplingMask, latitudes: Float64Array, l
     }
   }
   return preparedFromCells(mask, width, lowerX, lowerY, fractionX, fractionY, covered, contributorSet, grid.wrapLongitude);
-}
-
-/** One latitude/longitude pair per retained sample; coordinates outside the mask are skipped. */
-export function preparePointSampling(mask: SamplingMask, latitudes: Float64Array, longitudes: Float64Array): PreparedGridSampling {
-  const grid = mask.grid, total = latitudes.length;
-  if (latitudes.length !== longitudes.length || total < 1 || total > MAX_PREPARED_SAMPLES) throw new RangeError('Prepared sampling coordinate budget exceeded');
-  validateSamplingMask(mask);
-  const geometry = projectedGeometry(grid);
-  const lowerX = new Uint32Array(total), lowerY = new Uint32Array(total);
-  const fractionX = new Float64Array(total), fractionY = new Float64Array(total);
-  const covered = new Uint8Array(Math.ceil(total / 8)), contributorSet = new Set<number>();
-  const cache = locatedSampleCache();
-  for (let index = 0; index < total; index++) {
-    if (!withinGeographicBounds(latitudes[index], longitudes[index], mask.bounds)) continue;
-    prepareLocatedSample(grid, geometry, mask, latitudes[index], longitudes[index], index, lowerX, lowerY, fractionX, fractionY, covered, contributorSet, cache);
-  }
-  return preparedFromCells(mask, total, lowerX, lowerY, fractionX, fractionY, covered, contributorSet, grid.wrapLongitude);
 }
 
 function preparedFromCells(mask: SamplingMask, width: number, lowerX: Uint32Array, lowerY: Uint32Array, fractionX: Float64Array, fractionY: Float64Array, covered: Uint8Array, contributorSet: Set<number>, wrap: boolean): PreparedGridSampling {
