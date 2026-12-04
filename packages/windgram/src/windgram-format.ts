@@ -98,3 +98,9 @@ export function gustNoun(semantics: SiteForecast['semantics']['gust']): string {
   if (semantics === 'instant') return 'gust sample';
   return 'gust';
 }
+
+/** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
+export function compactLift(value: number, system: UnitSystem): string {
+  const rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
+  return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
+}

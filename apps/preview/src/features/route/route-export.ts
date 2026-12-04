@@ -32,13 +32,9 @@ export function xctrackQrText(points: readonly Waypoint[]): string {
   return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t })}`;
 }
 
-export function xctrackQrSvg(points: readonly Waypoint[]): string | null {
-  try { return renderSVG(xctrackQrText(points), { border: 2 }); } catch { return null; }
-}
-
-/** A QR code of `url`, the page with the route in it, for handing the route to a phone at launch. */
-export function linkQrSvg(url: string): string | null {
-  try { return renderSVG(url, { border: 2 }); } catch { return null; }
+/** A QR code of `text` (the page's link, or the XCTrack task), or null where it holds too much. */
+export function qrSvg(text: string): string | null {
+  try { return renderSVG(text, { border: 2 }); } catch { return null; }
 }
 
 /** XCTrack's planner link, which opens the route in the app on a phone. */

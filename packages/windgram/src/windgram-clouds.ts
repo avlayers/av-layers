@@ -259,7 +259,7 @@ export function buildSkyCoverSpans(args: {
     for (const node of rhNodes) if (Number.isFinite(node.value) && node.value > maxRh) maxRh = node.value;
     // Model total cloud when published; humidity only stands in for it when it is missing.
     const pct = clamp(totalPct ?? (maxRh >= CLOUD_RH_THRESHOLD_PERCENT ? 95 : maxRh >= CLOUD_BKN_RH_PERCENT ? 70 : 0), 0, 100);
-    const tier: SkyCoverSpan['tier'] | null = pct >= SKY_COVER_TIERS.overcast ? 'ovc' : pct >= SKY_COVER_TIERS.broken ? 'bkn' : null;
+    const tier = skyCoverTier(pct);
     if (!tier) continue;
     const highLevelOnly = args.highCloudOnly[i] === true;
 
@@ -267,30 +267,22 @@ export function buildSkyCoverSpans(args: {
     const x1 = Math.min(rightBound, hourX(viewHours, i + 0.5, columnWidth));
     const width = x1 - x0;
     if (width <= 0.2) continue;
-
-    const prev = spans.at(-1);
-    if (
-      prev &&
-      prev.tier === tier &&
-      Boolean(prev.highLevelOnly) === highLevelOnly &&
-      Math.abs(prev.x + prev.width - x0) < 0.75
-    ) {
-      spans[spans.length - 1] = {
-        x: prev.x,
-        width: x1 - prev.x,
-        tier,
-        coverPercent: Math.max(prev.coverPercent, pct),
-        ...(highLevelOnly ? { highLevelOnly: true } : {}),
-      };
-    } else {
-      spans.push({
-        x: x0,
-        width,
-        tier,
-        coverPercent: pct,
-        ...(highLevelOnly ? { highLevelOnly: true } : {}),
-      });
-    }
+    appendSkyCoverSpan(spans, { x: x0, width, tier, coverPercent: pct, ...(highLevelOnly ? { highLevelOnly: true } : {}) });
   }
   return spans;
+}
+
+/** Low cloud under this (%) leaves heavy sky cover to high cloud. */
+export const HIGH_ONLY_LOW_CLOUD_PERCENT = 35;
+
+/** Broken or overcast at `pct` total cloud, else null. */
+export const skyCoverTier = (pct: number): SkyCoverSpan['tier'] | null =>
+  pct >= SKY_COVER_TIERS.overcast ? 'ovc' : pct >= SKY_COVER_TIERS.broken ? 'bkn' : null;
+
+/** Appends `span`, merged into the last span when it is the same kind and touches it. */
+export function appendSkyCoverSpan(spans: SkyCoverSpan[], span: SkyCoverSpan): void {
+  const prev = spans.at(-1);
+  if (prev && prev.tier === span.tier && Boolean(prev.highLevelOnly) === Boolean(span.highLevelOnly) && Math.abs(prev.x + prev.width - span.x) < 0.75) {
+    spans[spans.length - 1] = { ...prev, width: span.x + span.width - prev.x, coverPercent: Math.max(prev.coverPercent, span.coverPercent) };
+  } else spans.push(span);
 }

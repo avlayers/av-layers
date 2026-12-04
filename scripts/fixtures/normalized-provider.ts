@@ -32,7 +32,7 @@ export function normalizedFixtureFrame(grid: Grid, activeIndices: Uint32Array, c
 }
 
 /** Replaces isobaric levels with constant pressure fields of the same values. */
-export function modelLevelFrame({ pressureLevelsHpa, ...frame }: IsobaricFrame): ModelLevelFrame {
+function modelLevelFrame({ pressureLevelsHpa, ...frame }: IsobaricFrame): ModelLevelFrame {
   const cells = frame.activeIndices.length;
   return { ...frame, pressurePa: pressureLevelsHpa.map(hpa => new Float32Array(cells).fill(hpa * 100)),
     missing: { ...frame.missing, pressure: pressureLevelsHpa.map(() => new Uint8Array(cells)) } };

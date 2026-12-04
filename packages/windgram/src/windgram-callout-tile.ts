@@ -110,8 +110,7 @@ export const tile2x2Renderer = {
     };
 
     return {
-      // Generic so the route profile's wider telemetry literal still type-checks.
-      paint<P extends TilePaint>({ aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem }: P): { width: number; height: number } {
+      paint({ aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem }: TilePaint): { width: number; height: number } {
         setText(agl, aglText);
         setText(msl, mslText);
         // Header badge ('▲ TOL' vs 'ALT') + hovered hour timestamp

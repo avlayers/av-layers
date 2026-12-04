@@ -25,8 +25,6 @@ export interface RouteHost {
   changed(): void;
   /** ✕ closed the planner. */
   closed(): void;
-  /** The current view URL. */
-  link(): string;
   /** Moves the app to frame `id` (the route's start hour). */
   selectFrame(id: string): void;
   /** Opens the point card at `at`. */
@@ -45,7 +43,6 @@ export interface RoutePlanner extends MapChannel {
   replace(points: readonly Turnpoint[]): void;
   /** An edit one Undo takes back. */
   edit(points: readonly Turnpoint[]): void;
-  consumes(point: { x: number; y: number }): boolean;
   /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
   escape(): boolean;
   /** Ctrl+Z (Cmd+Z) undoes; Delete or Backspace removes the selected turnpoint. False when the key is not the planner's. */
@@ -60,8 +57,6 @@ export interface RouteWiring {
   toggle(): void;
   /** The point card's Route: starts a route at `at`, or appends `at` while planning. */
   fromPoint(at: At): void;
-  /** A map click the route takes: on a handle, or ending a drag, long-press or stroke. */
-  consumes(point: { x: number; y: number }): boolean;
   /** Escape: cancels a drag or stroke, then clears the selected turnpoint; false when neither applied. */
   escape(): boolean;
   /** The open planner's undo and delete keys (`RoutePlanner.key`); false while closed. */
@@ -73,7 +68,7 @@ export interface RouteWiring {
 }
 
 /** What the route session needs beyond the app context. */
-interface RouteSessionDeps {
+export interface RouteSessionDeps {
   readonly root: HTMLElement;
   readonly hint: (text: string) => void;
   readonly snap: (at: { lat: number; lon: number }, zoom: number) => At | null;

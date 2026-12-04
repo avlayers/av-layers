@@ -10,8 +10,8 @@ import type { WindgramCloud, WindgramDayPanel, WindgramView } from './windgram-v
 
 const altitude = (m: number, system: UnitSystem) => formatNumber(convertQuantity(m, 'elevation', system)!);
 
-/** Cumulus or overdevelopment glyph on its base. The route profile still passes a fourth argument, which is ignored. */
-export function cloudGlyph(cloud: WindgramCloud, scale: number, system: UnitSystem, ..._ignored: unknown[]) {
+/** Cumulus or overdevelopment glyph on its base. */
+export function cloudGlyph(cloud: WindgramCloud, scale: number, system: UnitSystem) {
   const regime = cloud.regime ?? 'cu';
   const isOd = regime === 'od';
   const glaciatedOd = Boolean(isOd && cloud.glaciated && (cloud.depthM ?? (cloud.topM - cloud.baseM)) >= 1500);

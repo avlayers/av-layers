@@ -1,6 +1,6 @@
-import type { RouteSampleValues } from '@av/client';
+import { usableCeilingM, type RouteSampleValues } from '@av/client';
 import { describe, expect, it } from 'vitest';
-import { ceilingM, condition, conditionRuns, legWinds, verdict } from './route-reading';
+import { condition, conditionRuns, legWinds, verdict } from './route-reading';
 import type { RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
@@ -10,9 +10,9 @@ const sample = (atM: number, leg = 0): RouteSample => ({ atM, lat: 0, lon: atM /
 
 describe('route reading', () => {
   it('holds the ceiling under cloud base', () => {
-    expect(ceilingM(value({ cloudBaseM: 1800 }))).toBe(1800);
-    expect(ceilingM(value())).toBe(2000);
-    expect(ceilingM(null)).toBeNull();
+    expect(usableCeilingM(value({ cloudBaseM: 1800 }))).toBe(1800);
+    expect(usableCeilingM(value())).toBe(2000);
+    expect(usableCeilingM(null)).toBeNull();
   });
 
   it('classifies a sample, worst first', () => {
@@ -22,6 +22,7 @@ describe('route reading', () => {
     expect(condition(value({ noLift: true, liftMslM: null }), 500)).toBe('nolift');
     expect(condition(value(), 1700)).toBe('low');
     expect(condition(value({ climbMps: 0.5 }), 500)).toBe('weak');
+    expect(condition(value({ climbMps: 0.8 }), 500)).toBe('good');
     expect(condition(value(), Number.NaN)).toBe('good');
   });
 

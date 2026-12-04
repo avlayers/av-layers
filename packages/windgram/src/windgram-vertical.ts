@@ -1,8 +1,6 @@
 // The chart's linear height scale and its screen-coordinate transforms.
 
 export interface WindgramScale {
-  /** Ignored; the route profile still writes it. */
-  anchors?: unknown;
   top: number;
   bottom: number;
   floorM: number;

@@ -1,9 +1,9 @@
-import { formatNumber } from '@av/client';
 import { displayedWindSpeed } from '@av/contracts/units';
 import { WINDGRAM_HYBRID_SKY_COLOR } from './windgram-atmosphere.ts';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import {
+  compactLift,
   compassDegrees,
   convertQuantity,
   fahrenheitToCelsius,
@@ -17,7 +17,7 @@ import {
 } from './windgram-format.ts';
 import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
-import { escapeMarkup as escape, missingDataPattern, SVG_NS, svgText as text } from './windgram-markup.ts';
+import { escapeMarkup as escape, heightAxisHeader, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
 import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
 import { heightToY } from './windgram-vertical.ts';
@@ -27,12 +27,6 @@ import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 
-
-/** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
-function compactLift(value: number, system: UnitSystem): string {
-  const rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
-  return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
-}
 const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const temperature = (f: number, system: UnitSystem) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
 const barbSpeed = (knots: number, system: UnitSystem) => `${displayedWindSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
@@ -44,13 +38,6 @@ function renderTemperatureLabelsSvg(labels: readonly PlacedTemperatureLabel[]): 
         `<g class="wg-temperature-label" data-temperature-f="${temperatureF}"><rect x="${fmt(box.x)}" y="${fmt(box.y)}" width="${box.width}" height="${box.height}" rx="2" class="wg-temperature-back"/>${text(textX, textY, valueText, `text-anchor="middle" class="wg-temperature${freezing ? ' wg-temperature-freezing' : ''}"`)}</g>`,
     )
     .join('');
-}
-
-function heightAxisHeader(view: WindgramView, system: UnitSystem) {
-  const x = view.left - 8;
-  return text(x, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"') +
-    `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift">Lift w*<title>Thermal strength before glider sink</title></text>` +
-    text(x, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"');
 }
 
 function elevationTicks(view: WindgramView, system: UnitSystem): { y: number; label: string }[] {
@@ -100,7 +87,7 @@ export function renderWindgramSvg(
       `<pattern id="${id}-cloud-bkn" width="14" height="7" patternUnits="userSpaceOnUse"><rect x="0.5" y="0.9" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".50"/><rect x="3.8" y="4.2" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".46"/></pattern>` +
     `</defs>`,
     `<rect width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="${WINDGRAM_STABLE_COLOR}"/>`,
-    heightAxisHeader(view, system),
+    heightAxisHeader(view.left - 8, system),
     `<g clip-path="url(#${id}-plot)"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>`,
   ];
   for (const field of view.fields) {
@@ -152,12 +139,7 @@ export function renderWindgramSvg(
   for (const series of view.series) {
     if (series.path) {
       if (series.key === 'usableLiftTopM') {
-        const coreW = view.presentation.strokes.lift;
-        const haloW = Number((coreW + 1.9).toFixed(2));
-        parts.push(`<path d="${escape(series.path)}" class="wg-tol-halo" stroke-width="${haloW}" aria-hidden="true"/>`);
-        parts.push(
-          `<path d="${escape(series.path)}" class="wg-tol-core" stroke-width="${coreW}" data-height-series="${escape(series.key)}"><title>${escape(series.label)}</title></path>`,
-        );
+        parts.push(tolPathMarkup(series.path, view.presentation.strokes.lift, series.label));
       } else if (series.key === 'nativeUsableLiftTopM') {
         parts.push(
           `<path d="${escape(series.path)}" class="wg-tol-native" data-height-series="${escape(series.key)}"><title>${escape(series.label)}</title></path>`,
