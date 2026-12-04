@@ -477,7 +477,7 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
     columnWidth,
     leftBound: left,
     rightBound: left + plotWidth,
-    topM,
+    highCloudOnly: cloudAnalyses.map(a => a.highCloudOnly),
   });
 
   for (const path of collectMissingFieldMaskPaths({ stabilityPixelNodes, sampling, bounds, scale: view, plotHeight })) {

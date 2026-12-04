@@ -165,7 +165,7 @@ describe('Windgram callout', () => {
 });
 
 describe('sky cover strip', () => {
-  const view = { viewHours: [{ x: 10 }], columnWidth: 20, leftBound: 0, rightBound: 20, topM: 4000 };
+  const view = { viewHours: [{ x: 10 }], columnWidth: 20, leftBound: 0, rightBound: 20, highCloudOnly: [false] };
   const sampling = [{ cloudHumidityPercent: [{ altitudeM: 3800, value: 99 }, { altitudeM: 4000, value: 99 }] }] as unknown as
     Parameters<typeof buildSkyCoverSpans>[0]['sampling'];
   const spans = (total: number | null) => buildSkyCoverSpans({ ...view, sampling, sourceHours: [{

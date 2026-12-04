@@ -3,7 +3,7 @@
 import { formatNumber } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
-import { skyCoverageCode } from './windgram-clouds.ts';
+import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
   clamp,
   compass16,
@@ -58,7 +58,7 @@ function classifyClimbLevel(climbMps: number | null): ClimbVisualLevel {
 
 /** Quantizes 0..100% sky cover into 0..5 oktas-style indicator segments. */
 export function cloudOktasSegments(cloudPercent: number | null): number {
-  if (cloudPercent === null || !Number.isFinite(cloudPercent) || cloudPercent <= 5) return 0;
+  if (cloudPercent === null || !Number.isFinite(cloudPercent) || cloudPercent <= CLEAR_SKY_MAX_PERCENT) return 0;
   return clamp(Math.ceil(clamp(cloudPercent, 0, 100) / 20), 1, 5);
 }
 
@@ -360,7 +360,7 @@ export function paintSkyCell(
   if (suppliedDisagreesWithLayer) {
     skyCode = `SKY ${cloudPct}%`;
     if (inAnyCloudAtHeight) skyCodeClass = 'wg-tile-sky-code is-cloud';
-    else if (cloudPct < 5) skyCodeClass = 'wg-tile-sky-code is-muted';
+    else if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
   } else if (inSaturatedCloud) {
     skyCode = activeLayer ? `${activeLayer.coverageCode} ${activeLayer.coverPercent}%` : 'OVC';
     skyCodeClass = 'wg-tile-sky-code is-cloud';
@@ -376,8 +376,8 @@ export function paintSkyCell(
   } else if (layers.length >= 2) {
     skyCode = `${layers.length} LYR`;
   } else if (!localCloudKnown && cloudPct !== null) {
-    skyCode = cloudPct < 5 ? 'CLR' : `SKY ${cloudPct}%`;
-    if (cloudPct < 5) skyCodeClass = 'wg-tile-sky-code is-muted';
+    skyCode = cloudPct <= CLEAR_SKY_MAX_PERCENT ? 'CLR' : `SKY ${cloudPct}%`;
+    if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
   } else if (effectiveCoverPct !== null) {
     const code = skyCoverageCode(effectiveCoverPct);
     skyCode = code === 'CLR' ? 'CLR' : `${code} ${effectiveCoverPct}%`;
@@ -436,7 +436,7 @@ export function paintSkyCell(
     setText(cloudText, `Model RH ${cloudRhVal}%`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (cloudPct !== null) {
-    setText(cloudText, cloudPct < 5 ? `Sky ${cloudPct}%` : `Local RH — · Sky ${cloudPct}%`);
+    setText(cloudText, cloudPct <= CLEAR_SKY_MAX_PERCENT ? `Sky ${cloudPct}%` : `Local RH — · Sky ${cloudPct}%`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else {
     setText(cloudText, 'Sky —');

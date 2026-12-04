@@ -264,7 +264,7 @@ function buildStitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
       columnWidth: colW,
       leftBound: panelLeft,
       rightBound: panelRight,
-      topM,
+      highCloudOnly: panelCloudAnalyses.map(a => a.highCloudOnly),
     });
 
     missingMasks = collectMissingFieldMaskPaths({
