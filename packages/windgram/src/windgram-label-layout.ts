@@ -46,7 +46,7 @@ function placeTemperatureLabels(
     ...clouds.map(c => cloudGlyphBounds(c.x, c.y, cloudScale)),
     ...(view.freezing ?? []).map(f => freezingGlyphBounds(f.x, f.y)),
   ];
-  const winds = barbs.map(b => windBarbGlyph(b, presentation, system).bounds);
+  const winds = barbs.map(b => windBarbGlyph(b, presentation).bounds);
   const placed: PlacedTemperatureLabel[] = [];
   const displayTemp = (f: number) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
   const scopes = view.dayPanels?.length
@@ -146,7 +146,7 @@ export function displayedBarbs(
     if (x - previousX < minimumHorizontalSpacing) continue;
     const candidates = view.barbs.filter(barb => {
       if (barb.hourIndex !== hourIndex) return false;
-      const box = windBarbGlyph(barb, view.presentation, view.unitSystem).bounds;
+      const box = windBarbGlyph(barb, view.presentation).bounds;
       return box.x >= view.left && box.x + box.width <= view.left + view.plotWidth &&
         box.y >= view.top && box.y + box.height <= view.bottom;
     }).sort((a, b) => Number(a.interpolated) - Number(b.interpolated) || b.y - a.y);
@@ -173,7 +173,7 @@ export function layoutWindgramMarks(
   return {
     labels,
     barbs: barbs.filter(barb => {
-      const box = windBarbGlyph(barb, view.presentation, view.unitSystem).bounds;
+      const box = windBarbGlyph(barb, view.presentation).bounds;
       return !labels.some(label => overlaps(label.box, box, 1));
     }),
   };

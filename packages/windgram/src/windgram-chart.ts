@@ -1,4 +1,5 @@
 import { formatNumber } from '@av/client';
+import { displayedWindSpeed } from '@av/contracts/units';
 import { WINDGRAM_HYBRID_SKY_COLOR } from './windgram-atmosphere.ts';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
@@ -15,7 +16,6 @@ import {
   type UnitSystem,
 } from './windgram-format.ts';
 import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
-import { displayedBarbSpeed } from './wind-barb.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
 import { escapeMarkup as escape, missingDataPattern, SVG_NS, svgText as text } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
@@ -35,7 +35,7 @@ function compactLift(value: number, system: UnitSystem): string {
 }
 const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const temperature = (f: number, system: UnitSystem) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
-const barbSpeed = (knots: number, system: UnitSystem) => `${displayedBarbSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
+const barbSpeed = (knots: number, system: UnitSystem) => `${displayedWindSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
 
 function renderTemperatureLabelsSvg(labels: readonly PlacedTemperatureLabel[]): string {
   return labels
@@ -205,7 +205,7 @@ export function renderWindgramSvg(
     );
   }
   for (const barb of barbs) {
-    const geometry = windBarbGlyph(barb, view.presentation, system);
+    const geometry = windBarbGlyph(barb, view.presentation);
     const tierClass = windBarbTierClass(barb.speedKt);
     const reference = barb.surface
       ? `Model surface · 10 m above model ground (${formatQuantity(view.sourceHours[barb.hourIndex].modelTerrainM, 'elevation', undefined, system)} MSL)`

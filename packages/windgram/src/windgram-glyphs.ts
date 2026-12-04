@@ -1,5 +1,4 @@
 import { barbGeometry, type WindBarbGeometry } from './wind-barb.ts';
-import type { UnitSystem } from './windgram-format.ts';
 import { WINDGRAM_PRESENTATION, type WindgramPresentation } from './windgram-presentation.ts';
 
 interface GlyphBox { x: number; y: number; width: number; height: number }
@@ -32,7 +31,6 @@ const positioned = (box: GlyphBox, x: number, y: number, scale = 1): GlyphBox =>
 export function windBarbGlyph(
   barb: { x: number; y: number; speedKt: number; directionDeg: number; southernHemisphere: boolean },
   presentation: WindgramPresentation,
-  _system?: UnitSystem,
 ) {
   const geometry = barbGeometry(barb.speedKt, barb.directionDeg, presentation.glyphs.barbStaff, barb.southernHemisphere);
   const local = geometry.calm

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { barbGeometry, displayedBarbSpeed, quantizedBarbSpeed } from './wind-barb.ts';
+import { displayedWindSpeed, quantizedBarbSpeed } from '@av/contracts/units';
+import { barbGeometry } from './wind-barb.ts';
 import { windBarbGlyph } from './windgram-glyphs.ts';
 import { resolveWindgramPresentation } from './windgram-presentation.ts';
 import { mpsToKnots } from './windgram-format.ts';
@@ -20,14 +21,14 @@ it('mirrors the pennant and feathers south of the equator without reversing the 
 it.each(['metric', 'imperial'] as const)('draws WMO/ICAO knot barbs invariantly in %s while formatting display speeds', system => {
   const presentation = resolveWindgramPresentation({});
   for (const calmKt of [0, 0.1, 0.4, 1, 2.49]) {
-    const glyph = windBarbGlyph({ x: 0, y: 0, speedKt: calmKt, directionDeg: 0, southernHemisphere: false }, presentation, system);
+    const glyph = windBarbGlyph({ x: 0, y: 0, speedKt: calmKt, directionDeg: 0, southernHemisphere: false }, presentation);
     expect(glyph.calm).toBe(true);
     expect(glyph.flags).toHaveLength(0);
   }
-  const twentyKt = windBarbGlyph({ x: 0, y: 0, speedKt: 20, directionDeg: 0, southernHemisphere: false }, presentation, system);
+  const twentyKt = windBarbGlyph({ x: 0, y: 0, speedKt: 20, directionDeg: 0, southernHemisphere: false }, presentation);
   expect(twentyKt.calm).toBe(false);
   expect(twentyKt.flags).toHaveLength(2);
-  expect(displayedBarbSpeed(20 / mpsToKnots(1), system)).toBe(system === 'metric' ? 37 : 23);
+  expect(displayedWindSpeed(20 / mpsToKnots(1), system)).toBe(system === 'metric' ? 37 : 23);
 });
 
 it('uses a 2.5 kt calm threshold and quantizes 2.5..7.49 kt to a half feather', () => {
@@ -52,10 +53,10 @@ it('bounds geometry work for extreme finite source winds', () => {
   expect(geometry.points.every(point => point.every(Number.isFinite))).toBe(true);
 });
 
-it.each(['metric', 'imperial'] as const)('compresses extreme knot pennants identically in %s inside a mobile staff', system => {
+it('compresses extreme knot pennants inside a mobile staff', () => {
   const presentation = resolveWindgramPresentation({});
   for (const speedKt of [195, 200, 205, 245, 250, 255, 400]) {
-    const glyph = windBarbGlyph({ x: 0, y: 0, speedKt, directionDeg: 0, southernHemisphere: false }, presentation, system);
+    const glyph = windBarbGlyph({ x: 0, y: 0, speedKt, directionDeg: 0, southernHemisphere: false }, presentation);
     const quantized = Math.round(speedKt / 5) * 5;
     const pennants = Math.min(16, Math.floor(quantized / 50));
     expect(glyph.flags).toHaveLength(pennants + Math.floor(quantized % 50 / 10) + Number(quantized % 10 >= 5));
