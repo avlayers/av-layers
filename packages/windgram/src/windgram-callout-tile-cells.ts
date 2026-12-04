@@ -18,9 +18,8 @@ import {
 import { resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { CLIMB_BANDS, classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
-type ClimbVisualLevel = 'none' | 'mild' | 'good' | 'strong';
 
 export const TILE_VARIO_MAX_PX = 18;
 
@@ -47,13 +46,6 @@ export interface TileElements {
   readonly dewpointEl: Element | null;
   readonly rainIcon: Element | null;
   readonly hazardEl: Element | null;
-}
-
-function classifyClimbLevel(climbMps: number | null): ClimbVisualLevel {
-  if (climbMps === null || !Number.isFinite(climbMps) || climbMps < 0.05) return 'none';
-  if (climbMps < 1.5) return 'mild';
-  if (climbMps < 3.5) return 'good';
-  return 'strong';
 }
 
 /** Quantizes 0..100% sky cover into 0..5 oktas-style indicator segments. */
@@ -258,38 +250,32 @@ export function paintClimbCell(
     displayClimbMps = 0;
     climbCaption = inInversion ? 'Inversion lid' : 'Above lift';
   }
-  const climbTier = classifyClimbLevel(displayClimbMps);
+  // Value and vario bar take the dome's climb band colour.
+  const climbBand = displayClimbMps !== null && displayClimbMps >= 0.05 ? CLIMB_BANDS.find(band => displayClimbMps! < band.maxMps) ?? null : null;
+  const climbStyle = waveMode === 'none' && climbBand ? `fill:${climbBand.color}` : '';
   const barFrac = displayClimbMps !== null && displayClimbMps > 0 ? clamp(displayClimbMps / 5.0, 0.08, 1) : 0;
   const barH = fmt(barFrac * TILE_VARIO_MAX_PX);
   setAttr(climbFill, 'y', String(fmt(42.5 - barFrac * TILE_VARIO_MAX_PX)));
   setAttr(climbFill, 'height', String(barH));
-  setAttr(
-    climbFill,
-    'class',
-    waveMode === 'up'
-      ? 'wg-tile-vario-fill is-wave'
-      : climbTier === 'strong'
-        ? 'wg-tile-vario-fill is-strong'
-        : 'wg-tile-vario-fill',
-  );
+  setAttr(climbFill, 'class', waveMode === 'up' ? 'wg-tile-vario-fill is-wave' : 'wg-tile-vario-fill');
+  setAttr(climbFill, 'style', climbStyle);
+  setAttr(climbVal, 'style', climbStyle);
   if (displayClimbMps === null) {
     setText(climbVal, '—');
     setAttr(climbVal, 'class', 'wg-tile-val is-muted');
-    setText(climbSub, climbCaption);
-    setAttr(climbSub, 'class', climbSubClass);
   } else {
     setText(climbVal, formatClimbRate(displayClimbMps, unitSystem));
     const valClass = waveMode === 'up'
       ? 'wg-tile-val is-wave'
       : waveMode === 'down'
         ? 'wg-tile-val is-sink'
-        : climbTier === 'none'
-          ? 'wg-tile-val is-muted'
-          : `wg-tile-val is-${climbTier}`;
+        : climbBand
+          ? 'wg-tile-val'
+          : 'wg-tile-val is-muted';
     setAttr(climbVal, 'class', valClass);
-    setText(climbSub, climbCaption);
-    setAttr(climbSub, 'class', climbSubClass);
   }
+  setText(climbSub, climbCaption);
+  setAttr(climbSub, 'class', climbSubClass);
   return displayClimbMps;
 }
 
