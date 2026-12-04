@@ -18,7 +18,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   const ready = (): Promise<RouteWiring> => loading ??= deps.load().then(module => {
     session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
     return session;
-  }, (error: unknown) => { loading = null; throw error; }); // Offline: the next press tries again.
+  }).catch((error: unknown) => { loading = null; throw error; }); // Offline: the next press tries again.
   const later = (run: (route: RouteWiring) => void) => { void ready().then(route => { if (!ctx.aborted()) run(route); }, () => deps.hint('Couldn\'t load the route planner')); };
   return {
     toggle: () => later(route => route.toggle()),

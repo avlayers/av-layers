@@ -8,8 +8,9 @@ import { fixturePointSample } from '../../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
 import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
+import { isTerrain } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, PackQuotaError, readTiles, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
 
 const API = 'https://api.test', BOUNDS: GeographicBounds = [6, 45, 7, 46];
 const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000', B = '20261030T060000Z-11111111-1111-4111-8111-111111111111';
@@ -219,6 +220,29 @@ it('holds the forecasts when the basemap host is down', async () => {
   // Without its basemap the pack is not whole.
   expect((await db.get('packs', pack.id))?.whole).toBeFalsy();
 });
+
+it('downloads the basemap beside the forecasts, and holds both when the terrain host is down', async () => {
+  const net = network({ buildId: A, fail: isTerrain });
+  const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
+  // The first basemap tile was asked before the last forecast chunk.
+  const order = (test: (url: string) => boolean) => net.seen.map((url, index) => test(url) ? index : -1).filter(index => index >= 0);
+  expect(order(url => url.startsWith('https://tiles.test/'))[0]).toBeLessThan(order(url => url.includes('/data/')).at(-1)!);
+  // No terrain was asked for until the forecasts were held.
+  expect(order(isTerrain)[0]).toBeGreaterThan(order(url => url.includes('/data/')).at(-1)!);
+  // The map without its relief is held and listed; the area is not whole.
+  const assets = env.caches.stores.get(ASSET_CACHE)!;
+  expect(assets.has(VECTOR_TILEJSON_URL)).toBe(true);
+  expect([...assets.keys()].some(url => url.startsWith('https://tiles.test/v1/13/'))).toBe(true);
+  expect([...(await heldBuilds(db, NOW)).builds.values()].map(build => build.held)).toEqual([true]);
+  expect((await db.get('packs', pack.id))?.whole).toBeFalsy();
+  // Nor does it read as whole: the forecasts are held, the area is not done.
+  expect(packWhole((await db.get('packs', pack.id))!, NOW)).toBe(false);
+  expect(packMap((await db.get('packs', pack.id))!)).toBe(false);
+  // The terrain arrives: the map is held.
+  const whole = await syncPack(deps(network({ buildId: A }).fetchImpl, env.caches), pack.id, live);
+  expect([whole.whole, packMap(whole)]).toEqual([true, true]);
+}, 20_000);
 
 it('keeps the map when its host dates a new version, counts tiles stored under a dated address, and asks a failed tile again', async () => {
   const net = network({ buildId: A }), dated = (version: string) => `https://tiles.test/planet/${version}/{z}/{x}/{y}.pbf`;

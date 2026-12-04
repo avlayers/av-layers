@@ -9,7 +9,7 @@ import { PER_FRAME, RouteForecast } from './route-forecast';
 import { RouteWinds } from './route-winds';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
-import { cumulativeM, decodeRoute, distanceAt, distanceM, etaAt, groundSpeedMps, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type Turnpoint } from './route-model';
+import { cumulativeM, decodeRoute, distanceAt, distanceM, etaAt, groundSpeedMps, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type Turnpoint } from './route-model';
 import { hourConditions, hourSamples, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, conditionRuns, groundNear, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
