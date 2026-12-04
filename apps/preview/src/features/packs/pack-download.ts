@@ -83,7 +83,7 @@ const FRESH: RequestInit = { cache: 'no-store' };
 
 async function loadRun(deps: ApiDeps, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
   const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/latest?expand=manifest`;
-  const latest = await deps.fetch(latestUrl, { ...FRESH, signal });
+  const latest = await ask(deps, latestUrl, signal);
   if (!latest.ok) throw new Error(`latest ${latest.status}`);
   const { manifest } = projectClientManifest(((await latest.clone().json()) as { manifest: unknown }).manifest);
   const root = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/runs/${encodeURIComponent(manifest.buildId)}`;
@@ -167,7 +167,7 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
 }
 
 async function catalogOf(deps: ApiDeps, signal: AbortSignal): Promise<{ text: string; models: CatalogEntry[] }> {
-  const response = await deps.fetch(`${deps.api}/v1/catalog`, { ...FRESH, signal });
+  const response = await ask(deps, `${deps.api}/v1/catalog`, signal);
   if (!response.ok) throw new Error(`catalog ${response.status}`);
   const text = await response.text();
   return { text, models: (JSON.parse(text) as { models: CatalogEntry[] }).models };

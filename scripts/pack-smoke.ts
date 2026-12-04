@@ -96,7 +96,9 @@ try {
     && await page.locator('#packs-button[data-tone="warn"]').count() === 0, `${assets.length} files`);
   check('the closed map marks the area held', await page.locator('#packs-button[data-held]').waitFor({ timeout: 30_000 }).then(() => true, () => false) && await page.evaluate(() => !document.querySelector('.packs-sheet')));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
-  // The same frame again: what is held is shaded, and there is nothing to download.
+  // The same view after a reload: what is held is shaded, and there is nothing to download.
+  await page.reload();
+  await presented(page);
   await page.locator('#packs-button').click();
   check('a frame already held offers no download', await page.locator('.packs-download[data-status="whole"]').waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await page.locator('.packs-menu > summary').click();

@@ -99,6 +99,7 @@
     border: 0; border-radius: 10px; background: var(--av-surface-popover); box-shadow: 0 0 0 1px var(--av-accent); color: var(--av-text);
     font: 750 11px/1 var(--av-font-sans); font-variant-numeric: tabular-nums;
   }
+  .packs-mark[hidden] { display: none; }
   .packs-mark[data-status="whole"] { padding: 0; background: var(--av-accent); color: var(--av-accent-on); }
   .packs-mark[data-status="waiting"] { color: var(--av-text-muted); }
   .packs-mark[data-tone="warn"] { background: var(--av-text-warn); box-shadow: none; }

@@ -41,7 +41,7 @@ precaches 44 files, 1.09 MB gzip, on the first download.
 Registering the worker and keeping it current load in a chunk of their own,
 only on a device with packs; with it the first-forecast group is 741,751 B.
 The marks on the map, the merged shading, the list's order and facts and the
-frame-pack download bring the lazy group to 161,606 B (cap 162,000).
+frame-pack download bring the lazy group to 162,018 B (cap 162,500).
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the

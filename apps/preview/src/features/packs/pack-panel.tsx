@@ -21,6 +21,8 @@ const ESTIMATE_DELAY_MS = 350;
 const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held';
 /** How long a pressed delete waits for its second press. */
 const ARMED_MS = 3_000;
+/** The least an area may measure on screen, in pixels, and still carry its mark. */
+const MARK_ROOM = 44;
 
 const megabytes = (bytes: number): string => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 const wrap = (lon: number): number => ((lon + 180) % 360 + 360) % 360 - 180;
@@ -51,12 +53,12 @@ const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']):
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
 
-/** The last hour a pack holds, as the timeline names it (`Sat 18`), and whether that hour has passed. */
+/** The last hour a pack holds (`Sat 18:00`), and whether that hour has passed. */
 const through = (pack: Pack, now: number): { text: string; past: boolean } | null => {
   const held = pack.builds.filter(build => build.held);
   if (!held.length) return null;
   const last = Math.max(...held.map(build => build.throughMs));
-  return { text: new Date(last).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', hour12: false }), past: last < now };
+  return { text: `${new Date(last).toLocaleDateString(undefined, { weekday: 'short' })} ${String(new Date(last).getHours()).padStart(2, '0')}:00`, past: last < now };
 };
 
 /** When a pack was downloaded and how far it reaches, under its name: `4 Dec · 62 × 48 km`. */
@@ -104,8 +106,10 @@ function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state'][
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
-function Mark({ pack, state, onRetry }: { pack: Pack; state: Packs['state']['value']; onRetry(): void }) {
-  const status = statusOf(pack, state), at = `${pack.bounds[0]},${pack.bounds[3]}`;
+function Mark({ pack, state, pending, onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; onRetry(): void }) {
+  const status = pending ? 'waiting' : statusOf(pack, state), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
+  // An area that follows a star or the route says so only while it is not whole: the rail's mark covers the rest.
+  if (status === 'whole' && followsSaved(pack)) return null;
   if (status === 'stopped') return <button type="button" class="packs-mark" data-status="stopped" data-at={at} aria-label={`Retry ${pack.name}`} onClick={onRetry}><Glyph id="retry" width={12} height={12} /></button>;
   return (
     <span class="packs-mark" data-status={status} data-at={at} data-tone={status === 'whole' && through(pack, Date.now())?.past ? 'warn' : undefined}
@@ -127,7 +131,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
   // The pack this frame was downloaded as: the button shows its state in place of its label.
   // Or an area still downloading that covers it: a second press, after a reload too, makes no second area.
   const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
-    ?? (bounds.value ? held.find(pack => !packWhole(pack, Date.now()) && covers([pack.bounds], bounds.value!)) : undefined);
+    ?? (bounds.value && busy ? held.find(pack => !packWhole(pack, Date.now()) && covers([pack.bounds], bounds.value!)) : undefined);
   // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
   // A frame the held areas already cover has nothing to download.
   const status = mine ? statusOf(mine, state) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
@@ -163,7 +167,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
             ) : null}
           </div>
         </details>
-        <span class="packs-size" data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null ? megabytes(bytes.value) : ''}</span>
+        <span class="packs-size" data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? megabytes(bytes.value) : ''}</span>
         {stopped && status !== 'stopped' ? (
           <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry downloads" onClick={onRetry}><Glyph id="retry" width={20} height={20} /></button>
         ) : null}
@@ -189,7 +193,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     awake: async () => { const lock = await navigator.wakeLock.request('screen'); return () => { void lock.release().catch(() => {}); }; }
   });
   const bounds = signal<GeographicBounds | null>(null), bytes = signal<number | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
-  const deleted = new Set<string>();
+  const deleted = new Set<string>(), pending = signal<Pack | null>(null);
   let open = false, asked = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopProgress = effect(() => {
     const { packs: held, busy, failed } = packs.state.value, fraction = packs.progress();
@@ -219,16 +223,20 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   map.getContainer().append(marks);
   const place = () => {
     for (const mark of marks.children as HTMLCollectionOf<HTMLElement>) {
-      const [lon, lat] = mark.dataset.at!.split(',').map(Number), at = map.project([lon!, lat!]);
+      const [west, north, east, south] = mark.dataset.at!.split(',').map(Number), at = map.project([west!, north!]), far = map.project([east!, south!]);
       mark.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
+      // Zoomed out, an area smaller than its mark carries none: the marks would pile up.
+      mark.hidden = far.x - at.x < MARK_ROOM || far.y - at.y < MARK_ROOM;
     }
   };
+  /** The areas on the map: the stored ones, and the one just pressed until it is listed. */
+  const areas = (): readonly Pack[] => { const list = packs.state.value.packs, next = pending.value; return next && !list.some(pack => pack.id === next.id) ? [...list, next] : list; };
   map.on('move', place);
-  const stopMarks = effect(() => { const state = packs.state.value; render(<>{state.packs.map(pack => <Mark key={pack.id} pack={pack} state={state} onRetry={retry} />)}</>, marks); place(); });
+  const stopMarks = effect(() => { const state = packs.state.value; render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} onRetry={retry} />)}</>, marks); place(); });
 
   let drawn: readonly Pack[] | null = null;
   const draw = () => {
-    const list = packs.state.value.packs;
+    const list = areas();
     try {
       const source = map.getSource<maplibregl.GeoJSONSource>(SOURCE);
       if (source) { if (drawn !== list) { source.setData(outline(list)); map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, Date.now())); } }
@@ -259,7 +267,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const controller = estimating = new AbortController();
     timer = setTimeout(() => { packs.estimate(next, controller.signal).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
   };
-  const stopDrawing = effect(() => { void packs.state.value.packs; void picked.value; draw(); });
+  const stopDrawing = effect(() => { void packs.state.value.packs; void pending.value; void picked.value; draw(); });
 
   function show(next: boolean): void {
     if (open === next) return;
@@ -272,8 +280,11 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           if (!area) return;
           kept.value = { frame: area.join(), id }; asked = true;
           // Switched off, or refused by the browser: the button offers Download again.
-          const dropped = () => { if (packs.state.value.packs.some(pack => pack.id === id) || deleted.delete(id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
-          void packs.add({ id, name: placeName(area, deps.launch), bounds: area }, saved()).then(dropped, dropped);
+          const dropped = () => { if (pending.value?.id === id) pending.value = null; if (packs.state.value.packs.some(pack => pack.id === id) || deleted.delete(id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
+          const name = placeName(area, deps.launch);
+          // Outlined and marked from the press: the worker and the first requests can take seconds on a weak connection.
+          pending.value = { id, name, bounds: area, detail: [], createdAt: Date.now(), builds: [] };
+          void packs.add({ id, name, bounds: area }, saved()).then(dropped, dropped);
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);
         }}

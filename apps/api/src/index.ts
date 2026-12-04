@@ -427,7 +427,7 @@ function chunkSpan(kind: string, tile: string): { kind: string; start: number; c
   return { kind, start, count: end - start + 1 };
 }
 /** R2 reads one frame pack keeps in flight: a dozen packs at once stay well inside the isolate's read queue. */
-const PACK_READS = 4;
+const PACK_READS = 3;
 /**
  * `GET …/data/{frame}/pack?spans=kind:first-last,…`: the named chunk spans of one frame, verified as single spans are and
  * joined in the order asked. A download reads a frame in one request, and the frame's descriptor and indexes once.
