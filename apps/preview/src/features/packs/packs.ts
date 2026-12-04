@@ -72,7 +72,6 @@ function savedPacks(saved: SavedPlaces, withRoute: boolean): SavedPack[] {
 
 export interface Packs {
   readonly state: ReadonlySignal<PacksState>;
-  /** Bytes a pack of `bounds` would store. */
   /** Bytes a download of `bounds` takes: the map, stored once, and the forecasts, stored again at each refresh. */
   estimate(bounds: GeographicBounds, signal: AbortSignal): Promise<{ map: number; weather: number }>;
   /** Records a pack and downloads it. A pack with an `id` that exists is replaced when its area changed. */

@@ -102,11 +102,11 @@ function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state'][
   // Stopped short: the forecasts it holds still say how far they reach, beside the retry.
   if (status === 'stopped') return (
     <>
-      {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}>{last.text}</span> : null}
+      {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}><Glyph id="wind" width={14} height={14} />{last.text}</span> : null}
       <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
     </>
   );
-  return <span class="packs-state" data-status="whole" data-tone={last?.past ? 'warn' : undefined}><Glyph id="check" width={14} height={14} />{last?.text}</span>;
+  return <span class="packs-state" data-status="whole" data-tone={last?.past ? 'warn' : undefined}><Glyph id="wind" width={14} height={14} />{last?.text}</span>;
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
@@ -160,7 +160,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
                 <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
                   <button type="button" class="packs-name" onClick={() => onFly(pack)}><span>{pack.name}<small>{facts(pack)}</small></span></button>
                   {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
-                  <span class="packs-part" data-held={packMap(pack) ? '' : undefined} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
+                  <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
                   <RowState pack={pack} state={state} onRetry={onRetry} />
                   {followsSaved(pack)
                     ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
@@ -175,7 +175,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
             ) : null}
           </div>
         </details>
-        <span class="packs-size" data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
+        <span class="packs-size" aria-label={bounds.value && bytes.value && !status ? `Map ${megabytes(bytes.value.map)}, weather ${megabytes(bytes.value.weather)}` : undefined} data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
           <><Glyph id="terrain" width={14} height={14} />{megabytes(bytes.value.map)}<Glyph id="wind" width={14} height={14} />{megabytes(bytes.value.weather)}</>
         ) : null}</span>
         {stopped && status !== 'stopped' ? (
