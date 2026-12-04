@@ -1,4 +1,3 @@
-import { locateSampleCell, prepareGridGeometry } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import {
   pointMapLift,
@@ -9,54 +8,11 @@ import {
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import {
-  LENSCHOW_F_MAX,
-  LENSCHOW_PEAK_ZETA,
-  lenschowNormalizedUpdraft,
-  resolveUpperAirMoistureReference,
   SINK_RATE_MPS,
-  type UpperAirMoistureReference,
-  usableLiftDepthM,
+  usableLiftTopM,
   windFromComponents,
 } from '@av/soaring';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
-
-/**
- * Computes native-column usable lift ceiling (MSL) for forecast hours beyond `mapFrameCount`
- * where fine-grid `usable-lift-msl` is `'unavailable'`, using the 1.2 m/s Lenschow sink solver
- * and effective cloud cap over native model terrain.
- * Preserves explicit `'no-usable-lift'` and `'outside-domain'` fine-surface statuses.
- */
-function resolveNativeFallbackLiftTopM(args: {
-  mapLiftStatus: string | undefined;
-  groundTerrainM: number | null;
-  thermalTopM: number | null;
-  thermalVelocityMps: number | null;
-  effectiveCloudLimitM: number | null;
-  derivedV2TopM: number | null;
-}): number | null {
-  const { mapLiftStatus, groundTerrainM, thermalTopM, thermalVelocityMps, effectiveCloudLimitM, derivedV2TopM } = args;
-  if (mapLiftStatus && mapLiftStatus !== 'unavailable') return null;
-  if (
-    groundTerrainM === null ||
-    thermalTopM === null ||
-    thermalVelocityMps === null ||
-    thermalTopM <= groundTerrainM ||
-    thermalVelocityMps * LENSCHOW_F_MAX < SINK_RATE_MPS
-  ) {
-    return null;
-  }
-  const depth = thermalTopM - groundTerrainM;
-  const usableDepth = usableLiftDepthM(depth, thermalVelocityMps, { sinkRateMps: SINK_RATE_MPS });
-  if (usableDepth === null) return derivedV2TopM;
-  const cap = effectiveCloudLimitM !== null && Number.isFinite(effectiveCloudLimitM)
-    ? Math.min(thermalTopM, effectiveCloudLimitM)
-    : thermalTopM;
-  const zeta = (cap - groundTerrainM) / depth;
-  if (zeta <= 0 || (zeta <= LENSCHOW_PEAK_ZETA && thermalVelocityMps * lenschowNormalizedUpdraft(zeta) < SINK_RATE_MPS)) {
-    return null;
-  }
-  return Math.min(groundTerrainM + usableDepth, cap);
-}
 
 /**
  * Computes the maximum vector wind difference from 10 m surface wind across resolved levels
@@ -139,8 +95,6 @@ function chartHour(
   frame: PointFrame | undefined,
   build: PinnedBuild,
   fineTerrainM: number | null,
-  finePointInterpolated: boolean,
-  upperAirDewpointReference: UpperAirMoistureReference,
 ): PublishedForecastHour {
   const read = (layer: LayerId) => {
     const cell = frame?.layers[layer];
@@ -159,14 +113,10 @@ function chartHour(
   const levels = profile?.status === 'valid' ? profile.levels : [];
   const nativeUsableLiftTopM = mapLift.mslM !== null
     ? null
-    : resolveNativeFallbackLiftTopM({
-        mapLiftStatus: mapLift.msl?.status,
-        groundTerrainM: modelTerrainM,
-        thermalTopM,
-        thermalVelocityMps,
-        effectiveCloudLimitM,
-        derivedV2TopM: diagnostics?.usableLiftTopV2M ?? null,
-      });
+    // Native fallback only where the fine surface is 'unavailable'; other statuses stay explicit.
+    : mapLift.msl?.status && mapLift.msl.status !== 'unavailable'
+      ? null
+      : usableLiftTopM({ terrainM: modelTerrainM, thermalTopM, thermalVelocityMps, effectiveCloudLimitM }, SINK_RATE_MPS, true);
   const maxDepartureFromSurfaceMps = diagnostics
     ? computeMaxDepartureFromSurfaceMps({
         modelTerrainM,
@@ -183,8 +133,6 @@ function chartHour(
     validAt,
     modelTerrainM,
     fineTerrainM,
-    finePointInterpolated,
-    upperAirDewpointReference,
     mapLift,
     surface: {
       temperatureC: read('sfc-temp-c'),
@@ -208,7 +156,6 @@ function chartHour(
     mixedLayerLclM: diagnostics?.mixedLayerLclM ?? null,
     effectiveCloudLimitM,
     cuPotentialM: diagnostics?.cuPotentialM ?? null,
-    odPotentialM: diagnostics?.odPotentialM ?? null,
     buoyancyShearRatio: diagnostics?.buoyancyShearRatio ?? null,
     overdeveloped: diagnostics?.overdeveloped ?? null,
     cloudCapped: diagnostics?.cloudCapped ?? null,
@@ -243,14 +190,6 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
         isUtcFallback: options.timeZone === 'UTC' || options.timeZone === 'Etc/UTC',
       }
     : resolveSiteTimeZone(lat, lon);
-  const upperAirDewpointReference = resolveUpperAirMoistureReference();
-  const fineSurface = build.manifest.surfaces.find(surface => surface.kind === 'fine');
-  const fineLocated = fineSurface
-    ? locateSampleCell(fineSurface.grid, lat, lon, prepareGridGeometry(fineSurface.grid))
-    : null;
-  const finePointInterpolated = Boolean(
-    fineLocated && (fineLocated.fractionX !== 0 || fineLocated.fractionY !== 0),
-  );
   const metadata: Omit<SiteForecast, 'hours'> = {
     model: build.manifest.model,
     site: {
@@ -301,14 +240,7 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
           cache.set(id, { frame, fineTerrainM: effectiveFineTerrainM, hour });
           return hour;
         }
-        const hour = chartHour(
-          validTime,
-          frame,
-          build,
-          effectiveFineTerrainM,
-          finePointInterpolated,
-          upperAirDewpointReference,
-        );
+        const hour = chartHour(validTime, frame, build, effectiveFineTerrainM);
         cache.set(id, { frame, fineTerrainM: effectiveFineTerrainM, hour });
         return hour;
       }),

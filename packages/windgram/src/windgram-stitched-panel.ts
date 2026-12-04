@@ -122,8 +122,7 @@ export function stitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
   const effCadence = steps.length ? median(steps) : 3_600_000;
   const rawAlign = Date.parse(profile.hours[0]?.validAt ?? '');
   const effAlign = Number.isFinite(rawAlign) ? ((rawAlign % effCadence) + effCadence) % effCadence : -1;
-  const moistureRef = profile.hours[0]?.upperAirDewpointReference ?? '';
-  const panelKey = `${profile.model}|${profile.site.latitude}|${profile.site.longitude}|${timeZone}|${dateKey}|${system}|${panelLeft}|${panelWidth}|${top}|${bottom}|${floorM}|${topM}|${effCadence}|${effAlign}|${moistureRef}`;
+  const panelKey = `${profile.model}|${profile.site.latitude}|${profile.site.longitude}|${timeZone}|${dateKey}|${system}|${panelLeft}|${panelWidth}|${top}|${bottom}|${floorM}|${topM}|${effCadence}|${effAlign}`;
 
   const cached = stitchedPanelCache.get(panelKey);
   if (cached && cached.hours.length === panelHours.length && cached.hours.every((h, i) => h === panelHours[i])) return cached;
