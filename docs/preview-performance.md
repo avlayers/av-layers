@@ -18,8 +18,8 @@ p95 frame time on the page, for a real device.
 ## 4 December 2026 offline packs
 
 A pack is a box the pilot frames in the download panel
-([packs.ts](../apps/preview/src/features/packs/packs.ts)). The first eight
-saved launches get one of their own (0.5° of latitude a side), and so does the
+([packs.ts](../apps/preview/src/features/packs/packs.ts)). The eight
+launches saved last get one of their own (0.5° of latitude a side), and so does the
 route the planner last held, on a device that holds another pack. A pack
 holds, for the three finest models that reach the box and the finest global
 one, every remaining hour of the current run: fine cells, every lift and
@@ -74,9 +74,11 @@ draws the held forecast.
 New runs download 4 s after the first forecast is drawn, and again when the
 app returns to the front 30 minutes or more after the last check: four
 requests at a time at low fetch priority, past the worker, and not at all on
-Save-Data or 2G connections. A refresh keeps each pack's older run until every
-pack of the model holds the newer one, so one that stops half way leaves every
-pack drawing. A request for something a held run lacks goes to the network
+Save-Data or 2G connections. The device serves, of each model, the newest run every
+pack holds, and a pack keeps that run beside its newest, so a refresh that
+stops half way leaves every pack drawing. A pack framed while the others hold
+an older run has no run in common with them: the run most packs hold is
+served until the refresh that follows the download reaches them all. A request for something a held run lacks goes to the network
 with no deadline of the worker's.
 
 ## 3 December 2026 pan and zoom

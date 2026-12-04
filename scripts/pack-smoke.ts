@@ -16,8 +16,6 @@ const check = (name: string, ok: boolean, detail?: string) => { checks.push({ na
 const presented = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 const controlled = (page: Page) => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 });
 
-// Lets `context.route` answer requests a page under a service worker makes.
-process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 /** Stands in for the basemap, font and terrain hosts. */
 async function stubHosts(context: BrowserContext, own: readonly string[]): Promise<void> {
@@ -93,7 +91,7 @@ try {
   if (process.env.SMOKE_DEBUG) console.log('packs:', JSON.stringify(await packs()), await page.evaluate(() => caches.keys()));
   check('a framed area downloads', stored, `estimate ${size}`);
   const assets = await page.evaluate(async () => (await (await caches.open('av-assets-v1')).keys()).map(request => request.url));
-  check('the basemap downloads with it', assets.some(url => url.endsWith('/planet')) && assets.some(url => /\/13\/\d+\/\d+\.pbf$/.test(url)) && assets.some(url => url.endsWith('.png'))
+  check('the basemap downloads with it', assets.some(url => url.endsWith('/planet')) && assets.some(url => /\/13\/\d+\/\d+\.pbf$/.test(url)) && assets.some(url => /\/terrarium\/\d+\//.test(url))
     && await page.locator('.packs-tool[data-tone="warn"]').count() === 0, `${assets.length} files`);
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-panel.png') });
   await page.keyboard.press('Escape');

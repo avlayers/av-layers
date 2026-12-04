@@ -108,6 +108,17 @@ it('serves the run most packs hold, so a refresh that reached one pack leaves th
   expect((await db.getAll('packs')).map(item => item.builds.map(held => held.buildId))).toEqual([['build-b'], ['build-b'], ['build-b']]);
 });
 
+it('replaces a run corrected within its cycle, and keeps one run beside the served one in a pack that ran ahead', async () => {
+  const fixed = build({ buildId: 'build-a2' }), later = [build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' }), build({ buildId: 'build-c', cycle: '2026-12-04T00:00:00.000Z' })];
+  await db.put('packs', pack([build(), fixed]));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a2');
+  await db.put('packs', pack([build(), ...later], 'ahead'));
+  await db.put('packs', pack([build()]));
+  await sweepPackStore(db, cacheStorage());
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  expect((await db.get('packs', 'ahead'))?.builds.map(held => held.buildId)).toEqual(['build-a', 'build-c']);
+});
+
 it('picks each model\'s newest held run and re-reads the registry on refresh', async () => {
   const held = responder(offline);
   await get(held, `${RUN}/data/f000/lift-2/5`);

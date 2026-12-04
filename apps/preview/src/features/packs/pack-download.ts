@@ -30,8 +30,6 @@ export interface PackDownloadDeps {
   readonly caches: CacheStorage;
   readonly fetch: typeof fetch;
   readonly now?: () => number;
-  /** Bytes the device has left; a run that needs far more is not started. */
-  readonly room?: () => Promise<number | null>;
 }
 
 const isGlobal = (bounds: GeographicBounds | undefined): boolean => !bounds || bounds[2] - bounds[0] >= 359;
@@ -112,8 +110,8 @@ async function loadRun(deps: ApiDeps, entry: CatalogEntry, signal: AbortSignal):
 
 /** The most route packs one run stores (a pack is at most 1 MiB, and tens of kilobytes over land): days past the limit are left to the network. */
 const MAX_ROUTE_PACKS = 240;
-/** Steps a box side and a degree of route are sampled at to find the grid blocks under them. */
-const BOX_STEPS = 8, LINE_STEPS_PER_DEGREE = 50;
+/** Steps a box side and a grid cell of route are sampled at to find the grid blocks under them. */
+const BOX_STEPS = 8, LINE_STEPS_PER_CELL = 2;
 
 /**
  * The route-pack URLs the planner reads inside the pack, for each local day of the run that has not ended:
@@ -136,7 +134,8 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
     };
     if (pack.line?.length) {
       pack.line.forEach((from, index) => {
-        const to = pack.line![index + 1] ?? from, steps = Math.max(1, Math.ceil(Math.hypot(to.lat - from.lat, to.lon - from.lon) * LINE_STEPS_PER_DEGREE));
+        const to = pack.line![index + 1] ?? from, start = geometry.geographicToGrid(from.lat, from.lon), end = geometry.geographicToGrid(to.lat, to.lon);
+        const steps = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) * LINE_STEPS_PER_CELL) || 1);
         for (let step = 0; step <= steps; step++) { const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + (to.lon - from.lon) * step / steps); if (at) add(at[0], at[0], at[1], at[1]); }
       });
     } else {
@@ -313,8 +312,6 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && build.expiresAtMs > now());
   const runs = await Promise.all(wanted.filter(entry => !holds(entry.latestBuildId)).map(entry => loadRun(deps, entry, signal)));
   const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
-  const room = await deps.room?.().catch(() => null) ?? null;
-  if (room !== null && plans.reduce((sum, plan) => sum + plan.rawBytes * STORED_RATIO, 0) > room * 2) throw new PackQuotaError('Storage is full');
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored.
   await save(current => [...current.filter(build => build.held), ...plans.map(plan => plan.build).filter(build => !current.some(held => held.held && held.buildId === build.buildId))]);
   try {
@@ -332,8 +329,8 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       await deps.store.put('meta', text, 'catalog');
       announce();
     }
-    // Every planned run is whole: the area is filled, and runs of models the pack no longer takes go.
-    await save(current => current.filter(build => wanted.some(entry => entry.model === build.model)), true);
+    // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
+    await save(current => current.filter(build => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available)), true);
     // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here.
     for (const build of pack.builds) if (build.held && points.length) await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; });
     while (pointSteps-- > 0) step();
@@ -342,13 +339,6 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     signal.throwIfAborted();
     await sweepPackStore(deps.store, deps.caches, now());
     return pack;
-  } catch (error) {
-    // A full device keeps the runs it holds whole; the one that did not fit is given up, and its chunks swept.
-    if (error instanceof PackQuotaError) {
-      await save(current => current.filter(build => build.held)).catch(() => {});
-      await sweepPackStore(deps.store, deps.caches, now()).catch(() => {});
-    }
-    throw error;
   } finally { announce(); }
 }
 

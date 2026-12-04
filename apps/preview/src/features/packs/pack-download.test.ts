@@ -233,3 +233,12 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   expect(moved).toMatchObject({ moved: false, builds: [{ buildId: A, held: true }] });
   expect(wider.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(true);
 });
+
+it('keeps the held run of a model the catalog lists as unavailable', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const down = network({ buildId: A, catalog: [{ model: 'gfs', available: false, bounds: [-180, -55, 180, 65] }] });
+  await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  expect(await db.count('tiles')).toBeGreaterThan(0);
+});

@@ -13,8 +13,8 @@ export interface PackBuild {
 }
 
 /**
- * A downloaded area. `builds` holds a model's held runs, newest last to arrive, plus the run a refresh is downloading
- * beside them: an older run stays until every pack of the model holds a newer one (`servedCycles`).
+ * A downloaded area. `builds` holds a model's held runs in the order they arrived, plus the run a refresh is
+ * downloading beside them: an older run stays while the device serves it (`servedBuilds`).
  */
 export interface Pack {
   readonly id: string;
@@ -147,38 +147,51 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
 const live = (build: PackBuild, now: number): boolean => build.held && build.expiresAtMs > now;
 
 /**
- * The cycle of each model the device serves: the one most packs hold, and the newest of those. A refresh that
- * stopped half way leaves the older run in every pack, so the packs it did not reach still draw.
+ * The run of each model the device serves, by build id: the newest one every pack of the model holds, so a refresh
+ * that stopped half way leaves the packs it did not reach drawing. Packs with no run in common (one framed since
+ * the others last refreshed) get the run most of them hold until the next refresh evens them out.
  */
-function servedCycles(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
-  const counts = new Map<string, Map<string, number>>();
-  for (const pack of packs) for (const build of pack.builds) if (live(build, now)) {
-    const cycles = counts.get(build.model) ?? new Map<string, number>();
-    counts.set(build.model, cycles.set(build.cycle, (cycles.get(build.cycle) ?? 0) + 1));
+function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
+  /** Per model and build: its cycle, the packs that hold it, and how late it arrived in any of them. */
+  const models = new Map<string, { packs: number; builds: Map<string, { cycle: string; packs: number; arrival: number }> }>();
+  for (const pack of packs) {
+    const seen = new Set<string>();
+    pack.builds.forEach((build, arrival) => {
+      if (!live(build, now)) return;
+      const model = models.get(build.model) ?? models.set(build.model, { packs: 0, builds: new Map() }).get(build.model)!;
+      if (!seen.has(build.model)) { seen.add(build.model); model.packs++; }
+      const entry = model.builds.get(build.buildId) ?? model.builds.set(build.buildId, { cycle: build.cycle, packs: 0, arrival: 0 }).get(build.buildId)!;
+      entry.packs++; entry.arrival = Math.max(entry.arrival, arrival);
+    });
   }
-  return new Map([...counts].map(([model, cycles]) => [model, [...cycles].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1))[0]![0]]));
+  return new Map([...models].map(([model, { packs: holders, builds }]) => {
+    const newestFirst = [...builds].sort(([, a], [, b]) => (a.cycle === b.cycle ? b.arrival - a.arrival : a.cycle < b.cycle ? 1 : -1));
+    const common = newestFirst.find(([, build]) => build.packs === holders);
+    return [model, (common ?? [...newestFirst].sort(([, a], [, b]) => b.packs - a.packs)[0]!)[0]];
+  }));
 }
 
 /** Held runs by build id, and the run of each model the device serves. */
 export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild> }> {
-  const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), packs = await db.getAll('packs'), served = servedCycles(packs, now);
+  const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), packs = await db.getAll('packs'), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
     if (!live(build, now)) continue;
     builds.set(build.buildId, build);
-    if (served.get(build.model) === build.cycle) latest.set(build.model, build);
+    if (served.get(build.model) === build.buildId) latest.set(build.model, build);
   }
   return { builds, latest };
 }
 
 /**
- * Drops from every pack its expired runs and the held runs older than the one the device serves, then deletes the
- * chunks and cached responses of every build no pack lists, and the basemap files once no pack is left. Runs after
- * a refresh, a delete and on open, so an interrupted change leaves nothing behind.
+ * Drops from every pack its expired runs and the held runs it no longer needs (all but the one the device serves
+ * and the last to arrive), then deletes the chunks and cached responses of every build no pack lists, and the
+ * basemap files once no pack is left. Runs after a refresh, a delete and on open, so an interrupted change leaves nothing behind.
  */
 export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 'keys' | 'delete'>, now = Date.now()): Promise<void> {
-  const listed = new Set<string>(), tx = db.transaction('packs', 'readwrite'), packs = await tx.store.getAll(), served = servedCycles(packs, now);
+  const listed = new Set<string>(), tx = db.transaction('packs', 'readwrite'), packs = await tx.store.getAll(), served = servedBuilds(packs, now);
   for (const pack of packs) {
-    const builds = pack.builds.filter(build => build.expiresAtMs > now && !(build.held && build.cycle < served.get(build.model)! && pack.builds.some(other => live(other, now) && other.model === build.model && other.cycle > build.cycle)));
+    const last = new Map(pack.builds.filter(build => live(build, now)).map(build => [build.model, build.buildId]));
+    const builds = pack.builds.filter(build => build.expiresAtMs > now && (!build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model)));
     if (builds.length < pack.builds.length) await tx.store.put({ ...pack, builds });
     for (const build of builds) listed.add(build.buildId);
   }

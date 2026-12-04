@@ -39,8 +39,9 @@ repository's patched `minimatch` override.
   longer than 3 s. Only a failed request marks its host down, for 30 s. What a
   held run lacks goes to the network untimed, and reads as the API's 404 when
   the network fails. Downloads read past the worker.
-- The device serves, of each model, the run most packs hold. A pack keeps its
-  older run until every pack of the model holds the newer one.
+- The device serves, of each model, the newest run every pack of the model
+  holds, or the run most hold when they share none. A pack keeps that run
+  beside its newest.
 - `/sw-off.json` with `{"off": true}` is the kill switch. The worker reads it
   2 s after each load of the page it serves, stops answering, empties its
   database and caches and unregisters. The page reads it before every download

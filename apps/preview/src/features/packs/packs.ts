@@ -30,7 +30,7 @@ export interface SavedPlaces {
 
 /** Half the side of a saved launch's pack, and of the area inside it that holds full wind detail, in degrees of latitude. */
 const LAUNCH_HALF = 0.25, DETAIL_HALF = 0.06;
-/** Saved launches that get a pack, first saved first: eight launch packs stay near the basemap host's limit for one download (pack-assets.ts). */
+/** Saved launches that get a pack, the last saved first: eight launch packs stay near the basemap host's limit for one download (pack-assets.ts). */
 const MAX_LAUNCH_PACKS = 8;
 /** Margin around a route, and the longest side a route pack may have (250 km, the panel's limit), in degrees of latitude. */
 const ROUTE_MARGIN = 0.1, ROUTE_MAX = 2.25;
@@ -95,7 +95,7 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 export function createPacks(env: Environment): Packs {
   const state = signal<PacksState>({ packs: [], active: null, failed: null, usage: null, quota: null });
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
-  let store: Promise<PackStore> | undefined, running: AbortController | null = null, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
+  let store: Promise<PackStore> | undefined, running: AbortController | null = null, pass: AbortController | null = null, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
 
@@ -117,7 +117,7 @@ export function createPacks(env: Environment): Packs {
 
   /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
   async function syncOne(id: string, outer: AbortSignal): Promise<boolean> {
-    const deps = { ...env, store: await open(), room }, controller = current = new AbortController(), { signal } = controller;
+    const deps = { ...env, store: await open() }, controller = current = new AbortController(), { signal } = controller;
     const abort = () => controller.abort();
     outer.addEventListener('abort', abort, { once: true });
     if (outer.aborted) abort();
@@ -131,7 +131,6 @@ export function createPacks(env: Environment): Packs {
     return true;
   }
   const estimate = createEstimator(env);
-  const room = async (): Promise<number | null> => { const { usage, quota } = await env.storage?.estimate() ?? {}; return usage === undefined || quota === undefined ? null : quota - usage; };
 
   /** Whether packs are switched off; the device then forgets the ones it holds. */
   async function switchedOff(db: PackStore): Promise<boolean> {
@@ -189,9 +188,10 @@ export function createPacks(env: Environment): Packs {
       await list();
     },
     sync(saved) {
-      // What was saved changed: the running pass stops after the requests in flight, and this one starts from the new list.
-      if (saved) running?.abort();
+      // What was saved changed: a running pass stops after the requests in flight, and this one starts from the new list. A download the pilot started runs on.
+      if (saved && running === pass) pass?.abort();
       return serial(async signal => {
+        pass = running;
         const db = await open();
         if (await switchedOff(db)) return;
         if (saved) await follow(db, saved);

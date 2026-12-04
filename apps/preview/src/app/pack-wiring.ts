@@ -44,7 +44,7 @@ export interface PackWiring extends Pick<PackSession, 'toggle' | 'escape'> {
  * app comes back to the front `REFRESH_MS` after the last check, to fetch new runs.
  */
 export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & { readonly hint: (text: string) => void; readonly load: () => Promise<PackPanelModule>; readonly signal: AbortSignal }): PackWiring {
-  let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = 0;
+  let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = Date.now();
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
     ...deps, opened: open => { packsOpen.value = open; deps.root.toggleAttribute('data-packs', open); }, progress: (fraction, failed) => { packsProgress.value = fraction; packsFailed.value = failed; }
   }), (error: unknown) => { loading = null; throw error; });
@@ -58,7 +58,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     timer = setTimeout(sync, SYNC_DELAY_MS);
   });
   if (follows()) observer.observe({ type: 'mark', buffered: true });
-  const resumed = () => { if (document.visibilityState === 'visible' && checked && Date.now() - checked > REFRESH_MS) sync(); };
+  const resumed = () => { if (document.visibilityState === 'visible' && Date.now() - checked > REFRESH_MS) sync(); };
   document.addEventListener('visibilitychange', resumed);
   deps.signal.addEventListener('abort', () => { observer.disconnect(); clearTimeout(timer); document.removeEventListener('visibilitychange', resumed); }, { once: true });
   return {
