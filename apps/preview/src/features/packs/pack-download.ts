@@ -397,6 +397,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     // The basemap downloads beside the forecasts: its failure waits until they are stored, and theirs stops it.
     const beside = new AbortController(), stop = () => beside.abort(signal.reason);
     signal.addEventListener('abort', stop);
+    if (signal.aborted) stop();
     let pointsMissed = false;
     const basemap = assets?.basemap(step, beside.signal).then(() => undefined, (error: unknown) => error);
     try {
@@ -418,7 +419,12 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       if (failure) throw failure;
       await assets.terrain(step);
       signal.throwIfAborted();
-    } finally { signal.removeEventListener('abort', stop); beside.abort(); await basemap; }
+    } catch (error) {
+      beside.abort();
+      // A full device is the failure to show, whichever download met it.
+      const held = await basemap;
+      throw held instanceof PackQuotaError && !signal.aborted ? held : error;
+    } finally { signal.removeEventListener('abort', stop); }
     // A launch forecast that failed leaves the pack short of whole: the next sync fetches it.
     await save(current => current, { whole: !pointsMissed });
     await sweepPackStore(deps.store, deps.caches, now());
