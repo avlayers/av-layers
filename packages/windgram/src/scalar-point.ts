@@ -33,7 +33,7 @@ export function renderPointSeries(
   const legend = node('p', 'av-point-legend');
   const details = node('details', 'av-point-details');
   const table = node('div');
-  const heading = node('summary', undefined, 'Values and source surfaces');
+  const heading = node('summary', undefined, 'Values');
   details.append(heading, table);
   details.addEventListener('toggle', () => {
     if (!details.open || table.children.length) return;

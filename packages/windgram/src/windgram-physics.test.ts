@@ -10,7 +10,7 @@ import { fixture, point } from './windgram-test-fixture.ts';
 import { add, dateView, dayView, forecastOf, merged, noLift, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram physics', () => {
-  it('renders Concept 1 hybrid-climb physics by default: Lenschow climb dome bounded by TOL, inversion lids, contoured RH cloud decks, OVC ceiling strip, active Cu only at LCL, no root SVG title tooltip, and pluggable lapse mode', () => {
+  it('renders the climb chart: Lenschow climb dome bounded by TOL, inversion lids, contoured RH cloud decks, OVC ceiling strip, active Cu only at LCL, and no root SVG title tooltip', () => {
     const day1 = [14, 16, 18, 20];
     const day2 = [38, 40, 42, 44];
     const fix = fixture([...day1, ...day2], 8);

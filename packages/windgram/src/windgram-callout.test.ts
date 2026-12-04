@@ -12,7 +12,7 @@ import { fixture, point } from './windgram-test-fixture.ts';
 import { add, dayView, forecastOf, level, merged, noLift, set, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram callout', () => {
-  it('renders the hover tile with WMO 2.5+5n kt wind tiers, surface-only gusts, METAR sky code + Clear vs Whiteout disambiguation, dewpoint and dual-halo crosshairs', () => {
+  it('renders the hover tile with WMO 2.5+5n kt wind tiers, surface-only gusts, sky code + Clear vs Whiteout disambiguation, dewpoint and dual-halo crosshairs', () => {
     // m/s: <2.5 kt calm circle, 2.5–12.5 kt green, 12.5–17.5 kt white, 17.5–27.5 kt yellow, 27.5–47.5 kt coral, >=47.5 kt pennant.
     expect([null, 1.0, 5.5, 7.5, 13.0, 16.0, 26.0].map(classifyParagliderWind)).toEqual(['missing', 'calm', 'ok', 'moderate', 'caution', 'danger', 'pennant']);
     expect([0, 4, 15, 35, 75, 95].map(cloudOktasSegments)).toEqual([0, 0, 1, 2, 4, 5]);

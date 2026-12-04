@@ -1,5 +1,5 @@
 // Multi-day Stitched Daylight Windgram scene builder.
-// Crops each day in a 2–3 day window to its solar daylight interval, shares a single
+// Crops each day of the window to its solar daylight interval, shares a single
 // vertical altitude scale across all panels, and computes climb domes, inversions,
 // wave ascent, isotherms, cloud decks, wind barbs, and lift curves per day panel.
 
