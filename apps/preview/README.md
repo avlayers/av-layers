@@ -180,52 +180,8 @@ To change a control, update its store intent, command and component; leave the
 graphics engine alone. To add a map layer group, implement `MapChannel` and add
 it to the root's channel list, which updates, clears and destroys every channel.
 A group that loads forecast data must show the hour the raster shows: follow
-`syncSky` in [display-ops.ts](src/app/display-ops.ts) (or wind's
-`beforeRasterReveal`) and charge large retained data to the shared
+`syncSky` in [display-ops.ts](src/app/display-ops.ts) (or the overlays'
+`beforeReveal` hook) and charge large retained data to the shared
 `PreparationBudget`;
 to add a theme, see [src/themes/README.md](src/themes/README.md). To add a behavior, use the existing client/contracts
 types and publish through the owning feature controller.
-
-## Layer benchmark
-
-[Measured results](../../docs/preview-performance.md) compare viewport overviews with detailed tiles.
-
-Compare the baseline and current preview in isolated Chromium sessions:
-
-```sh
-pnpm exec playwright install chromium
-pnpm bench:preview --baseline 2f34b65 --channel chrome --frames 40 --out output/preview-layer-bench.json
-```
-
-Use `--channel chrome` for installed Chrome and inspect the recorded WebGL renderer.
-The [benchmark](../../scripts/preview-layer-bench.ts) loads each revision’s actual
-preview UI and serves patterned lossless WebP over HTTP/2 with controlled latency.
-Nine framebuffer probes verify time, layer and position, recording first-correct
-and fully detailed views separately. GPU accounting reports texture and buffer
-storage; wind verification reads the frame and generation recorded by the deck.gl
-`onAfterRender` pass, not the submitted field state. Readiness reports
-`coarseReadyFrames`, `detailBytesReadyFrames` and `detailDrawableFrames`
-separately. Cold and warmed 40-frame sweeps dispatch
-every 60 or 120 ms; settled steps include the point card.
-
-Use `--scenario cold --delay-ms 250` or `500` to measure slower tile responses.
-The JSON records source fingerprints, per-input latency, preparation and workload
-bytes, retained heap, textures and native image pixels. Repeated pans and time
-changes measure retention; adjacent PNGs show the final views. See the measured
-results for accounting scope and the transparency smoke command.
-
-Exercise altitude changes, pans and zoom changes while scrubbing across the full
-forecast, then check that a final sweep still delivers:
-
-```sh
-pnpm bench:preview --variant changed --scenario interaction --model av-wrf --repeats 3 --mobile --device-memory 2 --out output/preview-interaction.json
-```
-
-`av-wrf` uses the pilot Lambert grids, 41 synthetic vertical levels and 48 frames
-through hour 72. GFS and RRFS use 40 frames. `--mobile` selects a 390 by 844 viewport
-at DPR 3; `--device-memory` supplies the browser memory hint. Run on real mobile
-hardware separately. The report records each round, retained memory, long tasks
-and final recovery delivery; async wind preparation metrics include yield time.
-Recovery waits up to 15 seconds for the last frame at 1500 m and its expected
-numeric wind. Instrumented mode also requires a detailed raster observation;
-control mode reports raster verification as unavailable.

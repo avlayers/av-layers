@@ -89,8 +89,6 @@ combined work across all grids selected by a request.
   labels in MapLibre's WebGL2 context; a new field restarts the trails rather
   than blending, and a still map redraws only when a trail step is due.
   The timeline reports how many rested frames are decoded.
-  MapLibre's texture pool and browser allocations are separate; the
-  [input benchmark](preview-performance.md) records retained texture storage.
   Prepared-source loading shares the two-request prefetch limit. Cold selections
   drop unfinished background sources to release MapLibre's upstream image queue.
   Build expiry drops

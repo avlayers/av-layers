@@ -37,7 +37,6 @@
     "docs:generate": "node --import tsx scripts/generate-reference.ts",
     "docs:check": "node --import tsx scripts/generate-reference.ts --check",
     "operations": "node --import tsx scripts/operations.ts",
-    "bench:preview": "node --import tsx scripts/preview-layer-bench.ts",
     "bench:scrub": "node --import tsx scripts/preview-scrub.ts",
     "bytes": "node --import tsx scripts/forecast-bytes.ts",
     "smoke:wind": "node --import tsx scripts/wind-feature-smoke.ts",
