@@ -45,6 +45,8 @@ describe('Windgram callout', () => {
       .toEqual(['▲ TOL', '16 km/h', 'W · Gnd G41', 'SCT 35%', 'Clear · RH 50%', 'Td 2°', 'Dry']);
     expect(t.el('tile-wind-arrow').getAttribute('transform')).toBe('translate(16.5 33) rotate(90)');
     expect(t.cls('tile-wind-speed')).toContain('is-ok');
+    // Aloft the dial is the wind alone: the ground gust does not colour its ring.
+    expect([t.el('tile-dial').getAttribute('style'), t.el('tile-gust-ring').getAttribute('style')]).toEqual(['fill:#78ff78', 'fill:#78ff78']);
     expect(Number(t.el('tile-climb-fill').getAttribute('height'))).toBeGreaterThan(0);
     expect(oktas()).toEqual([true, true, false, false, false]);
     expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('hidden');
@@ -52,7 +54,12 @@ describe('Windgram callout', () => {
     // 1b) Near-surface hover (<=150 m AGL) shows the 10 m gust and a caution border.
     t.paint({ ...base, heightAglM: 80, speedKt: 10, gustKt: 22, directionDeg: 270, precipitationMmHr: 0, windShear: null }, '80 m AGL', '1,580 m MSL');
     expect(t.text('tile-wind-dir')).toBe('W · G41');
+    // The point card's dial: the wind's barb colour on the face, the gust's on the ring.
+    expect([t.el('tile-dial').getAttribute('style'), t.el('tile-gust-ring').getAttribute('style')]).toEqual(['fill:#78ff78', 'fill:#fde047']);
     expect(t.cls('cursor-back')).toContain('is-caution');
+    // A ground gust under the hover height's wind leaves the ring on the face's colour.
+    t.paint({ ...base, heightAglM: 140, speedKt: 20, gustKt: 14, surfaceWindSpeedMps: 4.1, directionDeg: 270, precipitationMmHr: 0, windShear: null }, '140 m AGL', '1,640 m MSL');
+    expect(t.el('tile-gust-ring').getAttribute('style')).toBe('fill:#fde047');
 
     // 2) Yellow-tier wind with no adjectives, 0.8 mm/h, -2 °C, saturated RH >= 94%.
     t.paint({

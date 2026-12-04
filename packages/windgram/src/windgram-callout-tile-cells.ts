@@ -18,7 +18,7 @@ import {
 import { resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { classifyParagliderWind, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 type ClimbVisualLevel = 'none' | 'mild' | 'good' | 'strong';
 
@@ -29,6 +29,8 @@ export interface TileElements {
   readonly back: Element | null;
   readonly windBg: Element | null;
   readonly dial: Element | null;
+  /** The ring round the dial: the gust's barb colour, or the wind's when no gust stands out. */
+  readonly gustRing: Element | null;
   readonly windArrow: Element | null;
   readonly windCalm: Element | null;
   readonly windSpeed: Element | null;
@@ -137,8 +139,8 @@ export function paintWindCell(
   reading: WindgramReading,
   unitSystem: UnitSystem,
 ): { readonly effectiveAlert: ParagliderWindLevel; readonly nearSurface: boolean } {
-  const { back, windBg, dial, windArrow, windCalm, windSpeed, windDir } = el;
-  // Quadrant 1: Wind vector + speed + compass direction + 10 m surface gust
+  const { back, windBg, dial, gustRing, windArrow, windCalm, windSpeed, windDir } = el;
+  // Quadrant 1: wind dial (face = wind barb colour, ring = gust barb colour) + speed + compass direction + 10 m surface gust
   const speedMps = reading.speedKt === null ? null : knotsToMps(reading.speedKt);
   const pgWind = classifyParagliderWind(speedMps);
   const modelAglM = reading.modelTerrainM !== null && reading.heightM >= reading.modelTerrainM
@@ -150,12 +152,7 @@ export function paintWindCell(
   const surfaceWindKt = reading.surfaceWindSpeedMps !== null && Number.isFinite(reading.surfaceWindSpeedMps)
     ? mpsToKnots(reading.surfaceWindSpeedMps)
     : null;
-  const gustSpreadGateKt = reading.gustKt !== null && reading.gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt ? 4 : 5;
-  const hasSurfaceGustExcess =
-    reading.gustKt !== null &&
-    Number.isFinite(reading.gustKt) &&
-    surfaceWindKt !== null &&
-    reading.gustKt - surfaceWindKt >= gustSpreadGateKt;
+  const hasSurfaceGustExcess = gustStandsOut(surfaceWindKt, reading.gustKt);
   const hasNearSurfaceGust = nearSurface && hasSurfaceGustExcess;
   const gustKt = reading.gustKt !== null && Number.isFinite(reading.gustKt) ? reading.gustKt : null;
   const gustRounded = gustKt !== null
@@ -181,7 +178,12 @@ export function paintWindCell(
         : '';
   setAttr(back, 'class', `wg-tile-back${borderMod}`);
   setAttr(windBg, 'class', `wg-tile-cell-tint${borderMod}`);
-  setAttr(dial, 'class', `wg-tile-dial is-${pgWind}`);
+  // The point card's dial in small: the wind's barb colour on the face, the 10 m gust's on the ring near the ground.
+  // With no wind to set it against, or a gust under the hover height's wind, the ring keeps the face's colour.
+  const faceColor = reading.speedKt === null || !Number.isFinite(reading.speedKt) ? null : windBarbSpeedColor(reading.speedKt);
+  const ringColor = faceColor && hasNearSurfaceGust && gustKt !== null && gustKt >= reading.speedKt! ? windBarbSpeedColor(gustKt) : faceColor;
+  setAttr(dial, 'style', faceColor ? `fill:${faceColor}` : '');
+  setAttr(gustRing, 'style', ringColor ? `fill:${ringColor}` : '');
 
   if (pgWind === 'missing') {
     setAttr(windArrow, 'visibility', 'hidden');
@@ -206,16 +208,6 @@ export function paintWindCell(
     if (dir !== null) {
       const downwindDeg = fmt((dir + 180) % 360);
       setAttr(windArrow, 'transform', `translate(16.5 33) rotate(${downwindDeg})`);
-      const arrowMod = pgWind === 'pennant'
-        ? ' is-pennant'
-        : pgWind === 'danger'
-          ? ' is-danger'
-          : pgWind === 'caution'
-            ? ' is-caution'
-            : pgWind === 'moderate'
-              ? ' is-moderate'
-              : '';
-      setAttr(windArrow, 'class', `wg-tile-arrow${arrowMod}`);
       setAttr(windArrow, 'visibility', 'visible');
       setAttr(windCalm, 'visibility', 'hidden');
     } else {

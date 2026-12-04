@@ -48,10 +48,11 @@ export const tile2x2Renderer: WindgramCalloutRenderer = {
       `<text x="39" y="13.2" data-tile-time="" class="wg-tile-time"/>` +
       `<text x="40" y="13.3" data-cursor-agl="" class="wg-tile-agl"/>` +
       `<text x="${TILE_WIDTH - 5.5}" y="13.2" text-anchor="end" data-cursor-msl="" class="wg-tile-msl"/>` +
-      `<circle cx="16.5" cy="33" r="8.5" data-tile-dial="" class="wg-tile-dial"/>` +
-      `<line x1="16.5" y1="23.4" x2="16.5" y2="25.3" class="wg-tile-dial-tick"/>` +
-      `<path d="M0 -5L3.3 4.1L0 2L-3.3 4.1Z" transform="translate(16.5 33)" data-tile-wind-arrow="" class="wg-tile-arrow"/>` +
-      `<circle cx="16.5" cy="33" r="2.7" visibility="hidden" data-tile-wind-calm="" class="wg-tile-calm-dot"/>` +
+      `<circle cx="16.5" cy="33" r="9" data-tile-gust-ring="" class="wg-tile-ring"/>` +
+      `<circle cx="16.5" cy="33" r="6.6" data-tile-dial="" class="wg-tile-dial"/>` +
+      `<line x1="16.5" y1="24" x2="16.5" y2="26.4" class="wg-tile-dial-tick"/>` +
+      `<path d="M0 -4.6L3 3.8L0 1.9L-3 3.8Z" transform="translate(16.5 33)" data-tile-wind-arrow="" class="wg-tile-arrow"/>` +
+      `<circle cx="16.5" cy="33" r="2.4" visibility="hidden" data-tile-wind-calm="" class="wg-tile-calm-dot"/>` +
       `<text x="29.5" y="31.5" data-tile-wind-speed="" class="wg-tile-val"/>` +
       `<text x="29.5" y="42" data-tile-wind-dir="" class="wg-tile-sub"/>` +
       varioTicks +
@@ -78,6 +79,7 @@ export const tile2x2Renderer: WindgramCalloutRenderer = {
     const msl = q<SVGTextElement>('[data-cursor-msl]');
     const windBg = q<SVGRectElement>('[data-tile-wind-bg]');
     const dial = q<SVGCircleElement>('[data-tile-dial]');
+    const gustRing = q<SVGCircleElement>('[data-tile-gust-ring]');
     const windArrow = q<SVGPathElement>('[data-tile-wind-arrow]');
     const windCalm = q<SVGCircleElement>('[data-tile-wind-calm]');
     const windSpeed = q<SVGTextElement>('[data-tile-wind-speed]');
@@ -100,7 +102,7 @@ export const tile2x2Renderer: WindgramCalloutRenderer = {
     const legacySoar = q<SVGTextElement>('[data-cursor-soar]');
     const hasTileDom = Boolean(windSpeed || climbVal || cloudText || tempEl);
     const el: TileElements = {
-      back, windBg, dial, windArrow, windCalm, windSpeed, windDir, climbFill, climbVal, climbSub,
+      back, windBg, dial, gustRing, windArrow, windCalm, windSpeed, windDir, climbFill, climbVal, climbSub,
       cloudBg, oktas, skyCodeEl, cloudText, rainBg, tempEl, dewpointEl, rainIcon, hazardEl,
     };
 

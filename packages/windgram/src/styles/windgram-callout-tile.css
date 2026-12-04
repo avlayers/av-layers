@@ -16,20 +16,12 @@
 .windgram .wg-tile-cell-tint.is-pennant { fill: #d946ef; fill-opacity: 0.19; }
 .windgram .wg-tile-cell-tint.is-cloud { fill: #0ea5e9; fill-opacity: 0.18; }
 .windgram .wg-tile-cell-tint.is-rain { fill: #0284c7; fill-opacity: 0.18; }
-.windgram .wg-tile-dial { fill: #0b1324; stroke: #4ade80; stroke-width: 1.15; }
-.windgram .wg-tile-dial.is-calm { stroke: #86efac; }
-.windgram .wg-tile-dial.is-missing { stroke: #64748b; }
-.windgram .wg-tile-dial.is-moderate { stroke: #e2e8f0; }
-.windgram .wg-tile-dial.is-caution { stroke: #fbbf24; }
-.windgram .wg-tile-dial.is-danger { stroke: #f87171; }
-.windgram .wg-tile-dial.is-pennant { stroke: #e879f9; }
-.windgram .wg-tile-dial-tick { stroke: #64748b; stroke-width: 0.9; stroke-dasharray: none; }
-.windgram .wg-tile-arrow { fill: #4ade80; stroke: none; }
-.windgram .wg-tile-arrow.is-moderate { fill: #f8fafc; }
-.windgram .wg-tile-arrow.is-caution { fill: #fbbf24; }
-.windgram .wg-tile-arrow.is-danger { fill: #f87171; }
-.windgram .wg-tile-arrow.is-pennant { fill: #e879f9; }
-.windgram .wg-tile-calm-dot { fill: none; stroke: #86efac; stroke-width: 1.15; }
+/* The point card's wind dial in small: face and ring take the wind's and gust's barb colours inline; the arrow is ink. */
+.windgram .wg-tile-ring { fill: #334155; stroke: #0b1324; stroke-width: 0.8; }
+.windgram .wg-tile-dial { fill: #0b1324; stroke: #0b1324; stroke-width: 0.8; }
+.windgram .wg-tile-dial-tick { stroke: #0b1324; stroke-width: 1.2; }
+.windgram .wg-tile-arrow { fill: #0b1324; stroke: none; }
+.windgram .wg-tile-calm-dot { fill: none; stroke: #0b1324; stroke-width: 1.3; }
 .windgram .wg-tile-val { fill: #f1f5f9; font-size: 10.2px; font-weight: 750; }
 .windgram .wg-tile-val.is-ok { fill: #4ade80; }
 .windgram .wg-tile-val.is-moderate { fill: #f8fafc; }

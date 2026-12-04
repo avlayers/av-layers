@@ -42,11 +42,12 @@ function renderKeyWindStrip(fieldMode: WindgramFieldMode, southernHemisphere = f
       );
     })
     .join('');
-  // Downwind hover-dial arrow sample (wind from N = 0°: barb points up toward N source, hover arrow points down S downwind)
+  // Hover-dial sample: face = wind barb colour, ring = gust barb colour, arrow downwind (wind from N points down S)
   const dialSample =
     '<g transform="translate(162 12)" data-key-hover-dial="">' +
-    '<circle cx="0" cy="0" r="7.5" fill="#0f1b2d" stroke="#64748b" stroke-width="1"/>' +
-    '<path d="M0 -4.4L2.9 3.6L0 1.8L-2.9 3.6Z" transform="rotate(180)" fill="#f8fafc"/>' +
+    '<circle cx="0" cy="0" r="8" fill="#fde047" stroke="#0b1324" stroke-width="0.8"/>' +
+    '<circle cx="0" cy="0" r="5.8" fill="#78ff78" stroke="#0b1324" stroke-width="0.8"/>' +
+    '<path d="M0 -4.1L2.7 3.4L0 1.7L-2.7 3.4Z" transform="rotate(180)" fill="#0b1324"/>' +
     '</g>' +
     '<text x="162" y="29" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-family="ui-sans-serif,system-ui,sans-serif">hover</text>';
   return `<svg xmlns="${SVG_NS}" viewBox="0 0 184 32" width="184" height="32" class="wg-key-wind-svg" aria-hidden="true">${glyphs}${dialSample}</svg>`;
