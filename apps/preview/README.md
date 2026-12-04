@@ -14,9 +14,7 @@ To run, test, smoke-check, or build `@av/preview`:
 
 ```sh
 AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/preview dev
-pnpm test:frontend
-pnpm exec vitest run --project unit apps/preview/src/features/timeline/timeline-controller.test.ts
-pnpm check:frontend
+pnpm exec vitest run --project unit apps/preview packages/client packages/windgram
 pnpm smoke:wind --fixture
 pnpm --filter @av/preview build
 ```
