@@ -128,7 +128,7 @@ export function mountWindgramInspector(
       hideFloatingCursor();
       const reading = readWindgram(view, hourIndex, minFloorM);
       publishReadout(
-        `${when} · ${formatPointMapLift(lift, system)} · ${formatWindgramReading(view, reading, 'surface').join(' · ')}`,
+        () => `${when} · ${formatPointMapLift(lift, system)} · ${formatWindgramReading(view, reading, 'surface').join(' · ')}`,
         undefined,
         deferAriaReadout,
       );
@@ -149,8 +149,7 @@ export function mountWindgramInspector(
 
     const altHeadline = srAglText ? `${srAglText} · ${mslText}` : mslText;
     const title = `${when} · ${!useTol ? 'Inspected height' : 'Map usable lift'} · ${altHeadline}`;
-    const values = formatWindgramReading(view, reading, 'height');
-    publishReadout(`${title} · ${values.join(' · ')}`, title, deferAriaReadout);
+    publishReadout(() => `${title} · ${formatWindgramReading(view, reading, 'height').join(' · ')}`, title, deferAriaReadout);
 
     if (!hovering && !pinned) {
       hideFloatingCursor();

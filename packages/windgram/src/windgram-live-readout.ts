@@ -31,7 +31,7 @@ export function createLiveReadout(
   interactionLabel: string,
   instructions: string,
 ) {
-  let pendingReadout: { text: string; title?: string } | null = null;
+  let pendingReadout: { text: () => string; title?: string } | null = null;
   let readoutFlushTimer: ReturnType<typeof setTimeout> | null = null;
   let lastText = readout?.textContent ?? '';
   let disposed = false;
@@ -66,14 +66,15 @@ export function createLiveReadout(
     if (pendingReadout && !disposed) {
       const { text, title } = pendingReadout;
       pendingReadout = null;
-      writeReadout(text, title);
+      writeReadout(text(), title);
     }
   };
 
-  const publishReadout = (text: string, title: string | undefined, defer: boolean) => {
+  /** `text` is formatted only when written, so a deferred readout costs nothing until it flushes. */
+  const publishReadout = (text: () => string, title: string | undefined, defer: boolean) => {
     if (!defer) {
       cancelPendingReadout();
-      writeReadout(text, title);
+      writeReadout(text(), title);
       return;
     }
     pendingReadout = { text, title };
