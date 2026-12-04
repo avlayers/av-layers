@@ -107,8 +107,6 @@ export interface WindgramHour extends PublicHour {
   gustKt: number | null;
 }
 export interface WindgramView extends WindgramLayout {
-  model?: string;
-  modelHasAnyOmega?: boolean;
   gustLabel: string;
   capeLabel: string;
   precipitationSemantics: 'instantRate' | 'windowMeanRate' | null;
@@ -395,8 +393,6 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
   const view: WindgramView = {
     unitSystem: system,
     presentation,
-    model: profile.model,
-    modelHasAnyOmega: profile.hours.some(h => h.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))),
     width: left + plotWidth + right,
     height: presentation.height,
     left,

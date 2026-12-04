@@ -223,7 +223,7 @@ describe('Windgram physics', () => {
     expect(aloftClimb).toBeGreaterThan(0);
     expect(aloftClimb).toBeLessThan(0.12);
 
-    // Unpublished model omega (e.g. GFS / ICON-EU) vs missing single-level omega (e.g. RRFS / WRF)
+    // No omega in the hour vs omega missing at this height
     const { build, profile } = fixture([1, 2], 2);
     const noOmegaFrames = profile.frames.map(f => ({
       ...f,
@@ -231,11 +231,11 @@ describe('Windgram physics', () => {
     }));
     const reason = (frames: readonly { id: string }[], hour: number) =>
       readWindgram(dayView(forecastOf(build, { lat: 38.85, lon: -78.41 }, frames)), hour, 1800).verticalVelocityUnavailableReason;
-    expect(reason(noOmegaFrames, 0)).toBe('Vertical motion unavailable (not published for this model).');
+    expect(reason(noOmegaFrames, 0)).toBe('Vertical motion unavailable');
     const partialOmegaFrames = noOmegaFrames.map((f, idx) => idx === 1 && f.profile
       ? { ...f, profile: { ...f.profile, levels: f.profile.levels.map((l, j) => (j === 1 ? { ...l, omegaPaS: -0.9 } : l)) } }
       : f);
-    expect(reason(partialOmegaFrames, 0)).toBe('Vertical motion unavailable for the selected frame and height.');
-    expect(reason(partialOmegaFrames, 1)).toBe('Vertical motion unavailable at this height.');
+    expect(reason(partialOmegaFrames, 0)).toBe('Vertical motion unavailable');
+    expect(reason(partialOmegaFrames, 1)).toBe('Vertical motion unavailable at this height');
   });
 });

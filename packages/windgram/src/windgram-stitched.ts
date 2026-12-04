@@ -218,8 +218,6 @@ export function buildStitchedWindgramView(
   const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, timeZone, sourceHours[0]);
 
   return {
-    model: profile.model,
-    modelHasAnyOmega: profile.hours.some(h => h.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))),
     unitSystem: system,
     presentation,
     width: presentation.width,

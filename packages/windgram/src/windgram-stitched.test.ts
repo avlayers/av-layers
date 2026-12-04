@@ -139,7 +139,7 @@ describe('Stitched windgram', () => {
     expect(srEl.textContent).toContain('01:00 EST (06:00 UTC)');
     dstChart.dispose();
 
-    // 4) RRFS f018 missing omega in isolation or beside f021 never claims 'not published for this model'.
+    // 4) RRFS f018 missing omega reads the same in isolation and beside f021.
     const rrfs = fixture([18, 21], 2);
     rrfs.build.manifest.model = 'rrfs';
     rrfs.profile.frames[0].profile.levels = rrfs.profile.frames[0].profile.levels.map(l => ({ ...l, omegaPaS: null }));
@@ -147,7 +147,6 @@ describe('Stitched windgram', () => {
     const rrfsFrames = merged(rrfs);
     const omegaReason = (site: SiteForecast) => readWindgram(dayView(site), 0, 1800).verticalVelocityUnavailableReason;
     const isolatedReason = omegaReason(createPointForecast(rrfs.build, point)([rrfs.build.manifest.frames[0]], new Map([[rrfsFrames[0].id, rrfsFrames[0]]])));
-    expect(isolatedReason).not.toContain('not published for this model');
     expect(omegaReason(forecastOf(rrfs.build, point, rrfsFrames))).toBe(isolatedReason);
 
     // 5) Stitched empty-panel ticks match whether a shifted-alignment run opens after an earlier run or fresh.
