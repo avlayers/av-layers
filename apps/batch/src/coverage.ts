@@ -52,8 +52,8 @@ export async function loadCoverage(product: ProductDefinition): Promise<Coverage
   let result: { mask: CoverageMask; descriptor: CoverageDescriptor };
   try {
     result = await readCoverageDirectory(dir);
-  } catch {
-    throw new Error('Coverage does not match the trusted product');
+  } catch (cause) {
+    throw new Error('Coverage does not match the trusted product', { cause });
   }
   if (!sameGrid(result.mask.grid, product.grid) || result.mask.maxZoom < product.maxNativeZoom || JSON.stringify(result.mask.bounds) !== JSON.stringify(product.bounds) || JSON.stringify(describeCoverage(result.mask, product).descriptor) !== JSON.stringify(result.descriptor)) throw new Error('Coverage does not match the trusted product');
   return result.mask;

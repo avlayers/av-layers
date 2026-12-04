@@ -1,13 +1,17 @@
-/** Small provider-neutral diagnostic: bounded before serialization, without invoking detail getters. */
-export function failureReason(error: unknown) {
+interface FailureReason { name: string; message: string; code?: string; details?: unknown; detailsTruncated?: boolean; cause?: FailureReason }
+
+/** Small provider-neutral diagnostic: bounded before serialization, without invoking detail getters. Keeps two levels of `cause`. */
+export function failureReason(error: unknown, depth = 0): FailureReason {
   const own = (value: unknown, key: string): unknown => value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
   const text = (value: unknown, fallback: string, maximum: number): string => typeof value === 'string' ? value.slice(0, maximum) : fallback;
-  const result: { name: string; message: string; code?: string; details?: unknown; detailsTruncated?: boolean } = {
+  const result: FailureReason = {
     name: text(own(error, 'name'), error instanceof Error ? error.name.slice(0, 128) : 'Error', 128),
     message: text(own(error, 'message'), typeof error === 'string' ? error.slice(0, 2048) : 'Unknown failure', 2048)
   };
   const code = own(error, 'code');
   if (typeof code === 'string') result.code = code.slice(0, 128);
+  const cause = own(error, 'cause');
+  if (cause !== undefined && depth < 2) result.cause = failureReason(cause, depth + 1);
   const details = own(error, 'details');
   if (details === undefined) return result;
   let remaining = 32, truncated = false;
