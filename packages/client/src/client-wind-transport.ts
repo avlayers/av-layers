@@ -291,7 +291,7 @@ export class WindTransport implements WindOwner {
           }
         }
       } finally { reqSig.removeEventListener('abort', abort); await (cancellation ?? reader.cancel().catch(() => {})); reader.releaseLock(); }
-      if (declared !== null && (res.headers.get('content-encoding') ?? 'identity') === 'identity' && used !== Number(declared)) throw new Error('Numeric response length mismatch');
+      if (declared !== null && identity && used !== Number(declared)) throw new Error('Numeric response length mismatch');
       this.cache.clearFailure(url);
       return used;
     } catch (error) {

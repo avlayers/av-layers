@@ -9,6 +9,7 @@ import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POIN
   profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
 import { createPointSeriesLoader, fieldSeriesPages } from './client-point.ts';
+import { InvalidApiResponseError, readBoundedBody } from './client-body.ts';
 import { PointTerrainCache } from './client-point-terrain.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
@@ -54,12 +55,7 @@ export class ExpiredBuildError extends Error {
   }
 }
 
-export class InvalidApiResponseError extends Error {
-  constructor(detail: string) {
-    super(detail);
-    this.name = 'InvalidApiResponseError';
-  }
-}
+export { InvalidApiResponseError };
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -120,63 +116,26 @@ function reserveJson(budget: PreparationBudget | undefined, category: string, by
 }
 
 async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BYTES, signal?: AbortSignal, budget?: PreparationBudget, priority: RequestPriority = 'foreground'): Promise<{ value: unknown; release(): void }> {
-  const length = response.headers.get('content-length');
-  if (length && Number(length) > limit) {
-    await response.body?.cancel().catch(() => {});
-    throw new InvalidApiResponseError('Response exceeds byte budget');
-  }
-  if (!response.body) throw new InvalidApiResponseError('Response body is missing');
-  const declaredBytes = Number(length);
+  const declaredBytes = Number(response.headers.get('content-length'));
   // Background bodies reserve without the foreground reserve; refuse before downloading one that cannot be parsed.
   const peak = declaredBytes * (1 + JSON_PARSED_ESTIMATE_PER_BYTE + JSON_UTF16_BYTES_PER_BYTE);
-  if (budget && priority === 'background' && declaredBytes > 0 && !budget.canReserve(peak, 'background')) {
-    await response.body.cancel().catch(() => {});
+  if (budget && priority === 'background' && declaredBytes > 0 && declaredBytes <= limit && !budget.canReserve(peak, 'background')) {
+    await response.body?.cancel().catch(() => {});
     throw new ForecastCapacityError('capacity', 'JSON preparation budget exhausted');
   }
-  const reader = response.body.getReader();
-  let bufferLease: PreparationLease | undefined, cancellation: Promise<void> | undefined;
-  const abort = () => { cancellation ??= reader.cancel(signal?.reason).catch(() => {}); };
-  if (signal?.aborted) abort();
-  else signal?.addEventListener('abort', abort, { once: true });
-  let total = 0, chunks = 0;
+  const body = await readBoundedBody(response, limit, signal, size => reserveJson(budget, 'json-buffer', size, priority));
   try {
-    const initial = Number.isSafeInteger(declaredBytes) && declaredBytes > 0 ? declaredBytes : Math.min(1024, limit);
-    bufferLease = reserveJson(budget, 'json-buffer', initial, priority);
-    let bytes = new Uint8Array(initial);
-    signal?.throwIfAborted();
-    for (;;) {
-      const { done, value } = await reader.read();
-      signal?.throwIfAborted();
-      if (done) break;
-      if (++chunks > 65_536) throw new InvalidApiResponseError('Response fragmentation exceeds budget');
-      if (total + value.length > limit) throw new InvalidApiResponseError('Response exceeds byte budget');
-      if (total + value.length > bytes.length) {
-        const size = Math.min(limit, Math.max(total + value.length, bytes.length * 2));
-        const grownLease = reserveJson(budget, 'json-buffer', size, priority);
-        try {
-          const grown = new Uint8Array(size);
-          grown.set(bytes.subarray(0, total));
-          bytes = grown;
-        } catch (error) { grownLease?.release(); throw error; }
-        bufferLease?.release(); bufferLease = grownLease;
-      }
-      bytes.set(value, total);
-      total += value.length;
-    }
-    const parsedLease = reserveJson(budget, 'json-parsed', total * JSON_PARSED_ESTIMATE_PER_BYTE, priority);
+    const parsedLease = reserveJson(budget, 'json-parsed', body.bytes.length * JSON_PARSED_ESTIMATE_PER_BYTE, priority);
     try {
-      const textLease = reserveJson(budget, 'json-text', total * JSON_UTF16_BYTES_PER_BYTE, priority);
+      const textLease = reserveJson(budget, 'json-text', body.bytes.length * JSON_UTF16_BYTES_PER_BYTE, priority);
       try {
         let value: unknown;
-        try { value = JSON.parse(new TextDecoder().decode(bytes.subarray(0, total))); }
+        try { value = JSON.parse(new TextDecoder().decode(body.bytes)); }
         catch { throw new InvalidApiResponseError('Response is not valid JSON'); }
         return { value, release() { parsedLease?.release(); } };
       } finally { textLease?.release(); }
     } catch (error) { parsedLease?.release(); throw error; }
-  } finally {
-    signal?.removeEventListener('abort', abort);
-    await (cancellation ?? reader.cancel().catch(() => {})); reader.releaseLock(); bufferLease?.release();
-  }
+  } finally { body.release(); }
 }
 
 function validatePoint(point: GeoPoint): void {
@@ -378,11 +337,8 @@ export class ApiClient {
   /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
   async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
-    const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`, signal, 'application/octet-stream', async response => {
-      // The sent length is the compressed one, so it only bounds the pack from below.
-      if (Number(response.headers.get('content-length')) > MAX_ROUTE_PACK_BYTES) throw new InvalidApiResponseError('route pack is too large');
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.byteLength > MAX_ROUTE_PACK_BYTES) throw new InvalidApiResponseError('route pack is too large');
+    const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`, signal, 'application/octet-stream', async (response, aborted) => {
+      const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
       return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
     }, priority);
     if (pack.buildId !== build.manifest.buildId || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
