@@ -293,6 +293,11 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   await pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, signal, async (item, lane) => { await item.run(lane); for (let count = item.steps; count > 0; count--) step(); });
 }
 
+/** Deletes the stored map files that `needed` does not name by key, under whichever address each is stored. The basemap document stays. */
+async function dropAssets(cache: Cache, needed: { has(key: string): boolean }): Promise<void> {
+  await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
+}
+
 /**
  * Lists the basemap, terrain, launch and font files `packs` need that are not stored. `basemap` stores
  * all but the terrain, then the basemap document that names the tiles: small files from other hosts than
@@ -343,7 +348,7 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
     },
     async terrain(step) {
       await download(missing.filter(([, url]) => isTerrain(url)), step, signal);
-      for (const [key, url] of stored) if (!needed.has(key) && url !== VECTOR_TILEJSON_URL) await cache.delete(url);
+      await dropAssets(cache, needed);
     }
   };
 }
@@ -442,9 +447,13 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
 }
 
 /** Removes the pack `id` and everything only it held. */
-export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now'>, id: string): Promise<void> {
+export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now' | 'origin'>, id: string): Promise<void> {
   await deps.store.delete('packs', id);
-  // Basemap files other packs share stay; the next sync drops the rest.
   await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
+  // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
+  // Without the stored basemap document the tiles cannot be named: the next sync drops them.
+  const packs = await deps.store.getAll('packs'), cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
+  const tiles = (await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined)?.tiles?.[0];
+  if (cache && tiles) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey)));
   announce();
 }
