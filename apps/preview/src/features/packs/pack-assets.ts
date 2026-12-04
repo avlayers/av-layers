@@ -46,6 +46,9 @@ export function vectorMaxZoom(bounds: GeographicBounds): number {
 const TERRAIN_MARGIN_ZOOM = 9;
 const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_MAX_ZOOM, 1, TERRAIN_MARGIN_ZOOM);
 
+/** Whether `url` is a terrain tile: each is some forty times a basemap tile, and together they are most of a pack's map. */
+export const isTerrain = (url: string): boolean => url.startsWith(DEM_TILES[0]!.split('{')[0]!);
+
 /** Bytes the basemap and terrain of a pack take, before download. */
 export const estimateAssetBytes = (bounds: GeographicBounds): number => vectorTiles(bounds).length * VECTOR_TILE_BYTES + terrainTiles(bounds).length * TERRAIN_TILE_BYTES;
 
