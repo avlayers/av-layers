@@ -179,9 +179,9 @@ export function paintWindCell(
   setAttr(back, 'class', `wg-tile-back${borderMod}`);
   setAttr(windBg, 'class', `wg-tile-cell-tint${borderMod}`);
   // The point card's dial in small: the wind's barb colour on the face, the 10 m gust's on the ring near the ground.
-  // With no wind to set it against, the ring stays neutral rather than colour an empty dial.
+  // With no wind to set it against, or a gust under the hover height's wind, the ring keeps the face's colour.
   const faceColor = reading.speedKt === null || !Number.isFinite(reading.speedKt) ? null : windBarbSpeedColor(reading.speedKt);
-  const ringColor = faceColor && hasNearSurfaceGust && gustKt !== null ? windBarbSpeedColor(gustKt) : faceColor;
+  const ringColor = faceColor && hasNearSurfaceGust && gustKt !== null && gustKt >= reading.speedKt! ? windBarbSpeedColor(gustKt) : faceColor;
   setAttr(dial, 'style', faceColor ? `fill:${faceColor}` : '');
   setAttr(gustRing, 'style', ringColor ? `fill:${ringColor}` : '');
 

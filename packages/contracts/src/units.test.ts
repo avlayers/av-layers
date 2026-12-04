@@ -21,7 +21,7 @@ it('bands w* by the peak net climb the Windgram can draw from it', () => {
   expect([updraftClimbBand(SINK_RATE_MPS / LENSCHOW_F_MAX), updraftClimbBand(null)]).toEqual([null, null]);
 });
 
-it('calls a gust out 5 kt over the wind, 4 kt from white-tier gusts up', () => {
+it('calls a gust out 5 kt over the wind, 4 kt from yellow-tier gusts up', () => {
   expect([[10, 14], [10, 15], [13, 16.9], [13, 17.5], [10, null], [null, 20]].map(([wind, gust]) => gustStandsOut(wind ?? null, gust ?? null)))
     .toEqual([false, true, false, true, false, false]);
 });

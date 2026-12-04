@@ -56,6 +56,9 @@ describe('Windgram callout', () => {
     expect(t.text('tile-wind-dir')).toBe('W · G41');
     // The point card's dial: the wind's barb colour on the face, the gust's on the ring.
     expect([t.el('tile-dial').getAttribute('style'), t.el('tile-gust-ring').getAttribute('style')]).toEqual(['fill:#78ff78', 'fill:#fde047']);
+    // A ground gust under the hover height's wind leaves the ring on the face's colour.
+    t.paint({ ...base, heightAglM: 140, speedKt: 20, gustKt: 14, surfaceWindSpeedMps: 4.1, directionDeg: 270, precipitationMmHr: 0, windShear: null }, '140 m AGL', '1,640 m MSL');
+    expect(t.el('tile-gust-ring').getAttribute('style')).toBe('fill:#fde047');
     expect(t.cls('cursor-back')).toContain('is-caution');
 
     // 2) Yellow-tier wind with no adjectives, 0.8 mm/h, -2 °C, saturated RH >= 94%.
