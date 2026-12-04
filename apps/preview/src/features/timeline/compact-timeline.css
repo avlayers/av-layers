@@ -45,7 +45,22 @@
     min-width: 0;
     /* Horizontal drags pick days; the browser must not pan or scroll under them. */
     touch-action: none;
+    position: relative;
   }
+  /* The days the Windgram shows, in one outline; --frame-start, --frame-span and --day-count place it on the 4 px gap grid. */
+  .ct-day-frame {
+    position: absolute;
+    z-index: 2;
+    top: -3px;
+    bottom: -3px;
+    left: calc((100% + 4px) * var(--frame-start) / var(--day-count) - 3px);
+    width: calc((100% + 4px) * var(--frame-span) / var(--day-count) + 2px);
+    border: 2.5px solid var(--av-accent);
+    border-radius: 11px;
+    pointer-events: none;
+    transition: left 0.15s ease, width 0.15s ease;
+  }
+  .ct-day-frame[hidden] { display: none; }
 
   .compact-timeline .ct-day {
     position: relative;

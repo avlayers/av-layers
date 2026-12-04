@@ -4,8 +4,8 @@ import { mountWindgram } from './windgram-dom.ts';
 import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
 import { createPointForecast } from './from-av-profile.ts';
 import { readWindgram } from './windgram-inspector.ts';
-import { type SiteForecast } from './internal-meteo.ts';
-import { findBestSoaringDayKey, formatDayWindowLabel, resolveStitchedDayWindow } from './point-view-mode.ts';
+import { localDateKey, type SiteForecast } from './internal-meteo.ts';
+import { findBestSoaringDayKey, resolveStitchedDayWindow } from './point-view-mode.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
 import { add, dateView, dayView, fakeDocument, forecastOf, level, merged, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
@@ -24,7 +24,6 @@ describe('Stitched windgram', () => {
     expect(allDays.length).toBeGreaterThanOrEqual(3);
     const win3 = resolveStitchedDayWindow(allDays, { focusDayKey: allDays[0] });
     expect(win3.windowDays).toHaveLength(3);
-    expect(formatDayWindowLabel(win3.windowDays)).toContain('–');
 
     const hoursByDay = new Map(allDays.map(d => [d, site.hours.filter(h => h.validAt.startsWith(d)).map(h => ({ validAt: h.validAt }))]));
     const fhMap = new Map(site.hours.map(h => [h.validAt, {
@@ -51,30 +50,27 @@ describe('Stitched windgram', () => {
     // Usable lift path has one M subpath per day.
     expect(internal.series.find(s => s.key === 'usableLiftTopM')?.path.match(/M/g)).toHaveLength(3);
 
-    // 3-Day default, first-day window even with Day 4 selected, chip-free bar, hidden resting cursor, 1d <-> 3d, stable SVG within the window.
+    // 3-Day default, first-day window even with Day 4 selected, a bar of Models and key only, hidden resting cursor, 1d <-> 3d from the host, stable SVG within the window.
     const owner = fakeDocument(Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: '300px' }) }));
     const root = owner.createElement('div');
     const onViewModeChange = vi.fn(), onVisibleDaysChange = vi.fn();
-    const update = renderPointWindgram(root as unknown as HTMLElement, { frames }, build, {
-      point, frameId: frames[12].id, unitSystem: 'metric', onFrame: vi.fn(), onViewModeChange, onVisibleDaysChange,
-    });
+    const options = (viewMode?: '1d' | '3d') => ({ point, frameId: frames[12].id, unitSystem: 'metric' as const, onFrame: vi.fn(), onViewModeChange, onVisibleDaysChange, viewMode });
+    const update = renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options());
     const bar = visit(root).find(el => el.className === 'av-windgram-bar')!;
-    expect(bar.children).toHaveLength(2);
-    const barText = visit(bar).map(el => el.textContent).join(' ');
-    for (const label of ['1-Day', '3-Day']) expect(barText).toContain(label);
-    for (const label of ['Sfc ', 'Cloud ']) expect(barText).not.toContain(label);
+    expect(bar.getAttribute('data-day-views')).toBe('');
+    expect(bar.children.map(el => el.className)).toEqual(['wg-chip is-alt', 'wg-models-btn', 'av-windgram-key-pop']);
     const host = visit(root).find(el => el.className === 'av-windgram-host')!;
     expect(host.innerHTML).toContain('windgram-stitched');
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith(win3.windowDays);
     expect(host.innerHTML).toContain('data-windgram-cursor="" visibility="hidden"');
 
-    const button = (view: string) => visit(bar).find(el => el.getAttribute('data-point-view') === view)!;
-    button('1d').dispatchEvent(new Event('click'));
-    expect(onViewModeChange).toHaveBeenCalledExactlyOnceWith('1d');
+    // The host picks the day view; 1-Day publishes its one day so the timeline can frame it.
+    renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options('1d'));
     expect(host.innerHTML).not.toContain('windgram-stitched');
-    button('3d').dispatchEvent(new Event('click'));
-    expect(onViewModeChange).toHaveBeenLastCalledWith('3d');
+    expect(onVisibleDaysChange).toHaveBeenLastCalledWith([localDateKey(frames[12].validTime, 'America/New_York')]);
+    renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options('3d'));
     expect(host.innerHTML).toContain('windgram-stitched');
+    expect(onViewModeChange).not.toHaveBeenCalled();
 
     // Back on Day 1, selecting Day 2 inside the same window does not rebuild the SVG.
     update(frames[0].id);

@@ -53,7 +53,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   map.on('move', () => { syncMapClock(false); point.syncPosition(); });
   // Wind keeps its field through a gesture and loads the new view as the camera pauses.
   ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => { if (ctx.intent().model !== AUTO_MODEL_ID) ops.updateWind(); }), { once: true });
-  map.on('resize', () => { point.syncPosition(); point.syncBarReserve(); });
+  map.on('resize', () => { point.syncPosition(); });
   map.on('movestart', event => {
     moving = true;
     if (!('pointCamera' in event)) point.cancelEase();

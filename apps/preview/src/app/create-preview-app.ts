@@ -199,11 +199,6 @@ export function createPreviewApp(options: {
         ops.prepareFrameIndex(index);
       },
       onPrepare: index => ops.prepareFrameIndex(index),
-      // The Windgram belongs to the day it opened on; a new day goes back to the card, which follows the scrub.
-      onDayChange: () => {
-        if (!live.point?.isOpen()) return;
-        live.point.collapse();
-      },
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {

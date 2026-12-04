@@ -30,8 +30,6 @@ import { buildPointPanel } from './point-panel-dom.ts';
 import {
   DEFAULT_MULTI_DAY_SPAN,
   DEFAULT_POINT_VIEW_MODE,
-  formatDayWindowLabel,
-  formatShortDayLabel,
   resolveInitialWindowStartKey,
   resolveStitchedDayWindow,
   type PointViewMode,
@@ -96,6 +94,8 @@ interface PointWindgramOptions {
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the bar. */
   readonly compare?: PointCompareView;
+  /** Holds the bar (Models, back to Top of Lift, key) in place of the card; read when the panel mounts, emptied when it goes. */
+  readonly barHost?: HTMLElement;
   onFrame(id: string): void;
 }
 
@@ -144,8 +144,9 @@ function createPointWindgram(
   const idPrefix = `av-point-windgram-${++nextPanelId}`;
   const {
     section, time, liftSummary, profileStatus, incomplete, chartHost, compareHost, srReadout, bar,
-    modeButtons, compareBtn, stepper, stepPrevBtn, stepLabelEl, stepNextBtn, snapTolBtn, keyPop, keyCard,
-  } = buildPointPanel(owner, container, idPrefix, supportsMultiDay, options.compare !== undefined);
+    compareBtn, snapTolBtn, keyPop, keyCard,
+  } = buildPointPanel(owner, container, idPrefix, supportsMultiDay, options.compare !== undefined, options.barHost);
+  const barHost = options.barHost;
 
   const resolvePointOffsetMinutes = (validIso?: string | null): number => {
     const ms = validIso ? Date.parse(validIso) : NaN;
@@ -242,50 +243,19 @@ function createPointWindgram(
     }
   };
 
-  for (const [id, btn] of modeButtons) {
-    btn.addEventListener('click', () => {
-      if (disposed) return;
-      if (comparing) {
-        comparing = false;
-        compare?.close();
-        if (viewMode === id || !supportsMultiDay) { update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset); return; }
-      }
-      switchMode(id);
-    });
-  }
-
   compareBtn.addEventListener('click', () => {
-    if (disposed || !compare || comparing) return;
+    if (disposed || !compare) return;
+    if (comparing) {
+      comparing = false;
+      compare.close();
+      update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+      return;
+    }
     comparing = true;
     // Models reads the 3-day window without changing the day view the pilot keeps.
     if (supportsMultiDay && data.dayKeys.length < manifestCalendar.dayKeys.length) onRequestFullHorizon?.();
     update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
   });
-
-  const stepDay = (delta: -1 | 1) => {
-    if (disposed) return;
-    const validAt = currentPointValidTime();
-    const curDay = (validAt && localDateKey(validAt, data.forecast.site.timeZone)) || data.dayKeys[0];
-    if (activeMode() === '3d' && (delta > 0 || data.dayKeys.length > 1)) {
-      if (delta > 0 && data.dayKeys.length < manifestCalendar.dayKeys.length) onRequestFullHorizon?.();
-      const keys = data.dayKeys.length > 1 ? data.dayKeys : manifestCalendar.dayKeys;
-      const win = resolveStitchedDayWindow(keys, { focusDayKey: curDay, anchorStartKey: windowAnchorKey, keepAnchor: keepWindowAnchor });
-      if (!(delta > 0 ? win.canStepNext : win.canStepPrev)) return;
-      const start = win.startIndex + delta;
-      windowAnchorKey = keys[start]!;
-      keepWindowAnchor = true;
-      const nextWindow = keys.slice(start, start + win.windowDays.length);
-      if (curDay && !nextWindow.includes(curDay)) selectDay(delta > 0 ? nextWindow[0]! : nextWindow.at(-1)!);
-      update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
-      return;
-    }
-    const allKeys = manifestCalendar.dayKeys;
-    const idx = curDay ? allKeys.indexOf(curDay) : -1;
-    const target = idx < 0 ? undefined : allKeys[idx + delta];
-    if (target) selectDay(target);
-  };
-  stepPrevBtn.addEventListener('click', () => stepDay(-1));
-  stepNextBtn.addEventListener('click', () => stepDay(1));
 
   const dayViews = (dayKey: string, hours: readonly DayHour[], widthPx: number, heightPx: number | undefined) => {
     const frames = hours.map(hour => data.loaded.get(hour.id));
@@ -380,6 +350,11 @@ function createPointWindgram(
 
     const selectedValidAt = pointFrame?.validTime ?? null;
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
+    // A day picked on the map that the loaded series lacks: load the rest, and show the nearest loaded day meanwhile.
+    if (!loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
+      // After this update returns, so the host's own end-of-load status doesn't overwrite the new load's.
+      queueMicrotask(() => { if (!disposed) onRequestFullHorizon?.(); });
+    }
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
@@ -402,13 +377,8 @@ function createPointWindgram(
       keySignature = nextKeySig;
     }
 
-    // Update [1-Day | 3-Day] segmented toggle state + Day/Window stepper
     const effectiveMode: PointViewMode = supportsMultiDay && activeMode() === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
-    for (const [id, btn] of [...modeButtons, ['models', compareBtn] as const]) {
-      const active = id === 'models' ? showCompare : !showCompare && viewMode === id;
-      btn.className = active ? 'wg-scope-btn is-active' : 'wg-scope-btn';
-      btn.ariaPressed = String(active);
-    }
+    compareBtn.ariaPressed = String(showCompare);
     const showComparison = (days: readonly string[]) => {
       time.hidden = profileStatus.hidden = true;
       if (compareHost.style) compareHost.style.minHeight = chartHeightPx > 0 ? `${chartHeightPx}px` : '';
@@ -430,30 +400,11 @@ function createPointWindgram(
       if (!keepWindowAnchor || (windowAnchorKey !== null && data.dayKeys.includes(windowAnchorKey))) {
         windowAnchorKey = win.windowDays[0] ?? null;
       }
-      stepper.hidden = false;
-      stepPrevBtn.disabled = !win.canStepPrev;
-      stepPrevBtn.ariaLabel = 'Previous 3-day window';
-      stepNextBtn.disabled = !win.canStepNext && data.dayKeys.length >= manifestCalendar.dayKeys.length;
-      stepNextBtn.ariaLabel = 'Next 3-day window';
-      stepLabelEl.textContent = formatDayWindowLabel(win.windowDays);
-      stepLabelEl.className = 'wg-step-label';
-      stepLabelEl.title = '';
       publishVisibleDays(win.windowDays);
       if (showCompare) { showComparison(win.windowDays); return; }
       view = stitchedDayViews(win.windowDays, targetDayKey, data.bestDayKey, widthPx, heightPx);
     } else {
-      const allKeys = manifestCalendar.dayKeys;
-      const dayIdx = allKeys.indexOf(targetDayKey);
-      stepper.hidden = allKeys.length <= 1;
-      stepPrevBtn.disabled = dayIdx <= 0;
-      stepPrevBtn.ariaLabel = 'Previous day';
-      stepNextBtn.disabled = dayIdx < 0 || dayIdx >= allKeys.length - 1;
-      stepNextBtn.ariaLabel = 'Next day';
-      const isBest = data.bestDayKey === targetDayKey;
-      stepLabelEl.textContent = `${formatShortDayLabel(targetDayKey)}${isBest ? ' ▲' : ''}`;
-      stepLabelEl.className = isBest ? 'wg-step-label is-best' : 'wg-step-label';
-      stepLabelEl.title = isBest ? 'Best day' : '';
-      publishVisibleDays(activeMode() === '3d' ? [targetDayKey] : null);
+      publishVisibleDays([targetDayKey]);
       if (showCompare) { showComparison([targetDayKey]); return; }
 
       const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
@@ -541,6 +492,7 @@ function createPointWindgram(
       disposed = true;
       publishVisibleDays(null);
       keyPop.open = false;
+      if (barHost && bar.parentNode === barHost) bar.remove();
       browser?.removeEventListener('resize', resize);
       observer?.disconnect();
       mounted?.dispose();

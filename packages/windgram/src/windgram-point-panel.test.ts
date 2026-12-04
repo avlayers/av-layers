@@ -59,7 +59,7 @@ describe('Point windgram panel', () => {
     expect(host.getAttribute('aria-label')).toContain('magnetic snap on Top of Lift');
     const bar = visit(root).find(el => el.className === 'av-windgram-bar')!;
     expect(bar).toBeDefined();
-    expect(visit(bar).map(el => el.textContent).join(' ')).toContain('Key');
+    expect(visit(bar).find(el => el.className === 'av-windgram-key-btn')!.ariaLabel).toBe('Windgram key');
     const keyCard = visit(bar).find(el => el.className === 'av-windgram-key')!;
     expect(keyCard.innerHTML).toContain('Strong Thermal');
     expect(keyCard.innerHTML).toContain('Inversion');
@@ -304,15 +304,12 @@ describe('Point windgram Models view', () => {
     expect(compare.show).toHaveBeenLastCalledWith(view.models, win.windowDays, 'America/New_York');
     expect([view.chart.hidden, view.models.hidden]).toEqual([true, false]);
     expect(view.button('models').ariaPressed).toBe('true');
-    expect(view.button('3d').ariaPressed).toBe('false');
-    // The stepper moves the compared window.
-    view.text('›').dispatchEvent(new Event('click'));
-    expect(compare.show).toHaveBeenLastCalledWith(view.models, view.days.slice(1, 4), 'America/New_York');
-    view.button('3d').dispatchEvent(new Event('click'));
+    // Models toggles: a second press brings the chart back.
+    view.button('models').dispatchEvent(new Event('click'));
     expect(compare.close).toHaveBeenCalledOnce();
-    expect(view.onViewModeChange).toHaveBeenCalledExactlyOnceWith('3d');
     expect([view.chart.hidden, view.models.hidden]).toEqual([false, true]);
-    expect(view.button('3d').ariaPressed).toBe('true');
+    expect(view.button('models').ariaPressed).toBe('false');
+    expect(view.onViewModeChange).not.toHaveBeenCalled();
   });
 
   it('reopens on the Models view the comparison says is open', () => {
@@ -329,10 +326,24 @@ describe('Point windgram Models view', () => {
     expect([view.chart.hidden, view.models.hidden]).toEqual([false, true]);
   });
 
-  it('keeps 1-Day as the way back from Models on a one-day run', async () => {
+  it('offers day views only on a multi-day run, and keeps Models on a one-day run', async () => {
     const { buildPointPanel } = await import('./point-panel-dom.ts');
     const owner = { createElement: (tag: string) => new FakeElement(tag, owner as unknown as Document) };
-    const parts = buildPointPanel(owner as unknown as Document, owner.createElement('div') as unknown as HTMLElement, 'x', false, true);
-    expect([parts.modeButtons.get('1d')!.hidden, parts.modeButtons.get('3d')!.hidden, parts.compareBtn.hidden]).toEqual([false, true, false]);
+    const parts = (multiDay: boolean) => buildPointPanel(owner as unknown as Document, owner.createElement('div') as unknown as HTMLElement, 'x', multiDay, true);
+    expect([parts(false).bar.getAttribute('data-day-views'), parts(false).compareBtn.hidden]).toEqual([null, false]);
+    expect(parts(true).bar.getAttribute('data-day-views')).toBe('');
+  });
+
+  it('places the bar in the host it is given and takes it back when the panel goes', () => {
+    const fix = fixture([14, 16, 18], 3);
+    const frames = merged(fix);
+    const owner = fakeDocument(Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: '300px' }) }));
+    const root = owner.createElement('div'), barHost = owner.createElement('div');
+    renderPointWindgram(root as unknown as HTMLElement, { frames }, fix.build,
+      { point, frameId: frames[0].id, unitSystem: 'metric', onFrame: vi.fn(), barHost: barHost as unknown as HTMLElement });
+    expect(barHost.children.map(el => el.className)).toEqual(['av-windgram-bar']);
+    expect(visit(root).some(el => el.className === 'av-windgram-bar')).toBe(false);
+    disposePointWindgram(root as unknown as HTMLElement);
+    expect(barHost.children).toHaveLength(0);
   });
 });
