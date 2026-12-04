@@ -311,7 +311,7 @@ Inspect the run's uploaded receipt artifacts:
 
 The hourly [health workflow](https://github.com/avlayers/av-layers/actions/workflows/health.yml)
 checks each model enrolled in `monitoring.environments` for the selected
-environment. An empty list leaves the model out of that matrix. A manual run
+environment. An empty list leaves the model out of that check. A manual run
 can still name it. Enroll `staging` after a validated staging publication, and
 `production` after the production pointer exists. An enrolled model with no
 publication fails the check.

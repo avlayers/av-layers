@@ -178,15 +178,10 @@ describe('declarative workflows', () => {
     }
   });
 
-  it('checks all selected models independently and retains separate health records', () => {
+  it('checks the selected models in one job', () => {
     const check = record(record(workflow('health.yml').jobs).check);
-    expect(check.if).toBe("needs.select.outputs.models != '[]'");
-    expect(record(check.strategy)['fail-fast']).toBe(false);
-    const steps = list(check.steps).map(record);
-    const select = list(record(record(workflow('health.yml').jobs).select).steps).map(record);
-    expect(record(select.find(step => step.run === 'node --import tsx scripts/workflow-models.ts')!.env).TARGET_ENV).toBe("${{ inputs.environment || 'production' }}");
-    expect(record(steps.find(step => step.run === 'pnpm health')!.env).MODEL).toBe('${{ matrix.model }}');
-    expect(record(steps.find(step => String(step.uses).startsWith('actions/upload-artifact@'))!.with).name).toBe("health-${{ inputs.environment || 'production' }}-${{ matrix.model }}-${{ github.run_id }}");
+    const env = record(list(check.steps).map(record).find(step => step.run === 'pnpm health')!.env);
+    expect([env.MODEL, env.TARGET_ENV]).toEqual(["${{ inputs.model || 'all' }}", "${{ inputs.environment || 'production' }}"]);
   });
 
 });

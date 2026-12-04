@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
-import { monitoringEnvironment, selectWorkflowModels, writeWorkflowModelsOutput } from './workflow-models.js';
+import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
 it('selects registered models with their fixed configured caps', () => {
   const all = PRODUCTS.map(product => ({ model: product.modelId, parallelism: product.execution.parallelism }));
@@ -53,19 +53,11 @@ it('enrolls health by environment and still runs an explicit unenrolled check', 
   expect(monitoringEnvironment('staging')).toBe('staging');
 });
 
-it.each([false, true])('writes the runner output (forecast=%s)', forecast => {
+it('writes the forecast matrix for the runner', () => {
   const root = mkdtempSync(join(tmpdir(), 'av-workflow-models-')), output = join(root, 'github-output');
   try {
-    const argv = ['node', 'workflow-models.ts', ...(forecast ? ['--forecast'] : [])];
-    const env = { ...process.env, MODEL_SELECTION: 'all', TARGET_ENV: 'production', GITHUB_OUTPUT: output };
-    if (!forecast) {
-      execFileSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./workflow-models.ts', import.meta.url))], { env });
-    } else {
-      writeWorkflowModelsOutput(argv, env);
-    }
-    const models = selectWorkflowModels({ kind: forecast ? 'forecast' : 'health' });
-    expect(readFileSync(output, 'utf8')).toBe(forecast
-      ? `matrix=${JSON.stringify({ include: models })}\n`
-      : `models=${JSON.stringify(models.map(model => model.model))}\n`);
+    execFileSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./workflow-models.ts', import.meta.url))],
+      { env: { ...process.env, MODEL_SELECTION: 'all', GITHUB_OUTPUT: output } });
+    expect(readFileSync(output, 'utf8')).toBe(`matrix=${JSON.stringify({ include: selectWorkflowModels() })}\n`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

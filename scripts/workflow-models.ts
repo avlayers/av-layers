@@ -36,12 +36,10 @@ export function selectWorkflowModels({ selection = 'all', products = PRODUCTS, k
   return selected.map(product => ({ model: product.modelId, parallelism: product.execution.parallelism }));
 }
 
-export function writeWorkflowModelsOutput(argv = process.argv, env: NodeJS.ProcessEnv = process.env): void {
-  const forecast = argv.includes('--forecast');
-  const selection = env.MODEL_SELECTION ?? 'all';
-  const models = selectWorkflowModels({ selection, kind: forecast ? 'forecast' : 'health', ...(forecast ? {} : { environment: monitoringEnvironment(env.TARGET_ENV) }) });
-  const value = forecast ? { include: models } : models.map(model => model.model);
-  const output = `${forecast ? 'matrix' : 'models'}=${JSON.stringify(value)}\n`;
+/** Write the forecast matrix for `MODEL_SELECTION` to `GITHUB_OUTPUT`. */
+export function writeWorkflowModelsOutput(env: NodeJS.ProcessEnv = process.env): void {
+  const models = selectWorkflowModels({ selection: env.MODEL_SELECTION ?? 'all' });
+  const output = `matrix=${JSON.stringify({ include: models })}\n`;
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, output);
   console.log(`Selected forecast models: ${models.map(model => model.model).join(', ')}`);
 }

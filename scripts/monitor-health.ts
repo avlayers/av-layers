@@ -4,6 +4,7 @@ import { DEFAULT_MODEL, getProduct } from '@av/contracts/models';
 import { renderedFrames, type ManifestV5 } from '@av/contracts';
 import type { ApiClientMetric } from '@av/client';
 import { probeApi, type ProbeReading } from './smoke-api.js';
+import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
 function forecastFindings(manifest: ManifestV5, now: number): string[] {
   const findings: string[] = [], product = getProduct(manifest.model);
@@ -53,9 +54,13 @@ export async function monitor(baseUrl: string, model = DEFAULT_MODEL) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const baseUrl = process.env.API_BASE_URL;
   if (!baseUrl) throw new Error('API_BASE_URL is required');
-  const result = await monitor(baseUrl.replace(/\/+$/, ''), process.env.MODEL ?? DEFAULT_MODEL);
+  // `all` checks every model enrolled for TARGET_ENV; a named model is checked even when unenrolled.
+  const models = selectWorkflowModels({ selection: process.env.MODEL ?? DEFAULT_MODEL, kind: 'health', environment: monitoringEnvironment() });
   await mkdir('output/health', { recursive: true });
-  await writeFile('output/health/latest.json', JSON.stringify(result, null, 2));
-  console.log(JSON.stringify(result));
-  if (!result.healthy) process.exitCode = 1;
+  for (const { model } of models) {
+    const result = await monitor(baseUrl.replace(/\/+$/, ''), model);
+    await writeFile(`output/health/${model}.json`, JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
+    if (!result.healthy) process.exitCode = 1;
+  }
 }
