@@ -124,8 +124,11 @@ numeric-wind build, boots local API and preview servers, and runs the headless
 Chromium smoke suite across trails, barbs, heights, units, time changes, and
 mobile/desktop viewports (`pnpm smoke:wind --url http://127.0.0.1:5173` targets
 an already-running preview). `pnpm smoke:packs` builds the preview against the
-same fixture and checks the service worker: the shell offline and the
-`/sw-off.json` kill switch.
+same fixture and checks offline packs in Chromium: no service worker without
+a pack, a framed area downloads, its forecast draws with the network cut, a
+warm reload is no slower with a pack held, and the `/sw-off.json` kill switch
+deletes everything stored. `pnpm pack:size --bbox west,south,east,north`
+measures what a pack of that box takes per model against the production API.
 
 `pnpm verify` checks the PMTiles version before lint, typecheck, both test projects,
 `docs:check`, and app builds; CI also runs `pnpm smoke:wind --fixture` and `pnpm smoke:packs`. After changing API schemas, product configs, or

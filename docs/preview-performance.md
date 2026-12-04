@@ -15,6 +15,53 @@ stops (`av:settled`) and requests go quiet. `?perf=1` shows first picture, the
 paint times, requests and cleared layers after the last move, long tasks and
 p95 frame time on the page, for a real device.
 
+## 4 December 2026 offline packs
+
+A pack is a box the pilot frames in the download panel
+([packs.ts](../apps/preview/src/features/packs/packs.ts)); every saved launch and
+the saved route get one of their own. It holds, for the three finest models
+that reach the box and the finest global one, every remaining hour of the
+current run: fine cells, every lift and scalar-field level, the wind overview
+levels a view of the box loads at every height, and native wind near saved
+launches and along the saved route. It also holds the basemap to zoom 13,
+terrain to zoom 11, the launches, the point forecasts of saved and lately
+opened launches inside it, and the route planner's packs for its grid blocks.
+
+A visit without a pack is unchanged: no service worker, no precache, no
+request intercepted, and the panel's chunk (10.6 KB gzip) is not preloaded.
+The entry and first-forecast groups did not grow. `pnpm smoke:packs` checks
+this on every CI run.
+
+Measured against production with `pnpm pack:size` on a 100 km box, bytes for
+one whole run (wire is gzip as the app fetches it; stored is before the
+per-chunk deflate the device applies, which keeps about 30%):
+
+| Box | Model | Hours | Requests | Wire | Stored raw |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Colorado Front Range | RRFS (3 km) | 84 | 6,132 | 33.3 MB | 101 MB |
+| Colorado Front Range | GFS | 40 | 2,240 | 5.6 MB | 24 MB |
+| Colorado Front Range | HRDPS (box at its edge) | 32 | 288 | 0.3 MB | 3 MB |
+| Southern Alps | WRF-NZ (1.5 km) | 48 | | 14.7 MB | 51 MB |
+| Alps | ICON-EU | 40 | | 15 MB | |
+
+Native wind for the whole Southern Alps box would add 19.5 MB to WRF-NZ, so a
+pack holds it only near saved launches and along the saved route. Holding
+every wind overview level took RRFS to 50.6 MB; a pack holds the finest levels
+that cover it in 64 tiles.
+
+Basemap and terrain add about 3.7 KB a vector tile and 134 KB a terrain tile;
+a box is capped at 250 km a side and 2,500 vector tiles, inside OpenFreeMap's
+limit for offline downloads.
+
+On the synthetic fixture in headless Chromium, the median warm reload to the
+first forecast was 665 ms with a pack held and 865 ms without a worker (three
+reloads each; the difference is within the noise of this container, the check
+only fails past 25% slower). With the network cut the same reload draws the
+held forecast.
+
+New runs download 4 s after the first forecast is drawn, four requests at a
+time at low fetch priority, and not at all on Save-Data or 2G connections.
+
 ## 3 December 2026 pan and zoom
 
 A pan past the loaded box, or a zoom past a 25% scale change, dropped all 40
@@ -173,7 +220,8 @@ request, started before the map bundle loads; mostly `zod` and `@av/client`,
 without MapLibre GL), the first forecast (entry plus the dynamically imported
 app: MapLibre GL, the soaring basemap, raster previews, numeric wind and the
 pinned `@deck.gl/*`/`@luma.gl/*` renderer set), and the lazy chunks (the
-`@av/windgram` renderer, wind controls and the route planner).
+`@av/windgram` renderer, wind controls, the route planner and the download
+panel). The service worker has its own cap; only devices that hold a pack load it.
 
 ## Render quality and readiness marks
 
