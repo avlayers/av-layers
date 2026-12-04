@@ -214,7 +214,14 @@ it('serves the stored part of a run still downloading to a model with no whole r
   const state = await heldBuilds(db);
   expect([...state.builds.keys()]).toEqual(['build-a']);
   expect(state.latest.get('gfs')?.buildId).toBe('build-a');
-  // Of two runs begun, the first, which has stored more; an expired one is no run.
+  // Of two runs begun, the first is served, which has stored more, and both answer for their chunks; an expired one is no run.
   await db.put('packs', pack([build({ buildId: 'build-c', cycle: '2026-12-03T06:00:00.000Z', held: false, expiresAtMs: 1 }), build({ held: false }), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z', held: false })]));
-  expect([...(await heldBuilds(db)).builds.keys()]).toEqual(['build-a']);
+  const begun = await heldBuilds(db);
+  expect([...begun.builds.keys()]).toEqual(['build-a', 'build-b']);
+  expect(begun.latest.get('gfs')?.buildId).toBe('build-a');
+  // A slow network is waited for while the only run is one still downloading: its listing is no better answer.
+  vi.useFakeTimers();
+  const slow = responder((async () => { await new Promise(resolve => setTimeout(resolve, 10_000)); return Response.json({ models: [] }); }) as typeof fetch), answer = get(slow, `${API}/v1/catalog`);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await (await answer).json()).toEqual({ models: [] });
 });

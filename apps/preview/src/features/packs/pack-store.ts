@@ -203,8 +203,9 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
     builds.set(build.buildId, build);
     if (served.get(build.model) === build.buildId) latest.set(build.model, build);
   }
-  // Of runs begun, the first: a later one has stored less.
-  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.expiresAtMs > now && !latest.has(build.model)) { builds.set(build.buildId, build); latest.set(build.model, build); }
+  // Every run begun answers for what it has stored; of two, the first is the one served: a later one has stored less.
+  const whole = new Set(latest.keys());
+  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.expiresAtMs > now && !whole.has(build.model)) { builds.set(build.buildId, build); if (!latest.has(build.model)) latest.set(build.model, build); }
   return { builds, latest };
 }
 

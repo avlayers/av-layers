@@ -355,14 +355,17 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && build.expiresAtMs > now());
   const runs = await Promise.all(wanted.filter(entry => !holds(entry.latestBuildId)).map(entry => loadRun(deps, entry, signal)));
   const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
-  // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. A run begun earlier stays, and is
-  // served, until one of its model is whole: a download resumed on a newer run does not blank what the last one stored.
-  await save(current => [...current.filter(build => build.held || !plans.some(plan => plan.build.buildId === build.buildId)), ...plans.map(plan => plan.build).filter(build => !current.some(held => held.held && held.buildId === build.buildId))]);
-  // The worker serves a begun run to a model with no whole one: it needs the catalog and each run's listing from the start.
-  if (plans.length) await deps.store.put('meta', text, 'catalog');
-  for (const plan of plans) await (await deps.caches.open(buildCache(plan.build.buildId))).put(plan.latestUrl, plan.latest.clone()).catch(quota);
-  announce();
+  // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
+  // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
+  await save(current => {
+    const kept = current.filter((build, index) => build.held || current.findIndex(other => !other.held && other.model === build.model) === index);
+    return [...kept, ...plans.map(plan => plan.build).filter(build => !kept.some(other => other.buildId === build.buildId))];
+  });
   try {
+    // The worker serves a begun run to a model with no whole one: it needs the catalog and each run's listing from the start.
+    if (plans.length) await deps.store.put('meta', text, 'catalog').catch(quota);
+    for (const plan of plans) await (await deps.caches.open(buildCache(plan.build.buildId))).put(plan.latestUrl, plan.latest.clone()).catch(quota);
+    announce();
     const points = pack.points ?? [];
     // A basemap host that does not answer costs only the map under the forecasts: they download, then the failure is thrown.
     let basemapFailure: unknown;

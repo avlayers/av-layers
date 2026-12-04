@@ -118,7 +118,7 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   const newer = network({ buildId: B, fail: url => url.includes('/pack?') });
   await expect(syncPack({ ...env, fetch: newer.fetchImpl }, pack.id, live)).rejects.toThrow('Failed to fetch');
   expect((await db.get('packs', pack.id))!.builds.map(build => [build.buildId, build.held])).toEqual([[A, false], [B, false]]);
-  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(A);
   const before = seen.length, first = new Set(seen);
   const resumed = network({ buildId: A }), progress: number[] = [];
   const done = await syncPack({ ...env, fetch: resumed.fetchImpl }, pack.id, live, ({ done: count, total }) => progress.push(count / total));
