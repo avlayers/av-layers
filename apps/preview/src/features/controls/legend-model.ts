@@ -125,12 +125,9 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme)
  * Convergence lines drawn over another field: the thin and bold line values at this build's grid scale. Null when `build` has no convergence lines to trace.
  */
 export function convergenceLinesNote(build: PinnedBuild, units: UnitSystem): string | null {
-  const record = scalarLayer('bl-convergence'), descriptor = build.manifest.descriptors.layers['bl-convergence'];
-  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null;
-  if (!record?.lines || !descriptor || !grid || gridSpacingM(grid) > CONVERGENCE_LINE_MAX_SPACING_M) return null;
-  const shown = displayUnit(descriptor.units, units), scale = scalarScale('bl-convergence', grid);
-  const text = (value: number) => shown.digits > 0 ? (value * scale * shown.factor).toFixed(2) : String(Math.round(value * scale * shown.factor));
-  return `Lines ${text(record.lines[0]!)} / bold ${text(record.lines.at(-1)!)} ${shown.unit}`;
+  const record = scalarLayer('bl-convergence');
+  if (!record?.bands || !build.manifest.descriptors.layers['bl-convergence']) return null;
+  return bandLegend(build, 'bl-convergence', record.bands, record.help, units, DEFAULT_THEME, false).noLift || null;
 }
 
 const WHOLE_MOTION_CONVERGENCE_HELP = 'Rising and sinking air, upper boundary layer';
