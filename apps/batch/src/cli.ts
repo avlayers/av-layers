@@ -11,14 +11,19 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
   const { values } = parseArgs({ args: args.slice(1), strict: true, options: CLI_OPTIONS });
   const allowed: readonly string[] | undefined = Object.hasOwn(CLI_COMMANDS, command) ? CLI_COMMANDS[command] : undefined;
   if (!command || !allowed || Object.keys(values).some(key => !allowed.includes(key))) throw new Error(`Usage: ${Object.keys(CLI_COMMANDS).join(', ')} with command-specific options`);
-  if (command === 'build') {
-    for (const option of ['terrain-catalog-ref', 'terrain-store-dir', 'source-store-dir'] as const) {
-      if (values[option] !== undefined && !values[option].trim()) throw new Error(`--${option} must be nonempty`);
-    }
-    if (values['terrain-store-dir'] && !values['terrain-catalog-ref']) throw new Error('--terrain-store-dir requires --terrain-catalog-ref');
-    const { buildProduct } = await import('./build.js');
+  for (const option of ['terrain-catalog-ref', 'terrain-store-dir', 'source-store-dir'] as const) {
+    if (values[option] !== undefined && !values[option].trim()) throw new Error(`--${option} must be nonempty`);
+  }
+  const selectedProduct = () => {
     const product = getProduct(modelIdSchema.parse(values.model ?? DEFAULT_MODEL));
     if (!product) throw new Error('No admitted product for this model');
+    if (values['source-store-dir'] && product.upstream.protocol !== 'wrf-zarr-v3') throw new Error('--source-store-dir requires a WRF Zarr model');
+    return product;
+  };
+  if (command === 'build') {
+    if (values['terrain-store-dir'] && !values['terrain-catalog-ref']) throw new Error('--terrain-store-dir requires --terrain-catalog-ref');
+    const { buildProduct } = await import('./build.js');
+    const product = selectedProduct();
     const catalog = values['terrain-catalog-ref'];
     if (!catalog) throw new Error('--terrain-catalog-ref is required for configured forecasts');
     const [{ readLocalFile }, { parseJson, terrainAssetSchema }] = await Promise.all([import('./local-file.js'), import('./terrain/contract.js')]);
@@ -27,15 +32,13 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const { getForecastProvider } = await import('./providers.js');
     const privateSource = !!getForecastProvider(product.modelId).resolveRun;
     const localSource = values['source-store-dir'];
-    if (localSource && product.upstream.protocol !== 'wrf-zarr-v3') throw new Error('--source-store-dir requires a WRF Zarr model');
     const remote = !directory || (privateSource && !localSource) ? (await import('./storage.js')).r2Storage() : undefined;
     const sourceStore = localSource ? (await import('./local-source.js')).localForecastSource(localSource, sourceModelId(product)) : privateSource ? remote : undefined;
     const storage = directory ? (await import('./terrain/local-store.js')).localTerrainStorage(directory) : remote!;
     console.log(await buildProduct(product.modelId, { out: values.out ?? 'output', cycle: values.cycle,
       cacheDir: values['cache-dir'], numericWind: process.env.AV_NUMERIC_WIND === 'true', ...(privateSource ? { sourceStore } : {}), wholeDomain: { catalogRef, storage } }));
   } else if (command === 'capacity') {
-    const product = getProduct(modelIdSchema.parse(values.model ?? DEFAULT_MODEL));
-    if (!product) throw new Error('No admitted product for this model');
+    const product = selectedProduct();
     const [{ loadCoverage }, { estimateRetention }, { getForecastProvider }] = await Promise.all([import('./coverage.js'), import('./capacity.js'), import('./providers.js')]);
     const number = (value: string | undefined) => value === undefined ? undefined : Number(value);
     const retentionScenario = { cadenceHours: number(values['cadence-hours']), retentionDays: number(values['retention-days']) };
@@ -63,15 +66,14 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     console.log(JSON.stringify(report, null, 2));
     if (report.violations.length) process.exitCode = 1;
   } else if (command === 'input-proof') {
-    const product = getProduct(modelIdSchema.parse(values.model ?? DEFAULT_MODEL));
-    if (!product) throw new Error('No admitted product for this model');
+    const product = selectedProduct();
     const { getForecastProvider } = await import('./providers.js');
     const provider = getForecastProvider(product.modelId, { numericWind: process.env.AV_NUMERIC_WIND === 'true' });
     const localSource = values['source-store-dir'];
-    if (localSource !== undefined && (!localSource.trim() || product.upstream.protocol !== 'wrf-zarr-v3')) throw new Error('--source-store-dir requires a nonempty directory and a WRF Zarr model');
     const store = localSource ? (await import('./local-source.js')).localForecastSource(localSource, sourceModelId(product))
       : provider.resolveRun ? (await import('./storage.js')).r2Storage() : undefined;
-    console.log(JSON.stringify(await provider.proveInputs({ cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}) }), null, 2));
+    const { proveForecastInputs } = await import('./input-proof.js');
+    console.log(JSON.stringify(await proveForecastInputs(product, provider, { cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}) }), null, 2));
   } else if (command === 'validate') {
     if (!values.manifest) throw new Error('--manifest is required');
     const remote = values['receipts-only'] ? { store: (await import('./storage.js')).r2Storage() } : undefined;

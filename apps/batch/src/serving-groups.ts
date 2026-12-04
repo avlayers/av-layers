@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { link, lstat, mkdir, mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CELL_BYTES, SAMPLE_BLOCK_SIZE, type Grid } from '@av/contracts';
@@ -6,7 +5,7 @@ import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@a
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';
 import { runConcurrent } from './concurrent.js';
 import { putImmutableReceipt, type ObjectReceipt } from './immutable-upload.js';
-import { createLocalFileReader, localPath } from './local-file.js';
+import { createLocalFileReader, localPath, sha256 } from './local-file.js';
 import { mergeShardedSamplePacks, sampleShardKey, type ShardedSamplePackInput } from './sample-pack-v5.js';
 import type { ObjectStorage } from './storage.js';
 
@@ -151,10 +150,6 @@ export function servingSampleShards(input: ServingPlan): PlannedShard[] {
   return planGroups(input).flatMap(group => group.shards);
 }
 
-function digest(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
 /** Additional disk holds outputs and live remote inputs; local inputs use hardlinks. */
 export function servingGroupResources(input: ServingPlan, localInputs: ReadonlySet<string> = new Set(), remoteUploads = true): { diskBytes: number; workingBytes: number; sourceBytes: number; outputBytes: number; stageLanes: number; uploadLanes: number } {
   const groups = planGroups(input), estimate = estimateGroupResources(input, groups, localInputs);
@@ -225,7 +220,7 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
     if (!input.store) throw new Error(`Missing sample hour shard ${hour.key}`);
     const object = await input.store.get(hour.key, undefined, hour.bytes, input.signal);
     input.signal?.throwIfAborted();
-    if (!object || object.bytes.byteLength !== hour.bytes || digest(object.bytes) !== hour.sha256) throw new Error(`Sample hour shard hash mismatch: ${hour.key}`);
+    if (!object || object.bytes.byteLength !== hour.bytes || sha256(object.bytes) !== hour.sha256) throw new Error(`Sample hour shard hash mismatch: ${hour.key}`);
     await writeFile(destination, object.bytes, { flag: 'wx', signal: input.signal });
   }
   try {

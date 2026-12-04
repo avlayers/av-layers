@@ -17,7 +17,7 @@ it('returns the upload proof without another HEAD or body read, including on res
   store.head.mockClear(); store.get.mockClear(); store.put.mockClear();
   expect(await putImmutableReceipt(store, 'data', bytes, 'application/octet-stream', undefined, sha256)).toEqual(receipt);
   expect(store.head).toHaveBeenCalledOnce();
-  expect(store.get).toHaveBeenCalledExactlyOnceWith('data', { offset: 0, length: bytes.length }, bytes.length, undefined);
+  expect(store.get).toHaveBeenCalledExactlyOnceWith('data', { offset: 0, length: bytes.length }, bytes.length, undefined, undefined, { etag: receipt.etag, bytes: bytes.length });
   expect(store.put).not.toHaveBeenCalled();
 });
 

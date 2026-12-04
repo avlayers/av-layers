@@ -4,8 +4,9 @@ import { dirname } from 'node:path';
 import type { Grid, SparseCoverage } from '@av/contracts';
 import { readLocalFile } from '../local-file.js';
 import type { ObjectStorage } from '../storage.js';
-import { localPath } from '../validate.js';
-import { CATALOG_MAX_BYTES, parseJson, sha256, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset } from './contract.js';
+import { localPath } from '../local-file.js';
+import { CATALOG_MAX_BYTES, parseJson, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset } from './contract.js';
+import { sha256 } from '../local-file.js';
 import { readSparsePreparedTerrain, validateSparsePreparedTerrain, type SparseTerrainRef } from './sparse.js';
 
 /** Resolve one pinned catalog before preparation; forecast workers load only prepared files. */

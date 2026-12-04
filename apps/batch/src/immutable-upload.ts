@@ -7,6 +7,20 @@ export interface ObjectReceipt { key: string; bytes: number; sha256: string; eta
 const MAX_RECEIPT_HEAD_OPERATIONS = 16;
 const MAX_UPLOAD_OPERATIONS = 4;
 
+/** SHA-256 of a remote object, read in 4 MiB ranges pinned to `head.etag`. */
+export async function hashRemoteObject(store: Pick<ObjectStorage, 'get'>, key: string, head: { size: number; etag: string }, signal?: AbortSignal): Promise<string> {
+  const hash = createHash('sha256');
+  for (let offset = 0; offset < head.size; offset += 4 * 1024 * 1024) {
+    signal?.throwIfAborted();
+    const length = Math.min(4 * 1024 * 1024, head.size - offset);
+    const part = await store.get(key, { offset, length }, length, signal, undefined, { etag: head.etag, bytes: head.size });
+    signal?.throwIfAborted();
+    if (!part || part.bytes.byteLength !== length || part.etag !== head.etag) throw new Error(`Remote object range mismatch: ${key}`);
+    hash.update(part.bytes);
+  }
+  return hash.digest('hex');
+}
+
 export async function verifyObjectReceipts(store: Pick<ObjectStorage, 'head'>, receipts: readonly ObjectReceipt[], signal?: AbortSignal): Promise<void> {
   const keys = new Set<string>();
   for (const receipt of receipts) {
@@ -37,15 +51,7 @@ async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>
     if (!head) return null;
     if (head.size !== bytes.byteLength) throw new Error(`Immutable object size mismatch: ${key}`);
     if (requireDigestMetadata && head.metadata?.sha256 !== sha) throw new Error(`Immutable object digest metadata mismatch: ${key}`);
-    const hash = createHash('sha256');
-    for (let offset = 0; offset < head.size; offset += 4 * 1024 * 1024) {
-      signal?.throwIfAborted();
-      const length = Math.min(4 * 1024 * 1024, head.size - offset), part = await store.get(key, { offset, length }, length, signal);
-      signal?.throwIfAborted();
-      if (!part || part.bytes.byteLength !== length || part.etag !== head.etag) throw new Error(`Immutable object read mismatch: ${key}`);
-      hash.update(part.bytes);
-    }
-    if (hash.digest('hex') !== sha) throw new Error(`Immutable object hash mismatch: ${key}`);
+    if (await hashRemoteObject(store, key, head, signal) !== sha) throw new Error(`Immutable object hash mismatch: ${key}`);
     return { key, bytes: head.size, sha256: sha, etag: head.etag };
   };
   const existing = await proveExisting();

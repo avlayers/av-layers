@@ -7,8 +7,8 @@ import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
 const tempRoot = temporaryRoots();
 
-const TILES_BY_ZOOM = [1, 4];
 const TOTAL_TILES = 30;
+const renderer = (tiles: number) => ({ native: { tiles }, fine: { tiles: 0 } });
 const SAMPLE_PACK_BYTES = 180;
 
 it('counts auxiliary fields in the shared normalized-frame memory estimate', () => {
@@ -32,7 +32,7 @@ it('admits aggregate scalar and profile bytes independently of the per-shard lim
   const sampleShards = Array.from({ length: shardsPerGroup }, () => ({ frameCount: 16, storedCells: cells, bytes: cells * 16 * 5 }));
   const profileShards = Array.from({ length: shardsPerGroup }, () => ({ storedCells: cells, bytes: cells * recordBytes }));
   const manifest = { version: 5, buildId: 'budget', cycle: '2026-11-05T00:00:00Z', artifacts: [{}],
-    metrics: { elapsedMs: 1, peakRssBytes: 1, tiles: [1] },
+    metrics: { elapsedMs: 1, peakRssBytes: 1, renderer: renderer(1) },
     surfaces: [{ kind: 'native', grid: { width: 5000, height: 500 }, coverage: { maxZoom: 0 }, layers: ['sfc-temp-c'],
       samples: { storedCells: cells * shardsPerGroup, channelCount: 16, shards: sampleShards },
       profiles: { recordBytes, groups: Array.from({ length: 16 }, () => ({ frameCount: 1, shards: profileShards })) } }] } as unknown as ManifestV5;
@@ -58,7 +58,7 @@ function receipt(): ManifestV5 {
     version: 5, artifacts: new Array(6).fill({}),
     surfaces: [{ kind: 'native', grid: { width: 2, height: 2 }, coverage: { maxZoom: 1 }, layers: ['precip-rate'],
       samples: { storedCells: 6, channelCount: 6, shards: [{ storedCells: 6, bytes: SAMPLE_PACK_BYTES }] } }],
-    metrics: { elapsedMs: 90_000, peakRssBytes: 1_300_000_000, tiles: [...TILES_BY_ZOOM] }
+    metrics: { elapsedMs: 90_000, peakRssBytes: 1_300_000_000, renderer: renderer(TOTAL_TILES) }
   } as unknown as ManifestV5;
 }
 
@@ -96,17 +96,17 @@ describe('build capacity admission and performance budgets', () => {
     const manifest = receipt();
     manifest.metrics.elapsedMs = BUILD_BUDGETS.elapsedMs;
     expect(checkPerformance(manifest).passed).toBe(true);
-    delete manifest.metrics.tiles;
+    delete manifest.metrics.renderer;
     expect(checkPerformance(manifest).passed).toBe(false);
-    manifest.metrics.tiles = [...TILES_BY_ZOOM.slice(0, -1), Math.ceil(BUILD_BUDGETS.tiles / manifest.artifacts.length)];
+    manifest.metrics.renderer = renderer(BUILD_BUDGETS.tiles + 1);
     expect(checkPerformance(manifest).passed).toBe(false);
-    manifest.metrics.tiles = [...TILES_BY_ZOOM];
+    manifest.metrics.renderer = renderer(TOTAL_TILES);
     manifest.surfaces[0]!.samples.shards[0]!.bytes = MAX_V5_SHARD_BYTES + 1;
     expect(checkPerformance(manifest).passed).toBe(false);
   });
   it('checks v5 frame-group shard bytes using each group channel count', () => {
     const manifest = { version: 5, buildId: 'fixture', cycle: '2026-10-30T00:00:00Z',
-      metrics: { elapsedMs: 1000, peakRssBytes: 1000, tiles: [1] }, artifacts: [{}],
+      metrics: { elapsedMs: 1000, peakRssBytes: 1000, renderer: renderer(1) }, artifacts: [{}],
       surfaces: [{ kind: 'fine', grid: { width: 10, height: 10 }, coverage: { maxZoom: 0 }, layers: ['usable-lift-msl', 'usable-lift-agl'],
         samples: { format: 'frame-group-block-shards-v1', storedCells: 10, channelCount: 6,
           shards: [{ group: 0, firstFrame: 0, frameCount: 2, storedCells: 10, bytes: 200 },

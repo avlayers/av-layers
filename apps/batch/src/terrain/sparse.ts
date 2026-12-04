@@ -1,7 +1,8 @@
 import z from 'zod';
 import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCRIPTOR_BYTES, prepareGridGeometry, sameGrid, SAMPLE_BLOCK_SIZE, sparseCoverageDescriptorSchema, type Grid, type SparseCoverage } from '@av/contracts';
 import { putImmutable } from '../immutable-upload.js';
-import { ASSET_MAX_BYTES, encodeJson, parseJson, sha256, TERRAIN_BATCH_POINTS, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
+import { ASSET_MAX_BYTES, encodeJson, parseJson, TERRAIN_BATCH_POINTS, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
+import { sha256 } from '../local-file.js';
 import { createTerrainReadBudget, createTerrainReader, TERRAIN_READ_LIMITS, type TerrainReadStats } from './reader.js';
 import { TERRAIN_INVENTORY_BYTES, verifyTerrainCatalogInventory } from './source.js';
 import { restoreTerrainCheckpoint, writeTerrainCheckpoint, TERRAIN_CHECKPOINT_CELLS as WINDOW_POINTS } from './checkpoint.js';

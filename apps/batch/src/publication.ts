@@ -1,23 +1,24 @@
 import { stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { getProduct } from '@av/contracts/models';
-import { assertSparseCoverageHalo, CELL_BYTES, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
-import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
-import { prepareShardedSamplePackLayout } from '@av/forecast';
+import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
+import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
-import { assertTerrainManifestBinding, assertValidatedBuild, localPath, sha256, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
+import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
+import { localPath, sha256 } from './local-file.js';
 import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './capacity.js';
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { assertAuthority, type PublicationAuthority } from './authority.js';
-import { putImmutable, putImmutableReceipt, uploadBounded, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { hashRemoteObject, putImmutable, putImmutableReceipt, uploadBounded, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { readLocalFile } from './local-file.js';
 import { readLocalProvenance } from './frame-provenance.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
-import { localWindData } from './wind-data.js';
+import { localWindData, parseWindRoot, windFrameObjects } from './wind-data.js';
 import { runConcurrent } from './concurrent.js';
 
-const decode = parseBoundedJson;
+type RetainedBuild = StoredModelPointer['retained'][number];
+const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buildId === b.buildId && a.manifestKey === b.manifestKey && a.cycle === b.cycle
+  && a.expiresAt === b.expiresAt && a.mapData?.sha256 === b.mapData?.sha256 && a.mapData?.bytes === b.mapData?.bytes;
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
 const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
@@ -43,7 +44,7 @@ function assertLifetime(manifest: ManifestV5, now: number): void {
 export async function readPointer(store: ObjectStorage, model: ModelId, signal?: AbortSignal): Promise<{ pointer: StoredModelPointer | null; etag?: string }> {
   const object = await store.get(pointerKey(model), undefined, MAX_POINTER_BYTES, signal);
   if (!object) return { pointer: null };
-  const pointer = storedModelPointerSchema.parse(decode(object.bytes));
+  const pointer = storedModelPointerSchema.parse(parseBoundedJson(object.bytes));
   if (pointer.model !== model) throw new Error('Pointer model mismatch');
   return { pointer, etag: object.etag };
 }
@@ -153,10 +154,10 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   const uploadedManifest = await store.get(key, undefined, MAX_MANIFEST_BYTES, options.signal);
   if (!uploadedManifest || !Buffer.from(uploadedManifest.bytes).equals(content)) throw new Error('Manifest readback mismatch');
   if (options.timings) options.timings.r2UploadWallMs = Date.now() - uploadStarted;
+  const entry: RetainedBuild = { buildId: manifest.buildId, manifestKey: key, cycle: manifest.cycle, expiresAt: manifest.expiresAt, ...(numeric ? { mapData: numeric.reference } : {}) };
   if (alreadyRetained) {
     const current = (await readPointer(store, manifest.model, options.signal)).pointer;
-    const retained = current?.retained.find(item => item.buildId === manifest.buildId);
-    if (current?.latestBuildId !== manifest.buildId || retained?.manifestKey !== key || retained.cycle !== manifest.cycle || retained.expiresAt !== manifest.expiresAt || retained.mapData?.sha256 !== existing.mapData?.sha256 || retained.mapData?.bytes !== existing.mapData?.bytes) throw new Error('Committed latest build changed during validation');
+    if (current?.latestBuildId !== manifest.buildId || !sameRetained(current.retained.find(item => item.buildId === manifest.buildId), { ...entry, mapData: existing.mapData })) throw new Error('Committed latest build changed during validation');
     if (options.timings) options.timings.casCommitWallMs = 0;
     return;
   }
@@ -164,13 +165,13 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   const deadline = options.deadlineAt === undefined ? Date.parse(manifest.createdAt) + BUILD_BUDGETS.elapsedMs : Date.parse(options.deadlineAt);
   if (!isForecastPlanDeadline(manifest.createdAt, deadline)) throw new Error('Invalid publication deadline');
   if (now() > deadline - SMOKE_VERIFY_RESERVE_MS) throw new Error('Build exceeds pre-publication deadline');
-  retained.unshift({ buildId: manifest.buildId, manifestKey: key, cycle: manifest.cycle, expiresAt: manifest.expiresAt, ...(numeric ? { mapData: numeric.reference } : {}) });
+  retained.unshift(entry);
   const casStarted = Date.now();
   try { await casPointer(store, manifest.model, { version: 1, model: manifest.model, latestBuildId: manifest.buildId, retained }, captured.etag); }
   catch (error) {
     // Cancellation/network failure after CAS is ambiguous. Read the authority before reporting failure.
     const reconciled = await readPointer(store, manifest.model);
-    if (!reconciled.pointer?.retained.some(item => item.buildId === manifest.buildId && item.manifestKey === key && item.cycle === manifest.cycle && item.expiresAt === manifest.expiresAt && item.mapData?.sha256 === numeric?.reference.sha256 && item.mapData?.bytes === numeric?.reference.bytes)) throw error;
+    if (!reconciled.pointer?.retained.some(item => sameRetained(item, entry))) throw error;
     const committed = await store.get(key, undefined, MAX_MANIFEST_BYTES);
     if (!committed || !Buffer.from(committed.bytes).equals(content)) throw error;
   } finally { if (options.timings) options.timings.casCommitWallMs = Date.now() - casStarted; }
@@ -209,7 +210,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
   for (const surface of manifest.surfaces) {
     const object = await store.get(surface.coverage.maskKey, undefined, MAX_COVERAGE_DESCRIPTOR_BYTES, signal);
     if (!object || sha256(object.bytes) !== surface.coverage.hash || surface.coverage.maskKey !== `coverage/${surface.coverage.hash}/manifest.json`) throw new Error('Rollback sparse coverage missing or corrupt');
-    const descriptor = sparseCoverageDescriptorSchema.parse(decode(object.bytes));
+    const descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(object.bytes));
     if (descriptor.id !== surface.coverage.id || descriptor.maxZoom < surface.coverage.maxZoom || descriptor.gridHash !== surface.gridHash || sha256(Buffer.from(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash || !sameGrid(descriptor.grid, surface.grid)) throw new Error('Rollback sparse coverage binding mismatch');
     const prefix = coveragePrefix(surface.coverage.hash), sparseKey = `${prefix}/sparse.bin`;
     const sparse = await store.get(sparseKey, undefined, MAX_SPARSE_COVERAGE_BYTES, signal);
@@ -222,17 +223,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
     const binding = { grid: descriptor.grid, gridHash: descriptor.gridHash, coverageHash: surface.coverage.hash, blockIds: coverage.blockIds };
     assertSampleLayoutBindingV5(surface, binding);
     if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
-    const groups = surface.samples.shards.filter(shard => shard.blockShard === 0).map(first => ({
-      channels: first.frameCount * surface.layers.length, shards: surface.samples.shards.filter(shard => shard.group === first.group)
-    }));
-    const packedGroups = [...groups.map(group => ({ ...group, recordBytes: CELL_BYTES })),
-      ...(surface.profiles?.groups.map(group => ({
-        channels: group.frameCount, recordBytes: surface.profiles!.recordBytes, shards: group.shards
-      })) ?? [])];
-    for (const group of packedGroups) {
-      const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, group.channels, undefined, group.recordBytes);
-      if (layout.shards.length !== group.shards.length || layout.shards.some((item, i) => item.firstBlock !== group.shards[i].firstBlock || item.blockCount !== group.shards[i].blockCount || item.byteLength !== group.shards[i].bytes)) throw new Error('Rollback sample layout mismatch');
-    }
+    for (const group of packedGroups(surface)) packedGroupLayout(surface, coverage, group);
     for (const shard of [...surface.samples.shards, ...(surface.profiles?.groups.flatMap(group => group.shards) ?? [])]) await verifyRemoteHash(store, shard.key, shard.sha256, shard.bytes, shard.bytes, signal, true);
     if (surface.terrain) {
       const terrain = surface.terrain, terrainDescriptor = await store.get(terrain.key, undefined, PREPARED_DESCRIPTOR_MAX_BYTES, signal);
@@ -262,7 +253,7 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   const object = await store.get(retained.manifestKey, undefined, MAX_MANIFEST_BYTES, options.signal);
   check();
   if (!object) throw new Error('Rollback manifest missing');
-  const manifest = manifestV5Schema.parse(decode(object.bytes, MAX_MANIFEST_JSON_TOKENS));
+  const manifest = manifestV5Schema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS));
   if (manifest.buildId !== target || manifest.model !== model || manifest.cycle !== retained.cycle || manifest.expiresAt !== retained.expiresAt) {
     throw new Error('Rollback manifest does not match pointer');
   }
@@ -270,12 +261,12 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   const receipt = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   check();
   if (!receipt || sha256(receipt.bytes) !== provenance.sha256) throw new Error(`Rollback provenance missing or corrupt: ${provenance.key}`);
-  const provenanceValue = parseProvenance(decode(receipt.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
+  const provenanceValue = parseProvenance(parseBoundedJson(receipt.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
   for (const [index, reference] of provenanceObjects(provenanceValue).entries()) {
     check();
     const object = await store.get(reference.key, undefined, reference.bytes, options.signal);
     if (!object || object.bytes.byteLength !== reference.bytes || sha256(object.bytes) !== reference.sha256) throw new Error(`Rollback provenance missing or corrupt: ${reference.key}`);
-    const value = parseFrameProvenance(decode(object.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
+    const value = parseFrameProvenance(parseBoundedJson(object.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
     if (value.hour !== reference.hour) throw new Error('Rollback provenance hour mismatch');
   }
   await verifyV5Dependencies(store, manifest, options.signal);
@@ -289,7 +280,7 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   catch (error) {
     // Never let cancellation suppress authoritative reconciliation after a possible commit.
     const reconciled = await readPointer(store, model);
-    if (reconciled.pointer?.latestBuildId !== target || !reconciled.pointer.retained.some(item => item.buildId === target && item.manifestKey === retained.manifestKey && item.cycle === retained.cycle && item.expiresAt === retained.expiresAt && item.mapData?.sha256 === retained.mapData?.sha256 && item.mapData?.bytes === retained.mapData?.bytes)) throw error;
+    if (reconciled.pointer?.latestBuildId !== target || !reconciled.pointer.retained.some(item => sameRetained(item, retained))) throw error;
   }
   options.onPointerOutcome?.('confirmed');
 }
@@ -301,32 +292,20 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
   if (byKey.size !== receipts.length) throw new Error('Duplicate wind object receipt');
   const prefix = `builds/${manifest.model}/${manifest.buildId}`, root = await store.get(`${prefix}/map-data.json`, undefined, WIND_ROOT_LIMIT, signal);
   if (!root || root.bytes.length !== reference.bytes || sha256(root.bytes) !== reference.sha256) throw new Error('Remote wind root missing or corrupt');
-  const data = windDataSchema.parse(decode(root.bytes)), frames = renderedFrames(manifest);
-  if (data.model !== manifest.model || data.buildId !== manifest.buildId || data.frames.length !== frames.length || data.frames.some((item, i) => item.id !== frames[i].id)) throw new Error('Remote wind root identity mismatch');
-  const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine');
-  if (!native || !fine) throw new Error('Remote wind surface missing');
-  const descriptors = new Array<{ frame: typeof data.frames[number]; descriptor: ReturnType<typeof parseWindFrame> }>(data.frames.length);
-  await runConcurrent(data.frames.map((frame, index) => ({ frame, index })), REMOTE_WIND_CONCURRENCY, async ({ frame, index }) => {
+  const { frames, grids } = parseWindRoot(root.bytes, manifest), parts = new Array<ReturnType<typeof windFrameObjects>>(frames.length);
+  await runConcurrent(frames.map((frame, index) => ({ frame, index })), REMOTE_WIND_CONCURRENCY, async ({ frame, index }) => {
     const object = await store.get(`${prefix}/map-data/${frame.id}.json`, undefined, frame.bytes, signal);
-    if (!object || object.bytes.length !== frame.bytes || sha256(object.bytes) !== frame.sha256) throw new Error('Remote wind frame missing or corrupt');
-    const descriptor = parseWindFrame(object.bytes);
-    if (descriptor.frame !== frame.id) throw new Error('Remote wind frame identity mismatch');
-    assertWindFrameLayout(descriptor, { native: native.grid, fine: fine.grid });
-    descriptors[index] = { frame, descriptor };
+    if (!object) throw new Error('Remote wind frame missing');
+    parts[index] = windFrameObjects(prefix, frame, object.bytes, grids).slice(1);
   });
   const matchedReceipts: ObjectReceipt[] = [];
   const unreceipted: Array<{ key: string; expectedHash: string; limit: number; bytes: number; metadata: boolean }> = [];
-  for (const { frame, descriptor } of descriptors) {
-    for (const { kind, shards } of windFrameParts(descriptor)) for (const [page, shard] of shards.entries()) {
-      const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`;
-      for (const [key, expectedHash, bytes, limit, metadata] of [[`${base}.idx`, shard.indexSha256, shard.count * 32, WIND_INDEX_ENTRIES * 32, false], [`${base}.bin`, shard.sha256, shard.bytes, MAX_UPLOAD_ARTIFACT_BYTES, true]] as const) {
-        const receipt = byKey.get(key);
-        if (receipt) {
-          if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);
-          matchedReceipts.push(receipt);
-        } else unreceipted.push({ key, expectedHash, limit, bytes, metadata });
-      }
-    }
+  for (const { key, sha256: expectedHash, bytes } of parts.flat()) {
+    const receipt = byKey.get(key), metadata = key.endsWith('.bin');
+    if (receipt) {
+      if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);
+      matchedReceipts.push(receipt);
+    } else unreceipted.push({ key, expectedHash, limit: metadata ? MAX_UPLOAD_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
   }
   await verifyObjectReceipts(store, matchedReceipts, signal);
   if (unreceipted.length) await runConcurrent(unreceipted, REMOTE_WIND_CONCURRENCY, item =>
@@ -339,16 +318,8 @@ async function verifyRemoteHash(store: ObjectStorage, key: string, expectedHash:
   signal?.throwIfAborted();
   const head = await store.head(key, signal);
   signal?.throwIfAborted();
-  if (!head || !Number.isSafeInteger(head.size) || head.size < 1 || head.size > maxBytes || (expectedBytes !== undefined && head.size !== expectedBytes) || (requireMetadata && head.metadata?.sha256 !== expectedHash)) throw new Error(`Rollback object missing or invalid size or metadata: ${key}`);
-  const hash = createHash('sha256');
-  for (let offset = 0; offset < head.size; offset += 4 * 1024 * 1024) {
-    signal?.throwIfAborted();
-    const length = Math.min(4 * 1024 * 1024, head.size - offset), part = await store.get(key, { offset, length }, length, signal);
-    signal?.throwIfAborted();
-    if (!part || part.bytes.byteLength !== length || part.etag !== head.etag) throw new Error(`Rollback object range mismatch: ${key}`);
-    hash.update(part.bytes);
-  }
-  if (hash.digest('hex') !== expectedHash) throw new Error(`Rollback object corrupt: ${key}`);
+  if (!head || !Number.isSafeInteger(head.size) || head.size < 1 || head.size > maxBytes || (expectedBytes !== undefined && head.size !== expectedBytes) || (requireMetadata && head.metadata?.sha256 !== expectedHash)) throw new Error(`Remote object missing or invalid size or metadata: ${key}`);
+  if (await hashRemoteObject(store, key, head, signal) !== expectedHash) throw new Error(`Remote object corrupt: ${key}`);
 }
 
 interface CleanupObjects { objects: number; knownBytes: number; unknownSizeObjects: number }

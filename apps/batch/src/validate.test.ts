@@ -12,7 +12,9 @@ import type { NormalizedFrame } from '@av/forecast';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 import { forecastFrame } from './frame-build.js';
 import { createShardedSamplePackWriter } from './sample-pack-v5.js';
-import { runConcurrent, sha256, validateBuild, validateSampleGroup } from './validate.js';
+import { validateBuild, validateSampleGroup } from './validate.js';
+import { runConcurrent } from './concurrent.js';
+import { sha256 } from './local-file.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 

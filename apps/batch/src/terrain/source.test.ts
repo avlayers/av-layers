@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ASSET_MAX_BYTES, sha256 } from './contract.js';
-import * as contract from './contract.js';
+import { ASSET_MAX_BYTES } from './contract.js';
+import * as localFile from '../local-file.js';
 import { fetchSourceInventory, fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, TERRAIN_INVENTORY_BYTES, TERRAIN_INVENTORY_SHA256, verifyTerrainCatalogInventory } from './source.js';
-import { terrainCatalogFixture, TerrainTestStorage } from './test-fixtures.js';
+import { terrainCatalogFixture, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 
 const north = 'Copernicus_DSM_COG_30_N40_00_E044_00_DEM';
 const south = 'Copernicus_DSM_COG_30_S90_00_W180_00_DEM';
@@ -18,7 +18,7 @@ describe('terrain source inventory', () => {
     bytes.set(encode(`${catalog.tiles[0].id}\n`));
     storage.objects.set(`terrain/inventories/${TERRAIN_INVENTORY_SHA256}.txt`, bytes);
     await expect(verifyTerrainCatalogInventory(catalog, storage)).rejects.toThrow('snapshot missing or corrupt');
-    const hash = vi.spyOn(contract, 'sha256').mockReturnValue(TERRAIN_INVENTORY_SHA256);
+    const hash = vi.spyOn(localFile, 'sha256').mockReturnValue(TERRAIN_INVENTORY_SHA256);
     try {
       await expect(verifyTerrainCatalogInventory(catalog, storage)).resolves.toBeUndefined();
       await expect(verifyTerrainCatalogInventory({ ...catalog, tiles: [] }, storage)).rejects.toThrow('does not match trusted inventory');
@@ -29,7 +29,7 @@ describe('terrain source inventory', () => {
     const bytes = encode(`${south}\r\n${north}\r\n`), fetch = vi.fn(async () => new Response(bytes));
     const result = await fetchSourceInventory({ fetch });
     expect(Uint8Array.from(result.bytes)).toEqual(bytes);
-    expect(result.inventory.sha256).toBe(sha256(bytes));
+    expect(result.inventory.sha256).toBe(localFile.sha256(bytes));
     expect(result.inventory.tiles).toEqual([{ id: north, south: 40, west: 44 }, { id: south, south: -90, west: -180 }]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });

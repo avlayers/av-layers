@@ -6,6 +6,7 @@ import type { PreparedPackedTerrainColumns, TerrainColumnDerivation, TerrainColu
 import { MAX_PACKED_COLUMN_BYTES } from './capacity.js';
 import { MAX_RASTER_WORKERS } from '../raster-pool.js';
 import { startTsWorker } from '../ts-worker.js';
+import { toShared } from '../shared-memory.js';
 
 type Output = { 'usable-lift-msl': GridField; 'usable-lift-agl': GridField };
 interface DerivePoolInput {
@@ -23,14 +24,7 @@ export interface DeriveWorkerJob extends DeriveJob { phase: 'derive'; jobId: num
 export type DeriveWorkerMessage = { ready: true } | { generation: number; phase: 'derive'; jobId: number; result: Omit<TerrainColumnDerivation, 'fields'> } | { generation: number; phase: 'derive'; jobId: number; error: Error };
 
 function share<T>(value: T): T {
-  if (value instanceof Float32Array || value instanceof Uint32Array || value instanceof Uint8Array) {
-    if (value.buffer instanceof SharedArrayBuffer) return value;
-    const copy = new SharedArrayBuffer(value.byteLength);
-    new Uint8Array(copy).set(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
-    if (value instanceof Float32Array) return new Float32Array(copy) as T;
-    if (value instanceof Uint32Array) return new Uint32Array(copy) as T;
-    return new Uint8Array(copy) as T;
-  }
+  if (value instanceof Float32Array || value instanceof Uint32Array || value instanceof Uint8Array) return toShared(value);
   if (Array.isArray(value)) return value.map(share) as T;
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, share(item)])) as T;
   return value;

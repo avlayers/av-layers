@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, sparseCoverageFromDense, type CoverageMask, type ProductDefinition, type RegularLatLonGrid } from '@av/contracts';
 import { describeSparseCoverage } from '../coverage.js';
-import { sha256 } from '../terrain/contract.js';
+import { sha256 } from '../local-file.js';
 import { createTerrainReader } from '../terrain/reader.js';
-import { seedTerrainCatalog, TerrainTestStorage } from '../terrain/test-fixtures.js';
+import { seedTerrainCatalog, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 import { prepareWholeDomain } from './prepare.js';
-import { ensureWholeDomainTerrain, loadWholeDomainTerrain } from './terrain.js';
+import { ensureWholeDomainTerrain } from './terrain.js';
+import { loadSparsePreparedTerrain } from '../terrain/staging.js';
 import { temporaryRoots } from '../../../../tests/batch-fixtures.js';
 
 const tempRoot = temporaryRoots();
@@ -68,7 +69,7 @@ describe('whole-domain terrain cache integration', () => {
     for (const [key, bytes] of input.storage.objects) if (key.startsWith('terrain/prepared/')) {
       expect(await readFile(join(input.out, key))).toEqual(Buffer.from(bytes));
     }
-    const loaded = await loadWholeDomainTerrain({ ...input, ref });
+    const loaded = await loadSparsePreparedTerrain({ ...input, ref });
     expect([...loaded.valid]).toEqual(new Array(15).fill(1));
     expect([...loaded.elevationM]).toEqual(Array.from({ length: 15 }, (_, index) => {
       const column = index % input.grid.width, row = Math.floor(index / input.grid.width);
@@ -114,7 +115,7 @@ describe('whole-domain terrain cache integration', () => {
     expect(reuseFrom).not.toHaveBeenCalled();
     expect(writes).not.toHaveBeenCalled();
     expect(createTerrainReader).not.toHaveBeenCalled();
-    const loaded = await loadWholeDomainTerrain({ ...input, coverageDescriptor: fine.bytes, ref });
+    const loaded = await loadSparsePreparedTerrain({ ...input, coverageDescriptor: fine.bytes, ref });
     expect([...loaded.valid]).toEqual(new Array(15).fill(1));
     expect([...loaded.elevationM]).toEqual(Array.from({ length: 15 }, (_, index) =>
       2 * (input.grid.lon0 + index % input.grid.width * input.grid.dx) + 3 * (input.grid.lat0 + Math.floor(index / input.grid.width) * input.grid.dy) - 10));

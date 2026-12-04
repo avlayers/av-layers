@@ -56,7 +56,6 @@ export interface ForecastProvider {
   id: string;
   provider: string;
   maxLevels: number;
-  directTargets?: boolean;
   /** Cached Float32 value/Uint8 mask pairs retained alongside each normalized frame. */
   retainedGeometryFields?: number;
   /** Retained source-grid mapping bytes per active normalized cell. */
@@ -67,7 +66,4 @@ export interface ForecastProvider {
   open(options: ForecastRunOptions & { activeIndices: Uint32Array; sourcePin?: ForecastSourcePin; readOnlyCache?: boolean; offline?: boolean }): Promise<ForecastSession>;
 }
 
-export type ResolvableForecastProvider = ForecastProvider & {
-  resolveCycle(options: ForecastRunOptions): Promise<string>;
-  proveInputs(options: Omit<ForecastRunOptions, 'cacheDir'> & { cacheDir?: string }): Promise<unknown>;
-};
+export type ResolvableForecastProvider = ForecastProvider & { resolveCycle(options: ForecastRunOptions): Promise<string> };

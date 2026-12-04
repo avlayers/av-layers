@@ -27,8 +27,7 @@
         "src/*/cli.ts",
         "src/raster-worker.ts",
         "src/whole-domain/derive-worker.ts",
-        "src/**/*.test.ts",
-        "src/**/*.bench.ts"
+        "src/**/*.test.ts"
       ],
       "project": [
         "src/**/*.ts"

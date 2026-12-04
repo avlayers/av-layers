@@ -1,6 +1,7 @@
 import { planWholeDomainGrid, setBit, type CoverageMask, type Grid, type ProductDefinition } from '@av/contracts';
 import { describeSparseCoverage } from '../../apps/batch/src/coverage.js';
-import { sha256, TERRAIN_SOURCE } from '../../apps/batch/src/terrain/contract.js';
+import { TERRAIN_SOURCE } from '../../apps/batch/src/terrain/contract.js';
+import { sha256 } from '../../apps/batch/src/local-file.js';
 import { localTerrainStorage } from '../../apps/batch/src/terrain/local-store.js';
 import { writeSparsePreparedTerrain } from '../../apps/batch/src/terrain/sparse.js';
 import { nativeSparseMask } from '../../apps/batch/src/whole-domain/coverage.js';
