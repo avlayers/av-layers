@@ -46,6 +46,12 @@ export const WIND_SPEED_KNOT_THRESHOLDS = {
   redMaxKt: 47.5,
 } as const;
 
+/** A 10 m gust that stands out from the wind it rides on: 4 kt over it from white-tier gusts up, 5 kt below. */
+export function gustStandsOut(windKt: number | null, gustKt: number | null): gustKt is number {
+  if (windKt === null || gustKt === null || !Number.isFinite(windKt) || !Number.isFinite(gustKt)) return false;
+  return gustKt - windKt >= (gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt ? 4 : 5);
+}
+
 /** Wind-barb speed colour (knots to hex): green to 10 kt, white 15 kt, yellow 20–25 kt, coral 30–45 kt, magenta pennant. */
 export function windBarbSpeedColor(speedKt: number): string {
   if (speedKt < WIND_SPEED_KNOT_THRESHOLDS.greenMaxKt) return '#78ff78';

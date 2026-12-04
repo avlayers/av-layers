@@ -1,5 +1,5 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
-import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
@@ -67,17 +67,18 @@ function sectorPath(index: number): string {
 
 /**
  * The ground-wind dial: the face takes the wind's barb colour and the ring the gust's, so a gusty hour reads as a
- * hotter ring round a calmer face; the speed and gust sit in the middle and the wedge sits on the rim the wind
- * comes from. The launch's sectors ring the outside.
+ * hotter ring round a calmer face; the speed, its unit and the gust sit in the middle, the wedge sits on the rim the
+ * wind comes from and a tick marks north. The launch's sectors ring the outside.
  */
 function WindRose({ values, units, sectors, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const point = from === null ? null : compassPoint(from);
   const label = mps === null ? 'Ground wind unavailable'
     : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
-  const face = windSwatch(mps), ring = windSwatch(gust) ?? face;
+  // The ring takes the gust's colour only where the Windgram tile calls the gust out, so both dials agree.
+  const face = windSwatch(mps), ring = gustStandsOut(mps && mps * KNOTS_PER_MPS, gust && gust * KNOTS_PER_MPS) ? windSwatch(gust) : face;
   return (
-    <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label}>
+    <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" style={face ? { '--swatch-ink': face.ink } : undefined}>
       <title>{label}</title>
       <defs>
         <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill="#2f9e57" /></pattern>
@@ -88,9 +89,11 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
       }) : null}
       <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={ring ? { '--swatch-bg': ring.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
-      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 14.5 L28 7.2 L36 7.2 Z" />}
-      <text x="32" y={gust === null ? 37.5 : 34} class="rose-speed" style={face ? { '--swatch-ink': face.ink } : undefined}>{speed(mps, units)}</text>
-      {gust === null ? null : <text x="32" y="43.5" class="rose-gust" style={face ? { '--swatch-ink': face.ink } : undefined}>G{speed(gust, units)}</text>}
+      <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
+      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 14.5 L28 7.2 L36 7.2 Z" stroke-width="0.8" />}
+      <text x="32" y={gust === null ? 34 : 31.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
+      {mps === null ? null : <text x="32" y={gust === null ? 42 : 38.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
+      {gust === null ? null : <text x="32" y="47" class="rose-num" font-size="9">G{speed(gust, units)}</text>}
     </svg>
   );
 }

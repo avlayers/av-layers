@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
-import { CALM_BARB_KNOTS, displayedWindSpeed, quantizedBarbSpeed, updraftClimbBand } from './units.ts';
+import { CALM_BARB_KNOTS, displayedWindSpeed, gustStandsOut, quantizedBarbSpeed, updraftClimbBand } from './units.ts';
 
 it.each([['metric', 3.6], ['imperial', 2.2369362921]] as const)('keeps integer speed boundaries in %s', (units, factor) => {
   expect([0, 9.999 / factor, 10.001 / factor].map(speed => displayedWindSpeed(speed, units))).toEqual([0, 9, 10]);
@@ -19,4 +19,9 @@ it('rejects invalid speeds and conversion overflow', () => {
 it('bands w* by the peak net climb the Windgram can draw from it', () => {
   expect(updraftClimbBand(1.5)?.label).toBe('Moderate');
   expect([updraftClimbBand(SINK_RATE_MPS / LENSCHOW_F_MAX), updraftClimbBand(null)]).toEqual([null, null]);
+});
+
+it('calls a gust out 5 kt over the wind, 4 kt from white-tier gusts up', () => {
+  expect([[10, 14], [10, 15], [13, 16.9], [13, 17.5], [10, null], [null, 20]].map(([wind, gust]) => gustStandsOut(wind ?? null, gust ?? null)))
+    .toEqual([false, true, false, true, false, false]);
 });

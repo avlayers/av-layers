@@ -50,6 +50,7 @@ export const tile2x2Renderer: WindgramCalloutRenderer = {
       `<text x="${TILE_WIDTH - 5.5}" y="13.2" text-anchor="end" data-cursor-msl="" class="wg-tile-msl"/>` +
       `<circle cx="16.5" cy="33" r="9" data-tile-gust-ring="" class="wg-tile-ring"/>` +
       `<circle cx="16.5" cy="33" r="6.6" data-tile-dial="" class="wg-tile-dial"/>` +
+      `<line x1="16.5" y1="24" x2="16.5" y2="26.4" class="wg-tile-dial-tick"/>` +
       `<path d="M0 -4.6L3 3.8L0 1.9L-3 3.8Z" transform="translate(16.5 33)" data-tile-wind-arrow="" class="wg-tile-arrow"/>` +
       `<circle cx="16.5" cy="33" r="2.4" visibility="hidden" data-tile-wind-calm="" class="wg-tile-calm-dot"/>` +
       `<text x="29.5" y="31.5" data-tile-wind-speed="" class="wg-tile-val"/>` +

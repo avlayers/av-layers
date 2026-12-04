@@ -19,6 +19,7 @@
 /* The point card's wind dial in small: face and ring take the wind's and gust's barb colours inline; the arrow is ink. */
 .windgram .wg-tile-ring { fill: #334155; stroke: #0b1324; stroke-width: 0.8; }
 .windgram .wg-tile-dial { fill: #0b1324; stroke: #0b1324; stroke-width: 0.8; }
+.windgram .wg-tile-dial-tick { stroke: #0b1324; stroke-width: 1.2; }
 .windgram .wg-tile-arrow { fill: #0b1324; stroke: none; }
 .windgram .wg-tile-calm-dot { fill: none; stroke: #0b1324; stroke-width: 1.3; }
 .windgram .wg-tile-val { fill: #f1f5f9; font-size: 10.2px; font-weight: 750; }

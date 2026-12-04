@@ -18,7 +18,7 @@ import {
 import { resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { classifyParagliderWind, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 type ClimbVisualLevel = 'none' | 'mild' | 'good' | 'strong';
 
@@ -152,12 +152,7 @@ export function paintWindCell(
   const surfaceWindKt = reading.surfaceWindSpeedMps !== null && Number.isFinite(reading.surfaceWindSpeedMps)
     ? mpsToKnots(reading.surfaceWindSpeedMps)
     : null;
-  const gustSpreadGateKt = reading.gustKt !== null && reading.gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt ? 4 : 5;
-  const hasSurfaceGustExcess =
-    reading.gustKt !== null &&
-    Number.isFinite(reading.gustKt) &&
-    surfaceWindKt !== null &&
-    reading.gustKt - surfaceWindKt >= gustSpreadGateKt;
+  const hasSurfaceGustExcess = gustStandsOut(surfaceWindKt, reading.gustKt);
   const hasNearSurfaceGust = nearSurface && hasSurfaceGustExcess;
   const gustKt = reading.gustKt !== null && Number.isFinite(reading.gustKt) ? reading.gustKt : null;
   const gustRounded = gustKt !== null
@@ -185,7 +180,7 @@ export function paintWindCell(
   setAttr(windBg, 'class', `wg-tile-cell-tint${borderMod}`);
   // The point card's dial in small: the wind's barb colour on the face, the 10 m gust's on the ring near the ground.
   const faceColor = reading.speedKt === null || !Number.isFinite(reading.speedKt) ? null : windBarbSpeedColor(reading.speedKt);
-  const ringColor = hasNearSurfaceGust && gustKt !== null ? windBarbSpeedColor(gustKt) : faceColor;
+  const ringColor = faceColor && hasNearSurfaceGust && gustKt !== null ? windBarbSpeedColor(gustKt) : faceColor;
   setAttr(dial, 'style', faceColor ? `fill:${faceColor}` : '');
   setAttr(gustRing, 'style', ringColor ? `fill:${ringColor}` : '');
 
