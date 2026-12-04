@@ -18,6 +18,7 @@ export const CLOUD_CONTOUR_LEVELS = [
   { tier: 'overcast', percent: SKY_COVER_TIERS.overcast }
 ] as const;
 import { invMercY, mercY } from '../map/mercator';
+import { lruGet } from '../../platform/lru';
 
 type Coordinates = [[number, number], [number, number], [number, number], [number, number]];
 interface ImageSourceLike {
@@ -402,18 +403,7 @@ export class CloudLayerController {
 
   private paintContours(field: SynopticField, styles: ChannelStyles, visible: boolean): void {
     const contourKey = field.id;
-    let geo = this.contours.get(contourKey);
-    if (geo) {
-      this.contours.delete(contourKey);
-      this.contours.set(contourKey, geo);
-    } else {
-      geo = buildCloudContourGeoJson(field);
-      if (this.contours.size >= MAX_CONTOUR_CACHE) {
-        const oldest = this.contours.keys().next().value;
-        if (oldest !== undefined) this.contours.delete(oldest);
-      }
-      this.contours.set(contourKey, geo);
-    }
+    const geo = lruGet(this.contours, contourKey, MAX_CONTOUR_CACHE, () => buildCloudContourGeoJson(field));
 
     const src = this.map.getSource(CLOUD_CONTOUR_SOURCE_ID) as GeoJsonSourceLike | undefined;
     if (src?.setData) {

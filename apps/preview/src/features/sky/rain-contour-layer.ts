@@ -4,6 +4,7 @@ import type { ChannelStyles } from '../../themes/theme';
 import type { PrecipField } from './precip-field';
 import { buildRainContourGeoJson, type RainContourGeoJson } from './rain-contours';
 import { removeStyle, weatherContourBeforeId } from './sky-layer-order';
+import { lruGet } from '../../platform/lru';
 
 interface GeoJsonSourceLike {
   setData?: (data: unknown) => void;
@@ -25,19 +26,7 @@ export class RainContourLayer {
 
   paint(field: PrecipField, styles: ChannelStyles, visible: boolean): void {
     const contourKey = field.key;
-
-    let geo = this.cache.get(contourKey);
-    if (geo) {
-      this.cache.delete(contourKey);
-      this.cache.set(contourKey, geo);
-    } else {
-      geo = buildRainContourGeoJson(field);
-      if (this.cache.size >= MAX_RAIN_CONTOUR_CACHE) {
-        const oldest = this.cache.keys().next().value;
-        if (oldest !== undefined) this.cache.delete(oldest);
-      }
-      this.cache.set(contourKey, geo);
-    }
+    const geo = lruGet(this.cache, contourKey, MAX_RAIN_CONTOUR_CACHE, () => buildRainContourGeoJson(field));
 
     const src = this.map.getSource(RAIN_CONTOUR_SOURCE_ID) as GeoJsonSourceLike | undefined;
     if (src?.setData) {

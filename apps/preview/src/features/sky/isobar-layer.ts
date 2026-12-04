@@ -3,6 +3,7 @@ import type { IsobarThemeTokens } from '../../themes/theme';
 import { buildIsobarGeoJson, type IsobarGeoJson } from './isobars';
 import { isobarLabelBeforeId, removeStyle, weatherContourBeforeId } from './sky-layer-order';
 import type { SynopticField } from './synoptic-sampler';
+import { lruGet } from '../../platform/lru';
 
 interface GeoJsonSourceLike {
   setData?: (data: unknown) => void;
@@ -33,18 +34,7 @@ export class IsobarLayerController {
     const zoom = this.map.getZoom();
     const minorStep = zoom < 4.3 ? 4 : 2;
     const geoKey = `${field.id}:${minorStep}`;
-    let geo = this.geoCache.get(geoKey);
-    if (geo) {
-      this.geoCache.delete(geoKey);
-      this.geoCache.set(geoKey, geo);
-    } else {
-      geo = buildIsobarGeoJson(field.mslp, field.cols, field.rows, field, zoom);
-      if (this.geoCache.size >= MAX_ISOBAR_CACHE) {
-        const oldest = this.geoCache.keys().next().value;
-        if (oldest !== undefined) this.geoCache.delete(oldest);
-      }
-      this.geoCache.set(geoKey, geo);
-    }
+    const geo = lruGet(this.geoCache, geoKey, MAX_ISOBAR_CACHE, () => buildIsobarGeoJson(field.mslp, field.cols, field.rows, field, zoom));
 
     const vis = visible ? 'visible' : 'none';
     const lineBeforeId = weatherContourBeforeId(this.map);
