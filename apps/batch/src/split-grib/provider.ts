@@ -24,7 +24,6 @@ export function createSplitGribProvider(model: ModelDefinition, requirements?: A
       const { discoverSplitGribRun } = await import('./discover.js');
       return validateSplitGribCycle(source, await discoverSplitGribRun(source, options));
     },
-    async proveInputs(options) { return (await import('../input-proof.js')).proveForecastInputs(model, this, options); },
     async open(options) { return (await import('./acquire.js')).createSplitGribAcquisitionSession(source, options); }
   };
 }

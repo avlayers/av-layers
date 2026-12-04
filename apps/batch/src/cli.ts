@@ -72,7 +72,8 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const localSource = values['source-store-dir'];
     const store = localSource ? (await import('./local-source.js')).localForecastSource(localSource, sourceModelId(product))
       : provider.resolveRun ? (await import('./storage.js')).r2Storage() : undefined;
-    console.log(JSON.stringify(await provider.proveInputs({ cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}) }), null, 2));
+    const { proveForecastInputs } = await import('./input-proof.js');
+    console.log(JSON.stringify(await proveForecastInputs(product, provider, { cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}) }), null, 2));
   } else if (command === 'validate') {
     if (!values.manifest) throw new Error('--manifest is required');
     const remote = values['receipts-only'] ? { store: (await import('./storage.js')).r2Storage() } : undefined;

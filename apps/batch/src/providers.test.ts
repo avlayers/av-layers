@@ -4,13 +4,12 @@ import { createIndexedGribProvider } from './indexed-grib/provider.js';
 import { createSplitGribProvider } from './split-grib/provider.js';
 import { recentSourceCycles, sourceCycle } from './source.js';
 
-const state = vi.hoisted(() => ({ loaded: [] as string[], proof: vi.fn().mockResolvedValue({ ok: true }), admit: vi.fn(async (_source: unknown, cycle: string) => cycle) }));
+const state = vi.hoisted(() => ({ loaded: [] as string[], admit: vi.fn(async (_source: unknown, cycle: string) => cycle) }));
 vi.mock('./indexed-grib/acquire.js', () => { state.loaded.push('indexed-acquisition'); return { createIndexedGribAcquisitionSession: vi.fn().mockRejectedValue(new Error('Acquisition invoked')) }; });
 vi.mock('./split-grib/acquire.js', () => { state.loaded.push('split-acquisition'); return { createSplitGribAcquisitionSession: vi.fn().mockRejectedValue(new Error('Acquisition invoked')) }; });
 vi.mock('./indexed-grib/discover.js', () => { state.loaded.push('indexed-discovery'); return { discoverIndexedGribRun: vi.fn().mockResolvedValue('2026-10-30T00:00:00Z'), admitIndexedGribRun: state.admit }; });
 vi.mock('./split-grib/discover.js', () => { state.loaded.push('split-discovery'); return { discoverSplitGribRun: vi.fn().mockResolvedValue('2026-10-30T00:00:00Z'), admitSplitGribRun: state.admit }; });
-vi.mock('./input-proof.js', () => ({ proveForecastInputs: state.proof }));
-beforeEach(() => { state.loaded.length = 0; state.proof.mockClear(); state.admit.mockClear(); });
+beforeEach(() => { state.loaded.length = 0; state.admit.mockClear(); });
 
 it.each([
   { protocol: 'indexed', product: INDEXED_PRODUCT, create: createIndexedGribProvider },
@@ -28,9 +27,6 @@ it.each([
   expect(state.loaded).toEqual([`${protocol}-discovery`]);
   await expect(provider.open({ cycle, activeIndices: Uint32Array.of(0), cacheDir: '/unused' })).rejects.toThrow('Acquisition invoked');
   expect(state.loaded).toEqual([`${protocol}-discovery`, `${protocol}-acquisition`]);
-  expect(state.proof).not.toHaveBeenCalled();
-  expect(await provider.proveInputs({ cycle })).toEqual({ ok: true });
-  expect(state.proof).toHaveBeenCalledWith(product, provider, { cycle });
   const configured = create({ ...product, modelId: 'configured-model', source: { ...product.source, configurationId: 'configured-source' }, forecast: { ...product.forecast, cycleHoursUtc: [1, 7, 18] } });
   expect(configured.id).toBe('configured-source');
   expect(Date.parse(await configured.resolveCycle({ cycle: '2026-10-30T01:00:00Z', cacheDir: '/unused' }))).toBe(Date.parse('2026-10-30T01:00:00Z'));

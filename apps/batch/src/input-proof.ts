@@ -4,11 +4,11 @@ import { coverageIndices, matchesFrameIntervals, type ModelDefinition } from '@a
 import { validateNormalizedFrame } from '@av/forecast';
 import { loadCoverage } from './coverage.js';
 import { forecastFrame } from './frame-build.js';
-import type { ResolvableForecastProvider } from './provider.js';
+import type { ForecastProvider } from './provider.js';
 
 /** Verify every required source field at one public cell through the normal session boundary. */
-export async function proveForecastInputs(product: ModelDefinition, provider: ResolvableForecastProvider,
-  options: Parameters<ResolvableForecastProvider['proveInputs']>[0]) {
+export async function proveForecastInputs(product: ModelDefinition, provider: ForecastProvider,
+  options: Omit<Parameters<ForecastProvider['open']>[0], 'activeIndices' | 'cacheDir'> & { cacheDir?: string }) {
   const indices = coverageIndices(await loadCoverage(product)).output;
   if (!indices.length) throw new Error('Input proof requires public coverage');
   const active = Uint32Array.of(indices[0]!), hour = product.frameHours[Math.min(5, product.frameHours.length - 1)]!;

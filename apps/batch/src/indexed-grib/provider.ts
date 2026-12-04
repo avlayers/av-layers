@@ -20,7 +20,6 @@ export function createIndexedGribProvider(model: ModelDefinition, requirements?:
       if (options.cycle !== undefined) return admitIndexedGribRun(source, validateCycle(source, options.cycle), options);
       return validateCycle(source, await discoverIndexedGribRun(source, options));
     },
-    async proveInputs(options) { return (await import('../input-proof.js')).proveForecastInputs(model, this, options); },
     async open(options) { return (await import('./acquire.js')).createIndexedGribAcquisitionSession(source, options); }
   };
 }
