@@ -1,5 +1,5 @@
 import { IconLayer } from '@deck.gl/layers';
-import { windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
+import { windFromComponents, windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
 import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, type WindSpeedSystem } from '@av/contracts/units';
@@ -421,13 +421,12 @@ export class WindDeck {
     for (let y = Math.ceil(y0 / stride) * stride; y <= y1; y += stride) for (let x = Math.ceil(x0 / stride) * stride; x <= x1; x += stride) {
       const lon = (x * step + 16) / size * 360 - 180, lat = latitude(y * step + 16, size), sample = this.field.sample(lat, lon);
       if (!valid(sample)) continue;
-      const speed = Math.hypot(sample.u, sample.v), speedText = displayedWindSpeed(speed, this.options.units);
-      if (speedText === null || !Number.isFinite(speed)) continue;
+      const { speedMps: speed, directionDeg } = windFromComponents(sample.u, sample.v), speedText = speed === null ? null : displayedWindSpeed(speed, this.options.units);
+      if (speed === null || speedText === null) continue;
       const icon = this.atlas.key(speed * DISPLAY_KNOTS_PER_MPS, lat < 0);
       if (!icon) continue;
-      const direction = (Math.atan2(-sample.u, -sample.v) * 180 / Math.PI + 360) % 360;
       const text = icon === CALM_BARB_KEY ? '' : this.atlas.labelKey(String(speedText));
-      features.push({ position: [lon, lat], icon, angle: direction, text, dynamic: icon.startsWith('d') });
+      features.push({ position: [lon, lat], icon, angle: directionDeg ?? 0, text, dynamic: icon.startsWith('d') });
     }
     this.atlas.flushLabels();
     return features;
