@@ -1,8 +1,10 @@
-import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
+import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
+import { ROUTE_PACK_SIDE, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
+import { downloadPoints } from './pack-points';
 import { packAssetUrls, PACK_VECTOR_MAX_ZOOM, VECTOR_TILEJSON_URL } from './pack-assets';
 import { ASSET_CACHE, buildCache, PACK_CHANNEL, REVALIDATE_HEADER, storedTiles, sweepPackStore, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 
@@ -79,6 +81,8 @@ interface BuildPlan {
   readonly latestUrl: string;
   /** Responses the worker replays whole: the layout and each frame's descriptor. */
   readonly documents: readonly string[];
+  /** Responses a run may lack: the route planner's packs for the grid blocks the area touches. */
+  readonly extras: readonly string[];
   readonly frames: readonly string[];
   readonly spans: readonly PackSpan[];
   readonly latest: Response;
@@ -103,6 +107,25 @@ async function loadRun(deps: ApiDeps, entry: CatalogEntry, signal: AbortSignal):
   return { entry, root, latestUrl, latest, manifest, layout: response.ok ? parseFrameLayout(new Uint8Array(await response.arrayBuffer())) : null };
 }
 
+/** Route packs past this many (a pack is at most 1 MiB) are left to the network. */
+const MAX_ROUTE_PACKS = 48;
+
+/** The route-pack URLs of the grid blocks `bounds` touches, for every local day of the run. */
+function routePackUrls(root: string, manifest: Run['manifest'], bounds: GeographicBounds): string[] {
+  const grid: Grid | undefined = routePackSurface(manifest.surfaces)?.grid;
+  if (!grid) return [];
+  try {
+    const geometry = prepareGridGeometry(grid), [west, south, east, north] = bounds;
+    const corners = [[south, west], [south, east], [north, west], [north, east]].map(([lat, lon]) => geometry.geographicToGrid(lat!, lon!));
+    const xs = corners.map(at => at.x), ys = corners.map(at => at.y);
+    const clamp = (value: number, size: number) => Math.floor(Math.max(0, Math.min(size - 1, value)) / ROUTE_PACK_SIDE);
+    const [x0, x1] = [clamp(Math.min(...xs), grid.width), clamp(Math.max(...xs), grid.width)], [y0, y1] = [clamp(Math.min(...ys), grid.height), clamp(Math.max(...ys), grid.height)];
+    const days = routePackDays(manifest.frames, grid).length, urls: string[] = [];
+    for (let day = 0; day < days; day++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) urls.push(`${root}/route-pack?block=${x},${y}&day=${day}`);
+    return urls.length > MAX_ROUTE_PACKS ? [] : urls;
+  } catch { return []; }
+}
+
 /** What holding `run` for the pack takes, or null when the run has no map data inside it. */
 function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail'>, now: number): BuildPlan | null {
   const { manifest, root, layout } = run;
@@ -116,6 +139,7 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail'>, now: number): 
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, expiresAtMs: Date.parse(manifest.expiresAt), throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
     root, frames, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [`${root}/data-layout`, ...frames.map(frame => `${root}/data/${encodeURIComponent(frame)}`)],
+    extras: routePackUrls(root, manifest, pack.bounds),
     rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
   };
 }
@@ -164,6 +188,12 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     const response = await deps.fetch(url, { signal: lane });
     if (!response.ok) throw new Error(`${response.status} ${url}`);
     await cache.put(url, response).catch(quota);
+  });
+  for (const url of plan.extras) work.push(async lane => {
+    if (await cache.match(url)) return;
+    const response = await deps.fetch(url, { signal: lane });
+    if (response.ok) await cache.put(url, response).catch(quota);
+    else if (response.status >= 500) throw new Error(`${response.status} ${url}`);
   });
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
@@ -252,10 +282,11 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored.
   await save(current => [...current.filter(build => build.held), ...plans.map(plan => plan.build)]);
+  const points = pack.points ?? [];
   // A basemap host that does not answer costs the map under the forecasts, not the forecasts: they download, then the failure is thrown.
   let basemapFailure: unknown;
   const assets = await planAssets(deps, await deps.store.getAll('packs'), signal).catch((error: unknown) => { signal.throwIfAborted(); basemapFailure = error; return null; });
-  const total = plans.reduce((sum, plan) => sum + plan.documents.length + plan.frames.length * plan.spans.length, assets?.count ?? 0);
+  const total = plans.reduce((sum, plan) => sum + plan.documents.length + plan.extras.length + plan.frames.length * plan.spans.length, (assets?.count ?? 0) + points.length * packModels(models, pack.bounds).length);
   let done = 0;
   const step = () => { done++; onProgress({ done, total }); };
   onProgress({ done, total });
@@ -266,6 +297,10 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     await deps.store.put('meta', text, 'catalog');
     announce();
   }
+  // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here.
+  let pointSteps = points.length * packModels(models, pack.bounds).length;
+  for (const build of pack.builds) if (build.held && points.length) await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; });
+  while (pointSteps-- > 0) step();
   if (!assets) throw basemapFailure;
   await assets.download(step);
   signal.throwIfAborted();
@@ -275,8 +310,8 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
 }
 
 /** Records a new pack; `syncPack` fills it. */
-export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail'>>, now = Date.now()): Promise<Pack> {
-  const pack: Pack = { id: area.id ?? crypto.randomUUID(), name: area.name, bounds: area.bounds, detail: area.detail ?? [], createdAt: now, builds: [] };
+export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail' | 'points'>>, now = Date.now()): Promise<Pack> {
+  const pack: Pack = { id: area.id ?? crypto.randomUUID(), name: area.name, bounds: area.bounds, detail: area.detail ?? [], points: area.points ?? [], createdAt: now, builds: [] };
   await store.put('packs', pack);
   return pack;
 }

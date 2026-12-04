@@ -186,9 +186,15 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           }
           continue;
         }
-        const sample = await api.sample(build, { lat: point.lat, lon: point.lon, layers: [layer], frames: [frame.id], signal });
+        let status: string | undefined;
+        try { status = (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [layer], frames: [frame.id], signal })).frames[0]?.layers[layer]?.status; }
+        catch {
+          signal.throwIfAborted();
+          // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
+          recordFallback(build, frame, 0, spacing);
+          continue;
+        }
         signal.throwIfAborted();
-        const status = sample.frames[0]?.layers[layer]?.status;
         if (build.expiresAtMs <= clock()) continue;
         // Convergence reports a skipped cell as not-evaluated and the star rating a hazard: the grid still holds the center.
         if (status === 'valid' || status === 'no-usable-lift' || status === 'not-evaluated' || status === 'hazard') return { build, frame };

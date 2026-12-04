@@ -259,6 +259,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const saved = preferences.favoriteSites();
       preferences.setFavoriteSites(saved.some(other => sameSpot(other, site)) ? withoutSite(saved, site) : withSite(saved, site));
       live.point?.relabel(ctx.intent().units);
+      live.packs?.saved();
     },
     openSite(site) {
       const map = live.map;

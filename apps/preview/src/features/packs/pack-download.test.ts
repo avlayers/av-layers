@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
 import { packTiles } from '@av/client/pack-plan';
-import { fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
+import { fixturePointSample } from '../../../../../tests/client-point-fixture';
+import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
+import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from './pack-assets';
 import { createPack, deletePack, packModels, PackQuotaError, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, readTiles, type PackStore } from './pack-store';
@@ -62,6 +64,7 @@ function network(state: { buildId: string; cycle?: string; fail?: (url: string) 
       return new Response(body);
     }
     if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
+    if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample(fixtureBuild({ buildId: state.buildId, mapData: { sha256: sha, bytes: 100 } }, API), url));
     if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
     if (url.startsWith(API)) return new Response(null, { status: 404 });
     return new Response('asset');
@@ -181,4 +184,26 @@ it('holds the forecasts when the basemap host is down', async () => {
   const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+});
+
+it('stores the forecast of a launch inside the pack, and the worker answers any page of it', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl), launch = { lat: 45.5, lon: 6.5 };
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS, points: [launch] }, NOW);
+  await syncPack(env, pack.id, live);
+  const asked = net.seen.filter(url => url.includes('/sample?'));
+  expect(asked.length).toBeGreaterThan(0);
+  const held = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
+  // A page the download never asked for: two frames, two of the layers.
+  const layers = new URL(asked[0]!).searchParams.get('layers')!.split(',').slice(0, 2), frames = manifestOf(A).frames.slice(1, 3).map(frame => frame.id);
+  const url = `${API}/v1/models/gfs/runs/${A}/sample?lat=${launch.lat}&lon=${launch.lon}&frame=${frames.join('%2C')}&layers=${layers.join('%2C')}`;
+  const answer = await held.respond(new Request(url), new URL(url));
+  expect(answer.status).toBe(200);
+  expect(await answer.json()).toEqual(fixturePointSample(fixtureBuild({ buildId: A, mapData: { sha256: sha, bytes: 100 } }, API), url));
+  // Another place is not held.
+  const elsewhere = url.replace('lat=45.5', 'lat=45.6');
+  expect((await held.respond(new Request(elsewhere), new URL(elsewhere))).status).toBe(404);
+  // A second sync asks for nothing more.
+  const again = network({ buildId: A });
+  await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live);
+  expect(again.seen.filter(item => item.includes('/sample?'))).toEqual([]);
 });

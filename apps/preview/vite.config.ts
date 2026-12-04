@@ -96,7 +96,7 @@ function serviceWorker(): Plugin {
 }
 
 /** gzip budget for the service worker script. */
-const SW_BUDGET_BYTES = 8_400;
+const SW_BUDGET_BYTES = 8_800;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',

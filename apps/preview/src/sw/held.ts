@@ -1,8 +1,9 @@
-import { ASSET_CACHE, buildCache, heldBuilds, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { ASSET_CACHE, buildCache, heldBuilds, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
   | { readonly type: 'tiles'; readonly buildId: string; readonly frame: string; readonly kind: string; readonly first: number; readonly last: number }
+  | { readonly type: 'point'; readonly buildId: string; readonly route: PointRoute; readonly lat: number; readonly lon: number; readonly frames: readonly string[]; readonly layers: readonly string[] }
   | { readonly type: 'build'; readonly buildId: string }
   | { readonly type: 'latest'; readonly model: string }
   | { readonly type: 'catalog' };
@@ -16,6 +17,11 @@ function target(url: URL): Target | null {
   const run = RUN.exec(url.pathname);
   if (!run) return null;
   const buildId = decodeURIComponent(run[1]!), tiles = TILES.exec(run[2]!);
+  if (run[2] === 'sample' || run[2] === 'profile') {
+    const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon')), frames = url.searchParams.get('frame'), layers = url.searchParams.get('layers');
+    // `frame=all` and a request without its point are not stored that way: the cache or the network answers.
+    if (frames && frames !== 'all' && layers && Number.isFinite(lat) && Number.isFinite(lon)) return { type: 'point', buildId, route: run[2], lat, lon, frames: frames.split(','), layers: layers.split(',') };
+  }
   if (!tiles) return { type: 'build', buildId };
   const first = Number(tiles[3]), last = tiles[4] === undefined ? first : Number(tiles[4]);
   return last < first ? null : { type: 'tiles', buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
@@ -115,6 +121,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         if (item.type === 'tiles') {
           const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
           if (bytes) return new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+        } else if (item.type === 'point') {
+          const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
+          if (body) return new Response(body, { headers: { 'content-type': 'application/json' } });
         } else {
           const hit = await cached(build, url);
           if (hit) return hit;

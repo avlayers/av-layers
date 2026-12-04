@@ -20,9 +20,16 @@ export interface Pack {
   readonly bounds: GeographicBounds;
   /** Areas that also hold native wind: saved launches. */
   readonly detail: readonly GeographicBounds[];
+  /** Launches whose point forecasts the pack holds: the saved and lately opened ones inside it. */
+  readonly points?: readonly PackPoint[];
   readonly createdAt: number;
   readonly builds: readonly PackBuild[];
 }
+
+/** A launch as the app asks the API for it: the request's own `lat` and `lon`. */
+export interface PackPoint { readonly lat: number; readonly lon: number }
+/** The point routes of a run the worker can answer from the device. */
+export type PointRoute = 'sample' | 'profile';
 
 /** A stored chunk: `bytes` deflated when `rawBytes` is set, as stored otherwise. */
 interface StoredTile { readonly bytes: ArrayBuffer; readonly rawBytes?: number }
@@ -30,6 +37,11 @@ interface StoredTile { readonly bytes: ArrayBuffer; readonly rawBytes?: number }
 interface Schema extends DBSchema {
   /** Keyed `[buildId, frame, kind, tile]`. */
   tiles: { key: [string, string, string, number]; value: StoredTile };
+  /**
+   * A point response split by frame, keyed `[buildId, route, "lat,lon", frame]`: each frame object as JSON, and under
+   * frame `""` the rest of the response. The worker joins the frames a request names.
+   */
+  points: { key: [string, string, string, string]; value: string };
   packs: { key: string; value: Pack };
   /** `catalog`: the last `/v1/catalog` body. */
   meta: { key: string; value: string };
@@ -46,11 +58,14 @@ export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 
-export const openPackStore = (): Promise<PackStore> => openDB<Schema>(PACK_DATABASE, 1, {
-  upgrade(db) {
-    db.createObjectStore('tiles');
-    db.createObjectStore('packs', { keyPath: 'id' });
-    db.createObjectStore('meta');
+export const openPackStore = (): Promise<PackStore> => openDB<Schema>(PACK_DATABASE, 2, {
+  upgrade(db, from) {
+    if (from < 1) {
+      db.createObjectStore('tiles');
+      db.createObjectStore('packs', { keyPath: 'id' });
+      db.createObjectStore('meta');
+    }
+    db.createObjectStore('points');
   },
   // The kill switch deletes the database: let go of it.
   blocking(_current, _blocked, event) { (event.target as IDBDatabase).close(); }
@@ -91,6 +106,34 @@ export async function storedTiles(db: PackStore, buildId: string, frame: string,
   return new Set((await db.getAllKeys('tiles', IDBKeyRange.bound([buildId, frame, kind, first], [buildId, frame, kind, last]))).map(key => key[3]));
 }
 
+const at = (point: PackPoint): string => `${point.lat},${point.lon}`;
+
+/** Stores the frames of one point response of `route`, and the response around them. */
+export async function writePoint(db: PackStore, buildId: string, route: PointRoute, point: PackPoint, body: { frames: ReadonlyArray<{ id: string }> }): Promise<void> {
+  const { frames, ...rest } = body, tx = db.transaction('points', 'readwrite');
+  await Promise.all([tx.store.put(JSON.stringify(rest), [buildId, route, at(point), '']),
+    ...frames.map(frame => tx.store.put(JSON.stringify(frame), [buildId, route, at(point), frame.id])), tx.done]);
+}
+
+/** Marks every point response of `point` stored, and tells whether it is: a download that stopped half way starts the point over. */
+export const markPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<void> => { await db.put('points', '', [buildId, 'done', at(point), '']); };
+export const hasPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<boolean> => await db.getKey('points', [buildId, 'done', at(point), '']) !== undefined;
+
+/**
+ * The response of `route` for `point` with the frames `frames`, each reduced to `layers`, as the API
+ * sends it; null unless every one of those frames is stored.
+ */
+export async function readPoint(db: PackStore, buildId: string, route: PointRoute, point: PackPoint, frames: readonly string[], layers: readonly string[]): Promise<string | null> {
+  const tx = db.transaction('points'), [rest, ...stored] = await Promise.all(['', ...frames].map(frame => tx.store.get([buildId, route, at(point), frame])));
+  if (rest === undefined || stored.some(frame => frame === undefined)) return null;
+  const picked = stored.map(text => {
+    const frame = JSON.parse(text!) as { layers: Record<string, unknown> };
+    return { ...frame, layers: Object.fromEntries(layers.map(layer => [layer, frame.layers[layer]])) };
+  });
+  if (picked.some(frame => Object.values(frame.layers).some(value => value === undefined))) return null;
+  return JSON.stringify({ ...JSON.parse(rest) as object, frames: picked });
+}
+
 /** Held runs by build id, and each model's newest held run. */
 export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild> }> {
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>();
@@ -122,6 +165,11 @@ export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 
     cursor = await cursor.continue([`${buildId}\u0000`, '', '', 0]);
   }
   for (const buildId of stored) if (!listed.has(buildId)) await db.delete('tiles', IDBKeyRange.bound([buildId, '', '', 0], [`${buildId}\u0000`, '', '', 0], false, true));
+  for (let cursor = await db.transaction('points').store.openKeyCursor(); cursor;) {
+    const buildId = cursor.key[0];
+    if (!listed.has(buildId)) await db.delete('points', IDBKeyRange.bound([buildId, '', '', ''], [`${buildId}\u0000`, '', '', ''], false, true));
+    cursor = await db.transaction('points').store.openKeyCursor(IDBKeyRange.lowerBound([`${buildId}\u0000`, '', '', '']));
+  }
   const prefix = buildCache('');
   for (const name of await storage.keys()) if (name.startsWith(prefix) && !listed.has(name.slice(prefix.length))) await storage.delete(name);
 }

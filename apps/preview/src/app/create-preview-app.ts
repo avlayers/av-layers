@@ -331,7 +331,8 @@ export function createPreviewApp(options: {
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }
     // Imported here, not from the entry, so the page does not preload the chunk.
-    if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
+    if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
+      launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
     reticle = installMapReticle(map, {
       read: (lat, lon) => overlay.readAt(lat, lon), hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,

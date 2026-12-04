@@ -11,7 +11,7 @@ import type { SiteCatalog } from '../features/sites/site-catalog';
 import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
-import type { PackSession } from './pack-wiring';
+import type { PackWiring } from './pack-wiring';
 import type { PointWiring } from './point-wiring';
 import type { PresentationClock } from './presentation-clock';
 import { createStartup, safeStorage } from './startup';
@@ -32,7 +32,7 @@ interface LiveParts {
   timeline: CompactTimeline | null;
   locationController: ReturnType<typeof createLocationController> | null;
   route: RouteWiring | null;
-  packs: Pick<PackSession, 'toggle' | 'escape'> | null;
+  packs: PackWiring | null;
   channels: MapChannel[];
 }
 

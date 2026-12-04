@@ -8,7 +8,8 @@ import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import type { Pack } from './pack-store';
 import { ensureWorker, removeWorker } from './worker-registration';
-import { createPacks, type Packs } from './packs';
+import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
+import { decodeRoute } from '../route/route-model';
 import './packs.css';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
@@ -62,9 +63,9 @@ function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
   );
 }
 
-function Panel({ packs, bounds, bytes, stale, kept, listOpen, onDownload, onClose, onFly }: {
+function Panel({ packs, bounds, bytes, stale, kept, listOpen, onDownload, onClose, onFly, onRetry }: {
   packs: Packs; bounds: Signal<GeographicBounds | null>; bytes: Signal<number | null>; stale: Signal<boolean>; kept: Signal<string | null>; listOpen: Signal<boolean>;
-  onDownload(): void; onClose(): void; onFly(pack: Pack): void;
+  onDownload(): void; onClose(): void; onFly(pack: Pack): void; onRetry(): void;
 }) {
   const { packs: held, active, failed, usage, quota } = packs.state.value;
   const room = bytes.value === null || usage === null || quota === null || bytes.value < quota - usage;
@@ -86,7 +87,9 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, onDownload, onClos
                       ? <progress class="packs-progress" aria-label={`Downloading ${pack.name}`} max={Math.max(1, active.total)} value={active.done} />
                       : <span class="packs-through">{through(pack)}</span>}
                   </button>
-                  <DeleteButton name={pack.name} onDelete={() => { void packs.remove(pack.id); }} />
+                  {followsSaved(pack)
+                    ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
+                    : <DeleteButton name={pack.name} onDelete={() => { void packs.remove(pack.id); }} />}
                 </li>
               ))}
             </ul>
@@ -98,7 +101,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, onDownload, onClos
           </div>
         </details>
         {failed && !active ? (
-          <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry download" onClick={() => { void packs.sync(); }}><Glyph id="retry" width={20} height={20} /></button>
+          <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry download" onClick={onRetry}><Glyph id="retry" width={20} height={20} /></button>
         ) : null}
         <span class="packs-size" data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null ? megabytes(bytes.value) : ''}</span>
         <button type="button" class="packs-download" disabled={!bounds.value || !room || kept.value === bounds.value.join()} onClick={onDownload}>Download</button>
@@ -124,7 +127,13 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     // Whole percents, so the rail redraws a hundred times a download, not once a chunk.
     deps.progress(active ? active.total ? Math.floor(active.done / active.total * 100) / 100 : 0 : null, failed !== null && !active);
   });
-  const retry = () => { if (packs.state.value.failed) void packs.sync(); };
+  const saved = (): SavedPlaces => {
+    const { saved: launches, recent } = deps.launches();
+    let route: SavedPlaces['route'] = null;
+    try { const kept = localStorage.getItem('av.route.v1'); route = kept ? decodeRoute(kept) : null; } catch { /* private mode */ }
+    return { launches, recent, route };
+  };
+  const retry = () => { if (packs.state.value.failed) void packs.sync(saved()); };
   window.addEventListener('online', retry);
 
   let drawn: readonly Pack[] | null = null;
@@ -159,8 +168,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     deps.opened(open);
     if (open) {
       render(<Panel packs={packs} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen}
-        onDownload={() => { const area = bounds.value; if (!area) return; kept.value = area.join(); void packs.add({ name: placeName(area, deps.launch), bounds: area }); }}
-        onClose={() => show(false)}
+        onDownload={() => { const area = bounds.value; if (!area) return; kept.value = area.join(); void packs.add({ name: placeName(area, deps.launch), bounds: area }).then(() => packs.sync(saved())); }}
+        onClose={() => show(false)} onRetry={() => { void packs.sync(saved()); }}
         onFly={pack => { const [west, south, east, north] = pack.bounds; map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding: 40, duration: 500 }); }} />, host);
       map.on('moveend', measure); map.on('style.load', draw);
       measure(); draw();
@@ -180,6 +189,6 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     toggle: () => show(!open),
     // The open list closes first.
     escape: () => { if (!open) return false; if (listOpen.value) listOpen.value = false; else show(false); return true; },
-    sync: () => { void packs.sync(); }
+    sync: () => { void packs.sync(saved()); }
   };
 };

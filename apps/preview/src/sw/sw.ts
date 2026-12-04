@@ -41,7 +41,7 @@ async function killSwitch(): Promise<void> {
     off = true;
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion.
     const db = await (store ??= openPackStore());
-    await Promise.all([db.clear('tiles'), db.clear('packs'), db.clear('meta')]);
+    await Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
     await held.refresh();
     db.close(); store = undefined;
     indexedDB.deleteDatabase(PACK_DATABASE);
