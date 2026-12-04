@@ -45,7 +45,13 @@ export class FakeElement {
     for (const child of children) child.parent = this;
     this.children.push(...children);
   }
+  get parentNode(): FakeElement | null { return this.parent; }
+  remove(): void {
+    if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
+    this.parent = null;
+  }
   replaceChildren(...children: FakeElement[]): void {
+    for (const child of this.children) child.parent = null;
     this.children = [];
     this.innerHTML = '';
     this.append(...children);

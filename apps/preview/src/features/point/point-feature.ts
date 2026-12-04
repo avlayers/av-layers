@@ -79,6 +79,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
       session = createPointSession({
         series: options.series,
         body,
+        barHost: () => options.root()?.querySelector<HTMLElement>('#windgram-bar') ?? null,
         getBuild: options.getBuild,
         getSelectedFrame: options.getSelectedFrame,
         getUnits: options.getUnits,

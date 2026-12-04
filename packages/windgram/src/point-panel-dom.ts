@@ -1,10 +1,9 @@
-// Builds the point windgram panel: chart host, status lines, readout, and the bottom bar controls.
+// Builds the point windgram panel: chart host, status lines, readout, and the bar (Models, back to Top of Lift, key).
 
 import { elementFactory } from './panel-dom.ts';
-import { POINT_VIEW_MODE_SPECS, type PointViewMode } from './point-view-mode.ts';
 
-/** Replaces the container content with the panel and returns the nodes the controller updates. */
-export function buildPointPanel(owner: Document, container: HTMLElement, idPrefix: string, supportsMultiDay: boolean, hasCompare = false) {
+/** Replaces the container content with the panel, and `barHost`'s with the bar when given; returns the nodes the controller updates. */
+export function buildPointPanel(owner: Document, container: HTMLElement, idPrefix: string, supportsMultiDay: boolean, hasCompare = false, barHost?: HTMLElement) {
   const node = elementFactory(owner);
   const section = node('section', 'av-point-series av-windgram-panel');
   const time = node('p', 'av-point-time');
@@ -21,48 +20,21 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const srReadout = node('p', 'windgram-readout');
   srReadout.id = `${idPrefix}-readout`;
 
-  // Chip-free 1-line bottom bar: [ (1-Day | 3-Day | Models) + (‹ Day/Window ›) + conditional ↺ TOL ] ... [ Key ⓘ ]
+  // The bar: back to Top of Lift, Models and the key.
   const bar = node('div', 'av-windgram-bar');
-  const navRow = node('div', 'av-windgram-nav');
-
-  const scopeGroup = node('div', 'wg-scope-seg');
-  scopeGroup.role = 'group';
-  scopeGroup.ariaLabel = 'Forecast view';
-  const modeButtons = new Map<PointViewMode, HTMLButtonElement>();
-  for (const spec of POINT_VIEW_MODE_SPECS) {
-    const btn = node('button', 'wg-scope-btn', spec.label);
-    btn.type = 'button';
-    btn.ariaLabel = spec.ariaLabel;
-    btn.setAttribute?.('data-point-view', spec.id);
-    modeButtons.set(spec.id, btn);
-    scopeGroup.append(btn);
-  }
-  const compareBtn = node('button', 'wg-scope-btn', 'Models');
+  if (supportsMultiDay) bar.setAttribute?.('data-day-views', '');
+  const compareBtn = node('button', 'wg-models-btn');
   compareBtn.type = 'button';
-  compareBtn.ariaLabel = 'Compare models over the shown days';
+  compareBtn.ariaLabel = 'Models';
+  compareBtn.title = 'Compare models';
   compareBtn.setAttribute?.('data-point-view', 'models');
+  compareBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h10M5 18h6"/></svg>';
   compareBtn.hidden = !hasCompare;
-  scopeGroup.append(compareBtn);
-  // With one day, 1-Day stays as the way back from Models.
-  for (const [id, btn] of modeButtons) btn.hidden = !supportsMultiDay && !(hasCompare && id === '1d');
-  scopeGroup.hidden = !supportsMultiDay && !hasCompare;
-
-  const stepper = node('div', 'wg-day-stepper');
-  stepper.role = 'group';
-  stepper.ariaLabel = 'Forecast day navigation';
-  const stepPrevBtn = node('button', 'wg-step-btn', '‹');
-  stepPrevBtn.type = 'button';
-  const stepLabelEl = node('span', 'wg-step-label');
-  const stepNextBtn = node('button', 'wg-step-btn', '›');
-  stepNextBtn.type = 'button';
-  stepper.append(stepPrevBtn, stepLabelEl, stepNextBtn);
 
   const snapTolBtn = node('button', 'wg-chip is-alt', '↺ TOL');
   snapTolBtn.type = 'button';
   snapTolBtn.title = 'Return cursor to Top of Lift';
   snapTolBtn.hidden = true;
-
-  navRow.append(scopeGroup, stepper, snapTolBtn);
 
   const keyPop = node('details', 'av-windgram-key-pop');
   keyPop.addEventListener('toggle', () => {
@@ -71,25 +43,27 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
     if (siblingInfo) siblingInfo.open = false;
   });
   const keySummary = node('summary', 'av-windgram-key-btn');
-  keySummary.ariaLabel = 'Visual chart key';
+  keySummary.ariaLabel = 'Windgram key';
+  keySummary.title = 'Key';
   const keyIcon = node('span', 'av-windgram-key-glyph');
   keyIcon.setAttribute?.('aria-hidden', 'true');
   keyIcon.innerHTML =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">' +
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="15" height="15" aria-hidden="true">' +
     '<rect x="1" y="1.5" width="10" height="2.2" rx="1" fill="#38bdf8"/>' +
     '<rect x="1" y="4.9" width="10" height="2.2" rx="1" fill="#facc15"/>' +
     '<rect x="1" y="8.3" width="10" height="2.2" rx="1" fill="#f97316"/>' +
     '</svg>';
-  keySummary.append(keyIcon, node('span', undefined, 'Key'));
+  keySummary.append(keyIcon);
   const keyCard = node('div', 'av-windgram-key');
   keyPop.append(keySummary, keyCard);
-  bar.append(navRow, keyPop);
+  bar.append(snapTolBtn, compareBtn, keyPop);
 
-  section.append(chartHost, compareHost, liftSummary, time, profileStatus, incomplete, srReadout, bar);
+  section.append(chartHost, compareHost, liftSummary, time, profileStatus, incomplete, srReadout);
+  if (barHost) barHost.replaceChildren(bar); else section.append(bar);
   container.replaceChildren(section);
 
   return {
     section, time, liftSummary, profileStatus, incomplete, chartHost, compareHost, srReadout, bar,
-    modeButtons, compareBtn, stepper, stepPrevBtn, stepLabelEl, stepNextBtn, snapTolBtn, keyPop, keyCard,
+    compareBtn, snapTolBtn, keyPop, keyCard,
   };
 }

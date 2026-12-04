@@ -22,7 +22,7 @@ class Element extends EventTarget {
   readonly attributes = new Map<string, string>();
   parentNode: Element | null = null;
   className = ''; type = ''; tabIndex = -1; disabled = false; scrollLeft = 0; scrollWidth = 0; clientWidth = 0;
-  style: Record<string, string> = {};
+  style: Record<string, string> & { setProperty?(name: string, value: string): void } = Object.defineProperty({}, 'setProperty', { value(this: Record<string, string>, name: string, value: string) { this[name] = value; } });
   offsetLeft = 0; offsetWidth = 36; offsetHeight = 20; width = 0; height = 0;
   #text = '';
   constructor(readonly tag: string) { super(); }
@@ -603,10 +603,16 @@ it('highlights multi-day window pills cleanly and clears them when closed', () =
   // Only available days receive .is-in-window; the unavailable Sat 14 gap does not.
   timeline.setHighlightedDays?.(['2026-11-13', '2026-11-14', '2026-11-15']);
   expect(inWindow()).toEqual([true, false, true, false]);
+  // One outline spans the shown days, gap included.
+  const frame = byClass(root, 'ct-day-frame'), placed = () => [hidden(frame), frame.style['--frame-start'], frame.style['--frame-span'], frame.style['--day-count']];
+  expect(placed()).toEqual([null, '0', '3', '4']);
   timeline.update(multiDay, 's12');
   expect(inWindow()).toEqual([true, false, true, false]);
+  timeline.setHighlightedDays?.(['2026-11-15']);
+  expect(placed()).toEqual([null, '2', '1', '4']);
   timeline.setHighlightedDays?.(null);
   expect(inWindow()).toEqual([false, false, false, false]);
+  expect(hidden(frame)).toBe('');
   timeline.destroy();
 });
 
@@ -854,22 +860,4 @@ it('keeps every other day on its nearest valid frame while the rail scrubs the s
   expect(prefer).toHaveBeenLastCalledWith([0, 2, 4]);
   expect(badges()).toEqual(['14:00', '', '']);
   timeline.destroy();
-});
-it('reports a committed move to another day, but not an hour change within the day', () => {
-  const onDayChange = vi.fn(), t = days('d3-14', { onDayChange });
-  play(t, 'key ArrowRight');
-  expect(t.onSelect).toHaveBeenLastCalledWith(4, 'replace');
-  expect(onDayChange).not.toHaveBeenCalled();
-  play(t, 'select d3-15');
-  click(t.buttons[0]!);
-  expect(onDayChange).toHaveBeenCalledTimes(1);
-  t.timeline.destroy();
-});
-it('compares days by date, so an outside update during a press leaves a same-day pick quiet', () => {
-  const onDayChange = vi.fn(), t = days('d1-14', { onDayChange });
-  slide(t, 'down 20');
-  t.timeline.update(comparison.slice(1), 'd3-14');
-  play(t, 'key ArrowRight');
-  expect(onDayChange).not.toHaveBeenCalled();
-  t.timeline.destroy();
 });

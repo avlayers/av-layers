@@ -372,10 +372,10 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await summary.locator('.point-actions button').first().click();
       await page.waitForFunction(() => { const card = document.querySelector('#point-card') as HTMLElement | null; return !!card && !card.hidden && !card.hasAttribute('data-collapsed'); }, undefined, { timeout: timeoutMs });
       assert(await page.locator('#point-card').isVisible(), 'Windgram is not visible after its action');
-      const btn3d = page.locator('[data-point-view="3d"]');
+      const btn3d = page.locator('.day-views .day-view').nth(1);
       if (await btn3d.isVisible()) {
-        const active = await page.waitForFunction(() => document.querySelector('[data-point-view="3d"]')?.getAttribute('aria-pressed') === 'true', undefined, { timeout: 5_000 }).then(() => true, () => false);
-        assert(active, `3-Day view should be active by default (aria-pressed=${await btn3d.getAttribute('aria-pressed')})`);
+        const active = await page.waitForFunction(() => document.querySelectorAll('.day-views .day-view')[1]?.getAttribute('aria-pressed') === 'true', undefined, { timeout: 5_000 }).then(() => true, () => false);
+        assert(active, `3 days view should be active by default (aria-pressed=${await btn3d.getAttribute('aria-pressed')})`);
       }
       await page.keyboard.press('Escape');
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });

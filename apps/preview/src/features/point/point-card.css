@@ -17,7 +17,6 @@
   /* Zero-Header-Row Point Windgram Card + Compact Bottom-Right Info Tooltip */
   .point-card {
     --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 176px)));
-    --av-wg-bar-reserve-right: 146px;
     position: absolute;
     z-index: 6;
     top: 58px;
@@ -124,7 +123,6 @@
   .point-status {
     flex: none;
     margin: 4px 2px 0;
-    padding-right: var(--av-wg-bar-reserve-right, 146px);
     color: var(--av-text-muted);
     font-size: 11.5px;
     line-height: 1.35;
@@ -154,29 +152,26 @@
   .model-compare-day[data-best] .model-compare-climb::after { content: " ★"; color: var(--av-text-warn); }
   .model-compare-status { color: var(--av-text-muted); }
   .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 10.5px; line-height: 1.35; }
-  /* Zero-row inline tooltip trigger sharing the right side of the telemetry bar */
+  /* Point details: on the card's top edge beside ✕, so the Windgram keeps every row. */
   .point-settings.point-info-tip {
     position: absolute;
-    z-index: 4;
-    bottom: 7px;
-    right: 7px;
-  }
-  .point-card:has(.av-point-chart ~ details[open]) .point-settings.point-info-tip {
-    position: static;
-    align-self: flex-end;
-    margin-top: 2px;
+    z-index: 5;
+    top: -10px;
+    right: 28px;
   }
   .point-info-trigger {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 20px;
-    padding: 0 6px;
+    height: 26px;
+    padding: 0 8px;
     border-radius: var(--av-radius-pill);
+    background: var(--av-surface);
+    box-shadow: var(--av-shadow-raised), inset 0 0 0 1px var(--av-border);
     color: var(--av-text-muted);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 26px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     cursor: pointer;
@@ -189,13 +184,13 @@
     color: var(--av-text-strong);
   }
   .point-info-glyph {
-    font-size: 11px;
+    font-size: 13px;
     opacity: 0.85;
   }
   .point-settings-body {
     position: absolute;
     z-index: 8;
-    bottom: calc(100% + 6px);
+    top: calc(100% + 6px);
     right: 0;
     width: min(252px, calc(100vw - 28px));
     max-height: min(320px, 46dvh);
@@ -248,14 +243,10 @@
   }
 
   @media (max-width: 520px) {
-    .point-card {
-      --av-wg-bar-reserve-right: 26px;
-    }
-    .point-status {
-      padding-right: 28px;
-    }
     .point-info-trigger {
-      padding: 0 5px;
+      width: 26px;
+      padding: 0;
+      justify-content: center;
       gap: 0;
     }
     .point-info-trigger .point-info-coords {
