@@ -68,7 +68,7 @@ it('lists exactly the client files the serving check reaches', () => {
     // A self-import by package name would reach files this relative walk misses.
     expect(readFileSync(join(ROOT, path), 'utf8'), path).not.toMatch(/['"]@av\/client(?:\/[^'"]*)?['"]/);
   }
-  // Imports that leave packages/client land in producer packages PUBLICATION_PATHS already holds.
+  // Relative imports must stay inside packages/client; package imports are covered by the dependency check below.
   const local = [...closure].filter(path => path.startsWith('packages/client/'));
   expect(closure.size).toBe(local.length);
   expect([...SERVING_CLIENT_PATHS].sort()).toEqual(['packages/client/package.json', ...local].sort());

@@ -158,21 +158,22 @@ async function loadSplitGribField(
   const fetchFn = options.fetchImpl ?? fetch;
   const transfer = async (target: string, stallMs: number, timeoutMs: number, signal = options.signal): Promise<Uint8Array> => {
     const stalled = new AbortController();
-    const stall = () => stalled.abort(new DOMException(`No bytes for ${stallMs / 1000} s from ${target}`, 'TimeoutError'));
-    let timer = setTimeout(stall, stallMs);
+    const stall = (ms: number) => () => stalled.abort(new DOMException(`No bytes for ${ms / 1000} s from ${target}`, 'TimeoutError'));
+    // Connecting and the response headers get twice the gap allowed between body chunks, as a busy server answers slowly.
+    let timer = setTimeout(stall(2 * stallMs), 2 * stallMs);
     const limit = setTimeout(() => stalled.abort(new DOMException(`Read of ${target} exceeded ${timeoutMs / 1000} s`, 'TimeoutError')), timeoutMs);
     const signals = [stalled.signal, ...signal ? [signal] : []];
     try {
       const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: AbortSignal.any(signals) });
-      clearTimeout(timer); timer = setTimeout(stall, stallMs);
+      clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs);
       if (!response.ok) {
         await response.body?.cancel().catch(() => {});
         const message = `HTTP ${response.status} for ${target}`;
         if (!RETRYABLE_HTTP_STATUS.includes(response.status)) throw new InvalidSplitGribResponse(message);
         throw new Error(message);
       }
-      return await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'),
-        undefined, undefined, () => { clearTimeout(timer); timer = setTimeout(stall, stallMs); });
+      return await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(`${reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'} from ${target}`),
+        undefined, undefined, () => { clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs); });
     } finally { clearTimeout(timer); clearTimeout(limit); }
   };
   const keep = async (buffer: Uint8Array, decoded: DecodedSplitGribField) => {
@@ -210,14 +211,14 @@ async function loadSplitGribField(
 
   const timing = options.timing ?? TRANSFER_TIMING;
   const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
-  let buffer: Uint8Array, tries = 0, lastFailure: unknown;
+  let buffer: Uint8Array, tries = 0, failedTries = 0, lastFailure: unknown;
   try {
     buffer = await pRetry(async attempt => {
       tries = attempt;
       if (attempt > 1) stats.retries += 1;
       const started = performance.now();
       try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); }
-      catch (error) { if (!deadline.aborted) lastFailure = error; throw retriable(error); }
+      catch (error) { if (!deadline.aborted) { failedTries += 1; lastFailure = error; } throw retriable(error); }
       finally { stats.downloadMs += performance.now() - started; }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
@@ -225,10 +226,12 @@ async function loadSplitGribField(
     options.signal?.throwIfAborted();
     if (error instanceof InvalidSplitGribResponse) throw error;
     // The failure log must name the object and why its tries failed; a bare timeout reason says neither.
-    // Past the object deadline p-retry throws the deadline's reason; the last completed try says why the earlier tries failed.
-    const reason = deadline.aborted ? `deadline of ${timing.deadlineMs / 1000} s passed${lastFailure === undefined ? '' : `; last completed try ${transferFailure(lastFailure)}`}`
-      : transferFailure(error);
-    throw new Error(`Split GRIB object ${url} failed after ${tries} ${tries === 1 ? 'try' : 'tries'}: ${reason}`, { cause: lastFailure ?? error });
+    // Past the object deadline p-retry throws the deadline's reason; the last finished try says why the earlier tries failed.
+    const plural = (count: number) => `${count} ${count === 1 ? 'try' : 'tries'}`;
+    const message = deadline.aborted
+      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(failedTries)} failed${lastFailure === undefined ? '' : `; last: ${transferFailure(lastFailure)}`}`
+      : `Split GRIB object ${url} failed after ${plural(tries)}: ${transferFailure(error)}`;
+    throw new Error(message, { cause: lastFailure ?? error });
   }
   options.signal?.throwIfAborted();
   const decoded = await timedDecode(buffer);
