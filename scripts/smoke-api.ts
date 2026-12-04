@@ -1,7 +1,7 @@
 import { DEFAULT_PROBE_TIMEOUT_MS, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
   renderedFrames, renderedLayers, WEATHER_LAYER_IDS, type LayerId, type ManifestV5 } from '@av/contracts';
 import { WIND_FRAME_LIMIT, parseWindFrame } from '@av/contracts/wind-data';
-import { ApiClient, type ApiClientMetric, type PinnedBuild } from '@av/client';
+import { ApiClient, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
 import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import { setTimeout as delay } from 'node:timers/promises';

@@ -39,6 +39,22 @@ export const PUBLISHER_SCRIPTS = [
   'scripts/smoke-api.ts',
   'scripts/workflow-models.ts'
 ] as const;
+/**
+ * Client files the serving check (smoke-api.ts, through `@av/client/api`) runs: the HTTP client and what it imports. Map and
+ * UI code elsewhere in packages/client never runs in a forecast workflow, so merging it no longer discards a finished build.
+ * publication-paths.test.ts keeps this list equal to that import closure.
+ */
+export const SERVING_CLIENT_PATHS = [
+  'packages/client/package.json',
+  'packages/client/src/client-api.ts',
+  'packages/client/src/client-body.ts',
+  'packages/client/src/client-point-terrain.ts',
+  'packages/client/src/client-point.ts',
+  'packages/client/src/client-preparation-budget.ts',
+  'packages/client/src/client-request-scheduler.ts',
+  'packages/client/src/client-types.ts',
+  'packages/client/src/client-wind-sampling.ts'
+] as const;
 /** Workflow files that run a forecast build: the caller, the reusable model workflow and the shared setup action. */
 export const FORECAST_WORKFLOW_PATHS = ['.github/workflows/forecast.yml', '.github/workflows/forecast-model.yml', '.github/actions'] as const;
 /**
@@ -46,7 +62,7 @@ export const FORECAST_WORKFLOW_PATHS = ['.github/workflows/forecast.yml', '.gith
  * Tests and Markdown never run in a build, so a commit that touches only those does not supersede one.
  */
 export const PUBLICATION_PATHS = [
-  ...PRODUCER_SOURCE_PATHS.filter(path => path !== 'scripts'), ...PUBLISHER_SCRIPTS, 'packages/client', ...FORECAST_WORKFLOW_PATHS,
+  ...PRODUCER_SOURCE_PATHS.filter(path => path !== 'scripts'), ...PUBLISHER_SCRIPTS, ...SERVING_CLIENT_PATHS, ...FORECAST_WORKFLOW_PATHS,
   // operations.ts reads the R2 bucket names from the API's Wrangler config.
   'apps/api/wrangler.json',
   // pnpm install reads it in the setup action.
@@ -59,17 +75,17 @@ async function mainRevision(repository: string, signal?: AbortSignal): Promise<s
   return stdout.trim();
 }
 
-/** Check before starting new work: new plans, resumes, deploys and maintenance run only from current main. */
+/** Check before resumes, deploys and maintenance, which run only from current main. New terrain and plans use `assertPublishableRevision`. */
 export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
   const { repository, revision } = workflowContext();
   if (await mainRevision(repository, signal) !== revision) throw new Error(SUPERSEDED);
 }
 
 /**
- * Check immediately before publishing a completed forecast. Main may have moved by commits that leave
+ * Check before planning a forecast and immediately before publishing it. Main may have moved by commits that leave
  * `PUBLICATION_PATHS` byte-identical; the checkout's tree is compared with main's tree.
  */
-async function assertPublishableRevision(signal?: AbortSignal): Promise<void> {
+export async function assertPublishableRevision(signal?: AbortSignal): Promise<void> {
   const { repository, revision } = workflowContext();
   const main = await mainRevision(repository, signal);
   if (main === revision) return;
@@ -78,7 +94,7 @@ async function assertPublishableRevision(signal?: AbortSignal): Promise<void> {
   const { stdout } = await git('git', ['diff', '--name-only', revision, main, '--', ...PUBLICATION_PATHS], { timeout: 30_000, maxBuffer: 1024 * 1024, signal });
   const changed = stdout.split('\n').filter(Boolean);
   if (changed.length) throw new Error(`${SUPERSEDED} (changed: ${changed.slice(0, 5).join(', ')})`);
-  console.log(`Main advanced to ${main} without producer changes; publishing the ${revision} build`);
+  console.log(`Main advanced to ${main} without producer changes; continuing with the ${revision} build`);
 }
 
 export async function downloadForecastArtifact(runId: string, root = 'output'): Promise<string> {

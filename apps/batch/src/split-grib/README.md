@@ -35,8 +35,8 @@ codeblocks; larger sets decode the whole image with OpenJPEG's WASM build and ga
 decode of a shard's millions of cells is about 200x slower.
 Object reads try the configured `mirrorUrlTemplates` first (ECCC's HPFX
 server, same path as Datamart). Each object gets one mirror try, decode
-included; any failure reads it from `urlTemplate`, which keeps its own retries
-([timeouts](acquire.ts)). A session stops using a mirror once it has failed three
+included; any failure reads it from `urlTemplate`, which keeps its own retries; a try ends when it stops receiving bytes or passes a cap,
+and all tries of one object share a deadline ([limits](acquire.ts)). A session stops using a mirror once it has failed three
 objects and more than a fifth of its tries. Receipts and the cache key keep the
 primary URL, and run discovery probes only the primary.
 `fetchConcurrency` sets object reads in flight per frame; JPEG 2000 decodes

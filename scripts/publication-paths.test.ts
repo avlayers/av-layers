@@ -4,7 +4,7 @@ import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { PRODUCER_SOURCE_PATHS } from '../apps/batch/src/identity.js';
-import { FORECAST_WORKFLOW_PATHS, PUBLICATION_PATHS, PUBLISHER_SCRIPTS } from './publication-workflow.js';
+import { FORECAST_WORKFLOW_PATHS, PUBLICATION_PATHS, PUBLISHER_SCRIPTS, SERVING_CLIENT_PATHS } from './publication-workflow.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 /** Static and dynamic imports, plus files located with `new URL('./x', import.meta.url)` (workers, data). */
@@ -50,12 +50,39 @@ it('lists exactly the scripts that forecast workflows run and import', () => {
   expect([...PUBLISHER_SCRIPTS].sort()).toEqual([...closure].sort());
 });
 
+it('lists exactly the client files the serving check reaches', () => {
+  // Every client import in code a forecast workflow runs goes through the api entry; any other entry would run client code outside the list.
+  const producerRoots = PRODUCER_SOURCE_PATHS.filter(path => path !== 'scripts' && existsSync(join(ROOT, path)) && !SOURCE.test(path) && !path.endsWith('.json') && !path.endsWith('.yaml'));
+  const clientImports = [...PUBLISHER_SCRIPTS, ...producerRoots.flatMap(files)].flatMap(path =>
+    [...readFileSync(join(ROOT, path), 'utf8').matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](@av\/client(?:\/[^'"]*)?)['"]/g)].map(match => `${path}: ${match[1]}`));
+  expect(clientImports).toEqual(['scripts/smoke-api.ts: @av/client/api']);
+  const { exports } = JSON.parse(readFileSync(join(ROOT, 'packages/client/package.json'), 'utf8')) as { exports: Record<string, string> };
+  expect(exports['./api']).toBe('./src/client-api.ts');
+  const closure = new Set<string>(), pending = ['packages/client/src/client-api.ts'];
+  while (pending.length) {
+    const path = pending.pop()!;
+    if (closure.has(path)) continue;
+    expect(existsSync(join(ROOT, path)), path).toBe(true);
+    closure.add(path);
+    pending.push(...imports(path));
+    // A self-import by package name would reach files this relative walk misses.
+    expect(readFileSync(join(ROOT, path), 'utf8'), path).not.toMatch(/['"]@av\/client(?:\/[^'"]*)?['"]/);
+  }
+  // Relative imports must stay inside packages/client; package imports are covered by the dependency check below.
+  const local = [...closure].filter(path => path.startsWith('packages/client/'));
+  expect(closure.size).toBe(local.length);
+  expect([...SERVING_CLIENT_PATHS].sort()).toEqual(['packages/client/package.json', ...local].sort());
+  for (const name of Object.keys(JSON.parse(readFileSync(join(ROOT, 'packages/client/package.json'), 'utf8')).dependencies as Record<string, string>)) {
+    if (name.startsWith('@av/')) expect(PUBLICATION_PATHS, name).toContain(`packages/${name.slice(4)}`);
+  }
+});
+
 it('ignores bench, smoke, test and Markdown changes but not producer, client or forecast workflow changes', () => {
   const relevant = ['apps/api/wrangler.json', '.npmrc', 'scripts/publication-workflow.ts', 'scripts/setup-pmtiles.mjs', 'apps/batch/src/render.ts', 'apps/batch/pmtiles.json',
     'packages/contracts/config/models.json', 'packages/client/src/client-api.ts', 'package.json', 'pnpm-lock.yaml',
     '.github/workflows/forecast.yml', '.github/workflows/forecast-model.yml', '.github/actions/setup/action.yml'];
   const ignored = ['scripts/preview-scrub.ts', 'scripts/wind-feature-smoke.ts', 'scripts/publication-workflow.test.ts', 'apps/batch/src/render.test.ts',
-    'apps/batch/src/split-grib/README.md', '.github/workflows/ci.yml', '.github/workflows/deploy.yml', 'docs/science.md'];
+    'apps/batch/src/split-grib/README.md', 'packages/client/src/client-view.ts', 'packages/client/src/client-route.ts', 'packages/client/src/index.ts', '.github/workflows/ci.yml', '.github/workflows/deploy.yml', 'docs/science.md'];
   for (const path of [...relevant, ...ignored]) expect(existsSync(join(ROOT, path)), path).toBe(true);
   // The same pathspecs assertPublishableRevision hands to `git diff`, evaluated against the tracked tree.
   const selected = new Set(execFileSync('git', ['ls-files', '--', ...PUBLICATION_PATHS], { cwd: ROOT, encoding: 'utf8' }).split('\n'));

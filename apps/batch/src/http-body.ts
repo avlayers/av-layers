@@ -1,5 +1,6 @@
 /** Bounds a response body independently of its untrusted Content-Length and cancels it on any failure. */
-export async function readBoundedBody(response: Response, limit: number, invalid: (reason: 'oversized' | 'truncated' | 'missing') => Error, signal?: AbortSignal, exactLength?: number): Promise<Buffer> {
+export async function readBoundedBody(response: Response, limit: number, invalid: (reason: 'oversized' | 'truncated' | 'missing') => Error, signal?: AbortSignal, exactLength?: number,
+  onChunk?: () => void): Promise<Buffer> {
   const declared = response.headers.get('content-length');
   if (!response.body || (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit))) {
     await response.body?.cancel().catch(() => {});
@@ -13,6 +14,7 @@ export async function readBoundedBody(response: Response, limit: number, invalid
     signal?.throwIfAborted();
     for (let part = await reader.read(); !part.done; part = await reader.read()) {
       signal?.throwIfAborted();
+      onChunk?.();
       if (part.value.byteLength > limit - length) throw invalid('oversized');
       if (bytes) bytes.set(part.value, length); else chunks.push(part.value);
       length += part.value.byteLength;

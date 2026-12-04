@@ -27,14 +27,24 @@ import { prepareNativeMapping } from './native-grid.js';
 
 const DEFAULT_CONCURRENCY = 8;
 const MAX_CONCURRENCY = 32;
-const MAX_TRANSFER_ATTEMPTS = 3;
+/** DWD's ICON global server times out a few objects per frame; one shard fails the whole build, so reads get more tries. */
+const MAX_TRANSFER_ATTEMPTS = 5;
+/** First retry waits about this long, doubling for each later try. */
+const RETRY_BACKOFF_MS = 1_000;
 const RETRYABLE_HTTP_STATUS = [408, 429, 500, 502, 503, 504];
 /** A session stops reading from a mirror once it has failed this many objects and more than a fifth of its tries. */
 const MIRROR_FAILURE_LIMIT = 3;
 /** A mirror read gets less time than the primary so a stalled mirror costs little before the fallback. */
 const MIRROR_TIMEOUT_MS = 10_000;
-/** Headers plus the whole body of one object; global ICON objects reach 4.8 MB and DWD serves some below 100 kB/s. */
-const OBJECT_TIMEOUT_MS = 60_000;
+/**
+ * A primary read is abandoned once it has had no response or body bytes for this long. Global ICON objects reach 4.8 MB and
+ * DWD serves some below 100 kB/s, so a fixed limit on the whole transfer failed slow reads that were still making progress.
+ */
+const OBJECT_STALL_MS = 30_000;
+/** Upper bound on one primary read however steadily it trickles: 4.8 MB at 32 kB/s. A retry restarts from byte 0. */
+const OBJECT_TIMEOUT_MS = 150_000;
+/** All tries of one object, backoff included, so a server that trickles every read cannot hold a fetch slot for long. */
+const OBJECT_DEADLINE_MS = 8 * 60_000;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -54,7 +64,7 @@ interface SplitGribTransportStats {
   cacheHits: number;
   downloadedBytes: number;
   retries: number;
-  /** Summed wall time of object transfers, including failed mirror tries and retry backoff; overlapping transfers each count. */
+  /** Summed wall time of object transfers, including failed mirror and primary tries but not retry backoff; overlapping transfers each count. */
   downloadMs: number;
   /** Summed wall time of object decodes, including any wait for a JPEG 2000 decoder worker. */
   decodeMs: number;
@@ -82,6 +92,21 @@ interface SplitGribAcquisitionOptions {
   readonly signal?: AbortSignal;
   readonly readOnlyCache?: boolean;
   readonly offline?: boolean;
+  /** Primary read limits; tests shorten them. */
+  readonly transferTiming?: TransferTiming;
+}
+
+interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly backoffMs: number }
+const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS };
+
+/** The innermost cause's code and message: undici reports a reset socket as TypeError('fetch failed') with the code on its cause. */
+function transferFailure(error: unknown): string {
+  let inner = error;
+  for (let depth = 0; depth < 4 && inner instanceof Error && inner.cause !== undefined; depth++) inner = inner.cause;
+  const describe = (value: unknown): string => value instanceof Error ? `${value.name}: ${value.message}` : String(value);
+  // A DOMException carries a legacy numeric code (23 for TimeoutError); only string codes name a socket or errno failure.
+  const code = inner && typeof inner === 'object' && 'code' in inner && typeof inner.code === 'string' ? ` (${inner.code})` : '';
+  return inner === error ? `${describe(error)}${code}` : `${describe(error)}; cause ${describe(inner)}${code}`;
 }
 
 interface SplitGribStaticGeometryCache {
@@ -100,7 +125,7 @@ async function loadSplitGribField(
   location: SplitGribObjectLocation,
   cacheDir: string,
   stats: SplitGribTransportStats,
-  options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal; readonly readOnlyCache?: boolean; readonly offline?: boolean },
+  options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal; readonly readOnlyCache?: boolean; readonly offline?: boolean; readonly timing?: TransferTiming },
   decode: (bytes: Uint8Array) => Promise<DecodedSplitGribField> | DecodedSplitGribField
 ): Promise<{ readonly decoded: DecodedSplitGribField; readonly compressedBytes: number; readonly sha256: string; readonly cacheHit: boolean }> {
   options.signal?.throwIfAborted();
@@ -131,16 +156,25 @@ async function loadSplitGribField(
   }
 
   const fetchFn = options.fetchImpl ?? fetch;
-  const transfer = async (target: string, timeoutMs: number): Promise<Uint8Array> => {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      const message = `HTTP ${response.status} for ${target}`;
-      if (!RETRYABLE_HTTP_STATUS.includes(response.status)) throw new InvalidSplitGribResponse(message);
-      throw new Error(message);
-    }
-    return await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'));
+  const transfer = async (target: string, stallMs: number, timeoutMs: number, signal = options.signal): Promise<Uint8Array> => {
+    const stalled = new AbortController();
+    const stall = (ms: number) => () => stalled.abort(new DOMException(`No bytes for ${ms / 1000} s from ${target}`, 'TimeoutError'));
+    // Connecting and the response headers get twice the gap allowed between body chunks, as a busy server answers slowly.
+    let timer = setTimeout(stall(2 * stallMs), 2 * stallMs);
+    const limit = setTimeout(() => stalled.abort(new DOMException(`Read of ${target} exceeded ${timeoutMs / 1000} s`, 'TimeoutError')), timeoutMs);
+    const signals = [stalled.signal, ...signal ? [signal] : []];
+    try {
+      const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: AbortSignal.any(signals) });
+      clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs);
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        const message = `HTTP ${response.status} for ${target}`;
+        if (!RETRYABLE_HTTP_STATUS.includes(response.status)) throw new InvalidSplitGribResponse(message);
+        throw new Error(message);
+      }
+      return await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(`${reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'} from ${target}`),
+        undefined, undefined, () => { clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs); });
+    } finally { clearTimeout(timer); clearTimeout(limit); }
   };
   const keep = async (buffer: Uint8Array, decoded: DecodedSplitGribField) => {
     stats.downloads += 1;
@@ -157,7 +191,7 @@ async function loadSplitGribField(
     mirror.tries += 1;
     const started = performance.now();
     let bytes: Uint8Array;
-    try { bytes = await transfer(mirrorUrl, MIRROR_TIMEOUT_MS); } catch {
+    try { bytes = await transfer(mirrorUrl, MIRROR_TIMEOUT_MS / 2, MIRROR_TIMEOUT_MS); } catch {
       options.signal?.throwIfAborted();
       mirror.failures += 1;
       stats.mirrorFallbacks += 1;
@@ -175,15 +209,30 @@ async function loadSplitGribField(
     return await keep(bytes, decoded);
   }
 
-  const transferStarted = performance.now();
-  let buffer: Uint8Array;
+  const timing = options.timing ?? TRANSFER_TIMING;
+  const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  let buffer: Uint8Array, tries = 0, failedTries = 0, lastFailure: unknown;
   try {
     buffer = await pRetry(async attempt => {
+      tries = attempt;
       if (attempt > 1) stats.retries += 1;
-      try { return await transfer(url, OBJECT_TIMEOUT_MS); } catch (error) { throw retriable(error); }
-    }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: 125, randomize: true, signal: options.signal,
+      const started = performance.now();
+      try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); }
+      catch (error) { if (!deadline.aborted) { failedTries += 1; lastFailure = error; } throw retriable(error); }
+      finally { stats.downloadMs += performance.now() - started; }
+    }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
-  } finally { stats.downloadMs += performance.now() - transferStarted; }
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (error instanceof InvalidSplitGribResponse) throw error;
+    // The failure log must name the object and why its tries failed; a bare timeout reason says neither.
+    // Past the object deadline p-retry throws the deadline's reason; the last finished try says why the earlier tries failed.
+    const plural = (count: number) => `${count} ${count === 1 ? 'try' : 'tries'}`;
+    const message = deadline.aborted
+      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off)${lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`}`
+      : `Split GRIB object ${url} failed after ${plural(tries)}: ${transferFailure(error)}`;
+    throw new Error(message, { cause: lastFailure ?? error });
+  }
   options.signal?.throwIfAborted();
   const decoded = await timedDecode(buffer);
   options.signal?.throwIfAborted();
@@ -413,7 +462,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       location,
       options.cacheDir,
       stats,
-      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache, offline: options.offline },
+      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache, offline: options.offline, timing: options.transferTiming },
       async bytes => {
         const decoded = await decodeSplitGribFieldAsync(source, bytes, selected, target, {
           sentinel: spec.sentinel,
