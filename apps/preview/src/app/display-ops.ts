@@ -187,13 +187,12 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     selectIndex(index, mode, fromTimeline = false) {
-      const current = ctx.build();
-      const frame = current ? renderedFrames(current.manifest)[index] : undefined;
+      const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [], frame = frames[index];
       if (!frame) return;
       if (!fromTimeline) live.timeline?.cancelGesture();
-      const previous = renderedFrames(current!.manifest).findIndex(item => item.id === ctx.selectedFrame());
+      const previous = frames.findIndex(item => item.id === ctx.selectedFrame());
       // A new hour of day counts as setting the hour; a day pick keeps the hour, so it does not.
-      const before = renderedFrames(current!.manifest)[previous], zone = ctx.forecast().timeZone;
+      const before = frames[previous], zone = ctx.forecast().timeZone;
       if (before && localMinuteOfDay(before.validTime, zone) !== localMinuteOfDay(frame.validTime, zone)) state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();

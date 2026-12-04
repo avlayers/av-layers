@@ -107,7 +107,6 @@ interface NoticeView {
   /** Set while the catalog advertises a newer run than the pinned build; offers an update. */
   readonly newRun: string;
   readonly frameStatus: string;
-  /** Sky channels not drawing the selected hour; empty when every visible one is. */
   /** Sky channels not drawing the selected hour, shown on their layer buttons. */
   readonly skyStatus: SkyStatus;
   readonly overviewReady: number;

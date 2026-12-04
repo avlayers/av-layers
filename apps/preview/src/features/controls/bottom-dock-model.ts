@@ -20,7 +20,7 @@ export function legendRangeSummary(stops: readonly LegendStop[]): string {
 
 /** The hidden time input's position and the screen-reader stamp for the selected frame on `forecast`'s clock. */
 export function timeReadout(forecast: { readonly build: PinnedBuild | null; readonly selectedFrame: string | null; readonly expired: boolean; readonly timeZone: string }): { index: number; count: number; stamp: string } {
-  const frames = forecast.build ? renderedFrames(forecast.build.manifest).filter(frame => frame.id) : [];
+  const frames = forecast.build ? renderedFrames(forecast.build.manifest) : [];
   const index = frames.findIndex(frame => frame.id === forecast.selectedFrame), selected = frames[index];
   return {
     index: Math.max(0, index),

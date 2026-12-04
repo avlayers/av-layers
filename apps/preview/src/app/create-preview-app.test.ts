@@ -88,6 +88,8 @@ let map: {
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
   getLayer(id: string): undefined;
+  getSource(id: string): undefined;
+  getStyle(): object;
   jumpTo(camera: { center: [number, number]; zoom: number }): void;
   zoom: number;
   remove(): void;

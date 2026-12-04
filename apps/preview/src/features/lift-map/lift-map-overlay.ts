@@ -55,7 +55,6 @@ export interface LiftMapOverlayOptions {
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
 interface LiftView { bounds: GeographicBounds; padded: readonly [number, number, number, number]; visible: readonly [number, number, number, number]; metresPerPixel: number; key: string }
-/** `coarse` marks a preview mosaic shown until the selected frame's detail arrives; `group` is its kind's mosaic group. */
 /** The value the numeric map shows at one place: same build, layer and hour as the map. */
 export interface NumericReadout {
   readonly build: PinnedBuild;
@@ -75,6 +74,7 @@ export interface NumericReadout {
 
 /** The mosaics of one view. */
 interface ViewSet { view: LiftView; retained: globalThis.Map<string, MosaicBox>; previews: globalThis.Map<string, MosaicBox> }
+/** `coarse` marks a preview mosaic shown until the selected frame's detail arrives; `group` is its kind's mosaic group. */
 interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number; key: string; coarse: boolean; group: string }
 /** The layers the loaded mosaics serve: a kind, its group, and the layer its loads request. */
 interface Family { kind: NumericMapKind; group: string; layer: LayerId }

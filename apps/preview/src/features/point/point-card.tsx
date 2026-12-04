@@ -44,7 +44,6 @@ export function cardHour(validMs: number, timeZone: string): string {
   return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
 }
 
-/** The ✕ of both point close buttons. */
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
 /** A hazard the stars name as a short word and its full reason, or null. */
