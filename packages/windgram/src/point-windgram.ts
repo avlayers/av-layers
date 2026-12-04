@@ -170,7 +170,7 @@ function createPointWindgram(
   };
 
   const chartHeight = () => {
-    const cap = browser?.getComputedStyle?.(chartHost).maxHeight;
+    const cap = browser?.getComputedStyle(chartHost).maxHeight;
     const pixels = cap?.endsWith('px') ? Number(cap.slice(0, -2)) : NaN;
     return Number.isFinite(pixels) ? Math.floor(pixels) : undefined;
   };

@@ -8,7 +8,7 @@ export interface ScreenGeometry {
 }
 
 export function readScreenGeometry(host: HTMLElement, svg: SVGSVGElement | null, ownerDocument: Document | undefined): ScreenGeometry | null {
-  const matrix = svg?.getScreenCTM?.() ?? null;
+  const matrix = svg?.getScreenCTM() ?? null;
   if (!matrix || typeof host.getBoundingClientRect !== 'function') return null;
   const { left, top, right, bottom } = host.getBoundingClientRect();
   const viewport = ownerDocument?.defaultView;

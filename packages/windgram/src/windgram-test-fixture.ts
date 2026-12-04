@@ -54,8 +54,10 @@ export class FakeElement {
   setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
   getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
   removeAttribute(name: string): void { this.attributes.delete(name); }
-  addEventListener(type: string, listener: (event: Event) => void): void {
+  querySelector(): null { return null; }
+  addEventListener(type: string, listener: (event: Event) => void, options?: { signal?: AbortSignal }): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+    options?.signal?.addEventListener('abort', () => this.removeEventListener(type, listener));
   }
   removeEventListener(type: string, listener: (event: Event) => void): void {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter(item => item !== listener));

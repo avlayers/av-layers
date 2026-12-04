@@ -44,7 +44,7 @@ export function mountWindgramInspector(
   } = {},
 ): WindgramInspector {
   const system = view.unitSystem;
-  const svg = host.querySelector?.<SVGSVGElement>('svg.windgram') ?? null;
+  const svg = host.querySelector<SVGSVGElement>('svg.windgram') ?? null;
   const visibleHours = view.dayPanels?.length
     ? visiblePanelHourIndices(view.dayPanels, view.hours)
     : visibleWindgramHourIndices(view, 0);
@@ -99,7 +99,7 @@ export function mountWindgramInspector(
     if (keyboard) {
       onSelectHour?.(hour.validAt);
       if (disposed) return;
-      const matrix = svg?.getScreenCTM?.() ?? null;
+      const matrix = svg?.getScreenCTM() ?? null;
       if (matrix) {
         const screen = new DOMPoint(x, view.top).matrixTransform(matrix);
         const rect = host.getBoundingClientRect();
@@ -402,29 +402,23 @@ export function mountWindgramInspector(
     }
     update(hourIndex, true, snappedToTol ? undefined : activeHeightM ?? undefined, snappedToTol);
   };
-  host.addEventListener('pointermove', onMove);
-  host.addEventListener('pointerdown', onDown);
-  host.addEventListener('pointerup', onUp);
-  host.addEventListener('pointercancel', onCancel);
-  host.addEventListener('pointerleave', onLeave);
-  host.addEventListener('dblclick', onDblClick);
-  host.addEventListener('wheel', onWheel, { passive: false });
-  host.addEventListener('keydown', onKey);
-  host.addEventListener('blur', onBlur);
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  host.addEventListener('pointermove', onMove, { signal });
+  host.addEventListener('pointerdown', onDown, { signal });
+  host.addEventListener('pointerup', onUp, { signal });
+  host.addEventListener('pointercancel', onCancel, { signal });
+  host.addEventListener('pointerleave', onLeave, { signal });
+  host.addEventListener('dblclick', onDblClick, { signal });
+  host.addEventListener('wheel', onWheel, { passive: false, signal });
+  host.addEventListener('keydown', onKey, { signal });
+  host.addEventListener('blur', onBlur, { signal });
   return Object.assign(() => {
     if (disposed) return;
     disposed = true;
     liveReadout.dispose();
     activeTouches.clear();
-    host.removeEventListener?.('pointermove', onMove);
-    host.removeEventListener?.('pointerdown', onDown);
-    host.removeEventListener?.('pointerup', onUp);
-    host.removeEventListener?.('pointercancel', onCancel);
-    host.removeEventListener?.('pointerleave', onLeave);
-    host.removeEventListener?.('dblclick', onDblClick);
-    host.removeEventListener?.('wheel', onWheel);
-    host.removeEventListener?.('keydown', onKey);
-    host.removeEventListener?.('blur', onBlur);
+    listeners.abort();
     restoreAccessibility();
     hideFloatingCursor();
   }, {

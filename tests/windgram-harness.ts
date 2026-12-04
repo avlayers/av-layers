@@ -94,7 +94,7 @@ export function dataNodes(...names: string[]) {
 }
 
 /** A fake document whose elements belong to it, with a `head` and an optional window. */
-export function fakeDocument(view: object = new EventTarget()) {
+export function fakeDocument(view: object = Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: 'none' }) })) {
   const head = new FakeElement('head');
   const owner = {
     head,

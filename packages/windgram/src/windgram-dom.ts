@@ -52,7 +52,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     if (nextOffChartReadout !== undefined) offChartReadout = nextOffChartReadout;
     const index = findVisibleChartHourIndex(view, validAt);
     clearInspector?.select(index >= 0 ? index : null);
-    const cursor = host.querySelector?.<SVGRectElement>('[data-selected-hour]') ?? null;
+    const cursor = host.querySelector<SVGRectElement>('[data-selected-hour]') ?? null;
     if (cursor) {
       cursor.setAttribute('visibility', index >= 0 ? 'visible' : 'hidden');
       if (index >= 0) {
@@ -68,7 +68,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         cursor.setAttribute('width', String(Math.max(2, right - left)));
       }
     }
-    const tolDot = host.querySelector?.<SVGCircleElement>('[data-selected-tol-dot]') ?? null;
+    const tolDot = host.querySelector<SVGCircleElement>('[data-selected-tol-dot]') ?? null;
     if (tolDot) {
       const tolM = index >= 0 ? visibleTolM(view, index) : null;
       if (tolM !== null) {
@@ -111,24 +111,24 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     clearInspector = null;
     view = next;
     host.innerHTML = renderWindgramSvg(view, { idPrefix: options.idPrefix });
-    const svg = host.querySelector?.<SVGSVGElement>('svg.windgram') ?? null;
+    const svg = host.querySelector<SVGSVGElement>('svg.windgram') ?? null;
     const ownerDocument = host.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined);
     if (svg && ownerDocument && typeof ownerDocument.createElementNS === 'function') {
-      const inspectorGroup = svg.querySelector?.('[data-windgram-cursor]') ?? null;
+      const inspectorGroup = svg.querySelector('[data-windgram-cursor]') ?? null;
       const selected = ownerDocument.createElementNS(SVG_NS, 'rect');
       for (const [key, value] of Object.entries({
         y: view.top, height: view.plotHeight, width: view.columnWidth,
         fill: '#237e81', 'fill-opacity': 0.06, stroke: '#1e3a8a', 'stroke-opacity': 0.35, 'stroke-width': 1,
         'pointer-events': 'none', 'data-selected-hour': '',
       })) selected.setAttribute(key, String(value));
-      svg.insertBefore?.(selected, inspectorGroup);
+      svg.insertBefore(selected, inspectorGroup);
 
       const selectedTolDot = ownerDocument.createElementNS(SVG_NS, 'circle');
       for (const [key, value] of Object.entries({
         r: '5.2', fill: 'none', stroke: '#fbbf24', 'stroke-width': '2',
         visibility: 'hidden', 'pointer-events': 'none', 'data-selected-tol-dot': '',
       })) selectedTolDot.setAttribute(key, String(value));
-      svg.insertBefore?.(selectedTolDot, inspectorGroup);
+      svg.insertBefore(selectedTolDot, inspectorGroup);
     }
     bindInspector();
   };

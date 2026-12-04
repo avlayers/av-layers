@@ -15,13 +15,13 @@ export function renderPointSeries(
   const owner = container.ownerDocument;
   adoptPanelStyles(owner);
   const node = elementFactory(owner);
-  const previous = container.querySelector?.<HTMLElement>('.av-point-chart');
+  const previous = container.querySelector<HTMLElement>('.av-point-chart');
   const previousScroll = previous?.scrollLeft ?? 0;
   const previousSelected = previous?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
   let followSelection = !previous || previous.clientWidth <= 0 || !previousSelected || previousSelected.value !== options.frameId ||
     (previousSelected.offsetLeft >= previousScroll && previousSelected.offsetLeft + previousSelected.offsetWidth <= previousScroll + previous.clientWidth);
   const focused = previous?.contains(owner.activeElement) ? owner.activeElement as HTMLButtonElement : null;
-  const wasOpen = container.querySelector?.<HTMLDetailsElement>('details')?.open ?? false;
+  const wasOpen = container.querySelector<HTMLDetailsElement>('details')?.open ?? false;
   const section = node('section', 'av-point-series');
   const summary = node('p', 'av-point-values');
   const time = node('p', 'av-point-time');
