@@ -9,6 +9,16 @@ it('uses the bounded per-source tile cache on every memory class', () => {
   expect(maplibregl.Map).toHaveBeenCalledWith(expect.objectContaining({ maxTileCacheSize: 24, maxTileCacheZoomLevels: 2 }));
 });
 
+it('caps the drawing buffer at 2x and leaves lower densities on devicePixelRatio', () => {
+  const pixelRatio = (dpr: number) => {
+    vi.stubGlobal('devicePixelRatio', dpr);
+    createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null });
+    return (vi.mocked(maplibregl.Map).mock.lastCall![0] as { pixelRatio?: number }).pixelRatio;
+  };
+  expect([pixelRatio(3), pixelRatio(2)]).toEqual([2, undefined]);
+  vi.unstubAllGlobals();
+});
+
 function camera(lng: number, lat = 40) {
   const map = {
     getCenter: () => ({ lat, lng }), getZoom: () => 5, fitBounds: vi.fn()

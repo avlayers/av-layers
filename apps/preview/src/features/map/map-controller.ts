@@ -44,9 +44,16 @@ export function createMap(options: MapOptions): maplibregl.Map {
   return map;
 }
 
+/**
+ * Drawing-buffer density cap. A 3x phone draws 2.25x the pixels of 2x for every layer on every gesture frame,
+ * at no visible gain on a map. Screens at or below the cap keep following `devicePixelRatio`.
+ */
+const MAX_PIXEL_RATIO = 2;
+
 function createMapInstance(options: MapOptions): maplibregl.Map {
   return new maplibregl.Map({
     attributionControl: false,
+    pixelRatio: globalThis.devicePixelRatio > MAX_PIXEL_RATIO ? MAX_PIXEL_RATIO : undefined,
     container: options.container,
     center: options.camera?.center ?? [0, 20], zoom: options.camera?.zoom ?? 2,
     maxTileCacheSize: RASTER_PAN_TILES,
