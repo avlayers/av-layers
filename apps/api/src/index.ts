@@ -427,12 +427,13 @@ function chunkSpan(kind: string, tile: string): { kind: string; start: number; c
   return { kind, start, count: end - start + 1 };
 }
 /**
- * R2 reads one frame pack keeps in flight. A download runs about six packs at once, measured, and a pack names about ten
- * groups: six reads each stay near the isolate's 32 at once, and the rest wait in its queue.
+ * R2 reads one frame pack keeps in flight. A download settles at about six packs at once, measured, and a pack names about
+ * ten groups: six reads each stay near the isolate's 32 at once. At the client's limit of twelve packs the rest wait in the
+ * isolate's queue of 128.
  */
 const PACK_READS = 6;
 /** The longest range one pack read covers when it joins spans of one shard: what lies between them is read and dropped. */
-const PACK_RANGE_BYTES = 512 * 1024;
+const PACK_RANGE_BYTES = 256 * 1024;
 /**
  * `GET …/data/{frame}/pack?spans=kind:first-last,…`: the named chunk spans of one frame, verified as single spans are and
  * joined in the order asked. A download reads a frame in one request, and the frame's descriptor and indexes once.
