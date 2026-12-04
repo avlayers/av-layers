@@ -21,7 +21,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 async function stubHosts(context: BrowserContext, own: readonly string[]): Promise<void> {
   await context.route(url => !own.some(origin => url.href.startsWith(origin)), route => {
     const url = new URL(route.request().url()), headers = { 'access-control-allow-origin': '*' };
-    if (url.pathname === '/planet') return route.fulfill({ headers, json: { tilejson: '3.0.0', tiles: [`${url.origin}/planet/stub/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, vector_layers: [] } });
+    if (url.pathname === '/planet') return route.fulfill({ headers, json: { tilejson: '3.0.0', tiles: [`${url.origin}/planet/20260101_000000_pt/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, vector_layers: [] } });
     if (url.pathname.endsWith('.json')) return route.fulfill({ headers, json: {} });
     if (url.pathname.endsWith('.png')) return route.fulfill({ headers, contentType: 'image/png', body: PNG });
     return route.fulfill({ headers, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });

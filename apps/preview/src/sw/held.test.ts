@@ -186,6 +186,9 @@ it('answers basemap files from the device while a pack is held, and revalidates 
   expect(await (await kept.asset(new Request(dated))).text()).toBe('kept tile');
   expect(kept.holdsAsset(dated)).toBe(true);
   expect(kept.holdsAsset('https://tiles.test/planet/20261201_001001_pt/13/1/4.pbf')).toBe(false);
+  // A tile an earlier build stored under its dated address answers too, before any sync moves it.
+  stored['av-assets-v1']['https://tiles.test/planet/20261101_000000_pt/13/1/5.pbf'] = 'old tile';
+  expect(await (await responder(offline, caches).asset(new Request('https://tiles.test/planet/20261201_001001_pt/13/1/5.pbf'))).text()).toBe('old tile');
   // Without a held run nothing is intercepted.
   await db.clear('packs');
   const none = responder(online, caches);

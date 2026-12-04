@@ -209,18 +209,21 @@ const PACK_SPANS = 24, PACK_BYTES = WIND_PACK_MAX_BYTES / 2, PACK_QUERY = 1_800;
 /** A busy API (503, 429) is asked again after this long, then four times as long, `BUSY_TRIES` times in all. */
 const BUSY_MS = 400, BUSY_TRIES = 4;
 
+/** Waits `ms`, and up to as long again so lanes do not ask in step; rejects when `signal` aborts. */
+const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms * (1 + Math.random()));
+  const stop = () => { clearTimeout(timer); reject(signal.reason as Error); };
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
+});
+
 /** Fetches from the API past the worker, asking again while it answers that it is busy. */
 async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     const response = fromApi(await deps.fetch(url, { ...FRESH, signal }));
     if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
     void response.body?.cancel().catch(() => {});
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, BUSY_MS * 4 ** (attempt - 1) * (1 + Math.random()));
-      const stop = () => { clearTimeout(timer); reject(signal.reason as Error); };
-      signal.addEventListener('abort', stop, { once: true });
-      if (signal.aborted) stop();
-    });
+    await pause(BUSY_MS * 4 ** (attempt - 1), signal);
   }
 }
 const spanPath = (span: PackSpan): string => `${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`;
@@ -312,6 +315,7 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
   for (const { url } of await cache.keys()) {
     const key = assetKey(url);
     // A tile stored under its dated address, before keys left the date out, moves to its key.
+    signal.throwIfAborted();
     if (key !== url) { const held = await cache.match(url); if (held && !(await cache.match(key))) await cache.put(key, held).catch(quota); await cache.delete(url); }
     stored.add(key);
   }
@@ -322,10 +326,13 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
       await pool(missing, ASSET_LANES, signal, async ([key, url], lane) => {
         // A host that fails once is asked again: one tile in two thousand must not fail the area.
         let response: Response | undefined;
-        for (let attempt = 0; ; attempt++) {
-          try { response = await deps.fetch(url, { signal: lane }); if (response.status < 500 || attempt === ASSET_TRIES - 1) break; }
-          catch (error) { if (lane.aborted || attempt === ASSET_TRIES - 1) throw error; }
-          await new Promise<void>((resolve, reject) => { const timer = setTimeout(resolve, BUSY_MS * 2 ** attempt); lane.addEventListener('abort', () => { clearTimeout(timer); reject(lane.reason as Error); }, { once: true }); });
+        for (let attempt = 1; ; attempt++) {
+          try {
+            response = await deps.fetch(url, { signal: lane });
+            if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) break;
+            void response.body?.cancel().catch(() => {});
+          } catch (error) { if (lane.aborted || attempt === ASSET_TRIES) throw error; }
+          await pause(BUSY_MS * 2 ** attempt, lane);
         }
         // A tile over open sea or a font range the host lacks is absent: the host answers 404 or 204 for it.
         if (response!.ok) await cache.put(key, response!).catch(quota);
