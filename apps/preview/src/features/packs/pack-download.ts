@@ -126,14 +126,21 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
     if (pack.line?.length) {
       pack.line.forEach((from, index) => {
         const to = pack.line![index + 1] ?? from, start = geometry.geographicToGrid(from.lat, from.lon), end = geometry.geographicToGrid(to.lat, to.lon);
-        const steps = start && end ? Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) * LINE_STEPS_PER_CELL) || 1) : 1;
+        // Across the seam of a grid that wraps, the columns between the two ends are the few the short way, not the grid's width.
+        const across = start && end ? (grid.wrapLongitude ? ((end.x - start.x + 1.5 * grid.width) % grid.width) - grid.width / 2 : end.x - start.x) : 0;
+        const steps = start && end ? Math.max(1, Math.ceil(Math.hypot(across, end.y - start.y) * LINE_STEPS_PER_CELL) || 1) : 1;
         // The rectangle between consecutive samples: a leg that passes a block corner reads the block diagonal to both.
-        // A leg across 180° goes the short way, and the two cells either side of the grid's seam are not one rectangle.
+        // A leg across 180° goes the short way.
         let last: [number, number] | null = null;
         const east = ((to.lon - from.lon + 540) % 360) - 180;
         for (let step = 0; step <= steps; step++) {
           const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + east * step / steps);
-          if (last && at && Math.abs(at[0] - last[0]) > grid.width / 2) last = null;
+          if (last && at && Math.abs(at[0] - last[0]) > grid.width / 2) {
+            // Either side of the seam: the rows between the two samples, up to the last column and from the first.
+            const y0 = Math.min(at[1], last[1]), y1 = Math.max(at[1], last[1]);
+            add(Math.max(at[0], last[0]), grid.width - 1, y0, y1); add(0, Math.min(at[0], last[0]), y0, y1);
+            last = null;
+          }
           if (at) add(Math.min(at[0], last?.[0] ?? at[0]), Math.max(at[0], last?.[0] ?? at[0]), Math.min(at[1], last?.[1] ?? at[1]), Math.max(at[1], last?.[1] ?? at[1]));
           last = at;
         }
