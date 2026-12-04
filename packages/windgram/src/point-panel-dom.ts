@@ -33,14 +33,14 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
     const btn = node('button', 'wg-scope-btn', spec.label);
     btn.type = 'button';
     btn.ariaLabel = spec.ariaLabel;
-    btn.setAttribute?.('data-point-view', spec.id);
+    btn.setAttribute('data-point-view', spec.id);
     modeButtons.set(spec.id, btn);
     scopeGroup.append(btn);
   }
   const compareBtn = node('button', 'wg-scope-btn', 'Models');
   compareBtn.type = 'button';
   compareBtn.ariaLabel = 'Compare models over the shown days';
-  compareBtn.setAttribute?.('data-point-view', 'models');
+  compareBtn.setAttribute('data-point-view', 'models');
   compareBtn.hidden = !hasCompare;
   scopeGroup.append(compareBtn);
   // With one day, 1-Day stays as the way back from Models.
@@ -67,13 +67,13 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const keyPop = node('details', 'av-windgram-key-pop');
   keyPop.addEventListener('toggle', () => {
     if (!keyPop.open) return;
-    const siblingInfo = container.parentElement?.querySelector?.<HTMLDetailsElement>('#point-settings[open]');
+    const siblingInfo = container.parentElement?.querySelector<HTMLDetailsElement>('#point-settings[open]');
     if (siblingInfo) siblingInfo.open = false;
   });
   const keySummary = node('summary', 'av-windgram-key-btn');
   keySummary.ariaLabel = 'Visual chart key';
   const keyIcon = node('span', 'av-windgram-key-glyph');
-  keyIcon.setAttribute?.('aria-hidden', 'true');
+  keyIcon.setAttribute('aria-hidden', 'true');
   keyIcon.innerHTML =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">' +
     '<rect x="1" y="1.5" width="10" height="2.2" rx="1" fill="#38bdf8"/>' +

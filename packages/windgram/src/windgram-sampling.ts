@@ -223,6 +223,10 @@ export function stabilityDisplayNodes(intervals: readonly FieldNode[]): FieldNod
   return nodes;
 }
 
+/** Height where the segment a→b crosses `target`, linearly. */
+export const crossingHeight = (a: FieldNode, b: FieldNode, target: number) =>
+  a.altitudeM + (b.altitudeM - a.altitudeM) * (target - a.value) / (b.value - a.value);
+
 /** All crossing branches, including an inversion's second crossing. */
 export function crossings(nodes: readonly FieldNode[], target: number): number[] {
   const heights: number[] = [];
@@ -230,7 +234,7 @@ export function crossings(nodes: readonly FieldNode[], target: number): number[]
     const a = nodes[i - 1], b = nodes[i];
     if (!Number.isFinite(a.value) || !Number.isFinite(b.value) || a.value === b.value) continue;
     if (target < Math.min(a.value, b.value) || target > Math.max(a.value, b.value)) continue;
-    const z = a.altitudeM + (b.altitudeM - a.altitudeM) * (target - a.value) / (b.value - a.value);
+    const z = crossingHeight(a, b, target);
     if (!heights.some((h) => Math.abs(h - z) < 0.01)) heights.push(z);
   }
   return heights;
@@ -244,8 +248,8 @@ export function moistLayers(nodes: readonly FieldNode[]) {
     const a = nodes[i - 1], b = nodes[i];
     if (!Number.isFinite(a.value) || !Number.isFinite(b.value) || Math.max(a.value, b.value) < threshold) continue;
     let baseM = a.altitudeM, topM = b.altitudeM;
-    if (a.value < threshold) baseM += (topM - baseM) * (threshold - a.value) / (b.value - a.value);
-    if (b.value < threshold) topM = a.altitudeM + (b.altitudeM - a.altitudeM) * (threshold - a.value) / (b.value - a.value);
+    if (a.value < threshold) baseM = crossingHeight(a, b, threshold);
+    if (b.value < threshold) topM = crossingHeight(a, b, threshold);
     if (topM - baseM < 1) continue;
     const last = layers[layers.length - 1];
     if (last && Math.abs(last.topM - baseM) < 1) last.topM = topM;

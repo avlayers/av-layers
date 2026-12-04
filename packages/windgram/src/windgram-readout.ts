@@ -2,8 +2,7 @@
 import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
-import { clamp, compass16, compassDegrees, fahrenheitToCelsius, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, type UnitSystem } from './windgram-format.ts';
+import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, type UnitSystem } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -24,15 +23,6 @@ const cloudLabels = {
   potential: 'Potential cloud base',
 };
 
-function formatClimbRate(mps: number, system: UnitSystem): string {
-  if (system === 'imperial') {
-    const fpm = Math.round((mps / FEET_PER_MINUTE_TO_MPS) / 5) * 5;
-    return fpm > 0 ? `+${formatQuantity(fpm / (1 / FEET_PER_MINUTE_TO_MPS), 'lift', 0, 'imperial').replace(' ft/min', '')} fpm` : '0 fpm';
-  }
-  const rounded = Math.round(mps * 10) / 10;
-  return rounded > 0 ? `+${rounded.toFixed(1)} m/s` : '0.0 m/s';
-}
-
 function hasAdjacentOffsetTransition(view: WindgramView, hourIndex: number, offsetMinutes: number): boolean {
   for (const neighborIdx of [hourIndex - 1, hourIndex + 1]) {
     const neighbor = view.hours[neighborIdx];
@@ -47,7 +37,6 @@ function hasAdjacentOffsetTransition(view: WindgramView, hourIndex: number, offs
 
 interface HourClockMeta {
   readonly validAt: string;
-  readonly timeChip: string;
   readonly compactTime: string;
   readonly accessibleStamp: string;
 }
@@ -67,18 +56,12 @@ function resolveHourClockMeta(view: WindgramView, hourIndex: number, validAt: st
   const frameOffsetMinutes = Number.isFinite(validMs)
     ? timeZoneOffsetMinutesAt(validMs, view.timeZone)
     : view.offsetMinutes;
-  const isUtcFallback = Boolean(view.isUtcFallback) || view.timeZone === 'UTC' || view.timeZone === 'Etc/UTC';
   const isTransitionHour = Number.isFinite(validMs) && hasAdjacentOffsetTransition(view, hourIndex, frameOffsetMinutes);
-  const zoneTag = isUtcFallback
+  const zoneTag = view.isUtcFallback
     ? 'UTC'
     : isTransitionHour
       ? shortTimeZoneNameAt(validMs, view.timeZone)
       : '';
-
-  const clockRaw = formatPlaceTime(validMs, frameOffsetMinutes, 'clock');
-  const split = clockRaw.indexOf(' (');
-  const baseClock = split < 0 ? clockRaw : clockRaw.slice(0, split);
-  const timeChip = zoneTag && baseClock !== '—' ? `${baseClock} ${zoneTag}` : baseClock;
 
   const stampRaw = formatPlaceTime(validMs, frameOffsetMinutes, 'stamp');
   const stampSplit = stampRaw.indexOf(' (');
@@ -98,13 +81,18 @@ function resolveHourClockMeta(view: WindgramView, hourIndex: number, validAt: st
     compactTime = view.dayPanels?.length ? `${SHORT_WEEKDAYS_UTC[shifted.getUTCDay()]!} ${tagged}` : tagged;
   }
 
-  const meta: HourClockMeta = { validAt, timeChip, compactTime, accessibleStamp };
+  const meta: HourClockMeta = { validAt, compactTime, accessibleStamp };
   if (hourIndex >= 0 && hourIndex < slots.length) slots[hourIndex] = meta;
   return meta;
 }
 
 export function formatWindgramHourStamp(view: WindgramView, hourIndex: number, validAt: string): string {
   return resolveHourClockMeta(view, hourIndex, validAt).accessibleStamp;
+}
+
+/** The tile's short hour label, such as `3p`, `1a EDT` or `Sat 3p` on a stitched chart. */
+export function formatWindgramHourTag(view: WindgramView, hourIndex: number, validAt: string): string {
+  return resolveHourClockMeta(view, hourIndex, validAt).compactTime;
 }
 
 function isMapLiftDonorReference(
@@ -119,137 +107,34 @@ export function formatSnappedMapLiftAgl(
   lift: MapLiftSummary,
   reading: WindgramReading,
   system: UnitSystem,
-  options?: { finePointInterpolated?: boolean; includeSiteClearance?: boolean },
+  includeSiteClearance = false,
 ): string {
   const base = formatMapLiftCell(lift.agl, system);
   if (!isMapLiftDonorReference(lift, reading)) {
     return `${base} AGL`;
   }
-  if (options?.includeSiteClearance && reading.heightAglM !== null) {
+  if (includeSiteClearance && reading.heightAglM !== null) {
     const refLabel = reading.heightAglReference === 'model' ? 'model AGL' : 'site AGL';
-    return `${base} donor AGL (${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${refLabel})`;
+    return `${base} AGL (${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${refLabel})`;
   }
-  return `${base} donor AGL`;
-}
-
-export interface WindgramTelemetryStrip {
-  readonly timeChip: string;
-  readonly compactTime?: string;
-  readonly altChip: string;
-  readonly snappedToTol: boolean;
-  readonly canSnapToTol: boolean;
-  readonly calloutBadge: string;
-  readonly calloutMeteo: string;
-  readonly calloutSoar: string;
-  readonly hasPositiveClimb: boolean;
-}
-
-function isTolCappedBelowThermalTop(
-  reading: Pick<WindgramReading, 'cloudCapped' | 'nativeThermalTopM' | 'heightM'>,
-): boolean {
-  return Boolean(reading.cloudCapped) || (reading.nativeThermalTopM !== null && reading.heightM < reading.nativeThermalTopM - 25);
+  return `${base} AGL`;
 }
 
 interface SnappedTolClimbChoice {
   readonly climbMps: number;
-  readonly stripPrefix: 'Climb' | 'Peak';
   readonly tileCaption: '▲ Cu base' | '▲ At ceiling' | '▲ Peak lift';
 }
 
+/** Climb shown at a snapped Top of Lift: the climb at a capped ceiling, else the column's peak climb. */
 export function resolveSnappedTolClimb(
   reading: Pick<WindgramReading, 'cloudCapped' | 'nativeThermalTopM' | 'heightM' | 'estimatedClimbMps' | 'peakClimbMps'>,
 ): SnappedTolClimbChoice | null {
-  if (isTolCappedBelowThermalTop(reading) && reading.estimatedClimbMps !== null && reading.estimatedClimbMps >= 0.08) {
-    return {
-      climbMps: reading.estimatedClimbMps,
-      stripPrefix: 'Climb',
-      tileCaption: reading.cloudCapped ? '▲ Cu base' : '▲ At ceiling',
-    };
+  const capped = Boolean(reading.cloudCapped) || (reading.nativeThermalTopM !== null && reading.heightM < reading.nativeThermalTopM - 25);
+  if (capped && reading.estimatedClimbMps !== null && reading.estimatedClimbMps >= 0.08) {
+    return { climbMps: reading.estimatedClimbMps, tileCaption: reading.cloudCapped ? '▲ Cu base' : '▲ At ceiling' };
   }
-  if (reading.peakClimbMps !== null && reading.peakClimbMps > 0) {
-    return {
-      climbMps: reading.peakClimbMps,
-      stripPrefix: 'Peak',
-      tileCaption: '▲ Peak lift',
-    };
-  }
+  if (reading.peakClimbMps !== null && reading.peakClimbMps > 0) return { climbMps: reading.peakClimbMps, tileCaption: '▲ Peak lift' };
   return null;
-}
-
-export function buildWindgramTelemetry(
-  view: WindgramView,
-  reading: WindgramReading,
-  lift: MapLiftSummary,
-  snappedToTol: boolean,
-  hasTolAtHour: boolean,
-): WindgramTelemetryStrip {
-  const system = view.unitSystem;
-  const { timeChip, compactTime } = resolveHourClockMeta(view, reading.hourIndex, reading.validAt);
-
-  const finePointInterpolated = view.sourceHours[reading.hourIndex]?.finePointInterpolated;
-  const aglSuffix = reading.heightAglReference === 'model' ? 'model AGL' : 'AGL';
-  const aglDisplay = snappedToTol && hasTolAtHour
-    ? formatSnappedMapLiftAgl(lift, reading, system, { finePointInterpolated, includeSiteClearance: true })
-    : reading.heightAglM !== null
-      ? `${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${aglSuffix}`
-      : `${formatQuantity(reading.heightM, 'elevation', undefined, system)} MSL`;
-  const altChip = snappedToTol
-    ? (hasTolAtHour ? `▲ TOL ${aglDisplay}` : '')
-    : hasTolAtHour
-      ? `${aglDisplay} ↺ TOL`
-      : aglDisplay;
-
-  const windPart = reading.speedKt == null
-    ? null
-    : reading.speedKt < 0.1
-      ? 'Calm'
-      : `${barbSpeed(reading.speedKt, system)}${reading.directionDeg == null ? '' : ` ${compass16(reading.directionDeg)}`}`;
-  const tempPart = reading.temperatureF == null
-    ? null
-    : formatQuantity(fahrenheitToCelsius(reading.temperatureF), 'temperature', 1, system);
-  const calloutMeteo = [windPart, tempPart].filter((v): v is string => v !== null).join(' · ');
-
-  let climbPart: string | null = null;
-  let hasPositiveClimb = false;
-  if (snappedToTol) {
-    const snappedClimb = resolveSnappedTolClimb(reading);
-    if (snappedClimb) {
-      climbPart = `${snappedClimb.stripPrefix} ${formatClimbRate(snappedClimb.climbMps, system)}`;
-      hasPositiveClimb = true;
-    }
-  } else if (reading.estimatedClimbMps !== null) {
-    hasPositiveClimb = reading.estimatedClimbMps >= 0.05;
-    climbPart = `Climb ${formatClimbRate(hasPositiveClimb ? reading.estimatedClimbMps : 0, system)}`;
-  } else if (reading.waveVelocityMps != null && reading.waveVelocityMps >= 0.35) {
-    hasPositiveClimb = true;
-    climbPart = `Ascent ${formatClimbRate(reading.waveVelocityMps, system)}`;
-  }
-
-  const totalCloud = reading.cloudCoverTotalPercent === null
-    ? null
-    : Math.round(clamp(reading.cloudCoverTotalPercent, 0, 100));
-  const cloudRh = reading.cloudHumidityPercent ?? reading.relativeHumidityPercent;
-  const cloudPart = reading.cloud === 'humidity'
-    ? (totalCloud !== null ? `Cloud ${totalCloud}% (in layer)` : `In cloud (RH ${Math.round(cloudRh ?? CLOUD_RH_THRESHOLD_PERCENT)}%)`)
-    : totalCloud !== null
-      ? `Cloud ${totalCloud}%`
-      : reading.relativeHumidityPercent !== null
-        ? `RH ${Math.round(reading.relativeHumidityPercent)}%`
-        : null;
-  const calloutSoar = [climbPart, cloudPart].filter((v): v is string => v !== null).join(' · ');
-  const calloutBadge = snappedToTol ? '▲ TOP OF LIFT' : 'ALTITUDE';
-
-  return {
-    timeChip,
-    compactTime,
-    altChip,
-    snappedToTol,
-    canSnapToTol: !snappedToTol && hasTolAtHour,
-    calloutBadge,
-    calloutMeteo,
-    calloutSoar,
-    hasPositiveClimb,
-  };
 }
 
 function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] {
@@ -261,9 +146,9 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     : `${formatQuantity(speed, 'wind', undefined, system)}${direction === null || speed === 0 ? '' : ` from ${compassDegrees(direction)}`}`;
   const fineTerrainDetail =
     reading.fineTerrainM != null && reading.terrainDeltaM != null && Math.abs(reading.terrainDeltaM) >= 5
-      ? `Fine surface elevation ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL (${reading.terrainDeltaM > 0 ? '+' : ''}${formatQuantity(reading.terrainDeltaM, 'elevation', undefined, system)} vs model ground)`
+      ? `Ground ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL (${reading.terrainDeltaM > 0 ? '+' : ''}${formatQuantity(reading.terrainDeltaM, 'elevation', undefined, system)} vs model ground)`
       : reading.fineTerrainM != null
-        ? `Fine surface elevation ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL`
+        ? `Ground ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL`
         : null;
   const shift = reading.surfaceWindShift;
   const shiftDetail = shift
@@ -277,9 +162,9 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     reading.warmLayerAloft ? 'Warm layer aloft (>0.5 °C above sub-freezing layer)' : null,
     `${view.capeLabel} ${reading.capeJkg === null ? 'unavailable' : `${formatNumber(reading.capeJkg)} J/kg`}`,
     fineTerrainDetail,
-    ...([['Model ground', reading.modelTerrainM], ['Native potential cloud base (surface LCL)', reading.cloudBaseM],
-      ['Native effective cloud limit', reading.effectiveCloudLimitM],
-      ['Native thermal top (parcel)', reading.nativeThermalTopM],
+    ...([['Model ground', reading.modelTerrainM], ['LCL', reading.cloudBaseM],
+      ['Cloud limit', reading.effectiveCloudLimitM],
+      ['Parcel top', reading.nativeThermalTopM],
       ['Model boundary-layer top', reading.modelPblTopM]] as const)
       .map(([label, height]) => height === null ? null : `${label} ${formatQuantity(height, 'elevation', undefined, system)} MSL`),
     ...(layer ? [

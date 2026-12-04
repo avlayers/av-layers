@@ -2,11 +2,14 @@
 // Every function returns fresh objects.
 import { vi } from 'vitest';
 import type { PinnedBuild, PointFrame } from '@av/client';
-import { buildStitchedWindgramView, buildWindgramView, createPointForecast, readWindgram, type SiteForecast } from '../packages/windgram/src/model.ts';
-import type { StitchedWindgramOptions } from '../packages/windgram/src/model.ts';
+import { buildStitchedWindgramView } from '../packages/windgram/src/windgram-stitched.ts';
+import { buildWindgramView } from '../packages/windgram/src/windgram-view.ts';
+import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
+import { readWindgram } from '../packages/windgram/src/windgram-inspector.ts';
+import { type SiteForecast } from '../packages/windgram/src/internal-meteo.ts';
+import type { StitchedWindgramOptions } from '../packages/windgram/src/windgram-stitched.ts';
 import type { WindgramOptions } from '../packages/windgram/src/scene-types.ts';
-import { getWindgramCalloutRenderer } from '../packages/windgram/src/windgram-callout.ts';
-import type { WindgramTelemetryStrip } from '../packages/windgram/src/windgram-readout.ts';
+import { tile2x2Renderer } from '../packages/windgram/src/windgram-callout-tile.ts';
 import type { UnitSystem } from '../packages/windgram/src/windgram-format.ts';
 import { FakeElement } from '../packages/windgram/src/windgram-test-fixture.ts';
 
@@ -62,27 +65,23 @@ export function dayView(site: SiteForecast, over: Partial<WindgramOptions> = {})
 
 /** Metric view of one local day. */
 export function dateView(site: SiteForecast, dateKey: string, over: Partial<WindgramOptions> = {}) {
-  return dayView(site, { compact: true, heightRange: 'soaring', hours: { timeZone: site.site.timeZone, dateKey }, ...over });
+  return dayView(site, { heightRange: 'soaring', hours: { timeZone: site.site.timeZone, dateKey }, ...over });
 }
 
 export function stitchedView(site: SiteForecast, over: Partial<StitchedWindgramOptions> & Pick<StitchedWindgramOptions, 'dateKeys'>) {
   return buildStitchedWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, ...over });
 }
 
-const quietTelemetry = (over: Partial<WindgramTelemetryStrip> = {}): WindgramTelemetryStrip => ({
-  timeChip: '', altChip: '', snappedToTol: false, canSnapToTol: false, calloutBadge: 'ALT', calloutMeteo: '', calloutSoar: '', hasPositiveClimb: false, ...over,
-});
-
-interface PaintOptions { tol?: boolean; unit?: UnitSystem; telemetry?: WindgramTelemetryStrip }
+interface PaintOptions { tol?: boolean; unit?: UnitSystem; compactTime?: string }
 
 /** A tile-2x2 callout bound to fake nodes created on first lookup; `el('tile-hazard')` is `[data-tile-hazard]`. */
 export function tile() {
   const nodes = new Map<string, FakeElement>();
   const node = (selector: string) => nodes.get(selector) ?? nodes.set(selector, new FakeElement('g')).get(selector)!;
-  const bound = getWindgramCalloutRenderer('tile-2x2').bind({ querySelector: node } as unknown as ParentNode);
+  const bound = tile2x2Renderer.bind({ querySelector: node } as unknown as ParentNode);
   const el = (name: string) => node(`[data-${name}]`);
-  const paint = (reading: Reading, aglText: string, mslText: string, { tol = false, unit = 'metric', telemetry = quietTelemetry() }: PaintOptions = {}) =>
-    bound.paint({ aglText, mslText, useTol: tol, telemetry, reading, unitSystem: unit });
+  const paint = (reading: Reading, aglText: string, mslText: string, { tol = false, unit = 'metric', compactTime = '' }: PaintOptions = {}) =>
+    bound.paint({ aglText, mslText, useTol: tol, telemetry: { compactTime }, reading, unitSystem: unit });
   const text = (name: string) => el(name).textContent;
   return { el, paint, text, texts: (...names: string[]) => names.map(text), cls: (name: string) => el(name).getAttribute('class') };
 }
@@ -95,7 +94,7 @@ export function dataNodes(...names: string[]) {
 }
 
 /** A fake document whose elements belong to it, with a `head` and an optional window. */
-export function fakeDocument(view: object = new EventTarget()) {
+export function fakeDocument(view: object = Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: 'none' }) })) {
   const head = new FakeElement('head');
   const owner = {
     head,
@@ -122,7 +121,3 @@ export function svgHost(view: { width: number; height: number }, markers: Map<st
     host.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse', pointerId: 1, clientX, clientY, ...extra }));
   return { host, pointer };
 }
-
-/** Screen y of a height in a view. */
-export const yAt = (view: { bottom: number; floorM: number; topM: number; plotHeight: number }, heightM: number) =>
-  view.bottom - ((heightM - view.floorM) / (view.topM - view.floorM)) * view.plotHeight;

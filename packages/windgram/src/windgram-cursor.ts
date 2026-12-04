@@ -1,11 +1,10 @@
 // Crosshair, Top-of-Lift ring, and floating callout placement for the active inspection.
 
-import { getWindgramCalloutRenderer, type WindgramCalloutVariant } from './windgram-callout.ts';
+import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { placeWindgramCallout, type CalloutHorizontalSide } from './windgram-callout-placement.ts';
 import { svgNumber as fmt, type UnitSystem } from './windgram-format.ts';
 import { panelContainingHour } from './windgram-panels.ts';
 import type { WindgramReading } from './scene-types.ts';
-import type { WindgramTelemetryStrip } from './windgram-readout.ts';
 import { heightToY } from './windgram-vertical.ts';
 import type { ScreenGeometry } from './windgram-screen-geometry.ts';
 import { setSvgNumbers } from './windgram-svg-dom.ts';
@@ -19,13 +18,13 @@ interface CursorPaint {
   readonly useTol: boolean;
   readonly aglText: string;
   readonly mslText: string;
-  readonly telemetry: WindgramTelemetryStrip;
+  readonly compactTime: string;
   readonly reading: WindgramReading;
   readonly touchActive: boolean;
   readonly readGeometry: () => ScreenGeometry | null;
 }
 
-export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramView, calloutVariant: WindgramCalloutVariant | undefined) {
+export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramView) {
   const cursor = svg?.querySelector<SVGGElement>('[data-windgram-cursor]') ?? null;
   const verticalHalo = svg?.querySelector<SVGLineElement>('[data-cursor-vertical-halo]') ?? null;
   const horizontalHalo = svg?.querySelector<SVGLineElement>('[data-cursor-horizontal-halo]') ?? null;
@@ -36,7 +35,7 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
   const point = svg?.querySelector<SVGCircleElement>('[data-cursor-point]') ?? null;
   const callout = svg?.querySelector<SVGGElement>('[data-cursor-readout]') ?? null;
   const calloutBack = svg?.querySelector<SVGRectElement>('[data-cursor-back]') ?? null;
-  const boundCallout = getWindgramCalloutRenderer(calloutVariant).bind(svg);
+  const boundCallout = tile2x2Renderer.bind(svg);
 
   // Precompute convective dome ceiling Y samples once per scene for O(1) anti-clobber callout placement.
   const ceilingSamples = view.hours.map((h, i) => {
@@ -53,7 +52,7 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
     tolRing?.setAttribute('visibility', 'hidden');
   };
 
-  const paint = ({ hourIndex, x, heightM, tolM, useTol, aglText, mslText, telemetry, reading, touchActive, readGeometry }: CursorPaint) => {
+  const paint = ({ hourIndex, x, heightM, tolM, useTol, aglText, mslText, compactTime, reading, touchActive, readGeometry }: CursorPaint) => {
     const system: UnitSystem = view.unitSystem;
     const y = heightToY(view, heightM);
     const panel = panelContainingHour(view.dayPanels, hourIndex);
@@ -79,7 +78,7 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
       aglText,
       mslText,
       useTol,
-      telemetry,
+      telemetry: { compactTime },
       reading,
       unitSystem: system,
     });

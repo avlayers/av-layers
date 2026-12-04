@@ -4,7 +4,6 @@
 import { convertQuantity, fahrenheitToCelsius, type UnitSystem } from './windgram-format.ts';
 import type { TemperatureContour } from './windgram-geometry.ts';
 import { cloudGlyphBounds, freezingGlyphBounds, windBarbGlyph } from './windgram-glyphs.ts';
-import { resolveWindgramPresentation } from './windgram-presentation.ts';
 import type { WindgramBarb, WindgramCloud, WindgramView } from './windgram-view.ts';
 
 interface LabelBox {
@@ -35,19 +34,19 @@ export interface PlacedTemperatureLabel {
 function placeTemperatureLabels(
   view: Pick<
     WindgramView,
-    'contours' | 'clouds' | 'barbs' | 'compact' | 'columnWidth' | 'left' | 'top' | 'bottom' | 'plotWidth' | 'unitSystem'
-  > & Partial<Pick<WindgramView, 'presentation' | 'freezing' | 'dayPanels'>>,
+    'contours' | 'clouds' | 'barbs' | 'columnWidth' | 'left' | 'top' | 'bottom' | 'plotWidth' | 'unitSystem' | 'presentation'
+  > & Partial<Pick<WindgramView, 'freezing' | 'dayPanels'>>,
   cloudScale: number,
   clouds: readonly WindgramCloud[] = view.clouds,
   barbs: readonly WindgramBarb[] = view.barbs,
   system: UnitSystem = view.unitSystem,
 ): PlacedTemperatureLabel[] {
-  const presentation = view.presentation ?? resolveWindgramPresentation({ compact: view.compact });
+  const presentation = view.presentation;
   const occupied: LabelBox[] = [
     ...clouds.map(c => cloudGlyphBounds(c.x, c.y, cloudScale)),
     ...(view.freezing ?? []).map(f => freezingGlyphBounds(f.x, f.y)),
   ];
-  const winds = barbs.map(b => windBarbGlyph(b, presentation, system).bounds);
+  const winds = barbs.map(b => windBarbGlyph(b, presentation).bounds);
   const placed: PlacedTemperatureLabel[] = [];
   const displayTemp = (f: number) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
   const scopes = view.dayPanels?.length
@@ -135,7 +134,7 @@ function placeTemperatureLabels(
 
 /** Thin display marks only; retain native model levels before filling large gaps. */
 export function displayedBarbs(
-  view: Pick<WindgramView, 'barbs' | 'compact' | 'top' | 'bottom' | 'left' | 'plotWidth' | 'unitSystem' | 'presentation'>,
+  view: Pick<WindgramView, 'barbs' | 'top' | 'bottom' | 'left' | 'plotWidth' | 'unitSystem' | 'presentation'>,
   hourIndices: ReadonlySet<number>,
 ): WindgramBarb[] {
   const { minimumHorizontalSpacing, minimumVerticalSpacing } = view.presentation.glyphs;
@@ -147,7 +146,7 @@ export function displayedBarbs(
     if (x - previousX < minimumHorizontalSpacing) continue;
     const candidates = view.barbs.filter(barb => {
       if (barb.hourIndex !== hourIndex) return false;
-      const box = windBarbGlyph(barb, view.presentation, view.unitSystem).bounds;
+      const box = windBarbGlyph(barb, view.presentation).bounds;
       return box.x >= view.left && box.x + box.width <= view.left + view.plotWidth &&
         box.y >= view.top && box.y + box.height <= view.bottom;
     }).sort((a, b) => Number(a.interpolated) - Number(b.interpolated) || b.y - a.y);
@@ -174,7 +173,7 @@ export function layoutWindgramMarks(
   return {
     labels,
     barbs: barbs.filter(barb => {
-      const box = windBarbGlyph(barb, view.presentation, view.unitSystem).bounds;
+      const box = windBarbGlyph(barb, view.presentation).bounds;
       return !labels.some(label => overlaps(label.box, box, 1));
     }),
   };

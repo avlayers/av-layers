@@ -1,9 +1,6 @@
 import { formatNumber } from '@av/client';
-import {
-  DEFAULT_WINDGRAM_FIELD_MODE,
-  WINDGRAM_HYBRID_SKY_COLOR,
-  type WindgramFieldMode,
-} from './windgram-atmosphere.ts';
+import { displayedWindSpeed } from '@av/contracts/units';
+import { WINDGRAM_HYBRID_SKY_COLOR } from './windgram-atmosphere.ts';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import {
@@ -19,14 +16,12 @@ import {
   type UnitSystem,
 } from './windgram-format.ts';
 import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
-import { displayedBarbSpeed } from './wind-barb.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
 import { escapeMarkup as escape, missingDataPattern, SVG_NS, svgText as text } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
 import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
-import { visibleHeightAnchors } from './windgram-scale.ts';
 import { heightToY } from './windgram-vertical.ts';
-import { getWindgramCalloutRenderer, type WindgramCalloutVariant } from './windgram-callout.ts';
+import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
@@ -40,8 +35,7 @@ function compactLift(value: number, system: UnitSystem): string {
 }
 const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const temperature = (f: number, system: UnitSystem) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
-const barbSpeed = (knots: number, system: UnitSystem) => `${displayedBarbSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
-const styleTag = (stylesheet?: string) => stylesheet ? `<style>${stylesheet}</style>` : '';
+const barbSpeed = (knots: number, system: UnitSystem) => `${displayedWindSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
 
 function renderTemperatureLabelsSvg(labels: readonly PlacedTemperatureLabel[]): string {
   return labels
@@ -66,28 +60,16 @@ function elevationTicks(view: WindgramView, system: UnitSystem): { y: number; la
 }
 
 function heightAxisLabels(view: WindgramView, system: UnitSystem) {
-  const altitudes = elevationTicks(view, system).map(tick => {
-    const mark = `<path d="M${view.left - 5} ${fmt(tick.y)}h5" stroke="#fff" stroke-width="1"/>`;
-    const label = view.compact ? tick.label : `${tick.label} ${unitLabel('elevation', system)}`;
-    return mark + text(view.left - (view.compact ? 9 : 10), tick.y + (view.compact ? 4 : 12), label, `text-anchor="end" class="${view.compact ? 'wg-axis-feet' : 'wg-axis'}"`);
-  }).join('');
-  if (view.compact) return altitudes;
-  const pressures = visibleHeightAnchors(view).map(anchor => {
-    const mark = `<path d="M${view.left - 5} ${fmt(anchor.y)}h5" stroke="#fff" stroke-width="1"/>`;
-    return mark + text(view.left - 10, anchor.y - 3, anchor.pressureHpa === null ? '' : formatQuantity(anchor.pressureHpa, 'pressure', undefined, system), 'text-anchor="end" class="wg-axis"');
-  }).join('');
-  return pressures + altitudes;
+  return elevationTicks(view, system).map(tick =>
+    `<path d="M${view.left - 5} ${fmt(tick.y)}h5" stroke="#fff" stroke-width="1"/>` +
+    text(view.left - 9, tick.y + 4, tick.label, 'text-anchor="end" class="wg-axis-feet"')).join('');
 }
 
 export function renderWindgramSvg(
   view: WindgramView,
-  options: { idPrefix?: string; stylesheet?: string; calloutVariant?: WindgramCalloutVariant } = {},
+  options: { idPrefix?: string } = {},
 ): string {
   const system = view.unitSystem;
-  const fieldMode: WindgramFieldMode = view.fieldMode ?? DEFAULT_WINDGRAM_FIELD_MODE;
-  const hybrid = fieldMode === 'hybrid-climb';
-  const backdropColor = hybrid ? WINDGRAM_HYBRID_SKY_COLOR : WINDGRAM_STABLE_COLOR;
-  const calloutRenderer = getWindgramCalloutRenderer(options.calloutVariant);
   const id = identifier(options.idPrefix ?? 'windgram');
   const right = view.left + view.plotWidth;
   const dayPanels = view.dayPanels;
@@ -97,15 +79,12 @@ export function renderWindgramSvg(
   const visibleHours = stitched
     ? new Set(dayPanels!.flatMap(panel => panel.visibleAxisIndices))
     : new Set(visibleWindgramHourIndices({
-        hours: view.timeAxis.map(tick => ({ x: labelX(tick.x) })), compact: view.compact,
+        hours: view.timeAxis.map(tick => ({ x: labelX(tick.x) })),
       }));
   const panelForX = (x: number) => dayPanels?.find(p => panelShowsX(p, x)) ?? null;
 
   const cloudScale = windgramCloudScale(view);
-  const rawClouds = hybrid
-    ? view.clouds.filter(cloud => cloud.kind === 'potential' && cloud.cumulus)
-    : view.clouds.filter(cloud => cloud.kind === 'potential');
-  const clouds = hybrid ? thinDisplayedClouds(rawClouds, cloudScale, dayPanels, view.hours) : rawClouds;
+  const clouds = thinDisplayedClouds(view.clouds.filter(cloud => cloud.kind === 'potential' && cloud.cumulus), cloudScale, dayPanels, view.hours);
   const laidOut = layoutWindgramMarks(view, cloudScale, clouds,
     displayedBarbs(view, new Set(view.hours.map((_, i) => i))));
   const barbs = laidOut.barbs;
@@ -114,18 +93,15 @@ export function renderWindgramSvg(
         p.seamX !== null && box.x < p.seamX + p.seamWidth / 2 + 2 && box.x + box.width > p.seamX - p.seamWidth / 2 - 2))
     : laidOut.labels;
   const parts: string[] = [
-    styleTag(options.stylesheet),
     `<defs>` +
       `<clipPath id="${id}-plot"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}"/></clipPath>` +
       missingDataPattern(`${id}-missing`) +
-      `<pattern id="${id}-humidity" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 0L8 8M0 8L8 0" fill="none" stroke="#fff" stroke-width=".8" opacity=".75"/></pattern>` +
       `<pattern id="${id}-cloud-sct" width="16" height="8" patternUnits="userSpaceOnUse"><rect x="1" y="1.4" width="6.2" height="2" rx="1" fill="#e2e8f0" fill-opacity=".38"/><rect x="9.2" y="5.1" width="5.4" height="2" rx="1" fill="#e2e8f0" fill-opacity=".32"/></pattern>` +
       `<pattern id="${id}-cloud-bkn" width="14" height="7" patternUnits="userSpaceOnUse"><rect x="0.5" y="0.9" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".50"/><rect x="3.8" y="4.2" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".46"/></pattern>` +
     `</defs>`,
     `<rect width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="${WINDGRAM_STABLE_COLOR}"/>`,
     heightAxisHeader(view, system),
-    view.compact ? '' : text(right + 12, view.top - 14, `${unitLabel('elevation', system)} MSL`, 'class="wg-axis-unit"'),
-    `<g clip-path="url(#${id}-plot)"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="${backdropColor}"/>`,
+    `<g clip-path="url(#${id}-plot)"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>`,
   ];
   for (const field of view.fields) {
     const fieldTitle = field.className.startsWith('wg-inversion-')
@@ -150,32 +126,23 @@ export function renderWindgramSvg(
     parts.push(
       `<rect x="${fmt(span.x)}" y="${view.top}" width="${fmt(span.width)}" height="${fmt(view.plotHeight)}" fill="url(#${id}-missing)" data-forecast-unavailable=""><title>No data</title></rect>`,
     );
-    if (span.width >= 64) parts.push(text(span.x + span.width / 2, view.top + view.plotHeight / 2, 'Unavailable', 'text-anchor="middle" class="wg-unavailable"'));
   }
 
-  if (hybrid) {
-    for (const deck of view.cloudDeckFields ?? []) {
-      const ovcAttr = deck.className === 'wg-cloud-deck-ovc' ? ' data-cloud-band="humidity"' : '';
-      const fillAttr = deck.className === 'wg-cloud-deck-sct'
-        ? ` fill="url(#${id}-cloud-sct)"`
-        : deck.className === 'wg-cloud-deck-bkn'
-          ? ` fill="url(#${id}-cloud-bkn)"`
-          : '';
-      const deckTitle = deck.className === 'wg-cloud-deck-ovc'
-        ? `RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%`
-        : deck.className === 'wg-cloud-deck-bkn'
-          ? `RH ${CLOUD_BKN_RH_PERCENT}–${CLOUD_RH_THRESHOLD_PERCENT}%`
-          : `RH ${CLOUD_SCT_RH_PERCENT}–${CLOUD_BKN_RH_PERCENT}%`;
-      parts.push(
-        `<path d="${escape(deck.path)}" class="${escape(deck.className)}" fill-rule="evenodd"${fillAttr}${ovcAttr}><title>${escape(deckTitle)}</title></path>`,
-      );
-    }
-  } else {
-    for (const band of view.cloudBands) {
-      parts.push(
-        `<rect x="${fmt(band.x)}" y="${fmt(band.y)}" width="${fmt(band.width)}" height="${fmt(band.height)}" fill="url(#${id}-humidity)" data-cloud-band="humidity"><title>RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%</title></rect>`,
-      );
-    }
+  for (const deck of view.cloudDeckFields ?? []) {
+    const ovcAttr = deck.className === 'wg-cloud-deck-ovc' ? ' data-cloud-band="humidity"' : '';
+    const fillAttr = deck.className === 'wg-cloud-deck-sct'
+      ? ` fill="url(#${id}-cloud-sct)"`
+      : deck.className === 'wg-cloud-deck-bkn'
+        ? ` fill="url(#${id}-cloud-bkn)"`
+        : '';
+    const deckTitle = deck.className === 'wg-cloud-deck-ovc'
+      ? `RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%`
+      : deck.className === 'wg-cloud-deck-bkn'
+        ? `RH ${CLOUD_BKN_RH_PERCENT}–${CLOUD_RH_THRESHOLD_PERCENT}%`
+        : `RH ${CLOUD_SCT_RH_PERCENT}–${CLOUD_BKN_RH_PERCENT}%`;
+    parts.push(
+      `<path d="${escape(deck.path)}" class="${escape(deck.className)}" fill-rule="evenodd"${fillAttr}${ovcAttr}><title>${escape(deckTitle)}</title></path>`,
+    );
   }
 
   for (const hour of view.timeAxis) parts.push(`<line x1="${fmt(hour.x)}" x2="${fmt(hour.x)}" y1="${view.top}" y2="${fmt(view.bottom)}" class="wg-hourline"/>`);
@@ -184,7 +151,7 @@ export function renderWindgramSvg(
   }
   for (const series of view.series) {
     if (series.path) {
-      if (series.key === 'usableLiftTopM' && hybrid) {
+      if (series.key === 'usableLiftTopM') {
         const coreW = view.presentation.strokes.lift;
         const haloW = Number((coreW + 1.9).toFixed(2));
         parts.push(`<path d="${escape(series.path)}" class="wg-tol-halo" stroke-width="${haloW}" aria-hidden="true"/>`);
@@ -211,7 +178,7 @@ export function renderWindgramSvg(
           if (!panel || !panelShowsX(panel, hour.x)) return;
         }
         parts.push(
-          `<circle cx="${fmt(hour.x)}" cy="${fmt(heightToY(view, z))}" r="${nodeRadius}" class="wg-tol-node" fill="${hybrid ? '#0284c7' : series.color}" stroke="#ffffff" stroke-width="1.4" data-map-lift-ceiling=""/>`,
+          `<circle cx="${fmt(hour.x)}" cy="${fmt(heightToY(view, z))}" r="${nodeRadius}" class="wg-tol-node" data-map-lift-ceiling=""/>`,
         );
       });
     } else if (series.key === 'nativeUsableLiftTopM') {
@@ -237,11 +204,11 @@ export function renderWindgramSvg(
     );
   }
   for (const barb of barbs) {
-    const geometry = windBarbGlyph(barb, view.presentation, system);
-    const tierClass = windBarbTierClass(barb.speedKt, hybrid);
+    const geometry = windBarbGlyph(barb, view.presentation);
+    const tierClass = windBarbTierClass(barb.speedKt);
     const reference = barb.surface
-      ? `Model surface · 10 m above model ground (${formatQuantity(view.sourceHours[barb.hourIndex].modelTerrainM, 'elevation', undefined, system)} MSL)`
-      : `${formatQuantity(barb.heightM, 'elevation', undefined, system)} MSL · ${barb.interpolated ? 'Interpolated' : 'Model level'}`;
+      ? `${formatQuantity(10, 'elevation', undefined, system)} AGL`
+      : `${formatQuantity(barb.heightM, 'elevation', undefined, system)} MSL`;
     const windLabel = geometry.calm ? 'Calm' : `${barbSpeed(barb.speedKt, system)} from ${compassDegrees(barb.directionDeg)}`;
     const title = `${windLabel} · ${reference}`;
     const shape = barbShapeMarkup(geometry);
@@ -255,10 +222,8 @@ export function renderWindgramSvg(
       `<path d="${SNOWFLAKE_PATH}" transform="translate(${fmt(freeze.x)} ${fmt(freeze.y)})" class="wg-freezing-mark"><title>Lowest freezing level · ${formatQuantity(0, 'temperature', undefined, system)}</title></path>`,
     );
   }
-  for (const cloud of clouds) parts.push(cloudGlyph(cloud, cloudScale, system, hybrid));
-  if (hybrid && view.skyCoverSpans?.length) {
-    for (const span of view.skyCoverSpans) parts.push(skyCoverSpanSvg(span, view));
-  }
+  for (const cloud of clouds) parts.push(cloudGlyph(cloud, cloudScale, system));
+  for (const span of view.skyCoverSpans ?? []) parts.push(skyCoverSpanSvg(span, view));
   if (stitched) {
     for (const panel of dayPanels!) {
       if (panel.seamX !== null && panel.seamWidth > 0) {
@@ -275,12 +240,6 @@ export function renderWindgramSvg(
   parts.push('</g>');
   parts.push(`<rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="none" stroke="#eeebff" stroke-width="1"/>`);
   parts.push(heightAxisLabels(view, system));
-  if (!view.compact) {
-    for (const tick of elevationTicks(view, system)) {
-      parts.push(`<path d="M${fmt(right)} ${fmt(tick.y)}h5" stroke="#fff" stroke-width="1"/>`);
-      parts.push(text(right + 10, tick.y + 4, tick.label, 'class="wg-axis-feet"'));
-    }
-  }
   if (stitched) {
     for (const panel of dayPanels!) {
       const pillX = panel.left + 1.5;
@@ -288,10 +247,10 @@ export function renderWindgramSvg(
       const pillCx = pillX + pillW / 2;
       const classes = `wg-day-banner${panel.isSelectedDay ? ' is-selected' : ''}${panel.isBestDay ? ' is-best' : ''}`;
       const pillTitle = `${panel.isBestDay ? '▲ ' : ''}${panel.label}`;
-      const rankHint = panel.isBestDay ? ' — ▲ highest daily thermal score in window (peak lift height, w*, and surface wind)' : '';
+      const rankHint = panel.isBestDay ? ' · best day' : '';
       parts.push(
-        `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${panel.label} 1-day windgram${rankHint}`)}">` +
-        `<title>${escape(`Open ${panel.label} 1-day windgram${rankHint}`)}</title>` +
+        `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${panel.label}${rankHint}`)}">` +
+        `<title>${escape(`${panel.label}${rankHint}`)}</title>` +
         `<rect x="${fmt(pillX)}" y="2.5" width="${fmt(pillW)}" height="14" rx="4.5" class="wg-day-banner-pill"/>` +
         text(pillCx, 12.2, pillTitle, 'text-anchor="middle" class="wg-day-banner-label"') +
         `</g>`,
@@ -324,9 +283,9 @@ export function renderWindgramSvg(
   }
   parts.push(
     text(
-      view.left - (view.compact ? 8 : 10),
+      view.left - 8,
       view.bottom + 28,
-      `${view.compact ? 'Gnd' : 'Ground'} ${unitLabel('temperature', system)}`,
+      `Gnd ${unitLabel('temperature', system)}`,
       'text-anchor="end" class="wg-axis-unit"',
     ),
   );
@@ -344,7 +303,7 @@ export function renderWindgramSvg(
       ? `Model ground ${formatQuantity(modelGroundM, 'elevation', undefined, system)} MSL · `
       : '';
   parts.push(text(view.width / 2, view.bottom + 41,
-    `${groundPrefix}Wind ${unitLabel('wind', system)} · temperature ${unitLabel('temperature', system)}${view.isUtcFallback ? ' · time UTC (fallback)' : ''}`,
+    `${groundPrefix}Wind ${unitLabel('wind', system)} · temperature ${unitLabel('temperature', system)}${view.isUtcFallback ? ' · UTC' : ''}`,
     'text-anchor="middle" class="wg-axis-unit wg-footer"'));
   parts.push(
     '<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">' +
@@ -353,13 +312,13 @@ export function renderWindgramSvg(
     '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/>' +
     '<circle data-cursor-point-halo="" r="7"/>' +
     '<circle data-cursor-point="" r="7"/>' +
-    `<g data-cursor-readout="" data-callout-variant="${calloutRenderer.id}">` +
-    calloutRenderer.renderSvg() +
+    '<g data-cursor-readout="">' +
+    tile2x2Renderer.renderSvg() +
     '</g></g>',
   );
   const first = view.timeAxis[0], last = view.timeAxis.at(-1)!;
   const dayDesc = stitched ? ` (${dayPanels!.map(p => p.label).join(', ')})` : '';
   const coverage = uncovered.length && firstData && lastData ? ` Forecast available ${firstData.label}–${lastData.label}; hatched hours unavailable.` : !view.hours.length ? ' Daylight forecast unavailable in this run.' : '';
   const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dashed moisture bands mark inferred RH ${CLOUD_SCT_RH_PERCENT}–<${CLOUD_RH_THRESHOLD_PERCENT}%; solid frosted bands mark RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%; cloud icons mark cumulus and overdevelopment base; top strip marks model sky-cover shade. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.`;
-  return `<svg xmlns="${SVG_NS}" width="${fmt(view.width)}" height="${fmt(view.height)}" viewBox="0 0 ${fmt(view.width)} ${fmt(view.height)}" role="img" aria-label="Wind, temperature and clouds by hour and altitude" aria-describedby="${id}-description" class="windgram${hybrid ? ' windgram-hybrid' : ''}${view.compact ? ' windgram-compact' : ''}${stitched ? ' windgram-stitched' : ''}"><desc id="${id}-description">${escape(description)}</desc>${parts.join('\n')}</svg>`;
+  return `<svg xmlns="${SVG_NS}" width="${fmt(view.width)}" height="${fmt(view.height)}" viewBox="0 0 ${fmt(view.width)} ${fmt(view.height)}" role="img" aria-label="Wind, temperature and clouds by hour and altitude" aria-describedby="${id}-description" class="windgram${stitched ? ' windgram-stitched' : ''}"><desc id="${id}-description">${escape(description)}</desc>${parts.join('\n')}</svg>`;
 }

@@ -1,11 +1,8 @@
-// Compact 2x2 instrument tile ('tile-2x2', default).
-// Light-footprint 204x74 translucent glass tile:
-//   Wind Vector + WMO Thresholds       | Vario Climb Gauge + Vertical Motion
-//   5-Segment Oktas + METAR + Clear/In | Temp + Dewpoint (Td) + Cues
+// The hover tile: a 204x74 grid of wind | climb over sky | weather cells.
 // Cell content rules live in `windgram-callout-tile-cells.ts` and `windgram-callout-tile-weather.ts`.
 
 import tile2x2Stylesheet from './styles/windgram-callout-tile.css?inline';
-import type { BoundWindgramCallout, WindgramCalloutRenderer } from './windgram-callout.ts';
+import type { WindgramReading } from './scene-types.ts';
 import {
   paintClimbCell,
   paintSkyCell,
@@ -15,15 +12,24 @@ import {
   type TileElements,
 } from './windgram-callout-tile-cells.ts';
 import { paintWeatherCell } from './windgram-callout-tile-weather.ts';
-import { svgNumber as fmt } from './windgram-format.ts';
+import { svgNumber as fmt, type UnitSystem } from './windgram-format.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
+
+interface TilePaint {
+  readonly aglText: string;
+  readonly mslText: string;
+  readonly useTol: boolean;
+  /** `compactTime` labels the header hour, such as `3p` or `Sat 3p`. */
+  readonly telemetry: { readonly compactTime: string };
+  readonly reading: WindgramReading;
+  readonly unitSystem: UnitSystem;
+}
 
 const TILE_WIDTH = 204;
 const TILE_HEIGHT = 74;
 const TILE_DIVIDER_X = 103;
 
-export const tile2x2Renderer: WindgramCalloutRenderer = {
-  id: 'tile-2x2',
+export const tile2x2Renderer = {
   stylesheet: tile2x2Stylesheet,
   renderSvg(): string {
     const oktas = [0, 1, 2, 3, 4]
@@ -69,7 +75,7 @@ export const tile2x2Renderer: WindgramCalloutRenderer = {
       `<text x="110" y="68" data-tile-hazard="" class="wg-tile-sub"/>`
     );
   },
-  bind(svg: ParentNode | null): BoundWindgramCallout {
+  bind(svg: ParentNode | null) {
     const q = <T extends Element>(sel: string) => svg?.querySelector<T>(sel) ?? null;
     const back = q<SVGRectElement>('[data-cursor-back]');
     const badgePill = q<SVGRectElement>('[data-tile-badge-pill]');
@@ -98,32 +104,20 @@ export const tile2x2Renderer: WindgramCalloutRenderer = {
     const hazardEl = q<SVGTextElement>('[data-tile-hazard]');
     const divTop = q<SVGLineElement>('[data-tile-div-top]');
     const divMid = q<SVGLineElement>('[data-tile-div-mid]');
-    const legacyMeteo = q<SVGTextElement>('[data-cursor-meteo]');
-    const legacySoar = q<SVGTextElement>('[data-cursor-soar]');
-    const hasTileDom = Boolean(windSpeed || climbVal || cloudText || tempEl);
     const el: TileElements = {
       back, windBg, dial, gustRing, windArrow, windCalm, windSpeed, windDir, climbFill, climbVal, climbSub,
       cloudBg, oktas, skyCodeEl, cloudText, rainBg, tempEl, dewpointEl, rainIcon, hazardEl,
     };
 
     return {
-      paint({ aglText, mslText, useTol, telemetry, reading, unitSystem }) {
+      // Generic so the route profile's wider telemetry literal still type-checks.
+      paint<P extends TilePaint>({ aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem }: P): { width: number; height: number } {
         setText(agl, aglText);
         setText(msl, mslText);
-        if (!hasTileDom) {
-          setText(badge, telemetry.calloutBadge);
-          setText(legacyMeteo, telemetry.calloutMeteo);
-          setText(legacySoar, telemetry.calloutSoar);
-          const fallbackWidth = Math.max(aglText.length * 8.2, mslText.length * 5.8, telemetry.calloutSoar.length * 5.8) + 20;
-          setAttr(back, 'width', String(Math.ceil(fallbackWidth)));
-          return { width: Math.ceil(fallbackWidth), height: legacySoar ? 58 : 47 };
-        }
-
         // Header badge ('▲ TOL' vs 'ALT') + hovered hour timestamp
         setText(badge, useTol ? '▲ TOL' : 'ALT');
         setAttr(badge, 'class', useTol ? 'wg-tile-badge' : 'wg-tile-badge is-free');
         setAttr(badgePill, 'class', useTol ? 'wg-tile-pill' : 'wg-tile-pill is-free');
-        const compactTime = telemetry.compactTime ?? '';
         setText(timeEl, compactTime);
         const aglX = compactTime ? Math.round(39 + compactTime.length * 5.3 + 6) : 40;
         setAttr(agl, 'x', String(aglX));

@@ -1,6 +1,5 @@
-// Windgram stability isoband field geometry and structured temperature contours.
-// Keeps the stability interval-field contract and temperature point-isotherm
-// contract distinct and returns connected contour components and label candidates.
+// Banded field contours (inversion lids, cloud decks) and structured temperature contours
+// with their connected components and label candidates.
 
 import type { HourSampling } from './internal-meteo.ts';
 import {
@@ -111,7 +110,7 @@ function buildContourComponentsFromSegments(
 }
 
 /**
- * Gap-preserving classified field path generator for Windgram stability bands.
+ * Banded field paths: band i covers values from `thresholds[i]` up to the next threshold.
  * Keeps missing vertical intervals (NaN nodes) open and keeps missing intervals
  * in one hour separate from adjacent hours.
  */
@@ -123,7 +122,8 @@ export function buildStabilityFieldPaths(args: {
   plotBottom: number;
   leftBound?: number;
   rightBound?: number;
-  banding: { breakpoints: readonly number[]; classNames: readonly string[] };
+  thresholds: readonly number[];
+  classNames: readonly string[];
 }): Record<string, string> {
   const hourCount = args.nodesByHour.length;
   if (hourCount === 0) return {};
@@ -165,8 +165,12 @@ export function buildStabilityFieldPaths(args: {
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
   const shortNum = (v: number) => Number(v.toFixed(1));
 
-  let centrePredicate: (mean: number, allValid: boolean) => boolean = () => false;
-  const rings = (inside: (r: number, c: number) => boolean, fraction: (a: number | null, b: number | null) => number) => {
+  const rings = (t: number) => {
+    const inside = (r: number, c: number) => {
+      const v = values[r][c];
+      return v !== null && v >= t;
+    };
+    const fraction = (a: number | null, b: number | null) => a === null || b === null || a === b ? 0.5 : clamp01((t - a) / (b - a));
     type Seg = { from: [number, number]; to: [number, number]; used: boolean };
     const allSegments: Seg[] = [];
     const byStart = new Map<string, Seg[]>();
@@ -189,7 +193,7 @@ export function buildStabilityFieldPaths(args: {
       const corners = [valAt(r, c), valAt(r, c + 1), valAt(r + 1, c + 1), valAt(r + 1, c)].filter((v): v is number => v !== null);
       if (corners.length === 0) return false;
       const mean = corners.reduce((sum, v) => sum + v, 0) / corners.length;
-      return centrePredicate(mean, corners.length === 4);
+      return corners.length === 4 && mean >= t;
     };
 
     for (let r = -1; r <= rows; r += 1) {
@@ -257,29 +261,11 @@ export function buildStabilityFieldPaths(args: {
     return out;
   };
 
-  const thresholdRings = (t: number) => {
-    centrePredicate = (mean, allValid) => allValid && mean >= t;
-    return rings(
-      (r, c) => {
-        const v = values[r][c];
-        return v !== null && v >= t;
-      },
-      (a, b) => {
-        if (a === null || b === null || a === b) return 0.5;
-        return clamp01((t - a) / (b - a));
-      },
-    );
-  };
-  const domainRings = () => {
-    centrePredicate = (_mean, allValid) => allValid;
-    return rings((r, c) => values[r][c] !== null, () => 0.5);
-  };
-
   const ringCache = new Map<number, [number, number][][]>();
   const ringsAt = (t: number) => {
     let cached = ringCache.get(t);
     if (!cached) {
-      cached = thresholdRings(t);
+      cached = rings(t);
       ringCache.set(t, cached);
     }
     return cached;
@@ -315,23 +301,11 @@ export function buildStabilityFieldPaths(args: {
   };
 
   const result: Record<string, string> = {};
-  const { breakpoints, classNames } = args.banding;
-  for (let interval = 0; interval < classNames.length; interval += 1) {
-    const className = classNames[interval];
-    if (!className) continue;
-    const lower = interval === 0 ? null : breakpoints[interval - 1];
-    const upper = interval === classNames.length - 1 ? null : breakpoints[interval];
-    const sets: [number, number][][][] = [];
-    if (lower === null) {
-      sets.push(domainRings());
-      if (upper !== null) sets.push(ringsAt(upper));
-    } else {
-      sets.push(ringsAt(lower));
-      if (upper !== null) sets.push(ringsAt(upper));
-    }
-    const path = toPath(sets);
-    if (path !== '') result[className] = result[className] ? result[className] + path : path;
-  }
+  const { thresholds, classNames } = args;
+  classNames.forEach((className, i) => {
+    const path = toPath(i + 1 < thresholds.length ? [ringsAt(thresholds[i]!), ringsAt(thresholds[i + 1]!)] : [ringsAt(thresholds[i]!)]);
+    if (path !== '') result[className] = path;
+  });
   return result;
 }
 

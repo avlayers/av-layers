@@ -1,14 +1,14 @@
 // Hover-tile cell content for quadrants 1-3: wind, climb, and sky for one reading.
 
 import { formatNumber } from '@av/client';
-import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
-import { skyCoverageCode } from './windgram-clouds.ts';
+import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
   clamp,
   compass16,
   convertQuantity,
   fahrenheitToCelsius,
+  formatClimbRate,
   knotsToMps,
   mpsToKnots,
   svgNumber as fmt,
@@ -18,9 +18,8 @@ import {
 import { resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { CLIMB_BANDS, classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
-type ClimbVisualLevel = 'none' | 'mild' | 'good' | 'strong';
 
 export const TILE_VARIO_MAX_PX = 18;
 
@@ -49,28 +48,10 @@ export interface TileElements {
   readonly hazardEl: Element | null;
 }
 
-export function classifyClimbLevel(climbMps: number | null): ClimbVisualLevel {
-  if (climbMps === null || !Number.isFinite(climbMps) || climbMps < 0.05) return 'none';
-  if (climbMps < 1.5) return 'mild';
-  if (climbMps < 3.5) return 'good';
-  return 'strong';
-}
-
 /** Quantizes 0..100% sky cover into 0..5 oktas-style indicator segments. */
 export function cloudOktasSegments(cloudPercent: number | null): number {
-  if (cloudPercent === null || !Number.isFinite(cloudPercent) || cloudPercent <= 5) return 0;
+  if (cloudPercent === null || !Number.isFinite(cloudPercent) || cloudPercent <= CLEAR_SKY_MAX_PERCENT) return 0;
   return clamp(Math.ceil(clamp(cloudPercent, 0, 100) / 20), 1, 5);
-}
-
-function formatCompactClimb(mps: number, system: UnitSystem): string {
-  const sign = mps < 0 ? '-' : '+';
-  const abs = Math.abs(mps);
-  if (system === 'imperial') {
-    const fpm = Math.round((abs / FEET_PER_MINUTE_TO_MPS) / 5) * 5;
-    return fpm > 0 ? `${sign}${formatNumber(fpm)} fpm` : '0 fpm';
-  }
-  const rounded = Math.round(abs * 10) / 10;
-  return rounded > 0 ? `${sign}${rounded.toFixed(1)} m/s` : '0.0 m/s';
 }
 
 function formatCompactSpan(metres: number, system: UnitSystem): string {
@@ -269,38 +250,32 @@ export function paintClimbCell(
     displayClimbMps = 0;
     climbCaption = inInversion ? 'Inversion lid' : 'Above lift';
   }
-  const climbTier = classifyClimbLevel(displayClimbMps);
+  // Value and vario bar take the dome's climb band colour.
+  const climbBand = displayClimbMps !== null && displayClimbMps >= 0.05 ? CLIMB_BANDS.find(band => displayClimbMps! < band.maxMps) ?? null : null;
+  const climbStyle = waveMode === 'none' && climbBand ? `fill:${climbBand.color}` : '';
   const barFrac = displayClimbMps !== null && displayClimbMps > 0 ? clamp(displayClimbMps / 5.0, 0.08, 1) : 0;
   const barH = fmt(barFrac * TILE_VARIO_MAX_PX);
   setAttr(climbFill, 'y', String(fmt(42.5 - barFrac * TILE_VARIO_MAX_PX)));
   setAttr(climbFill, 'height', String(barH));
-  setAttr(
-    climbFill,
-    'class',
-    waveMode === 'up'
-      ? 'wg-tile-vario-fill is-wave'
-      : climbTier === 'strong'
-        ? 'wg-tile-vario-fill is-strong'
-        : 'wg-tile-vario-fill',
-  );
+  setAttr(climbFill, 'class', waveMode === 'up' ? 'wg-tile-vario-fill is-wave' : 'wg-tile-vario-fill');
+  setAttr(climbFill, 'style', climbStyle);
+  setAttr(climbVal, 'style', climbStyle);
   if (displayClimbMps === null) {
     setText(climbVal, '—');
     setAttr(climbVal, 'class', 'wg-tile-val is-muted');
-    setText(climbSub, climbCaption);
-    setAttr(climbSub, 'class', climbSubClass);
   } else {
-    setText(climbVal, formatCompactClimb(displayClimbMps, unitSystem));
+    setText(climbVal, formatClimbRate(displayClimbMps, unitSystem));
     const valClass = waveMode === 'up'
       ? 'wg-tile-val is-wave'
       : waveMode === 'down'
         ? 'wg-tile-val is-sink'
-        : climbTier === 'none'
-          ? 'wg-tile-val is-muted'
-          : `wg-tile-val is-${climbTier}`;
+        : climbBand
+          ? 'wg-tile-val'
+          : 'wg-tile-val is-muted';
     setAttr(climbVal, 'class', valClass);
-    setText(climbSub, climbCaption);
-    setAttr(climbSub, 'class', climbSubClass);
   }
+  setText(climbSub, climbCaption);
+  setAttr(climbSub, 'class', climbSubClass);
   return displayClimbMps;
 }
 
@@ -360,7 +335,7 @@ export function paintSkyCell(
   if (suppliedDisagreesWithLayer) {
     skyCode = `SKY ${cloudPct}%`;
     if (inAnyCloudAtHeight) skyCodeClass = 'wg-tile-sky-code is-cloud';
-    else if (cloudPct < 5) skyCodeClass = 'wg-tile-sky-code is-muted';
+    else if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
   } else if (inSaturatedCloud) {
     skyCode = activeLayer ? `${activeLayer.coverageCode} ${activeLayer.coverPercent}%` : 'OVC';
     skyCodeClass = 'wg-tile-sky-code is-cloud';
@@ -376,8 +351,8 @@ export function paintSkyCell(
   } else if (layers.length >= 2) {
     skyCode = `${layers.length} LYR`;
   } else if (!localCloudKnown && cloudPct !== null) {
-    skyCode = cloudPct < 5 ? 'CLR' : `SKY ${cloudPct}%`;
-    if (cloudPct < 5) skyCodeClass = 'wg-tile-sky-code is-muted';
+    skyCode = cloudPct <= CLEAR_SKY_MAX_PERCENT ? 'CLR' : `SKY ${cloudPct}%`;
+    if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
   } else if (effectiveCoverPct !== null) {
     const code = skyCoverageCode(effectiveCoverPct);
     skyCode = code === 'CLR' ? 'CLR' : `${code} ${effectiveCoverPct}%`;
@@ -436,7 +411,7 @@ export function paintSkyCell(
     setText(cloudText, `Model RH ${cloudRhVal}%`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (cloudPct !== null) {
-    setText(cloudText, cloudPct < 5 ? `Sky ${cloudPct}%` : `Local RH — · Sky ${cloudPct}%`);
+    setText(cloudText, cloudPct <= CLEAR_SKY_MAX_PERCENT ? `Sky ${cloudPct}%` : `Local RH — · Sky ${cloudPct}%`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else {
     setText(cloudText, 'Sky —');

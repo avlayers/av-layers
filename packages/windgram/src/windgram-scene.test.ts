@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { profileResponseSchema, SUPPORT_CUMULUS } from '@av/contracts';
 import { formatPointMapLift, type PointFrame } from '@av/client';
-import { buildWindgramView, createPointForecast, readWindgram } from './model.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramKey, renderWindgramSvg } from './svg.ts';
+import { buildWindgramView } from './windgram-view.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { renderWindgramKey } from './windgram-key.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
 import { elevationTickMeters, roundedElevationLabel } from './windgram-format.ts';
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
@@ -31,7 +33,7 @@ it('labels heights on a regular step instead of each model level', () => {
     '1,600', '1,700', '1,800', '1,900', '2,000', '2,100', '2,200', '2,300', '2,400'
   ]);
   const fix = fixture([14, 15, 16, 17, 18, 19, 20]);
-  const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { compact: true, heightRange: 'soaring', widthPx: 620 }));
+  const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620 }));
   const heights = [...svg.matchAll(/y="([^"]+)"[^>]*class="wg-axis-feet"/g)].map(match => Number(match[1]));
   const gaps = heights.slice(1).map((y, index) => Math.abs(y - heights[index]));
   for (const label of ['>1,600<', '>2,000<']) expect(svg).toContain(label);
@@ -41,16 +43,16 @@ it('labels heights on a regular step instead of each model level', () => {
   expect([...svg.matchAll(/class="wg-temperature[^"]*">([^<]*)</g)].map(match => match[1]).filter(value => value === '10°')).toHaveLength(1);
 });
 
-it('crops a wide soaring chart to the same height band as the phone', () => {
+it('crops the chart to the soaring band unless asked for the full profile', () => {
   const fix = fixture([20]);
   const site = fix.forecast(merged(fix));
-  const [full, wide, phone] = [{}, { heightRange: 'soaring' as const }, { compact: true }].map(over => dayView(site, over));
-  expect(wide.topM).toBe(phone.topM);
-  expect(wide.topM).toBeLessThan(full.topM);
+  const [full, soaring] = [{ heightRange: 'full' as const }, { heightRange: 'soaring' as const }].map(over => dayView(site, over));
+  expect(dayView(site).topM).toBe(soaring.topM);
+  expect(soaring.topM).toBeLessThan(full.topM);
 });
 
 describe('Windgram scene', () => {
-  it.each([false, true])('shows the sampled ceiling below native ground (compact=%s)', compact => {
+  it('shows the sampled ceiling below native ground', () => {
     const fix = fixture([20, 21, 22, 23]);
     const { forecast, view } = fix, frames = merged(fix);
     const [low, calm, missing, outside] = frames;
@@ -75,12 +77,12 @@ describe('Windgram scene', () => {
     }
     expect(frames.every(frame => frame.derived.usableLiftTopV2M === 2500)).toBe(true);
 
-    const scene = view(frames, compact);
+    const scene = view(frames);
     expect(scene.floorM).toBeLessThan(1300);
     expect(scene.hours.map(hour => hour.usableLiftTopM)).toEqual([1300, null, null, null]);
     const svg = renderWindgramSvg(scene);
     expect(svg.match(/data-map-lift-ceiling/g)).toHaveLength(1);
-    expect(svg).toContain('Map usable lift');
+    expect(svg).toContain('<title>Top of lift</title>');
     expect(readWindgram(scene, 0, 1300)).toMatchObject({ heightM: 1300, temperatureF: null, speedKt: null, heightAglM: null });
     expect(readWindgram(scene, 1, 1800)).toMatchObject({ nativeThermalTopM: 1500, modelPblTopM: 1600, heightAglM: 300, heightAglReference: 'model' });
   });
@@ -103,7 +105,7 @@ describe('Windgram scene', () => {
   it('fits the plot and axes within the panel height budget', () => {
     const { profile, forecast } = fixture([20, 21, 22]);
     const site = forecast(profile.frames);
-    const scene = dayView(site, { compact: true, widthPx: 420, heightPx: 286 });
+    const scene = dayView(site, { widthPx: 420, heightPx: 286 });
     expect(scene.height).toBe(286);
     expect(scene.hours.map(hour => hour.validAt)).toEqual(site.hours.map(hour => hour.validAt));
     expect(renderWindgramSvg(scene)).toContain('width="420" height="286" viewBox="0 0 420 286"');
@@ -124,13 +126,13 @@ describe('Windgram scene', () => {
   });
 
   it('reports the same interpolated humidity that controls hatching', () => {
-    const { profile, view } = fixture([20]);
+    const { profile, forecast } = fixture([20]);
     const column = profile.frames[0].profile;
     column.levels = [
       { ...column.levels[0], pressureHpa: 510, heightM: 5000, temperatureC: -25, dewPointC: -32 },
       { ...column.levels[1], pressureHpa: 420, heightM: 6500, temperatureC: -40, dewPointC: -40 },
     ];
-    const reading = readWindgram(view(profile.frames), 0, 6312.5);
+    const reading = readWindgram(dayView(forecast(profile.frames), { heightRange: 'full' }), 0, 6312.5);
     expect(reading).toMatchObject({ cloud: 'humidity', temperatureF: -36.625, dewPointC: -39 });
     expect(reading.relativeHumidityPercent).toBeCloseTo(94.014, 3);
   });
@@ -155,13 +157,12 @@ describe('Windgram scene', () => {
 
   it('formats WMO-aligned horizontal wind thresholds in displayed units without adjectives while keeping knot feather increments', () => {
     const metric = renderWindgramKey('metric'), imperial = renderWindgramKey('imperial');
-    expect(metric).toContain('Green &lt; 23.2 km/h · yellow 32 km/h+ · red 51 km/h+ · magenta 88 km/h+');
+    expect(metric).toContain('&lt; 23.2</b> · <b class="is-caution">32+</b> · <b class="is-danger">51+</b> · <b class="is-pennant">88+</b> km/h');
     expect(metric).toContain('Cu / OD');
     for (const text of ['Cb', '⚡']) expect(metric).not.toContain(text);
     expect(metric).not.toMatch(/amber\/red strong/i);
-    expect(imperial).toContain('Green &lt; 14.4 mph · yellow 20 mph+ · red 32 mph+ · magenta 55 mph+');
+    expect(imperial).toContain('&lt; 14.4</b> · <b class="is-caution">20+</b> · <b class="is-danger">32+</b> · <b class="is-pennant">55+</b> mph');
     expect(imperial).not.toMatch(/amber\/red strong/i);
-    expect(renderWindgramKey('metric', false, 'lapse')).toContain('Green &lt; 16.7 km/h');
   });
 
   it('uses pinned CAPE and gust semantics for an older build of the same model', () => {
@@ -171,7 +172,7 @@ describe('Windgram scene', () => {
       const site = createPointForecast(build, point)(build.manifest.frames, pointFrames);
       const scene = buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone });
       const reading = { ...readWindgram(scene, 0, 1800), capeJkg: 500, gustKt: 10 };
-      return formatWindgramReading(sceneData(scene), reading, 'surface').join(' · ');
+      return formatWindgramReading(scene, reading, 'surface').join(' · ');
     };
     for (const text of ['CAPE 500 J/kg', 'gust sample']) expect(read()).toContain(text);
     build.manifest.descriptors.layers['cape-jkg'].label = 'Retained CAPE';

@@ -77,6 +77,14 @@ export function elevationTickMeters(floorM: number, topM: number, system: UnitSy
   return ticks;
 }
 
+/** Signed climb rate: ft/min rounded to 5, or m/s to one decimal. */
+export function formatClimbRate(mps: number, system: UnitSystem): string {
+  const sign = mps < 0 ? '-' : '+';
+  const value = system === 'imperial' ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5 : Math.round(Math.abs(mps) * 10) / 10;
+  const digits = system === 'imperial' ? 0 : 1;
+  return `${value > 0 ? sign : ''}${formatNumber(value, digits)} ${unitLabel('lift', system)}`;
+}
+
 export function formatQuantity(value: number | null | undefined, kind: QuantityKind, digits: number | undefined, system: UnitSystem): string {
   const converted = convertQuantity(value, kind, system);
   if (converted === null) return '—';

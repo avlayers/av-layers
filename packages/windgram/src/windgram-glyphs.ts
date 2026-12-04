@@ -1,5 +1,4 @@
 import { barbGeometry, type WindBarbGeometry } from './wind-barb.ts';
-import type { UnitSystem } from './windgram-format.ts';
 import { WINDGRAM_PRESENTATION, type WindgramPresentation } from './windgram-presentation.ts';
 
 interface GlyphBox { x: number; y: number; width: number; height: number }
@@ -14,8 +13,8 @@ export function barbShapeMarkup(geometry: WindBarbGeometry): string {
 }
 
 /** The returned scale is also the exact scale written into the SVG transform. */
-export function windgramCloudScale(view: { compact: boolean; columnWidth: number; presentation: WindgramPresentation }): number {
-  const scale = view.compact ? view.presentation.glyphs.cloudScale.mobile : view.presentation.glyphs.cloudScale.desktop;
+export function windgramCloudScale(view: { columnWidth: number; presentation: WindgramPresentation }): number {
+  const scale = view.presentation.glyphs.cloudScale;
   return Number(Math.max(scale.minimum, Math.min(scale.maximum, view.columnWidth / scale.columnDivisor)).toFixed(2));
 }
 
@@ -32,7 +31,6 @@ const positioned = (box: GlyphBox, x: number, y: number, scale = 1): GlyphBox =>
 export function windBarbGlyph(
   barb: { x: number; y: number; speedKt: number; directionDeg: number; southernHemisphere: boolean },
   presentation: WindgramPresentation,
-  _system?: UnitSystem,
 ) {
   const geometry = barbGeometry(barb.speedKt, barb.directionDeg, presentation.glyphs.barbStaff, barb.southernHemisphere);
   const local = geometry.calm

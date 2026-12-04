@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { dewPointFromSpecificHumidityC, dewpointFromTempAndRhC } from '@av/thermodynamics';
-import { createPointForecast, readWindgram, resolveCivilTimeZone, type SiteForecast } from './model.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramSvg } from './svg.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { resolveCivilTimeZone } from '@av/client/timezone';
+import { type SiteForecast } from './internal-meteo.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
 import { mpsToKnots } from './windgram-format.ts';
@@ -53,7 +55,7 @@ describe('Windgram review findings', () => {
     const siteWithDsm = createPointForecast(build, ara, { siteTerrain: araTerrain })(build.manifest.frames, loadedMap);
     const dayScene = dayView(siteWithDsm, { heightRange: 'soaring', hours: siteWithDsm.hours.slice(0, 2) });
     const dateKeys = [...new Set(siteWithDsm.hours.map(h => h.validAt.slice(0, 10)))];
-    const stitchedScene = stitchedView(siteWithDsm, { compact: true, heightRange: 'soaring', dateKeys });
+    const stitchedScene = stitchedView(siteWithDsm, { heightRange: 'soaring', dateKeys });
     for (const scene of [dayScene, stitchedScene]) {
       const freeAtTol = readWindgram(scene, 0, 2427.4957);
       expect(freeAtTol.heightAglM).toBeCloseTo(130.2237, 2);
@@ -100,7 +102,7 @@ describe('Windgram review findings', () => {
     const reading = readWindgram(scene, 0, 1600);
     expect(reading.publishedLayerWind?.surfaceToTopShearMps).toBe(0);
     expect(reading.publishedLayerWind?.maxDepartureFromSurfaceMps).toBeCloseTo(12, 5);
-    const lines = formatWindgramReading(sceneData(scene), reading, 'surface').join(' · ');
+    const lines = formatWindgramReading(scene, reading, 'surface').join(' · ');
     expect(lines).toContain('Surface-to-layer-top shear 0.0 km/h');
     expect(lines).toContain('Maximum wind difference from surface within layer 43.2 km/h');
   });
@@ -175,7 +177,7 @@ describe('Windgram review findings', () => {
     t.paint({ ...aloft260Reading, heightM: 1080, heightAglM: 80, speedKt: 10, directionDeg: 90, overdeveloped: false }, '80 m AGL', '1,080 m MSL');
     expect(t.text('tile-wind-dir')).toBe('E · G46');
     expect(t.text('tile-hazard')).toBe('Wind shift');
-    const shiftSurfaceText = formatWindgramReading(sceneData(scene), aloft260Reading, 'surface').join(' · ');
+    const shiftSurfaceText = formatWindgramReading(scene, aloft260Reading, 'surface').join(' · ');
     expect(shiftSurfaceText).toContain('1h surface wind shift');
 
     // 4) Unresolved OD top (5,500 m above 3,600 m highest resolved T) keeps topTempC null and shows 'OD spreadout', while resolved -24 °C top shows 'OD · Cold top'
@@ -221,7 +223,7 @@ describe('Windgram review findings', () => {
       frame.profile.levels = columns[i]!;
     });
     const site = forecastOf(build, point, profile.frames);
-    const scene = dayView(site, { compact: true, heightRange: 'soaring' });
+    const scene = dayView(site, { heightRange: 'soaring' });
     expect(scene.topM).toBeGreaterThanOrEqual(2800);
     expect(readWindgram(scene, 0, 2800).waveVelocityMps).toBeGreaterThan(1.0);
     expect(readWindgram(scene, 1, 2800).waveVelocityMps).toBeGreaterThan(1.0);
@@ -244,15 +246,11 @@ describe('Windgram review findings', () => {
       return { ...base, validAt: new Date(Date.UTC(2026, 10, 1, h)).toISOString(), levels };
     });
     type PublishedLevel = (typeof site.hours)[number]['levels'][number];
-    const syntheticSite = { ...site, hours: dryHours };
     const { buildWindgramVerticalScale } = await import('./windgram-scale.ts');
     omegaReads = 0;
-    const t0 = performance.now();
-    buildWindgramVerticalScale(syntheticSite, dryHours, { compact: true, heightRange: 'soaring', top: 44, bottom: 280, plotHeight: 236 });
-    const elapsedMs = performance.now() - t0;
+    buildWindgramVerticalScale(dryHours, 'soaring');
     // Linear single-pass scan touches each of the 72 * 40 = 2,880 levels exactly once!
     expect(omegaReads).toBe(72 * 40);
-    expect(elapsedMs).toBeLessThan(20);
   });
 
   it('Finding 6: resolves geographic civil zones, per-frame DST transitions, half-hour offsets, and labeled UTC fallback across day and stitched views', async () => {
@@ -264,7 +262,7 @@ describe('Windgram review findings', () => {
     ] as const;
     expect(zones.map(([lat, lon]) => resolveCivilTimeZone(lat, lon))).toEqual(zones.map(zone => zone[2]));
 
-    const { buildWindgramTelemetry } = await import('./windgram-readout.ts');
+    const { formatWindgramHourTag } = await import('./windgram-readout.ts');
     const { build, profile } = fixture([1, 2, 3, 4], 4);
 
     // US Nov 1, 2026 fall-back at New York (05Z -> 01:00 EDT, 06Z -> 01:00 EST)
@@ -275,23 +273,21 @@ describe('Windgram review findings', () => {
     build.manifest.frames = dstFrames;
     const mappedFrames = profile.frames.map((f, i) => ({ ...f, ...dstFrames[i]! }));
     const nySite = createPointForecast(build, { lat: 40.7128, lon: -74.006 })(dstFrames, new Map(mappedFrames.map(f => [f.id, f])));
-    const nyFullDay = dayView(nySite, { compact: true, hours: nySite.hours.slice(0, 3) });
-    const tel = (hour: number) => buildWindgramTelemetry(sceneData(nyFullDay), readWindgram(nyFullDay, hour, 1800), nySite.hours[hour]!.mapLift, false, false);
-    const [tel05Z, tel06Z] = [tel(0), tel(1)];
-    expect([tel05Z.timeChip, tel06Z.timeChip, tel05Z.compactTime, tel06Z.compactTime]).toEqual(['01:00 EDT', '01:00 EST', '1a EDT', '1a EST']);
+    const nyFullDay = dayView(nySite, { hours: nySite.hours.slice(0, 3) });
+    const tag = (view: typeof nyFullDay, hour: number) => formatWindgramHourTag(view, hour, view.hours[hour]!.validAt);
+    expect([tag(nyFullDay, 0), tag(nyFullDay, 1)]).toEqual(['1a EDT', '1a EST']);
 
     // Offshore (30°N, 40°W) labeled UTC fallback in both 1-day and stitched views
     const offshoreSite = createPointForecast(build, { lat: 30.0, lon: -40.0 })(dstFrames, new Map(mappedFrames.map(f => [f.id, f])));
     expect(offshoreSite.site.isUtcFallback).toBe(true);
-    const offshoreDay = dayView(offshoreSite, { compact: true, hours: offshoreSite.hours.slice(2, 3) });
-    const offshoreStitched = stitchedView(offshoreSite, { compact: true, dateKeys: ['2026-11-01', '2026-11-02'] });
-    const offshoreTel = buildWindgramTelemetry(sceneData(offshoreDay), readWindgram(offshoreDay, 0, 1800), offshoreSite.hours[2]!.mapLift, false, false);
-    expect([offshoreTel.timeChip, offshoreTel.compactTime]).toEqual(['15:00 UTC', '3p UTC']);
-    for (const view of [offshoreDay, offshoreStitched]) expect(renderWindgramSvg(view)).toContain('time UTC (fallback)');
+    const offshoreDay = dayView(offshoreSite, { hours: offshoreSite.hours.slice(2, 3) });
+    const offshoreStitched = stitchedView(offshoreSite, { dateKeys: ['2026-11-01', '2026-11-02'] });
+    expect(tag(offshoreDay, 0)).toBe('3p UTC');
+    for (const view of [offshoreDay, offshoreStitched]) expect(renderWindgramSvg(view)).toContain(' · UTC</text>');
   });
 
   it('prevents a weather donor from becoming site ground across mixed contributors, absence, outside-domain, loading-order reversal, and SVG footer', async () => {
-    const { buildWindgramTelemetry } = await import('./windgram-readout.ts');
+    const { formatSnappedMapLiftAgl } = await import('./windgram-readout.ts');
     const ara = { lat: 40.4186, lon: 44.4547 };
     const { build, sample, profile } = fixture([12, 13], 2);
     build.manifest.model = 'icon-eu';
@@ -309,16 +305,14 @@ describe('Windgram review findings', () => {
     const araTerrain = siteTerrain(2297.272);
     const soaring = (site: SiteForecast) => dayView(site, { heightRange: 'soaring' });
 
-    // 1) Mixed contributor with valid siteTerrain: snapped preserves 300 m labeled 'donor AGL', free reads 473 m site AGL
+    // 1) Mixed contributor with valid siteTerrain: snapped preserves the donor's 300 m AGL, free reads 473 m site AGL
     const withSite = createPointForecast(build, ara, { siteTerrain: araTerrain })(build.manifest.frames, loaded);
     const viewWithSite = soaring(withSite);
     const mixedFree = readWindgram(viewWithSite, 0, 2770.101);
     expect(mixedFree.heightAglM!).toBeCloseTo(472.829, 2);
     expect(mixedFree.heightAglReference).toBe('terrain');
-    const snappedTel = buildWindgramTelemetry(sceneData(viewWithSite), mixedFree, withSite.hours[0]!.mapLift, true, true);
-    for (const text of ['300 m donor AGL', '473 m site AGL']) expect(snappedTel.altChip).toContain(text);
-    const freeTel = buildWindgramTelemetry(sceneData(viewWithSite), mixedFree, withSite.hours[0]!.mapLift, false, true);
-    expect(freeTel.altChip).toContain('473 m AGL');
+    const snappedAgl = formatSnappedMapLiftAgl(withSite.hours[0]!.mapLift, mixedFree, 'metric', true);
+    for (const text of ['300 m AGL', '473 m site AGL']) expect(snappedAgl).toContain(text);
 
     // 2) Site terrain unavailable: donor never carries into Hour 1 (never turns 300 m into 127 m), free cursor uses 'model AGL', SVG footer never prints donor as 'Ground'
     const toForecast = createPointForecast(build, ara);
@@ -328,10 +322,7 @@ describe('Windgram review findings', () => {
     const h1Reading = readWindgram(viewNoSite, 1, 2597.272);
     expect(h1Reading.heightAglReference).toBe('model');
     expect(h1Reading.heightAglM!).toBeCloseTo(2597.272 - 1794, 2);
-    const h1SnappedTel = buildWindgramTelemetry(sceneData(viewNoSite), h1Reading, noSite.hours[1]!.mapLift, true, true);
-    expect(h1SnappedTel.altChip).toBe('▲ TOL 300 m AGL');
-    const h1FreeTel = buildWindgramTelemetry(sceneData(viewNoSite), h1Reading, noSite.hours[1]!.mapLift, false, true);
-    expect(h1FreeTel.altChip).toContain('803 m model AGL');
+    expect(formatSnappedMapLiftAgl(noSite.hours[1]!.mapLift, h1Reading, 'metric', true)).toBe('300 m AGL');
     const noSiteSvg = renderWindgramSvg(viewNoSite);
     expect(noSiteSvg).toContain('Model ground 1,794 m MSL');
     expect(noSiteSvg).not.toContain('Ground 2,470');
