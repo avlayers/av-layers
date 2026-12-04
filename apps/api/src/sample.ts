@@ -1,9 +1,9 @@
-import { MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_POINTS, sampleStatusName, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
+import { MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_POINTS, sampleStatusName, sha256Hex, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
 import { packedChannelCellsFromRange, planShardedPackedSample, planSample, publishedReduction, sampleCells, samplingCovered, type Cell, type PackedSamplePlan, type Sample } from '@av/forecast';
 import { resolveSparseCoverage } from './coverage';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, waitFor, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { servedSource } from './publication';
-import { cached, fail, json, response } from './http';
+import { cached, canonicalRequest, fail, json, response } from './http';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { readCoordinatePair, readPointCoordinates, sampleChannelGroups, selectSampleFields } from './point-query';
 
@@ -19,16 +19,10 @@ export async function serveSample(request: Request, bucket: R2Bucket, ctx: WaitC
   const { lat, lon } = readPointCoordinates(url);
   admitSampleValues(m, url);
   const { frames, layers: selectedLayers } = selectSampleFields(m, url);
-  const canonical = new URL(url.origin + url.pathname);
-  canonical.searchParams.set('lat', String(lat));
-  canonical.searchParams.set('lon', String(lon));
-  canonical.searchParams.set('frame', frames.map(f => f.id).join(','));
-  canonical.searchParams.set('layers', selectedLayers.join(','));
-  const canonicalRequest = new Request(canonical, { headers: request.headers, signal: request.signal });
-  return cached(canonicalRequest, m.expiresAt, ctx, async () => {
-    const [result] = await readSamples(canonicalRequest, bucket, ctx, m, url.origin, [{ lat, lon }], frames, selectedLayers);
-    const digest = await waitFor(crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical.toString())), canonicalRequest.signal);
-    const tag = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const canonical = canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frames.map(f => f.id).join(','), layers: selectedLayers.join(',') });
+  return cached(canonical, m.expiresAt, ctx, async () => {
+    const [result] = await readSamples(canonical, bucket, ctx, m, url.origin, [{ lat, lon }], frames, selectedLayers);
+    const tag = await waitFor(sha256Hex(new TextEncoder().encode(canonical.url)), canonical.signal);
     return json(result, m.expiresAt, `sample-${tag}-v5`);
   }, 'sample-v5');
 }
@@ -45,12 +39,7 @@ export async function serveSamples(request: Request, bucket: R2Bucket, ctx: Wait
   });
   admitSampleValues(m, url, points.length);
   const { frames, layers } = selectSampleFields(m, url);
-  const canonical = new URL(url.origin + url.pathname);
-  canonical.searchParams.set('points', points.map(pointKey).join(';'));
-  canonical.searchParams.set('frame', frames.map(frame => frame.id).join(','));
-  canonical.searchParams.set('layers', layers.join(','));
-  const canonicalRequest = new Request(canonical, { headers: request.headers, signal: request.signal });
-  return cached(canonicalRequest, m.expiresAt, ctx, async () => {
+  return cached(canonicalRequest(request, url, { points: points.map(pointKey).join(';'), frame: frames.map(frame => frame.id).join(','), layers: layers.join(',') }), m.expiresAt, ctx, async () => {
     const unique = [...new Map(points.map(point => [pointKey(point), point])).values()];
     const samples = await readSamples(request, bucket, ctx, m, url.origin, unique, frames, layers);
     const byPoint = new Map(samples.map(sample => [pointKey(sample), sample]));
@@ -59,9 +48,7 @@ export async function serveSamples(request: Request, bucket: R2Bucket, ctx: Wait
     const release = reserveAllocation(Math.max(1024, estimateJsonBytes(result) * 2));
     try {
       const bytes = new TextEncoder().encode(JSON.stringify(result));
-      const digest = await waitFor(crypto.subtle.digest('SHA-256', bytes), request.signal);
-      const tag = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-      return response(bytes, 'application/json; charset=utf-8', m.expiresAt, tag);
+      return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await waitFor(sha256Hex(bytes), request.signal));
     } finally { release(); }
   }, 'samples-v1');
 }

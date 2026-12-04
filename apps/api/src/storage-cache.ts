@@ -1,4 +1,4 @@
-import { sha256 } from './coverage';
+import { sha256Hex } from '@av/contracts';
 import { readBoundedStream, reserveAllocation, type WaitContext } from './resources';
 
 interface StoredBytes { bytes: Uint8Array; until: number; etag?: string }
@@ -26,7 +26,7 @@ export async function matchStorageBytes(key: string, limit: number, ctx: WaitCon
     if (!Number.isSafeInteger(until) || until <= Date.now() || !Number.isSafeInteger(length) || length < 1 || length > limit || !digest || !/^[a-f0-9]{64}$/.test(digest)) return;
     release = reserveAllocation(length * 3);
     const bytes = await readBoundedStream(hit.body, length, undefined, { signal, exactLength: true, reserved: true });
-    if (await sha256(bytes) !== digest || until <= Date.now()) return;
+    if (await sha256Hex(bytes) !== digest || until <= Date.now()) return;
     signal.throwIfAborted();
     return { bytes, until, etag: hit.headers.get('x-av-etag') ?? undefined };
   } catch {
@@ -43,7 +43,7 @@ export async function storeStorageBytes(key: string, value: StoredBytes, ctx?: W
   try {
     release = reserveAllocation(value.bytes.byteLength * 2);
     const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(value.bytes.byteLength),
-      'x-av-bytes': String(value.bytes.byteLength), 'x-av-until': String(value.until), 'x-av-sha256': await sha256(value.bytes),
+      'x-av-bytes': String(value.bytes.byteLength), 'x-av-until': String(value.until), 'x-av-sha256': await sha256Hex(value.bytes),
       'date': new Date().toUTCString(), 'cache-control': `public, max-age=${Math.max(0, Math.floor((value.until - Date.now()) / 1000))}` });
     if (value.etag) headers.set('x-av-etag', value.etag);
     if (value.until > Date.now()) await store.cache.put(store.request, new Response(value.bytes, { headers }));

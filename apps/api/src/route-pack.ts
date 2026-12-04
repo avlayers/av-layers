@@ -1,7 +1,7 @@
 import type { LayerId, ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { encodeRoutePack, routePackBlocks, routePackDays, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE } from '@av/contracts/route-pack';
-import { cached, fail, gzipOnSend, response } from './http';
+import { cached, canonicalRequest, edgeRevalidate, fail, gzipOnSend, response } from './http';
 import type { WaitContext } from './resources';
 import { readSampleValues } from './sample';
 
@@ -26,7 +26,7 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
   if (!block || !chosen || bx >= blocks[0] || by >= blocks[1] || !span) fail(400, 'invalid-parameter', 'Invalid route pack');
   const layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer)), frames = m.frames.slice(span[0], span[0] + span[1]);
   const columns = Math.min(ROUTE_PACK_SIDE, grid.width - bx * ROUTE_PACK_SIDE), rows = Math.min(ROUTE_PACK_SIDE, grid.height - by * ROUTE_PACK_SIDE);
-  const result = await cached(request, m.expiresAt, ctx, async () => {
+  return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(request, url, { block: `${bx},${by}`, day: String(day) }), m.expiresAt, ctx, async () => {
     const geometry = prepareGridGeometry(grid), points: { lat: number; lon: number }[] = [], at: number[] = [];
     for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
       const point = geometry.gridToGeographic(bx * ROUTE_PACK_SIDE + column, by * ROUTE_PACK_SIDE + row);
@@ -51,7 +51,5 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
     });
     const bytes = encodeRoutePack({ version: 1, buildId: m.buildId, block: [bx, by], columns, rows, frames: frames.map(frame => frame.id), layers, scales, values, flags });
     return response(bytes as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, `route-pack-v3-${m.buildId}-${bx}-${by}-${day}`);
-  }, 'route-pack-v3');
-  result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return gzipOnSend(result);
+  }, 'route-pack-v3')));
 }

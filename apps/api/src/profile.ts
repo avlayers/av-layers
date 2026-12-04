@@ -1,7 +1,7 @@
 /** Serve bounded profiles and scalar diagnostics from one covered native cell. */
 import {
   CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleStatusName, MAX_POINT_RESPONSE_BYTES, estimateProfileResponseBytes,
-  prepareGridGeometry, sparseCoverageLookup, type LayerId, type ManifestV5
+  prepareGridGeometry, sha256Hex, sparseCoverageLookup, type LayerId, type ManifestV5
 } from '@av/contracts';
 import {
   packedCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample,
@@ -12,9 +12,9 @@ import {
   deriveSoaringViews, interpretUpperAirMoisture, nativeColumnCloudDiagnostics,
   nativeColumnHumidityAtHeight, nativeColumnWindAtHeight
 } from '@av/soaring';
-import { resolveSparseCoverage, sha256 } from './coverage';
+import { resolveSparseCoverage } from './coverage';
 import { reserveAllocation, waitFor, type WaitContext } from './resources';
-import { cached, fail, response } from './http';
+import { cached, canonicalRequest, fail, response } from './http';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { servedSource } from './publication';
 import { readPointCoordinates, sampleChannelGroups, selectSampleFields } from './point-query';
@@ -33,10 +33,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
   if (layers.some(layer => !surface.layers.includes(layer))) fail(400, 'invalid-query', 'Profile layers must belong to the native surface');
   const estimated = estimateProfileResponseBytes(frames.length, profiles.levelCount, layers.length);
   if (estimated > MAX_POINT_RESPONSE_BYTES) fail(429, 'sample-limit', 'Select fewer profile frames or layers');
-  const canonical = new URL(url.origin + url.pathname);
-  for (const [key, value] of Object.entries({ lat: String(lat), lon: String(lon), frame: frames.map(frame => frame.id).join(','), layers: layers.join(',') })) canonical.searchParams.set(key, value);
-  const canonicalRequest = new Request(canonical, { headers: request.headers, signal: request.signal });
-  return cached(canonicalRequest, m.expiresAt, ctx, async () => {
+  return cached(canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frames.map(frame => frame.id).join(','), layers: layers.join(',') }), m.expiresAt, ctx, async () => {
     const releases: (() => void)[] = [reserveAllocation(estimated)];
     try {
       const lease = await resolveSparseCoverage(bucket, surface, ctx, m.descriptors.bounds, request.signal, 'profile');
@@ -128,7 +125,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
         }) };
       const body = JSON.stringify(result), encoded = new TextEncoder().encode(body);
       if (encoded.byteLength > MAX_POINT_RESPONSE_BYTES) fail(429, 'sample-limit', 'Profile response exceeds the byte budget');
-      return response(encoded, 'application/json; charset=utf-8', m.expiresAt, await waitFor(sha256(encoded), request.signal));
+      return response(encoded, 'application/json; charset=utf-8', m.expiresAt, await waitFor(sha256Hex(encoded), request.signal));
     } finally { for (const release of releases) release(); }
   }, 'profile-v4');
 }

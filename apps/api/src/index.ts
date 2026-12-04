@@ -10,7 +10,7 @@ import {
   computeFreshness,
   isPaletteId,
   isTileCovered,
-  latestV5Schema,
+  clientLatestSchema,
   manifestV5Schema,
   modelPointerSchema,
   paletteSchema,
@@ -20,7 +20,7 @@ import {
   multiPointSampleResponseSchema,
   profileResponseSchema,
   renderedLayers,
-  ARTIFACT_MAX_ZOOM_CAPABILITY, readerDigest,
+  ARTIFACT_MAX_ZOOM_CAPABILITY, readerDigest, sha256Hex,
   type CatalogModelEntry,
   type LayerId,
   type ModelId,
@@ -30,12 +30,12 @@ import { serveRoutePack } from './route-pack';
 import { serveProfile } from './profile';
 import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
-import { resolveSparseTiles, sha256 } from './coverage';
+import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame } from './wind-data';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
-import { Problem, fail, query, response, json, finish, cached, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
+import { Problem, fail, query, response, json, finish, cached, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
 
 type Env = {
@@ -68,7 +68,7 @@ async function discovery(c: Context<Env>, build: () => unknown, observed: readon
     if (deadline > now) deadlines.push(deadline);
   }
   const until = deadlines.length ? Math.min(...deadlines) : now;
-  const config = await (discoveryConfig ??= sha256(new TextEncoder().encode(JSON.stringify(products))));
+  const config = await (discoveryConfig ??= sha256Hex(new TextEncoder().encode(JSON.stringify(products))));
   const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state?.identity ?? 'uncached').join(':')}`;
   return cached(c.req.raw, expiresAt, c.executionCtx, async () => json(build()), representation, until);
 }
@@ -247,7 +247,7 @@ registerJsonRoute(
   '/v1/models/{model}/latest',
   { model: param },
   { expand: z.enum(['manifest']).optional() },
-  latestV5Schema.extend({ manifest: manifestResponseSchema.optional() }),
+  clientLatestSchema.extend({ manifest: manifestResponseSchema.optional() }),
   async (c, url) => {
     const model = modelId(c);
     const signal = c.req.raw.signal;
@@ -394,23 +394,19 @@ app.openAPIRegistry.registerPath(
 app.get('/v1/models/:model/runs/:buildId/data-layout', async c => {
   query(new URL(c.req.url), []);
   const { entry, manifest: m } = await pinnedBuild(c);
-  const result = await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
+  return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const bytes = await frameLayout(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal);
-    return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await sha256(bytes));
-  });
-  result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return result;
+    return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await sha256Hex(bytes));
+  }));
 });
 app.get('/v1/models/:model/runs/:buildId/data/:frame', async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame'));
   const { entry, manifest: m } = await pinnedBuild(c);
-  const result = await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
+  return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const loaded = await windFrame(c.env.BUCKET, m, entry, frame, c.executionCtx, c.req.raw.signal);
     return response(loaded.bytes as Uint8Array<ArrayBuffer>, 'application/json; charset=utf-8', m.expiresAt, loaded.sha256);
-  });
-  result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return result;
+  }));
 });
 
 app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
@@ -419,12 +415,10 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
   const start = span ? Number(span[1]) : -1, end = span ? Number(span[2] ?? span[1]) : -1;
   if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= 64 || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
   const { entry, manifest: m } = await pinnedBuild(c);
-  const result = await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
+  return gzipOnSend(edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, end - start + 1);
     return response(chunk as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, chunk.etag);
-  });
-  result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return gzipOnSend(result);
+  })));
 });
 
 registerJsonRoute(
@@ -506,7 +500,7 @@ app.get('/v1/palettes/:asset', async c => {
   if (!asset) {
     const palette = PALETTES[id];
     const bytes = new TextEncoder().encode(format === 'json' ? JSON.stringify(palette) : paletteSvg(palette));
-    asset = { bytes, etag: await sha256(bytes) };
+    asset = { bytes, etag: await sha256Hex(bytes) };
     paletteAssets.set(key, asset);
   }
   const expiry = new Date(Date.now() + 86400000).toISOString();
@@ -547,11 +541,7 @@ app.get('/tiles/:model/:buildId/:layer/:frame/:z/:x/:filename', async c => {
   const { tiles } = await resolveSparseTiles(c.env.BUCKET, surface, m.descriptors.bounds, c.executionCtx, signal);
   const tileMask = { tiles, maxZoom: surface.coverage.maxZoom };
   const data = isTileCovered(tileMask, z, x, y) ? await readTile(c.env.BUCKET, a.tilesKey, z, x, y, c.executionCtx, signal, { sha256: a.tilesSha256, expiresAt: m.expiresAt }) : blank;
-  const result = finish(c.req.raw, response(data, 'image/webp', m.expiresAt, `${a.tilesSha256}-${z}-${x}-${y}`), m.expiresAt);
-  // Workers Cache skips this handler on hits; revalidation prevents stale-on-error past expiry.
-  // https://developers.cloudflare.com/workers/cache/configuration/
-  result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return result;
+  return edgeRevalidate(finish(c.req.raw, response(data, 'image/webp', m.expiresAt, `${a.tilesSha256}-${z}-${x}-${y}`), m.expiresAt));
 });
 
 app.openAPIRegistry.registerPath({ method: 'get', path: '/openapi.json', responses: { 200: { description: 'OpenAPI 3.1 document' } } });
@@ -576,7 +566,7 @@ return {
     const complete = (result: Response) => {
       const finished = performance.now(), elapsed = finished - start;
       const r2WaitMs = r2WaitDuration(metrics, finished);
-      // Only validated tiles opt into front caching; point rate limits and discovery run per request.
+      // Only verified immutable build objects (`edgeRevalidate`) opt into front caching; point rate limits and discovery run per request.
       if (!result.headers.has('cloudflare-cdn-cache-control')) result.headers.set('cloudflare-cdn-cache-control', 'no-store');
       result.headers.set('x-av-response-cache', metrics.responseCache ?? 'not-applicable');
       const timing = [`worker;dur=${elapsed.toFixed(2)}`];
