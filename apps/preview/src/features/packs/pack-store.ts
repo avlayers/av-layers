@@ -155,17 +155,20 @@ function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<
   /** Per model and build: its cycle, the packs that hold it, and how late it arrived in any of them. */
   const models = new Map<string, { packs: number; builds: Map<string, { cycle: string; packs: number; arrival: number }> }>();
   for (const pack of packs) {
-    const seen = new Set<string>();
-    pack.builds.forEach((build, arrival) => {
+    const seen = new Map<string, number>();
+    pack.builds.forEach(build => {
       if (!live(build, now)) return;
       const model = models.get(build.model) ?? models.set(build.model, { packs: 0, builds: new Map() }).get(build.model)!;
-      if (!seen.has(build.model)) { seen.add(build.model); model.packs++; }
+      // Counted among the pack's live runs of the model, so a prune does not reorder them.
+      const arrival = seen.get(build.model) ?? 0;
+      if (!arrival) model.packs++;
+      seen.set(build.model, arrival + 1);
       const entry = model.builds.get(build.buildId) ?? model.builds.set(build.buildId, { cycle: build.cycle, packs: 0, arrival: 0 }).get(build.buildId)!;
       entry.packs++; entry.arrival = Math.max(entry.arrival, arrival);
     });
   }
   return new Map([...models].map(([model, { packs: holders, builds }]) => {
-    const newestFirst = [...builds].sort(([, a], [, b]) => (a.cycle === b.cycle ? b.arrival - a.arrival : a.cycle < b.cycle ? 1 : -1));
+    const newestFirst = [...builds].sort(([idA, a], [idB, b]) => (a.cycle !== b.cycle ? (a.cycle < b.cycle ? 1 : -1) : b.arrival - a.arrival || (idA < idB ? 1 : -1)));
     const common = newestFirst.find(([, build]) => build.packs === holders);
     return [model, (common ?? [...newestFirst].sort(([, a], [, b]) => b.packs - a.packs)[0]!)[0]];
   }));

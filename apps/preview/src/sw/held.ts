@@ -94,10 +94,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const text = await (await deps.store()).get('meta', 'catalog');
     if (text === undefined) return notFound();
     const body = JSON.parse(text) as { models: Array<{ model: string }> };
-    // Only models with a held run, each naming that run.
+    // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
       const build = held!.latest.get(entry.model);
-      return build && build.expiresAtMs > now() ? [{ ...entry, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
+      return build && build.expiresAtMs > now() ? [{ ...entry, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
     });
     return new Response(JSON.stringify({ ...body, models }), { headers: { 'content-type': 'application/json' } });
   }

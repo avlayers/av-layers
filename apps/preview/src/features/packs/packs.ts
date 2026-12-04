@@ -95,7 +95,7 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 export function createPacks(env: Environment): Packs {
   const state = signal<PacksState>({ packs: [], active: null, failed: null, usage: null, quota: null });
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
-  let store: Promise<PackStore> | undefined, running: AbortController | null = null, pass: AbortController | null = null, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
+  let store: Promise<PackStore> | undefined, running: AbortController | null = null, pass: AbortController | null = null, wanted: SavedPlaces | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
 
@@ -190,11 +190,13 @@ export function createPacks(env: Environment): Packs {
     sync(saved) {
       // What was saved changed: a running pass stops after the requests in flight, and this one starts from the new list. A download the pilot started runs on.
       if (saved && running === pass) pass?.abort();
+      // A pass that waited its turn follows what is saved when it starts.
+      if (saved) wanted = saved;
       return serial(async signal => {
         pass = running;
         const db = await open();
         if (await switchedOff(db)) return;
-        if (saved) await follow(db, saved);
+        if (saved) await follow(db, wanted ?? saved);
         await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
         await list();
         patch({ failed: null });

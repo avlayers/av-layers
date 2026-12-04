@@ -78,12 +78,12 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
 it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
   const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: '{"held":true}' } });
-  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
   expect(await (await get(responder(async () => new Response('{"live":true}'), caches), latestUrl)).json()).toEqual({ live: true });
   for (const failing of [offline, (async () => new Response('down', { status: 503 })) as typeof fetch]) {
     const held = responder(failing, caches);
     expect(await (await get(held, latestUrl)).json()).toEqual({ held: true });
-    expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().expiresAtMs).toISOString() }] });
+    expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().expiresAtMs).toISOString() }] });
   }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
@@ -117,6 +117,20 @@ it('replaces a run corrected within its cycle, and keeps one run beside the serv
   await sweepPackStore(db, cacheStorage());
   expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
   expect((await db.get('packs', 'ahead'))?.builds.map(held => held.buildId)).toEqual(['build-a', 'build-c']);
+});
+
+it('serves the run most packs hold when they share none, the same one before and after a sweep', async () => {
+  const fixed = build({ buildId: 'build-a2' }), stale = build({ buildId: 'build-0', cycle: '2026-12-03T06:00:00.000Z' });
+  await db.put('packs', pack([stale, build()], 'second'));
+  await db.put('packs', pack([fixed], 'third'));
+  // Two packs hold `build-a`, one only its correction.
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  await sweepPackStore(db, cacheStorage());
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  await db.delete('packs', 'pack');
+  const before = (await heldBuilds(db)).latest.get('gfs')?.buildId;
+  await sweepPackStore(db, cacheStorage());
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe(before);
 });
 
 it('picks each model\'s newest held run and re-reads the registry on refresh', async () => {

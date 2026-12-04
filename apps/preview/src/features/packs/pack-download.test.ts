@@ -222,14 +222,20 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);
   await syncPack(env, pack.id, live);
   const build = fixtureBuild({ buildId: A, mapData: { sha256: sha, bytes: 100 } }, API), frame = build.manifest.frames.at(-1)!.id;
-  const wanted = routePackReads(build, [...line, { lat: 45.5, lon: 6.5 }].map(point => ({ ...point, frame }))).packs;
+  const along = Array.from({ length: 401 }, (_, step) => ({ lat: 45.2 + 0.6 * step / 400, lon: 6.2 + 0.6 * step / 400 }));
+  const wanted = routePackReads(build, along.map(point => ({ ...point, frame }))).packs;
   expect(wanted.length).toBeGreaterThan(0);
   for (const { block, day } of wanted) expect(net.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
 
   await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true });
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
-  const wider = network({ buildId: A });
-  const moved = await syncPack({ ...env, fetch: wider.fetchImpl }, pack.id, live);
+  const wider = network({ buildId: A }), during: string[][] = [];
+  const watched = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (/\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(String(input)) && !during.length) during.push([...(await heldBuilds(db, NOW)).builds.keys()]);
+    return wider.fetchImpl(input, init);
+  }) as typeof fetch;
+  const moved = await syncPack({ ...env, fetch: watched }, pack.id, live);
+  expect(during).toEqual([[A]]);
   expect(moved).toMatchObject({ moved: false, builds: [{ buildId: A, held: true }] });
   expect(wider.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(true);
 });
