@@ -42,7 +42,7 @@ Registering the worker and keeping it current load in a chunk of their own,
 only on a device with packs; with it the first-forecast group is 741,751 B.
 The marks on the map, the merged shading, the list's order and facts and the
 frame-pack download bring the lazy group to 162,018 B. The map shown apart
-from the forecasts, in each row and in the estimate, brings it to 162,574 B
+from the forecasts, in each row and in the estimate, brings it to 162,708 B
 (cap 162,750) and the lazy CSS to 6,312 B (cap 6,400).
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

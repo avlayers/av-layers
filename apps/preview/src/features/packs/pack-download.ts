@@ -120,15 +120,20 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
     const add = (x0: number, x1: number, y0: number, y1: number) => {
       const block = (value: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(value / ROUTE_PACK_SIDE)));
       for (let y = block(y0, rows); y <= block(y1 + 1, rows); y++) for (let x = block(x0, columns); x <= block(x1 + 1, columns); x++) blocks.add(`${x},${y}`);
+      // On a grid that wraps, the cell east of the last column is the first: the planner reads it.
+      if (grid.wrapLongitude && x1 + 1 >= grid.width) for (let y = block(y0, rows); y <= block(y1 + 1, rows); y++) blocks.add(`0,${y}`);
     };
     if (pack.line?.length) {
       pack.line.forEach((from, index) => {
         const to = pack.line![index + 1] ?? from, start = geometry.geographicToGrid(from.lat, from.lon), end = geometry.geographicToGrid(to.lat, to.lon);
         const steps = start && end ? Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) * LINE_STEPS_PER_CELL) || 1) : 1;
         // The rectangle between consecutive samples: a leg that passes a block corner reads the block diagonal to both.
+        // A leg across 180° goes the short way, and the two cells either side of the grid's seam are not one rectangle.
         let last: [number, number] | null = null;
+        const east = ((to.lon - from.lon + 540) % 360) - 180;
         for (let step = 0; step <= steps; step++) {
-          const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + (to.lon - from.lon) * step / steps);
+          const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + east * step / steps);
+          if (last && at && Math.abs(at[0] - last[0]) > grid.width / 2) last = null;
           if (at) add(Math.min(at[0], last?.[0] ?? at[0]), Math.max(at[0], last?.[0] ?? at[0]), Math.min(at[1], last?.[1] ?? at[1]), Math.max(at[1], last?.[1] ?? at[1]));
           last = at;
         }
@@ -385,7 +390,8 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
   // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
   await save(current => {
-    const kept = current.filter((build, index) => build.held || current.findIndex(other => !other.held && other.model === build.model) === index);
+    // A begun run of a model that holds a whole one is never served nor resumed: it goes, so a refresh that stops twice does not store three runs.
+    const kept = current.filter((build, index) => build.held || (!current.some(other => other.held && other.model === build.model && other.expiresAtMs > now()) && current.findIndex(other => !other.held && other.model === build.model) === index));
     return [...kept, ...plans.map(plan => plan.build).filter(build => !kept.some(other => other.buildId === build.buildId))];
   });
   try {

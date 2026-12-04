@@ -3,7 +3,7 @@ import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geo
 import { estimateAssetBytes } from './pack-assets';
 import { flagPacks } from './pack-flag';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { clearPackStore, openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 
 /** How often the stored bytes are measured while a download runs, and how often its progress is redrawn. */
 const USAGE_MS = 2_000, PROGRESS_MS = 100;
@@ -74,9 +74,8 @@ export interface Packs {
   readonly state: ReadonlySignal<PacksState>;
   /** Bytes a download of `bounds` takes: the map, stored once, and the forecasts, stored again at each refresh. */
   estimate(bounds: GeographicBounds, signal: AbortSignal): Promise<{ map: number; weather: number }>;
-  /** Records a pack and downloads it. A pack with an `id` that exists is replaced when its area changed. */
-  /** With `saved`, the same job then brings the other packs up to date, as `sync` does. */
-  add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail'>>, saved?: SavedPlaces): Promise<void>;
+  /** Records a new pack and downloads it. With `saved`, the same job then brings the other packs up to date, as `sync` does. */
+  add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id'>>, saved?: SavedPlaces): Promise<void>;
   /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
   progress(): number | null;
   remove(id: string): Promise<void>;
@@ -164,7 +163,7 @@ export function createPacks(env: Environment): Packs {
   /** Whether packs are switched off; the device then forgets the ones it holds. */
   async function switchedOff(db: PackStore): Promise<boolean> {
     if (!(await env.off?.().catch(() => false))) return false;
-    await Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
+    await clearPackStore(db);
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
     await env.worker?.(false).catch(() => {});
     await list();
@@ -211,11 +210,9 @@ export function createPacks(env: Environment): Packs {
     async add(area, saved) {
       // A pass that waits behind this download follows what is saved now.
       if (saved) wanted = saved;
-      const db = await open(), old = area.id === undefined ? undefined : await db.get('packs', area.id);
+      const db = await open();
       if (await switchedOff(db)) return;
-      // A pack whose area moved keeps serving what it holds until its download fills the new area.
-      if (old) await db.put('packs', { ...old, name: area.name, bounds: area.bounds, detail: area.detail ?? [], moved: true, whole: false, map: false });
-      const pack = old ?? await createPack(db, area, (env.now ?? Date.now)());
+      const pack = await createPack(db, area, (env.now ?? Date.now)());
       void env.storage?.persist?.().catch(() => false);
       await env.worker?.(true).catch(() => {});
       await list();

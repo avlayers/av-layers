@@ -1,4 +1,4 @@
-import { flagPacks } from './pack-flag';
+import { flagPacks, SHELL_CACHE } from './pack-flag';
 
 /** How long after the page is shown a new worker's takeover still reloads it. */
 const SHOWN_MS = 3_000;
@@ -32,7 +32,7 @@ export async function removeWorker(): Promise<void> {
   // The page keeps its controller until it reloads, so the next worker registered here replaces nothing.
   watch?.abort(); watch = watched = null; removed = true;
   for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
-  await caches.delete('av-shell-v1');
+  await caches.delete(SHELL_CACHE);
 }
 
 /** Whether `/sw-off.json` switches packs off; the worker checks the same switch on every page load. */
