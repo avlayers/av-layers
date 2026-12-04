@@ -1,7 +1,7 @@
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
-import type { MapTheme } from '../themes/registry';
+import { themeOption, type MapTheme } from '../themes/registry';
 import type { RgbaStop } from '../themes/theme';
 
 /** Height reference the lift layer is shown against. */
@@ -64,8 +64,8 @@ interface SkyOverField { readonly cloud: number; readonly rainFill: number }
 /** Lift and Climb read through a lighter sky. */
 const LIGHT_SKY: SkyOverField = { cloud: 0.5, rainFill: 0.3 };
 const FULL_SKY: SkyOverField = { cloud: 1, rainFill: 1 };
-/** Slate's infrared cloud is brighter, so it fades further. */
-const SLATE_CLOUD = 0.8;
+/** Infrared cloud (Slate) is brighter, so it fades further. */
+const IR_CLOUD = 0.8;
 
 /**
  * Climb strength over 0 … 5 m/s: clear below 0.3 m/s (no usable climb), then green through
@@ -180,7 +180,7 @@ export const layerRecord = (layer: LayerId): LayerRecord => LAYER_RECORDS[layer]
 /** The sky over the drawn Field: `layer` null while no Field draws (hidden, or peeking). Rain over Convergence would sit beside its sink blues, so it keeps only its rims. */
 export function skyOverField(layer: LayerId | null, theme: MapTheme): SkyOverField {
   const sky = layer ? LAYER_RECORDS[layer].sky ?? FULL_SKY : FULL_SKY;
-  return theme === 'slate' && sky.cloud < 1 ? { ...sky, cloud: sky.cloud * SLATE_CLOUD } : sky;
+  return themeOption(theme).cloudStyle === 'satellite-ir' && sky.cloud < 1 ? { ...sky, cloud: sky.cloud * IR_CLOUD } : sky;
 }
 
 export const isLiftLayer = (layer: LayerId): boolean => !!LAYER_RECORDS[layer].lift;

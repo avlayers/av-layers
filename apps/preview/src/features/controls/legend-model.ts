@@ -103,7 +103,7 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
 
 const rgba = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 255).toFixed(2)})`;
 /** Land each star swatch is blended over, so a faint band looks as it does on the map. */
-const swatchLand = (theme: MapTheme): readonly [number, number, number] => theme === 'slate' ? [44, 50, 58] : [224, 226, 222];
+const swatchLand = (theme: MapTheme): readonly [number, number, number] => themeOption(theme).darkChrome ? [44, 50, 58] : [224, 226, 222];
 
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
