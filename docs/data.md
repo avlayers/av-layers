@@ -146,7 +146,7 @@ builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
   bitsets `windMask` / `fineMask`). When a mask is present, bit `i` (`bytes[i >> 3] & (1 << (i & 7))`)
   marks whether logical row-major tile `i` intersects active coverage; all-outside
   tiles are omitted and compact slot `s` maps to the `s`-th set bit.
-- `GET /v1/models/{model}/runs/{buildId}/data-layout` returns the `WindLayout` that
+- `GET /v1/models/{model}/runs/{buildId}/data-layout` returns the `FrameLayout` that
   every frame descriptor of the build shares once `frame` and the shard digests
   are removed, or `404` when frames differ. Clients plan chunk requests for any
   frame from it; chunk reads are still verified against each frame's digests.

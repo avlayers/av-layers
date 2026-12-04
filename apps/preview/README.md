@@ -61,8 +61,8 @@ Auto selects the finest available forecast covering the map center and time, fal
 A globe view, or a map without a location, selects GFS immediately without a center sample when that build is available.
 Builds with numeric wind render GPU particles through the in-house
 `WindParticleLayer` (deck.gl/luma.gl transform feedback) and
-WMO/ICAO knot-feathered barbs through `@deck.gl/layers` (`IconLayer` in the map
-plane, upright `TextLayer` labels). The barb atlas covers calm plus 5–280 kt in
+WMO/ICAO knot-feathered barbs through `@deck.gl/layers` (`IconLayer`s for the map-plane
+barbs and upright labels). The barb atlas covers calm plus 5–280 kt in
 both hemispheres and generates on-demand icons above 280 kt. Overlays share
 MapLibre's WebGL2 context (`MapLibreOverlay`, interleaved) and re-attach on
 `style.load`. Speed labels show `km/h` or `mph` at the selected height.

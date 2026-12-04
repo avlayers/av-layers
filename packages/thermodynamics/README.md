@@ -14,7 +14,7 @@ const dewpointC = dewpointFromTempAndRhC(temperatureC, 50);
 const condensationHeightAglM = lclHeightMetersAgl(temperatureC, dewpointC);
 ```
 
-Function names carry their units (`C`, `K`, `Hpa`, `MetersAgl`, `KgPerKg`,
+Function names carry their units (`C`, `K`, `Hpa`, `MetersAgl`, `KgKg`,
 `GPerKg`). Out-of-range inputs (such as nonpositive pressure or relative
 humidity) return `NaN`. [`@av/thermodynamics/constants`](src/constants.ts)
 exports the physical constants consumed by the solver and method descriptors.
