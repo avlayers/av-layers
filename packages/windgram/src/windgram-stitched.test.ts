@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureProfileBuild } from '../../../tests/client-point-fixture.ts';
-import { mountWindgram } from './dom.ts';
+import { mountWindgram } from './windgram-dom.ts';
 import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
-import { createPointForecast, readWindgram, type SiteForecast } from './model.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { type SiteForecast } from './internal-meteo.ts';
 import { findBestSoaringDayKey, formatDayWindowLabel, resolveStitchedDayWindow } from './point-view-mode.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramSvg } from './svg.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
 import { add, dateView, dayView, fakeDocument, forecastOf, level, merged, set, siteTerrain, stitchedView, tile, yAt } from '../../../tests/windgram-harness.ts';
 
@@ -34,7 +35,7 @@ describe('Stitched windgram', () => {
     const size = { widthPx: 620, heightPx: 320 };
     const oneDay = dateView(site, allDays[0], size);
     const threeDay = stitchedView(site, { ...size, heightRange: 'soaring', dateKeys: win3.windowDays, selectedDateKey: allDays[0], bestDateKey: allDays[1] });
-    const internal = sceneData(threeDay);
+    const internal = threeDay;
     // The stitched view keeps the 1-day plot geometry.
     expect([threeDay.plotHeight, threeDay.plotWidth, threeDay.top, threeDay.bottom]).toEqual([oneDay.plotHeight, oneDay.plotWidth, oneDay.top, oneDay.bottom]);
     expect(internal.dayPanels).toHaveLength(3);
@@ -96,7 +97,7 @@ describe('Stitched windgram', () => {
     const gapView = dayView(forecastOf(build, point, [gapFrame]), { heightRange: 'full' });
     expect(readWindgram(gapView, 0, 2500).waveVelocityMps).toBeNull();
     const y2500 = yAt(gapView, 2500);
-    for (const field of sceneData(gapView).fields.filter(f => f.className.startsWith('wg-wave-'))) {
+    for (const field of gapView.fields.filter(f => f.className.startsWith('wg-wave-'))) {
       for (const ring of field.path.split('Z').filter(Boolean)) {
         const ys = [...ring.matchAll(/[ML][-\d.]+\s+([-\d.]+)/g)].map(m => Number(m[1]));
         if (ys.length) expect(y2500 > Math.min(...ys) + 1 && y2500 < Math.max(...ys) - 1).toBe(false);
@@ -157,7 +158,7 @@ describe('Stitched windgram', () => {
       runBuild.manifest.cycle = cycleIso;
       runBuild.manifest.frames = hours.map(h => ({ id: `f${String(h).padStart(3, '0')}`, validTime: iso(h), intervalStart: iso(h - 3), intervalEnd: iso(h) }));
       const site = forecastOf(runBuild, at, runBuild.manifest.frames.map(fr => ({ ...profile.frames[0], ...fr })));
-      const scene = sceneData(stitchedView(site, { widthPx: 420, heightPx: 280, dateKeys: ['2026-11-23', '2026-11-24', '2026-11-25'] }));
+      const scene = stitchedView(site, { widthPx: 420, heightPx: 280, dateKeys: ['2026-11-23', '2026-11-24', '2026-11-25'] });
       return scene.dayPanels![0].visibleAxisIndices.map(i => scene.timeAxis[i].label);
     };
     expect(runTicks('2026-11-24T06:00:00.000Z', [2, 5, 8, 11, 14, 17])).toEqual(['9a', '12p', '3p']); // aligned to 08Z

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mountWindgram } from './dom.ts';
-import { readWindgram } from './model.ts';
+import { mountWindgram } from './windgram-dom.ts';
+import { readWindgram } from './windgram-inspector.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
 import { FakeElement, fixture, point } from './windgram-test-fixture.ts';
 import { add, dataNodes, dayView, forecastOf, merged, siteTerrain, svgHost, yAt } from '../../../tests/windgram-harness.ts';

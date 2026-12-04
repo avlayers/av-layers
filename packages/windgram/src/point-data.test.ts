@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { pointLiftExpectation, type PointFrame } from '@av/client';
 import { fixtureProfileBuild } from '../../../tests/client-point-fixture.ts';
-import type { createPointForecast } from './model.ts';
+import type { createPointForecast } from './from-av-profile.ts';
 import { createPointDataSource } from './point-data.ts';
 
 it('leaves hours the star rating calls hazardous out of the best day', () => {

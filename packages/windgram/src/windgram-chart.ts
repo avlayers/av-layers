@@ -36,7 +36,6 @@ function compactLift(value: number, system: UnitSystem): string {
 const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const temperature = (f: number, system: UnitSystem) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
 const barbSpeed = (knots: number, system: UnitSystem) => `${displayedBarbSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
-const styleTag = (stylesheet?: string) => stylesheet ? `<style>${stylesheet}</style>` : '';
 
 function renderTemperatureLabelsSvg(labels: readonly PlacedTemperatureLabel[]): string {
   return labels
@@ -68,7 +67,7 @@ function heightAxisLabels(view: WindgramView, system: UnitSystem) {
 
 export function renderWindgramSvg(
   view: WindgramView,
-  options: { idPrefix?: string; stylesheet?: string } = {},
+  options: { idPrefix?: string } = {},
 ): string {
   const system = view.unitSystem;
   const id = identifier(options.idPrefix ?? 'windgram');
@@ -94,7 +93,6 @@ export function renderWindgramSvg(
         p.seamX !== null && box.x < p.seamX + p.seamWidth / 2 + 2 && box.x + box.width > p.seamX - p.seamWidth / 2 - 2))
     : laidOut.labels;
   const parts: string[] = [
-    styleTag(options.stylesheet),
     `<defs>` +
       `<clipPath id="${id}-plot"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}"/></clipPath>` +
       missingDataPattern(`${id}-missing`) +
@@ -250,7 +248,7 @@ export function renderWindgramSvg(
       const pillCx = pillX + pillW / 2;
       const classes = `wg-day-banner${panel.isSelectedDay ? ' is-selected' : ''}${panel.isBestDay ? ' is-best' : ''}`;
       const pillTitle = `${panel.isBestDay ? '▲ ' : ''}${panel.label}`;
-      const rankHint = panel.isBestDay ? ' — ▲ highest daily thermal score in window (peak lift height, w*, and surface wind)' : '';
+      const rankHint = panel.isBestDay ? ' · best day' : '';
       parts.push(
         `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${panel.label} 1-day windgram${rankHint}`)}">` +
         `<title>${escape(`Open ${panel.label} 1-day windgram${rankHint}`)}</title>` +

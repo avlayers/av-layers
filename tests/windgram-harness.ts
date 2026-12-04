@@ -2,8 +2,12 @@
 // Every function returns fresh objects.
 import { vi } from 'vitest';
 import type { PinnedBuild, PointFrame } from '@av/client';
-import { buildStitchedWindgramView, buildWindgramView, createPointForecast, readWindgram, type SiteForecast } from '../packages/windgram/src/model.ts';
-import type { StitchedWindgramOptions } from '../packages/windgram/src/model.ts';
+import { buildStitchedWindgramView } from '../packages/windgram/src/windgram-stitched.ts';
+import { buildWindgramView } from '../packages/windgram/src/windgram-view.ts';
+import { createPointForecast } from '../packages/windgram/src/from-av-profile.ts';
+import { readWindgram } from '../packages/windgram/src/windgram-inspector.ts';
+import { type SiteForecast } from '../packages/windgram/src/internal-meteo.ts';
+import type { StitchedWindgramOptions } from '../packages/windgram/src/windgram-stitched.ts';
 import type { WindgramOptions } from '../packages/windgram/src/scene-types.ts';
 import { tile2x2Renderer } from '../packages/windgram/src/windgram-callout-tile.ts';
 import type { UnitSystem } from '../packages/windgram/src/windgram-format.ts';

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { dewPointFromSpecificHumidityC, dewpointFromTempAndRhC } from '@av/thermodynamics';
-import { createPointForecast, readWindgram, resolveCivilTimeZone, type SiteForecast } from './model.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramSvg } from './svg.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { resolveCivilTimeZone } from '@av/client/timezone';
+import { type SiteForecast } from './internal-meteo.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
 import { mpsToKnots } from './windgram-format.ts';
@@ -101,7 +103,7 @@ describe('Windgram review findings', () => {
     const reading = readWindgram(scene, 0, 1600);
     expect(reading.publishedLayerWind?.surfaceToTopShearMps).toBe(0);
     expect(reading.publishedLayerWind?.maxDepartureFromSurfaceMps).toBeCloseTo(12, 5);
-    const lines = formatWindgramReading(sceneData(scene), reading, 'surface').join(' · ');
+    const lines = formatWindgramReading(scene, reading, 'surface').join(' · ');
     expect(lines).toContain('Surface-to-layer-top shear 0.0 km/h');
     expect(lines).toContain('Maximum wind difference from surface within layer 43.2 km/h');
   });
@@ -176,7 +178,7 @@ describe('Windgram review findings', () => {
     t.paint({ ...aloft260Reading, heightM: 1080, heightAglM: 80, speedKt: 10, directionDeg: 90, overdeveloped: false }, '80 m AGL', '1,080 m MSL');
     expect(t.text('tile-wind-dir')).toBe('E · G46');
     expect(t.text('tile-hazard')).toBe('Wind shift');
-    const shiftSurfaceText = formatWindgramReading(sceneData(scene), aloft260Reading, 'surface').join(' · ');
+    const shiftSurfaceText = formatWindgramReading(scene, aloft260Reading, 'surface').join(' · ');
     expect(shiftSurfaceText).toContain('1h surface wind shift');
 
     // 4) Unresolved OD top (5,500 m above 3,600 m highest resolved T) keeps topTempC null and shows 'OD spreadout', while resolved -24 °C top shows 'OD · Cold top'
@@ -273,7 +275,7 @@ describe('Windgram review findings', () => {
     const mappedFrames = profile.frames.map((f, i) => ({ ...f, ...dstFrames[i]! }));
     const nySite = createPointForecast(build, { lat: 40.7128, lon: -74.006 })(dstFrames, new Map(mappedFrames.map(f => [f.id, f])));
     const nyFullDay = dayView(nySite, { hours: nySite.hours.slice(0, 3) });
-    const tag = (view: typeof nyFullDay, hour: number) => formatWindgramHourTag(sceneData(view), hour, view.hours[hour]!.validAt);
+    const tag = (view: typeof nyFullDay, hour: number) => formatWindgramHourTag(view, hour, view.hours[hour]!.validAt);
     expect([tag(nyFullDay, 0), tag(nyFullDay, 1)]).toEqual(['1a EDT', '1a EST']);
 
     // Offshore (30°N, 40°W) labeled UTC fallback in both 1-day and stitched views

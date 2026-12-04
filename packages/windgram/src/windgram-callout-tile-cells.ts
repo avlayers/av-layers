@@ -49,7 +49,7 @@ export interface TileElements {
   readonly hazardEl: Element | null;
 }
 
-export function classifyClimbLevel(climbMps: number | null): ClimbVisualLevel {
+function classifyClimbLevel(climbMps: number | null): ClimbVisualLevel {
   if (climbMps === null || !Number.isFinite(climbMps) || climbMps < 0.05) return 'none';
   if (climbMps < 1.5) return 'mild';
   if (climbMps < 3.5) return 'good';

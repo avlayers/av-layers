@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createPointForecast, readWindgram } from './model.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramKey, renderWindgramSvg } from './svg.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { renderWindgramKey } from './windgram-key.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 import { classifyConvectiveCloudRegime } from './windgram-clouds.ts';
 import { windBarbSpeedColor } from '@av/contracts/units';
@@ -40,7 +41,7 @@ describe('Windgram physics', () => {
 
     // 1) Stitched 2-day scene
     const stitched = stitchedView(site, { unitSystem: 'imperial', heightRange: 'soaring', widthPx: 620, heightPx: 320, dateKeys: allDays });
-    const internal = sceneData(stitched);
+    const internal = stitched;
 
     // Day 1 has climb dome paths & morning inversion; Day 2 (dead overcast) has ZERO climb paths inside its x-span!
     const climbFields = internal.fields.filter(f => f.className.startsWith('wg-climb-'));
@@ -161,7 +162,7 @@ describe('Windgram physics', () => {
       unitSystem: 'imperial', heightRange: 'soaring', widthPx: 640, heightPx: 340, dateKeys: allDays.slice(0, 3),
     });
     const stitchedSvg = renderWindgramSvg(stitched);
-    for (const hook of ['data-cumulus="od"', 'wg-barb-danger', 'wg-barb-pennant', '--wg-wind-danger: #fca5a5', '--wg-wind-pennant: #e879f9',
+    for (const hook of ['data-cumulus="od"', 'wg-barb-danger', 'wg-barb-pennant',
       'data-native-lift-ceiling=""', 'class="wg-wave-lift"']) expect(stitchedSvg).toContain(hook);
     for (const hook of ['data-cumulus="cb"', 'wg-cloud-cb-bolt', 'style="color:']) expect(stitchedSvg).not.toContain(hook);
 

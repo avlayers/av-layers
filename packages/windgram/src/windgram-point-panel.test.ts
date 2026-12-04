@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { disposePointWindgram, renderPointWindgram, type PointCompareView } from './point-windgram.ts';
-import { readWindgram } from './model.ts';
+import { readWindgram } from './windgram-inspector.ts';
 import { resolveStitchedDayWindow } from './point-view-mode.ts';
-import { sceneData } from './scene-store.ts';
 import { localDateKey } from './internal-meteo.ts';
-import { renderWindgramKey } from './svg.ts';
+import { renderWindgramKey } from './windgram-key.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
@@ -201,7 +200,7 @@ describe('Point windgram panel', () => {
     }
     const multiSite = forecastOf(multiFix.build, armPoint, multiFrames);
     const dateKeys = [...new Set(multiSite.hours.map(h => localDateKey(h.validAt, multiSite.site.timeZone)))];
-    const stitched = sceneData(stitchedView(multiSite, { dateKeys }));
+    const stitched = stitchedView(multiSite, { dateKeys });
     for (const mark of [...stitched.barbs, ...stitched.freezing, ...stitched.clouds]) {
       const p = stitched.dayPanels!.find(panel => mark.hourIndex >= panel.startHourIndex && mark.hourIndex <= panel.endHourIndex)!;
       expect(mark.x).toBeGreaterThanOrEqual(p.left);

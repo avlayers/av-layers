@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWindgramView } from '../model.ts';
+import { buildWindgramView } from '../windgram-view.ts';
 import { SCENARIOS } from './scenarios.ts';
 import { FIXTURE_SITE, scenarioForecast } from './sounding.ts';
 

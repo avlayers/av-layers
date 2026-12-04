@@ -21,7 +21,7 @@ hour. CAPE and gust labels follow the pinned layer descriptors.
 [`point-windgram.ts`](src/point-windgram.ts) owns the panel and its lifecycle.
 [`scalar-point.ts`](src/scalar-point.ts) renders the scalar fallback.
 
-The headless [model](src/model.ts) converts validated frames into a chart view.
+[`from-av-profile.ts`](src/from-av-profile.ts) converts validated frames into a site forecast.
 
 Chart modules each own one concern:
 

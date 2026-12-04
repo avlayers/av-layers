@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { dewpointFromGfsV16RhC, dewpointFromTempAndRhC } from '@av/thermodynamics';
 import { classifyParagliderWind } from '@av/contracts/units';
-import { readWindgram } from './model.ts';
+import { readWindgram } from './windgram-inspector.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { renderWindgramSvg } from './svg.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { analyzeHourCloudLayers, buildSkyCoverSpans, skyCoverageCode } from './windgram-clouds.ts';
 import { cloudOktasSegments } from './windgram-callout-tile-cells.ts';
 import { mpsToKnots } from './windgram-format.ts';

@@ -1,6 +1,5 @@
 import type { UnitSystem } from './windgram-format.ts';
 
-export const windgramScene = Symbol('WindgramView');
 export interface WindgramHour {
   readonly validAt: string;
   readonly label: string;
@@ -9,7 +8,6 @@ export interface WindgramHour {
   readonly usableLiftTopM: number | null;
   readonly thermalVelocityMps: number | null;
 }
-/** Create with buildWindgramView; retain the returned object for rendering and inspection. */
 export interface WindgramLayout {
   readonly unitSystem: UnitSystem;
   readonly timeZone: string;
@@ -26,10 +24,6 @@ export interface WindgramLayout {
   readonly topM: number;
   /** Selected hour from which keyboard inspection begins. */
   selectedHourIndex: number;
-}
-export interface WindgramView extends WindgramLayout {
-  readonly [windgramScene]: true;
-  readonly hours: readonly WindgramHour[];
 }
 export interface WindgramHourFilterOptions {
   timeZone: string;
@@ -128,7 +122,4 @@ export interface WindgramReading {
     surfaceToTopShearMps: number | null;
     maxDepartureFromSurfaceMps?: number | null;
   } | null;
-}
-export interface WindgramSvgOptions {
-  idPrefix?: string;
 }

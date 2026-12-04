@@ -227,7 +227,7 @@ function chartHour(
 
 type ScheduledFrame = { readonly id: string; readonly validTime: string };
 
-export interface CreatePointForecastOptions {
+interface CreatePointForecastOptions {
   readonly timeZone?: string;
   readonly siteTerrain?: PointTerrain | null;
 }

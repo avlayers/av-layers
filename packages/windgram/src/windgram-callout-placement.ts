@@ -4,7 +4,7 @@ import { clamp } from './windgram-format.ts';
 
 export type CalloutHorizontalSide = 'left' | 'right';
 
-export interface CalloutPlacementInput {
+interface CalloutPlacementInput {
   readonly cursorX: number;
   readonly cursorY: number;
   readonly width: number;
@@ -22,7 +22,7 @@ export interface CalloutPlacementInput {
   readonly touchMode?: boolean;
 }
 
-export interface CalloutPlacementResult {
+interface CalloutPlacementResult {
   readonly x: number;
   readonly y: number;
   readonly side: CalloutHorizontalSide;

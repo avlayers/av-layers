@@ -1,8 +1,9 @@
 // Windgram fixtures gallery: every scenario as a one-day chart, under display variants chosen from the URL query.
 
 import type { UnitSystem } from '@av/client';
-import { mountWindgram, type WindgramMount } from '../dom.ts';
-import { buildWindgramView, type SiteForecast } from '../model.ts';
+import type { SiteForecast } from '../internal-meteo.ts';
+import { mountWindgram, type WindgramMount } from '../windgram-dom.ts';
+import { buildWindgramView } from '../windgram-view.ts';
 import { adoptPanelStyles, elementFactory } from '../panel-dom.ts';
 import { formatQuantity } from '../windgram-format.ts';
 import { renderWindgramKey } from '../windgram-key.ts';

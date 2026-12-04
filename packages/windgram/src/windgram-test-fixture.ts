@@ -2,7 +2,8 @@
 
 import { type PointFrame } from '@av/client';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '../../../tests/client-point-fixture.ts';
-import { buildWindgramView, createPointForecast } from './model.ts';
+import { buildWindgramView } from './windgram-view.ts';
+import { createPointForecast } from './from-av-profile.ts';
 
 export const point = { lat: 37.65, lon: -79.8 };
 

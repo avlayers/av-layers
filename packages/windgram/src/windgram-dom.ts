@@ -1,5 +1,8 @@
-// Mounts one chart SVG: renders the scene, adds the selected-hour marks, and rebinds the inspector.
+// Mounts one chart SVG: installs its stylesheet, renders the scene, adds the selected-hour marks, and rebinds the inspector.
 
+import { adoptDocumentStyleSheet } from './style-registry.ts';
+import windgramChartCss from './styles/windgram-chart.css?inline';
+import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
@@ -10,7 +13,7 @@ import { heightToY } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
 
-export interface WindgramMountOptions {
+interface WindgramMountOptions {
   /** Unique among charts in the host document. */
   idPrefix: string;
   readout?: HTMLElement | null;
@@ -33,8 +36,11 @@ export function findVisibleChartHourIndex(view: WindgramView, validAt: string | 
   });
 }
 
+export type WindgramMount = ReturnType<typeof mountWindgram>;
+
 /** Owns one SVG host; callers own profiles, layout, routing and persisted state. */
 export function mountWindgram(host: HTMLElement, options: WindgramMountOptions & { view: WindgramView }) {
+  adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-chart-style', `${windgramChartCss}\n${tile2x2Renderer.stylesheet}`);
   let clearInspector: WindgramInspector | null = null;
   let disposed = false;
   let view = options.view;

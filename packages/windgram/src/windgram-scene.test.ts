@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { profileResponseSchema, SUPPORT_CUMULUS } from '@av/contracts';
 import { formatPointMapLift, type PointFrame } from '@av/client';
-import { buildWindgramView, createPointForecast, readWindgram } from './model.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramKey, renderWindgramSvg } from './svg.ts';
+import { buildWindgramView } from './windgram-view.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { renderWindgramKey } from './windgram-key.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
 import { elevationTickMeters, roundedElevationLabel } from './windgram-format.ts';
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
@@ -170,7 +172,7 @@ describe('Windgram scene', () => {
       const site = createPointForecast(build, point)(build.manifest.frames, pointFrames);
       const scene = buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone });
       const reading = { ...readWindgram(scene, 0, 1800), capeJkg: 500, gustKt: 10 };
-      return formatWindgramReading(sceneData(scene), reading, 'surface').join(' · ');
+      return formatWindgramReading(scene, reading, 'surface').join(' · ');
     };
     for (const text of ['CAPE 500 J/kg', 'gust sample']) expect(read()).toContain(text);
     build.manifest.descriptors.layers['cape-jkg'].label = 'Retained CAPE';
