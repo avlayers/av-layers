@@ -1,4 +1,4 @@
-import { CELL_BYTES, forecastStartsPerDay, LAYERS, MAX_GRID_CELLS, MAX_RETAINED_BUILDS, sameGrid, RETENTION_DAYS, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { CELL_BYTES, LAYERS, MAX_GRID_CELLS, MAX_RETAINED_BUILDS, sameGrid, RETENTION_DAYS, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 /** Admission budgets, not predictions about an unknown runner or upstream service. */
 export const BUILD_BUDGETS = {
@@ -41,13 +41,12 @@ export function normalizedFrameBytes(activeCells: number, verticalCoordinate: Pr
   return bytes;
 }
 
-interface RetentionScenario { cadenceHours?: number; retentionDays?: number; expectedRunsPerDay?: number }
+interface RetentionScenario { cadenceHours?: number; retentionDays?: number }
 
-/** Project retained builds from configured starts or an operator's interval. */
-export function estimateRetention(schedule: readonly string[], { cadenceHours, retentionDays = RETENTION_DAYS, expectedRunsPerDay }: RetentionScenario = {}) {
+/** Project retained builds from expected runs per day or an operator's interval. */
+export function estimateRetention(runsPerDay: number, { cadenceHours, retentionDays = RETENTION_DAYS }: RetentionScenario = {}) {
   if (!Number.isFinite(retentionDays) || retentionDays <= 0 ||
     (cadenceHours !== undefined && (!Number.isFinite(cadenceHours) || cadenceHours <= 0))) throw new RangeError('Invalid capacity scenario');
-  const runsPerDay = cadenceHours !== undefined ? 0 : schedule.length ? forecastStartsPerDay(schedule) : expectedRunsPerDay ?? 0;
   if (cadenceHours === undefined && (!Number.isSafeInteger(runsPerDay) || runsPerDay <= 0)) throw new RangeError('Retention requires positive runs per day');
   const retainedPerModel = cadenceHours === undefined
     ? Math.ceil(retentionDays) * runsPerDay
@@ -55,7 +54,7 @@ export function estimateRetention(schedule: readonly string[], { cadenceHours, r
   if (!Number.isSafeInteger(retainedPerModel)) throw new RangeError('Invalid capacity scenario');
   return {
     cadenceHours: cadenceHours ?? 24 / runsPerDay, retentionDays,
-    retainedPerModel, retentionBasis: cadenceHours !== undefined ? 'cadence-override' : schedule.length ? 'schedule' : 'expected-runs',
+    retainedPerModel, retentionBasis: cadenceHours !== undefined ? 'cadence-override' : 'expected-runs',
     violations: retainedPerModel >= MAX_RETAINED_BUILDS ? ['retention leaves no room for a replacement build'] : []
   };
 }

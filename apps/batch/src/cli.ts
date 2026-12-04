@@ -38,12 +38,12 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     if (!product) throw new Error('No admitted product for this model');
     const [{ loadCoverage }, { estimateRetention }, { getForecastProvider }] = await Promise.all([import('./coverage.js'), import('./capacity.js'), import('./providers.js')]);
     const number = (value: string | undefined) => value === undefined ? undefined : Number(value);
-    const retentionScenario = { cadenceHours: number(values['cadence-hours']), retentionDays: number(values['retention-days']), expectedRunsPerDay: product.expectedRunsPerDay };
+    const retentionScenario = { cadenceHours: number(values['cadence-hours']), retentionDays: number(values['retention-days']) };
     const mask = await loadCoverage(product);
     const { wholeDomainPlan, loadBundledFineCoverage, acquisitionSupport, nativeSparseMask } = await import('./whole-domain/coverage.js');
     const plan = wholeDomainPlan(product);
     if (!plan) throw new Error('Model requires a configured whole-domain grid');
-    const { violations: retentionViolations, ...retention } = estimateRetention(product.execution.schedule, retentionScenario);
+    const { violations: retentionViolations, ...retention } = estimateRetention(product.expectedRunsPerDay, retentionScenario);
     const numericWind = process.env.AV_NUMERIC_WIND === 'true';
     const provider = getForecastProvider(product.modelId, { numericWind }), fine = await loadBundledFineCoverage(product, plan);
     const { active } = acquisitionSupport(plan, fine.mask.coverage, mask);

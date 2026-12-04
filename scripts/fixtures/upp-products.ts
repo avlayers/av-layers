@@ -21,7 +21,7 @@ function uppProduct(region: string, grid: Extract<Grid, { kind: 'lambert-conform
     maxNativeZoom: 0, nominalDxMeters: Math.abs(grid.dxM), terrainSubdivisionFactor, frameHours: forecastHours, mapEndHour,
     capabilities: { ...base.capabilities, maxVerticalLevels: UPP_PRESSURE_LEVELS.length },
     freshness: { maxCycleAgeHours: 25, minHorizonHours: 0 },
-    execution: { ...base.execution, schedule: [], shards: 2, workers: 1 },
+    execution: { ...base.execution, shards: 2, workers: 1 },
     forecast: { hours: forecastHours, intervalHours: 1, mapEndHour, cycleHoursUtc: Array.from({ length: 24 }, (_, i) => i), statisticsResetHours: 1 },
     upstream: { ...base.upstream, provider: 'Synthetic UPP', subCentre: 0, lambertSouthPoleLatitude: 0,
       urlTemplate: `r2://upstream/${modelId}/{date}/{cycleHour}/wrf.t{cycleHour}z.{product}.f{hour}.grib2`,

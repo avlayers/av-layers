@@ -101,7 +101,7 @@ async function refuses(run: () => Promise<unknown>, { arrange, error, writes = [
   expect(process.listenerCount('SIGTERM')).toBe(before);
 }
 
-for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['schedule', 'workflow_dispatch'].map(event => ({ model, event, explicit: false,
+for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['repository_dispatch', 'workflow_dispatch'].map(event => ({ model, event, explicit: false,
   name: `skips an already-published ${model} cycle for ${event} before building or writing anything` }))),
 { model: 'gfs', event: 'workflow_dispatch', explicit: true, name: 'skips an explicitly selected published cycle without discovering or rebuilding it' }]) {
   it(name, async () => {
@@ -114,7 +114,7 @@ for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['
     none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, ...(explicit ? [fake.discover] : []));
   });
 }
-it.each(['schedule', 'workflow_dispatch'])('permits an intentional same-cycle replacement for %s', async event => {
+it.each(['repository_dispatch', 'workflow_dispatch'])('permits an intentional same-cycle replacement for %s', async event => {
   vi.stubEnv('GITHUB_EVENT_NAME', event); vi.stubEnv('ALLOW_SAME_CYCLE', 'true'); vi.stubEnv('CYCLE', manifest.cycle);
   fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle]) });
   await planForecast();
@@ -132,7 +132,7 @@ it.each([null, retainedPointer(['2026-10-29T18:00:00Z'])])('plans a discovered n
 });
 it('uses all retained cycles after rollback, including expired entries', async () => {
   fake.pointer.mockResolvedValue({ pointer: retainedPointer(['2026-10-29T18:00:00Z', manifest.cycle]) });
-  vi.stubEnv('GITHUB_EVENT_NAME', 'schedule');
+  vi.stubEnv('GITHUB_EVENT_NAME', 'repository_dispatch');
   quiet('log');
   await planForecast();
   expect(fake.plan).not.toHaveBeenCalled();
@@ -291,9 +291,9 @@ it.each([
   expect(fake.terrain).toHaveBeenCalledOnce();
 });
 
-it.each(MODEL_IDS)('requires a pinned catalog for configured %s scheduled and manual builds', async model => {
+it.each(MODEL_IDS)('requires a pinned catalog for configured %s dispatched and manual builds', async model => {
   vi.stubEnv('MODEL', model);
-  for (const event of ['schedule', 'workflow_dispatch']) {
+  for (const event of ['repository_dispatch', 'workflow_dispatch']) {
     vi.stubEnv('GITHUB_EVENT_NAME', event);
     vi.stubEnv('TERRAIN_CATALOG_REF', '');
     await expect(planForecast()).rejects.toThrow('TERRAIN_CATALOG_REF is required');
@@ -311,11 +311,11 @@ for (const row of [
   { name: 'records planning failure without claiming publication', arrange: () => fake.plan.mockRejectedValueOnce(new Error('Plan does not fit budget')),
     error: 'Plan does not fit budget', writes: [notAttempted], idle: [fake.publish] },
   { name: 'rejects malformed explicit cycles before comparison instead of silently skipping them',
-    arrange: () => { vi.stubEnv('CYCLE', '2026-10-30'); vi.stubEnv('GITHUB_EVENT_NAME', 'schedule'); },
+    arrange: () => { vi.stubEnv('CYCLE', '2026-10-30'); vi.stubEnv('GITHUB_EVENT_NAME', 'repository_dispatch'); },
     error: 'Cycle must', idle: [fake.discover, fake.pointer, fake.plan] },
   { name: 'does not report a successful skip after cancellation during the pointer read', error: 'interrupted', idle: [fake.plan], silent: true,
     arrange: () => {
-      vi.stubEnv('GITHUB_EVENT_NAME', 'schedule');
+      vi.stubEnv('GITHUB_EVENT_NAME', 'repository_dispatch');
       fake.pointer.mockImplementationOnce(async () => { sigterm(); return { pointer: retainedPointer([manifest.cycle]) }; });
     } }
 ] satisfies Refusal[]) it(row.name, () => refuses(planForecast, row));
@@ -630,9 +630,9 @@ for (const row of [
 ] satisfies Refusal[]) it(row.name, () => refuses(() => resumePublication(revision), row));
 
 const repository = 'owner/repo';
-const run = { id: 123, run_attempt: 2, path: '.github/workflows/forecast.yml', head_branch: 'main', head_sha: revision, event: 'schedule', status: 'completed', repository: { full_name: repository }, head_repository: { full_name: repository } };
+const run = { id: 123, run_attempt: 2, path: '.github/workflows/forecast.yml', head_branch: 'main', head_sha: revision, event: 'repository_dispatch', status: 'completed', repository: { full_name: repository }, head_repository: { full_name: repository } };
 it('accepts completed main publisher runs and returns their immutable source revision', () => {
-  for (const event of ['schedule', 'workflow_dispatch', 'repository_dispatch']) expect(forecastArtifactRevision({ ...run, event }, repository, '123')).toBe(revision);
+  for (const event of ['workflow_dispatch', 'repository_dispatch']) expect(forecastArtifactRevision({ ...run, event }, repository, '123')).toBe(revision);
 });
 it('rejects lookalike artifacts from forks, other workflows, refs or uncompleted runs', () => {
   for (const patch of [{ event: 'pull_request' }, { head_branch: 'feature' }, { head_repository: { full_name: 'fork/repo' } }, { path: '.github/workflows/ci.yml' }, { status: 'in_progress' }, { id: 124 }]) {

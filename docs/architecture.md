@@ -47,9 +47,7 @@ source fields and URLs, grids, coverage, capabilities, forecast windows and
 execution. [product.ts](../packages/contracts/src/product.ts) derives selected
 hours, map end, minimum horizon and shard counts. The registry validates unique
 identities and the job budget in [products.ts](../packages/contracts/src/products.ts);
-the Python mask generator reads the same file. `pnpm docs:generate` projects
-any configured cron union into the forecast workflow; every model is currently
-event-driven, so the workflow has no schedule. The
+the Python mask generator reads the same file. The
 [indexed GRIB](../apps/batch/src/indexed-grib/README.md) and
 [split GRIB](../apps/batch/src/split-grib/README.md) adapters bind each model's
 source profile to its format-specific acquisition and decoding.

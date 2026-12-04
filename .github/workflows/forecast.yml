@@ -50,7 +50,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.models.outputs.matrix }}
-      model-parallelism: ${{ steps.models.outputs.model-parallelism }}
       environment: ${{ steps.dispatch.outputs.environment || inputs.environment || 'production' }}
       cycle: ${{ steps.dispatch.outputs.cycle || inputs.cycle || '' }}
     steps:
@@ -67,14 +66,13 @@ jobs:
         id: models
         env:
           MODEL_SELECTION: ${{ steps.dispatch.outputs.model || inputs.model || 'all' }}
-          MODEL_SCHEDULE: ${{ github.event.schedule || '' }}
         run: node --import tsx scripts/workflow-models.ts --forecast
   forecast:
     name: Forecast ${{ matrix.model }}
     needs: select
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.select.outputs.model-parallelism) }}
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     concurrency:
       group: forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}

@@ -115,9 +115,9 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
   expect(report.capacity.workingSet.shardAssembly).toBeGreaterThan(0);
   expect(report.capacity.violations).toEqual([]);
   expect(report.violations).toEqual([]);
-  const eventDriven = product.execution.schedule.length === 0, retained = product.expectedRunsPerDay * 7;
+  const retained = product.expectedRunsPerDay * 7;
   expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: 7, retainedPerModel: retained,
-    retentionBasis: eventDriven ? 'expected-runs' : 'schedule', retainedNumericBytes: retained * report.capacity.numericBytes });
+    retentionBasis: 'expected-runs', retainedNumericBytes: retained * report.capacity.numericBytes });
   expect(report.capacity.tiles).toBeGreaterThan(0);
   expect(report.capacity.tiles).toBeLessThanOrEqual(BUILD_BUDGETS.tiles);
   expect(report.capacity.estimatedPeakBytes).toBeLessThanOrEqual(BUILD_BUDGETS.workingSetBytes);

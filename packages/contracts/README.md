@@ -46,8 +46,7 @@ Browser clients use [`@av/client`](../client/README.md).
 coverage, capabilities, forecast windows and execution. [product.ts](src/product.ts)
 derives selected hours, map end, minimum horizon and shard count.
 [products.ts](src/products.ts) validates the registry and resolves defaults.
-Run `pnpm docs:generate` after configuration changes to update workflow schedules
-and the reference. `terrainSubdivisionFactor` configures whole-domain lift grids.
+Run `pnpm docs:generate` after configuration changes to update the reference. `terrainSubdivisionFactor` configures whole-domain lift grids.
 [layers.ts](src/layers.ts) defines ordered layer IDs, descriptors, default
 surfaces, and palettes,
 and [methods.ts](src/methods.ts) defines method descriptors and required inputs.

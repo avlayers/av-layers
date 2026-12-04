@@ -138,8 +138,6 @@ describe('declarative workflows', () => {
     const caller = record(record(workflow('forecast.yml').jobs).forecast);
     expect(caller.concurrency).toEqual({ group: 'forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
     expect(record(caller.with).parallelism).toBe('${{ matrix.parallelism }}');
-    const selection = list(record(record(workflow('forecast.yml').jobs).select).steps).map(record).find(step => step.id === 'models')!;
-    expect(record(selection.env).MODEL_SCHEDULE).toBe("${{ github.event.schedule || '' }}");
     for (const env of [record(forecast.env), record(shard.env)]) for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) expect(env[key]).toBeUndefined();
     for (const env of [record(forecast.env), record(shard.env)]) for (const key of ['R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'FORECAST_SHARD_CREDENTIAL_KEY']) expect(env[key]).toBeUndefined();
     const shardBuild = list(shard.steps).map(record).find(step => step.run === 'pnpm operations forecast-shard')!;

@@ -151,7 +151,7 @@
         }
       },
       "terrainSubdivisionFactor": 10,
-      "execution": {"zoom": 9, "parallelism": 40, "schedule": []}
+      "execution": {"zoom": 9, "parallelism": 40}
     },
     {
       "modelId": "icon-eu",
@@ -286,7 +286,7 @@
         }
       },
       "terrainSubdivisionFactor": 5,
-      "execution": {"zoom": 10, "parallelism": 40, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 40}
     },
     {
       "modelId": "icon",
@@ -396,7 +396,7 @@
         "derivedSurface": {"pblHeightM": "bulk-richardson"}
       },
       "terrainSubdivisionFactor": 10,
-      "execution": {"zoom": 10, "parallelism": 16, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 16}
     },
     {
       "modelId": "rrfs",
@@ -543,7 +543,7 @@
         }
       },
       "terrainSubdivisionFactor": 2,
-      "execution": {"zoom": 10, "parallelism": 84, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 84}
     },
     {
       "modelId": "av-wrf",
@@ -623,7 +623,7 @@
       },
       "upstream": {"protocol": "wrf-zarr-v3", "provider": "av-wrf", "modelId": "wrf-armenia-3km"},
       "terrainSubdivisionFactor": 1,
-      "execution": {"zoom": 10, "parallelism": 24, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 24}
     },
     {
       "modelId": "wrf-va-1km",
@@ -703,7 +703,7 @@
       },
       "upstream": {"protocol": "wrf-zarr-v3", "provider": "av-wrf", "modelId": "wrf-va-1km"},
       "terrainSubdivisionFactor": 1,
-      "execution": {"zoom": 10, "parallelism": 12, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 12}
     },
     {
       "modelId": "wrf-nz-alps-1p5km",
@@ -786,7 +786,7 @@
       },
       "upstream": {"protocol": "wrf-zarr-v3", "provider": "av-wrf", "modelId": "wrf-nz-alps-1p5km"},
       "terrainSubdivisionFactor": 1,
-      "execution": {"zoom": 10, "parallelism": 12, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 12}
     },
     {
       "modelId": "hrdps",
@@ -912,7 +912,7 @@
         }
       },
       "terrainSubdivisionFactor": 2,
-      "execution": {"zoom": 10, "parallelism": 32, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 32}
     }
   ]
 }
