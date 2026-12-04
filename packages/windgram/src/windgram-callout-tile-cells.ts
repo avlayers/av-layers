@@ -1,7 +1,6 @@
 // Hover-tile cell content for quadrants 1-3: wind, climb, and sky for one reading.
 
 import { formatNumber } from '@av/client';
-import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
 import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
@@ -9,6 +8,7 @@ import {
   compass16,
   convertQuantity,
   fahrenheitToCelsius,
+  formatClimbRate,
   knotsToMps,
   mpsToKnots,
   svgNumber as fmt,
@@ -60,17 +60,6 @@ function classifyClimbLevel(climbMps: number | null): ClimbVisualLevel {
 export function cloudOktasSegments(cloudPercent: number | null): number {
   if (cloudPercent === null || !Number.isFinite(cloudPercent) || cloudPercent <= CLEAR_SKY_MAX_PERCENT) return 0;
   return clamp(Math.ceil(clamp(cloudPercent, 0, 100) / 20), 1, 5);
-}
-
-function formatCompactClimb(mps: number, system: UnitSystem): string {
-  const sign = mps < 0 ? '-' : '+';
-  const abs = Math.abs(mps);
-  if (system === 'imperial') {
-    const fpm = Math.round((abs / FEET_PER_MINUTE_TO_MPS) / 5) * 5;
-    return fpm > 0 ? `${sign}${formatNumber(fpm)} fpm` : '0 fpm';
-  }
-  const rounded = Math.round(abs * 10) / 10;
-  return rounded > 0 ? `${sign}${rounded.toFixed(1)} m/s` : '0.0 m/s';
 }
 
 function formatCompactSpan(metres: number, system: UnitSystem): string {
@@ -289,7 +278,7 @@ export function paintClimbCell(
     setText(climbSub, climbCaption);
     setAttr(climbSub, 'class', climbSubClass);
   } else {
-    setText(climbVal, formatCompactClimb(displayClimbMps, unitSystem));
+    setText(climbVal, formatClimbRate(displayClimbMps, unitSystem));
     const valClass = waveMode === 'up'
       ? 'wg-tile-val is-wave'
       : waveMode === 'down'

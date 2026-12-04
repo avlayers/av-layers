@@ -187,7 +187,7 @@ describe('Windgram physics', () => {
     wave({ lapseCPer1000Ft: -2.9 });
     expect(t.text('tile-climb-sub')).toBe('▲ Model ascent');
     wave({ waveVelocityMps: -1.4 });
-    expect(t.text('tile-climb-val')).toMatch(/^-\d+ fpm$/);
+    expect(t.text('tile-climb-val')).toMatch(/^-\d+ ft\/min$/);
     expect(t.text('tile-climb-sub')).toBe('▼ Model descent');
 
     // d) Supercooled liquid icing (-4 °C, liquid RH >= 94%) vs -35 °C glaciated cirrus.

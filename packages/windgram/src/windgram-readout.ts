@@ -2,8 +2,7 @@
 import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
-import { clamp, compassDegrees, fahrenheitToCelsius, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, type UnitSystem } from './windgram-format.ts';
+import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, type UnitSystem } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -23,15 +22,6 @@ const cloudLabels = {
   humidity: `Inferred cloud layer from profile humidity ≥${CLOUD_RH_THRESHOLD_PERCENT}%`,
   potential: 'Potential cloud base',
 };
-
-function formatClimbRate(mps: number, system: UnitSystem): string {
-  if (system === 'imperial') {
-    const fpm = Math.round((mps / FEET_PER_MINUTE_TO_MPS) / 5) * 5;
-    return fpm > 0 ? `+${formatQuantity(fpm / (1 / FEET_PER_MINUTE_TO_MPS), 'lift', 0, 'imperial').replace(' ft/min', '')} fpm` : '0 fpm';
-  }
-  const rounded = Math.round(mps * 10) / 10;
-  return rounded > 0 ? `+${rounded.toFixed(1)} m/s` : '0.0 m/s';
-}
 
 function hasAdjacentOffsetTransition(view: WindgramView, hourIndex: number, offsetMinutes: number): boolean {
   for (const neighborIdx of [hourIndex - 1, hourIndex + 1]) {
