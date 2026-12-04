@@ -95,8 +95,8 @@ function serviceWorker(): Plugin {
   };
 }
 
-/** gzip budget for the service worker script. Measured 8,957 B in the production build (its API address is longer than the fixture's). */
-const SW_BUDGET_BYTES = 9_000;
+/** gzip budget for the service worker script. Measured 8,998 B built with the production API address, which is longer than the fixture's. */
+const SW_BUDGET_BYTES = 9_050;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',

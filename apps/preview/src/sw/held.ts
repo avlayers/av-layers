@@ -1,4 +1,4 @@
-import { ASSET_CACHE, buildCache, heldBuilds, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, assetKey, buildCache, heldBuilds, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -58,13 +58,14 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   let held: Awaited<ReturnType<typeof heldBuilds>> | null = null;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
-  let loads = 0, assets: Set<string> | null = null;
+  /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
+  let loads = 0, assets: Map<string, string> | null = null;
   // The latest call wins, whichever read finishes first.
   const load = async () => {
     const turn = ++loads, [next, keys] = await Promise.all([heldBuilds(await deps.store(), now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
-    if (turn === loads) { held = next; assets = next.builds.size ? new Set(keys.map(key => key.url)) : new Set(); }
+    if (turn === loads) { held = next; assets = new Map(next.builds.size ? keys.map(key => [assetKey(key.url), key.url]) : []); }
   };
-  let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Set(); });
+  let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Map(); });
 
   /**
    * `request` from the network within `DISCOVERY_WAIT_MS`; `stored` when it fails, takes longer, answers 5xx,
@@ -138,10 +139,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       try { return await deps.fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return notFound(); }
     },
-    holdsAsset: url => assets?.has(url) ?? true,
+    holdsAsset: url => assets?.has(assetKey(url)) ?? true,
     async asset(request) {
       await loading;
-      const hit = assets!.has(request.url) ? await (await deps.caches.open(ASSET_CACHE)).match(request.url, { ignoreVary: true }).catch(() => undefined) : undefined;
+      const stored = assets!.get(assetKey(request.url)), hit = stored ? await (await deps.caches.open(ASSET_CACHE)).match(stored, { ignoreVary: true }).catch(() => undefined) : undefined;
       if (!hit) return deps.fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },

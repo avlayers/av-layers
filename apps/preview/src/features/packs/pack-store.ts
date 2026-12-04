@@ -67,6 +67,11 @@ export const PACK_DATABASE = 'av-packs';
 export const PACK_CHANNEL = 'av-packs';
 /** Basemap, terrain, launch and font files of every pack, by URL. */
 export const ASSET_CACHE = 'av-assets-v1';
+/**
+ * What a map file is stored and matched under: a basemap tile's address without its host's dated version
+ * (`/planet/20261122_124456_pt/8/1/2.pbf`), so a new version neither misses the stored tile nor fetches it again.
+ */
+export const assetKey = (url: string): string => url.replace(/(\/planet\/)\d{8}_\w+\//, '$1');
 /** Marks a stored response the worker serves only when the network does not answer. */
 export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** Marks the worker's own 404 for something the device lacks, so a download never takes it for the API's. */
