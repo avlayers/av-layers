@@ -209,6 +209,16 @@ it('frees the map of a deleted area at once, and keeps what the other area share
   expect(packMap((await db.get('packs', near.id))!)).toBe(true);
 });
 
+it('throws the failure of the planner\'s data, not the stop it caused', async () => {
+  const net = network({ buildId: A, status: url => url.includes('/route-pack?') ? 503 : undefined }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(net.fetchImpl), pack.id, live).then(() => 'stored', (error: Error) => error.message);
+    for (let turn = 0; turn < 200; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect(await result).toContain('503');
+  } finally { vi.useRealTimers(); }
+}, 20_000);
+
 it('stops every lane on the first failure', async () => {
   const net = network({ buildId: A, status: url => url.includes('/lift-') ? 500 : undefined });
   const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);

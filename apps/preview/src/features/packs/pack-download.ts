@@ -16,8 +16,8 @@ const PACK_MODELS = 3;
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput, to the count past which
  * production gained nothing (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
-/** OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
-const API_LANES = { min: 6, max: 12 }, ASSET_LANES = 4, ASSET_TRIES = 3;
+/** The planner's data takes few lanes beside the forecast's: each of its requests is one storage read. OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
+const API_LANES = { min: 6, max: 12 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 /** Stored bytes per raw chunk byte (docs/preview-performance.md). */
@@ -251,7 +251,9 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     if (!response.ok) throw new Error(`${response.status} ${url}`);
     await cache.put(url, response).catch(quota);
   } }));
-  for (const url of plan.extras) work.push({ steps: 1, run: async lane => {
+  // The planner's data: one small stored object a request, so it downloads beside the forecast hours, not ahead of them.
+  const beside: typeof work = [];
+  for (const url of plan.extras) beside.push({ steps: 1, run: async lane => {
     if (await cache.match(url)) return;
     const response = await ask(deps, url, lane);
     if (response.ok) await cache.put(url, response).catch(quota);
@@ -302,7 +304,17 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       } });
     }
   }
-  await pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, signal, async (item, lane) => { await item.run(lane); for (let count = item.steps; count > 0; count--) step(); });
+  // The first failure of either stops both.
+  const both = new AbortController(), stop = () => both.abort(signal.reason), run = async (item: typeof work[number], lane: AbortSignal) => { await item.run(lane); for (let count = item.steps; count > 0; count--) step(); };
+  signal.addEventListener('abort', stop);
+  if (signal.aborted) stop();
+  try {
+    const ended = await Promise.allSettled([pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, both.signal, run), pool(beside, EXTRA_LANES, both.signal, run)].map(done => done.catch((error: unknown) => { both.abort(); throw error; })));
+    signal.throwIfAborted();
+    // The failure itself, not the abort it caused in the other pool.
+    const failed = ended.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (failed.length) throw (failed.find(result => (result.reason as { name?: string } | undefined)?.name !== 'AbortError') ?? failed[0]!).reason;
+  } finally { signal.removeEventListener('abort', stop); }
 }
 
 /** Deletes the stored map files that `needed` does not name by key, under whichever address each is stored. The basemap document stays. */
