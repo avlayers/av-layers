@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureProfileBuild } from '../../../tests/client-point-fixture.ts';
-import { mountWindgram } from './dom.ts';
+import { mountWindgram } from './windgram-dom.ts';
 import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
-import { createPointForecast, readWindgram, type SiteForecast } from './model.ts';
-import { findBestSoaringDayKey, formatDayWindowLabel, resolveStitchedDayWindow } from './point-view-mode.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramSvg } from './svg.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { localDateKey, type SiteForecast } from './internal-meteo.ts';
+import { findBestSoaringDayKey, resolveStitchedDayWindow } from './point-view-mode.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
-import { add, dateView, dayView, fakeDocument, forecastOf, level, merged, set, siteTerrain, stitchedView, tile, yAt } from '../../../tests/windgram-harness.ts';
+import { add, dateView, dayView, fakeDocument, forecastOf, level, merged, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { heightToY } from './windgram-vertical.ts';
 
 describe('Stitched windgram', () => {
   it('stitches 3 daylight panels with zero plotHeight/plotWidth shrinkage, midnight isolation, interact-only hover, and chip-free bar controls', () => {
@@ -22,7 +24,6 @@ describe('Stitched windgram', () => {
     expect(allDays.length).toBeGreaterThanOrEqual(3);
     const win3 = resolveStitchedDayWindow(allDays, { focusDayKey: allDays[0] });
     expect(win3.windowDays).toHaveLength(3);
-    expect(formatDayWindowLabel(win3.windowDays)).toContain('–');
 
     const hoursByDay = new Map(allDays.map(d => [d, site.hours.filter(h => h.validAt.startsWith(d)).map(h => ({ validAt: h.validAt }))]));
     const fhMap = new Map(site.hours.map(h => [h.validAt, {
@@ -34,7 +35,7 @@ describe('Stitched windgram', () => {
     const size = { widthPx: 620, heightPx: 320 };
     const oneDay = dateView(site, allDays[0], size);
     const threeDay = stitchedView(site, { ...size, heightRange: 'soaring', dateKeys: win3.windowDays, selectedDateKey: allDays[0], bestDateKey: allDays[1] });
-    const internal = sceneData(threeDay);
+    const internal = threeDay;
     // The stitched view keeps the 1-day plot geometry.
     expect([threeDay.plotHeight, threeDay.plotWidth, threeDay.top, threeDay.bottom]).toEqual([oneDay.plotHeight, oneDay.plotWidth, oneDay.top, oneDay.bottom]);
     expect(internal.dayPanels).toHaveLength(3);
@@ -49,30 +50,27 @@ describe('Stitched windgram', () => {
     // Usable lift path has one M subpath per day.
     expect(internal.series.find(s => s.key === 'usableLiftTopM')?.path.match(/M/g)).toHaveLength(3);
 
-    // 3-Day default, first-day window even with Day 4 selected, chip-free bar, hidden resting cursor, 1d <-> 3d, stable SVG within the window.
+    // 3-Day default, first-day window even with Day 4 selected, a bar of Models and key only, hidden resting cursor, 1d <-> 3d from the host, stable SVG within the window.
     const owner = fakeDocument(Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: '300px' }) }));
     const root = owner.createElement('div');
     const onViewModeChange = vi.fn(), onVisibleDaysChange = vi.fn();
-    const update = renderPointWindgram(root as unknown as HTMLElement, { frames }, build, {
-      point, frameId: frames[12].id, unitSystem: 'metric', onFrame: vi.fn(), onViewModeChange, onVisibleDaysChange,
-    });
+    const options = (viewMode?: '1d' | '3d') => ({ point, frameId: frames[12].id, unitSystem: 'metric' as const, onFrame: vi.fn(), onViewModeChange, onVisibleDaysChange, viewMode });
+    const update = renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options());
     const bar = visit(root).find(el => el.className === 'av-windgram-bar')!;
-    expect(bar.children).toHaveLength(2);
-    const barText = visit(bar).map(el => el.textContent).join(' ');
-    for (const label of ['1-Day', '3-Day']) expect(barText).toContain(label);
-    for (const label of ['Sfc ', 'Cloud ']) expect(barText).not.toContain(label);
+    expect(bar.getAttribute('data-day-views')).toBe('');
+    expect(bar.children.map(el => el.className)).toEqual(['wg-chip is-alt', 'wg-models-btn', 'av-windgram-key-pop']);
     const host = visit(root).find(el => el.className === 'av-windgram-host')!;
     expect(host.innerHTML).toContain('windgram-stitched');
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith(win3.windowDays);
     expect(host.innerHTML).toContain('data-windgram-cursor="" visibility="hidden"');
 
-    const button = (view: string) => visit(bar).find(el => el.getAttribute('data-point-view') === view)!;
-    button('1d').dispatchEvent(new Event('click'));
-    expect(onViewModeChange).toHaveBeenCalledExactlyOnceWith('1d');
+    // The host picks the day view; 1-Day publishes its one day so the timeline can frame it.
+    renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options('1d'));
     expect(host.innerHTML).not.toContain('windgram-stitched');
-    button('3d').dispatchEvent(new Event('click'));
-    expect(onViewModeChange).toHaveBeenLastCalledWith('3d');
+    expect(onVisibleDaysChange).toHaveBeenLastCalledWith([localDateKey(frames[12].validTime, 'America/New_York')]);
+    renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options('3d'));
     expect(host.innerHTML).toContain('windgram-stitched');
+    expect(onViewModeChange).not.toHaveBeenCalled();
 
     // Back on Day 1, selecting Day 2 inside the same window does not rebuild the SVG.
     update(frames[0].id);
@@ -95,8 +93,8 @@ describe('Stitched windgram', () => {
     gapFrame.profile.levels = [level(880, 1000, 8, -5, 14, 0, -18), level(750, null, 2, -8, 15, 0, -18), level(620, 4000, -8, -18, 18, 0, -18)];
     const gapView = dayView(forecastOf(build, point, [gapFrame]), { heightRange: 'full' });
     expect(readWindgram(gapView, 0, 2500).waveVelocityMps).toBeNull();
-    const y2500 = yAt(gapView, 2500);
-    for (const field of sceneData(gapView).fields.filter(f => f.className.startsWith('wg-wave-'))) {
+    const y2500 = heightToY(gapView, 2500);
+    for (const field of gapView.fields.filter(f => f.className.startsWith('wg-wave-'))) {
       for (const ring of field.path.split('Z').filter(Boolean)) {
         const ys = [...ring.matchAll(/[ML][-\d.]+\s+([-\d.]+)/g)].map(m => Number(m[1]));
         if (ys.length) expect(y2500 > Math.min(...ys) + 1 && y2500 < Math.max(...ys) - 1).toBe(false);
@@ -133,20 +131,19 @@ describe('Stitched windgram', () => {
     const srEl = new FakeElement('p');
     srEl.id = 'dst-sr';
     const dstChart = mountWindgram(new FakeElement('div') as unknown as HTMLElement, {
-      view: dayView(nySite, { compact: true }), idPrefix: 'dst', readout: srEl as unknown as HTMLElement, selectedValidAt: '2026-11-01T06:00:00.000Z',
+      view: dayView(nySite), idPrefix: 'dst', readout: srEl as unknown as HTMLElement, selectedValidAt: '2026-11-01T06:00:00.000Z',
     });
     expect(srEl.textContent).toContain('01:00 EST (06:00 UTC)');
     dstChart.dispose();
 
-    // 4) RRFS f018 missing omega in isolation or beside f021 never claims 'not published for this model'.
+    // 4) RRFS f018 missing omega reads the same in isolation and beside f021.
     const rrfs = fixture([18, 21], 2);
     rrfs.build.manifest.model = 'rrfs';
     rrfs.profile.frames[0].profile.levels = rrfs.profile.frames[0].profile.levels.map(l => ({ ...l, omegaPaS: null }));
     rrfs.profile.frames[1].profile.levels = rrfs.profile.frames[1].profile.levels.map(l => ({ ...l, omegaPaS: -1.5 }));
     const rrfsFrames = merged(rrfs);
-    const omegaReason = (site: SiteForecast) => readWindgram(dayView(site, { compact: true }), 0, 1800).verticalVelocityUnavailableReason;
+    const omegaReason = (site: SiteForecast) => readWindgram(dayView(site), 0, 1800).verticalVelocityUnavailableReason;
     const isolatedReason = omegaReason(createPointForecast(rrfs.build, point)([rrfs.build.manifest.frames[0]], new Map([[rrfsFrames[0].id, rrfsFrames[0]]])));
-    expect(isolatedReason).not.toContain('not published for this model');
     expect(omegaReason(forecastOf(rrfs.build, point, rrfsFrames))).toBe(isolatedReason);
 
     // 5) Stitched empty-panel ticks match whether a shifted-alignment run opens after an earlier run or fresh.
@@ -157,7 +154,7 @@ describe('Stitched windgram', () => {
       runBuild.manifest.cycle = cycleIso;
       runBuild.manifest.frames = hours.map(h => ({ id: `f${String(h).padStart(3, '0')}`, validTime: iso(h), intervalStart: iso(h - 3), intervalEnd: iso(h) }));
       const site = forecastOf(runBuild, at, runBuild.manifest.frames.map(fr => ({ ...profile.frames[0], ...fr })));
-      const scene = sceneData(stitchedView(site, { compact: true, widthPx: 420, heightPx: 280, dateKeys: ['2026-11-23', '2026-11-24', '2026-11-25'] }));
+      const scene = stitchedView(site, { widthPx: 420, heightPx: 280, dateKeys: ['2026-11-23', '2026-11-24', '2026-11-25'] });
       return scene.dayPanels![0].visibleAxisIndices.map(i => scene.timeAxis[i].label);
     };
     expect(runTicks('2026-11-24T06:00:00.000Z', [2, 5, 8, 11, 14, 17])).toEqual(['9a', '12p', '3p']); // aligned to 08Z

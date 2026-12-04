@@ -1,4 +1,6 @@
 import pRetry from 'p-retry';
+import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
+import { WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec, RequestPriority } from './client-request-scheduler.ts';
@@ -15,15 +17,14 @@ export interface WindTransportOptions {
 }
 
 /**
- * Spans stay inside aligned stripes: the largest power of two of tiles, at most 64 (the API's span
- * limit), whose bytes fit `MAX_SPAN_BYTES`. Stripes divide the 512-entry page, so a span URL
+ * Spans stay inside aligned stripes: the largest power of two of tiles, at most the API's
+ * `WIND_SPAN_MAX_TILES`, whose bytes fit `WIND_SPAN_MAX_BYTES`. Stripes divide the 512-entry page, so a span URL
  * depends only on which tiles of its stripe a view needs. A foreground load keeps up to 12 requests
  * in flight and a background one 4, under the scheduler's 24 active and 64 queued.
  */
-const MAX_SPAN_BYTES = 1024 * 1024, MAX_SPAN_TILES = 64, FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
+const FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
 /** Tiles per aligned span stripe for chunks of `bytes` bytes. */
-export const spanStripe = (bytes: number): number => 2 ** Math.floor(Math.log2(Math.max(1, Math.min(MAX_SPAN_TILES, Math.floor(MAX_SPAN_BYTES / bytes)))));
-const REQUEST_TIMEOUT_MS = 15_000;
+export const spanStripe = (bytes: number): number => 2 ** Math.floor(Math.log2(Math.max(1, Math.min(WIND_SPAN_MAX_TILES, Math.floor(WIND_SPAN_MAX_BYTES / bytes)))));
 /** Cancel reason for a queued request moved behind newer work; it re-runs without spending a retry. */
 const DEMOTED_REQUEST = new Error('Demoted wind request');
 
@@ -256,7 +257,7 @@ export class WindTransport implements WindOwner {
         throw error;
       }
     }
-    const reqCtrl = new AbortController(), timer = setTimeout(() => reqCtrl.abort(new DOMException('Numeric request timed out', 'TimeoutError')), REQUEST_TIMEOUT_MS);
+    const reqCtrl = new AbortController(), timer = setTimeout(() => reqCtrl.abort(new DOMException('Numeric request timed out', 'TimeoutError')), DEFAULT_REQUEST_TIMEOUT_MS);
     const reqSig = AbortSignal.any([attemptSignal, reqCtrl.signal]);
     let handle: ForecastRequestHandle | undefined;
     let demoted = false;
@@ -279,7 +280,7 @@ export class WindTransport implements WindOwner {
       if (targets.length > 1 && res.status === 404) { await res.body?.cancel(); return 'retry-single'; }
       if (res.status === 409) { await res.body?.cancel(); return 'product-unavailable'; }
       if (res.status === 404) { await res.body?.cancel(); return null; }
-      if (res.status === 502 || res.status === 503 || res.status === 504) { await res.body?.cancel(); throw new WindTransientError(`Transient numeric response ${res.status}`); }
+      if (isTransientStatus(res.status)) { await res.body?.cancel(); throw new WindTransientError(`Transient numeric response ${res.status}`); }
       if (!res.ok || res.headers.get('content-type')?.split(';')[0] !== type) { await res.body?.cancel(); throw new Error('Invalid numeric response'); }
       const declared = res.headers.get('content-length'), identity = (res.headers.get('content-encoding') ?? 'identity') === 'identity';
       if (declared !== null && identity && (!/^\d+$/.test(declared) || Number(declared) > limit)) { await res.body?.cancel(); throw new Error('Numeric response exceeds budget'); }
@@ -303,7 +304,7 @@ export class WindTransport implements WindOwner {
           }
         }
       } finally { reqSig.removeEventListener('abort', abort); await (cancellation ?? reader.cancel().catch(() => {})); reader.releaseLock(); }
-      if (declared !== null && (res.headers.get('content-encoding') ?? 'identity') === 'identity' && used !== Number(declared)) throw new Error('Numeric response length mismatch');
+      if (declared !== null && identity && used !== Number(declared)) throw new Error('Numeric response length mismatch');
       this.cache.clearFailure(url);
       return used;
     } catch (error) {

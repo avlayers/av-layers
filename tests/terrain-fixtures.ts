@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { dataIdentity, encodeJson, sha256, TERRAIN_PACKING, TERRAIN_SOURCE, type TerrainAsset, type TerrainCatalog } from './contract.js';
-import type { ObjectStorage } from '../storage.js';
+import { dataIdentity, encodeJson, TERRAIN_PACKING, TERRAIN_SOURCE, type TerrainAsset, type TerrainCatalog } from '../apps/batch/src/terrain/contract.js';
+import { sha256 } from '../apps/batch/src/local-file.js';
+import type { ObjectStorage } from '../apps/batch/src/storage.js';
 
 export function terrainCatalogFixture(): TerrainCatalog {
   const catalog = {

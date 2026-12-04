@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
 import type { UnitSystem } from '@av/client';
-import { fieldButton, weatherChannel, type WeatherChannelKey } from '../../layers/channels';
+import { fieldButton, WEATHER_CHANNELS, type WeatherChannelKey } from '../../layers/channels';
 import { liftLayerFor } from '../../layers/registry';
 import { THEME_OPTIONS } from '../../themes/registry';
 import { controlsDisabled } from '../forecast/forecast-model';
@@ -9,10 +9,10 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import { register } from '../../app/dismiss-stack';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
-import { compactWindHeight, type WindHeight, type WindStatus } from '../wind/wind-model';
+import { compactWindHeight, windStopLabel, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { fieldNotes, legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
+import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 
@@ -42,10 +42,10 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   const available = (field: Field) => forecast.layers.some(option => option.id === field);
   const card = inspected ? fieldButton(inspected) : null;
   const shownField = rowField(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
-  const linesHere = !notes.convergence ? 'No lines on this model' : notes.linesBlocked ?? null;
+  const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
-    const channel = weatherChannel(key), blocked = key === 'wind' && !wind.supported ? NO_WIND : null;
+    const channel = WEATHER_CHANNELS[key], blocked = key === 'wind' && !wind.supported ? NO_WIND : null;
     const shown = on && !intent.peeking && !blocked && !disabled, state = shown ? channelStatus[key] : undefined;
     return (
       <button
@@ -83,7 +83,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
               class="layer-button" data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-label={record.title}
               aria-description={away ? notes.field : undefined}
-              aria-keyshortcuts={field === 'star-rating' ? 'K' : record.shortcut} disabled={disabled}
+              aria-keyshortcuts={record.shortcut} disabled={disabled}
               onPointerEnter={event => { if (event.pointerType === 'touch') return; clearLeave(); if (has) commands.prepareLayer(field); setInspected(field); }}
               onPointerLeave={event => { if (event.pointerType !== 'touch') { clearLeave(); leave.current = setTimeout(() => setInspected(null), 150); } }}
               onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setInspected(field); }}
@@ -118,8 +118,8 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
           <Glyph id="more" width={18} height={4} />
         </summary>
         <div class="more-pop glass" role="group" aria-label="More overlays and settings">
-          {switchRow('toggle-isobars', weatherChannel('isobars').shortLabel, weatherChannel('isobars').glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
-          {switchRow('toggle-convergence-lines', weatherChannel('convergenceLines').shortLabel, weatherChannel('convergenceLines').glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
+          {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
+          {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
           {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, convergenceIdle ?? (available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION), () => commands.setTerrainWave(!intent.terrainWave))}
           {switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, convergenceIdle, () => commands.setAscentOnly(!intent.ascentOnly))}
           <div class="more-row" role="group" aria-label="Wind style">
@@ -158,7 +158,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
         <div class="topbar-hover-card glass field-row-card" role="status" aria-live="polite">
           <div class="hover-card-head">
             <span class="hover-card-title">{card.title}</span>
-            {inspected === 'star-rating' ? <kbd class="hover-card-kbd">K</kbd> : card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
+            {card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
           </div>
           <p class="hover-card-detail">{card.detail(intent.theme)}</p>
           {inspected === shownField && !available(inspected) && notes.field ? <p class="hover-card-detail hover-card-blocked">{notes.field}</p> : null}
@@ -203,7 +203,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
     <details id="wind-height" class="wind-height pop" data-dimmed={active && supported ? undefined : ''}>
-      <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${label} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
+      <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${windStopLabel(height, units)} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
         <Glyph id="wind-mini" width={17} height={13} stroke-width="1.5" stroke-linejoin={undefined} />

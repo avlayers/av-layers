@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { restoreTerrainCheckpoint, writeTerrainCheckpoint, TERRAIN_CHECKPOINT_CELLS } from './checkpoint.js';
-import { TerrainTestStorage } from './test-fixtures.js';
+import { TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 
 const identity = 'a'.repeat(64), window = { identity, firstCell: 0, count: 3 };
 const key = `terrain/checkpoints/${identity}/w0.bin`;

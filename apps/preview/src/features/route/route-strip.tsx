@@ -11,15 +11,13 @@ import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading'
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 
-export type { RouteProfile };
-
 /** How much of the strip shows: the head, the head and the profile, or a taller profile. */
 export type Sheet = 'peek' | 'half' | 'full';
 /** The size button steps large, small, min and round again. */
 const NEXT_SHEET: Readonly<Record<Sheet, Sheet>> = { full: 'half', half: 'peek', peek: 'full' };
 const SHEET_WORD: Readonly<Record<Sheet, string>> = { full: 'large', half: 'small', peek: 'hidden' };
 
-interface RouteActions {
+export interface RouteActions {
   undo(): void;
   draw(): void;
   add(): void;
@@ -37,7 +35,6 @@ interface RouteActions {
   startAt(id: string): void;
   close(): void;
   hint(text: string): void;
-  link(): string;
   /** The turnpoints with names and ground heights, for export. */
   waypoints(): Promise<Waypoint[]>;
 }
@@ -67,7 +64,7 @@ interface StripProps {
 interface Hours {
   readonly day: string | null;
   readonly days: readonly { key: string; weekday: number; frame: string }[];
-  readonly hours: readonly { frame: string; hour: number }[];
+  readonly hours: readonly { frame: string; hour: number; minute: number }[];
 }
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -76,7 +73,8 @@ async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void>
   const points = actions.waypoints(), { download, routeFile } = await import('./route-export');
   download(routeFile(format, await points));
 }
-const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / 1.609344)} mph` : `${kmh} km/h`;
+const MPH = 1.609344;
+const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
 
 type GlyphId = Parameters<typeof Glyph>[0]['id'];
 /** The head's badge for a verdict: a glyph, a figure where one helps, a tone, and the words for a screen reader. */
@@ -136,7 +134,7 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
           aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${badge ? `${badge.label}, ` : ''}${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
-          {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
+          {badge ? <span class="route-verdict" data-tone={badge.tone} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
         </button>
@@ -194,11 +192,13 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
       <div class="route-hour-chips" ref={row}>
         {hours.hours.map((item, i) => {
           const met = conditions?.[i]?.condition, hazard = conditions?.[i]?.hazard;
+          // Whole hours read `14`; a zone off the hour (India, central Australia) reads `14:30`.
+          const hour = String(item.hour).padStart(2, '0'), time = `${hour}:${String(item.minute).padStart(2, '0')}`;
           return (
             <button key={item.frame} type="button" class="route-hour-chip" aria-pressed={item.frame === selected}
               data-condition={met ?? undefined} data-hazard={hazard && met !== 'hazard' ? '' : undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
-              aria-label={`Start ${String(item.hour).padStart(2, '0')}:00${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}${hazard && met !== 'hazard' ? ', hazard on part' : ''}`}
-              onClick={() => onStart(item.frame)}>{String(item.hour).padStart(2, '0')}</button>
+              aria-label={`Start ${time}${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}${hazard && met !== 'hazard' ? ', hazard on part' : ''}`}
+              onClick={() => onStart(item.frame)}>{item.minute ? time : hour}</button>
           );
         })}
       </div>
@@ -212,8 +212,8 @@ function Download({ actions }: { actions: RouteActions }) {
   const [qr, setQr] = useState<string | null>(null);
   const opened = (event: Event) => {
     if (!(event.currentTarget as HTMLDetailsElement).open) return;
-    const link = actions.link();
-    void import('./route-export').then(({ linkQrSvg }) => setQr(linkQrSvg(link) ?? ''));
+    const link = location.href;
+    void import('./route-export').then(({ qrSvg }) => setQr(qrSvg(link) ?? ''));
   };
   return (
     <details class="pop route-menu" onToggle={opened}>
@@ -227,7 +227,7 @@ function Download({ actions }: { actions: RouteActions }) {
         <hr />
         {qr ? <img class="route-qr" alt="Route link QR code" width="176" height="176" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} /> : null}
         <button type="button" data-dismiss onClick={() => {
-          void navigator.clipboard?.writeText(actions.link()).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
+          void navigator.clipboard?.writeText(location.href).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
         }}><Glyph id="copy" width={16} height={16} />Copy link</button>
         <hr />
         <XcTrack actions={actions} />
@@ -261,9 +261,9 @@ function XcTrack({ actions }: { actions: RouteActions }) {
   useEffect(() => { button.current?.scrollIntoView({ block: 'nearest' }); }, [open, qr, link]);
   const qrFirst = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches || /iPhone|iPad|iPod/.test(navigator.userAgent);
   const prepare = async (withQr: boolean) => {
-    const waypoints = actions.waypoints(), { xctrackLink, xctrackQrSvg } = await import('./route-export'), points = await waypoints;
+    const waypoints = actions.waypoints(), { qrSvg, xctrackLink, xctrackQrText } = await import('./route-export'), points = await waypoints;
     setLink(xctrackLink(points));
-    if (withQr) setQr(xctrackQrSvg(points) ?? '');
+    if (withQr) setQr(qrSvg(xctrackQrText(points)) ?? '');
   };
   const share = async () => {
     const [{ routeFile }, points] = await Promise.all([import('./route-export'), actions.waypoints()]);
@@ -276,8 +276,7 @@ function XcTrack({ actions }: { actions: RouteActions }) {
       {open ? (
         <div class="route-xctrack">
           {qr ? <img class="route-qr" alt="XCTrack task QR code" width="200" height="200" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
-            : qr === '' ? <p class="route-pop-note">Too many turnpoints for a QR code</p> : null}
-          {qr ? <p class="route-pop-note">Scan in XCTrack</p> : null}
+            : qr === '' ? <p class="route-pop-note">Too many turnpoints</p> : null}
           {!qrFirst && link ? <a class="route-pop-action" href={link} target="_blank" rel="noopener noreferrer">Open in XCTrack</a> : null}
           {!qrFirst ? <button type="button" class="route-pop-action" onClick={() => void share()}>Share .xctsk</button> : null}
           {!qrFirst && qr === null ? <button type="button" class="route-pop-action" onClick={() => void prepare(true)}>QR code</button> : null}
@@ -292,7 +291,6 @@ function XcTrack({ actions }: { actions: RouteActions }) {
 
 /** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
 const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40], imperial: [10, 12, 15, 20, 25] };
-const MPH = 1.609344;
 
 /** Cruise speed: presets in a row, and − / + a shown unit for the rest. */
 function Speed({ kmh, units, onSpeed }: { kmh: number; units: UnitSystem; onSpeed(kmh: number): void }) {

@@ -56,7 +56,7 @@ describe('timeReadout', () => {
     const build = fixtureBuild(), frames = build.manifest.frames.filter(frame => frame.id);
     const forecast = { build, selectedFrame: frames[1]!.id!, expired: false, timeZone: 'UTC' };
     expect(timeReadout(forecast)).toMatchObject({ index: 1, count: frames.length, stamp: expect.stringMatching(/^Selected · /) });
-    expect(timeReadout({ ...forecast, build: null, expired: true })).toEqual({ index: 0, count: 0, stamp: 'Build expired; overlay removed' });
+    expect(timeReadout({ ...forecast, build: null, expired: true })).toEqual({ index: 0, count: 0, stamp: 'Forecast expired' });
   });
 });
 

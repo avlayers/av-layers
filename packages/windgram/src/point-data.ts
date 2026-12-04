@@ -1,7 +1,8 @@
 // Converts loaded point frames into the forecast, day calendar, and status flags the panel renders.
 
 import type { PinnedBuild, PointFrame, PointSeries, PointTerrain, pointLiftExpectation } from '@av/client';
-import type { createPointForecast, SiteForecast } from './model.ts';
+import type { createPointForecast } from './from-av-profile.ts';
+import type { SiteForecast } from './internal-meteo.ts';
 import { groupFrames, type Calendar } from './point-calendar.ts';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
 

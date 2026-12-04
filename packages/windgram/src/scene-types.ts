@@ -1,6 +1,5 @@
 import type { UnitSystem } from './windgram-format.ts';
 
-export const windgramScene = Symbol('WindgramView');
 export interface WindgramHour {
   readonly validAt: string;
   readonly label: string;
@@ -9,7 +8,6 @@ export interface WindgramHour {
   readonly usableLiftTopM: number | null;
   readonly thermalVelocityMps: number | null;
 }
-/** Create with buildWindgramView; retain the returned object for rendering and inspection. */
 export interface WindgramLayout {
   readonly unitSystem: UnitSystem;
   readonly timeZone: string;
@@ -24,13 +22,8 @@ export interface WindgramLayout {
   readonly columnWidth: number;
   readonly floorM: number;
   readonly topM: number;
-  readonly compact: boolean;
   /** Selected hour from which keyboard inspection begins. */
   selectedHourIndex: number;
-}
-export interface WindgramView extends WindgramLayout {
-  readonly [windgramScene]: true;
-  readonly hours: readonly WindgramHour[];
 }
 export interface WindgramHourFilterOptions {
   timeZone: string;
@@ -41,11 +34,8 @@ export interface WindgramOptions extends WindgramHourFilterOptions {
   widthPx?: number;
   /** Maximum rendered chart height, including the axes. */
   heightPx?: number;
-  compact?: boolean;
   /** Vertical extent; single-day charts retain sunrise through sunset. */
   heightRange?: 'soaring' | 'full';
-  /** Pluggable background field mode ('hybrid-climb' default, 'lapse' classic environmental lapse rate). */
-  fieldMode?: import('./windgram-atmosphere.ts').WindgramFieldMode;
 }
 export type SkyCoverageCode = 'CLR' | 'FEW' | 'SCT' | 'BKN' | 'OVC';
 
@@ -132,8 +122,4 @@ export interface WindgramReading {
     surfaceToTopShearMps: number | null;
     maxDepartureFromSurfaceMps?: number | null;
   } | null;
-}
-export interface WindgramSvgOptions {
-  idPrefix?: string;
-  calloutVariant?: import('./windgram-callout.ts').WindgramCalloutVariant;
 }

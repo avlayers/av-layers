@@ -35,16 +35,16 @@ codeblocks; larger sets decode the whole image with OpenJPEG's WASM build and ga
 decode of a shard's millions of cells is about 200x slower.
 Object reads try the configured `mirrorUrlTemplates` first (ECCC's HPFX
 server, same path as Datamart). Each object gets one mirror try, decode
-included, with a 10 s timeout; any failure reads it from `urlTemplate`, which
-keeps its own retries with a 60 s timeout per object. A session stops using a mirror once it has failed three
+included; any failure reads it from `urlTemplate`, which keeps its own retries
+([timeouts](acquire.ts)). A session stops using a mirror once it has failed three
 objects and more than a fifth of its tries. Receipts and the cache key keep the
 primary URL, and run discovery probes only the primary.
-`fetchConcurrency` sets object reads in flight per frame (12 for HRDPS); JPEG
-2000 decodes stay capped by the four-worker decoder pool. Shard logs report
+`fetchConcurrency` sets object reads in flight per frame; JPEG 2000 decodes
+stay capped by the decoder pool. Shard logs report
 `downloadMs`, `decodeMs`, bytes, retries and mirror counts beside `phasesMs`.
 
 [native-grid.ts](native-grid.ts) maps active output cells to the nearest native
-cell on the sphere within `nativeGrid.maxMappingDistanceM` (default 10 km). A session reads `CLAT` and `CLON` once, validates the configured
+cell on the sphere within `nativeGrid.maxMappingDistanceM`. A session reads `CLAT` and `CLON` once, validates the configured
 mesh identity, then reuses one donor per output column across terrain, half-level
 heights, weather and statistical companions. Unmapped cells fail acquisition.
 Frame receipts retain coordinate object hashes, mesh identity and the donor-map

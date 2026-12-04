@@ -39,9 +39,9 @@ export const frameSchema = z.object({ id: key, validTime: timestamp, intervalSta
  */
 export const artifactSchema = z.object({ layer: layerIdSchema, frame: key, tilesKey: key, tilesSha256: sha256,
   maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM).optional() });
-export const methodIdentitySchema = z.object({ id: key, hash: sha256 });
-export const coverageReferenceSchema = z.object({ id: key, hash: sha256, maskKey: key, maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM) });
-export const publicationShape = {
+const methodIdentitySchema = z.object({ id: key, hash: sha256 });
+const coverageReferenceSchema = z.object({ id: key, hash: sha256, maskKey: key, maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM) });
+const publicationShape = {
   descriptors: descriptorSchema, recipe: recipeIdentitySchema, model: modelIdSchema,
   buildId: key, cycle: timestamp, createdAt: timestamp, expiresAt: timestamp, method: methodIdentitySchema,
   frames: z.array(frameSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES), layers: z.array(layerIdSchema).min(1).max(LAYER_IDS.length),
@@ -64,15 +64,14 @@ export const provenanceSchema = z.strictObject({
   version: z.literal(2), ...provenanceDescription,
   frames: z.array(provenanceFrameReferenceSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES)
 });
-export const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
-const hasLatest = (p: { latestBuildId: string; retained: { buildId: string }[] }) => p.retained.some(b => b.buildId === p.latestBuildId);
-export const modelPointerSchema = z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key, retained: z.array(retainedBuildSchema).min(1).max(MAX_RETAINED_BUILDS) }).refine(hasLatest, { message: 'latest build must be retained' });
-export const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().int().positive().max(1024 * 1024) });
-export const storedModelPointerSchema = z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key,
-  retained: z.array(retainedBuildSchema.extend({ mapData: mapDataReferenceSchema.optional() })).min(1).max(MAX_RETAINED_BUILDS)
-}).refine(hasLatest, { message: 'latest build must be retained' });
+const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
+const pointerSchema = <T extends typeof retainedBuildSchema>(retained: T) => z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key,
+  retained: z.array(retained).min(1).max(MAX_RETAINED_BUILDS) }).refine(p => p.retained.some(b => b.buildId === p.latestBuildId), { message: 'latest build must be retained' });
+export const modelPointerSchema = pointerSchema(retainedBuildSchema);
+const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().int().positive().max(1024 * 1024) });
+export const storedModelPointerSchema = pointerSchema(retainedBuildSchema.extend({ mapData: mapDataReferenceSchema.optional() }));
 export type StoredModelPointer = z.infer<typeof storedModelPointerSchema>;
-export const freshnessSchema = z.object({
+const freshnessSchema = z.object({
   ageSeconds: z.number(),
   expiresAt: z.string(),
   cycle: z.string().optional(),
@@ -83,7 +82,7 @@ export const freshnessSchema = z.object({
   horizonExhausted: z.boolean().optional()
 });
 export type ModelPointer = z.infer<typeof modelPointerSchema>;
-export type FreshnessSummary = z.infer<typeof freshnessSchema>;
+type FreshnessSummary = z.infer<typeof freshnessSchema>;
 
 const safePositive = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const safeNonnegative = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -91,7 +90,7 @@ const shardSchema = z.strictObject({
   firstBlock: safeNonnegative, blockCount: safePositive, storedCells: safePositive,
   bytes: safePositive.max(64 * 1024 * 1024), key, sha256
 });
-export const frameGroupShardSchema = shardSchema.extend({
+const frameGroupShardSchema = shardSchema.extend({
   group: safeNonnegative, firstFrame: safeNonnegative, frameCount: safePositive, blockShard: safeNonnegative
 });
 const sampleV5Base = {
@@ -141,8 +140,9 @@ export const manifestV5Schema = manifestV5BaseSchema.superRefine((manifest, ctx)
   catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid v5 manifest' }); }
 });
 export type ManifestV5 = z.infer<typeof manifestV5Schema>;
-export const latestV5Schema = z.object({ pointer: modelPointerSchema, manifest: manifestV5Schema.optional(), templates: z.record(z.string(), z.string()).optional(), freshness: freshnessSchema });
 export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.unknown().optional(), templates: z.record(z.string(), z.string()).optional(), freshness: freshnessSchema });
+/** @internal */
+export const latestV5Schema = clientLatestSchema.extend({ manifest: manifestV5Schema.optional() });
 
 const sampleValueV5Schema = z.strictObject({ value: z.number().finite().nullable(), status: sampleStatusSchema,
   support: z.number().int(), interpolated: z.boolean(), surfaceId: modelIdSchema });
@@ -169,7 +169,7 @@ export const sampleResponseV5Schema = z.strictObject({
 const catalogBoundsSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90),
   z.number().min(-180).max(180), z.number().min(-90).max(90)]).refine(([, south, , north]) => south <= north);
 
-export const catalogModelSchema = z.object({
+const catalogModelSchema = z.object({
   model: modelIdSchema,
   label: z.string().optional(),
   nominalDxMeters: z.number().int().positive().optional(),

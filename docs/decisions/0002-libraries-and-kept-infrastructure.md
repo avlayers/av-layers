@@ -17,7 +17,6 @@ Adopted:
 | API serving caches (entries, bytes, absolute expiry) | `lru-cache` 11 | `apps/api/src/resources.ts` `ByteCache`; batch validation and terrain caches |
 | Retries with backoff, predicates and cancellation | `p-retry` 9 | batch source, R2, NOAA and terrain transports; publication and smoke scripts; browser wind and raster reads. Loops that retry every failure pass errors through `apps/batch/src/retriable.ts`, because p-retry stops on unrecognised `TypeError`s and non-Error throws |
 | Conditional requests (`If-None-Match`, weak comparison) | `fresh` | `apps/api/src/http.ts` `finish()` |
-| R2 object listing | `paginateListObjectsV2` | `apps/batch/src/storage.ts`, with our page budget and repeated-token check |
 | Unused files, exports and dependencies | `knip` | `pnpm knip`, part of `pnpm verify` |
 | Screenshot parity | `pixelmatch`, `pngjs` | `scripts/visual-check.ts` |
 
@@ -28,6 +27,7 @@ Kept, with the gap that blocks the library:
 | `cached()`/`finish()` in `apps/api/src/http.ts` | `hono/cache`, `hono/etag` | `hono/cache` skips HEAD, clones the whole body and returns hits before our freshness, expiry and metrics checks. `hono/etag` answers 304 without releasing the original body and its memory reservation, and drops the CORS headers |
 | `apps/api/src/storage-cache.ts` | Cache API alone | Keeps the millisecond deadline and source ETag beside each entry, and checks each hit's SHA-256 so a poisoned or torn entry is refetched rather than served. The check costs about 3.6 ms per 4 MiB entry |
 | `client-request-scheduler.ts` | `p-queue` | Admission is weighted by bytes and held until the body is read; the queue is bounded and promotes requests in place |
+| R2 `listing()` in `apps/batch/src/storage.ts` | `paginateListObjectsV2` | The paginator sends each page itself, so a page cannot take the p-retry predicate and backoff every other R2 request uses; the loop also bounds pages and rejects a repeated token |
 | `apps/batch/src/concurrent.ts` | `p-map` | `p-map` rejects while other tasks still run; callers rely on every in-flight task settling first |
 | Raster and derive worker pools | `piscina` | Raster tiles stay on a fixed worker to keep its geometry cache warm; derive jobs go to every partition worker. Both start workers through `apps/batch/src/ts-worker.ts` |
 | Small browser `Map` caches evicting `keys().next()` | `lru-cache` | 4 to 24 entries, most disposing GPU or decoded data on eviction; the library costs about 6 KB gzip per bundle. The Node-only caches in `apps/batch/src/validate.ts` and `terrain/local-store.ts` use it |

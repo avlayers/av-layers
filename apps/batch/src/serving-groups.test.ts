@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { RegularLatLonGrid } from '@av/contracts';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
-import { TerrainTestStorage } from './terrain/test-fixtures.js';
+import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { sampleShardKey } from './sample-pack-v5.js';
 import { servingGroupResources, writeServingGroups, type HourSamplePart } from './serving-groups.js';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';

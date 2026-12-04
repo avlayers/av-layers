@@ -1,10 +1,10 @@
-import type { RouteSampleValues, UnitSystem } from '@av/client';
+import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { cardHour } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
-import { groundNear, isHazard } from './route-reading';
+import { groundNear } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
 export interface RouteProfile {
@@ -29,7 +29,9 @@ export interface RouteProfile {
 
 type Section = typeof import('@av/windgram/route-section');
 type Mounted = ReturnType<Section['mountRouteSection']>;
-type Pick = NonNullable<ReturnType<Mounted['pick']>>;
+type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
+/** A column whose hour has no values: no data. */
+const NO_VALUES = routeSampleValues({ layers: {} });
 // The section draws with the Windgram's chart pieces; the planner starts loading them as it opens, beside the first read.
 let sectionModule: Promise<Section> | null = null;
 export const loadSection = () => sectionModule ??= import('@av/windgram/route-section');
@@ -44,7 +46,7 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
   profile: RouteProfile; units: UnitSystem; timeZone: string; loading: boolean; onScrub(atM: number | null): void;
 }) {
   const host = useRef<HTMLDivElement>(null), chart = useRef<HTMLDivElement>(null), said = useRef<HTMLSpanElement>(null);
-  const mounted = useRef<Mounted | null>(null), cursor = useRef<{ pick: Pick; pinned: boolean; touch: boolean } | null>(null);
+  const mounted = useRef<Mounted | null>(null), cursor = useRef<{ pick: RoutePick; pinned: boolean; touch: boolean } | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 }), [section, setSection] = useState<Section | null>(null);
   useEffect(() => {
     const node = host.current;
@@ -65,20 +67,12 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
       if (cursor.current) { cursor.current = null; onScrub(null); }
       return;
     }
-    const groundAt = (atM: number) => groundNear(profile.groundAt, profile.ground, atM);
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
-      columns: samples.map((sample, i) => {
-        const value = values[i];
-        return {
-          atM: sample.atM, groundM: groundAt(sample.atM), covered: !!value?.covered, liftTopM: value?.liftMslM ?? null,
-          thermalTopM: value?.thermalTopM ?? null, lclM: value?.lclM ?? null, cloudBaseM: value?.cloudBaseM ?? null, overdeveloped: !!value?.overdeveloped,
-          wStarMps: value?.wStarMps ?? null, windFromDeg: value?.windFromDeg ?? null, windMps: value?.windMps ?? null, hazard: isHazard(value),
-          time: cardHour(sample.etaMs, timeZone), surfaceTempC: value?.surfaceTempC ?? null, dewPointC: value?.dewPointC ?? null,
-          cloudCoverPercent: value?.cloudCoverPercent ?? null, lowCloudPercent: value?.lowCloudPercent ?? null, precipMmHr: value?.precipMmHr ?? null,
-          pending: !!profile.pending?.has(i)
-        };
-      }),
+      columns: samples.map((sample, i) => ({
+        ...values[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
+        time: cardHour(sample.etaMs, timeZone), pending: !!profile.pending?.has(i)
+      })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: sunsetAlong(profile),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
@@ -91,7 +85,7 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
   }, [section, profile, width, height, units, timeZone]);
   useEffect(() => () => { if (cursor.current) onScrub(null); }, []);
 
-  const show = (pick: Pick | null, touch: boolean, pinned: boolean, announce = false) => {
+  const show = (pick: RoutePick | null, touch: boolean, pinned: boolean, announce = false) => {
     const made = mounted.current;
     if (!made || !pick) return;
     cursor.current = { pick, pinned, touch };

@@ -1,7 +1,7 @@
 import z from 'zod';
 import { gridSchema } from './grid-schema.js';
 import { normalizeLon, prepareGridGeometry, type Grid } from './geometry.js';
-import { MAX_NATIVE_ZOOM, MAX_SAMPLE_VALUES, MAX_FORECAST_SHARDS, RESOLUTION_TIERS } from './format.js';
+import { MAX_NATIVE_ZOOM, MAX_SAMPLE_VALUES, MAX_FORECAST_SHARDS } from './format.js';
 import { isConvergenceLayer, isStarRatingLayer, LAYER_IDS, type LayerId } from './layers.js';
 
 const capabilitiesSchema = z.object({
@@ -9,59 +9,16 @@ const capabilitiesSchema = z.object({
   maxVerticalLevels: z.number().int().positive().max(256),
   daylightFrames: z.enum(['all-hours', 'regional-daylight'])
 }).strict().readonly();
-export type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
+type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
 export type VerticalCoordinateKind = ProductCapabilities['verticalCoordinate'];
-export type DaylightFramePolicy = ProductCapabilities['daylightFrames'];
-
-export { RESOLUTION_TIERS } from './format.js';
-export type ResolutionTier = (typeof RESOLUTION_TIERS)[number];
 
 export const MAX_MODEL_WORKERS = 3;
 const workerLimit = z.number().int().min(0).max(MAX_MODEL_WORKERS);
 const jobLimit = z.number().int().positive().max(MAX_FORECAST_SHARDS);
-const cronRanges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]] as const;
-function cronTerm(term: string, min: number, max: number) {
-  const match = /^(\*|\d+)(?:-(\d+))?(?:\/(\d+))?$/.exec(term);
-  if (!match || (match[1] === '*' && match[2] !== undefined)) return;
-  const start = match[1] === '*' ? min : Number(match[1]);
-  const step = match[3] === undefined ? 1 : Number(match[3]);
-  let end = start;
-  if (match[2] !== undefined) end = Number(match[2]);
-  else if (match[1] === '*' || match[3] !== undefined) end = max;
-  if (start >= min && end <= max && start <= end && Number.isSafeInteger(step) && step > 0) return { start, end, step };
-}
-
-function validSchedule(value: string): boolean {
-  const fields = value.split(' ');
-  return fields.length === cronRanges.length && cronRanges.every(([min, max], index) =>
-    fields[index]!.split(',').every(term => cronTerm(term, min, max) !== undefined));
-}
-
-function cronFieldCount(field: string, min: number, max: number): number {
-  const values = new Set<number>();
-  for (const term of field.split(',')) {
-    const range = cronTerm(term, min, max);
-    if (!range) throw new RangeError('Invalid forecast schedule');
-    for (let value = range.start; value <= range.end; value += range.step) values.add(value);
-  }
-  return values.size;
-}
-
-/** Bound scheduled UTC starts per day assuming every cron date filter matches. */
-export function forecastStartsPerDay(schedules: readonly string[]): number {
-  return schedules.reduce((starts, schedule) => {
-    const [minutes, hours] = schedule.split(' ');
-    if (!minutes || !hours) throw new RangeError('Invalid forecast schedule');
-    return starts + cronFieldCount(minutes, ...cronRanges[0]) * cronFieldCount(hours, ...cronRanges[1]);
-  }, 0);
-}
-const schedules = z.array(z.string().refine(validSchedule, 'Expected a numeric five-field cron schedule')).refine(
-  values => new Set(values).size === values.length, 'Model schedules must be unique'
-).readonly();
 const modelExecutionSchema = z.object({
-  shards: jobLimit, parallelism: jobLimit, workers: workerLimit, schedule: schedules
+  shards: jobLimit, parallelism: jobLimit, workers: workerLimit
 }).strict();
-export type ModelExecution = Readonly<z.infer<typeof modelExecutionSchema>>;
+type ModelExecution = Readonly<z.infer<typeof modelExecutionSchema>>;
 export const MODEL_CONFIG_PATH = 'packages/contracts/config/models.json';
 export const parallelismSchema = z.object({ jobs: jobLimit, workers: workerLimit }).strict().readonly();
 
@@ -72,7 +29,6 @@ export interface ProductDefinition {
   readonly coverageDir: string;
   readonly source: { readonly modelFamily: string; readonly configurationId: string; readonly domainId: string };
   readonly label: string;
-  readonly tier?: ResolutionTier;
   readonly attribution: string;
   readonly bounds: readonly [number, number, number, number];
   readonly coverageDescription: string;
@@ -91,7 +47,7 @@ export interface ProductDefinition {
   readonly execution: ModelExecution;
 }
 
-export interface ModelMonitoring {
+interface ModelMonitoring {
   readonly environments: readonly ('staging' | 'production')[];
   readonly maxCycleAgeHours: number;
   readonly minHorizonHours: number;
@@ -152,7 +108,6 @@ const productConfigSchema = z.object({
   modelId: identifier.refine(id => id !== 'all', 'Model ID is reserved for workflow selection'), id: identifier,
   coverageDir: z.string().regex(/^coverage(?:\/[a-z0-9-]+)*$/),
   source: z.object({ modelFamily: identifier, configurationId: identifier, domainId: identifier }),
-  tier: z.enum(RESOLUTION_TIERS).optional(),
   label: z.string().min(1), attribution: z.string().min(1),
   layers: z.array(z.enum(LAYER_IDS)).min(1).max(LAYER_IDS.length).refine(
     layers => new Set(layers).size === layers.length, 'Product requires unique scalar layers'
@@ -174,7 +129,7 @@ const productConfigSchema = z.object({
     mapEndHour: z.number().int().positive().optional(),
     cycleHoursUtc: z.array(z.number().int().min(0).max(23)).min(1).refine(hours => new Set(hours).size === hours.length).readonly(),
     statisticsResetHours: z.number().finite().positive().nullable(),
-    expectedRunsPerDay: z.number().int().positive().max(24).optional()
+    expectedRunsPerDay: z.number().int().positive().max(24)
   }).refine(forecast => forecast.intervalHours <= forecast.hours[0], 'Interval exceeds first forecast hour')
     .refine(forecast => forecast.mapEndHour === undefined || forecast.hours.some(hour => hour <= forecast.mapEndHour!), 'Map window requires a forecast prefix')
     .refine(forecast => !forecast.intervalChange || forecast.intervalChange.hours <= forecast.intervalChange.fromHour, 'Source interval exceeds transition hour'),
@@ -193,29 +148,16 @@ const productConfigSchema = z.object({
     interpolationHaloCells: z.number().int().nonnegative()
   }).refine(coverage => coverage.west < coverage.east && coverage.south < coverage.north, 'Invalid coverage bounds'),
   upstream: z.record(z.string(), z.unknown()).readonly()
-}).transform((config, ctx) => {
-  const { expectedRunsPerDay, ...forecast } = config.forecast;
-  const scheduledRuns = forecastStartsPerDay(config.execution.schedule);
-  if (!scheduledRuns && expectedRunsPerDay === undefined) {
-    ctx.addIssue({ code: 'custom', path: ['forecast', 'expectedRunsPerDay'], message: 'Event-driven models require expected runs per day' });
-    return z.NEVER;
-  }
-  if (scheduledRuns && expectedRunsPerDay !== undefined) {
-    ctx.addIssue({ code: 'custom', path: ['forecast', 'expectedRunsPerDay'], message: 'Scheduled models derive runs per day from their forecast schedule' });
-    return z.NEVER;
-  }
-  return { ...config, forecast, expectedRunsPerDay: expectedRunsPerDay ?? scheduledRuns };
 });
 
 /** Validate declarative product settings without importing any source adapter. */
 export function defineProduct(raw: unknown, workers = 0): ModelDefinition {
   const config = productConfigSchema.parse(resolveWindow(raw));
-  const { zoom, ...execution } = config.execution;
+  const { zoom, ...execution } = config.execution, { expectedRunsPerDay, ...forecast } = config.forecast;
   const bounds = Object.freeze([config.coverage.west, config.coverage.south, config.coverage.east, config.coverage.north] as const);
   return Object.freeze({
     modelId: config.modelId, id: config.id,
     coverageDir: config.coverageDir, source: Object.freeze(config.source), label: config.label,
-    ...(config.tier === undefined ? {} : { tier: config.tier }),
     attribution: config.attribution,
     bounds, nominalDxMeters: nominalGridSpacingMeters(config.grid, bounds),
     coverageDescription: config.coverage.description, freshness: config.freshness, monitoring: config.monitoring,
@@ -228,7 +170,7 @@ export function defineProduct(raw: unknown, workers = 0): ModelDefinition {
     ...(config.forecast.intervalChange ? { intervalChange: config.forecast.intervalChange } : {}),
     layers: config.layers, capabilities: config.capabilities,
     execution: Object.freeze({ ...execution, workers: workerLimit.parse(execution.workers ?? workers) }),
-    forecast: config.forecast, upstream: config.upstream, expectedRunsPerDay: config.expectedRunsPerDay
+    forecast, upstream: config.upstream, expectedRunsPerDay
   });
 }
 

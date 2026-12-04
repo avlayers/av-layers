@@ -8,18 +8,18 @@ import { BUILD_BUDGETS } from '../capacity.js';
 import { failureReason } from '../failure.js';
 import { createRenderer } from '../render.js';
 import { summarizeFields } from '../summary.js';
-import { fileSha256, localPath } from '../validate.js';
+import { fileSha256 } from '../validate.js';
+import { localPath } from '../local-file.js';
 import { forecastFrame, type BuildStamp, type ForecastInputs, type FrameBuildOptions } from '../frame-build.js';
 import { planWholeDomainCapacity, wholeDomainCapacityInput, type WholeDomainCapacity } from './capacity.js';
 import { writeFrameProvenance } from '../frame-provenance.js';
 import { createShardedSamplePackWriter } from '../sample-pack-v5.js';
 import type { ShardedSamplePackShard } from '../sample-pack-v5.js';
-import { loadWholeDomainTerrain } from './prepare.js';
+import { loadSparsePreparedTerrain } from '../terrain/staging.js';
 import type { WholeDomainPrepared } from './prepare.js';
 import { createWholeDomainDerivePool } from './derive-pool.js';
 
 export interface WholeDomainSurfaceResult {
-  id: 'native' | 'fine';
   kind: 'native' | 'fine';
   grid: WholeDomainPrepared['plan']['fine'];
   gridHash: string;
@@ -95,7 +95,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const admission = planWholeDomainCapacity(capacityInput);
     if (admission.capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${admission.capacity.violations.join('; ')}`);
     phase = 'load-terrain';
-    const terrainData = capacityInput.mapFrames ? await loadWholeDomainTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
+    const terrainData = capacityInput.mapFrames ? await loadSparsePreparedTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
       coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal }) : undefined;
     phase = 'open-provider';
     acquisition = await provider.open({ cycle: options.cycle, activeIndices: prepared.acquisitionActive, cacheDir, signal,
@@ -137,17 +137,17 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       values: new Float32Array(new SharedArrayBuffer(fineCells * Float32Array.BYTES_PER_ELEMENT)),
       flags: new Uint8Array(new SharedArrayBuffer(fineCells))
     }])) as { 'usable-lift-msl': GridField; 'usable-lift-agl': GridField } : undefined;
-    if (fineOutput && terrainData && provider.directTargets && capacity.deriveWorkers > 0) derivePool = await createWholeDomainDerivePool({
+    if (fineOutput && terrainData && capacity.deriveWorkers > 0) derivePool = await createWholeDomainDerivePool({
       plan: prepared.plan, coverage: prepared.fine.mask.coverage, activeIndices: prepared.acquisitionActive, maxLevels: provider.maxLevels,
       terrain: terrainData, output: fineOutput, workers: capacity.deriveWorkers, maxFrameCopyBytes: capacity.deriveFrameCopyBytes, signal
     });
     let acquireMs = 0, deriveMs = 0, packMs = 0, renderMs = 0;
-    const ring = provider.directTargets ? Array.from({ length: 1 + capacity.prefetchFrameCount }, () => createNormalizedFrameTarget(prepared.acquisitionActive.length, provider.maxLevels,
-      product.capabilities.verticalCoordinate === 'model-levels', product.layers.includes('precip-rate'))) : undefined;
+    const ring = Array.from({ length: 1 + capacity.prefetchFrameCount }, () => createNormalizedFrameTarget(prepared.acquisitionActive.length, provider.maxLevels,
+      product.capabilities.verticalCoordinate === 'model-levels', product.layers.includes('precip-rate')));
     const session = acquisition;
     const acquire = async (hour: number, ordinal: number) => {
       const start = Date.now();
-      const frame = await session.acquire(hour, ring?.[ordinal % ring.length]);
+      const frame = await session.acquire(hour, ring[ordinal % ring.length]);
       return { frame, workMs: Date.now() - start };
     };
     for (let ordinal = 0; ordinal < hours.length; ordinal++) {
@@ -254,7 +254,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       if (!layout || !selected) continue;
       const terrain = surface === 'fine' ? { dataId: terrainData!.descriptor.dataId, verticalDatum: terrainData!.descriptor.source.verticalDatum,
         surface: terrainData!.descriptor.source.surface, ref: prepared.terrain, layoutVersion: 1 as const } : undefined;
-      surfaces.push({ id: surface, kind: surface, grid: surface === 'native' ? prepared.plan.native : prepared.plan.fine,
+      surfaces.push({ kind: surface, grid: surface === 'native' ? prepared.plan.native : prepared.plan.fine,
         gridHash: surface === 'native' ? prepared.native.descriptor.gridHash : prepared.fine.descriptor.gridHash,
         coverage: coverageFor(surface), layers: surface === 'native' ? [...prepared.nativeSurfaceLayers] : [...prepared.fineSurfaceLayers],
         layout, shards: [...selected], ...(surface === 'native' && profileLayout && shards.profiles ? { profiles: { layout: profileLayout, levelCount: provider.maxLevels, recordBytes: profileBytes, shards: [...shards.profiles] } } : {}), ...(terrain ? { terrain } : {}) });

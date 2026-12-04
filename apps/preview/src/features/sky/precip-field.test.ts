@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mercY } from './mercator';
+import { mercY } from '../map/mercator';
 import { precipFieldFromRates, samplePrecipMmh, SHOWER_FLOOR_MMH } from './precip-field';
 
 const BOUNDS = { west: 10, south: 40, east: 12, north: 42 };

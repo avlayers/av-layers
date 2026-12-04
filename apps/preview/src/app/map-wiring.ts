@@ -42,7 +42,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   map.on('click', event => {
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
     // While planning, map clicks belong to the route: one opens no forecast over it.
-    if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || live.route?.consumes(event.point) || routeOpen.peek()) return;
+    if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || routeOpen.peek()) return;
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);
@@ -53,7 +53,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   map.on('move', () => { syncMapClock(false); point.syncPosition(); });
   // Wind keeps its field through a gesture and loads the new view as the camera pauses.
   ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => { if (ctx.intent().model !== AUTO_MODEL_ID) ops.updateWind(); }), { once: true });
-  map.on('resize', () => { point.syncPosition(); point.syncBarReserve(); });
+  map.on('resize', () => { point.syncPosition(); });
   map.on('movestart', event => {
     moving = true;
     if (!('pointCamera' in event)) point.cancelEase();
@@ -81,6 +81,6 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.aborted() || ctx.mapFailed()) return;
     if (!ctx.startup.query.camera) ops.focusRegion(ctx.intent().model);
     writer.forecast({ mapReady: true });
-    live.seam?.markReady(); ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
+    ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
   });
 }

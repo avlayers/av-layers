@@ -15,7 +15,6 @@ export function viewBounds(map: Map): View {
 
 /** Source zoom MapLibre draws the view at, or null when it covers no tiles. */
 export function canonicalZoom(map: Map, maxzoom: number): number | null {
-  if (typeof map.coveringTiles !== 'function') return Math.max(0, Math.min(maxzoom, Math.round(map.getZoom())));
   const covering = map.coveringTiles({ tileSize: RASTER_TILE_SIZE, minzoom: 0, maxzoom, roundZoom: true })
     .map(tile => ({ z: tile?.canonical?.z ?? tile?.overscaledZ })).filter(tile => Number.isFinite(tile.z));
   return requiredSourceZoom(covering);

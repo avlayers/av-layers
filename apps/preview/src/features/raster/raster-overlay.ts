@@ -141,7 +141,7 @@ export class RasterOverlay implements LiftSurface {
       moveEnd: () => this.settled(), idle: () => this.idle(), resize: () => this.resized()
     });
     this.unsubscribeBudget = options.budget?.onRelease(() => {
-      if (this.disposed || !this.limited || !this.requested || this.moving || this.map.isMoving?.()) return;
+      if (this.disposed || !this.limited || !this.requested || this.moving || this.map.isMoving()) return;
       this.limited = false;
       this.enforceBudget();
       if (this.requested && !this.slots.some(s => matches(s, this.requested)) && !matches(this.paint.coarse, this.requested)) {
@@ -200,7 +200,7 @@ export class RasterOverlay implements LiftSurface {
     this.prepareNext(); this.armExpiry(); this.emit();
   }
   private settled(): boolean {
-    if (!this.moving || this.map.isMoving?.()) return false;
+    if (!this.moving || this.map.isMoving()) return false;
     this.moving = false; this.cameraRevision++; this.refreshRequired(); this.pool.clearLimits(); this.enforceBudget();
     const sel = this.requested, pending = this.slots.find(s => s !== this.active && matches(s, sel));
     if (sel && this.overview?.hasExtent() && !this.overview.coversView()) {
@@ -240,7 +240,7 @@ export class RasterOverlay implements LiftSurface {
     if (this.disposed) return;
     if (build.expiresAtMs <= Date.now()) { this.clear(); return; }
     this.ensureProtocol(); this.cancelRefinement();
-    this.moving ||= this.map.isMoving?.() ?? false;
+    this.moving ||= this.map.isMoving();
     const prev = this.requested;
     this.detail.state = 'idle';
     if (!prev || prev.build !== build || prev.layer !== layer) this.prefetch.clearReady();
@@ -359,7 +359,7 @@ export class RasterOverlay implements LiftSurface {
     for (const s of [...this.slots]) if (s !== this.active) this.pool.drop(s);
     if (this.active) this.active.staleTheme = true;
     const sel = this.requested;
-    if (sel && !this.moving && !this.map.isMoving?.() && sel.build.expiresAtMs > Date.now()) {
+    if (sel && !this.moving && !this.map.isMoving() && sel.build.expiresAtMs > Date.now()) {
       try { this.loadDetail(sel); } catch {}
     }
   }
@@ -369,7 +369,7 @@ export class RasterOverlay implements LiftSurface {
     this.windActive = active; this.windResident = numericResident;
     this.pool.clearLimits(); this.enforceBudget();
     const sel = this.requested;
-    if (sel && !this.moving && !this.map.isMoving?.() && sel.build.expiresAtMs > Date.now()) {
+    if (sel && !this.moving && !this.map.isMoving() && sel.build.expiresAtMs > Date.now()) {
       try { this.select(sel.build, sel.layer, sel.frame); } catch {}
     }
     this.prepareNext();
@@ -454,7 +454,7 @@ export class RasterOverlay implements LiftSurface {
     this.focusTimer = setTimeout(() => {
       this.focusTimer = null;
       const current = this.requested;
-      if (this.disposed || this.moving || this.map.isMoving?.() || !current || !matches(sel, current)) return;
+      if (this.disposed || this.moving || this.map.isMoving() || !current || !matches(sel, current)) return;
       this.prepareOverview(current);
     }, FOCUS_DWELL_MS);
   }
@@ -517,15 +517,15 @@ export class RasterOverlay implements LiftSurface {
   private refreshRequired(): void {
     const sel = this.requested;
     this.detail.reset();
-    if (!sel || this.moving || this.map.isMoving?.()) return;
+    if (!sel || this.moving || this.map.isMoving()) return;
     const maxzoom = layerRasterMaxZoom(sel.build.manifest, sel.layer);
-    this.detail.require(coveredTileKeys(this.map.coveringTiles?.({ tileSize: 256, minzoom: 0, maxzoom, roundZoom: true }) ?? [], sel.build.manifest.descriptors.bounds));
+    this.detail.require(coveredTileKeys(this.map.coveringTiles({ tileSize: 256, minzoom: 0, maxzoom, roundZoom: true }), sel.build.manifest.descriptors.bounds));
     this.refreshDetailState();
   }
 
   private refreshDetailState(): void {
     const slot = this.pool.find(this.requested);
-    const stationary = !this.moving && !this.map.isMoving?.();
+    const stationary = !this.moving && !this.map.isMoving();
     this.detail.refresh({ stationary, sourceLoaded: !!slot && this.map.isSourceLoaded(slot.id), sourceErrored: !!slot?.sourceFailed });
   }
 
@@ -570,7 +570,7 @@ export class RasterOverlay implements LiftSurface {
   }
   private predicted(slot: Selection | null = this.active): Selection[] { return predictSelections(slot, this.preferred, this.direction); }
   private prepareNext(): void {
-    if (this.disposed || this.paint.pendingPaint || this.paint.pendingOverview || this.moving || this.map.isMoving?.() || !this.active || !matches(this.active, this.requested) || this.active.build.expiresAtMs <= Date.now()) return;
+    if (this.disposed || this.paint.pendingPaint || this.paint.pendingOverview || this.moving || this.map.isMoving() || !this.active || !matches(this.active, this.requested) || this.active.build.expiresAtMs <= Date.now()) return;
     if (this.overview?.supported && this.overview.state.ready + this.overview.state.failed < this.overview.state.total) return;
     const candidates = this.predicted(), limit = Math.min(this.slotLimit(this.active), ...candidates.map(v => this.slotLimit(v)));
     if (!limit) { this.enforceBudget(); return; }

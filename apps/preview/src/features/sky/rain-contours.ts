@@ -1,5 +1,5 @@
 import { contourLines, type GeoPt } from './contours';
-import { invMercY } from './mercator';
+import { invMercY } from '../map/mercator';
 import { SHOWER_CONTOUR_MMH, SHOWER_FLOOR_MMH, type PrecipField } from './precip-field';
 
 const SQUALL_CONTOUR_MMH = 8.0;

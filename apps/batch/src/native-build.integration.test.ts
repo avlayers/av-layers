@@ -4,15 +4,15 @@ import { expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { gridSchema, manifestV5Schema, type Grid, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { packedCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, readProfileRecord, sampleCells } from '@av/forecast';
-import type { ModelLevelFrame } from '@av/forecast/inputs';
 import lambert from '../../../packages/contracts/src/fixtures/lambert.json' with { type: 'json' };
-import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { tilePixels } from '../parallel-fixtures.js';
 import { buildForecast } from './build.js';
 import { buildShard, createBuildPlan, finalizeBuild } from './parallel.js';
 import type { ForecastProvider } from './provider.js';
-import { assertValidatedBuild, sha256 } from './validate.js';
+import { assertValidatedBuild } from './validate.js';
+import { sha256 } from './local-file.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
 import golden from './whole-domain/fixtures/golden-parity.json' with { type: 'json' };
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
@@ -57,16 +57,7 @@ it.each([
   const serial = await tempRoot('whole-domain-parity'), parallel = await tempRoot('whole-domain-parity');
   const product = configured(model, grid, bounds), mask = denseFixtureMask(product, grid);
   const close = vi.fn(async () => {});
-  const provider: ForecastProvider = { id: 'fixture', provider: 'Synthetic', maxLevels: 3, async open({ activeIndices }) {
-    return { cycle: CYCLE, stats: { fixture: true }, close, async acquire(hour) {
-      const input = normalizedFixtureFrame(grid, activeIndices, CYCLE, hour, 1);
-      if (product.capabilities.verticalCoordinate === 'isobaric') return input;
-      const { pressureLevelsHpa, ...frame } = input;
-      const modelLevels: ModelLevelFrame = { ...frame, pressurePa: pressureLevelsHpa.map(p => new Float32Array(activeIndices.length).fill(p * 100)),
-        missing: { ...frame.missing, pressure: pressureLevelsHpa.map(() => new Uint8Array(activeIndices.length)) } };
-      return modelLevels;
-    } };
-  } };
+  const provider = syntheticProvider(grid, { cycle: CYCLE, close, modelLevels: product.capabilities.verticalCoordinate === 'model-levels' });
   const options = { cycle: CYCLE, product, mask, provider };
   const onValidated = vi.fn();
   const serialPath = await buildForecast({ ...options, out: serial, wholeDomain: await syntheticWholeDomain(serial, product), onValidated });

@@ -60,8 +60,8 @@ curl -fsS --get \
   jq .
 ```
 
-The four-field query fits the current 40- and 48-frame builds. `maxSampleValues`
-is 256 point × frame × field values, so a longer frame list needs
+`maxSampleValues` is 256 point × frame × field values, so four fields with
+`frame=all` fit builds of up to 64 frames. A longer frame list needs
 `ApiClient.fieldSeries`, which pages the manifest frame order inside that
 budget. Layer descriptors carry each model's `definition`; sample values stay
 the number and status. Resolve one build, then keep that `buildId` for the
@@ -80,8 +80,8 @@ latest and retained-run lists use short edge caching within the
 Build-specific responses cache through their expiry bound. Health and error
 responses use `no-store`.
 
-Workers Cache serves successful tile and numeric-wind chunk responses before
-the Worker executes. Misses validate the retained build and read bounded archive
+Workers Cache serves successful tile, numeric-data (layout, frame descriptor,
+chunk) and route-pack responses before the Worker executes. Misses validate the retained build and read bounded archive
 ranges. Metadata and point routes keep their request checks.
 
 Version-5 manifests bind each layer to its native or fine surface. The scalar
@@ -94,13 +94,10 @@ defines the cache and read limits.
 
 ## Source layout
 
-- [src/index.ts](src/index.ts): Hono OpenAPI routes and Worker entry point.
-- [src/publication.ts](src/publication.ts): pointer, manifest, and provenance verification.
-- [src/coverage.ts](src/coverage.ts): coverage descriptor and bitset cache.
-- [src/pmtiles.ts](src/pmtiles.ts): PMTiles directory cache and R2 range reader.
-- [src/sample.ts](src/sample.ts): block-packed point sample reader and bilinear sampler.
-- [src/resources.ts](src/resources.ts): concurrency, memory pool, and cache limits.
-- [wrangler.json](wrangler.json): Worker bindings and environment settings.
+[src/index.ts](src/index.ts) holds the Hono OpenAPI routes and Worker entry
+point; each route's reader is one file beside it in `src/`.
+[resources.ts](src/resources.ts) owns concurrency, memory and cache limits.
+[wrangler.json](wrangler.json) holds bindings and environment settings.
 
 See [operations](../../docs/operations.md) and
 [serving budgets](../../docs/serving-budgets.md).

@@ -6,18 +6,17 @@ const HOUR = 3_600_000;
 const frames = Array.from({ length: 48 }, (_, h) => ({ id: `f${h}`, validMs: h * HOUR }));
 
 describe('route start hours', () => {
-  it('lists the days and the selected day\'s daytime hours', () => {
-    const { day, days, hours } = startHours(frames, 'f13', () => 0);
+  it('lists the days and the selected day\'s hours with the sun up', () => {
+    const daylight = (ms: number) => ms % (24 * HOUR) >= 8 * HOUR && ms % (24 * HOUR) < 17 * HOUR;
+    const { day, days, hours } = startHours(frames, 'f13', 'UTC', daylight);
     expect(day).toBe('1970-01-01');
-    expect(days.map(item => item.frame)).toEqual(['f13', 'f37']);
-    expect(hours.map(item => item.hour)).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
-    expect(startHours(frames, 'f3', () => 0).hours[0]).toEqual({ frame: 'f6', hour: 6 });
-    expect(startHours(frames, 'missing', () => 0).hours).toEqual([]);
+    expect(days).toEqual([{ key: '1970-01-01', weekday: 4, frame: 'f13' }, { key: '1970-01-02', weekday: 5, frame: 'f37' }]);
+    expect(hours.map(item => item.hour)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(startHours(frames, 'missing', 'UTC', daylight).hours).toEqual([]);
   });
 
-  it('keeps the hours with the sun up where daylight is known', () => {
-    const { hours } = startHours(frames, 'f13', () => 0, ms => ms % (24 * HOUR) >= 8 * HOUR && ms % (24 * HOUR) < 17 * HOUR);
-    expect(hours.map(item => item.hour)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  it('keeps the minutes of a zone off the hour', () => {
+    expect(startHours(frames, 'f9', 'Asia/Kolkata', () => true).hours.find(item => item.frame === 'f9')).toEqual({ frame: 'f9', hour: 14, minute: 30 });
   });
 
   it('reads each start\'s points at their ETA', () => {

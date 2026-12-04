@@ -4,9 +4,6 @@ import { MAX_LIFT_M, type ThemeRecord } from './theme';
 export const stone: ThemeRecord<'stone'> = {
   id: 'stone',
   label: 'Daylight Stone',
-  chipLabel: 'Stone',
-  shortLabel: 'Daylight Stone',
-  summary: 'Warm relief, amber lift',
   swatch: 'linear-gradient(135deg, #e5dfd3 0%, #ea7b36 55%, #8e1428 100%)',
   remap: true,
   darkChrome: false,
@@ -38,7 +35,7 @@ export const stone: ThemeRecord<'stone'> = {
     { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+ OVC` }
   ],
   rainLegend: [
-    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Dry halo + inner cuff' },
+    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Rain edge' },
     { color: 'repeating-linear-gradient(115deg, #f8fafc 0 2px, #0f172a 2px 4px)', label: 'Falling rain' },
     { color: 'rgba(15, 23, 42, 0.94)', label: '8+ mm/h squall' }
   ],

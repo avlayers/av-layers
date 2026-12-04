@@ -1,13 +1,12 @@
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
-import { CALM_BARB_KNOTS, displayedWindSpeed, gustStandsOut, quantizedBarbSpeed, updraftClimbBand } from './units.ts';
+import { displayedWindSpeed, gustStandsOut, MPH_PER_MPS, quantizedBarbSpeed, updraftClimbBand } from './units.ts';
 
-it.each([['metric', 3.6], ['imperial', 2.2369362921]] as const)('keeps integer speed boundaries in %s', (units, factor) => {
+it.each([['metric', 3.6], ['imperial', MPH_PER_MPS]] as const)('keeps integer speed boundaries in %s', (units, factor) => {
   expect([0, 9.999 / factor, 10.001 / factor].map(speed => displayedWindSpeed(speed, units))).toEqual([0, 9, 10]);
 });
 
 it('quantizes WMO/ICAO knot speeds with a 2.5 kt calm threshold', () => {
-  expect(CALM_BARB_KNOTS).toBe(2.5);
   expect([0, 0.1, 0.4, 1, 2.49, 2.5, 5, 7.49, 7.5, 10, 12.49, 20, 50, NaN].map(knots => quantizedBarbSpeed(knots)))
     .toEqual([0, 0, 0, 0, 0, 5, 5, 5, 10, 10, 10, 20, 50, 0]);
 });

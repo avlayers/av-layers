@@ -27,7 +27,7 @@ interface BundleLimits {
   css?: { entry: number; firstForecast: number; lazy: number };
 }
 
-/** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. */
+/** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. @public (Vite config) */
 export function browserBundleBudget(limits: BundleLimits): Plugin {
   return {
     name: 'browser-bundle-budget',

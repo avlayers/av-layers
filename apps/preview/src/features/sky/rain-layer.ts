@@ -1,15 +1,15 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { FieldMapSource, PinnedBuild, PreparationBudget } from '@av/client';
-import type { ResolvedChannelStyles } from '../map/channel-styles';
 import type { PrecipField } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { RainContourLayer } from './rain-contour-layer';
 import { RainCuffLayer } from './rain-cuff-layer';
 import { hasRain, RainFieldSource, type CancellableLoad } from './rain-field-source';
 import { pilotHorizonFrameOrder, type ViewportBounds } from './synoptic-sampler';
+import type { ChannelStyles } from '../../themes/theme';
 
 export interface LiveRainRenderState {
-  readonly styles: ResolvedChannelStyles;
+  readonly styles: ChannelStyles;
   readonly opacity: number;
   readonly visible: boolean;
 }
@@ -35,7 +35,7 @@ export class RainLayerController {
     map: MapLibreMap,
     supported: boolean,
     options: {
-      styles: ResolvedChannelStyles;
+      styles: ChannelStyles;
       opacity: number;
       visible: boolean;
       budget?: PreparationBudget;
@@ -153,7 +153,7 @@ export class RainLayerController {
     })();
   }
 
-  repaintCurrent(styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  repaintCurrent(styles: ChannelStyles, opacity: number, visible: boolean): void {
     this.animator?.setDarkChrome(styles.darkChrome);
     this.animator?.setOpacity(opacity);
     if (this.activeField && visible) {
@@ -169,7 +169,7 @@ export class RainLayerController {
     this.animator?.setFill(fill);
   }
 
-  syncStyleAndVisibility(styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  syncStyleAndVisibility(styles: ChannelStyles, opacity: number, visible: boolean): void {
     this.animator?.setDarkChrome(styles.darkChrome);
     this.animator?.setOpacity(opacity);
     this.animator?.setVisible(visible);
@@ -201,7 +201,7 @@ export class RainLayerController {
     for (const handle of this.activeFgHandles.splice(0)) handle.cancel();
   }
 
-  private applyField(field: PrecipField, styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  private applyField(field: PrecipField, styles: ChannelStyles, opacity: number, visible: boolean): void {
     this.animator?.setDarkChrome(styles.darkChrome);
     this.animator?.setField(field);
     this.cuff.paint(field, styles, opacity, visible);

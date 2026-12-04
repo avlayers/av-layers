@@ -2,4 +2,5 @@
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 
+/** @public Wrangler entry point, loaded by path. */
 export default createApp({ products: { [OFFLINE_PRODUCT.modelId]: OFFLINE_PRODUCT } });

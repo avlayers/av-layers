@@ -6,7 +6,7 @@ import {
 import { normalizeLon, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planRasterCrop, type RasterCrop } from '../raster/raster-crop';
 import { precipFieldFromRates, type PrecipBounds, type PrecipField } from './precip-field';
-import { invMercY, MAX_LAT, mercY } from './mercator';
+import { invMercY, MAX_LAT, mercY } from '../map/mercator';
 import { alignedTo } from './lon-window';
 import type { ViewportBounds } from './synoptic-sampler';
 

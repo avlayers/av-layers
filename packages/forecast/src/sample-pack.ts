@@ -66,7 +66,7 @@ export interface ShardedSampleBlock {
   readonly byteLength: number;
 }
 
-export interface SampleShard {
+interface SampleShard {
   readonly firstBlock: number;
   readonly blockCount: number;
   readonly byteLength: number;
@@ -146,7 +146,7 @@ export function prepareShardedSamplePackLayout(
   };
 }
 
-export interface ShardedPackedSamplePlan extends PackedSamplePlan {
+interface ShardedPackedSamplePlan extends PackedSamplePlan {
   readonly shard: number;
 }
 

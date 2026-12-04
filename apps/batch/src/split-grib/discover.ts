@@ -12,15 +12,6 @@ const PROBE_ATTEMPTS = 3;
 const ADMISSION_WAIT_MINUTES = 40;
 const ADMISSION_POLL_MS = 60_000;
 
-
-interface SplitGribDiscoveryResult {
-  readonly schemaVersion: 1;
-  readonly model: string;
-  readonly cycle: string;
-  readonly forecastHours: readonly number[];
-  readonly sentinelUrls: readonly string[];
-}
-
 export function candidateSplitGribCycles(source: SplitSource, now = new Date(), lag = source.upstream.discoveryLagHours, count = source.upstream.discoveryCandidates): string[] {
   return recentSourceCycles(now, source.model.forecast.cycleHoursUtc, lag, count);
 }
@@ -105,54 +96,39 @@ async function probeSentinel(url: string, fetchFn: typeof fetch, signal: AbortSi
   }
 }
 
+/** Probes one cycle's sentinels on `signal`; throws only when `cancel` aborts. Returns the failures, empty when the cycle is complete. */
+async function probeSplitGribCycle(sentinelUrls: readonly string[], fetchFn: typeof fetch, signal: AbortSignal, cancel?: AbortSignal): Promise<string[]> {
+  for (let offset = 0; offset < sentinelUrls.length; offset += PROBE_CONCURRENCY) {
+    cancel?.throwIfAborted();
+    const urls = sentinelUrls.slice(offset, offset + PROBE_CONCURRENCY);
+    const probes = await Promise.allSettled(urls.map(url => probeSentinel(url, fetchFn, signal)));
+    cancel?.throwIfAborted();
+    const failed = probes.flatMap((probe, index) => {
+      const reason = probe.status === 'rejected' ? probeFailure(probe.reason) : probe.value;
+      return reason ? [`${urls[index]}: ${reason}`] : [];
+    });
+    if (failed.length || signal.aborted) return failed;
+  }
+  return [];
+}
+
 export async function discoverSplitGribRun(source: SplitSource,
-  options: {
-    readonly now?: Date;
-    readonly baseUrl?: string;
-    readonly fetchImpl?: typeof fetch;
-    readonly signal?: AbortSignal;
-    readonly cacheDir?: string;
-  } = {}
-): Promise<SplitGribDiscoveryResult> {
+  options: { readonly now?: Date; readonly baseUrl?: string; readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal } = {}
+): Promise<string> {
   options.signal?.throwIfAborted();
-  const fetchFn = options.fetchImpl ?? fetch;
-  const baseUrl = options.baseUrl;
-  const candidates = candidateSplitGribCycles(source, options.now);
-  const DISCOVERY_TIMEOUT_MS = source.upstream.discoveryCandidates * DEFAULT_PROBE_TIMEOUT_MS;
-  const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(new Error('Split GRIB discovery deadline exceeded')), DISCOVERY_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
+  // Fake timers drive this deadline in tests, so it uses setTimeout rather than AbortSignal.timeout.
+  const deadline = new AbortController(), expired = deadline.signal;
+  const timer = setTimeout(() => deadline.abort(new Error('Split GRIB discovery deadline exceeded')), source.upstream.discoveryCandidates * DEFAULT_PROBE_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, expired]) : expired;
   const failures: string[] = [];
-
   try {
-    for (const cycle of candidates) {
-      options.signal?.throwIfAborted();
-      if (deadline.signal.aborted) break;
-      const sentinelUrls = splitGribRunSentinelUrls(source, cycle, { baseUrl });
-      let complete = true;
-      for (let offset = 0; offset < sentinelUrls.length; offset += PROBE_CONCURRENCY) {
-        options.signal?.throwIfAborted();
-        const urls = sentinelUrls.slice(offset, offset + PROBE_CONCURRENCY);
-        const probes = await Promise.allSettled(urls.map(url => probeSentinel(url, fetchFn, signal)));
-        options.signal?.throwIfAborted();
-        const failed = probes.flatMap((probe, index) => {
-          const reason = probe.status === 'rejected' ? probeFailure(probe.reason) : probe.value;
-          return reason ? [`${urls[index]}: ${reason}`] : [];
-        });
-        if (failed.length || deadline.signal.aborted) { failures.push(`${cycle}: ${failed.join(', ') || 'discovery deadline exceeded'}`); complete = false; break; }
-      }
-      if (complete) {
-        return {
-          schemaVersion: 1,
-          model: source.model.modelId,
-          cycle,
-          forecastHours: source.model.forecast.hours,
-          sentinelUrls
-        };
-      }
+    for (const cycle of candidateSplitGribCycles(source, options.now)) {
+      if (expired.aborted) break;
+      const failed = await probeSplitGribCycle(splitGribRunSentinelUrls(source, cycle, { baseUrl: options.baseUrl }), options.fetchImpl ?? fetch, signal, options.signal);
+      if (!failed.length && !expired.aborted) return cycle;
+      failures.push(`${cycle}: ${failed.join(', ') || 'discovery deadline exceeded'}`);
     }
-
-    throw new Error(`No complete ${source.upstream.provider} Split GRIB main run found across candidate cycles${deadline.signal.aborted ? '; discovery deadline exceeded' : ''}: ${failures.join('; ')}`);
+    throw new Error(`No complete ${source.upstream.provider} Split GRIB main run found across candidate cycles${expired.aborted ? '; discovery deadline exceeded' : ''}: ${failures.join('; ')}`);
   } finally { clearTimeout(timer); }
 }
 
@@ -165,29 +141,13 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Probes every sentinel of one cycle and returns the failures, empty when the cycle is complete. */
-async function probeSplitGribCycle(sentinelUrls: readonly string[], fetchFn: typeof fetch, signal: AbortSignal): Promise<string[]> {
-  for (let offset = 0; offset < sentinelUrls.length; offset += PROBE_CONCURRENCY) {
-    signal.throwIfAborted();
-    const urls = sentinelUrls.slice(offset, offset + PROBE_CONCURRENCY);
-    const probes = await Promise.allSettled(urls.map(url => probeSentinel(url, fetchFn, signal)));
-    signal.throwIfAborted();
-    const failed = probes.flatMap((probe, index) => {
-      const reason = probe.status === 'rejected' ? probeFailure(probe.reason) : probe.value;
-      return reason ? [`${urls[index]}: ${reason}`] : [];
-    });
-    if (failed.length) return failed;
-  }
-  return [];
-}
-
 /**
  * Admits a pinned cycle with the discovery sentinels, waiting up to 40 min for late objects: a trigger can fire
  * before the provider has posted every field. The build deadline starts after admission.
  */
 export async function admitSplitGribRun(source: SplitSource, cycleIso: string,
   options: { readonly baseUrl?: string; readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal } = {}
-): Promise<SplitGribDiscoveryResult> {
+): Promise<string> {
   const cycle = validateSplitGribCycle(source, cycleIso);
   const fetchFn = options.fetchImpl ?? fetch;
   const waitMs = ADMISSION_WAIT_MINUTES * 60_000;
@@ -197,8 +157,8 @@ export async function admitSplitGribRun(source: SplitSource, cycleIso: string,
   const signal = options.signal ? AbortSignal.any([options.signal, bound]) : bound;
   const sentinelUrls = splitGribRunSentinelUrls(source, cycle, { baseUrl: options.baseUrl });
   for (;;) {
-    const failed = await probeSplitGribCycle(sentinelUrls, fetchFn, signal);
-    if (!failed.length) return { schemaVersion: 1, model: source.model.modelId, cycle, forecastHours: source.model.forecast.hours, sentinelUrls };
+    const failed = await probeSplitGribCycle(sentinelUrls, fetchFn, signal, signal);
+    if (!failed.length) return cycle;
     const error = `sentinel unavailable: ${failed.slice(0, 2).join(', ')}`;
     if (Date.now() + ADMISSION_POLL_MS > deadline) throw new Error(`Pinned ${source.upstream.provider} Split GRIB cycle ${cycle} is incomplete after ${ADMISSION_WAIT_MINUTES} min: ${error}`);
     console.error(JSON.stringify({ phase: 'cycle-admission', cycle, state: 'waiting', error }));

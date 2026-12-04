@@ -1,9 +1,7 @@
 import { open } from 'node:fs/promises';
 import { PMTiles } from 'pmtiles';
 
-export { Compression, TileType } from 'pmtiles';
-
-/** A bounded local range source shared by archive admission and differential evidence. */
+/** A bounded local range source for archive admission. */
 export async function openArchive(path: string) {
   const file = await open(path, 'r');
   try {

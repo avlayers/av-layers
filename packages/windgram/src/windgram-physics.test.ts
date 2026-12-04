@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createPointForecast, readWindgram } from './model.ts';
-import { sceneData } from './scene-store.ts';
-import { renderWindgramKey, renderWindgramSvg } from './svg.ts';
+import { createPointForecast } from './from-av-profile.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { renderWindgramKey } from './windgram-key.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 import { classifyConvectiveCloudRegime } from './windgram-clouds.ts';
 import { windBarbSpeedColor } from '@av/contracts/units';
@@ -9,7 +10,7 @@ import { fixture, point } from './windgram-test-fixture.ts';
 import { add, dateView, dayView, forecastOf, merged, noLift, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram physics', () => {
-  it('renders Concept 1 hybrid-climb physics by default: Lenschow climb dome bounded by TOL, inversion lids, contoured RH cloud decks, OVC ceiling strip, active Cu only at LCL, no root SVG title tooltip, and pluggable lapse mode', () => {
+  it('renders the climb chart: Lenschow climb dome bounded by TOL, inversion lids, contoured RH cloud decks, OVC ceiling strip, active Cu only at LCL, and no root SVG title tooltip', () => {
     const day1 = [14, 16, 18, 20];
     const day2 = [38, 40, 42, 44];
     const fix = fixture([...day1, ...day2], 8);
@@ -38,10 +39,9 @@ describe('Windgram physics', () => {
     const site = fix.forecast(frames);
     const allDays = [...new Set(site.hours.map(h => h.validAt.slice(0, 10)))];
 
-    // 1) Stitched 2-day hybrid-climb default scene
-    const stitched = stitchedView(site, { unitSystem: 'imperial', compact: true, heightRange: 'soaring', widthPx: 620, heightPx: 320, dateKeys: allDays });
-    const internal = sceneData(stitched);
-    expect(internal.fieldMode).toBe('hybrid-climb');
+    // 1) Stitched 2-day scene
+    const stitched = stitchedView(site, { unitSystem: 'imperial', heightRange: 'soaring', widthPx: 620, heightPx: 320, dateKeys: allDays });
+    const internal = stitched;
 
     // Day 1 has climb dome paths & morning inversion; Day 2 (dead overcast) has ZERO climb paths inside its x-span!
     const climbFields = internal.fields.filter(f => f.className.startsWith('wg-climb-'));
@@ -65,14 +65,7 @@ describe('Windgram physics', () => {
     for (const hook of ['class="wg-tol-halo"', 'class="wg-tol-core"', 'data-sky-cover="ovc"', '>OVC<', 'class="wg-cloud-deck-ovc"', 'data-cumulus="cu"']) {
       expect(svg).toContain(hook);
     }
-    expect(svg).not.toContain('class="wg-cloud-potential"');
-
-    // 2) Classic 'lapse' mode remains cleanly swappable via fieldMode: 'lapse'.
-    const lapseSvg = renderWindgramSvg(dateView(site, allDays[0]!, { unitSystem: 'imperial', fieldMode: 'lapse' }));
-    expect(lapseSvg).toContain('meteo-gram-stab-');
-    expect(lapseSvg).toContain('class="wg-cloud-potential"');
-    expect(renderWindgramKey('imperial', true, 'hybrid-climb')).toContain('Net climb ft/min');
-    expect(renderWindgramKey('imperial', true, 'lapse')).toContain('Lapse rate °F/1,000 ft');
+    expect(renderWindgramKey('imperial', true)).toContain('Net climb ft/min');
   });
 
   it('models multi-regime soaring days faithfully: native-tail continuity past mapFrameCount, OD cumulus with zero fake lightning, Scorer-gated mountain wave w(ω), WMO 2.5+5n kt wind barbs, and -20..0°C SLW icing', () => {
@@ -161,15 +154,15 @@ describe('Windgram physics', () => {
       },
     }));
     const adiabaticSite = createPointForecast(build, point)(build.manifest.frames.slice(8, 12), new Map(adiabaticFrames.map(f => [f.id, f])));
-    const adiabaticScene = dayView(adiabaticSite, { compact: true, heightRange: 'soaring' });
+    const adiabaticScene = dayView(adiabaticSite, { heightRange: 'soaring' });
     expect(renderWindgramSvg(adiabaticScene)).not.toContain('class="wg-wave-lift"');
 
     // Stitched 3-day SVG renders OD cloud (zero fake lightning bolts), coral 30kt & magenta 50kt+ wind barbs, dashed native Day 2 ceiling, and Day 3 wave band
     const stitched = stitchedView(site, {
-      unitSystem: 'imperial', compact: true, heightRange: 'soaring', widthPx: 640, heightPx: 340, dateKeys: allDays.slice(0, 3),
+      unitSystem: 'imperial', heightRange: 'soaring', widthPx: 640, heightPx: 340, dateKeys: allDays.slice(0, 3),
     });
     const stitchedSvg = renderWindgramSvg(stitched);
-    for (const hook of ['data-cumulus="od"', 'wg-barb-danger', 'wg-barb-pennant', '--wg-wind-danger: #fca5a5', '--wg-wind-pennant: #e879f9',
+    for (const hook of ['data-cumulus="od"', 'wg-barb-danger', 'wg-barb-pennant',
       'data-native-lift-ceiling=""', 'class="wg-wave-lift"']) expect(stitchedSvg).toContain(hook);
     for (const hook of ['data-cumulus="cb"', 'wg-cloud-cb-bolt', 'style="color:']) expect(stitchedSvg).not.toContain(hook);
 
@@ -194,7 +187,7 @@ describe('Windgram physics', () => {
     wave({ lapseCPer1000Ft: -2.9 });
     expect(t.text('tile-climb-sub')).toBe('▲ Model ascent');
     wave({ waveVelocityMps: -1.4 });
-    expect(t.text('tile-climb-val')).toMatch(/^-\d+ fpm$/);
+    expect(t.text('tile-climb-val')).toMatch(/^-\d+ ft\/min$/);
     expect(t.text('tile-climb-sub')).toBe('▼ Model descent');
 
     // d) Supercooled liquid icing (-4 °C, liquid RH >= 94%) vs -35 °C glaciated cirrus.
@@ -230,19 +223,19 @@ describe('Windgram physics', () => {
     expect(aloftClimb).toBeGreaterThan(0);
     expect(aloftClimb).toBeLessThan(0.12);
 
-    // Unpublished model omega (e.g. GFS / ICON-EU) vs missing single-level omega (e.g. RRFS / WRF)
+    // No omega in the hour vs omega missing at this height
     const { build, profile } = fixture([1, 2], 2);
     const noOmegaFrames = profile.frames.map(f => ({
       ...f,
       profile: f.profile ? { ...f.profile, levels: f.profile.levels.map(l => ({ ...l, omegaPaS: null })) } : f.profile,
     }));
     const reason = (frames: readonly { id: string }[], hour: number) =>
-      readWindgram(dayView(forecastOf(build, { lat: 38.85, lon: -78.41 }, frames), { compact: true }), hour, 1800).verticalVelocityUnavailableReason;
-    expect(reason(noOmegaFrames, 0)).toBe('Vertical motion unavailable (not published for this model).');
+      readWindgram(dayView(forecastOf(build, { lat: 38.85, lon: -78.41 }, frames)), hour, 1800).verticalVelocityUnavailableReason;
+    expect(reason(noOmegaFrames, 0)).toBe('Vertical motion unavailable');
     const partialOmegaFrames = noOmegaFrames.map((f, idx) => idx === 1 && f.profile
       ? { ...f, profile: { ...f.profile, levels: f.profile.levels.map((l, j) => (j === 1 ? { ...l, omegaPaS: -0.9 } : l)) } }
       : f);
-    expect(reason(partialOmegaFrames, 0)).toBe('Vertical motion unavailable for the selected frame and height.');
-    expect(reason(partialOmegaFrames, 1)).toBe('Vertical motion unavailable at this height.');
+    expect(reason(partialOmegaFrames, 0)).toBe('Vertical motion unavailable');
+    expect(reason(partialOmegaFrames, 1)).toBe('Vertical motion unavailable at this height');
   });
 });

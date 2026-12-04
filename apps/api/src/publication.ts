@@ -1,9 +1,8 @@
 import { getProduct } from '@av/contracts/models';
-import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
-import { sha256 } from './coverage';
+import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { Problem, fail, validateId, ensureLive } from './http';
-import { binaryRead, getR2Object, countCacheHit, ByteCache, MaterializedReads, ResourceLimitError, readObjectBytes, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
+import { binaryRead, getR2Object, countCacheHit, ByteCache, MaterializedReads, perBucket, ResourceLimitError, readObjectBytes, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
 
 const POINTER_TTL_MS = 15_000;
 const NEGATIVE_POINTER_TTL_MS = 5_000;
@@ -26,8 +25,7 @@ function isOperationalReadFailure(error: unknown, signal: AbortSignal): boolean 
 
 export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<ModelPointer> {
   waiterSignal?.throwIfAborted();
-  let entries = pointerCache.get(bucket);
-  if (!entries) { entries = new ByteCache(32, 1024 * 1024); pointerCache.set(bucket, entries); }
+  const entries = perBucket(pointerCache, bucket, () => new ByteCache(32, 1024 * 1024));
   const cached = entries.get(model);
   // A membership miss queues a real refresh; it must not reuse a cached entry or an older in-flight read.
   if (cached && !refresh) {
@@ -35,8 +33,7 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
     if ('problem' in cached) throw cached.problem;
     return cached.pointer;
   }
-  let reads = pointerReads.get(bucket);
-  if (!reads) { reads = new MaterializedReads(); pointerReads.set(bucket, reads); }
+  const reads = perBucket(pointerReads, bucket, () => new MaterializedReads());
   return reads.run(refresh ? `${model}:refresh` : model, async signal => {
     const delay = cached && 'fetchedAt' in cached ? Math.max(0, cached.fetchedAt + MEMBERSHIP_REFRESH_MS - Date.now()) : 0;
     if (refresh && delay) await new Promise<void>((resolve, reject) => {
@@ -46,16 +43,16 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
     });
     signal.throwIfAborted();
     const key = `pointer:${model}`;
-    const shared = !refresh && ctx?.cacheOrigin ? await matchStorageBytes(key, MAX_POINTER_BYTES, ctx, signal) : undefined;
+    const shared = refresh ? undefined : await matchStorageBytes(key, MAX_POINTER_BYTES, ctx, signal);
     if (shared && shared.until <= Date.now() + POINTER_TTL_MS) {
       try {
         const parsed = storedModelPointerSchema.parse(parseBoundedJson(shared.bytes));
         if (parsed.model === model && shared.until > Date.now()) {
-          const identity = await sha256(new TextEncoder().encode(JSON.stringify(parsed)));
+          const identity = await sha256Hex(new TextEncoder().encode(JSON.stringify(parsed)));
           signal.throwIfAborted();
           if (shared.until > Date.now()) {
             pointerStates.set(parsed, { until: shared.until, identity });
-            entries!.set(model, { pointer: parsed, fetchedAt: shared.until - POINTER_TTL_MS }, estimateJsonBytes(parsed) + 256, shared.until);
+            entries.set(model, { pointer: parsed, fetchedAt: shared.until - POINTER_TTL_MS }, estimateJsonBytes(parsed) + 256, shared.until);
             countCacheHit(ctx);
             return parsed;
           }
@@ -67,7 +64,7 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
       const problem = new Problem(503, 'publication-unavailable', `No publication available for ${model}`);
       const until = Date.now() + NEGATIVE_POINTER_TTL_MS;
       pointerStates.set(problem, { until, identity: `missing:${model}` });
-      entries!.set(model, { problem }, 256, until);
+      entries.set(model, { problem }, 256, until);
       throw problem;
     }
     let bytes: Uint8Array, value: unknown;
@@ -81,10 +78,10 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
     const result = storedModelPointerSchema.safeParse(value);
     if (!result.success || result.data.model !== model) fail(503, 'publication-invalid', 'Invalid model pointer');
     const fetchedAt = Date.now(), until = fetchedAt + POINTER_TTL_MS;
-    const identity = await sha256(new TextEncoder().encode(JSON.stringify(result.data)));
+    const identity = await sha256Hex(new TextEncoder().encode(JSON.stringify(result.data)));
     signal.throwIfAborted();
     pointerStates.set(result.data, { until, identity });
-    entries!.set(model, { pointer: result.data, fetchedAt }, estimateJsonBytes(value) + 256, until);
+    entries.set(model, { pointer: result.data, fetchedAt }, estimateJsonBytes(value) + 256, until);
     const stored = storeStorageBytes(key, { bytes, until }, ctx);
     if (ctx) ctx.waitUntil(stored); else await stored;
     return result.data;
@@ -120,18 +117,16 @@ export async function manifest(
   waiterSignal?: AbortSignal
 ): Promise<ManifestV5> {
   waiterSignal?.throwIfAborted();
-  let entries = manifestCache.get(bucket);
-  if (!entries) { entries = new ByteCache(64, 8 * 1024 * 1024); manifestCache.set(bucket, entries); }
+  const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, 8 * 1024 * 1024));
   const cacheKey = `${model}/${build}`;
   let m = entries.get(cacheKey);
   if (m) countCacheHit(ctx);
   let loaded: ManifestRead | undefined;
   if (!m) {
-    let reads = manifestReads.get(bucket);
-    if (!reads) { reads = new MaterializedReads(4); manifestReads.set(bucket, reads); }
+    const reads = perBucket(manifestReads, bucket, () => new MaterializedReads(4));
     loaded = await reads.run(cacheKey, async signal => {
       const key = `manifest:${entry.manifestKey}:${entry.cycle}:${entry.expiresAt}`;
-      const shared = ctx?.cacheOrigin ? await matchStorageBytes(key, MAX_MANIFEST_BYTES, ctx, signal) : undefined;
+      const shared = await matchStorageBytes(key, MAX_MANIFEST_BYTES, ctx, signal);
       let raw: Uint8Array | undefined, published: ManifestV5 | undefined;
       if (shared && shared.until === Date.parse(entry.expiresAt)) {
         try {
@@ -244,7 +239,7 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
   catch { return fail(503, 'publication-invalid', 'Invalid product grid'); }
   for (const surface of m.surfaces) {
     const expected = surface.kind === 'native' ? plan.native : plan.fine;
-    const gridHash = await sha256(new TextEncoder().encode(canonicalGridJson(expected)));
+    const gridHash = await sha256Hex(new TextEncoder().encode(canonicalGridJson(expected)));
     if (!sameGrid(surface.grid, expected) || surface.gridHash !== gridHash || surface.coverage.gridHash !== gridHash
         || surface.coverage.id !== product.coverageId || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
   }
@@ -312,7 +307,7 @@ function readVerifiedProvenance(bucket: R2Bucket, reference: { key: string; sha2
     try {
       const value = await readObjectBytes(object, limit, false, ctx, signal, true);
       if (reference.bytes !== undefined && value.byteLength !== reference.bytes) fail(503, 'publication-invalid', 'Provenance length mismatch');
-      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', value as Uint8Array<ArrayBuffer>)), byte => byte.toString(16).padStart(2, '0')).join('');
+      const digest = await sha256Hex(value);
       signal.throwIfAborted();
       if (digest !== reference.sha256) fail(503, 'publication-invalid', 'Provenance hash mismatch');
       try { verify(parseBoundedJson(value, MAX_PROVENANCE_JSON_TOKENS)); }

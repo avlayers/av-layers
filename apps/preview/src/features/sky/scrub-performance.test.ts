@@ -4,7 +4,7 @@ import type { PinnedBuild } from '@av/client';
 import { LIFT_COLORS } from '@av/contracts/layers';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { createPreviewStore, emptyOverlay } from '../../stores/app-store';
-import { resolveChannelStyles } from '../map/channel-styles';
+import { themeOption } from '../../themes/registry';
 import { remapRgbaInPlace } from '../raster/tile-remap-core';
 import { CloudLayerController } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
@@ -109,7 +109,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
       id: 'b1:f0:box:cp', buildId: 'b1', frame: 'f0', cols: 8, rows: 6, west: 43.5, south: 39.5, east: 46.0, north: 41.2,
       total: new Float32Array(48).fill(0.8), low: new Float32Array(48).fill(0.75), mslp, hasClouds: true, hasMslp: true
     };
-    const styles = resolveChannelStyles('stone'), iso = new IsobarLayerController(map);
+    const styles = themeOption('stone'), iso = new IsobarLayerController(map);
     iso.paint(field, styles.isobar, true);
     const lineSetData = sources.get('av-isobars-lines')!.setData!;
     const paintCalls = setPaintProperty.mock.calls.length, layoutCalls = setLayoutProperty.mock.calls.length;
@@ -204,7 +204,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
       },
       overlay: emptyOverlay,
       wind: { status: 'ready', overview: false, displayed: true, supported: true },
-      point: { open: false, location: '', horizonSelectable: false, horizonLabel: '24 hours', busy: false, status: '', wind: '' },
+      point: { open: false, location: '', busy: false, status: '', wind: '' },
       location: { message: '', detail: '', busy: false },
       notices: {
         error: '', tileError: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', frameStatus: 'Full detail', skyStatus: {}, overviewReady: 40,

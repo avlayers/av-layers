@@ -2,14 +2,15 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { encodeBoundedJson, LIFT_STEP_RENDER_STYLE, liftRenderStyle, MAX_MANIFEST_BYTES, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { LIFT_STEP_RENDER_STYLE, liftRenderStyle, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
-import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
-import { BUILD_BUDGETS, LEGACY_FORECAST_ELAPSED_MS } from './capacity.js';
-import { buildShard, createBuildPlan, finalizeBuild, MAX_FORECAST_SHARDS, readBuildPlan, type BuildPlan } from './parallel.js';
-import type { ForecastProvider } from './provider.js';
-import { assertValidatedBuild, localPath, sha256, validateBuild } from './validate.js';
+import { BUILD_BUDGETS } from './capacity.js';
+import { MAX_FORECAST_SHARDS } from '@av/contracts';
+import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
+import { assertValidatedBuild, validateBuild } from './validate.js';
+import { localPath } from './local-file.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, readManifest, temporaryRoot, tilePixels } from '../parallel-fixtures.js';
 
 // Keep real rasterization, encoding and archive validation, without starting workers for one tile.
@@ -151,26 +152,14 @@ describe('forecast hour-group builds', () => {
       output: Uint8Array.of(255, 1), halo: new Uint8Array(2), tiles: Uint8Array.of(1)
     };
     const acquire = vi.fn();
-    const provider: ForecastProvider = {
-      id: regional.source.configurationId, provider: 'Synthetic model-level fixture', maxLevels: 3,
-      async open({ cycle = CYCLE, activeIndices }) {
-        return {
-          cycle, stats: {},
-          async acquire(hour) {
-            acquire(hour);
-            const frame = normalizedFixtureFrame(regional.grid, activeIndices, cycle, hour, regional.intervalHours);
-            for (let index = 0; index < activeIndices.length; index++) frame.temp2mK[index] += hour * 0.25 + activeIndices[index] * 0.05;
-            const pressurePa = frame.pressureLevelsHpa.map(pressure => new Float32Array(activeIndices.length).fill(pressure * 100));
-            delete frame.precipitationMmPerHour;
-            delete frame.missing.precipitation;
-            delete frame.intervals.precipitationWindow;
-            delete frame.intervals.precipitationSourceWindow;
-            return { ...frame, pressureLevelsHpa: undefined, pressurePa, missing: { ...frame.missing, pressure: pressurePa.map(() => new Uint8Array(activeIndices.length)) } };
-          },
-          async close() {}
-        };
-      }
-    };
+    const provider = syntheticProvider(regional.grid, { id: regional.source.configurationId, intervalHours: regional.intervalHours, modelLevels: true, edit(frame, hour) {
+      acquire(hour);
+      for (let index = 0; index < frame.activeIndices.length; index++) frame.temp2mK[index] += hour * 0.25 + frame.activeIndices[index] * 0.05;
+      delete frame.precipitationMmPerHour;
+      delete frame.missing.precipitation;
+      delete frame.intervals.precipitationWindow;
+      delete frame.intervals.precipitationSourceWindow;
+    } });
     const root = await temporaryRoot(), localOut = join(root, 'local'), parallelOut = join(root, 'parallel');
     const inputs = { cycle: CYCLE, product: regional, mask: regionalMask, provider };
     const local = await readManifest(await buildForecast({ ...inputs, out: localOut, wholeDomain: await syntheticWholeDomain(localOut, regional) }));
@@ -262,14 +251,10 @@ describe('forecast hour-group builds', () => {
     expect(await readdir(out)).toEqual([]);
   });
 
-  it.each([
-    { name: 'new', elapsedMs: BUILD_BUDGETS.elapsedMs, explicit: true },
-    { name: 'legacy explicit', elapsedMs: LEGACY_FORECAST_ELAPSED_MS, explicit: true },
-    { name: 'legacy implicit', elapsedMs: LEGACY_FORECAST_ELAPSED_MS, explicit: false }
-  ])('rejects an expired $name plan before opening a provider', async ({ elapsedMs, explicit }) => {
-    const out = await temporaryRoot(), provider = fixtureProvider();
+  it('rejects an expired plan before opening a provider', async () => {
+    const out = await temporaryRoot(), provider = fixtureProvider(), elapsedMs = BUILD_BUDGETS.elapsedMs;
     const createdAt = new Date(Date.now() - elapsedMs - 1000).toISOString();
-    const deadlineAt = explicit ? new Date(Date.parse(createdAt) + elapsedMs).toISOString() : undefined;
+    const deadlineAt = new Date(Date.parse(createdAt) + elapsedMs).toISOString();
     const changed = { ...plan, createdAt, deadlineAt, buildId: `${createdAt.replace(/[-:]/g, '').slice(0, 15)}Z-${plan.buildId.split('Z-')[1]}` };
     await expect(buildShard({ plan: changed, shard: 0, out, product, mask, provider: provider.provider })).rejects.toThrow(/elapsed-time budget/);
     expect(provider.open).not.toHaveBeenCalled();
@@ -334,18 +319,6 @@ describe('forecast hour-group builds', () => {
     expect(Math.min(...sizes)).toBeGreaterThan(0);
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
     expect(source.open).not.toHaveBeenCalled();
-  });
-
-  it('preserves receipt hashes for plans that omit execution settings', async () => {
-    const out = await temporaryRoot(), source = fixtureProvider();
-    const old = await createBuildPlan({ out, cycle: CYCLE, product, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, product) });
-    delete old.execution;
-    await writeFile(join(out, 'plan.json'), encodeBoundedJson(old, MAX_MANIFEST_BYTES));
-    const parsed = await readBuildPlan(join(out, 'plan.json'));
-    expect(Object.hasOwn(parsed, 'execution')).toBe(false);
-    const path = await buildShard({ out, plan: parsed, shard: 0, product, mask, provider: source.provider });
-    const receipt = JSON.parse(await readFile(path, 'utf8'));
-    expect(receipt.planHash).toBe(sha256(encodeBoundedJson(old, MAX_MANIFEST_BYTES)));
   });
 
   it.each([0, -1, 1.5, MAX_FORECAST_SHARDS + 1])('rejects an unbounded or invalid shard count %s before acquisition', async shards => {

@@ -13,7 +13,6 @@ export default defineConfig({
   test: {
     css: { include: [/\?inline$/] },
     testTimeout: 30_000,
-    fileParallelism: true,
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
       { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration] } },

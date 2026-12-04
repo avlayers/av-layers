@@ -1,13 +1,11 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
-import { KNOTS_PER_MPS, KPH_PER_MPS, MPH_PER_MPS, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
+import { KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
-import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
-import { AUTO_MODEL_ID } from './client-auto.js';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
 export { layerRasterMaxZoom };
@@ -27,7 +25,7 @@ export function formatNumber(value: number, digits = 0): string {
 }
 
 export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {
-  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / 0.3048 : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
+  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / METRES_PER_FOOT : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
 }
 
 /** A climb rate in m/s, or ft/min in imperial; '—' without one. */
@@ -154,7 +152,7 @@ function starText(frame: FrameSample): string | null {
   return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
 }
 
-export { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor };
+export { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_WET, windFromComponents, type StarFactor };
 
 /** An hour's stars for the point card: the shown stars, or a hazard, with what caps them and the weather flags. */
 export interface PointCardStars {
@@ -244,12 +242,6 @@ export function samePoint(a: GeoPoint | null | undefined, b: GeoPoint | null | u
   return Math.abs(a.lat - b.lat) <= 1e-9 && Math.abs(a.lon - b.lon) <= 1e-9;
 }
 
-export function coverageSummaryText(build: PinnedBuild): string {
-  const manifest = build.manifest;
-  const ids = manifest.surfaces.map(surface => surface.coverage.id).join(', ');
-  return `Coverage ${ids}: ${manifest.descriptors.coverageDescription}`;
-}
-
 function layerSurface(manifest: ManifestV5, layer: LayerId) {
   const surface = manifest.surfaces.find(surface => surface.layers.includes(layer));
   if (!surface) throw new Error(`No surface owns ${layer}`);
@@ -305,7 +297,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   return rows;
 }
 
-export function formatSampleStatus(sample: FrameSampleLayer): string {
+function formatSampleStatus(sample: FrameSampleLayer): string {
   if (sample.status === 'valid') return sample.value === null ? '—' : String(sample.value);
   if (sample.status === 'no-usable-lift') return 'no lift';
   if (sample.status === 'not-evaluated') return 'not evaluated';
@@ -339,11 +331,11 @@ export function seriesTable(payload: { frames: readonly FrameSample[] }, layers:
   };
 }
 
-export const DEFAULT_OPACITY = 0.5;
-export const OVERLAY_SOURCE_ID = 'av-overlay';
-export const OVERLAY_LAYER_ID = 'av-overlay-raster';
+const DEFAULT_OPACITY = 0.5;
+const OVERLAY_SOURCE_ID = 'av-overlay';
+const OVERLAY_LAYER_ID = 'av-overlay-raster';
 
-export interface PreviewRasterSource {
+interface PreviewRasterSource {
   type: 'raster';
   tiles: string[];
   tileSize: number;
@@ -353,7 +345,7 @@ export interface PreviewRasterSource {
   bounds?: readonly [number, number, number, number];
 }
 
-export interface PreviewRasterLayer {
+interface PreviewRasterLayer {
   id: string;
   type: 'raster';
   source: string;
@@ -374,7 +366,7 @@ export function frameTileUrl(template: string | undefined, frame: string): strin
   return template.split('{frame}').join(encodeURIComponent(frame));
 }
 
-export interface ViewportTile { z: number; x: number; y: number }
+interface ViewportTile { z: number; x: number; y: number }
 
 /** Enumerate at most 64 visible XYZ tiles for one world-width viewport. */
 export function viewportTiles(bounds: { west: number; south: number; east: number; north: number }, zoom: number): ViewportTile[] {
@@ -507,10 +499,6 @@ export function previewRasterSource(template: string | undefined, frame: string,
   };
 }
 
-export function previewRasterSourceKey(source: PreviewRasterSource): string {
-  return JSON.stringify(source);
-}
-
 export function previewRasterLayer(opacity = DEFAULT_OPACITY): PreviewRasterLayer {
   return {
     id: OVERLAY_LAYER_ID,
@@ -521,15 +509,4 @@ export function previewRasterLayer(opacity = DEFAULT_OPACITY): PreviewRasterLaye
       'raster-fade-duration': 0
     }
   };
-}
-
-export function populateModelOptions(select: { add(option: unknown): void }): void {
-  const OptionCtor = (globalThis as { Option?: new (text: string, value: string) => { disabled: boolean } }).Option;
-  if (!OptionCtor) throw new Error('Global Option constructor is not available');
-  for (const { label, modelId } of MODEL_OPTIONS) {
-    const option = new OptionCtor(label, modelId);
-    option.disabled = false;
-    select.add(option);
-  }
-  select.add(new OptionCtor('Auto', AUTO_MODEL_ID));
 }

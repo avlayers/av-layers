@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { planSample } from '@av/forecast/sampler';
-import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, windTargetHeight } from '@av/forecast/wind';
+import { planSample, sampleCells } from '@av/forecast/sampler';
+import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns } from '@av/forecast/wind';
 import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
 import { preparedBounds, WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec } from './client-request-scheduler.ts';
@@ -11,6 +11,8 @@ import { createPreparationBudget } from './client-preparation-budget.ts';
 import { createForecastRequestScheduler } from './client-request-scheduler.ts';
 import { WindTransport } from './client-wind-transport.ts';
 import { bytesResponse, fakeFetch, jsonResponse } from '../../../tests/client-fetch.ts';
+
+const TERRAIN_SAMPLE_SPEC = { supportsNoLift: false, noLiftSampleValue: null, supportsLiftFlags: false, zeroOnNoLiftInterpolation: false } as const;
 
 const bounds = [-1, -1, 2, 2] as const;
 function build() {
@@ -653,7 +655,8 @@ it('matches the reference sampler for mixed fine statuses and contributor counts
         return height === 'lift' ? { value: decodeLift(fineView.getUint16(pos + FINE_CELL.liftMsl, true)), flags: fineView.getUint8(pos + FINE_CELL.mslFlags) }
           : { value: fineView.getInt16(pos + FINE_CELL.terrain, true), flags: packed & 3 };
       });
-      const selected = windTargetHeight(plan, cells, height === 'lift' ? { lift: true } : { agl: height });
+      const sampled = sampleCells(plan, cells, height === 'lift' ? 'usable-lift-msl' : TERRAIN_SAMPLE_SPEC);
+      const selected = height === 'lift' || sampled.value === null ? sampled : { ...sampled, value: sampled.value + height };
       let expected;
       if (selected.status !== STATUS_VALID || selected.value === null) expected = { status: selected.status === STATUS_NO_LIFT ? 'no-lift' : selected.status === STATUS_OUTSIDE ? 'outside' : 'unavailable', u: null, v: null };
       else {

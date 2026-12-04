@@ -3,7 +3,8 @@ import { getProduct } from '@av/contracts/models';
 import { manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ProductDefinition } from '@av/contracts';
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { readLocalFile } from './local-file.js';
-import { localPath, validateBuild } from './validate.js';
+import { validateBuild } from './validate.js';
+import { localPath } from './local-file.js';
 import { denseCoverageMask } from './whole-domain/prepare.js';
 import type { ObjectStorage } from './storage.js';
 

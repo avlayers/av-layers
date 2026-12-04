@@ -14,10 +14,10 @@ import { WindTransport, type WindChunkTask, type WindTransportOptions } from './
 
 export { isTransientNumericError } from './client-wind-transport.ts';
 export { WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
-export { WIND_PREPARED_GRID_BYTES, preparedBounds, preparedGridSerial, type WindPreparationOptions, type WindPreparedGrid } from './client-wind-preparation.ts';
+export { WIND_PREPARED_GRID_BYTES, preparedBounds, preparedGridSerial, type WindPreparedGrid } from './client-wind-preparation.ts';
 
 type WindStatus = 'valid' | 'unavailable' | 'outside' | 'no-lift';
-export interface WindSample { status: WindStatus; u: number | null; v: number | null }
+interface WindSample { status: WindStatus; u: number | null; v: number | null }
 type WindHeight = 'surface' | number | 'lift';
 /**
  * One overview level over the loaded tiles. Each published chunk holds one wind height (mode),

@@ -95,7 +95,7 @@ published packages at those versions.
   @loaders.gl/*                            MIT
   vite 7.3.7                               MIT
   zod 4.6.7                                MIT
-  hono 4.13.14                             MIT
+  hono 4.13.19                             MIT
   @hono/zod-openapi 1.6.3                  MIT
   pmtiles 4.5.0                            BSD-3-Clause
   lru-cache 11.5.3                         BlueOak-1.0.0 (https://blueoakcouncil.org/license/1.0.0)

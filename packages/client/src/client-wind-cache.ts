@@ -1,4 +1,4 @@
-import { WIND_FRAME_LIMIT } from '@av/contracts/wind-data';
+import { WIND_FRAME_LIMIT, type FrameLayout } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle } from './client-request-scheduler.ts';
@@ -31,6 +31,8 @@ export interface CachedBytes {
   decoded?: PackedWindChunk | DataView;
   /** The last fill found no such chunk (404). Cleared when a fill starts. */
   missing?: boolean;
+  /** A descriptor entry's validated layout. */
+  layout?: FrameLayout;
   lease?: PreparationLease;
   pending?: PendingBytes;
 }
@@ -52,7 +54,8 @@ export class WindDataCache {
   private readonly layoutMissing = new Set<string>();
   private bytes = 0;
   private spanFailures = 0;
-  private readonly failures = new Map<string, { until: number; attempts: number }>();
+  /** Cooldown end per failed URL. */
+  private readonly failures = new Map<string, number>();
   private readonly availability = new Set<() => void>();
   /** Called when a retain count reaches zero; capacity owners may re-plan. */
   onRelease: (() => void) | null = null;
@@ -83,13 +86,18 @@ export class WindDataCache {
   private available(): void { for (const listener of [...this.availability]) listener(); }
 
   reserveResponse(bytes: number, foreground = true): PreparationLease | undefined {
+    return this.reserveEvicting('response', bytes, foreground);
+  }
+
+  /** Reserves preparation bytes, removing idle entries until they fit. */
+  private reserveEvicting(category: string, bytes: number, foreground: boolean): PreparationLease | undefined {
     if (!this.budget) return undefined;
-    let lease = this.budget.reserve('response', bytes, foreground ? 'foreground' : 'background');
+    const reserve = () => this.budget!.reserve(category, bytes, foreground ? 'foreground' : 'background');
+    let lease = reserve();
     if (!lease) for (const entry of this.entries) {
       if (!entry.references && !entry.pending) {
         this.remove(entry);
-        lease = this.budget.reserve('response', bytes, foreground ? 'foreground' : 'background');
-        if (lease) break;
+        if ((lease = reserve())) break;
       }
     }
     if (!lease) throw new WindCapacityError();
@@ -161,14 +169,14 @@ export class WindDataCache {
   }
 
   failureRemaining(url: string, now = Date.now()): number {
-    const entry = this.failures.get(url);
-    if (!entry) return 0;
-    if (entry.until <= now) { this.failures.delete(url); return 0; }
-    return entry.until - now;
+    const until = this.failures.get(url);
+    if (until === undefined) return 0;
+    if (until <= now) { this.failures.delete(url); return 0; }
+    return until - now;
   }
 
   recordFailure(url: string, now = Date.now()): void {
-    this.failures.set(url, { until: now + 30_000, attempts: Math.min(3, (this.failures.get(url)?.attempts ?? 0) + 1) });
+    this.failures.set(url, now + 30_000);
   }
 
   clearFailure(url: string): void { this.failures.delete(url); }
@@ -207,18 +215,10 @@ export class WindDataCache {
       if (!e.references && !e.pending) this.remove(e);
     }
     if (this.bytes + limit > this.budgetBytes) throw new WindCapacityError(undefined, 'numeric');
-    let lease = this.budget?.reserve('wind-numeric', limit, foreground ? 'foreground' : 'background');
-    if (this.budget && !lease) for (const entry of this.entries) {
-      if (!entry.references && !entry.pending) {
-        this.remove(entry);
-        lease = this.budget.reserve('wind-numeric', limit, foreground ? 'foreground' : 'background');
-        if (lease) break;
-      }
-    }
-    if (this.budget && !lease) throw new WindCapacityError();
+    const lease = this.reserveEvicting('wind-numeric', limit, foreground);
     let bytes: Uint8Array;
     try { bytes = new Uint8Array(limit); } catch (error) { lease?.release(); throw error; }
-    entry.bytes = bytes; entry.lease = lease ?? undefined; this.bytes += limit;
+    entry.bytes = bytes; entry.lease = lease; this.bytes += limit;
   }
 
   unallocate(entry: CachedBytes): void {

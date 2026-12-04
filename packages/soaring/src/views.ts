@@ -2,7 +2,7 @@
 import { lenschowNormalizedUpdraft, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, usableLiftDepthM, WXTOFLY_SINK_MPS } from './velocity.js';
 import { NATIVE_DIAGNOSTIC_PARAMETERS } from './parameters.js';
 
-export interface SoaringViewInput {
+interface SoaringViewInput {
   terrainM?: number | null;
   thermalTopM?: number | null;
   thermalVelocityMps?: number | null;
@@ -32,7 +32,7 @@ export function usableLiftTopM(input: SoaringViewInput, sinkRateMps: number, clo
   const { terrainM, thermalTopM, thermalVelocityMps, effectiveCloudLimitM } = input;
   if (!finite(terrainM) || !finite(thermalTopM) || !finite(thermalVelocityMps)) return null;
   const depth = thermalTopM - terrainM;
-  const usable = usableLiftDepthM(depth, thermalVelocityMps, { sinkRateMps });
+  const usable = usableLiftDepthM(depth, thermalVelocityMps, sinkRateMps);
   if (usable === null) return null;
   const cap = cloudCap && finite(effectiveCloudLimitM) ? Math.min(thermalTopM, effectiveCloudLimitM) : thermalTopM;
   const zeta = (cap - terrainM) / depth;

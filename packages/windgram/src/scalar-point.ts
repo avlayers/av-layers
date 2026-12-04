@@ -15,13 +15,13 @@ export function renderPointSeries(
   const owner = container.ownerDocument;
   adoptPanelStyles(owner);
   const node = elementFactory(owner);
-  const previous = container.querySelector?.<HTMLElement>('.av-point-chart');
+  const previous = container.querySelector<HTMLElement>('.av-point-chart');
   const previousScroll = previous?.scrollLeft ?? 0;
   const previousSelected = previous?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
   let followSelection = !previous || previous.clientWidth <= 0 || !previousSelected || previousSelected.value !== options.frameId ||
     (previousSelected.offsetLeft >= previousScroll && previousSelected.offsetLeft + previousSelected.offsetWidth <= previousScroll + previous.clientWidth);
   const focused = previous?.contains(owner.activeElement) ? owner.activeElement as HTMLButtonElement : null;
-  const wasOpen = container.querySelector?.<HTMLDetailsElement>('details')?.open ?? false;
+  const wasOpen = container.querySelector<HTMLDetailsElement>('details')?.open ?? false;
   const section = node('section', 'av-point-series');
   const summary = node('p', 'av-point-values');
   const time = node('p', 'av-point-time');
@@ -33,7 +33,7 @@ export function renderPointSeries(
   const legend = node('p', 'av-point-legend');
   const details = node('details', 'av-point-details');
   const table = node('div');
-  const heading = node('summary', undefined, 'Values and source surfaces');
+  const heading = node('summary', undefined, 'Values');
   details.append(heading, table);
   details.addEventListener('toggle', () => {
     if (!details.open || table.children.length) return;
@@ -155,7 +155,7 @@ export function renderPointSeries(
     );
     time.hidden = !pointFrame || pointFrame.id === mapFrameId;
     const hasSelection = frame !== undefined;
-    summary.textContent = frame ? currentViews[selectedIndex].summary : loading ? 'Loading selected point hour…' : 'Selected point hour unavailable.';
+    summary.textContent = frame ? currentViews[selectedIndex].summary : loading ? 'Loading hour…' : 'No data for this hour';
     bars.forEach((bar, index) => {
       const frame = payload.frames[index], selected = frame.id === frameId;
       bar.ariaPressed = String(selected);

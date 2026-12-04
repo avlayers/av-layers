@@ -1,4 +1,4 @@
-import { DAY_MINUTES, localTimeFromMs, nearestFrameIndexForDay, scaleAtWidth, xToMinute, type DayGroup, type DayScale } from './day-scale';
+import { DAY_MINUTES, nearestFrameIndexForDay, scaleAtWidth, xToMinute, type DayGroup, type DayScale } from './day-scale';
 import { createDayPreviews, type DayPreviewSource } from './day-previews';
 import { createFrameWindow } from './timeline-frame-window';
 import { clearGesture, createGesture, dayAtX, pointerTravelled, releaseSeeks } from './timeline-gesture';
@@ -11,8 +11,6 @@ export interface CompactTimelineOptions {
   onSelect(index: number, history: 'push' | 'replace' | 'none'): void;
   onIntent?(index: number): void;
   onPrepare?(index: number): void;
-  /** A committed timeline selection moved to another local day. */
-  onDayChange?(): void;
   timeZone?: string;
   latitude?: number;
   longitude?: number;
@@ -61,7 +59,6 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   /** A touch on the rail seeks only once it travels or lifts as a tap, so a finger reaching for a day doesn't move the hour. */
   let railTouch = false;
   /** Local day of the last selection the app committed (from here or outside), for telling when a pick changes day. */
-  let committedDay: string | undefined;
   /** Escape shut the enlarged preview during this drag; it stays shut until release. */
   let loupeDismissed = false;
   let preferKey = '';
@@ -196,18 +193,10 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
 
   function deliverScene(index: number, history: 'push' | 'replace' | 'none'): void {
     win.sceneIndex = index;
-    const day = dayOf(index);
-    const dayChanged = history !== 'none' && committedDay !== undefined && day !== committedDay;
-    if (history !== 'none') committedDay = day;
     options.onSelect(index, history);
-    if (dayChanged && !destroyed) options.onDayChange?.();
   }
 
-  /** The frame's own local date, so a reindexed new run or regrouped zone can't skew the comparison. */
-  function dayOf(index: number): string | undefined {
-    const frame = index >= 0 ? win.frames[index] : undefined;
-    return frame ? localTimeFromMs(Date.parse(frame.validTime), win.timeZone)?.day : undefined;
-  }
+
 
   function queueScene(): void {
     if (sceneRequest !== null) return;
@@ -393,7 +382,6 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       if (!sameFrames) win.setFrames(nextFrames);
       if (!echo) win.selectedIndex = nextIndex;
       win.sceneIndex = nextIndex;
-      if (!echo) committedDay = dayOf(nextIndex);
       win.disabled = nextDisabled;
       if (!sameFrames) syncDays();
       render();

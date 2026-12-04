@@ -6,7 +6,7 @@ import z from 'zod';
 export const methodIdSchema = z.string().regex(/^[a-z][a-z0-9._-]{0,127}$/);
 const inputIdSchema = z.string().regex(/^[a-z][A-Za-z0-9_-]{0,63}$/);
 const parameterKeySchema = z.string().regex(/^[a-z][A-Za-z0-9_]{0,63}$/);
-export const normalizedInputSchema = z.object({
+const normalizedInputSchema = z.object({
   id: inputIdSchema, quantity: z.string().min(1).max(80), units: z.string().min(1).max(24),
   dimensions: z.enum(['cell', 'level', 'level-cell']), verticalReference: z.string().min(1).max(80),
   timeSupport: z.enum(['static', 'valid-time', 'interval-mean', 'interval-maximum']), missingness: z.enum(['explicit-cell-mask', 'all-levels-required'])

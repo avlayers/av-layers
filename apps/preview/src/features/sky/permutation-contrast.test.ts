@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LIFT_COLORS } from '@av/contracts/layers';
-import { rainContourStrokePair, resolveChannelStyles } from '../map/channel-styles';
+import { rainContourStrokePair } from './rain-contour-layer';
 import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
 import { remapRgbaInPlace } from '../raster/tile-remap-core';
 import { CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
@@ -69,7 +69,7 @@ describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutati
       const terrain = TERRAIN_BG_SAMPLE[theme] ?? reliefAt(theme, 600);
       const remappedLift = new Uint8ClampedArray(rawLiftTile);
       if (themeOption(theme).remap) remapRgbaInPlace(remappedLift, w, h, theme);
-      const styles = resolveChannelStyles(theme);
+      const styles = themeOption(theme);
       for (const regime of cloudRegimes) {
         const synoptic = { ...synopticField(`armenia-${regime.name}`, ARMENIA, regime.low, regime.total), buildId: 'gfs-test', frame: 'f12' };
         const cloudRgba = new Uint8ClampedArray(w * h * 4), cuffRgba = new Uint8ClampedArray(w * h * 4);
@@ -119,9 +119,9 @@ describe('4-theme × multi-channel contrast & MapLibre WebGL lifecycle permutati
     const clouds = new CloudLayerController(fakeMap as never, false);
     const isobars = new IsobarLayerController(fakeMap as never);
     const rain = new RainLayerController(fakeMap as never, false, {
-      fields: { load: async () => 'unavailable', dispose() {} } as never, styles: resolveChannelStyles('classic'), opacity: 0.75, visible: true
+      fields: { load: async () => 'unavailable', dispose() {} } as never, styles: themeOption('classic'), opacity: 0.75, visible: true
     });
-    (clouds as unknown as { paintContours: (f: SynopticField, s: unknown, v: boolean) => void }).paintContours(synoptic, resolveChannelStyles('classic'), true);
+    (clouds as unknown as { paintContours: (f: SynopticField, s: unknown, v: boolean) => void }).paintContours(synoptic, themeOption('classic'), true);
     isobars.paint(synoptic, themeOption('classic').isobar, true);
     fakeMap.addLayer({ id: 'av-rain-cuff' }, 'waterway');
     fakeMap.addLayer({ id: 'av-sky-clouds' }, 'av-rain-cuff');

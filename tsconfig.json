@@ -10,9 +10,9 @@
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "types": ["node", "vitest/globals"],
+    "types": ["node"],
     "forceConsistentCasingInFileNames": true
   },
   "include": ["types/**/*.d.ts", "packages/**/*.ts", "apps/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"],
-  "exclude": ["node_modules", "apps/api", "**/dist", "**/.wrangler", "**/output"]
+  "exclude": ["node_modules", "apps/api", "apps/preview/src", "**/dist", "**/.wrangler", "**/output"]
 }

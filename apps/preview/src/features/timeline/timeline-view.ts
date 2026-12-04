@@ -9,7 +9,8 @@ import './compact-timeline.css';
 
 /**
  * DOM for the timeline: a date/time readout, the intraday hour rail and one button per local day, in that
- * order (also the focus order). The dock's CSS grid places the three; this module paints a frame window onto them.
+ * order (also the focus order), with an outline round the days the Windgram shows. The dock's CSS grid places
+ * the three; this module paints a frame window onto them.
  */
 interface TimelineView {
   readonly root: HTMLElement;
@@ -149,13 +150,17 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
   dayLoupe.append(loupeCanvas, dayLoupeTitle);
   dayLoupe.setAttribute('aria-hidden', 'true');
   dayLoupe.setAttribute('hidden', '');
+  // One outline round the days the Windgram shows, drawn over the day buttons.
+  const dayFrame = el('div', 'ct-day-frame');
+  dayFrame.setAttribute('aria-hidden', 'true');
+  dayFrame.setAttribute('hidden', '');
   root.append(readout, track, daysRow, dayLoupe);
   host.append(root);
 
   let dayButtons: HTMLButtonElement[] = [];
   const canvases = new WeakMap<HTMLButtonElement, HTMLCanvasElement>();
   const thumbTimes = new WeakMap<HTMLButtonElement, HTMLElement>();
-  let highlightedDays = new Set<string>(), highlightedKey = '';
+  let highlightedDays = new Set<string>(), highlightedKey = '', frameKey = '';
   let paintedWidth = -1, decorationKey = '', destroyed = false, showing = '';
   let lastNote: { local: { hour: number; minute: number } | null; comparisonMinute: number | null } = { local: null, comparisonMinute: null };
 
@@ -315,11 +320,24 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
     });
   }
 
+  function paintFrame(): void {
+    const shown = win.days.flatMap((group, index) => group.indices.length && highlightedDays.has(group.day) ? [index] : []);
+    const key = shown.length ? `${shown[0]}:${shown.at(-1)! - shown[0]! + 1}:${win.days.length}` : '';
+    if (key === frameKey) return;
+    frameKey = key;
+    if (!shown.length) { dayFrame.setAttribute('hidden', ''); return; }
+    dayFrame.style.setProperty('--frame-start', String(shown[0]));
+    dayFrame.style.setProperty('--frame-span', String(shown.at(-1)! - shown[0]! + 1));
+    dayFrame.style.setProperty('--day-count', String(win.days.length));
+    dayFrame.removeAttribute('hidden');
+  }
+
   function render(paint: ViewPaint): void {
     const { scale, width } = paint;
     root.toggleAttribute('data-scrubbing', paint.scrubMinute !== null);
     const off = win.off();
     paintDayButtons(off);
+    paintFrame();
     paintTime(paint);
     paintDecorations(scale, width);
     paintedWidth = width;
@@ -355,7 +373,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
       button.addEventListener('keydown', event => { if (usable()) handlers.dayKey(event as KeyboardEvent, group); });
       return button;
     });
-    daysRow.replaceChildren(...dayButtons);
+    daysRow.replaceChildren(...dayButtons, dayFrame);
+    frameKey = '';
+    paintFrame();
     // One day needs no picker: the readout already names it.
     if (dayButtons.length > 1) daysRow.removeAttribute('hidden'); else daysRow.setAttribute('hidden', '');
     if (focusedDay) dayButtons.find(button => button.dataset.day === focusedDay)?.focus({ preventScroll: true });
@@ -441,6 +461,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, handlers
         const available = Boolean(group?.indices.length);
         button.toggleAttribute('data-in-window', Boolean(group && available && highlightedDays.has(group.day)));
       });
+      paintFrame();
     },
     destroy() {
       destroyed = true;

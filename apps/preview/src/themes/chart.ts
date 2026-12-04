@@ -4,9 +4,6 @@ import { MAX_LIFT_M, type ThemeRecord } from './theme';
 export const chart: ThemeRecord<'chart'> = {
   id: 'chart',
   label: 'Chart-Crisp Topo',
-  chipLabel: 'Chart',
-  shortLabel: 'Chart Topo',
-  summary: '500 m lift steps',
   swatch: 'linear-gradient(135deg, #f3efe6 0%, #d97724 55%, #0f4c5c 100%)',
   remap: true,
   darkChrome: false,
@@ -37,7 +34,7 @@ export const chart: ThemeRecord<'chart'> = {
     { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+ OVC` }
   ],
   rainLegend: [
-    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Dry halo + inner cuff' },
+    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Rain edge' },
     { color: 'repeating-linear-gradient(115deg, #f8fafc 0 2px, #0f172a 2px 4px)', label: 'Falling rain' },
     { color: 'rgba(15, 23, 42, 0.95)', label: '8+ mm/h squall' }
   ],

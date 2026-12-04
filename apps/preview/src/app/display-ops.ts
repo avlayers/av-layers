@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type PinnedBuild, type UnitSystem } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -45,6 +45,10 @@ export interface PreviewOps {
 /** Keeps the store's notices, the timeline and every map channel in step with the selected build and frame. */
 export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer, view } = ctx.store, { live, state } = ctx;
+  /** The dashed cell-centre edge of `build`'s surface for the Field shown, once the style has loaded. */
+  const seam = (build: PinnedBuild | null) => {
+    if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
+  };
   return {
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
@@ -76,7 +80,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       live.wind?.session.clear(); live.point?.close();
       ctx.services.pointSeries.retainBuild(null);
       for (const channel of [...live.channels].reverse()) channel.clear();
-      live.seam?.sync(null, null); ops.updateTimeUi();
+      seam(null); ops.updateTimeUi();
     },
 
     syncLayers() {
@@ -148,7 +152,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     updateWind() { live.wind?.session.update(); live.point?.feature.syncWind(); },
-    refreshSeam() { live.seam?.sync(ctx.build(), ctx.layer()); },
+    refreshSeam() { seam(ctx.build()); },
 
     updateOverlay() {
       const current = ctx.build(), frame = ctx.selectedFrame(), selected = ctx.layer();
@@ -183,13 +187,12 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     selectIndex(index, mode, fromTimeline = false) {
-      const current = ctx.build();
-      const frame = current ? renderedFrames(current.manifest)[index] : undefined;
+      const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [], frame = frames[index];
       if (!frame) return;
       if (!fromTimeline) live.timeline?.cancelGesture();
-      const previous = renderedFrames(current!.manifest).findIndex(item => item.id === ctx.selectedFrame());
+      const previous = frames.findIndex(item => item.id === ctx.selectedFrame());
       // A new hour of day counts as setting the hour; a day pick keeps the hour, so it does not.
-      const before = renderedFrames(current!.manifest)[previous], zone = ctx.forecast().timeZone;
+      const before = frames[previous], zone = ctx.forecast().timeZone;
       if (before && localMinuteOfDay(before.validTime, zone) !== localMinuteOfDay(frame.validTime, zone)) state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();

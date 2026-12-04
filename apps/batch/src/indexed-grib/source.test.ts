@@ -187,9 +187,8 @@ describe('inventory admission and transport accounting', () => {
     };
   }
 
-  it('labels complete inventories as decoded admission not checked', async () => {
-    const result = await discoverIndexedGribRun(profile, { now: new Date('2026-10-30T08:00:00Z'), fetchImpl: inventoryFetch('complete') });
-    expect(result).toMatchObject({ cycle: '2026-10-30T00:00:00Z', inventoryComplete: true, decodedAdmission: 'not-checked', availableHours: Array.from({ length: 24 }, (_, i) => i + 1) });
+  it('discovers the newest complete inventory', async () => {
+    expect(await discoverIndexedGribRun(profile, { now: new Date('2026-10-30T08:00:00Z'), fetchImpl: inventoryFetch('complete') })).toBe('2026-10-30T00:00:00Z');
   });
 
   it('rejects an absent final hour before loading earlier inventories', async () => {
@@ -211,7 +210,7 @@ describe('inventory admission and transport accounting', () => {
     await vi.waitFor(() => { expect(fetchImpl.mock.calls.some(([url]) => String(url).includes('pgrb2.0p25.f001.idx'))).toBe(true); });
     late = false;
     await vi.advanceTimersByTimeAsync(60_000);
-    await expect(pending).resolves.toMatchObject({ cycle: '2026-10-30T00:00:00Z', inventoryComplete: true });
+    await expect(pending).resolves.toBe('2026-10-30T00:00:00Z');
   });
 
   it('gives up on a pinned cycle that stays incomplete', async () => {
@@ -295,13 +294,7 @@ describe('inventory admission and transport accounting', () => {
 
   it('verifies duplicate bytes before discovery reports inventory completeness', async () => {
     const options = { now: new Date('2026-10-30T08:00:00Z') };
-    const result = await discoverIndexedGribRun(profile, { ...options, fetchImpl: inventoryFetch('duplicates') });
-    expect(result).toMatchObject({ inventoryComplete: true, decodedAdmission: 'not-checked' });
-    expect(result.duplicates.some((item) => item.key === 'precipitation' && item.role === 'current')).toBe(true);
-    expect(result.duplicates.some((item) => item.key === 'precipitation' && item.role === 'companion')).toBe(true);
-    expect(result.duplicates.map(item => [item.role, /\.f(\d{3})$/.exec(item.url)![1]])).toEqual([
-      ['current', '005'], ['current', '006'], ['companion', '005'], ['current', '024']
-    ]);
+    expect(await discoverIndexedGribRun(profile, { ...options, fetchImpl: inventoryFetch('duplicates') })).toBe('2026-10-30T00:00:00Z');
     for (const mode of ['conflict-5', 'conflict-6'] as const) {
       await expect(discoverIndexedGribRun(profile, { ...options, fetchImpl: inventoryFetch(mode) })).rejects.toMatchObject({ code: 'record-ambiguous' });
     }
@@ -377,7 +370,7 @@ describe('bounded NOAA field transport', () => {
     const result = await new IndexedGribTransport({ cacheDir: dir, fetchImpl: streamingFetch([10], () => {}) }).field(url, record);
     await appendFile(join(dir, result.asset.file!), Buffer.alloc(1));
     const second = new IndexedGribTransport({ cacheDir: dir, fetchImpl: async () => { throw new Error('unexpected fetch'); } });
-    await expect(second.field(url, record)).rejects.toMatchObject({ code: 'transport', message: expect.stringContaining('cache file size') });
+    await expect(second.field(url, record)).rejects.toThrow('changed length');
     expect(second.stats).toMatchObject({ cacheReads: 0, networkRequests: 0 });
   });
 });

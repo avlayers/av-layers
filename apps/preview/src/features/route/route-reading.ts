@@ -1,4 +1,5 @@
-import type { RouteSampleValues } from '@av/client';
+import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
+import { CLIMB_BANDS } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, type RouteSample, type Turnpoint } from './route-model';
 
@@ -7,34 +8,28 @@ export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
 
 /** A ceiling closer to the ground than this leaves little room to work a thermal. */
 const LOW_CLEARANCE_M = 500;
-/** Net climb under this (the Windgram's light band) is weak. */
-const WEAK_CLIMB_MPS = 1;
+/** Net climb under the Windgram's light band is weak. */
+const WEAK_CLIMB_MPS = CLIMB_BANDS[1].minMps;
 /** A leg whose mean along-track wind costs more than this share of the cruise speed (at least 8 km/h) is a headwind worth naming. */
 const HEADWIND_SHARE = 0.5, HEADWIND_MIN_MPS = 8 / 3.6;
 
 /** The conditions, worst first. */
 export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'weak', 'good', 'none'];
 
-/** Line and chip colours per condition; `none` keeps the route's own ink. */
+/**
+ * Chip colours per condition, as the line and the verdict show them: the app's hazard red and warning yellow, the
+ * line's no-lift grey, and the Windgram's climb bands under (weak) and from (good) its light band.
+ */
 export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
-  hazard: '#e5484d', nolift: '#8a94a3', low: '#f58220', weak: '#f2c12e', good: '#2bb673'
+  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
 };
-
-/** Missing storm data is no data, not a hazard. */
-export const isHazard = (value: RouteSampleValues | null | undefined): boolean => !!value?.hazard && value.hazard !== 'hazard-data-missing';
-
-/** The usable ceiling in m MSL: the top of lift, held under cloud base. */
-export function ceilingM(value: RouteSampleValues | null | undefined): number | null {
-  if (value?.liftMslM == null) return null;
-  return value.cloudBaseM !== null ? Math.min(value.liftMslM, value.cloudBaseM) : value.liftMslM;
-}
 
 /** The condition at one sample over ground `groundM` (m MSL, NaN unknown). */
 export function condition(value: RouteSampleValues | null | undefined, groundM: number): Condition {
   if (isHazard(value)) return 'hazard';
   if (!value?.covered) return 'none';
   if (value.noLift) return 'nolift';
-  const ceiling = ceilingM(value);
+  const ceiling = usableCeilingM(value);
   if (ceiling !== null && Number.isFinite(groundM) && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
   // A spreading-out sky shades the ground and kills the thermals, as the Windgram's spread-out cloud shows.
   if (value.overdeveloped) return 'weak';
@@ -66,7 +61,8 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
       sum += alongTrackMps(value.windMps, value.windFromDeg, course); n++;
       u -= value.windMps * Math.sin(value.windFromDeg * Math.PI / 180); v -= value.windMps * Math.cos(value.windFromDeg * Math.PI / 180);
     });
-    return n ? { along: sum / n, towardDeg: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, speedMps: Math.hypot(u / n, v / n) } : { along: null, towardDeg: null, speedMps: null };
+    const mean = windFromComponents(u / n, v / n);
+    return n ? { along: sum / n, towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360, speedMps: mean.speedMps } : { along: null, towardDeg: null, speedMps: null };
   });
 }
 
@@ -94,7 +90,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   if (span.nolift >= Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM)) return { kind: 'nolift' };
   if (span.low > 0) {
     let clearance = Infinity;
-    values.forEach((value, i) => { const ceiling = ceilingM(value); if (ceiling !== null && Number.isFinite(groundM[i]!)) clearance = Math.min(clearance, ceiling - groundM[i]!); });
+    values.forEach((value, i) => { const ceiling = usableCeilingM(value); if (ceiling !== null && Number.isFinite(groundM[i]!)) clearance = Math.min(clearance, ceiling - groundM[i]!); });
     return { kind: 'low', clearanceM: Math.max(0, clearance) };
   }
   const worstLeg = legs.reduce((best, leg, i) => leg.along !== null && leg.along < (legs[best]?.along ?? 0) ? i : best, -1);
@@ -104,7 +100,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   if (known <= 0) return { kind: 'none' };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest = Infinity;
-  for (const value of values) { const ceiling = ceilingM(value); if (ceiling !== null) lowest = Math.min(lowest, ceiling); }
+  for (const value of values) { const ceiling = usableCeilingM(value); if (ceiling !== null) lowest = Math.min(lowest, ceiling); }
   return Number.isFinite(lowest) ? { kind: 'ceiling', m: lowest } : { kind: 'weak' };
 }
 

@@ -53,7 +53,7 @@ export class SlotPool {
   find(sel: RasterSelection | null): Slot | undefined { return this.slots.find(s => matches(s, sel)); }
   problem(slot: Slot | null): boolean { return !!slot && (slot.sourceFailed || slot.failed.size > 0); }
   settled(slot: Slot): boolean {
-    return this.hooks.stationary() && !this.map.isMoving?.() && !slot.pending.size && slot.build.expiresAtMs > Date.now() && this.map.isSourceLoaded(slot.id);
+    return this.hooks.stationary() && !this.map.isMoving() && !slot.pending.size && slot.build.expiresAtMs > Date.now() && this.map.isSourceLoaded(slot.id);
   }
   ready(slot: Slot): boolean { return slot.successful && !this.problem(slot) && this.settled(slot); }
 

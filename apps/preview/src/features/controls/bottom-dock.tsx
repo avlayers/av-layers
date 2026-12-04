@@ -1,6 +1,8 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { PinnedBuild, UnitSystem } from '@av/client';
+import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
+import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -279,7 +281,25 @@ function cachedLegendModel(
   return model;
 }
 
-/** The map scale, the layer key, AGL/MSL and the timeline host. */
+const DAY_VIEWS: readonly { readonly mode: PointViewMode; readonly label: string; readonly glyph: 'day' | 'days' }[] = [
+  { mode: '1d', label: '1 day', glyph: 'day' },
+  { mode: '3d', label: '3 days', glyph: 'days' }
+];
+
+/** The Windgram's 1 day | 3 days switch, on the day row's top edge; CSS shows it while the Windgram has day views. */
+function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (mode: PointViewMode) => void }) {
+  return (
+    <div class="day-views" role="group" aria-label="Windgram days" hidden={props.hidden}>
+      {DAY_VIEWS.map(view => (
+        <button key={view.mode} type="button" class="day-view" aria-pressed={props.mode === view.mode} onClick={() => props.onMode?.(view.mode)}>
+          <Glyph id={view.glyph} width={view.glyph === 'day' ? 9 : 13} height={11} />{view.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The map scale, the layer key, AGL/MSL, the timeline host and, while the Windgram is open, its bar and day switch. */
 export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
@@ -304,12 +324,16 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
   const resolved: ResolvedDockProps = { ...props, model, unitLabel };
+  const expanded = store.view.point.value.expanded;
 
   return (
     <div id="map-controls" class="map-controls">
       <div id="map-dock" class="map-dock">
         <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${props.scaleWidth}px` }}>{props.scaleText}</p>
         <CapsuleLegendChrome {...resolved} />
+        {/* The Windgram fills this with its bar (Models, back to Top of Lift, key). */}
+        <div id="windgram-bar" class="windgram-bar" hidden={!expanded} />
+        <DayViewSwitch mode={intent.pointViewMode} hidden={!expanded} onMode={commands.setPointViewMode} />
         <footer class="timebar">
           <div id="compact-timeline" class="compact-timeline-host" />
           <input

@@ -2,11 +2,12 @@ import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STO
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
-import { Glyph } from '../../ui/glyphs';
+import { Glyph, type GlyphId } from '../../ui/glyphs';
+import { HAZARD_GLYPH } from './star-hazards';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
-import { sectorLevel } from '../sites/launch-fit';
+import { LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
 
 interface PointCardProps {
   readonly open: boolean;
@@ -44,14 +45,13 @@ export function cardHour(validMs: number, timeZone: string): string {
   return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
 }
 
-/** The ✕ of both point close buttons. */
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
-/** A hazard the stars name as a short word and its full reason, or null. */
-function pointHazard(stars: PointCardStars | null | undefined): { word: string; why: string | null } | null {
+/** A hazard the stars name: its glyph (as the readout shows it), short word and full reason, or null. */
+function pointHazard(stars: PointCardStars | null | undefined): { glyph: GlyphId; word: string; why: string | null } | null {
   if (!stars) return null;
-  if (stars.status === 'hazard') return { word: stars.factor ? HAZARD_WORD[stars.factor] ?? 'Hazard' : 'Hazard', why: stars.factor ? STAR_WHY[stars.factor] : null };
-  return stars.flags & STAR_FLAG_STORM ? { word: STORM_NEARBY, why: STAR_WHY['storm-nearby'] } : null;
+  if (stars.status === 'hazard') return { glyph: (stars.factor && HAZARD_GLYPH[stars.factor]) || 'warn', word: stars.factor ? HAZARD_WORD[stars.factor] ?? 'Hazard' : 'Hazard', why: stars.factor ? STAR_WHY[stars.factor] : null };
+  return stars.flags & STAR_FLAG_STORM ? { glyph: 'storm', word: STORM_NEARBY, why: STAR_WHY['storm-nearby'] } : null;
 }
 
 /** A value on the Windgram's colour for it. */
@@ -80,11 +80,11 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
   return (
     <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
-        <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill="#2f9e57" /></pattern>
+        <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
       </defs>
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
         const level = sectorLevel(sectors, i);
-        return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? '#2f9e57' : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
+        return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
       }) : null}
       <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={ring ? { '--swatch-bg': ring.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
@@ -113,7 +113,7 @@ function Card(props: PointCardProps) {
         ) : null}
         {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
         <span class="point-summary-sub" data-lead={props.place ? undefined : ''}>{sub}</span>
-        {hazard ? <span class="point-hazard" title={hazard.why ? `Hazard: ${hazard.why}` : undefined}>{hazard.word}</span> : null}
+        {hazard ? <span class="point-hazard" role="img" aria-label={hazard.word} title={hazard.why ? `${hazard.word}: ${hazard.why}` : hazard.word}><Glyph id={hazard.glyph} width={14} height={14} stroke-width="2.2" /></span> : null}
         <span class="point-head-tools">
           {POINT_ACTIONS.filter(action => action.inHead).map(action => (
             <button key={action.id} type="button" class="point-close" data-point-action={action.id} aria-label={action.hint}

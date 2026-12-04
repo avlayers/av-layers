@@ -3,6 +3,7 @@ import { validFineCell } from './client-wind-sampling.ts';
 import { STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
 import type { GeoPoint, PinnedBuild, PointTerrain } from './client-types.ts';
+import { readBoundedBody } from './client-body.ts';
 
 interface Contributor {
   readonly row: number;
@@ -51,41 +52,7 @@ async function readBoundedBytes(
     await res.body?.cancel().catch(() => {});
     throw new Error(`Invalid fine terrain response (${res.status})`);
   }
-  const declared = res.headers.get('content-length');
-  const identity = (res.headers.get('content-encoding') ?? 'identity') === 'identity';
-  if (declared !== null && identity && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
-    await res.body?.cancel().catch(() => {});
-    throw new Error('Fine terrain response exceeds byte budget');
-  }
-  if (!res.body) throw new Error('Fine terrain response body is empty');
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let cancellation: Promise<void> | undefined;
-  const onAbort = () => { cancellation ??= reader.cancel(signal?.reason).catch(() => {}); };
-  signal?.addEventListener('abort', onAbort, { once: true });
-  if (signal?.aborted) onAbort();
-  try {
-    for (;;) {
-      const next = await reader.read();
-      signal?.throwIfAborted();
-      if (next.done) break;
-      if (total + next.value.byteLength > maxBytes) throw new Error('Fine terrain response exceeds byte budget');
-      chunks.push(next.value);
-      total += next.value.byteLength;
-    }
-  } finally {
-    signal?.removeEventListener('abort', onAbort);
-    await (cancellation ?? reader.cancel().catch(() => {}));
-    reader.releaseLock();
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of chunks) {
-    out.set(part, offset);
-    offset += part.byteLength;
-  }
-  return out;
+  return (await readBoundedBody(res, maxBytes, signal)).bytes;
 }
 
 /** Evaluates fine-grid terrain elevation from 1..4 fine companion tiles, independent of weather status. */

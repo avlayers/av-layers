@@ -1,11 +1,10 @@
 // Windgram fixtures gallery: every scenario as a one-day chart, under display variants chosen from the URL query.
 
 import type { UnitSystem } from '@av/client';
-import { mountWindgram, type WindgramMount } from '../dom.ts';
-import { buildWindgramView, type SiteForecast } from '../model.ts';
+import type { SiteForecast } from '../internal-meteo.ts';
+import { mountWindgram, type WindgramMount } from '../windgram-dom.ts';
+import { buildWindgramView } from '../windgram-view.ts';
 import { adoptPanelStyles, elementFactory } from '../panel-dom.ts';
-import { WINDGRAM_FIELD_MODES } from '../windgram-atmosphere.ts';
-import { WINDGRAM_CALLOUT_VARIANTS } from '../windgram-callout.ts';
 import { formatQuantity } from '../windgram-format.ts';
 import { renderWindgramKey } from '../windgram-key.ts';
 import { SCENARIOS } from './scenarios.ts';
@@ -13,10 +12,8 @@ import { FIXTURE_SITE, scenarioForecast } from './sounding.ts';
 
 /** Display axes to compare; the first option of each is the default. Add a theme or style axis here. */
 const VARIANTS = {
-  field: WINDGRAM_FIELD_MODES,
   units: ['metric', 'imperial'] as const satisfies readonly UnitSystem[],
   height: ['soaring', 'full'] as const,
-  callout: WINDGRAM_CALLOUT_VARIANTS,
 };
 type Variant = { [K in keyof typeof VARIANTS]: (typeof VARIANTS)[K][number] };
 
@@ -26,7 +23,7 @@ function readVariant(query: URLSearchParams): Variant {
     const value = query.get(key);
     return (value !== null && options.includes(value) ? value : options[0]) as Variant[K];
   };
-  return { field: pick('field'), units: pick('units'), height: pick('height'), callout: pick('callout') };
+  return { units: pick('units'), height: pick('height') };
 }
 
 /** Computed values at the hour of the highest usable lift, so each caption states what the chart draws. */
@@ -81,17 +78,17 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   /** Redraws every chart in place at its host's current width, keeping focus and scroll. */
   const render = () => {
     const variant = readVariant(new URLSearchParams(win.location.search));
-    keyCard.innerHTML = renderWindgramKey(variant.units, false, variant.field);
+    keyCard.innerHTML = renderWindgramKey(variant.units);
     forecasts.forEach(({ scenario, forecast }, i) => {
       const chartHost = hosts[i]!;
       chartHost.previousElementSibling!.textContent = peakFacts(forecast, variant.units);
       const view = buildWindgramView(forecast, {
-        unitSystem: variant.units, fieldMode: variant.field, timeZone: FIXTURE_SITE.timeZone, widthPx: chartHost.clientWidth || 420,
-        compact: true, heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
+        unitSystem: variant.units, timeZone: FIXTURE_SITE.timeZone, widthPx: chartHost.clientWidth || 420,
+        heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
       });
       const chart = charts[i];
-      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}`, inspectionMode: 'magnetic', calloutVariant: variant.callout, calloutTrigger: 'interact' }));
-      else { chart.setCalloutVariant(variant.callout); chart.update(view); }
+      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}` }));
+      else chart.update(view);
     });
   };
 

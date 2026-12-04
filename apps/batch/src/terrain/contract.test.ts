@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dataIdentity, encodeJson, parseJson, terrainAssetSchema, terrainCatalogSchema, terrainGeometrySchema, terrainTileSourceSchema } from './contract.js';
-import { terrainCatalogFixture } from './test-fixtures.js';
+import { terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
 
 describe('terrain physical and storage identity', () => {
   it('admits only the declared Copernicus source, release, surface and vertical datum', () => {

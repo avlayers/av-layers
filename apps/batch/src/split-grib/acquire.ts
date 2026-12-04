@@ -1,8 +1,8 @@
 import { MAX_SPLIT_OBJECT_BYTES, type SplitSource } from './source.js';
 import { copySourceIndices, sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow } from '@av/forecast/intervals';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { retriable } from '../retriable.js';
@@ -10,7 +10,8 @@ import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.gri
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
-import { readLocalFile } from '../local-file.js';
+import { readBoundedBody } from '../http-body.js';
+import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
 import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
 import {
   formatSplitGribRunStamp,
@@ -20,6 +21,7 @@ import {
 } from './fields.js';
 import { decodeSplitGribFieldAsync, MAX_REGION_DECODE_POINTS, type DecodedSplitGribField } from './grib.js';
 import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.js';
+import { runConcurrent } from '../concurrent.js';
 import type { AuxSurfaceId, AuxLevelId, AuxField } from '@av/forecast/inputs';
 import { prepareNativeMapping } from './native-grid.js';
 
@@ -91,60 +93,8 @@ interface SplitGribStaticGeometryCache {
   readonly receipts: readonly SplitGribObjectReceipt[];
 }
 
-const sha256Hex = (bytes: Uint8Array): string =>
-  createHash('sha256').update(bytes).digest('hex');
-
-async function mapConcurrent<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  fn: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  let failed = false, failure: unknown;
-  const worker = async (): Promise<void> => {
-    while (!failed && nextIndex < items.length) {
-      const current = nextIndex;
-      nextIndex += 1;
-      try { results[current] = await fn(items[current]!); }
-      catch (error) { if (!failed) { failed = true; failure = error; } }
-    }
-  };
-  const workers = Array.from(
-    { length: Math.min(concurrency, items.length) },
-    () => worker()
-  );
-  await Promise.all(workers);
-  if (failed) throw failure;
-  return results;
-}
 
 class InvalidSplitGribResponse extends Error {}
-
-async function readObjectBody(response: Response): Promise<Uint8Array> {
-  const declaredBytes = response.headers.get('content-length');
-  if (declaredBytes !== null && (!/^\d+$/.test(declaredBytes) || Number(declaredBytes) > MAX_SPLIT_OBJECT_BYTES)) {
-    await response.body?.cancel().catch(() => {});
-    throw new InvalidSplitGribResponse('Split GRIB object byte length out of bounds');
-  }
-  if (!response.body) throw new InvalidSplitGribResponse('Empty Split GRIB object body');
-  const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_SPLIT_OBJECT_BYTES) throw new InvalidSplitGribResponse('Split GRIB object byte length out of bounds');
-      chunks.push(value);
-    }
-    if (!size) throw new InvalidSplitGribResponse('Empty Split GRIB object body');
-    return Buffer.concat(chunks, size);
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    throw error;
-  } finally { reader.releaseLock(); }
-}
 
 async function loadSplitGribField(
   location: SplitGribObjectLocation,
@@ -170,7 +120,7 @@ async function loadSplitGribField(
     const decoded = await timedDecode(cached);
     options.signal?.throwIfAborted();
     stats.cacheHits += 1;
-    return { decoded, compressedBytes: cached.byteLength, sha256: sha256Hex(cached), cacheHit: true };
+    return { decoded, compressedBytes: cached.byteLength, sha256: sha256(cached), cacheHit: true };
   } catch (error) {
     options.signal?.throwIfAborted();
     if (options.readOnlyCache || options.offline) {
@@ -190,19 +140,14 @@ async function loadSplitGribField(
       if (!RETRYABLE_HTTP_STATUS.includes(response.status)) throw new InvalidSplitGribResponse(message);
       throw new Error(message);
     }
-    return await readObjectBody(response);
+    return await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'));
   };
   const keep = async (buffer: Uint8Array, decoded: DecodedSplitGribField) => {
     stats.downloads += 1;
     stats.downloadedBytes += buffer.byteLength;
     await mkdir(dirname(cachePath), { recursive: true });
-    const tmpPath = `${cachePath}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(tmpPath, buffer, { flag: 'wx', signal: options.signal });
-      options.signal?.throwIfAborted();
-      await rename(tmpPath, cachePath);
-    } finally { await rm(tmpPath, { force: true }).catch(() => {}); }
-    return { decoded, compressedBytes: buffer.byteLength, sha256: sha256Hex(buffer), cacheHit: false };
+    await writeFileAtomic(cachePath, buffer, options.signal);
+    return { decoded, compressedBytes: buffer.byteLength, sha256: sha256(buffer), cacheHit: false };
   };
 
   // A mirror serves the same path. It gets one try per object, decode included, so an error page or a truncated
@@ -378,17 +323,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
   const concurrency = options.concurrency ?? source.upstream.fetchConcurrency ?? DEFAULT_CONCURRENCY;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > maxConcurrency) throw new Error(`Split GRIB concurrency must be an integer from 1 to ${maxConcurrency}`);
   const activeIndices = copySourceIndices(options.activeIndices, source.grid.width * source.grid.height);
-  const cycle = validateSplitGribCycle(source,
-    options.cycle ??
-      (
-        await discoverSplitGribRun(source, {
-          baseUrl,
-          fetchImpl: options.fetchImpl,
-          signal: options.signal,
-          cacheDir: options.cacheDir
-        })
-      ).cycle
-  );
+  const cycle = validateSplitGribCycle(source, options.cycle ?? await discoverSplitGribRun(source, { baseUrl, fetchImpl: options.fetchImpl, signal: options.signal }));
 
   const stats: SplitGribTransportStats = {
     downloads: 0,
@@ -517,7 +452,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     signal.throwIfAborted();
     if (source.grid.kind !== 'regular-latlon') throw new Error('Native mapping requires a regular-latlon output grid');
     const mapping = prepareNativeMapping(source.grid, activeIndices, latitude.decoded.values, longitude.decoded.values, native.maxMappingDistanceM);
-    return { indices: mapping, receipts: [latitude.receipt, longitude.receipt], sha256: sha256Hex(new Uint8Array(mapping.buffer)) };
+    return { indices: mapping, receipts: [latitude.receipt, longitude.receipt], sha256: sha256(new Uint8Array(mapping.buffer)) };
   })().catch(error => { nativeMappingPromise = null; throw error; });
 
   const getFluxField = (
@@ -554,7 +489,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
           receipts: [...mappingReceipts, hsurfRes.receipt]
         };
       }
-      const hhlResults = await mapConcurrent(source.halfLevels, concurrency, level =>
+      const hhlResults = await runConcurrent(source.halfLevels, concurrency, level =>
         loadDecodedField(source.fields.halfLevelHeight!, 0, level)
       );
       const halfMap = new Map<number, DecodedSplitGribField>();
@@ -644,7 +579,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       ...auxiliaryRequests,
       ...halfLevelRequests
     ];
-    const fields = await mapConcurrent(requests, concurrency, request => {
+    const fields = await runConcurrent(requests, concurrency, request => {
       const isStatisticalWindow = ((request.field === source.fields.sensibleHeatFlux || request.field === source.fields.latentHeatFlux) && !instantaneousFluxes) || request.field === precipitationField;
       if (isStatisticalWindow && (request.hour === previousHour || retainCompanion)) {
         return getFluxField(request.field, request.hour);

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
-import { buildDayScale, coarseSpanFractions, dayHatchFractions, frameIndexForDayFraction, minuteToX, nearestFrameIndexForDay } from './day-scale';
+import { buildDayScale, coarseSpanFractions, dayHatchFractions, minuteToX, nearestFrameIndexForDay } from './day-scale';
 import { solarMinuteBounds, solarRibbonStops } from './solar-day';
 import { createCompactTimeline, type CompactTimelineOptions } from './timeline-controller';
 import type { TimelineFrame } from './timeline-model';
@@ -22,7 +22,7 @@ class Element extends EventTarget {
   readonly attributes = new Map<string, string>();
   parentNode: Element | null = null;
   className = ''; type = ''; tabIndex = -1; disabled = false; scrollLeft = 0; scrollWidth = 0; clientWidth = 0;
-  style: Record<string, string> = {};
+  style: Record<string, string> & { setProperty?(name: string, value: string): void } = Object.defineProperty({}, 'setProperty', { value(this: Record<string, string>, name: string, value: string) { this[name] = value; } });
   offsetLeft = 0; offsetWidth = 36; offsetHeight = 20; width = 0; height = 0;
   #text = '';
   constructor(readonly tag: string) { super(); }
@@ -117,14 +117,13 @@ afterEach(() => { vi.useRealTimers(); });
 it('chooses the nearest frame on a target day and keeps ties stable', () => {
   expect(nearestFrameIndexForDay(hourFrames([3, 10, 16, 22]), [0, 1, 2, 3], 'UTC', 12, 0)).toBe(1);
   expect(nearestFrameIndexForDay(hourFrames([10, 14]), [0, 1], 'UTC', 12, 0)).toBe(0);
-  expect(frameIndexForDayFraction(frames, [0, 1, 2], 'UTC', 0.9)).toBe(1);
-  expect(frameIndexForDayFraction(frames, [0, 1, 2], 'UTC', 0.05)).toBe(2);
-  expect(frameIndexForDayFraction(frames, [], 'UTC', 0.5)).toBe(-1);
-  expect(frameIndexForDayFraction(frames, [0], 'UTC', Number.NaN)).toBe(-1);
+  expect(nearestFrameIndexForDay(frames, [0, 1, 2], 'UTC', 21, 36)).toBe(1);
+  expect(nearestFrameIndexForDay(frames, [0, 1, 2], 'UTC', 1, 12)).toBe(2);
+  expect(nearestFrameIndexForDay(frames, [], 'UTC', 12, 0)).toBe(-1);
 });
 it('snaps a coarse gap to the nearest frame and marks the span', () => {
   const hourly = hourFrames([12, 13, 14, 15, 18, 21]), indices = hourly.map((_, index) => index);
-  expect([(13 + 20 / 60) / 24, 16.5 / 24, 17.75 / 24].map(fraction => frameIndexForDayFraction(hourly, indices, 'UTC', fraction))).toEqual([1, 3, 4]);
+  expect([[13, 20], [16, 30], [17, 45]].map(([hour, minute]) => nearestFrameIndexForDay(hourly, indices, 'UTC', hour!, minute!))).toEqual([1, 3, 4]);
   expect(coarseSpanFractions(hourly, indices, 'UTC')).toEqual([{ start: 15 / 24, end: 18 / 24 }, { start: 18 / 24, end: 21 / 24 }]);
   expect(dayHatchFractions(hourly, indices, 'UTC')).toEqual([{ start: 0, end: 12 / 24 }, { start: 21 / 24, end: 1 }]);
   expect(coarseSpanFractions(frames, [0, 1], 'UTC')).toEqual([{ start: 18 / 24, end: 21 / 24 }]);
@@ -603,10 +602,16 @@ it('highlights multi-day window pills cleanly and clears them when closed', () =
   // Only available days receive .is-in-window; the unavailable Sat 14 gap does not.
   timeline.setHighlightedDays?.(['2026-11-13', '2026-11-14', '2026-11-15']);
   expect(inWindow()).toEqual([true, false, true, false]);
+  // One outline spans the shown days, gap included.
+  const frame = byClass(root, 'ct-day-frame'), placed = () => [hidden(frame), frame.style['--frame-start'], frame.style['--frame-span'], frame.style['--day-count']];
+  expect(placed()).toEqual([null, '0', '3', '4']);
   timeline.update(multiDay, 's12');
   expect(inWindow()).toEqual([true, false, true, false]);
+  timeline.setHighlightedDays?.(['2026-11-15']);
+  expect(placed()).toEqual([null, '2', '1', '4']);
   timeline.setHighlightedDays?.(null);
   expect(inWindow()).toEqual([false, false, false, false]);
+  expect(hidden(frame)).toBe('');
   timeline.destroy();
 });
 
@@ -854,22 +859,4 @@ it('keeps every other day on its nearest valid frame while the rail scrubs the s
   expect(prefer).toHaveBeenLastCalledWith([0, 2, 4]);
   expect(badges()).toEqual(['14:00', '', '']);
   timeline.destroy();
-});
-it('reports a committed move to another day, but not an hour change within the day', () => {
-  const onDayChange = vi.fn(), t = days('d3-14', { onDayChange });
-  play(t, 'key ArrowRight');
-  expect(t.onSelect).toHaveBeenLastCalledWith(4, 'replace');
-  expect(onDayChange).not.toHaveBeenCalled();
-  play(t, 'select d3-15');
-  click(t.buttons[0]!);
-  expect(onDayChange).toHaveBeenCalledTimes(1);
-  t.timeline.destroy();
-});
-it('compares days by date, so an outside update during a press leaves a same-day pick quiet', () => {
-  const onDayChange = vi.fn(), t = days('d1-14', { onDayChange });
-  slide(t, 'down 20');
-  t.timeline.update(comparison.slice(1), 'd3-14');
-  play(t, 'key ArrowRight');
-  expect(onDayChange).not.toHaveBeenCalled();
-  t.timeline.destroy();
 });

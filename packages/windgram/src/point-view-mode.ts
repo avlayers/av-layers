@@ -1,30 +1,8 @@
-// Pluggable point forecast view modes and pure multi-day window helpers.
-// Adding a future view mode (e.g. 'scorecard' or 'horizon-strip') only requires
-// registering its ID here and wiring its renderer in point-windgram.ts.
+// Point forecast view modes and pure multi-day window helpers.
 
-export const POINT_VIEW_MODES = ['1d', '3d'] as const;
-export type PointViewMode = (typeof POINT_VIEW_MODES)[number];
+export type PointViewMode = '1d' | '3d';
 export const DEFAULT_POINT_VIEW_MODE: PointViewMode = '3d';
 export const DEFAULT_MULTI_DAY_SPAN = 3;
-
-interface PointViewModeSpec {
-  readonly id: PointViewMode;
-  readonly label: string;
-  readonly ariaLabel: string;
-}
-
-export const POINT_VIEW_MODE_SPECS: readonly PointViewModeSpec[] = [
-  { id: '1d', label: '1-Day', ariaLabel: '1-day detailed windgram' },
-  { id: '3d', label: '3-Day', ariaLabel: '3-day daylight comparison windgram' },
-];
-
-export function isPointViewMode(value: string | null | undefined): value is PointViewMode {
-  return value === '1d' || value === '3d';
-}
-
-export function resolvePointViewMode(value: string | null | undefined): PointViewMode {
-  return isPointViewMode(value) ? value : DEFAULT_POINT_VIEW_MODE;
-}
 
 const SHORT_WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
 
@@ -35,13 +13,6 @@ export function formatShortDayLabel(dateKey: string): string {
   const weekday = SHORT_WEEKDAY.format(new Date(ms));
   const dayNum = Number(dateKey.slice(8, 10));
   return Number.isFinite(dayNum) && dayNum > 0 ? `${weekday} ${dayNum}` : weekday;
-}
-
-/** Formats a multi-day window ['2026-11-20', ..., '2026-11-22'] into 'Fri 20 – Sun 22'. */
-export function formatDayWindowLabel(windowDays: readonly string[]): string {
-  if (!windowDays.length) return '';
-  if (windowDays.length === 1) return formatShortDayLabel(windowDays[0]!);
-  return `${formatShortDayLabel(windowDays[0]!)}–${formatShortDayLabel(windowDays.at(-1)!)}`;
 }
 
 interface StitchedDayWindow {

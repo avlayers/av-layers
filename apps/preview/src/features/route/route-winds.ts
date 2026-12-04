@@ -1,4 +1,4 @@
-import type { PinnedBuild } from '@av/client';
+import { windFromComponents, type PinnedBuild } from '@av/client';
 import { WindDataCache, WindDataSource } from '@av/client/wind';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 import type { RouteSample } from './route-model';
@@ -59,8 +59,8 @@ export class RouteWinds {
         for (const { sample, heightM, t } of pair) {
           const a = source.sample(sample.lat, sample.lon, low), b = source.sample(sample.lat, sample.lon, high);
           if (a.status !== 'valid' || a.u === null || a.v === null || b.status !== 'valid' || b.u === null || b.v === null) continue;
-          const u = a.u + (b.u - a.u) * t, v = a.v + (b.v - a.v) * t;
-          out.push({ atM: sample.atM, heightM, mps: Math.hypot(u, v), fromDeg: (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360 });
+          const wind = windFromComponents(a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t);
+          out.push({ atM: sample.atM, heightM, mps: wind.speedMps!, fromDeg: wind.directionDeg ?? 0 });
         }
       }
       return out;

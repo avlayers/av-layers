@@ -1,5 +1,5 @@
 /**
- * NOAA-style solar position, sunrise/sunset, and separable grid daylight approximations.
+ * NOAA-style solar position, horizon crossings, and separable grid daylight approximations.
  *
  * Ported from windgrams/packages/meteorology/src/sun.ts and extended with
  * separable grid ephemeris tables for fast daylight-only forecast derivation.
@@ -13,17 +13,16 @@ const MINUTE_MS = 60_000;
 const J1970 = 2_440_587.5;
 const J2000 = 2_451_545.0;
 
-export interface SolarEphemeris {
+interface SolarEphemeris {
   readonly declinationDeg: number;
   readonly sinDeclination: number;
   readonly cosDeclination: number;
-  readonly tanDeclination: number;
   readonly equationOfTimeMin: number;
   readonly distanceFactor: number;
   readonly utcMinutes: number;
 }
 
-export interface SolarPosition {
+interface SolarPosition {
   readonly elevationDeg: number;
   readonly azimuthDeg: number;
   readonly zenithDeg: number;
@@ -31,14 +30,6 @@ export interface SolarPosition {
   readonly equationOfTimeMin: number;
   readonly distanceFactor: number;
   readonly isDaylight: boolean;
-}
-
-export interface SunriseSunset {
-  readonly kind: 'normal' | 'polar-day' | 'polar-night';
-  readonly solarNoonMs: number;
-  readonly sunriseMs: number | null;
-  readonly sunsetMs: number | null;
-  readonly dayLengthHours: number;
 }
 
 const toJulianDay = (ms: number): number => ms / DAY_MS + J1970;
@@ -54,7 +45,6 @@ export const solarEphemeris = (ms: number): SolarEphemeris => {
       declinationDeg: NaN,
       sinDeclination: NaN,
       cosDeclination: NaN,
-      tanDeclination: NaN,
       equationOfTimeMin: NaN,
       distanceFactor: NaN,
       utcMinutes: NaN
@@ -85,7 +75,6 @@ export const solarEphemeris = (ms: number): SolarEphemeris => {
   const sinDeclination = clamp(Math.sin(obliqRad) * Math.sin(appLongRad), -1, 1);
   const declinationRad = Math.asin(sinDeclination);
   const cosDeclination = Math.cos(declinationRad);
-  const tanDeclination = Math.tan(declinationRad);
 
   const y = Math.tan(obliqRad / 2) ** 2;
   const l0Rad = geomMeanLongDeg * DEG_TO_RAD;
@@ -107,7 +96,6 @@ export const solarEphemeris = (ms: number): SolarEphemeris => {
     declinationDeg: declinationRad * RAD_TO_DEG,
     sinDeclination,
     cosDeclination,
-    tanDeclination,
     equationOfTimeMin,
     distanceFactor: 1 / (radiusVectorAu * radiusVectorAu),
     utcMinutes: mod(ms / MINUTE_MS, 1440)
@@ -178,70 +166,6 @@ export const solarPosition = (
     equationOfTimeMin: ephemeris.equationOfTimeMin,
     distanceFactor: ephemeris.distanceFactor,
     isDaylight: elevationDeg > horizonDeg
-  };
-};
-
-export const sunriseSunset = (
-  latDeg: number,
-  lonDeg: number,
-  dayStartUtcMs: number,
-  horizonDeg = DEFAULT_HORIZON_DEG
-): SunriseSunset => {
-  if (
-    !Number.isFinite(latDeg) ||
-    !Number.isFinite(lonDeg) ||
-    !Number.isFinite(dayStartUtcMs) ||
-    !Number.isFinite(horizonDeg)
-  ) {
-    return {
-      kind: 'polar-night',
-      solarNoonMs: NaN,
-      sunriseMs: null,
-      sunsetMs: null,
-      dayLengthHours: 0
-    };
-  }
-  const dayStart = Math.floor(dayStartUtcMs / DAY_MS) * DAY_MS;
-  const approxNoonMs = dayStart + (720 - 4 * lonDeg) * MINUTE_MS;
-  const noon = solarEphemeris(approxNoonMs);
-
-  const latRad = clamp(latDeg, -89.999, 89.999) * DEG_TO_RAD;
-  const zenithRad = (90 - horizonDeg) * DEG_TO_RAD;
-  const cosHourAngle =
-    Math.cos(zenithRad) / (Math.cos(latRad) * noon.cosDeclination) -
-    Math.tan(latRad) * noon.tanDeclination;
-
-  const solarNoonMin = 720 - 4 * lonDeg - noon.equationOfTimeMin;
-  const solarNoonMs = dayStart + solarNoonMin * MINUTE_MS;
-
-  if (cosHourAngle < -1) {
-    return {
-      kind: 'polar-day',
-      solarNoonMs,
-      sunriseMs: null,
-      sunsetMs: null,
-      dayLengthHours: 24
-    };
-  }
-  if (cosHourAngle > 1) {
-    return {
-      kind: 'polar-night',
-      solarNoonMs,
-      sunriseMs: null,
-      sunsetMs: null,
-      dayLengthHours: 0
-    };
-  }
-
-  const hourAngleDeg = Math.acos(clamp(cosHourAngle, -1, 1)) * RAD_TO_DEG;
-  const deltaMs = hourAngleDeg * 4 * MINUTE_MS;
-
-  return {
-    kind: 'normal',
-    solarNoonMs,
-    sunriseMs: solarNoonMs - deltaMs,
-    sunsetMs: solarNoonMs + deltaMs,
-    dayLengthHours: (2 * hourAngleDeg) / 15
   };
 };
 
@@ -318,26 +242,4 @@ export const solarFluxFactor = (latDeg: number, lonDeg: number, ms: number): num
     return 0;
   }
   return Math.max(0, Math.sin(pos.elevationDeg * DEG_TO_RAD) * pos.distanceFactor);
-};
-
-/**
- * Evaluates whether a geographic coordinate is in daylight at any of the provided UTC timestamps.
- */
-export const isDaylightAtTimestamps = (
-  latDeg: number,
-  lonDeg: number,
-  timestampsMs: readonly number[],
-  horizonDeg = DEFAULT_HORIZON_DEG
-): boolean => {
-  for (let index = 0; index < timestampsMs.length; index += 1) {
-    const timestamp = timestampsMs[index];
-    if (
-      timestamp !== undefined &&
-      Number.isFinite(timestamp) &&
-      solarPosition(latDeg, lonDeg, timestamp, horizonDeg).isDaylight
-    ) {
-      return true;
-    }
-  }
-  return false;
 };

@@ -1,12 +1,11 @@
 // Multi-day Stitched Daylight Windgram scene builder.
-// Crops each day in a 2–3 day window to its solar daylight interval, shares a single
+// Crops each day of the window to its solar daylight interval, shares a single
 // vertical altitude scale across all panels, and computes climb domes, inversions,
 // wave ascent, isotherms, cloud decks, wind barbs, and lift curves per day panel.
 
 import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast } from './internal-meteo.ts';
 import { formatShortDayLabel } from './point-view-mode.ts';
 import type { WindgramCloudLayerSummary, WindgramOptions } from './scene-types.ts';
-import { DEFAULT_WINDGRAM_FIELD_MODE, type WindgramFieldMode } from './windgram-atmosphere.ts';
 import type { SkyCoverSpan } from './windgram-clouds.ts';
 import { gustNoun, type UnitSystem } from './windgram-format.ts';
 import { visiblePanelHourIndices } from './windgram-panels.ts';
@@ -34,9 +33,6 @@ export function buildStitchedWindgramView(
   options: StitchedWindgramOptions,
 ): WindgramView {
   const system: UnitSystem = options.unitSystem;
-  const fieldMode: WindgramFieldMode = options.fieldMode ?? DEFAULT_WINDGRAM_FIELD_MODE;
-  const hybrid = fieldMode === 'hybrid-climb';
-  const compact = options.compact ?? true;
   const timeZone = options.timeZone;
   const dateKeys = options.dateKeys.slice(0, 4);
 
@@ -53,23 +49,16 @@ export function buildStitchedWindgramView(
 
   const allHours: ProfileHour[] = slices.flatMap((s) => s.selection.hours);
   const altitudeSource = allHours.length ? allHours : profile.hours;
-  const altitudeLabels = formatAltitudeAxisLabels(altitudeSource, system, compact);
+  const altitudeLabels = formatAltitudeAxisLabels(altitudeSource, system);
 
   const presentation = resolveWindgramPresentation({
-    compact,
     widthPx: options.widthPx,
     heightPx: options.heightPx,
     altitudeLabels,
   });
   const { left, top, plotWidth, plotHeight } = presentation;
   const bottom = top + plotHeight;
-  const { floorM, topM, anchors } = buildWindgramVerticalScale(profile, altitudeSource, {
-    compact,
-    heightRange: options.heightRange,
-    top,
-    bottom,
-    plotHeight,
-  });
+  const { floorM, topM } = buildWindgramVerticalScale(altitudeSource, options.heightRange);
 
   const panelCount = Math.max(1, slices.length);
   const seamWidth = panelCount > 1 ? (plotWidth < 380 ? 6 : 8) : 0;
@@ -114,21 +103,19 @@ export function buildStitchedWindgramView(
   };
   const skyCoverSpans: SkyCoverSpan[] = [];
 
-  const scale = { anchors, top, bottom, floorM, topM };
+  const scale = { top, bottom, floorM, topM };
 
-  const seriesDefs = windgramSeriesDefinitions(hybrid);
+  const seriesDefs = windgramSeriesDefinitions();
   const seriesPaths = new Map<string, string[]>();
 
   const barbs: WindgramView['barbs'] = [];
   const clouds: WindgramView['clouds'] = [];
-  const cloudBands: WindgramView['cloudBands'] = [];
   const freezing: WindgramView['freezing'] = [];
   const contours: WindgramView['contours'] = [];
 
   let sumColumnWidths = 0;
   let columnWidthCount = 0;
   const deferredMissingMasks: string[] = [];
-  const anchorSig = anchors.map(a => `${a.heightM.toFixed(1)}:${a.y.toFixed(1)}`).join(',');
 
   slices.forEach((slice, panelIdx) => {
     const panelLeft = left + panelIdx * (panelWidth + seamWidth);
@@ -140,14 +127,11 @@ export function buildStitchedWindgramView(
       selection: slice.selection,
       timeZone,
       system,
-      fieldMode,
-      hybrid,
       presentation,
       panelLeft,
       panelWidth,
       scale,
       plotHeight,
-      anchorSig,
       labelTime,
       seriesDefs,
     });
@@ -203,7 +187,6 @@ export function buildStitchedWindgramView(
     for (const b of built.localBarbs) barbs.push(startHourIndex === 0 ? b : { ...b, hourIndex: startHourIndex + b.hourIndex });
     for (const f of built.localFreezing) freezing.push(startHourIndex === 0 ? f : { ...f, hourIndex: startHourIndex + f.hourIndex });
     for (const c of built.localClouds) clouds.push(startHourIndex === 0 ? c : { ...c, hourIndex: startHourIndex + c.hourIndex });
-    cloudBands.push(...built.cloudBands);
     for (const [key, subPath] of built.seriesSubPaths) {
       const list = seriesPaths.get(key);
       if (list) list.push(subPath);
@@ -235,10 +218,7 @@ export function buildStitchedWindgramView(
   const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, timeZone, sourceHours[0]);
 
   return {
-    model: profile.model,
-    modelHasAnyOmega: profile.hours.some(h => h.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))),
     unitSystem: system,
-    fieldMode,
     presentation,
     width: presentation.width,
     height: presentation.height,
@@ -257,11 +237,9 @@ export function buildStitchedWindgramView(
     offsetMinutes,
     timeZone,
     ...(isUtcFallback ? { isUtcFallback: true } : {}),
-    anchors,
     sampling,
     cloudLayersByHour,
     highCloudOnlyByHour,
-    compact,
     timeAxis,
     hours: viewHours,
     dayPanels,
@@ -271,7 +249,6 @@ export function buildStitchedWindgramView(
     contours,
     barbs,
     clouds,
-    cloudBands,
     freezing,
     series: seriesDefs.map(([key, label, color, dash]) => ({
       key,

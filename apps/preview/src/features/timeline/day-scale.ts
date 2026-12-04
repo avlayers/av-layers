@@ -47,12 +47,6 @@ function localMinutes(frames: readonly TimelineFrame[], indices: readonly number
   return minutes;
 }
 
-export function frameIndexForDayFraction(frames: readonly TimelineFrame[], indices: readonly number[], timeZone: string, fraction: number): number {
-  if (!Number.isFinite(fraction)) return -1;
-  const minute = Math.round(Math.min(1, Math.max(0, fraction)) * 1440);
-  return nearestFrameIndexForDay(frames, indices, timeZone, Math.floor(minute / 60), minute % 60);
-}
-
 export function dayHatchFractions(frames: readonly TimelineFrame[], indices: readonly number[], timeZone: string): { start: number; end: number }[] {
   const minutes = localMinutes(frames, indices, timeZone);
   if (!minutes.length) return [];

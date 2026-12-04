@@ -5,6 +5,7 @@ import { validateSamplingField, type GridField, type SamplingMask } from '@av/fo
 import { BUILD_BUDGETS } from './capacity.js';
 import type { RasterMetrics, RasterPixels } from './raster.js';
 import { RASTER_WORKER_RESOURCE_LIMITS, startTsWorker } from './ts-worker.js';
+import { toShared } from './shared-memory.js';
 export type { RasterMetrics, RasterPixels } from './raster.js';
 
 export const MAX_RASTER_WORKERS = MAX_MODEL_WORKERS;
@@ -29,16 +30,6 @@ export interface RasterWorkerData { mask: SamplingMask; fields: GridField[]; lay
 export interface RasterJob { id: number; field: number; z: number; x: number; y: number }
 export interface RasterResult extends RasterPixels { id: number; metrics: RasterMetrics }
 
-function sharedBytes(bytes: Uint8Array): Uint8Array<SharedArrayBuffer> {
-  if (bytes.buffer instanceof SharedArrayBuffer) return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const result = new Uint8Array(new SharedArrayBuffer(bytes.byteLength)); result.set(bytes); return result;
-}
-
-function sharedWords(words: Uint32Array): Uint32Array<SharedArrayBuffer> {
-  if (words.buffer instanceof SharedArrayBuffer) return new Uint32Array(words.buffer, words.byteOffset, words.length);
-  const result = new Uint32Array(new SharedArrayBuffer(words.byteLength)); result.set(words); return result;
-}
-
 /** One frame, immutable shared inputs, bounded admission and tile-to-worker affinity. */
 export async function createRasterPool(mask: SamplingMask, targets: readonly { field: GridField; layer: LayerId }[], options: {
   workers: number; geometryCacheBytes: number; maxPending: number; signal?: AbortSignal;
@@ -61,14 +52,13 @@ export async function createRasterPool(mask: SamplingMask, targets: readonly { f
   const copiedInputBytes = inputViews.reduce((sum, view) => sum + (view.buffer instanceof SharedArrayBuffer ? 0 : view.byteLength), 0);
   const admittedPeakBytes = process.memoryUsage.rss() + copiedInputBytes + count * RASTER_WORKER_RESERVE_BYTES + geometryCacheBytes + maxPending * (RASTER_TILE_SIZE * RASTER_TILE_SIZE * 4 + MAX_TILE_BYTES);
   if (!Number.isSafeInteger(admittedPeakBytes) || admittedPeakBytes > BUILD_BUDGETS.workingSetBytes) throw new RasterCapacityError('Raster process working-set budget exceeded');
-  const tiles = sharedBytes(mask.tiles);
+  const tiles = toShared(mask.tiles);
   const sharedMask: SamplingMask = 'coverage' in mask ? { ...mask, tiles, coverage: {
-    ...mask.coverage, blockIds: sharedWords(mask.coverage.blockIds), offsets: sharedWords(mask.coverage.offsets),
-    output: sharedBytes(mask.coverage.output), halo: sharedBytes(mask.coverage.halo)
-  } } : { ...mask, tiles, output: sharedBytes(mask.output), halo: sharedBytes(mask.halo) };
+    ...mask.coverage, blockIds: toShared(mask.coverage.blockIds), offsets: toShared(mask.coverage.offsets),
+    output: toShared(mask.coverage.output), halo: toShared(mask.coverage.halo)
+  } } : { ...mask, tiles, output: toShared(mask.output), halo: toShared(mask.halo) };
   const fields: GridField[] = targets.map(({ field }) => {
-    const values = sharedBytes(new Uint8Array(field.values.buffer, field.values.byteOffset, field.values.byteLength));
-    return { values: new Float32Array(values.buffer, values.byteOffset, field.values.length), flags: sharedBytes(field.flags),
+    return { values: toShared(field.values), flags: toShared(field.flags),
       ...('coverage' in sharedMask ? { coverage: sharedMask.coverage } : {}) };
   });
   const layers = targets.map(target => target.layer);

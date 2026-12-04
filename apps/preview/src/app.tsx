@@ -12,7 +12,7 @@ import { PointPanel } from './features/point/point-panel';
 export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   return (
     <>
-      <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map center</button>
+      <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
       <header id="topbar" class="topbar">
         <div class="topbar-row">

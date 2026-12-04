@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import z from 'zod';
 import { putImmutable } from '../immutable-upload.js';
-import { ASSET_MAX_BYTES, CATALOG_MAX_BYTES, TERRAIN_PACKING, TERRAIN_SOURCE, dataIdentity, encodeJson, parseJson, sha256, terrainCatalogSchema, terrainGeometrySchema, terrainInventorySchema, terrainTileSchema, type TerrainAsset, type TerrainInventory, type TerrainStorage, type TerrainTile, type TerrainTileSource } from './contract.js';
+import { ASSET_MAX_BYTES, CATALOG_MAX_BYTES, TERRAIN_PACKING, TERRAIN_SOURCE, dataIdentity, encodeJson, parseJson, terrainCatalogSchema, terrainGeometrySchema, terrainInventorySchema, terrainTileSchema, type TerrainAsset, type TerrainInventory, type TerrainStorage, type TerrainTile, type TerrainTileSource } from './contract.js';
+import { sha256 } from '../local-file.js';
 import { fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, type SourceOptions } from './source.js';
 
 const TERRAIN_REPACK_RECIPE = Object.freeze({
