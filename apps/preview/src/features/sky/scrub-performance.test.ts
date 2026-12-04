@@ -204,7 +204,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
       },
       overlay: emptyOverlay,
       wind: { status: 'ready', overview: false, displayed: true, supported: true },
-      point: { open: false, location: '', horizonSelectable: false, horizonLabel: '24 hours', busy: false, status: '', wind: '' },
+      point: { open: false, location: '', busy: false, status: '', wind: '' },
       location: { message: '', detail: '', busy: false },
       notices: {
         error: '', tileError: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', frameStatus: 'Full detail', skyStatus: {}, overviewReady: 40,
