@@ -16,7 +16,7 @@ import { bindAccessibleHost, createLiveReadout } from './windgram-live-readout.t
 import { panelContainingX, visiblePanelHourIndices } from './windgram-panels.ts';
 import { formatSnappedMapLiftAgl, formatWindgramHourStamp, formatWindgramHourTag, formatWindgramReading } from './windgram-readout.ts';
 import { heightToY } from './windgram-vertical.ts';
-import { createScreenGeometry } from './windgram-screen-geometry.ts';
+import { readScreenGeometry } from './windgram-screen-geometry.ts';
 import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
 
@@ -67,9 +67,7 @@ export function mountWindgramInspector(
   let pointerStart: { x: number; y: number; id: number; moved: boolean } | null = null;
   const activeTouches = new Map<number, { x: number; y: number }>();
   let pinchStartSpan: number | null = null;
-  const geometry = createScreenGeometry(host, svg, ownerDocument);
-  const invalidateGeometry = geometry.invalidate;
-  const readGeometry = geometry.read;
+  const readGeometry = () => readScreenGeometry(host, svg, ownerDocument);
   const liveReadout = createLiveReadout(host, readout, ownerDocument, interactionLabel, instructions);
   const { write: writeReadout, publish: publishReadout, cancel: cancelPendingReadout, flush: flushPendingReadout } = liveReadout;
   let disposed = false;
@@ -106,8 +104,8 @@ export function mountWindgramInspector(
         const screen = new DOMPoint(x, view.top).matrixTransform(matrix);
         const rect = host.getBoundingClientRect();
         const clearance = view.left + 16;
-        if (screen.x < rect.left + clearance) { host.scrollLeft -= rect.left + clearance - screen.x; invalidateGeometry(); }
-        else if (screen.x > rect.right - 32) { host.scrollLeft += screen.x - rect.right + 32; invalidateGeometry(); }
+        if (screen.x < rect.left + clearance) host.scrollLeft -= rect.left + clearance - screen.x;
+        else if (screen.x > rect.right - 32) host.scrollLeft += screen.x - rect.right + 32;
       }
     }
 
@@ -174,7 +172,6 @@ export function mountWindgramInspector(
     flushPendingReadout();
     hovering = false;
     touchActive = false;
-    invalidateGeometry();
     if (!pinned) {
       hideFloatingCursor();
       if (activeHour !== null) {
@@ -189,7 +186,6 @@ export function mountWindgramInspector(
   };
 
   const onMove = (event: PointerEvent) => {
-    invalidateGeometry();
     touchActive = event.pointerType === 'touch';
     if (event.pointerType === 'touch' && event.pointerId !== undefined && activeTouches.has(event.pointerId)) {
       activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -266,7 +262,6 @@ export function mountWindgramInspector(
     if (event.isPrimary === false) return;
     if (event.button !== undefined && event.button !== 0) return;
     if (dayBannerKey(event.target)) return;
-    invalidateGeometry();
     pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false };
     if (typeof host.setPointerCapture === 'function' && event.pointerId !== undefined) {
       try { host.setPointerCapture(event.pointerId); } catch { /* synthetic events may lack active pointerId */ }
@@ -292,7 +287,6 @@ export function mountWindgramInspector(
     }
     const start = pointerStart;
     pointerStart = null;
-    invalidateGeometry();
     releaseCapture(event.pointerId);
     if (!start || start.id !== event.pointerId) return;
     if (start.moved) {
@@ -341,19 +335,17 @@ export function mountWindgramInspector(
   const onCancel = (event: PointerEvent) => {
     flushPendingReadout();
     pointerStart = null;
-    invalidateGeometry();
     releaseCapture(event.pointerId);
   };
   const onLeave = () => {
     flushPendingReadout();
     if (!pinned) endHover();
-    else { hovering = false; invalidateGeometry(); }
+    else hovering = false;
   };
   const onBlur = () => {
     flushPendingReadout();
     hovering = false;
     touchActive = false;
-    invalidateGeometry();
     if (!pinned) return;
     pinned = false;
     endHover();
@@ -410,8 +402,6 @@ export function mountWindgramInspector(
     }
     update(hourIndex, true, snappedToTol ? undefined : activeHeightM ?? undefined, snappedToTol);
   };
-  const docTarget = ownerDocument as (Document & Partial<EventTarget>) | undefined;
-  const winTarget = ownerDocument?.defaultView as (Window & Partial<EventTarget>) | undefined;
   host.addEventListener('pointermove', onMove);
   host.addEventListener('pointerdown', onDown);
   host.addEventListener('pointerup', onUp);
@@ -419,9 +409,6 @@ export function mountWindgramInspector(
   host.addEventListener('pointerleave', onLeave);
   host.addEventListener('dblclick', onDblClick);
   host.addEventListener('wheel', onWheel, { passive: false });
-  host.addEventListener('scroll', invalidateGeometry);
-  docTarget?.addEventListener?.('scroll', invalidateGeometry, { capture: true, passive: true });
-  winTarget?.addEventListener?.('resize', invalidateGeometry);
   host.addEventListener('keydown', onKey);
   host.addEventListener('blur', onBlur);
   return Object.assign(() => {
@@ -429,7 +416,6 @@ export function mountWindgramInspector(
     disposed = true;
     liveReadout.dispose();
     activeTouches.clear();
-    invalidateGeometry();
     host.removeEventListener?.('pointermove', onMove);
     host.removeEventListener?.('pointerdown', onDown);
     host.removeEventListener?.('pointerup', onUp);
@@ -437,9 +423,6 @@ export function mountWindgramInspector(
     host.removeEventListener?.('pointerleave', onLeave);
     host.removeEventListener?.('dblclick', onDblClick);
     host.removeEventListener?.('wheel', onWheel);
-    host.removeEventListener?.('scroll', invalidateGeometry);
-    docTarget?.removeEventListener?.('scroll', invalidateGeometry, true);
-    winTarget?.removeEventListener?.('resize', invalidateGeometry);
     host.removeEventListener?.('keydown', onKey);
     host.removeEventListener?.('blur', onBlur);
     restoreAccessibility();
