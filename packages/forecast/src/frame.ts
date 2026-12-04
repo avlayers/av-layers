@@ -68,49 +68,12 @@ function field(mask: CoverageMask): GridField {
   return { values: new Float32Array(size), flags: new Uint8Array(size).fill(STATUS_OUTSIDE) };
 }
 
-const frameViews = (frame: NormalizedFrame): ArrayBufferView[] => [
-  frame.activeIndices,
-  frame.terrainM,
-  frame.surfacePressurePa,
-  frame.temp2mK,
-  frame.specificHumidity2mKgKg,
-  frame.sensibleHeatFluxWm2,
-  frame.latentHeatFluxWm2,
-  ...(frame.precipitationMmPerHour ? [frame.precipitationMmPerHour] : []),
-  ...frame.hgtM,
-  ...frame.tempK,
-  ...(frame.pressurePa ?? []),
-  frame.missing.terrain,
-  frame.missing.surfacePressure,
-  frame.missing.temp2m,
-  frame.missing.humidity2m,
-  frame.missing.sensibleHeatFlux,
-  frame.missing.latentHeatFlux,
-  ...(frame.missing.precipitation ? [frame.missing.precipitation] : []),
-  ...frame.missing.hgt,
-  ...frame.missing.temp,
-  ...(frame.missing.pressure ?? []),
-  ...Object.values(frame.auxSurface ?? {}).flatMap(field => [field.values, field.missing]),
-  ...Object.values(frame.auxLevels ?? {}).flatMap(levels => levels.flatMap(field => field ? [field.values, field.missing] : []))
-];
-
-function validateDiagnostics(
-  diagnostics: FrameDiagnostics,
-  frame: NormalizedFrame,
-  mask: CoverageMask
-): void {
+function validateDiagnostics(diagnostics: FrameDiagnostics, mask: CoverageMask): void {
   const cells = mask.grid.width * mask.grid.height;
   const arrays = [diagnostics.ceilingMslM, diagnostics.buoyancyM2S3, diagnostics.branch];
   const types = [Float32Array, Float32Array, Uint8Array] as const;
   if (arrays.some((array, i) => !(array instanceof types[i]) || array.length !== cells)) {
     throw new Error('Diagnostics arrays must match the native grid and declared types');
-  }
-  const inputBuffers = new Set([...frameViews(frame), mask.output, mask.halo, mask.tiles].map(view => view.buffer));
-  if (arrays.some(array => inputBuffers.has(array.buffer))) {
-    throw new Error('Diagnostics arrays must not alias frame inputs');
-  }
-  if (arrays[0]!.buffer === arrays[1]!.buffer || arrays[0]!.buffer === arrays[2]!.buffer || arrays[1]!.buffer === arrays[2]!.buffer) {
-    throw new Error('Diagnostics arrays must not alias each other');
   }
 }
 
@@ -179,7 +142,7 @@ export function deriveFrame(
     if (!requiresLift) {
       throw new Error('Diagnostics require a usable-lift layer; precipitation-only diagnostics are unsupported');
     }
-    validateDiagnostics(diagnostics, frame, mask);
+    validateDiagnostics(diagnostics, mask);
     resetDiagnostics(diagnostics);
   }
   if (

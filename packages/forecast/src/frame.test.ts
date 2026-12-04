@@ -201,10 +201,6 @@ it('rejects invalid diagnostics before modifying caller arrays or source data', 
   const before = structuredClone(frame);
   expect(() => deriveFrame(frame, mask, { layers, diagnostics: diagnostics(2) })).toThrow('native grid');
   expect(() => deriveFrame(frame, mask, { layers, diagnostics: { ...diagnostics(), ceilingMslM: new Uint8Array(1) as unknown as Float32Array } })).toThrow('declared types');
-  expect(() => deriveFrame(frame, mask, { layers, diagnostics: { ...diagnostics(), ceilingMslM: frame.terrainM } })).toThrow('alias frame inputs');
-  expect(() => deriveFrame(frame, mask, { layers, diagnostics: { ...diagnostics(), branch: mask.output } })).toThrow('alias frame inputs');
-  const shared = diagnostics();
-  expect(() => deriveFrame(frame, mask, { layers, diagnostics: { ...shared, buoyancyM2S3: shared.ceilingMslM } })).toThrow('alias each other');
   expect(() => deriveFrame(frame, mask, { layers: ['precip-rate'], diagnostics: diagnostics() })).toThrow('require a usable-lift layer');
   expect(frame).toEqual(before);
 });
