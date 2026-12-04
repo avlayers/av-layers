@@ -26,7 +26,7 @@ import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
 import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
 import { visibleHeightAnchors } from './windgram-scale.ts';
 import { heightToY } from './windgram-vertical.ts';
-import { getWindgramCalloutRenderer, type WindgramCalloutVariant } from './windgram-callout.ts';
+import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
@@ -81,13 +81,12 @@ function heightAxisLabels(view: WindgramView, system: UnitSystem) {
 
 export function renderWindgramSvg(
   view: WindgramView,
-  options: { idPrefix?: string; stylesheet?: string; calloutVariant?: WindgramCalloutVariant } = {},
+  options: { idPrefix?: string; stylesheet?: string } = {},
 ): string {
   const system = view.unitSystem;
   const fieldMode: WindgramFieldMode = view.fieldMode ?? DEFAULT_WINDGRAM_FIELD_MODE;
   const hybrid = fieldMode === 'hybrid-climb';
   const backdropColor = hybrid ? WINDGRAM_HYBRID_SKY_COLOR : WINDGRAM_STABLE_COLOR;
-  const calloutRenderer = getWindgramCalloutRenderer(options.calloutVariant);
   const id = identifier(options.idPrefix ?? 'windgram');
   const right = view.left + view.plotWidth;
   const dayPanels = view.dayPanels;
@@ -353,8 +352,8 @@ export function renderWindgramSvg(
     '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/>' +
     '<circle data-cursor-point-halo="" r="7"/>' +
     '<circle data-cursor-point="" r="7"/>' +
-    `<g data-cursor-readout="" data-callout-variant="${calloutRenderer.id}">` +
-    calloutRenderer.renderSvg() +
+    '<g data-cursor-readout="">' +
+    tile2x2Renderer.renderSvg() +
     '</g></g>',
   );
   const first = view.timeAxis[0], last = view.timeAxis.at(-1)!;

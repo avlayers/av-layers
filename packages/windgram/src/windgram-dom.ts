@@ -1,13 +1,11 @@
 // Mounts one chart SVG: renders the scene, adds the selected-hour marks, and rebinds the inspector.
 
-import { type WindgramCalloutVariant } from './windgram-callout.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
-import { visibleTolM, type WindgramInspectionMode } from './windgram-hit-test.ts';
-import { mountWindgramInspector, type WindgramCalloutTrigger, type WindgramInspector } from './windgram-interaction.ts';
+import { visibleTolM } from './windgram-hit-test.ts';
+import { mountWindgramInspector, type WindgramInspector } from './windgram-interaction.ts';
 import { SVG_NS } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
-import type { WindgramTelemetryStrip } from './windgram-readout.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
@@ -20,18 +18,9 @@ export interface WindgramMountOptions {
   onStepHour?: (delta: -1 | 1) => void;
   onSelectDay?: (dateKey: string) => void;
   onZoomMode?: (direction: 'in' | 'out', dateKey?: string) => void;
-  onTelemetry?: (telemetry: WindgramTelemetryStrip | null) => void;
+  onCanSnapToTol?: (canSnap: boolean) => void;
   selectedValidAt?: string | null;
   offChartReadout?: string | null;
-  /** 'magnetic' snaps within 16px of Top of Lift while allowing free-altitude inspection anywhere else. */
-  inspectionMode?: WindgramInspectionMode;
-  /** Pluggable floating hover callout renderer ('tile-2x2' default, 'classic' fallback). */
-  calloutVariant?: WindgramCalloutVariant;
-  /**
-   * 'interact' keeps the floating callout hidden at rest until pointer hover, touch/tap,
-   * or keyboard navigation so 0% of the chart is covered when opened; 'always' shows it immediately.
-   */
-  calloutTrigger?: WindgramCalloutTrigger;
 }
 
 export function findVisibleChartHourIndex(view: WindgramView, validAt: string | null): number {
@@ -49,9 +38,6 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
   let clearInspector: WindgramInspector | null = null;
   let disposed = false;
   let view = options.view;
-  let mode: WindgramInspectionMode | undefined = options.inspectionMode;
-  let calloutVariant: WindgramCalloutVariant | undefined = options.calloutVariant;
-  const calloutTrigger: WindgramCalloutTrigger | undefined = options.calloutTrigger;
   let selectedValidAt = options.selectedValidAt === undefined ? view.hours[view.selectedHourIndex]?.validAt ?? null : options.selectedValidAt;
   let offChartReadout: string | null = options.offChartReadout ?? null;
   const select = (validAt: string | null, nextOffChartReadout?: string | null) => {
@@ -105,13 +91,10 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
       select(validAt, null);
       options.onSelectHour?.(validAt);
     }, () => findVisibleChartHourIndex(view, selectedValidAt), {
-      mode,
-      calloutVariant,
-      calloutTrigger,
       onStepHour: options.onStepHour,
       onSelectDay: options.onSelectDay,
       onZoomMode: options.onZoomMode,
-      onTelemetry: options.onTelemetry,
+      onCanSnapToTol: options.onCanSnapToTol,
       fallbackReadout: () => offChartReadout,
     });
     select(selectedValidAt, offChartReadout);
@@ -121,7 +104,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     clearInspector?.();
     clearInspector = null;
     view = next;
-    host.innerHTML = renderWindgramSvg(view, { idPrefix: options.idPrefix, calloutVariant });
+    host.innerHTML = renderWindgramSvg(view, { idPrefix: options.idPrefix });
     const svg = host.querySelector?.<SVGSVGElement>('svg.windgram') ?? null;
     const ownerDocument = host.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined);
     if (svg && ownerDocument && typeof ownerDocument.createElementNS === 'function') {
@@ -148,16 +131,6 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     update, select,
     snapToTol() {
       if (!disposed) clearInspector?.snapToTol();
-    },
-    setMode(nextMode: WindgramInspectionMode) {
-      if (disposed || mode === nextMode) return;
-      mode = nextMode;
-      bindInspector();
-    },
-    setCalloutVariant(nextVariant: WindgramCalloutVariant) {
-      if (disposed || calloutVariant === nextVariant) return;
-      calloutVariant = nextVariant;
-      update(view);
     },
     dispose() {
       if (disposed) return;

@@ -29,11 +29,6 @@ export {
   type HourCloudAnalysis,
 } from './windgram-clouds.ts';
 export {
-  DEFAULT_WINDGRAM_CALLOUT,
-  WINDGRAM_CALLOUT_VARIANTS,
-  type WindgramCalloutVariant,
-} from './windgram-callout.ts';
-export {
   placeWindgramCallout,
   type CalloutPlacementInput,
   type CalloutPlacementResult,

@@ -5,7 +5,6 @@ import { mountWindgram, type WindgramMount } from '../dom.ts';
 import { buildWindgramView, type SiteForecast } from '../model.ts';
 import { adoptPanelStyles, elementFactory } from '../panel-dom.ts';
 import { WINDGRAM_FIELD_MODES } from '../windgram-atmosphere.ts';
-import { WINDGRAM_CALLOUT_VARIANTS } from '../windgram-callout.ts';
 import { formatQuantity } from '../windgram-format.ts';
 import { renderWindgramKey } from '../windgram-key.ts';
 import { SCENARIOS } from './scenarios.ts';
@@ -16,7 +15,6 @@ const VARIANTS = {
   field: WINDGRAM_FIELD_MODES,
   units: ['metric', 'imperial'] as const satisfies readonly UnitSystem[],
   height: ['soaring', 'full'] as const,
-  callout: WINDGRAM_CALLOUT_VARIANTS,
 };
 type Variant = { [K in keyof typeof VARIANTS]: (typeof VARIANTS)[K][number] };
 
@@ -26,7 +24,7 @@ function readVariant(query: URLSearchParams): Variant {
     const value = query.get(key);
     return (value !== null && options.includes(value) ? value : options[0]) as Variant[K];
   };
-  return { field: pick('field'), units: pick('units'), height: pick('height'), callout: pick('callout') };
+  return { field: pick('field'), units: pick('units'), height: pick('height') };
 }
 
 /** Computed values at the hour of the highest usable lift, so each caption states what the chart draws. */
@@ -90,8 +88,8 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
         compact: true, heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
       });
       const chart = charts[i];
-      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}`, inspectionMode: 'magnetic', calloutVariant: variant.callout, calloutTrigger: 'interact' }));
-      else { chart.setCalloutVariant(variant.callout); chart.update(view); }
+      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}` }));
+      else chart.update(view);
     });
   };
 

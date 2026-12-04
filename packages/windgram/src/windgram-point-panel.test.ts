@@ -5,7 +5,6 @@ import { resolveStitchedDayWindow } from './point-view-mode.ts';
 import { sceneData } from './scene-store.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { renderWindgramKey } from './svg.ts';
-import { buildWindgramTelemetry } from './windgram-readout.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
@@ -200,16 +199,11 @@ describe('Point windgram panel', () => {
     const site = forecastOf(fix.build, armPoint, frames);
     const view = dayView(site, { heightRange: 'soaring' });
     const baseR = readWindgram(view, 1, 2000);
-    const lift = site.hours[1].mapLift;
     const below = { ...baseR, cloudCapped: true, nativeThermalTopM: 2600, heightM: 2000, estimatedClimbMps: 0.07999, peakClimbMps: 1.7 };
-    const belowTel = buildWindgramTelemetry(sceneData(view), below, lift, true, true);
-    expect(belowTel.calloutSoar).toContain('Peak +1.7 m/s');
-    t.paint(below, '500 m AGL', '2,000 m MSL', { tol: true, telemetry: belowTel });
+    t.paint(below, '500 m AGL', '2,000 m MSL', { tol: true });
     expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['+1.7 m/s', '▲ Peak lift']);
     const above = { ...below, estimatedClimbMps: 0.08 };
-    const aboveTel = buildWindgramTelemetry(sceneData(view), above, lift, true, true);
-    expect(aboveTel.calloutSoar).toContain('Climb +0.1 m/s');
-    t.paint(above, '500 m AGL', '2,000 m MSL', { tol: true, telemetry: aboveTel });
+    t.paint(above, '500 m AGL', '2,000 m MSL', { tol: true });
     expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['+0.1 m/s', '▲ Cu base']);
 
     // 3) F03: stitched panels keep barbs, freezing marks and cloud glyphs inside their own bounds.
@@ -235,7 +229,7 @@ describe('Point windgram panel', () => {
     t.paint({
       ...baseR, heightM: 1600, cloudCoverTotalPercent: 0.5, cloudCoverLowPercent: 0.5, relativeHumidityPercent: 70, cloudHumidityPercent: 70, cloud: null,
       cloudLayers: analyzeHourCloudLayers(f05a, hourSampling(f05a), 4000).layers, activeCloudLayer: null, nearestCloudBaseAboveM: 1700,
-    }, '100 m AGL', '1,600 m MSL', { telemetry: belowTel });
+    }, '100 m AGL', '1,600 m MSL');
     expect(t.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['SKY 1%', 'Moist RH · Base +100 m']);
 
     // F05B: 80% total cover with no humidity renders SKY 80% and Local RH — (never HI 80% / High cirrus).
@@ -246,7 +240,7 @@ describe('Point windgram panel', () => {
     t.paint({
       ...baseR, cloudCoverTotalPercent: 80, cloudCoverLowPercent: null, relativeHumidityPercent: null, cloudHumidityPercent: null, cloud: null,
       cloudLayers: [], activeCloudLayer: null, highCloudOnly: f05bAnalysis.highCloudOnly,
-    }, '500 m AGL', '2,000 m MSL', { telemetry: belowTel });
+    }, '500 m AGL', '2,000 m MSL');
     expect(t.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['SKY 80%', 'Local RH — · Sky 80%']);
 
     // F06: a dry parcel top exactly at the LCL (1,800 m) with zero Cu potential has zero cloud depth.
@@ -263,7 +257,7 @@ describe('Point windgram panel', () => {
       t.paint({
         ...baseR, temperatureF: 14, dewPointC: -10.5, relativeHumidityPercent: rh, cloudHumidityPercent: rh, cloud: rh >= 94 ? 'humidity' : null,
         precipitationMmHr: precipMmHr, capeJkg: 0, windShear: null,
-      }, '900 m AGL', '2,400 m MSL', { telemetry: belowTel });
+      }, '900 m AGL', '2,400 m MSL');
       return t.text('tile-hazard');
     };
     expect([hazardAt(93.49, 0), hazardAt(93.51, 0), hazardAt(94.0, 0), hazardAt(96.0, 1.0)])

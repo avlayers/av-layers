@@ -12,12 +12,7 @@ import {
   type UnitSystem,
 } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import {
-  mountWindgram,
-  type WindgramCalloutTrigger,
-  type WindgramCalloutVariant,
-  type WindgramMount,
-} from './dom.ts';
+import { mountWindgram, type WindgramMount } from './dom.ts';
 import { localDateKey } from './internal-meteo.ts';
 import {
   buildStitchedWindgramView,
@@ -51,7 +46,7 @@ import { renderPointSeries } from './scalar-point.ts';
 import { renderWindgramKey } from './svg.ts';
 import { DEFAULT_WINDGRAM_FIELD_MODE, type WindgramFieldMode } from './windgram-atmosphere.ts';
 import { findVisibleChartHourIndex } from './windgram-dom.ts';
-import { formatHourReadout, type WindgramTelemetryStrip } from './windgram-readout.ts';
+import { formatHourReadout } from './windgram-readout.ts';
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */
 export interface PointCompareView {
@@ -72,8 +67,6 @@ export interface PointWindgramOptions {
   readonly totalFrames?: number;
   readonly loading?: boolean;
   readonly mapOffsetMinutes?: number;
-  readonly calloutVariant?: WindgramCalloutVariant;
-  readonly calloutTrigger?: WindgramCalloutTrigger;
   readonly fieldMode?: WindgramFieldMode;
   readonly viewMode?: PointViewMode;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
@@ -180,9 +173,8 @@ function createPointWindgram(
     onVisibleDaysChange?.(days);
   };
 
-  const paintTelemetry = (telemetry: WindgramTelemetryStrip | null) => {
-    if (disposed) return;
-    snapTolBtn.hidden = !telemetry?.canSnapToTol;
+  const showSnapToTol = (canSnap: boolean) => {
+    if (!disposed) snapTolBtn.hidden = !canSnap;
   };
 
   const chartHeight = () => {
@@ -507,16 +499,13 @@ function createPointWindgram(
         readout: srReadout,
         selectedValidAt,
         offChartReadout,
-        inspectionMode: 'magnetic',
-        calloutVariant: options.calloutVariant,
-        calloutTrigger: options.calloutTrigger ?? 'interact',
         onStepHour: step,
         onSelectDay: dateKey => switchMode('1d', dateKey),
         onZoomMode: (direction, dateKey) => {
           if (direction === 'in') switchMode('1d', dateKey);
           else switchMode('3d');
         },
-        onTelemetry: paintTelemetry,
+        onCanSnapToTol: showSnapToTol,
         onSelectHour: validAt => {
           const id = data.frameIdByValidTime.get(validAt);
           if (id) onFrame(id);

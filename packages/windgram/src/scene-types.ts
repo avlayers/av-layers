@@ -135,5 +135,4 @@ export interface WindgramReading {
 }
 export interface WindgramSvgOptions {
   idPrefix?: string;
-  calloutVariant?: import('./windgram-callout.ts').WindgramCalloutVariant;
 }
