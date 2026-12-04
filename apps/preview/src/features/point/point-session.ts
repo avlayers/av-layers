@@ -188,7 +188,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   async function expand(): Promise<void> {
     cancelPreload?.(); cancelPreload = null;
     options.onVisibleDaysChange?.(visibleDays);
-    try { await loadWindgram(); } catch { setStatus('Windgram unavailable. Try again.'); return; }
+    try { await loadWindgram(); } catch { setStatus('Windgram unavailable: try again'); return; }
     if (lastRendered !== progress) renderWindgram();
   }
 

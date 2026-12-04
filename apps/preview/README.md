@@ -33,7 +33,7 @@ the run covers them
 `/windgram-fixtures.html` draws every windgram fixture scenario; its query
 (`?field=lapse&units=imperial`) picks the display variant to compare.
 
-Keyboard: **F** (or the first Tab stop, *Forecast at map center*) opens the
+Keyboard: **F** (or the first Tab stop, *Forecast at map centre*) opens the
 Windgram at the map center. Escape closes the top popover, then goes back one
 level (Windgram to card, card to closed) and returns focus. The arrow keys step
 hours, **L**, **T**, **C** and **K** pick the Field and **V** the previous one,

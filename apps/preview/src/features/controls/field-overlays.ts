@@ -37,10 +37,11 @@ export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 export const NO_WIND = 'No wind in this model';
 /** The layer the Convergence Field draws with terrain flow and wave left in. */
 export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;
-export const NO_ALL_MOTION = 'This run has no terrain and wave map';
+export const NO_ALL_MOTION = 'Not in this run';
+export const NO_LINES = 'No lines on this model';
 /** Why Terrain and wave and Ascent only draw nothing over another Field. */
 export const CONVERGENCE_ONLY = 'Convergence only';
-export const REFERENCE_OFF = 'AGL and MSL need the Lift field';
+export const REFERENCE_OFF = 'Lift only';
 
 /** What `av.fields.v1` holds: each Field's row toggles, the ⋯ switches, and the Field shown last. */
 export interface StoredFields {

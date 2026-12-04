@@ -12,7 +12,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, windStopLabel, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { fieldNotes, legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, NO_ALL_MOTION, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
+import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 
@@ -42,7 +42,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   const available = (field: Field) => forecast.layers.some(option => option.id === field);
   const card = inspected ? fieldButton(inspected) : null;
   const shownField = rowField(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
-  const linesHere = !notes.convergence ? 'No lines on this model' : notes.linesBlocked ?? null;
+  const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
     const channel = WEATHER_CHANNELS[key], blocked = key === 'wind' && !wind.supported ? NO_WIND : null;

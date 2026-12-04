@@ -7,7 +7,7 @@ import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel
 import type { RasterSelection } from '../raster/raster-slots';
 import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
-import { rowField } from './field-overlays';
+import { NO_LINES, rowField } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { canHideSink, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
@@ -152,7 +152,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     // Retained version 1 builds draw the whole motion. Delete with `legacyConvergence: 'v1'`.
     reference: layer === 'bl-convergence' && isWholeMotionConvergence(descriptor.methodId) ? WHOLE_MOTION_CONVERGENCE_HELP : help,
     noLift: lines,
-    cutoff: km ? `Scaled to ${km} km grid` : '',
+    cutoff: km ? `${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
     ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };
@@ -179,7 +179,7 @@ export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fix
   const missing = !!build && !!intent.requestedLayer && rowField(intent.requestedLayer) !== rowField(intent.customLayer);
   return {
     convergence,
-    linesBlocked: convergence && !convergenceLinesTraceable(build) ? `${label} grid${km ? ` (${km})` : ''} too coarse here` : undefined,
+    linesBlocked: convergence && !convergenceLinesTraceable(build) ? `Too coarse: ${label}${km ? ` ${km}` : ''}` : undefined,
     field: missing ? `Not in ${label}; showing ${fieldName(intent.customLayer ?? 'lift')}` : ''
   };
 }
@@ -187,5 +187,5 @@ export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fix
 /** What convergence lines over the `displayed` Field show, or why they cannot draw; null without lines. */
 export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null): string | null {
   if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence') return null;
-  return !notes.convergence ? 'None on this model' : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
+  return !notes.convergence ? NO_LINES : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
 }

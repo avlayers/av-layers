@@ -43,7 +43,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
           live.point?.marker.clear();
           if (!pointInterrupted) return;
           try { live.point?.feature.suspend(); }
-          finally { writer.point({ open: true, busy: false, status: 'Point failed. Click again.', card: null, failed: true }); }
+          finally { writer.point({ open: true, busy: false, status: 'Point failed: click again', card: null, failed: true }); }
         },
         ...[...live.channels].reverse().map(channel => () => channel.clear(true))
       ]);

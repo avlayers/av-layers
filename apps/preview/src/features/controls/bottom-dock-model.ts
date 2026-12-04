@@ -25,7 +25,7 @@ export function timeReadout(forecast: { readonly build: PinnedBuild | null; read
   return {
     index: Math.max(0, index),
     count: frames.length,
-    stamp: !forecast.build || !selected ? (forecast.expired ? 'Build expired; overlay removed' : 'No frame selected')
+    stamp: !forecast.build || !selected ? (forecast.expired ? 'Forecast expired' : 'No frame selected')
       : `Selected · ${formatZoneTime(Date.parse(selected.validTime), forecast.timeZone, 'stamp')}`
   };
 }
