@@ -17,7 +17,6 @@ import { forecastObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData } from './wind-data.js';
 import { runConcurrent } from './concurrent.js';
 
-const decode = parseBoundedJson;
 type RetainedBuild = StoredModelPointer['retained'][number];
 const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buildId === b.buildId && a.manifestKey === b.manifestKey && a.cycle === b.cycle
   && a.expiresAt === b.expiresAt && a.mapData?.sha256 === b.mapData?.sha256 && a.mapData?.bytes === b.mapData?.bytes;
@@ -46,7 +45,7 @@ function assertLifetime(manifest: ManifestV5, now: number): void {
 export async function readPointer(store: ObjectStorage, model: ModelId, signal?: AbortSignal): Promise<{ pointer: StoredModelPointer | null; etag?: string }> {
   const object = await store.get(pointerKey(model), undefined, MAX_POINTER_BYTES, signal);
   if (!object) return { pointer: null };
-  const pointer = storedModelPointerSchema.parse(decode(object.bytes));
+  const pointer = storedModelPointerSchema.parse(parseBoundedJson(object.bytes));
   if (pointer.model !== model) throw new Error('Pointer model mismatch');
   return { pointer, etag: object.etag };
 }
@@ -212,7 +211,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
   for (const surface of manifest.surfaces) {
     const object = await store.get(surface.coverage.maskKey, undefined, MAX_COVERAGE_DESCRIPTOR_BYTES, signal);
     if (!object || sha256(object.bytes) !== surface.coverage.hash || surface.coverage.maskKey !== `coverage/${surface.coverage.hash}/manifest.json`) throw new Error('Rollback sparse coverage missing or corrupt');
-    const descriptor = sparseCoverageDescriptorSchema.parse(decode(object.bytes));
+    const descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(object.bytes));
     if (descriptor.id !== surface.coverage.id || descriptor.maxZoom < surface.coverage.maxZoom || descriptor.gridHash !== surface.gridHash || sha256(Buffer.from(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash || !sameGrid(descriptor.grid, surface.grid)) throw new Error('Rollback sparse coverage binding mismatch');
     const prefix = coveragePrefix(surface.coverage.hash), sparseKey = `${prefix}/sparse.bin`;
     const sparse = await store.get(sparseKey, undefined, MAX_SPARSE_COVERAGE_BYTES, signal);
@@ -265,7 +264,7 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   const object = await store.get(retained.manifestKey, undefined, MAX_MANIFEST_BYTES, options.signal);
   check();
   if (!object) throw new Error('Rollback manifest missing');
-  const manifest = manifestV5Schema.parse(decode(object.bytes, MAX_MANIFEST_JSON_TOKENS));
+  const manifest = manifestV5Schema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS));
   if (manifest.buildId !== target || manifest.model !== model || manifest.cycle !== retained.cycle || manifest.expiresAt !== retained.expiresAt) {
     throw new Error('Rollback manifest does not match pointer');
   }
@@ -273,12 +272,12 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   const receipt = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   check();
   if (!receipt || sha256(receipt.bytes) !== provenance.sha256) throw new Error(`Rollback provenance missing or corrupt: ${provenance.key}`);
-  const provenanceValue = parseProvenance(decode(receipt.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
+  const provenanceValue = parseProvenance(parseBoundedJson(receipt.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
   for (const [index, reference] of provenanceObjects(provenanceValue).entries()) {
     check();
     const object = await store.get(reference.key, undefined, reference.bytes, options.signal);
     if (!object || object.bytes.byteLength !== reference.bytes || sha256(object.bytes) !== reference.sha256) throw new Error(`Rollback provenance missing or corrupt: ${reference.key}`);
-    const value = parseFrameProvenance(decode(object.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
+    const value = parseFrameProvenance(parseBoundedJson(object.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
     if (value.hour !== reference.hour) throw new Error('Rollback provenance hour mismatch');
   }
   await verifyV5Dependencies(store, manifest, options.signal);
@@ -304,7 +303,7 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
   if (byKey.size !== receipts.length) throw new Error('Duplicate wind object receipt');
   const prefix = `builds/${manifest.model}/${manifest.buildId}`, root = await store.get(`${prefix}/map-data.json`, undefined, WIND_ROOT_LIMIT, signal);
   if (!root || root.bytes.length !== reference.bytes || sha256(root.bytes) !== reference.sha256) throw new Error('Remote wind root missing or corrupt');
-  const data = windDataSchema.parse(decode(root.bytes)), frames = renderedFrames(manifest);
+  const data = windDataSchema.parse(parseBoundedJson(root.bytes)), frames = renderedFrames(manifest);
   if (data.model !== manifest.model || data.buildId !== manifest.buildId || data.frames.length !== frames.length || data.frames.some((item, i) => item.id !== frames[i].id)) throw new Error('Remote wind root identity mismatch');
   const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine');
   if (!native || !fine) throw new Error('Remote wind surface missing');

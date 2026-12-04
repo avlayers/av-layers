@@ -42,6 +42,11 @@ function sharedFineCoverage(fine: WholeDomainCoverage): WholeDomainCoverage {
     blockIds: words(coverage.blockIds), offsets: words(coverage.offsets), output: bytes(coverage.output), halo: bytes(coverage.halo) } } };
 }
 
+/** Recipe identity input for a prepared whole domain. */
+export function wholeDomainIdentity(prepared: WholeDomainPrepared) {
+  return { k: prepared.plan.k, nativeCoverageHash: prepared.native.hash, fineCoverageHash: prepared.fine.hash, fineGridHash: prepared.fine.descriptor.gridHash, terrain: prepared.terrain };
+}
+
 export async function prepareWholeDomain(options: {
   product: ProductDefinition; mask: CoverageMask; out: string; maxLevels: number; wholeDomain?: WholeDomainOptions; signal?: AbortSignal;
 }): Promise<WholeDomainPrepared> {

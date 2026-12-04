@@ -5,7 +5,7 @@ import { buildIdentity } from './identity.js';
 import { loadCoverage } from './coverage.js';
 import { assertForecastInputs, BUILD_BUDGETS } from './capacity.js';
 import type { BuildStamp, ForecastInputs, FrameBuildOptions } from './frame-build.js';
-import { prepareWholeDomain, type WholeDomainOptions } from './whole-domain/prepare.js';
+import { prepareWholeDomain, wholeDomainIdentity, type WholeDomainOptions } from './whole-domain/prepare.js';
 import { buildWholeDomainFrames, type WholeDomainFrameOptions } from './whole-domain/frames.js';
 import { finishWholeDomain, type FinishWholeDomainOptions } from './whole-domain/finish.js';
 import { planWholeDomainCapacity, wholeDomainCapacityInput } from './whole-domain/capacity.js';
@@ -38,9 +38,7 @@ export async function buildForecast(options: BuildOptions & ForecastInputs): Pro
   const prepared = await prepareWholeDomain({ product: options.product, mask: options.mask, out: options.out,
     maxLevels: options.provider.maxLevels, wholeDomain: options.wholeDomain, signal: options.signal });
   const coverageHash = prepared.native.hash;
-  const identity = await buildIdentity(options.product, coverageHash, { wholeDomain: {
-    k: prepared.plan.k, fineCoverageHash: prepared.fine.hash, fineGridHash: prepared.fine.descriptor.gridHash,
-    nativeCoverageHash: prepared.native.hash, terrain: prepared.terrain } });
+  const identity = await buildIdentity(options.product, coverageHash, { wholeDomain: wholeDomainIdentity(prepared) });
   const preparation = { elapsedMs: Date.now() - Date.parse(stamp.createdAt), peakRssBytes: process.resourceUsage().maxRSS * 1024 };
   const prefix = `builds/${options.product.modelId}/${stamp.buildId}`;
   const capacity = options.numericWind ? planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, prepared, [options.product.frameHours], true, options.coarseRaster === true)).capacity : undefined;

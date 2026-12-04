@@ -7,7 +7,8 @@ import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js'
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { buildShard, createBuildPlan, finalizeBuild, MAX_FORECAST_SHARDS, type BuildPlan } from './parallel.js';
+import { MAX_FORECAST_SHARDS } from '@av/contracts';
+import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild, validateBuild } from './validate.js';
 import { localPath } from './local-file.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, readManifest, temporaryRoot, tilePixels } from '../parallel-fixtures.js';
