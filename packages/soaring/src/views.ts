@@ -32,7 +32,7 @@ export function usableLiftTopM(input: SoaringViewInput, sinkRateMps: number, clo
   const { terrainM, thermalTopM, thermalVelocityMps, effectiveCloudLimitM } = input;
   if (!finite(terrainM) || !finite(thermalTopM) || !finite(thermalVelocityMps)) return null;
   const depth = thermalTopM - terrainM;
-  const usable = usableLiftDepthM(depth, thermalVelocityMps, { sinkRateMps });
+  const usable = usableLiftDepthM(depth, thermalVelocityMps, sinkRateMps);
   if (usable === null) return null;
   const cap = cloudCap && finite(effectiveCloudLimitM) ? Math.min(thermalTopM, effectiveCloudLimitM) : thermalTopM;
   const zeta = (cap - terrainM) / depth;

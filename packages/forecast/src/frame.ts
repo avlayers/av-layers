@@ -1,7 +1,5 @@
 import {
   getBit,
-  LIFT_METHOD_PARAMETERS,
-  PRECIPITATION_METHOD_PARAMETERS,
   STATUS_NO_LIFT,
   STATUS_OUTSIDE,
   STATUS_UNAVAILABLE,
@@ -13,11 +11,7 @@ import {
   buildIntervalDaylightTimestampsMs,
   createMaskDaylightTester
 } from './daylight.js';
-import {
-  deriveColumn,
-  precipitationRateStatus,
-  type ColumnDerivationOptions
-} from './science.js';
+import { deriveColumn, precipitationRateStatus } from './science.js';
 import type { GridField } from './sampler.js';
 import type { NormalizedFrame } from './inputs.js';
 import type { DepthBranch, StarModel } from '@av/soaring';
@@ -50,7 +44,7 @@ const branchCodes: Record<DepthBranch, FrameBranchCode> = {
   'surface-stable': FRAME_BRANCH.surfaceStable
 };
 
-export interface DeriveFrameOptions extends ColumnDerivationOptions {
+export interface DeriveFrameOptions {
   /**
    * Subset of layers to allocate and derive. When omitted, derives all layers
    * whose required inputs are present in `frame`.
@@ -61,14 +55,6 @@ export interface DeriveFrameOptions extends ColumnDerivationOptions {
    * convergence; false treats every cell as daylight.
    */
   readonly daylightOnly?: boolean;
-  /**
-   * Minimum solar elevation angle in degrees considered daylight (default: -0.833°).
-   */
-  readonly minimumSolarElevationDeg?: number;
-  /**
-   * Minimum valid liquid-water-equivalent precipitation rate in mm/h (default: 0).
-   */
-  readonly minimumRateMmPerHour?: number;
   readonly diagnostics?: FrameDiagnostics;
   readonly nativeCoverage?: SparseCoverage;
   /** The product's star model at this frame (`starRatingModel`); the star rating layers need it. */
@@ -221,16 +207,7 @@ export function deriveFrame(
   const totalLevels = frame.pressurePa !== undefined ? frame.pressurePa.length : frame.pressureLevelsHpa.length;
   const column = createNativeColumnScratch(totalLevels);
 
-  const minimumSolarElevationDeg =
-    options?.minimumSolarElevationDeg ?? LIFT_METHOD_PARAMETERS.minimumSolarElevationDeg;
-  const minimumRateMmPerHour =
-    options?.minimumRateMmPerHour ?? PRECIPITATION_METHOD_PARAMETERS.minimumRateMmPerHour;
-
-  const isDaylight = createMaskDaylightTester(
-    mask.grid,
-    timestampsMs,
-    minimumSolarElevationDeg
-  );
+  const isDaylight = createMaskDaylightTester(mask.grid, timestampsMs);
 
   for (let i = 0; i < frame.activeIndices.length; i++) {
     const index = frame.activeIndices[i];
@@ -242,7 +219,7 @@ export function deriveFrame(
     const cloudSupport = native?.write(i, daylight) ?? 0;
     if (precipitation) {
       const rain = read(frame.precipitationMmPerHour!, frame.missing.precipitation!, i);
-      const rainStatus = precipitationRateStatus(rain, minimumRateMmPerHour);
+      const rainStatus = precipitationRateStatus(rain);
       if (options?.scalarRejections && Number.isFinite(rain) && rainStatus === STATUS_UNAVAILABLE && getBit(mask.output, index)) {
         options.scalarRejections['precip-rate'] = (options.scalarRejections['precip-rate'] ?? 0) + 1;
       }
@@ -268,11 +245,7 @@ export function deriveFrame(
 
     if (requiresLift) {
       const levelCount = readNativeColumn(frame, i, column);
-      const lift = deriveColumn(
-        column,
-        levelCount,
-        options
-      );
+      const lift = deriveColumn(column, levelCount);
       if (diagnostics) {
         writeColumnDiagnostics(diagnostics, index, terrain, lift.branch, lift.depthM, lift.thermalVelocityMps);
       }

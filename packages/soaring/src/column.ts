@@ -1,8 +1,8 @@
 /** Validate a resolved dry column and calculate its convective and usable depths. */
-import { dryParcelTemperatureC, mixingRatioFromDewPointKgKg, saturationVaporPressureHpa } from '@av/thermodynamics';
+import { mixingRatioFromDewPointKgKg, saturationVaporPressureHpa } from '@av/thermodynamics';
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { DEFAULT_SOARING_PARAMETERS } from './parameters.js';
-import { usableLiftDepthM, type UsableLiftOptions } from './velocity.js';
+import { usableLiftDepthM } from './velocity.js';
 
 const {
   waterDryAirMolarMassRatio: EPSILON,
@@ -52,26 +52,10 @@ const taperedWeight = (weight: number, taper: number, atBound: boolean): number 
  * share it, so one neutral layer gets one answer.
  */
 export function parcelExcessTolerance(surfaceTemperatureK: number, parcelTemperatureC: number, levelTemperatureC: number,
-  terrainM: number, levelHeightM: number, dryLapseRateKperM: number = DRY_LAPSE_RATE, epsilonMultiplier: number = CROSSING_EPSILON_MULTIPLIER): number {
+  terrainM: number, levelHeightM: number): number {
   const inputRounding = CROSSING_FLOAT32_UNIT_ROUNDOFF * (Math.abs(surfaceTemperatureK) + Math.abs(levelTemperatureC + KELVIN_OFFSET) +
-    Math.abs(dryLapseRateKperM) * (Math.abs(terrainM) + Math.abs(levelHeightM)));
-  return Math.max(inputRounding, Number.EPSILON * epsilonMultiplier * Math.max(1, Math.abs(parcelTemperatureC), Math.abs(levelTemperatureC)));
-}
-
-export interface DryParcelOptions {
-  /** Dry-adiabatic lapse rate Γ_d in K/m (default: 0.0098 K/m). */
-  readonly dryLapseRateKperM?: number;
-  /** Optional surface parcel excess temperature ΔT in °C / K (default: 0 K). */
-  readonly parcelSurfaceDeltaTC?: number;
-  /** Maximum allowed vertical gap between resolved profile levels in meters (default: 1000 m). */
-  readonly maximumProfileGapM?: number;
-  /** Relative floating-point epsilon multiplier for parcel crossing comparison (default: 8). */
-  readonly crossingEpsilonMultiplier?: number;
-}
-
-export interface ColumnDerivationOptions extends UsableLiftOptions, DryParcelOptions {
-  /** Gravitational acceleration g in m/s² (default: 9.80665 m/s²). */
-  readonly gravityMps2?: number;
+    DRY_LAPSE_RATE * (Math.abs(terrainM) + Math.abs(levelHeightM)));
+  return Math.max(inputRounding, Number.EPSILON * CROSSING_EPSILON_MULTIPLIER * Math.max(1, Math.abs(parcelTemperatureC), Math.abs(levelTemperatureC)));
 }
 
 export interface ColumnInput {
@@ -109,7 +93,7 @@ export type LiftResult =
       thermalVelocityMps: number;
     };
 
-export function dewPointMixingRatioKgKg(dewPointC: number, pressureHpa: number): number | null {
+function dewPointMixingRatioKgKg(dewPointC: number, pressureHpa: number): number | null {
   if (
     !Number.isFinite(dewPointC) ||
     dewPointC < MIN_SURFACE_TEMPERATURE ||
@@ -123,18 +107,13 @@ export function dewPointMixingRatioKgKg(dewPointC: number, pressureHpa: number):
   return Number.isFinite(ratio) ? ratio : null;
 }
 
-export function deriveLift(
-  input: ColumnInput,
-  levelCount: number,
-  options?: ColumnDerivationOptions
-): LiftResult {
-  return deriveLiftInternal(input, levelCount, options);
+export function deriveLift(input: ColumnInput, levelCount: number): LiftResult {
+  return deriveLiftInternal(input, levelCount);
 }
 
 function deriveLiftInternal(
   input: ColumnInput,
   levelCount: number,
-  options: ColumnDerivationOptions | undefined,
   reconstructed?: { heights: Float64Array; temperatures: Float64Array },
   synthetic = false
 ): LiftResult {
@@ -161,7 +140,6 @@ function deriveLiftInternal(
   ) {
     throw new RangeError('Invalid active profile level count');
   }
-  const maxProfileGap = options?.maximumProfileGapM ?? MAX_PROFILE_GAP;
   if (
     ![terrainM, t, p, sh, lh].every(Number.isFinite) ||
     t < MIN_SURFACE_TEMPERATURE ||
@@ -185,7 +163,7 @@ function deriveLiftInternal(
       (synthetic ? temperature <= -KELVIN_OFFSET :
         temperature < MIN_PROFILE_TEMPERATURE || temperature > MAX_PROFILE_TEMPERATURE) ||
       (height < previousHeight || (height === previousHeight && (!synthetic || i === 0))) ||
-      (!synthetic && height - previousHeight > maxProfileGap)
+      (!synthetic && height - previousHeight > MAX_PROFILE_GAP)
     ) {
       return unavailable();
     }
@@ -220,17 +198,12 @@ function deriveLiftInternal(
     };
   }
 
-  const dryLapseRate = options?.dryLapseRateKperM ?? DRY_LAPSE_RATE;
-  const parcelSurfaceTempC = t + (options?.parcelSurfaceDeltaTC ?? 0);
-  const epsMultiplier = options?.crossingEpsilonMultiplier ?? CROSSING_EPSILON_MULTIPLIER;
-  const gravityMps2 = options?.gravityMps2 ?? G;
-
   let depth = (reconstructed ? reconstructed.heights[levelCount - 1]! : levels[levelCount - 1]!.heightM) - terrainM;
   let branch: Exclude<DepthBranch, 'unavailable' | 'non-convective'> = 'profile-top';
   const groundEnvironment = input.surfaceEnvironmentTemperatureC;
-  const groundExcess = groundEnvironment === undefined ? undefined : parcelSurfaceTempC - groundEnvironment;
+  const groundExcess = groundEnvironment === undefined ? undefined : t - groundEnvironment;
   const groundTolerance = groundEnvironment === undefined ? 0
-    : parcelExcessTolerance(tk, parcelSurfaceTempC, groundEnvironment, terrainM, terrainM, dryLapseRate, epsMultiplier);
+    : parcelExcessTolerance(tk, t, groundEnvironment, terrainM, terrainM);
   if (groundExcess !== undefined && groundExcess < -groundTolerance) {
     depth = 0;
     branch = 'surface-stable';
@@ -239,14 +212,9 @@ function deriveLiftInternal(
     const levelHeight = reconstructed ? reconstructed.heights[i]! : levels[i]!.heightM;
     const levelTemperature = reconstructed ? reconstructed.temperatures[i]! : levels[i]!.temperatureC;
     const height = levelHeight - terrainM;
-    const parcelTemperature = dryParcelTemperatureC(
-      parcelSurfaceTempC,
-      0,
-      height,
-      dryLapseRate
-    );
+    const parcelTemperature = t - DRY_LAPSE_RATE * height;
     const excess = parcelTemperature - levelTemperature;
-    const eps = parcelExcessTolerance(tk, parcelTemperature, levelTemperature, terrainM, levelHeight, dryLapseRate, epsMultiplier);
+    const eps = parcelExcessTolerance(tk, parcelTemperature, levelTemperature, terrainM, levelHeight);
     if (excess >= -eps) {
       continue;
     }
@@ -254,8 +222,8 @@ function deriveLiftInternal(
       const lapse = levelCount > 1 && (reconstructed ? reconstructed.heights[1]! : levels[1]!.heightM) > levelHeight
         ? (levelTemperature - (reconstructed ? reconstructed.temperatures[1]! : levels[1]!.temperatureC)) /
           ((reconstructed ? reconstructed.heights[1]! : levels[1]!.heightM) - levelHeight)
-        : dryLapseRate;
-      const surfaceExcess = groundExcess ?? parcelSurfaceTempC - (levelTemperature + Math.max(0, Math.min(dryLapseRate, lapse)) * height);
+        : DRY_LAPSE_RATE;
+      const surfaceExcess = groundExcess ?? t - (levelTemperature + Math.max(0, Math.min(DRY_LAPSE_RATE, lapse)) * height);
       if (surfaceExcess <= eps) {
         depth = 0;
         branch = 'surface-stable';
@@ -266,7 +234,7 @@ function deriveLiftInternal(
     } else {
       const prevHeight = (reconstructed ? reconstructed.heights[i - 1]! : levels[i - 1]!.heightM) - terrainM;
       const prevExcess =
-        dryParcelTemperatureC(parcelSurfaceTempC, 0, prevHeight, dryLapseRate) -
+        t - DRY_LAPSE_RATE * prevHeight -
         (reconstructed ? reconstructed.temperatures[i - 1]! : levels[i - 1]!.temperatureC);
       depth =
         prevHeight +
@@ -275,8 +243,8 @@ function deriveLiftInternal(
     }
     break;
   }
-  const velocity = Math.cbrt((gravityMps2 * depth * virtualFlux) / tv);
-  const usable = usableLiftDepthM(depth, velocity, options);
+  const velocity = Math.cbrt((G * depth * virtualFlux) / tv);
+  const usable = usableLiftDepthM(depth, velocity);
   return {
     status: usable === null ? 'no-lift' : 'valid',
     usableDepthM: usable ?? 0,
@@ -395,7 +363,7 @@ export class ReconstructedProfileWorkspace {
         this.#temperatures[base + i] = level.temperatureC;
       }
       const profile = { heights: this.#heights.subarray(base, base + count), temperatures: this.#temperatures.subarray(base, base + count) };
-      if (deriveLiftInternal(snapshot, count, undefined, profile).status === 'unavailable') return false;
+      if (deriveLiftInternal(snapshot, count, profile).status === 'unavailable') return false;
       this.#grounds[slot] = snapshot.terrainM;
       const lapse = count > 1 ? Math.max(0, Math.min(DRY_LAPSE_RATE,
         (this.#temperatures[base]! - this.#temperatures[base + 1]!) / (this.#heights[base + 1]! - this.#heights[base]!))) : DRY_LAPSE_RATE;
@@ -572,6 +540,6 @@ export class ReconstructedProfileWorkspace {
     if (this.#admitting) throw new Error('Donor admission is in progress');
     if (!this.#count) throw new Error('No reconstructed profile');
     return deriveLiftInternal({ ...input, terrainM: this.#ground,
-      surfaceEnvironmentTemperatureC: this.#groundEnvironment, levels: [] }, this.#count, undefined, this.#profile, true);
+      surfaceEnvironmentTemperatureC: this.#groundEnvironment, levels: [] }, this.#count, this.#profile, true);
   }
 }

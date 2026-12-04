@@ -23,7 +23,7 @@ const column: ColumnInput = {
   ]
 };
 
-const lift = deriveLift(column, column.levels.length, { sinkRateMps: 1.2 });
+const lift = deriveLift(column, column.levels.length);
 if (lift.status === 'valid') {
   console.log(lift.usableDepthM); // metres AGL
 }
@@ -45,7 +45,7 @@ profile consumed by `solve`. Native observation checks remain in
 
 `deriveLift` returns `{ status, depthM, thermalVelocityMps, usableDepthM, branch }`:
 
-- `valid`: `usableDepthM > 0` for the configured `sinkRateMps`.
+- `valid`: `usableDepthM > 0` for `SINK_RATE_MPS` (1.2 m/s).
 - `no-lift`: `usableDepthM === 0`.
 - `unavailable`: missing or invalid inputs; numeric fields are `null`.
 
@@ -81,7 +81,7 @@ for whole-grid callers.
 
 - [`@av/soaring`](src/index.ts): fine/native column calculations and point views.
 - [`@av/soaring/velocity`](src/velocity.ts): Lenschow updraft profile,
-  `usableLiftDepthM`, and `SINK_RATE_PRESETS_MPS`.
+  `usableLiftDepthM` and sink-rate constants.
 - [`@av/soaring/parameters`](src/parameters.ts): default solver parameters.
 
 See [science](../../docs/science.md#lift-depth-and-usable-top).
