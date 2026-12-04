@@ -20,20 +20,9 @@ interface PointRevealGeometry {
   readonly anchoredCard?: boolean;
 }
 
-interface PointRevealTarget {
-  readonly targetX: number;
-  readonly targetY: number;
-  readonly panBy: [number, number];
-  readonly centerOffset: [number, number];
-}
-
 interface PannablePointMap {
-  project?(lngLat: [number, number]): { x: number; y: number };
-  easeTo?(
-    options: { center: [number, number]; offset: [number, number]; duration?: number },
-    eventData?: Record<string, unknown>
-  ): unknown;
-  panBy?(offset: [number, number], options?: { duration?: number }, eventData?: Record<string, unknown>): unknown;
+  project(lngLat: [number, number]): { x: number; y: number };
+  easeTo(options: { center: [number, number]; offset: [number, number]; duration?: number }, eventData?: Record<string, unknown>): unknown;
   getContainer(): unknown;
 }
 
@@ -43,11 +32,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/**
- * Computes the unobscured screen pixel `(targetX, targetY)` where the selected
- * Windgram coordinate should rest, along with camera `centerOffset` and `panBy` deltas.
- */
-export function computePointRevealTarget(input: PointRevealGeometry): PointRevealTarget | null {
+/** The unobscured screen pixel `[x, y]` where the selected Windgram coordinate should rest, or null to stay. */
+export function computePointRevealTarget(input: PointRevealGeometry): [number, number] | null {
   const { pointPx, viewport, cardRect } = input;
   if (
     !Number.isFinite(pointPx.x)
@@ -77,15 +63,7 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
     const usableBottom = Math.max(usableTop + 44, sheetTop - 12);
     const targetX = Math.round(viewport.width / 2);
     const targetY = Math.round((usableTop + usableBottom) / 2);
-    const dx = Math.round(pointPx.x - targetX);
-    const dy = Math.round(pointPx.y - targetY);
-    if (Math.hypot(dx, dy) < 14) return null;
-    return {
-      targetX,
-      targetY,
-      panBy: [dx, dy],
-      centerOffset: [targetX - Math.round(viewport.width / 2), targetY - Math.round(viewport.height / 2)],
-    };
+    return Math.hypot(Math.round(pointPx.x - targetX), Math.round(pointPx.y - targetY)) < 14 ? null : [targetX, targetY];
   }
 
   const minX = 48;
@@ -99,9 +77,7 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
     if (!noRoom && !nearEdge) return null;
     const targetX = noRoom ? Math.max(minX + 16, lastRightFit(viewport.width) - 8) : clamp(pointPx.x, minX + 16, maxX - 16);
     const targetY = clamp(pointPx.y, minY + 16, maxY - 16);
-    const dx = Math.round(pointPx.x - targetX), dy = Math.round(pointPx.y - targetY);
-    if (Math.hypot(dx, dy) < 10) return null;
-    return { targetX, targetY, panBy: [dx, dy], centerOffset: [targetX - Math.round(viewport.width / 2), targetY - Math.round(viewport.height / 2)] };
+    return Math.hypot(Math.round(pointPx.x - targetX), Math.round(pointPx.y - targetY)) < 10 ? null : [targetX, targetY];
   }
 
   const effectiveCard: ScreenBox = hasRenderedChart
@@ -135,19 +111,7 @@ export function computePointRevealTarget(input: PointRevealGeometry): PointRevea
     }
   }
 
-  const dx = Math.round(pointPx.x - targetX);
-  const dy = Math.round(pointPx.y - targetY);
-  if (Math.hypot(dx, dy) < 10) return null;
-  return {
-    targetX,
-    targetY,
-    panBy: [dx, dy],
-    centerOffset: [targetX - Math.round(viewport.width / 2), targetY - Math.round(viewport.height / 2)],
-  };
-}
-
-export function computePointRevealPan(input: PointRevealGeometry): [number, number] | null {
-  return computePointRevealTarget(input)?.panBy ?? null;
+  return Math.hypot(Math.round(pointPx.x - targetX), Math.round(pointPx.y - targetY)) < 10 ? null : [targetX, targetY];
 }
 
 function measureElementBox(el: unknown): ScreenBox | null {
@@ -159,9 +123,6 @@ function measureElementBox(el: unknown): ScreenBox | null {
 
 /** Smoothly eases the camera so the selected Windgram dot sits in unobscured usable map space. */
 export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, point: GeoPoint): boolean {
-  if (typeof map.project !== 'function' || (typeof map.easeTo !== 'function' && typeof map.panBy !== 'function')) {
-    return false;
-  }
   const container = map.getContainer() as { clientWidth?: number; clientHeight?: number; getBoundingClientRect?: () => DOMRect } | null;
   const containerBox = measureElementBox(container);
   const width = containerBox ? containerBox.right - containerBox.left : (container?.clientWidth ?? 0);
@@ -202,11 +163,7 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
 
   const ownerDoc = 'ownerDocument' in root ? root.ownerDocument : null;
   const reducedMotion = prefersReducedMotion(ownerDoc?.defaultView);
-  const duration = reducedMotion ? 0 : 260;
-  if (typeof map.easeTo === 'function') {
-    map.easeTo({ center: [point.lon, point.lat], offset: target.centerOffset, duration }, { pointCamera: true });
-  } else {
-    map.panBy!(target.panBy, { duration }, { pointCamera: true });
-  }
+  const offset: [number, number] = [target[0] - Math.round(width / 2), target[1] - Math.round(height / 2)];
+  map.easeTo({ center: [point.lon, point.lat], offset, duration: reducedMotion ? 0 : 260 }, { pointCamera: true });
   return true;
 }
