@@ -102,7 +102,8 @@ function transferFailure(error: unknown): string {
   let inner = error;
   for (let depth = 0; depth < 4 && inner instanceof Error && inner.cause !== undefined; depth++) inner = inner.cause;
   const describe = (value: unknown): string => value instanceof Error ? `${value.name}: ${value.message}` : String(value);
-  const code = inner && typeof inner === 'object' && 'code' in inner ? ` (${String(inner.code)})` : '';
+  // A DOMException carries a legacy numeric code (23 for TimeoutError); only string codes name a socket or errno failure.
+  const code = inner && typeof inner === 'object' && 'code' in inner && typeof inner.code === 'string' ? ` (${inner.code})` : '';
   return inner === error ? `${describe(error)}${code}` : `${describe(error)}; cause ${describe(inner)}${code}`;
 }
 
@@ -210,7 +211,8 @@ async function loadSplitGribField(
     const stalled = new AbortController();
     const stall = () => stalled.abort(new DOMException(`No bytes for ${stallMs / 1000} s from ${target}`, 'TimeoutError'));
     let timer = setTimeout(stall, stallMs);
-    const signals = [AbortSignal.timeout(timeoutMs), stalled.signal, ...signal ? [signal] : []];
+    const limit = setTimeout(() => stalled.abort(new DOMException(`Read of ${target} exceeded ${timeoutMs / 1000} s`, 'TimeoutError')), timeoutMs);
+    const signals = [stalled.signal, ...signal ? [signal] : []];
     try {
       const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: AbortSignal.any(signals) });
       if (!response.ok) {
@@ -220,7 +222,7 @@ async function loadSplitGribField(
         throw new Error(message);
       }
       return await readObjectBody(response, () => { clearTimeout(timer); timer = setTimeout(stall, stallMs); });
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); clearTimeout(limit); }
   };
   const keep = async (buffer: Uint8Array, decoded: DecodedSplitGribField) => {
     stats.downloads += 1;
@@ -262,20 +264,22 @@ async function loadSplitGribField(
 
   const transferStarted = performance.now(), timing = options.timing ?? TRANSFER_TIMING;
   const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
-  let buffer: Uint8Array, tries = 0;
+  let buffer: Uint8Array, tries = 0, lastFailure: unknown;
   try {
     buffer = await pRetry(async attempt => {
       tries = attempt;
       if (attempt > 1) stats.retries += 1;
-      try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); } catch (error) { throw retriable(error); }
+      try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); } catch (error) { if (!deadline.aborted) lastFailure = error; throw retriable(error); }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
   } catch (error) {
     options.signal?.throwIfAborted();
     if (error instanceof InvalidSplitGribResponse) throw error;
     // A DOMException keeps its message on the prototype, so the failure log showed only "Unknown failure"; name the object.
-    const limit = deadline.aborted ? ` within ${timing.deadlineMs / 1000} s` : '';
-    throw new Error(`Split GRIB object ${url} failed after ${tries} ${tries === 1 ? 'try' : 'tries'}${limit}: ${transferFailure(error)}`, { cause: error });
+    // Past the object deadline p-retry throws the deadline's reason; the last try's own failure says why the tries failed.
+    const reason = deadline.aborted ? `deadline of ${timing.deadlineMs / 1000} s passed${lastFailure === undefined ? '' : `; last try ${transferFailure(lastFailure)}`}`
+      : transferFailure(error);
+    throw new Error(`Split GRIB object ${url} failed after ${tries} ${tries === 1 ? 'try' : 'tries'}: ${reason}`, { cause: lastFailure ?? error });
   } finally { stats.downloadMs += performance.now() - transferStarted; }
   options.signal?.throwIfAborted();
   const decoded = await timedDecode(buffer);

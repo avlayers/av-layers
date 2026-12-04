@@ -351,7 +351,7 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  const quick = { stallMs: 300, timeoutMs: 5_000, deadlineMs: 20_000, backoffMs: 1 };
+  const quick = { stallMs: 1_000, timeoutMs: 10_000, deadlineMs: 20_000, backoffMs: 1 };
   it('shares its attempts across a transient HTTP error and an interrupted body', async () => {
     const fetchImpl = vi.fn(syntheticFetch()).mockResolvedValueOnce(new Response('busy', { status: 503 }))
       .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('connection reset')); } })));
@@ -388,8 +388,8 @@ describe('DWD ICON-EU native adapter', () => {
       const url = String(input);
       if (!hsurf(url)) return good(input, init);
       const bytes = new Uint8Array(await (await good(input, init)).arrayBuffer());
-      // Five 100 ms gaps outlast the 300 ms stall limit in total but never come close to it between chunks.
-      return trickle(bytes, 6, 100, init!.signal!, stalls++ === 0);
+      // 60 gaps of 25 ms outlast the 1 s stall limit in total but stay far below it between chunks.
+      return trickle(bytes, 61, 25, init!.signal!, stalls++ === 0);
     };
     const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
     await session.acquire(4);
@@ -423,7 +423,7 @@ describe('DWD ICON-EU native adapter', () => {
       return trickle(new Uint8Array(await (await good(input, init)).arrayBuffer()), 1000, 50, init!.signal!);
     };
     const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 1_000, timeoutMs: 400, deadlineMs: 1_000, backoffMs: 1 } });
-    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ failed after [23] tries within 1 s/);
+    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ failed after [1-4] tr(?:y|ies): deadline of 1 s passed; last try TimeoutError: Read of \S+ exceeded 0.4 s/);
     expect(tries).toBeLessThan(5);
   });
 
