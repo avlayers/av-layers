@@ -5,7 +5,7 @@ import z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
-import { assertForecastInputs, BUILD_BUDGETS, forecastPlanDeadline, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
+import { assertForecastInputs, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
 import { forecastFrame, type ForecastInputs } from './frame-build.js';
@@ -50,19 +50,19 @@ const wholeDomainPlanSchema = z.strictObject({
 const buildPlanBase = z.strictObject({
   version: z.literal(2), model: manifestV5Schema.shape.model,
   buildId: z.string().regex(/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/),
-  createdAt: timestampSchema, deadlineAt: timestampSchema.optional(), cycle: timestampSchema, coverageHash: digestSchema,
+  createdAt: timestampSchema, deadlineAt: timestampSchema, cycle: timestampSchema, coverageHash: digestSchema,
   providerId: z.string().min(1), wholeDomain: wholeDomainPlanSchema, sourcePin: forecastSourcePinSchema.optional(),
   dependencies: z.array(objectReceiptSchema).min(1).optional(),
   preparation: preparationSchema,
   recipe: manifestV5Schema.shape.recipe.strict().extend({ source: manifestV5Schema.shape.recipe.shape.source.strict() }),
-  execution: z.strictObject({ zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: z.number().int().min(0).max(MAX_MODEL_WORKERS) }).optional(),
+  execution: z.strictObject({ zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: z.number().int().min(0).max(MAX_MODEL_WORKERS) }),
   numericWind: z.literal(true).optional(),
   /** Shards render only the coarse raster fallback pyramid; set with `numericWind` when the API serves artifact `maxZoom`. */
   coarseRaster: z.literal(true).optional(),
   groups: z.array(z.array(z.number().int().positive()).min(1).max(MAX_SAMPLE_VALUES)).min(1).max(MAX_FORECAST_SHARDS)
 });
 const planSchema = buildPlanBase.superRefine((plan, ctx) => {
-  if (!isForecastPlanDeadline(plan.createdAt, forecastPlanDeadline(plan))) ctx.addIssue({ code: 'custom', message: 'Invalid forecast plan deadline' });
+  if (!isForecastPlanDeadline(plan.createdAt, Date.parse(plan.deadlineAt))) ctx.addIssue({ code: 'custom', message: 'Invalid forecast plan deadline' });
   if (plan.coarseRaster && !plan.numericWind) ctx.addIssue({ code: 'custom', message: 'Coarse raster requires numeric map-data' });
 });
 export type BuildPlan = z.infer<typeof planSchema>;
@@ -273,8 +273,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   plan = parsed.data;
   if (!!provider.resolveRun !== !!plan.sourcePin) throw new Error('Forecast plan must pin its private source');
   if (plan.sourcePin) pinnedSourcePrefix(product, plan.cycle, plan.sourcePin.key);
-  if (plan.execution) product = { ...product, maxNativeZoom: plan.execution.zoom,
-    execution: { ...product.execution, workers: plan.execution.workers } };
+  product = { ...product, maxNativeZoom: plan.execution.zoom, execution: { ...product.execution, workers: plan.execution.workers } };
   assertForecastInputs(mask, product);
   if (plan.model !== product.modelId || plan.providerId !== provider.id
       || !plan.buildId.startsWith(plan.createdAt.replace(/[-:]/g, '').slice(0, 15) + 'Z-')
@@ -283,7 +282,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   }
   const now = Date.now(), age = now - Date.parse(plan.createdAt);
   if (age < -60_000 || (!resume && age > MAX_BUILD_LIFETIME_MS)) throw new Error('Forecast plan exceeds publisher lifetime');
-  if (!resume && now >= forecastPlanDeadline(plan)) throw new Error('Forecast plan exceeds elapsed-time budget; start a new build');
+  if (!resume && now >= Date.parse(plan.deadlineAt)) throw new Error('Forecast plan exceeds elapsed-time budget; start a new build');
   const prepared = await loadFrozenWholeDomain({ product, frozen: plan.wholeDomain, out: resolve(inputs.out), maxLevels: provider.maxLevels, signal: inputs.signal });
   if (plan.coverageHash !== prepared.native.hash || mask.maxZoom !== prepared.nativeMask.maxZoom
       || (['output', 'halo', 'tiles'] as const).some(name => {
@@ -312,7 +311,7 @@ async function writeReceipt(path: string, receipt: unknown): Promise<string> {
 
 /** One job owns one group; completion is recorded only after its pack and archives finish. */
 export async function buildShard(options: ForecastInputs & { plan: BuildPlan; shard: number; out: string; cacheDir?: string; signal?: AbortSignal; store?: ObjectStorage }): Promise<string> {
-  const deadline = forecastPlanDeadline(options.plan);
+  const deadline = Date.parse(options.plan.deadlineAt);
   const deadlineSignal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
   options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, deadlineSignal]) : deadlineSignal };
   const { shard } = options, root = resolve(options.out);
@@ -450,7 +449,7 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
 
 /** Repack hour packs into serving groups, then use the ordinary full-build validator/publisher. */
 export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan; store?: ObjectStorage } & Pick<BuildOptions, 'out' | 'signal' | 'onValidated'>): Promise<string> {
-  const deadline = forecastPlanDeadline(options.plan);
+  const deadline = Date.parse(options.plan.deadlineAt);
   const deadlineSignal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
   options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, deadlineSignal]) : deadlineSignal };
   const assemblyStartedAt = Date.now();

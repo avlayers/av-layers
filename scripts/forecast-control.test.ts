@@ -24,7 +24,7 @@ class ControlStorage extends TerrainTestStorage {
 }
 
 const testPlan = (groups: number[][]) => ({ model: 'gfs', buildId: '20261111T080000Z-00000000-0000-4000-8000-000000000000',
-  createdAt: new Date().toISOString(), groups }) as BuildPlan;
+  createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 3_600_000).toISOString(), groups }) as BuildPlan;
 
 async function inTemp(prefix: string, run: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), prefix));

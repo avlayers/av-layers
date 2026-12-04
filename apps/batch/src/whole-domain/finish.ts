@@ -5,7 +5,7 @@ import { createWholeDomainDescriptors, encodeBoundedJson, liftRenderStyle, PALET
   type ManifestV5 } from '@av/contracts';
 import type { BuildStamp, ForecastInputs } from '../frame-build.js';
 import { failureReason } from '../failure.js';
-import { checkPerformance } from '../capacity.js';
+import { checkPerformance, rendererTotals } from '../capacity.js';
 import { RASTER_SAMPLING } from '../raster.js';
 import { finalizeValidatedMetrics, localPath, sha256, validateBuild, type ValidatedBuild } from '../validate.js';
 import { writeServingGroups } from '../serving-groups.js';
@@ -28,18 +28,6 @@ export interface FinishWholeDomainOptions extends ForecastInputs, BuildStamp {
   mapData?: ManifestV5['mapData'];
   remote?: { store: ObjectStorage; objects: ObjectReceipt[]; signal?: AbortSignal };
   onValidated?: (result: ValidatedBuild, path: string) => Promise<void>;
-}
-
-function rendererTotals(metrics: WholeDomainFrameResult['metrics']['renderer']) {
-  const renderers = 'shards' in metrics ? metrics.shards : [metrics];
-  if (!Array.isArray(renderers) || !renderers.length) throw new Error('Missing renderer metrics');
-  const result = { native: { tiles: 0 }, fine: { tiles: 0 } };
-  for (const renderer of renderers) for (const kind of ['native', 'fine'] as const) {
-    const count = renderer?.[kind]?.tiles;
-    if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid renderer tile count');
-    result[kind].tiles += count;
-  }
-  return result;
 }
 
 export async function finishWholeDomain(options: FinishWholeDomainOptions): Promise<string> {

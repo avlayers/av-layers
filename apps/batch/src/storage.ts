@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
 import { addAbortSignal, Readable } from 'node:stream';
 import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import pRetry from 'p-retry';
-import { BUILD_BUDGETS, forecastPlanDeadline } from './capacity.js';
+import { BUILD_BUDGETS } from './capacity.js';
 import type { BuildPlan } from './parallel.js';
 import { pinnedSourcePrefix } from './source.js';
 import { getProduct } from '@av/contracts/models';
@@ -139,7 +139,7 @@ export async function assertBuildBucketLock(env: NodeJS.ProcessEnv, plan: ShardP
 
 function shardDeadline(plan: ShardPlan): number {
   if (!/^[a-z0-9-]+$/.test(plan.model) || !/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(plan.buildId)) throw new Error('Invalid shard build identity');
-  const deadline = forecastPlanDeadline(plan);
+  const deadline = Date.parse(plan.deadlineAt);
   if (!Number.isFinite(deadline) || Math.floor(deadline / 1000) <= Math.floor(Date.now() / 1000)) throw new Error('Forecast plan deadline expired or invalid');
   return deadline;
 }
@@ -149,11 +149,10 @@ function shardContext(env: NodeJS.ProcessEnv, plan: ShardPlan) {
   if (!bucket) throw new Error('R2_BUCKET is required');
   if (!hex || !/^[a-f0-9]{64}$/i.test(hex)) throw new Error('FORECAST_SHARD_CREDENTIAL_KEY must be 32 bytes encoded as hex');
   const deadline = shardDeadline(plan);
-  const deadlineAt = plan.deadlineAt ?? new Date(deadline).toISOString();
   const source = plan.sourcePin, product = source && getProduct(plan.model);
   if (source && !product) throw new Error('Pinned upstream receipt requires a configured model');
   const sourcePrefix = source && pinnedSourcePrefix(product!, plan.cycle, source.key);
-  const identity = [bucket, plan.model, plan.buildId, deadlineAt, ...(source ? [source.key, source.bytes, source.sha256] : [])];
+  const identity = [bucket, plan.model, plan.buildId, plan.deadlineAt, ...(source ? [source.key, source.bytes, source.sha256] : [])];
   return { bucket, key: Buffer.from(hex, 'hex'), aad: Buffer.from(JSON.stringify(identity)), deadline, sourcePrefix };
 }
 

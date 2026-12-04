@@ -7,7 +7,7 @@ import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, createWholeDomainDescriptors, cre
 import { workflowAuthority } from './authority.js';
 import { temporaryRoots, testAuthority } from '../../../tests/batch-fixtures.js';
 import { putImmutable, uploadBounded } from './immutable-upload.js';
-import { BUILD_BUDGETS, LEGACY_FORECAST_ELAPSED_MS } from './capacity.js';
+import { BUILD_BUDGETS } from './capacity.js';
 import { writeNativeCoverage } from './whole-domain/coverage.js';
 import type { ObjectStorage } from './storage.js';
 
@@ -557,17 +557,6 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
       return result;
     };
     await expect(publish(store, root, manifest, { ...at, committedOnly: true })).rejects.toThrow('changed during validation');
-  });
-  it('allows a new plan to publish after the original 90-minute window while preserving the old deadline', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
-    const created = Date.parse(manifest.createdAt);
-    const deadline = (elapsed: number) => new Date(created + elapsed).toISOString();
-    const clock = () => created + LEGACY_FORECAST_ELAPSED_MS + 60_000;
-    await expect(publish(store, root, manifest, { authority, now: clock, deadlineAt: deadline(LEGACY_FORECAST_ELAPSED_MS) }))
-      .rejects.toThrow('pre-publication deadline');
-    expect(await store.get(POINTER)).toBeNull();
-    await publish(store, root, manifest, { authority, now: clock, deadlineAt: deadline(BUILD_BUDGETS.elapsedMs) });
-    expect((await readPointer(store)).latestBuildId).toBe(manifest.buildId);
   });
   it('recovers an expired-deadline committed build without permitting a new CAS', async () => {
     const { root, manifest, store } = await published();

@@ -6,7 +6,7 @@ import { encodeBoundedJson, LIFT_STEP_RENDER_STYLE, liftRenderStyle, MAX_MANIFES
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
-import { BUILD_BUDGETS, LEGACY_FORECAST_ELAPSED_MS } from './capacity.js';
+import { BUILD_BUDGETS } from './capacity.js';
 import { buildShard, createBuildPlan, finalizeBuild, MAX_FORECAST_SHARDS, readBuildPlan, type BuildPlan } from './parallel.js';
 import type { ForecastProvider } from './provider.js';
 import { assertValidatedBuild, localPath, sha256, validateBuild } from './validate.js';
@@ -262,14 +262,10 @@ describe('forecast hour-group builds', () => {
     expect(await readdir(out)).toEqual([]);
   });
 
-  it.each([
-    { name: 'new', elapsedMs: BUILD_BUDGETS.elapsedMs, explicit: true },
-    { name: 'legacy explicit', elapsedMs: LEGACY_FORECAST_ELAPSED_MS, explicit: true },
-    { name: 'legacy implicit', elapsedMs: LEGACY_FORECAST_ELAPSED_MS, explicit: false }
-  ])('rejects an expired $name plan before opening a provider', async ({ elapsedMs, explicit }) => {
-    const out = await temporaryRoot(), provider = fixtureProvider();
+  it('rejects an expired plan before opening a provider', async () => {
+    const out = await temporaryRoot(), provider = fixtureProvider(), elapsedMs = BUILD_BUDGETS.elapsedMs;
     const createdAt = new Date(Date.now() - elapsedMs - 1000).toISOString();
-    const deadlineAt = explicit ? new Date(Date.parse(createdAt) + elapsedMs).toISOString() : undefined;
+    const deadlineAt = new Date(Date.parse(createdAt) + elapsedMs).toISOString();
     const changed = { ...plan, createdAt, deadlineAt, buildId: `${createdAt.replace(/[-:]/g, '').slice(0, 15)}Z-${plan.buildId.split('Z-')[1]}` };
     await expect(buildShard({ plan: changed, shard: 0, out, product, mask, provider: provider.provider })).rejects.toThrow(/elapsed-time budget/);
     expect(provider.open).not.toHaveBeenCalled();
@@ -334,18 +330,6 @@ describe('forecast hour-group builds', () => {
     expect(Math.min(...sizes)).toBeGreaterThan(0);
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
     expect(source.open).not.toHaveBeenCalled();
-  });
-
-  it('preserves receipt hashes for plans that omit execution settings', async () => {
-    const out = await temporaryRoot(), source = fixtureProvider();
-    const old = await createBuildPlan({ out, cycle: CYCLE, product, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, product) });
-    delete old.execution;
-    await writeFile(join(out, 'plan.json'), encodeBoundedJson(old, MAX_MANIFEST_BYTES));
-    const parsed = await readBuildPlan(join(out, 'plan.json'));
-    expect(Object.hasOwn(parsed, 'execution')).toBe(false);
-    const path = await buildShard({ out, plan: parsed, shard: 0, product, mask, provider: source.provider });
-    const receipt = JSON.parse(await readFile(path, 'utf8'));
-    expect(receipt.planHash).toBe(sha256(encodeBoundedJson(old, MAX_MANIFEST_BYTES)));
   });
 
   it.each([0, -1, 1.5, MAX_FORECAST_SHARDS + 1])('rejects an unbounded or invalid shard count %s before acquisition', async shards => {

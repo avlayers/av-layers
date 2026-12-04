@@ -5,7 +5,7 @@ import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { canonicalGridJson, createSparseCoverage, readerDigest, encodeSparseCoverage, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
-import { BUILD_BUDGETS, LEGACY_FORECAST_ELAPSED_MS } from '../apps/batch/src/capacity.js';
+import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/validate.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
 const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), capability: vi.fn(), reader: vi.fn() }));
@@ -50,7 +50,7 @@ beforeEach(() => {
   fake.fineCoverage.mockResolvedValue({ mask: { coverage: { fixture: true } }, bytes: Uint8Array.of(1) });
   fake.terrain.mockResolvedValue({ key: 'terrain/prepared/fixture/manifest.json' });
   fake.plan.mockResolvedValue({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
-  fake.readPlan.mockResolvedValue({ model: 'gfs', buildId: manifest.buildId, createdAt: new Date().toISOString() });
+  fake.readPlan.mockResolvedValue({ model: 'gfs', buildId: manifest.buildId, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString() });
   fake.verifyServing.mockResolvedValue(undefined);
   fake.shard.mockResolvedValue('output/shards/0/receipt.json');
   fake.finalize.mockImplementation(async (_plan, { onValidated }) => {
@@ -485,7 +485,7 @@ it('validates matching v5 frozen plan, coverage, terrain and shard bytes', async
   await expect(assertV5ResumeIdentity(manifest, plan, 'output')).resolves.toBeUndefined();
   expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'gfs' }), plan.wholeDomain!.nativeCoverageHash,
     { wholeDomain: expect.objectContaining({ k: 10, fineCoverageHash: plan.wholeDomain!.fineCoverage.hash }) });
-  expect(fake.identity.mock.calls[0][0]).toBe(getProduct('gfs'));
+  expect(fake.identity.mock.calls[0][0]).toMatchObject({ ...getProduct('gfs'), maxNativeZoom: 7 });
 });
 it.each([8, 9])('resumes receipt-only z%i output using the frozen execution and a z10 master', async zoom => {
   const { manifest, plan } = resume(undefined, { zoom, workers: 1, masterZoom: 10 });
@@ -493,12 +493,6 @@ it.each([8, 9])('resumes receipt-only z%i output using the frozen execution and 
   expect(fake.identity).toHaveBeenCalledWith(expect.objectContaining({ maxNativeZoom: zoom, execution: expect.objectContaining({ workers: 1 }) }),
     plan.wholeDomain!.nativeCoverageHash, { wholeDomain: expect.anything() });
   expect(fake.readLocal.mock.calls.some(([path]) => path.includes('/samples/'))).toBe(false);
-});
-it('keeps exact zoom binding for legacy plans without injecting execution defaults', async () => {
-  const { manifest, plan } = resume(undefined, { zoom: 9, workers: 1, masterZoom: 10 });
-  delete plan.execution;
-  await expect(assertV5ResumeIdentity(manifest, plan, 'output')).rejects.toThrow('coverage or terrain identity differs');
-  expect(fake.identity).not.toHaveBeenCalled();
 });
 it.each(['zoom', 'tile bytes'])('rejects nonnumeric resume coverage %s despite a matching descriptor digest', async defect => {
   const { manifest, plan, files } = resume(undefined, { zoom: 9, workers: 1, masterZoom: 10 });
@@ -545,10 +539,9 @@ it('resumes matching v5 artifacts with measured metrics within budget', async ()
   expect(fake.publish).toHaveBeenCalledOnce();
   wrote(`output/builds/gfs/${manifest.buildId}/publication.json`, '"resumedFromRun": "100"');
 });
-it.each([true, false].flatMap(committed => [true, false].map(explicit => ({ committed, explicit }))))(
-  'allows expired legacy recovery only for a committed build (committed=$committed, explicit deadline=$explicit)', async ({ committed, explicit }) => {
-    const { manifest, plan } = resume(), deadline = Date.parse(plan.createdAt) + LEGACY_FORECAST_ELAPSED_MS;
-    if (explicit) plan.deadlineAt = new Date(deadline).toISOString();
+it.each([true, false])(
+  'allows expired recovery only for a committed build (committed=%s)', async committed => {
+    const { manifest, plan } = resume(), deadline = Date.parse(plan.deadlineAt);
     mockResumePlan(plan, deadline + 1000);
     if (committed) {
       fake.pointer.mockResolvedValueOnce({ etag: 'committed', pointer: published(manifest) });
@@ -672,7 +665,7 @@ it('restricts shard writes to conditional immutable build objects', async () => 
 it('permits only the configured source cycle when a public model has a separate producer identity', async () => {
   const product = getProduct('av-wrf')!, cycle = '2026-11-13T00:00:00.000Z';
   const sourcePrefix = privateUpstreamPrefix(sourceModelId(product), sourceCycleParts(cycle));
-  const plan = { model: product.modelId, buildId: manifest.buildId, cycle, createdAt: new Date().toISOString(),
+  const plan = { model: product.modelId, buildId: manifest.buildId, cycle, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString(),
     sourcePin: { key: `${sourcePrefix}_ready.json`, bytes: 55, sha256: 'a'.repeat(64) } };
   vi.stubEnv('MODEL', product.modelId);
   fake.readLocal.mockResolvedValue(Buffer.from(JSON.stringify(plan)));
@@ -760,9 +753,9 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
     frames: base.frames, layers: base.layers, artifacts, source: base.source, tool: base.tool,
     palettes: base.palettes, metrics, surfaces: [nativeSurface, fineSurface] });
   const plan: BuildPlan = { version: 2, model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, preparation: { elapsedMs: 0, peakRssBytes: 0 },
-    createdAt: manifest.createdAt, coverageHash, providerId: 'fixture-provider', recipe: structuredClone(manifest.recipe),
+    createdAt: manifest.createdAt, deadlineAt: new Date(Date.parse(manifest.createdAt) + BUILD_BUDGETS.elapsedMs).toISOString(), coverageHash, providerId: 'fixture-provider', recipe: structuredClone(manifest.recipe),
     groups: [manifest.frames.map(frame => Number(frame.id.slice(1)))],
-    ...(execution ? { execution: { zoom: execution.zoom, workers: execution.workers } } : {}),
+    execution: { zoom: renderZoom, workers: execution?.workers ?? getProduct('gfs')!.execution.workers },
     wholeDomain: { k: 10, nativeCoverageHash: coverageHash, fineCoverage: { id: 'fine', hash: coverageHash, maskKey, maxZoom, gridHash },
       terrain: { key: terrainKey, sha256: terrainSha, bytes: terrainBytes.length, arrayBytes: 15 } } };
   const files = new Map<string, Buffer>([
