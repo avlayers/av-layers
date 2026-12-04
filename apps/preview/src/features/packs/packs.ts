@@ -1,19 +1,14 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { estimateAssetBytes } from './pack-assets';
+import { flagPacks } from './pack-flag';
 import { createPack, deletePack, estimateForecastBytes, PackQuotaError, syncPack, type PackDownloadDeps } from './pack-download';
 import { openPackStore, PACK_CHANNEL, sweepPackStore, type Pack, type PackStore } from './pack-store';
 
-/** Set while the device holds a pack, so a visit without one never loads this module. */
-const FLAG = 'av.packs';
 /** One tab downloads at a time. */
 const LOCK = 'av-packs';
 
-export function hasPacks(): boolean {
-  try { return localStorage.getItem(FLAG) === '1'; } catch { return false; }
-}
-
-export interface PacksState {
+interface PacksState {
   readonly packs: readonly Pack[];
   /** The pack downloading now, and how far along it is. */
   readonly active: { readonly id: string; readonly done: number; readonly total: number } | null;
@@ -52,7 +47,7 @@ export function createPacks(env: Environment): Packs {
 
   async function list(): Promise<void> {
     const packs = (await (await open()).getAll('packs')).sort((a, b) => b.createdAt - a.createdAt);
-    try { if (packs.length) localStorage.setItem(FLAG, '1'); else localStorage.removeItem(FLAG); } catch { /* private mode */ }
+    flagPacks(packs.length > 0);
     const { usage = null, quota = null } = await env.storage?.estimate().catch(() => ({} as StorageEstimate)) ?? {};
     patch({ packs, usage, quota });
   }

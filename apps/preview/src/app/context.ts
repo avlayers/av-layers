@@ -11,6 +11,7 @@ import type { SiteCatalog } from '../features/sites/site-catalog';
 import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
+import type { PackSession } from './pack-wiring';
 import type { PointWiring } from './point-wiring';
 import type { PresentationClock } from './presentation-clock';
 import { createStartup, safeStorage } from './startup';
@@ -31,6 +32,7 @@ interface LiveParts {
   timeline: CompactTimeline | null;
   locationController: ReturnType<typeof createLocationController> | null;
   route: RouteWiring | null;
+  packs: Pick<PackSession, 'toggle' | 'escape'> | null;
   channels: MapChannel[];
 }
 
@@ -52,7 +54,7 @@ export function createPreviewContext(given?: Services) {
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
     map: null, camera: null, overlay: null, clock: null, sky: null, sites: null,
-    wind: null, point: null, timeline: null, locationController: null, route: null, channels: []
+    wind: null, point: null, timeline: null, locationController: null, route: null, packs: null, channels: []
   };
   const state = {
     admissionEpoch: 0, rasterPending: false, windPending: false,

@@ -276,6 +276,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (at) { live.route?.fromPoint(at); live.point?.close(); }
     },
     toggleRoute() { live.route?.toggle(); },
+    togglePacks() { live.packs?.toggle(); },
     closePoint() { live.point?.close(); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

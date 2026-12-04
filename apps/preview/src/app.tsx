@@ -25,6 +25,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
       <Toasts store={store} commands={commands} />
       <p id="freshness" class="sr-only">{store.view.notices.value.freshness}</p>
       <div id="route-host" />
+      <div id="packs-host" />
       <PointCard store={store} commands={commands} />
       <PointPanel store={store} commands={commands} />
     </>

@@ -41,6 +41,7 @@ import { reportLiftFallback } from './lift-fallback-report';
 import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
+import { createPackWiring, type PackPanelModule } from './pack-wiring';
 import { createRouteWiring } from './route-wiring';
 import type { RoutePlannerModule } from '../features/route/route-types';
 
@@ -63,6 +64,8 @@ export function createPreviewApp(options: {
   services?: Services; handoff?: DiscoveryHandoff;
   /** The route planner chunk; without it the planner stays closed. */
   routePlanner?: () => Promise<RoutePlannerModule>;
+  /** Loads the download panel's chunk; absent where the browser cannot hold packs. */
+  packPanel?: () => Promise<PackPanelModule>;
 } = {}): PreviewApp {
   const ctx = createPreviewContext(options.services);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
@@ -307,7 +310,7 @@ export function createPreviewApp(options: {
       },
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
-      route: { escape: () => live.route?.escape() ?? false, key: event => live.route?.key(event) ?? false }
+      route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false }
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
     if (timeInput) {
@@ -328,6 +331,7 @@ export function createPreviewApp(options: {
       // A shared route opens with the sender's view, or fits the map when the link has none.
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }
+    if (options.packPanel) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.packPanel, signal });
     reticle = installMapReticle(map, {
       read: (lat, lon) => overlay.readAt(lat, lon), hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,

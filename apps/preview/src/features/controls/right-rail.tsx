@@ -1,14 +1,16 @@
 import type { PreviewCommands } from '../../app/preview-commands';
+import { packsOpen, packsProgress } from '../../app/pack-wiring';
 import { routeOpen } from '../../app/route-wiring';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
+import { packsSupported } from '../packs/pack-flag';
 import { controlsDisabled } from '../forecast/forecast-model';
 import { SiteSearch } from '../sites/site-search-box';
 import { PeekButton, WindChip } from './field-row';
 import { ShortcutHelp } from './shortcut-help';
 
-/** The right column: launch search, locate, peek, wind height, route and the `?` list. */
+/** The right column: launch search, locate, peek, wind height, route, downloads and the `?` list. */
 export function RightRail({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value, location = store.view.location.value;
   return (
@@ -27,6 +29,15 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
       >
         <Glyph id="route-planner" width={20} height={20} />
       </button>
+      {packsSupported() ? (
+        <button
+          id="packs-button" type="button" class="rail-button packs-button glass" aria-pressed={packsOpen.value} aria-label="Download for offline"
+          data-progress={packsProgress.value === null ? undefined : ''} style={packsProgress.value === null ? undefined : { '--progress': packsProgress.value }}
+          disabled={forecast.mapFailed} onClick={commands.togglePacks}
+        >
+          <Glyph id="download" width={20} height={20} />
+        </button>
+      ) : null}
       <ShortcutHelp />
     </aside>
   );

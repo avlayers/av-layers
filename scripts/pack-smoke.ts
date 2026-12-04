@@ -43,7 +43,7 @@ try {
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  if (process.env.SMOKE_DEBUG) page.on('console', message => console.log('console:', message.text()));
+  if (process.env.SMOKE_DEBUG) page.on('requestfailed', request => console.log('failed:', request.url(), request.failure()?.errorText));
 
   await page.goto(stack.baseUrl);
   await presented(page);
@@ -52,15 +52,43 @@ try {
   // Informational: warm reload to first forecast with and without the worker.
   check('warm reload is not slower with the worker', withWorker <= withoutWorker * 1.25 + 250, `${withWorker} ms with, ${withoutWorker} ms without`);
 
+  // Download the area in view, then draw a forecast from the device with the network cut.
+  await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=9.5`);
+  await presented(page);
+  await page.locator('#packs-button').click();
+  const download = page.locator('.packs-download');
+  await download.waitFor({ timeout: 15_000 });
+  await page.locator('.packs-size:not(:empty)').waitFor({ timeout: 20_000 }).catch(() => {});
+  const size = await page.locator('.packs-size').textContent();
+  await download.click();
+  const packs = () => page.evaluate(async () => {
+    const open = indexedDB.open('av-packs');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
+    const all = await new Promise<Array<{ builds: Array<{ held: boolean }> }>>(resolve => { const request = db.transaction('packs').objectStore('packs').getAll(); request.onsuccess = () => resolve(request.result); });
+    db.close();
+    return all;
+  });
+  let stored = false;
+  for (const deadline = Date.now() + 120_000; !stored && Date.now() < deadline; await page.waitForTimeout(500)) {
+    const held = await packs();
+    stored = held.length === 1 && held[0]!.builds.length > 0 && held[0]!.builds.every(build => build.held) && await page.locator('.packs-bar').count() === 0;
+  }
+  if (process.env.SMOKE_DEBUG) console.log('packs:', JSON.stringify(await packs()), await page.evaluate(() => caches.keys()));
+  check('a framed area downloads', stored, `estimate ${size}`);
+  if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-panel.png') });
+  await page.keyboard.press('Escape');
+
   await context.setOffline(true);
   const worker = context.serviceWorkers()[0];
   check('the worker is offline too', !!worker && await worker.evaluate(() => fetch('/sw-off.json', { cache: 'no-store' }).then(() => false, () => true)));
   await page.reload();
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
+  check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
+  if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-offline.png') });
   await context.setOffline(false);
 
   await writeFile(join(stack.outDir!, 'sw-off.json'), '{ "off": true }\n');
-  await page.reload();
+  await page.goto(stack.baseUrl);
   await presented(page);
   await page.waitForTimeout(5_000);
   const removed = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && !(await caches.keys()).some(name => name.startsWith('av-')));

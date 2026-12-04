@@ -27,15 +27,23 @@ self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.enable()]));
 });
 
-/** Removes this worker and its caches when `/sw-off.json` says `{"off": true}`. Runs on every page load, whatever the page's own scripts do. */
+/** Set once `/sw-off.json` switched the worker off: it answers nothing from then on. */
+let off = false;
+
+/**
+ * Switches this worker off when `/sw-off.json` says `{"off": true}`: it stops answering requests,
+ * deletes its caches and packs, and unregisters. Runs on every page load, whatever the page's own scripts do.
+ */
 async function killSwitch(): Promise<void> {
   try {
-    const { off } = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
-    if (off !== true) return;
-    await self.registration.unregister();
+    const body = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
+    if (body.off !== true) return;
+    off = true;
     for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
     (await (store ??= openPackStore())).close();
     indexedDB.deleteDatabase(PACK_DATABASE);
+    // Not awaited: the browser runs it after the update check it holds back while this event is open.
+    void self.registration.unregister();
   } catch { /* unreachable or not JSON: the worker stays */ }
 }
 
@@ -54,7 +62,7 @@ async function shell(event: FetchEvent): Promise<Response> {
 
 self.addEventListener('fetch', event => {
   const { request } = event;
-  if (request.method !== 'GET') return;
+  if (off || request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin === API_ORIGIN) {
     if (held.handles(url)) event.respondWith(held.respond(request, url));

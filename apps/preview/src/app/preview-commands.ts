@@ -57,6 +57,7 @@ export interface PreviewCommands {
   pointAction(id: PointActionId): void;
   /** Opens or closes the route planner (X). */
   toggleRoute(): void;
+  togglePacks(): void;
   closePoint(): void;
   refreshPointDiagnostics(): void;
 }
