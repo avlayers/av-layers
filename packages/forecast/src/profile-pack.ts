@@ -5,7 +5,7 @@ const MISSING = -32768;
 const VERSION = 1;
 
 /** Known coordinates stay ordered across null row gaps. */
-export interface ProfileLevel {
+interface ProfileLevel {
   readonly pressureHpa: number | null;
   readonly heightM: number | null;
   readonly temperatureC: number | null;

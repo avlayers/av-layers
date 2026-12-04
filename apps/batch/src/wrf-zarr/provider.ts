@@ -73,7 +73,7 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
     capeField: fieldName('auxSurface.capeJkg') ?? ''
   });
   return {
-    id: model.source.configurationId, provider: upstream.provider, maxLevels: model.capabilities.maxVerticalLevels, directTargets: true,
+    id: model.source.configurationId, provider: upstream.provider, maxLevels: model.capabilities.maxVerticalLevels,
     auxiliarySurfaceFields: surfaceIds.length, auxiliaryLevelFields: levelIds.length,
     async resolveRun(options) {
       const run = await readRun(model, options);
@@ -81,7 +81,6 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
       return { cycle: run.cycle, sourcePin: run.pin };
     },
     async resolveCycle(options) { return (await this.resolveRun!(options)).cycle; },
-    async proveInputs(options) { return (await import('../input-proof.js')).proveForecastInputs(model, this, options); },
     async open(options) {
       if (options.offline) throw new Error('WRF offline replay requires a local source store through --source-store-dir');
       const controller = new AbortController(), signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;

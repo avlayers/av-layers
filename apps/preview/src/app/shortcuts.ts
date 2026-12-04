@@ -145,7 +145,7 @@ export function installShortcuts(options: ShortcutOptions): void {
     if (key === 'Enter' || options.singleKeys?.() === false) return;
     if (character(event)) event.preventDefault();
   }, listen);
-  // The on-screen "Forecast at map center" button gets focus back the same way the F key does.
+  // The on-screen "Forecast at map centre" button gets focus back the same way the F key does.
   document.addEventListener('click', event => {
     if (event.target instanceof HTMLElement && event.target.id === 'forecast-here') pointOpener = event.target;
   }, listen);

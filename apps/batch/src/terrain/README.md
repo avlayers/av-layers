@@ -51,9 +51,9 @@ pnpm terrain prepare-model --model icon-eu --catalog-ref output/terrain-catalog-
   --source-cache-dir .cache/terrain-source/icon-eu --out output/terrain-icon-eu.json
 ```
 
-Use `--model gfs` for GFS. Preparation retains up to 2 GiB of verified source
-files per model and fetches up to four files concurrently. Each completed
-65,536-cell window writes a verified checkpoint to R2. Retrying the command or
+Use `--model gfs` for GFS. Preparation keeps a bounded cache of verified source
+files per model and fetches a few files concurrently. Each completed
+window writes a verified checkpoint to R2. Retrying the command or
 failed workflow resumes those windows. Completed arrays and their manifest
 retain the existing terrain identity.
 

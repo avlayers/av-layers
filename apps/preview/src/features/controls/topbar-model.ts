@@ -39,17 +39,10 @@ export function modelRegionSubtitle(modelId: string | null | undefined): string 
   return modelId && modelId in MODEL_REGION_SUBTITLES ? MODEL_REGION_SUBTITLES[modelId as ConfiguredModelId] : undefined;
 }
 
-export function cleanModelDisplayLabel(label: string): string {
-  return label
-    .replace(/\s+\d+(?:\.\d+)?\s*km\b/i, '')
-    .replace(/\s*\([^)]*\)\s*$/, '')
-    .trim();
-}
-
-/** The display name of `modelId`: its configured label without size or region, or the id itself. */
+/** The display name of `modelId`: its configured label, or the id itself. */
 export function modelLabel(modelId: string): string {
   const option = MODEL_OPTIONS.find(item => item.modelId === modelId);
-  return option ? cleanModelDisplayLabel(option.label) : modelId;
+  return option?.label ?? modelId;
 }
 
 interface ModelChip {
@@ -90,6 +83,6 @@ export function modelChoices(chip: ModelChip, fixture: ModelId | null): readonly
   if (fixture) return [{ modelId: fixture, label: 'Synthetic fixture', km: null }];
   return [
     { modelId: AUTO_MODEL_ID as ModelId, label: 'Auto', subtitle: 'Finest grid', km: chip.auto && chip.km ? chip.km : 'Finest', auto: true },
-    ...MODEL_OPTIONS.map(option => ({ modelId: option.modelId, label: cleanModelDisplayLabel(option.label), subtitle: modelRegionSubtitle(option.modelId), km: formatModelResolutionKm(option.modelId) }))
+    ...MODEL_OPTIONS.map(option => ({ modelId: option.modelId, label: option.label, subtitle: modelRegionSubtitle(option.modelId), km: formatModelResolutionKm(option.modelId) }))
   ];
 }

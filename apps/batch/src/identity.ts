@@ -5,9 +5,9 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createProductDescriptors, createRecipeIdentity, MODEL_CONFIG_PATH, terrainColumnMethodForProduct, type ProductDefinition } from '@av/contracts';
+import { sha256 } from './local-file.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const digest = (data: Uint8Array | string): string => createHash('sha256').update(data).digest('hex');
 
 /** Paths whose content makes up a producer revision: build code, science, contracts, publisher scripts and dependencies. Every `PRODUCER_GROUPS` input lies under one of them. */
 export const PRODUCER_SOURCE_PATHS = [
@@ -56,9 +56,9 @@ interface BuildIdentity {
   readonly components: { readonly adapter: string; readonly science: string; readonly contracts: string; readonly configuration: string };
   readonly scienceHash: string;
 }
-/** Content identity includes actual files, even in a dirty local checkout; Git SHA alone is not a recipe. */
 interface WholeDomainIdentityInput { k: number; nativeCoverageHash: string; fineCoverageHash: string; fineGridHash: string; terrain: import('./terrain/sparse.js').SparseTerrainRef }
 
+/** Content identity includes actual files, even in a dirty local checkout; Git SHA alone is not a recipe. */
 export async function buildIdentity(product: ProductDefinition, coverageHash: string, { root = ROOT, wholeDomain }: { root?: string; wholeDomain?: WholeDomainIdentityInput } = {}): Promise<BuildIdentity> {
   const components = {} as Record<'adapter' | 'science' | 'contracts', string>;
   const fixtureProduct = join(root, 'packages/contracts/src/fixture-product.ts');
@@ -70,13 +70,13 @@ export async function buildIdentity(product: ProductDefinition, coverageHash: st
     for (const path of files) hash.update(relative(root, path)).update('\0').update(await readFile(path)).update('\0');
     components[group] = hash.digest('hex');
   }
-  const lockHash = digest(await readFile(join(root, 'pnpm-lock.yaml')));
-  const configurationHash = digest(JSON.stringify({ product, coverageHash,
+  const lockHash = sha256(await readFile(join(root, 'pnpm-lock.yaml')));
+  const configurationHash = sha256(JSON.stringify({ product, coverageHash,
     ...(wholeDomain ? { wholeDomain } : {}) }));
-  const hash = digest(JSON.stringify({ components, lockHash, configurationHash }));
+  const hash = sha256(JSON.stringify({ components, lockHash, configurationHash }));
   const { revision, dirty } = await readProducerSourceState(root);
   const refinementMethod = terrainColumnMethodForProduct(product);
-  const scienceHash = digest(JSON.stringify({ source: components.science, methods: { ...createProductDescriptors(product).methods,
+  const scienceHash = sha256(JSON.stringify({ source: components.science, methods: { ...createProductDescriptors(product).methods,
     ...(wholeDomain ? { [refinementMethod.id]: refinementMethod } : {}) } }));
   return { recipe: createRecipeIdentity(product, hash, revision, dirty, lockHash), components: { ...components, configuration: configurationHash }, scienceHash };
 }

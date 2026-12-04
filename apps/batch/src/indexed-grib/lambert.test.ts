@@ -9,7 +9,7 @@ import { indexedSource } from './source.js';
 import { acquireIndexedGribFrame, contractIndexToNativeIndex } from './acquire.js';
 import { inspectIndexedGribField } from './admission.js';
 import { indexedGribCurrentSpecs, indexedGribFirstFixedSurface } from './fields.js';
-import { sha256 } from './transport.js';
+import { sha256 } from '../local-file.js';
 import type { IndexedGribFieldSpec } from './types.js';
 
 const fixture = 'rrfs-shtfl-mean-7-8h-sparse';
@@ -91,13 +91,14 @@ function projectedField(grid: LambertConformalGrid, firstLat: number, firstLon: 
   section[64] = 64;
   angle(65, grid.standardParallel1Deg);
   angle(69, grid.standardParallel2Deg);
-  section.fill(0, 73, 81);
+  angle(73, -90);
+  section.fill(0, 77, 81);
   return { copy, section };
 }
 
 // First cells from PROJ 9.6.0 `proj -I`, then rounded to GRIB2 microdegrees.
 it.each([
-  { name: 'Northern UPP', grid: { ...NORTHERN_LAMBERT, earthRadiusM: 6371229, latitudeOfOriginDeg: 39 },
+  { name: 'a northern cone with a 39° origin', grid: { ...NORTHERN_LAMBERT, earthRadiusM: 6371229, latitudeOfOriginDeg: 39 },
     firstLat: 36.936305558247, firstLon: 41.465860843988, pole: 0 },
   { name: 'New Zealand with an explicit Earth radius', grid: SOUTHERN_LAMBERT,
     firstLat: -47.959521734691, firstLon: 164.479954540709, pole: 128 },
@@ -105,11 +106,9 @@ it.each([
     firstLat: -3.491826927915, firstLon: 168.048475396235, pole: 128 }
 ])('admits quantized Lambert first cells for $name and rejects altered geometry', ({ grid, firstLat, firstLon, pole }) => {
   const { copy, section } = projectedField(grid, firstLat, firstLon, pole);
-  const defaultPole = indexedSource({ ...model, grid });
-  expect(() => inspectIndexedGribField(defaultPole, copy, options)).toThrow(/Lambert geometry/);
-  const source = indexedSource({ ...model, grid, upstream: { ...model.upstream, lambertSouthPoleLatitude: 0 } });
+  const source = indexedSource({ ...model, grid });
   const admitted = inspectIndexedGribField(source, copy, options);
-  expect(admitted.grid).toMatchObject({ kind: 'lambert', projectionCentreFlag: pole, southPoleLatitude: 0 });
+  expect(admitted.grid).toMatchObject({ kind: 'lambert', projectionCentreFlag: pole, southPoleLatitude: -90 });
   const first = source.geometry.geographicToGrid(admitted.grid.latitudeOfFirstGridPoint, admitted.grid.longitudeOfFirstGridPoint)!;
   expect(Math.hypot(first.x * grid.dxM, first.y * grid.dyM)).toBeGreaterThan(0.003);
   for (const invalidFlag of [pole ^ 0x80, pole | 0x40, pole | 0x01]) {
@@ -117,24 +116,15 @@ it.each([
     expect(() => inspectIndexedGribField(source, copy, options)).toThrow(/Lambert geometry/);
   }
   section[63] = pole;
-  section.writeUInt32BE(0x80000000 + 90_000_000, 73);
-  expect(inspectIndexedGribField(defaultPole, copy, options).grid).toMatchObject({ southPoleLatitude: -90 });
-  expect(() => inspectIndexedGribField(source, copy, options)).toThrow(/Lambert geometry/);
   section.writeUInt32BE(0, 73);
+  expect(() => inspectIndexedGribField(source, copy, options)).toThrow(/Lambert geometry/);
+  section.writeUInt32BE(0x80000000 + 90_000_000, 73);
   const origin = section.readUInt32BE(47);
   section.writeUInt32BE(origin + 1, 47);
   expect(() => inspectIndexedGribField(source, copy, options)).toThrow(/Lambert geometry/);
   section.writeUInt32BE(origin, 47);
   section.writeUInt32BE(section.readUInt32BE(42) + 10, 42);
   expect(() => inspectIndexedGribField(source, copy, options)).toThrow(/Lambert first cell/);
-});
-
-it('checks the GRIB producer subcentre when the source config specifies it', () => {
-  const { subCentre } = parseFields(bytes)[0]!.identification;
-  const sourceWith = (subCentre: number) => indexedSource({ ...model, upstream: { ...model.upstream, subCentre } });
-  expect(inspectIndexedGribField(sourceWith(subCentre), bytes, options).receipt.identification.subCentre).toBe(subCentre);
-  expect(() => inspectIndexedGribField(sourceWith((subCentre + 1) % 65536), bytes, options)).toThrow(/producer/);
-  expect(() => sourceWith(65536)).toThrow(/subCentre/);
 });
 
 // Preserve the source grid and bitmap; other roles use synthetic constants to exercise full-session admission.

@@ -1,9 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { DEFAULT_MODEL, getProduct } from '@av/contracts/models';
 import { renderedFrames, type ManifestV5 } from '@av/contracts';
 import type { ApiClientMetric } from '@av/client';
 import { probeApi, type ProbeReading } from './smoke-api.js';
+import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
 function forecastFindings(manifest: ManifestV5, now: number): string[] {
   const findings: string[] = [], product = getProduct(manifest.model);
@@ -50,12 +52,21 @@ export async function monitor(baseUrl: string, model = DEFAULT_MODEL) {
   return { version: 1, checkedAt, baseUrl, model, buildId, sourceRevision, healthy: findings.length === 0, findings, probes, clientRequests, runbook: 'docs/operations.md#check-a-failure' };
 }
 
+const MODEL_TIMEOUT_MS = 5 * 60_000;
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const baseUrl = process.env.API_BASE_URL;
   if (!baseUrl) throw new Error('API_BASE_URL is required');
-  const result = await monitor(baseUrl.replace(/\/+$/, ''), process.env.MODEL ?? DEFAULT_MODEL);
+  // `all` checks every model enrolled for TARGET_ENV; a named model is checked even when unenrolled.
+  const models = selectWorkflowModels({ selection: process.env.MODEL ?? DEFAULT_MODEL, kind: 'health', environment: monitoringEnvironment() });
   await mkdir('output/health', { recursive: true });
-  await writeFile('output/health/latest.json', JSON.stringify(result, null, 2));
-  console.log(JSON.stringify(result));
-  if (!result.healthy) process.exitCode = 1;
+  for (const { model } of models) {
+    // One slow model must not starve the rest of the job's 30 minutes.
+    const result = await Promise.race([monitor(baseUrl.replace(/\/+$/, ''), model),
+      sleep(MODEL_TIMEOUT_MS).then(() => ({ model, healthy: false, findings: [`timeout: no result in ${MODEL_TIMEOUT_MS / 60_000} min`] }))]);
+    await writeFile(`output/health/${model}.json`, JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
+    if (!result.healthy) process.exitCode = 1;
+  }
+  process.exit();
 }

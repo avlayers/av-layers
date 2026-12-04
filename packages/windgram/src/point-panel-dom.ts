@@ -22,12 +22,12 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
 
   // The bar: back to Top of Lift, Models and the key.
   const bar = node('div', 'av-windgram-bar');
-  if (supportsMultiDay) bar.setAttribute?.('data-day-views', '');
+  if (supportsMultiDay) bar.setAttribute('data-day-views', '');
   const compareBtn = node('button', 'wg-models-btn');
   compareBtn.type = 'button';
   compareBtn.ariaLabel = 'Models';
   compareBtn.title = 'Compare models';
-  compareBtn.setAttribute?.('data-point-view', 'models');
+  compareBtn.setAttribute('data-point-view', 'models');
   compareBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h10M5 18h6"/></svg>';
   compareBtn.hidden = !hasCompare;
 
@@ -39,14 +39,14 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const keyPop = node('details', 'av-windgram-key-pop');
   keyPop.addEventListener('toggle', () => {
     if (!keyPop.open) return;
-    const siblingInfo = container.parentElement?.querySelector?.<HTMLDetailsElement>('#point-settings[open]');
+    const siblingInfo = container.parentElement?.querySelector<HTMLDetailsElement>('#point-settings[open]');
     if (siblingInfo) siblingInfo.open = false;
   });
   const keySummary = node('summary', 'av-windgram-key-btn');
   keySummary.ariaLabel = 'Windgram key';
   keySummary.title = 'Key';
   const keyIcon = node('span', 'av-windgram-key-glyph');
-  keyIcon.setAttribute?.('aria-hidden', 'true');
+  keyIcon.setAttribute('aria-hidden', 'true');
   keyIcon.innerHTML =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="15" height="15" aria-hidden="true">' +
     '<rect x="1" y="1.5" width="10" height="2.2" rx="1" fill="#38bdf8"/>' +

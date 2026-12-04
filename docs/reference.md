@@ -50,13 +50,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `av-wrf`; model family: `wrf`; source configuration: `av-wrf-pilot-v1`; domain: `pilot`.
 - Attribution: av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers.
-- Resolution tier: `high`.
 - Grid: `lambert-conformal`; 204 columns × 174 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 204 columns × 174 rows.
 - Bounds [west, south, east, north]: `[40.78698,37.812119,48.21302,42.534384]`.
 - Coverage: `av-wrf-pilot-land-v1`. Land and 50 km coastal buffer within the configured av-wrf Lambert domain; Russia excluded.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 24 target shards; at most 24 simultaneous shard jobs; worker ceiling 3; event-driven, 1 expected runs per day.
+- Execution: 24 target shards; at most 24 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,39,42,45,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Source interval changes at hour 39 to 3 hours.
@@ -75,13 +74,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `gfs`; model family: `gfs`; source configuration: `noaa-gfs-0p25`; domain: `global`.
 - Attribution: NOAA GFS · Aviation Forecast Layers.
-- Resolution tier: `low`.
 - Grid: `regular-latlon`; 1440 columns × 721 rows; spherical Earth radius 6371229 m; periodic longitude: true.
 - Terrain subdivision factor: `10`; fine grid: 14400 columns × 7201 rows.
 - Bounds [west, south, east, north]: `[-180,-55,180,65]`.
 - Coverage: `soaring-land-v1`. Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded.
 - Native tile zoom: 0–9; coarse raster lift fallback: 0–7 when enabled.
-- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
+- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Source interval changes at hour 123 to 3 hours.
@@ -100,13 +98,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `hrdps`; model family: `gem`; source configuration: `eccc-hrdps-continental-2p5km`; domain: `canada-continental`.
 - Attribution: ECCC HRDPS (Open Government Licence – Canada) · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `rotated-latlon`; 2540 columns × 1290 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `2`; fine grid: 5079 columns × 2579 rows.
 - Bounds [west, south, east, north]: `[-151,27,-52,65]`.
 - Coverage: `hrdps-continental-land-v1`. Land and 50 km coastal buffer within the operational ECCC HRDPS 2.5 km Continental rotated lat-lon grid south of 65°N, including adjacent US coverage; Greenland excluded.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 32 target shards; at most 32 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
+- Execution: 32 target shards; at most 32 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 48; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `isobaric`; maximum levels: 18.
@@ -123,13 +120,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `icon`; model family: `icon`; source configuration: `dwd-icon-global-r03b07`; domain: `new-zealand`.
 - Attribution: DWD ICON (CC BY 4.0) · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `regular-latlon`; 105 columns × 113 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `10`; fine grid: 1041 columns × 1121 rows.
 - Bounds [west, south, east, north]: `[166,-48,179,-34]`.
 - Coverage: `icon-nz-land-v1`. Land and 50 km coastal buffer of New Zealand's main islands on a 0.125° grid (166°E–179°E, 48°S–34°S) mapped from the DWD ICON global mesh.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 56 target shards; at most 16 simultaneous shard jobs; worker ceiling 3; event-driven, 2 expected runs per day.
+- Execution: 56 target shards; at most 16 simultaneous shard jobs; worker ceiling 3; 2 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
@@ -147,13 +143,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `icon-eu`; model family: `icon`; source configuration: `dwd-icon-eu-regular-0p0625`; domain: `europe`.
 - Attribution: DWD ICON-EU (CC BY 4.0) · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `regular-latlon`; 1377 columns × 657 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `5`; fine grid: 6881 columns × 3281 rows.
 - Bounds [west, south, east, north]: `[-23.5,29.5,62.5,70.5]`.
 - Coverage: `icon-eu-land-v1`. Land and 50 km coastal buffer across the DWD ICON-EU regridded regular-lat-lon domain (23.5°W–62.5°E, 29.5°N–70.5°N); Russia, China, Greenland, Antarctica and Africa excluded.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
+- Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 30.
@@ -171,13 +166,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `rrfs`; model family: `rrfs`; source configuration: `noaa-rrfs-conus-3km`; domain: `conus`.
 - Attribution: NOAA RRFS · Aviation Forecast Layers.
-- Resolution tier: `medium`.
 - Grid: `lambert-conformal`; 1799 columns × 1059 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `2`; fine grid: 3597 columns × 2117 rows.
 - Bounds [west, south, east, north]: `[-134.121428,21.122192,-60.891244,52.628704]`.
 - Coverage: `rrfs-conus-land-v1`. Land and 50 km coastal buffer within the operational 3 km CONUS Lambert grid, including adjacent Canadian and Mexican coverage.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 84 target shards; at most 84 simultaneous shard jobs; worker ceiling 3; event-driven, 4 expected runs per day.
+- Execution: 84 target shards; at most 84 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 84; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `isobaric`; maximum levels: 25.
@@ -195,13 +189,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `wrf-nz-alps-1p5km`; model family: `wrf`; source configuration: `nz-alps-1p5km-v1`; domain: `nz-alps-1p5km-v1`.
 - Attribution: av-wrf · WRF-ARW / DWD ICON (CC BY 4.0) · Aviation Forecast Layers.
-- Resolution tier: `high`.
 - Grid: `lambert-conformal`; 267 columns × 204 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 267 columns × 204 rows.
 - Bounds [west, south, east, north]: `[166.600325,-45.726658,171.759675,-42.946277]`.
 - Coverage: `wrf-nz-alps-1p5km-land`. Land and 50 km coastal buffer within the central Southern Alps 1.5 km Lambert domain.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 24 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; event-driven, 1 expected runs per day.
+- Execution: 24 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 48; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 40.
@@ -219,13 +212,12 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 
 - Public model ID: `wrf-va-1km`; model family: `wrf`; source configuration: `va-1km-v1`; domain: `va-1km-v1`.
 - Attribution: av-wrf · WRF-ARW / NOAA RRFS · Aviation Forecast Layers.
-- Resolution tier: `high`.
 - Grid: `lambert-conformal`; 156 columns × 114 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 156 columns × 114 rows.
 - Bounds [west, south, east, north]: `[-79.405534,38.183827,-77.594466,39.212755]`.
 - Coverage: `wrf-va-1km-land`. Land and 50 km coastal buffer within the northern Virginia 1 km Lambert domain.
 - Native tile zoom: 0–10; coarse raster lift fallback: 0–8 when enabled.
-- Execution: 12 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; event-driven, 1 expected runs per day.
+- Execution: 12 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 24; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 40.

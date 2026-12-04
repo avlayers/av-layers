@@ -1,19 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { dewpointFromGfsV16RhC, dewpointFromTempAndRhC } from '@av/thermodynamics';
 import { classifyParagliderWind } from '@av/contracts/units';
-import { mountWindgram } from './dom.ts';
-import { readWindgram } from './model.ts';
+import { readWindgram } from './windgram-inspector.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { renderWindgramSvg } from './svg.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
 import { analyzeHourCloudLayers, buildSkyCoverSpans, skyCoverageCode } from './windgram-clouds.ts';
 import { cloudOktasSegments } from './windgram-callout-tile-cells.ts';
 import { mpsToKnots } from './windgram-format.ts';
 import { hourSampling } from './windgram-sampling.ts';
-import { FakeElement, fixture, point } from './windgram-test-fixture.ts';
+import { fixture, point } from './windgram-test-fixture.ts';
 import { add, dayView, forecastOf, level, merged, noLift, set, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram callout', () => {
-  it('renders Option B 2x2 Instrument Tile by default with WMO 2.5+5n kt wind tiers, surface-only gusts, METAR sky code + Clear vs Whiteout disambiguation, dewpoint, dual-halo crosshairs, and pluggable variant swapping', () => {
+  it('renders the hover tile with WMO 2.5+5n kt wind tiers, surface-only gusts, sky code + Clear vs Whiteout disambiguation, dewpoint and dual-halo crosshairs', () => {
     // m/s: <2.5 kt calm circle, 2.5–12.5 kt green, 12.5–17.5 kt white, 17.5–27.5 kt yellow, 27.5–47.5 kt coral, >=47.5 kt pennant.
     expect([null, 1.0, 5.5, 7.5, 13.0, 16.0, 26.0].map(classifyParagliderWind)).toEqual(['missing', 'calm', 'ok', 'moderate', 'caution', 'danger', 'pennant']);
     expect([0, 4, 15, 35, 75, 95].map(cloudOktasSegments)).toEqual([0, 0, 1, 2, 4, 5]);
@@ -25,13 +24,9 @@ describe('Windgram callout', () => {
     const scene = view(frames);
 
     const defaultSvg = renderWindgramSvg(scene);
-    for (const hook of ['windgram-hybrid', 'data-callout-variant="tile-2x2"', 'data-cursor-vertical-halo=""', 'data-cursor-horizontal-halo=""',
+    for (const hook of ['data-cursor-vertical-halo=""', 'data-cursor-horizontal-halo=""',
       'data-cursor-point-halo=""', 'data-tile-wind-arrow=""', 'data-tile-climb-fill=""', 'data-tile-okta="4"', 'data-tile-sky-code=""',
       'data-tile-dewpoint=""', 'data-tile-rain-icon=""']) expect(defaultSvg).toContain(hook);
-    const classicSvg = renderWindgramSvg(scene, { calloutVariant: 'classic' });
-    expect(classicSvg).toContain('data-callout-variant="classic"');
-    expect(classicSvg).toContain('data-cursor-soar=""');
-    expect(classicSvg).not.toContain('data-tile-wind-arrow=""');
 
     // Live painting across dry, surface-gust, caution-wind/rain, and in-cloud states.
     const t = tile();
@@ -73,18 +68,6 @@ describe('Windgram callout', () => {
     expect(t.cls('tile-cloud-bg')).toContain('is-cloud');
     expect(t.cls('tile-temp')).toContain('is-freeze');
     expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('visible');
-
-    // 3) Live runtime variant swap via setCalloutVariant.
-    const host = new FakeElement('div');
-    const mounted = mountWindgram(host as unknown as HTMLElement, {
-      view: scene, idPrefix: 'swap-callout', selectedValidAt: scene.hours[0].validAt, inspectionMode: 'magnetic',
-    });
-    expect(host.innerHTML).toContain('data-callout-variant="tile-2x2"');
-    for (const variant of ['classic', 'tile-2x2'] as const) {
-      mounted.setCalloutVariant(variant);
-      expect(host.innerHTML).toContain(`data-callout-variant="${variant}"`);
-    }
-    mounted.dispose();
   });
 
   it('models cloud depth, FEW/SCT/BKN/OVC scatteredness, multi-layer cloud decks, high cirrus vs low OVC, and Clear vs Whiteout/Cu-tower hover states', () => {
@@ -182,7 +165,7 @@ describe('Windgram callout', () => {
 });
 
 describe('sky cover strip', () => {
-  const view = { viewHours: [{ x: 10 }], columnWidth: 20, leftBound: 0, rightBound: 20, topM: 4000 };
+  const view = { viewHours: [{ x: 10 }], columnWidth: 20, leftBound: 0, rightBound: 20, highCloudOnly: [false] };
   const sampling = [{ cloudHumidityPercent: [{ altitudeM: 3800, value: 99 }, { altitudeM: 4000, value: 99 }] }] as unknown as
     Parameters<typeof buildSkyCoverSpans>[0]['sampling'];
   const spans = (total: number | null) => buildSkyCoverSpans({ ...view, sampling, sourceHours: [{

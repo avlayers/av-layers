@@ -30,6 +30,9 @@ export async function readerDigest(product: ProductDefinition): Promise<string> 
     maxNativeZoom: MAX_NATIVE_ZOOM, surfaces: surfaceGrids(product),
     descriptors: { ...descriptors, layers: Object.fromEntries(Object.entries(layers).map(([id, { label: _label, ...layer }]) => [id, layer])) }
   };
-  const bytes = new TextEncoder().encode(JSON.stringify(stable(contract)));
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return sha256Hex(new TextEncoder().encode(JSON.stringify(stable(contract))));
+}
+
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)), byte => byte.toString(16).padStart(2, '0')).join('');
 }

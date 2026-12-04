@@ -87,7 +87,7 @@ pnpm forecast --model av-wrf --cycle 2026-11-13T00:00:00Z \
 pnpm sample-preview --manifest output/wrf-preview/builds/av-wrf/BUILD_ID/manifest.json
 ```
 
-av-clock, scheduled and `repository_dispatch` runs of `.github/workflows/forecast.yml`
+av-clock (`repository_dispatch`) runs of `.github/workflows/forecast.yml`
 enable sparse numeric wind (`AV_NUMERIC_WIND=true`) by default (pass
 `wind-data: false` on a manual `workflow_dispatch` to skip wind). For local CLI
 builds, set `AV_NUMERIC_WIND=true` on `pnpm forecast` to emit numeric wind

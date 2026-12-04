@@ -3,8 +3,9 @@ import { createRouteCursor } from './route-section-cursor.ts';
 import { routeSectionLayout, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
 
 const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
-  atM, groundM: 600, covered: true, liftTopM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
-  wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: false, time: '13:00', surfaceTempC: 28, dewPointC: 12, ...over
+  atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
+  noLift: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null,
+  cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, time: '13:00', surfaceTempC: 28, dewPointC: 12, ...over
 });
 const input = (columns: RouteSectionColumn[]): RouteSectionInput => ({
   width: 360, height: 220, lengthM: 40_000, columns, ground: columns.map(item => ({ atM: item.atM, m: item.groundM })),

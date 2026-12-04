@@ -6,7 +6,7 @@ import type { RouteSample } from './route-model';
 /** Settled packs kept between edits and hours, beyond those a read in flight needs; each is about 260 KB decoded. */
 const CACHE_SIZE = 48;
 /** Columns read per hour the route crosses. */
-const PER_FRAME = 32;
+export const PER_FRAME = 32;
 
 /**
  * Route values from route packs: each pack holds a block of the build's grid over one local day, so an edit, a
@@ -20,9 +20,6 @@ export class RouteForecast {
   private readonly controller = new AbortController();
 
   constructor(private readonly api: Pick<ApiClient, 'routePack'>) {}
-
-  /** Columns per hour the route crosses. */
-  static readonly perFrame = PER_FRAME;
 
   /** Two cells of the build's finest grid: closer samples repeat a value. */
   static minSpacingM(build: PinnedBuild): number {

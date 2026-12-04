@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
-import { monitoringEnvironment, selectWorkflowModels, writeWorkflowModelsOutput } from './workflow-models.js';
+import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
 it('selects registered models with their fixed configured caps', () => {
   const all = PRODUCTS.map(product => ({ model: product.modelId, parallelism: product.execution.parallelism }));
@@ -22,34 +22,24 @@ it('selects registered models with their fixed configured caps', () => {
   }
 });
 
-it('uses literal cron triggers for distinct/shared schedules and keeps health and explicit selection complete', () => {
+it('keeps health and explicit selection complete', () => {
   const monitoring = { environments: ['staging', 'production'] as const };
   const grib = { protocol: 'indexed-grib2' }, wrf = { protocol: 'wrf-zarr-v3' };
   const models = [
-    { modelId: 'first', upstream: grib, execution: { parallelism: 3, schedule: ['17 5 * * *', '31 12 * * *'] }, monitoring },
-    { modelId: 'second', upstream: grib, execution: { parallelism: 2, schedule: ['23 6 * * *', '31 12 * * *'] }, monitoring },
-    { modelId: 'manual', upstream: grib, execution: { parallelism: 1, schedule: [] }, monitoring },
-    { modelId: 'event', upstream: wrf, execution: { parallelism: 1, schedule: [] }, monitoring }
+    { modelId: 'first', upstream: grib, execution: { parallelism: 3 }, monitoring },
+    { modelId: 'manual', upstream: grib, execution: { parallelism: 1 }, monitoring },
+    { modelId: 'event', upstream: wrf, execution: { parallelism: 1 }, monitoring }
   ];
   const all = selectWorkflowModels({ products: models });
-  vi.useFakeTimers();
-  try {
-    vi.setSystemTime(new Date('2026-11-05T10:00:00Z'));
-    expect(selectWorkflowModels({ schedule: '17 5 * * *', products: models })).toEqual([all[0]]);
-    expect(selectWorkflowModels({ schedule: '23 6 * * *', products: models })).toEqual([all[1]]);
-    expect(selectWorkflowModels({ schedule: '31 12 * * *', products: models })).toEqual(all.slice(0, 2));
-    expect(selectWorkflowModels({ selection: 'first', products: models })).toEqual([all[0]]);
-    expect(all.map(model => model.model)).toEqual(['first', 'second', 'manual']);
-    expect(selectWorkflowModels({ selection: 'manual', products: models })).toEqual([{ model: 'manual', parallelism: 1 }]);
-    expect(selectWorkflowModels({ selection: 'event', products: models })).toEqual([{ model: 'event', parallelism: 1 }]);
-    expect(selectWorkflowModels({ products: models, kind: 'health' }).map(model => model.model)).toEqual(['first', 'second', 'manual', 'event']);
-    expect(() => selectWorkflowModels({ products: [models[3]!] })).toThrow('No upstream forecast models');
-    expect(() => selectWorkflowModels({ schedule: '59 23 * * *', products: models })).toThrow('Unknown forecast schedule');
-  } finally { vi.useRealTimers(); }
+  expect(selectWorkflowModels({ selection: 'first', products: models })).toEqual([all[0]]);
+  expect(all.map(model => model.model)).toEqual(['first', 'manual']);
+  expect(selectWorkflowModels({ selection: 'event', products: models })).toEqual([{ model: 'event', parallelism: 1 }]);
+  expect(selectWorkflowModels({ products: models, kind: 'health' }).map(model => model.model)).toEqual(['first', 'manual', 'event']);
+  expect(() => selectWorkflowModels({ products: [models[2]!] })).toThrow('No upstream forecast models');
 });
 
 it('enrolls health by environment and still runs an explicit unenrolled check', () => {
-  const model = { modelId: 'wrf-va-1km', upstream: { protocol: 'wrf-zarr-v3' }, execution: { parallelism: 12, schedule: [] as string[] }, monitoring: { environments: [] as ('staging' | 'production')[] } };
+  const model = { modelId: 'wrf-va-1km', upstream: { protocol: 'wrf-zarr-v3' }, execution: { parallelism: 12 }, monitoring: { environments: [] as ('staging' | 'production')[] } };
   const staged = { ...model, monitoring: { environments: ['staging'] as ('staging' | 'production')[] } };
   expect(selectWorkflowModels({ products: [model], kind: 'health' })).toEqual([]);
   expect(selectWorkflowModels({ products: [model], kind: 'health', environment: 'staging' })).toEqual([]);
@@ -63,20 +53,11 @@ it('enrolls health by environment and still runs an explicit unenrolled check', 
   expect(monitoringEnvironment('staging')).toBe('staging');
 });
 
-it.each([undefined, '', ...new Set(PRODUCTS.flatMap(product => product.execution.schedule))])('writes the runner output for cron=%s, leaving health independent', schedule => {
-  const forecast = schedule !== undefined;
+it('writes the forecast matrix for the runner', () => {
   const root = mkdtempSync(join(tmpdir(), 'av-workflow-models-')), output = join(root, 'github-output');
   try {
-    const argv = ['node', 'workflow-models.ts', ...(forecast ? ['--forecast'] : [])];
-    const env = { ...process.env, MODEL_SELECTION: 'all', MODEL_SCHEDULE: forecast ? schedule : '41 * * * *', TARGET_ENV: 'production', GITHUB_OUTPUT: output };
-    if (schedule === undefined) {
-      execFileSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./workflow-models.ts', import.meta.url))], { env });
-    } else {
-      writeWorkflowModelsOutput(argv, env);
-    }
-    const models = selectWorkflowModels({ schedule, kind: forecast ? 'forecast' : 'health' });
-    expect(readFileSync(output, 'utf8')).toBe(forecast
-      ? `matrix=${JSON.stringify({ include: models })}\nmodel-parallelism=${schedule ? models.length : 1}\n`
-      : `models=${JSON.stringify(models.map(model => model.model))}\n`);
+    execFileSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./workflow-models.ts', import.meta.url))],
+      { env: { ...process.env, MODEL_SELECTION: 'all', GITHUB_OUTPUT: output } });
+    expect(readFileSync(output, 'utf8')).toBe(`matrix=${JSON.stringify({ include: selectWorkflowModels() })}\n`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

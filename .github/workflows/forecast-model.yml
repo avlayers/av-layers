@@ -212,24 +212,6 @@ jobs:
           pattern: ${{ needs.prepare.outputs.artifact }}-payload-*
           merge-multiple: true
           path: output/builds
-      - name: Upload build records
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: forecast-receipts-${{ env.MODEL }}-${{ github.run_id }}
-          overwrite: true
-          path: |
-            output/builds/*/*/manifest.json
-            output/builds/*/*/provenance.json
-            output/builds/*/*/performance.json
-            output/builds/*/*/publication.json
-            output/builds/*/*/maintenance.json
-            output/builds/*/*/serving.json
-            output/failure.json
-            output/builds/*/*/progress.json
-            output/builds/*/*/failure.json
-          if-no-files-found: warn
-          retention-days: 7
       - name: Upload resumable build records
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

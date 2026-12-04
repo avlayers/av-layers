@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiClient, ExpiredBuildError, ForecastCapacityError, InvalidApiResponseError, type LatestPayload } from './index';
+import type { latestV5Schema } from '@av/contracts/publication';
+import { ApiClient, ExpiredBuildError, ForecastCapacityError, InvalidApiResponseError } from './index';
+
+type LatestPayload = ReturnType<typeof latestV5Schema.parse>;
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest } from '../../../tests/forecast-fixture';
 import { createPreparationBudget } from './client-preparation-budget';
 import { createForecastRequestScheduler } from './client-request-scheduler';

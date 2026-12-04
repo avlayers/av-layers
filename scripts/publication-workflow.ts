@@ -6,7 +6,7 @@ import { getProduct } from '@av/contracts/models';
 import { ARTIFACT_MAX_ZOOM_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity, PRODUCER_SOURCE_PATHS } from '../apps/batch/src/identity.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
-import { checkPerformance, forecastPlanDeadline, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
+import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
 import { workflowAuthority, workflowContext, type PublicationAuthority } from '../apps/batch/src/authority.js';
 import { failureReason } from '../apps/batch/src/failure.js';
 import { cleanup, publish, readPointer, type CleanupSummary } from '../apps/batch/src/publication.js';
@@ -15,10 +15,11 @@ import { getForecastProvider } from '../apps/batch/src/providers.js';
 import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/source.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
-import { localPath, sha256, type ValidatedBuild } from '../apps/batch/src/validate.js';
+import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
+import { type ValidatedBuild } from '../apps/batch/src/validate.js';
+import { localPath, sha256 } from '../apps/batch/src/local-file.js';
 import { apiHasCapability, apiReaderDigest, validateApiBaseUrl, verifyPublishedForecast } from './smoke-api.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
-import { terrainCatalogInput } from './terrain-inputs.js';
 import pRetry from 'p-retry';
 
 const TERRAIN_ATTEMPTS = 3;
@@ -36,7 +37,6 @@ export const PUBLISHER_SCRIPTS = [
   'scripts/publication-workflow.ts',
   'scripts/setup-pmtiles.mjs',
   'scripts/smoke-api.ts',
-  'scripts/terrain-inputs.ts',
   'scripts/workflow-models.ts'
 ] as const;
 /**
@@ -47,6 +47,7 @@ export const PUBLISHER_SCRIPTS = [
 export const SERVING_CLIENT_PATHS = [
   'packages/client/package.json',
   'packages/client/src/client-api.ts',
+  'packages/client/src/client-body.ts',
   'packages/client/src/client-point-terrain.ts',
   'packages/client/src/client-point.ts',
   'packages/client/src/client-preparation-budget.ts',
@@ -235,14 +236,14 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
   }
 }
 
-export function configuredWholeDomain(model: string, env: NodeJS.ProcessEnv, store: ObjectStorage) {
+function configuredWholeDomain(model: string, env: NodeJS.ProcessEnv, store: ObjectStorage) {
   const product = getProduct(model);
   if (!product) throw new Error(`No forecast product for ${model}`);
   const factor = product.terrainSubdivisionFactor;
   if (factor === undefined || !Number.isSafeInteger(factor) || factor < 1) throw new Error(`Invalid terrain subdivision factor for ${model}`);
   const catalog = env.TERRAIN_CATALOG_REF;
   if (!catalog) throw new Error(`TERRAIN_CATALOG_REF is required for configured whole-domain ${model} build`);
-  return { catalogRef: terrainCatalogInput(catalog), storage: store };
+  return { catalogRef: parseJson(Buffer.from(catalog), terrainAssetSchema, 16 * 1024), storage: store };
 }
 
 async function publishedTerrainRef(store: ObjectStorage, model: string, signal?: AbortSignal) {
@@ -403,7 +404,7 @@ export async function finalizeAndPublish(store?: ObjectStorage): Promise<void> {
     // Stop a superseded finalizer before an hour of assembly; commit checks again before publishing.
     await assertPublishableRevision(forecastPlanSignal(plan, signal));
     await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal));
-    await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: new Date(forecastPlanDeadline(plan)).toISOString(), receiptsOnly: true, publishNumericWind: plan.numericWind }) });
+    await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: new Date(Date.parse(plan.deadlineAt)).toISOString(), receiptsOnly: true, publishNumericWind: plan.numericWind }) });
   }, store);
 }
 
@@ -418,9 +419,8 @@ export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPl
   if (!frozen) throw new Error('Resume whole-domain plan lacks frozen inputs');
   const registered = getProduct(manifest.model);
   if (!registered) throw new Error('Resume product is not registered');
-  const product = plan.execution ? { ...registered, maxNativeZoom: plan.execution.zoom,
-    execution: { ...registered.execution, workers: plan.execution.workers } } : registered;
-  if (plan.execution && manifest.surfaces.some(surface => surface.coverage.maxZoom !== plan.execution!.zoom)) throw new Error('Resume surface zoom differs from frozen execution');
+  const product = { ...registered, maxNativeZoom: plan.execution.zoom, execution: { ...registered.execution, workers: plan.execution.workers } };
+  if (manifest.surfaces.some(surface => surface.coverage.maxZoom !== plan.execution.zoom)) throw new Error('Resume surface zoom differs from frozen execution');
   const factor = product.terrainSubdivisionFactor;
   if (factor === undefined || frozen.k !== factor) throw new Error('Resume whole-domain subdivision factor differs');
   const native = manifest.surfaces.find(surface => surface.kind === 'native');
@@ -430,7 +430,7 @@ export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPl
   const surface = fine[0]!, terrain = surface.terrain!;
   if (surface.coverage.id !== frozen.fineCoverage.id || surface.coverage.hash !== frozen.fineCoverage.hash
       || surface.coverage.maskKey !== frozen.fineCoverage.maskKey
-      || (plan.execution ? surface.coverage.maxZoom > frozen.fineCoverage.maxZoom : surface.coverage.maxZoom !== frozen.fineCoverage.maxZoom)
+      || surface.coverage.maxZoom > frozen.fineCoverage.maxZoom
       || surface.gridHash !== frozen.fineCoverage.gridHash || terrain.key !== frozen.terrain.key || terrain.sha256 !== frozen.terrain.sha256) {
     throw new Error('Resume whole-domain coverage or terrain identity differs');
   }
@@ -444,7 +444,7 @@ export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPl
     const descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(descriptorBytes));
     if (descriptor.id !== current.coverage.id || descriptor.gridHash !== current.gridHash || !sameGrid(descriptor.grid, current.grid)
         || !sameJsonValue(descriptor.bounds, manifest.descriptors.bounds)
-        || (plan.execution ? descriptor.maxZoom < current.coverage.maxZoom : descriptor.maxZoom !== current.coverage.maxZoom)
+        || descriptor.maxZoom < current.coverage.maxZoom
         || (current.kind === 'fine' && descriptor.maxZoom !== frozen.fineCoverage.maxZoom)) throw new Error('Resume coverage descriptor binding mismatch');
     const { sparse: sparseFile, tiles: tilesFile } = descriptor.files;
     const prefix = dirname(current.coverage.maskKey);
@@ -499,7 +499,7 @@ export async function resumePublication(sourceRevision: string, store?: ObjectSt
         || plan.createdAt !== manifest.createdAt || !sameJsonValue(plan.recipe, manifest.recipe)) {
       throw new Error('Resume plan differs from the retained whole-domain manifest');
     }
-    const planDeadline = forecastPlanDeadline(plan);
+    const planDeadline = Date.parse(plan.deadlineAt);
     const committedOnly = Date.now() >= planDeadline;
     if (committedOnly) {
       const pointer = (await readPointer(store, model, signal)).pointer;
@@ -532,7 +532,7 @@ export function forecastArtifactRevision(raw: unknown, repository: string, runId
   const run = object(raw);
   if (!run || !Number.isSafeInteger(run.id) || String(run.id) !== runId || !/^[1-9]\d*$/.test(runId)
       || run.path !== '.github/workflows/forecast.yml' || run.head_branch !== 'main' || typeof run.head_sha !== 'string' || !/^[a-f0-9]{40}$/.test(run.head_sha)
-      || (run.event !== 'schedule' && run.event !== 'workflow_dispatch' && run.event !== 'repository_dispatch') || run.status !== 'completed' || !Number.isSafeInteger(run.run_attempt) || (run.run_attempt as number) < 1
+      || (run.event !== 'workflow_dispatch' && run.event !== 'repository_dispatch') || run.status !== 'completed' || !Number.isSafeInteger(run.run_attempt) || (run.run_attempt as number) < 1
       || object(run.repository)?.full_name !== repository || object(run.head_repository)?.full_name !== repository) throw new Error('Source run is not a completed authorized main forecast');
   return run.head_sha;
 }

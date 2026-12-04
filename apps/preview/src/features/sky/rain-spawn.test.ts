@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mercY } from './mercator';
+import { mercY } from '../map/mercator';
 import type { PrecipField } from './precip-field';
 import { buildViewportSpawnDistribution, pickFromCdf, rainVisualProfileForMmh } from './rain-spawn';
 

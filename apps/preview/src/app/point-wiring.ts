@@ -196,7 +196,6 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
           easeAfterLayout(ease);
         }
       },
-      horizon: (selectable, label) => writer.point({ horizonSelectable: selectable, horizonLabel: label }),
       wind: text => writer.point({ wind: text }),
       elevation: (metres, reference) => { elevation = { metres, reference }; writer.point({ elevationM: metres }); relabel(view.intent.value.units); }
     }

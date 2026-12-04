@@ -74,15 +74,8 @@ through the shared indexed adapter and dry-column solver. Its supplied surface
 pressure and preceding-hour heat-flux means feed the existing terrain-column
 calculation. Historical Windgrams RRFS profiles used instantaneous heat fluxes.
 
-An 84-hour replay of the archived `rrfs-blanchard-published.json` profile
-(2026-10-23 06Z) compared Windgrams 2.3 calculations with the same pressure,
-humidity, convective depth, unrounded velocity, 1.2 m/s sink and no cloud cap.
-The maximum velocity difference was $1.11\times10^{-16}$ m/s; usable depths
-matched exactly. Windgrams' own depth policy differed in 43 hours through its
-model-PBL fallback. The archive contains rounded inputs; this replay checks
-equation agreement. Production retains the parcel crossing, below-ground
-support and sink rules below. Windgrams' model-PBL and heat-flux depth fallbacks,
-pressure estimation and cloud caps describe its separate diagnostic policies.
+With equal inputs, the lift equations reproduce Windgrams 2.3 velocities and
+usable depths on the archived `rrfs-blanchard-published.json` profile.
 
 ## Lift depth and usable top
 
@@ -110,6 +103,17 @@ in [`@av/soaring/velocity`](../packages/soaring/src/velocity.ts). Usable lift
 requires updraft velocity to exceed `sinkRateMps` (`1.2 m/s` default in
 [`@av/soaring/parameters`](../packages/soaring/src/parameters.ts)); the upper
 crossing with `sinkRateMps` sets the usable thermal depth ([column.ts](../packages/soaring/src/column.ts)).
+
+Native-column diagnostics ([native.ts](../packages/soaring/src/native.ts)) feed
+`thermal-top-msl`, `thermal-velocity`, the cloud regime and the star rating.
+They need `minimumThermalLevels` levels above `minimumLevelAglM` and take the
+parcel crossing first. When the parcel is already negative at the first such
+level and the surface is convective (sensible plus `shallowLatentHeatCoefficient`
+weighted latent flux), depth is the model PBL height capped at that level
+(`model-pbl-fallback`), else the height a surface excess of
+`shallowTemperaturePerFlux` per W/m², capped at `maximumShallowTemperatureC`,
+reaches (`heat-flux-fallback`). Missing surface pressure is filled
+hydrostatically from the first level above `minimumLevelAglM`.
 
 The cloud limit that caps the usable top is the lower of the surface LCL and
 the first level whose dew-point spread over liquid water is within
@@ -144,9 +148,8 @@ transformation.
 
 ## Terrain columns
 
-Production uses [`preparePackedTerrainColumns`](../packages/forecast/src/terrain-column.ts)
-(and [`prepareTerrainColumns`](../packages/forecast/src/terrain-column.ts) on dense masks)
-to reconstruct an environmental profile at each DEM cell from native donors.
+[`preparePackedTerrainColumns`](../packages/forecast/src/terrain-column.ts)
+reconstructs an environmental profile at each DEM cell from native donors.
 [Method descriptors](../packages/contracts/src/methods.ts) select the configured
 isobaric or per-column model-level pressure axis. Surface
 excess is evaluated at each native ground: $\delta_i=T_{2m,i}-E_i(h_i)$.
@@ -181,8 +184,7 @@ Native missing-data errors retain their availability checks.
 [TopoSCALE](https://doi.org/10.5194/gmd-7-387-2014) describes height interpolation
 of free-atmosphere fields. The [mountain CBL review](https://doi.org/10.3389/feart.2015.00077)
 describes regime-dependent terrain relationships. The donor anomaly, support
-selection and clearance fallback here are project numerical rules requiring
-local validation.
+selection and clearance fallback here are project numerical rules.
 
 [Whole-domain admission](../apps/batch/src/whole-domain/capacity.ts) accounts
 for the retained mappings, solver workspace and fallback fields.
@@ -197,7 +199,9 @@ the result uses the public [no-lift values](data.md#layers-and-missing-values).
 Otherwise, known contributors interpolate bilinearly using the stored MSL
 elevations. If a
 contributor is unavailable or outside the domain, the nearest contributing cell
-supplies the value and status.
+supplies the value and status. Star-rating layers always take the nearest cell;
+convergence layers treat no-lift as unevaluated, so a mixed sample takes the
+nearest cell.
 
 Tile rendering evaluates four quarter-pixel subsamples in Web Mercator. MSL
 rendering retains stored ground elevation for no-lift cells and interpolates it

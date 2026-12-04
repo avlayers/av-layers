@@ -1,42 +1,40 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
-import { assertForecastInputs, BUILD_BUDGETS, forecastPlanDeadline, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
+import { assertForecastInputs, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
 import { forecastFrame, type ForecastInputs } from './frame-build.js';
 import { buildIdentity } from './identity.js';
-import { createLocalFileReader, readLocalFile } from './local-file.js';
+import { createLocalFileReader, localPath, readLocalFile, sha256, writeFileAtomic } from './local-file.js';
 import { getForecastProvider } from './providers.js';
 import { forecastSourcePinSchema, type ForecastSourcePin } from './provider.js';
 import { pinnedSourcePrefix } from './source.js';
-import { localPath, sha256, validateArchive, validateSampleGroup } from './validate.js';
+import { validateArchive, validateSampleGroup } from './validate.js';
 import { failureReason } from './failure.js';
 import { sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
-import { stageSparsePreparedTerrain } from './terrain/staging.js';
+import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './terrain/staging.js';
 import type { ObjectStorage } from './storage.js';
 import { admitWholeDomain, partitionForecastHours, planWholeDomainCapacity, wholeDomainCapacityInput, wholeDomainSurfaceLayers } from './whole-domain/capacity.js';
 import { buildWholeDomainFrames, type WholeDomainSurfaceResult } from './whole-domain/frames.js';
 import { finishWholeDomain, type FinishWholeDomainOptions } from './whole-domain/finish.js';
-import { frozenWholeDomain, loadFrozenWholeDomain, loadWholeDomainTerrain, prepareWholeDomain, type WholeDomainOptions, type WholeDomainPrepared } from './whole-domain/prepare.js';
+import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain, wholeDomainIdentity, type WholeDomainOptions, type WholeDomainPrepared } from './whole-domain/prepare.js';
 import { adoptStoredFrameProvenance, readFrameProvenance } from './frame-provenance.js';
 import { sampleShardKey } from './sample-pack-v5.js';
 import { writeServingGroups } from './serving-groups.js';
 import { putImmutableReceipt, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
-import { createWindDataWriter, localWindData } from './wind-data.js';
-import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
+import { createWindDataWriter, estimateWindData, localWindData, windFrameObjects } from './wind-data.js';
+import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, windDataSchema } from '@av/contracts/wind-data';
 
 // Frame descriptors are small JSON reads; validateBuild owns the receipt HEADs.
 const WIND_DESCRIPTOR_READS = 8;
 const windSparsity = (whole: WholeDomainPrepared) => ({ activeIndices: whole.acquisitionActive, fineCoverage: whole.fine.mask.coverage });
 
-export { MAX_FORECAST_SHARDS } from '@av/contracts';
 const digestSchema = artifactSchema.shape.tilesSha256;
 const objectReceiptSchema = z.strictObject({ key: z.string().min(1), bytes: z.number().int().positive().max(BUILD_BUDGETS.samplePackBytes), sha256: digestSchema, etag: z.string().min(1) });
 const timestampSchema = manifestV5Schema.shape.createdAt.refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value);
@@ -50,19 +48,19 @@ const wholeDomainPlanSchema = z.strictObject({
 const buildPlanBase = z.strictObject({
   version: z.literal(2), model: manifestV5Schema.shape.model,
   buildId: z.string().regex(/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/),
-  createdAt: timestampSchema, deadlineAt: timestampSchema.optional(), cycle: timestampSchema, coverageHash: digestSchema,
+  createdAt: timestampSchema, deadlineAt: timestampSchema, cycle: timestampSchema, coverageHash: digestSchema,
   providerId: z.string().min(1), wholeDomain: wholeDomainPlanSchema, sourcePin: forecastSourcePinSchema.optional(),
   dependencies: z.array(objectReceiptSchema).min(1).optional(),
   preparation: preparationSchema,
   recipe: manifestV5Schema.shape.recipe.strict().extend({ source: manifestV5Schema.shape.recipe.shape.source.strict() }),
-  execution: z.strictObject({ zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: z.number().int().min(0).max(MAX_MODEL_WORKERS) }).optional(),
+  execution: z.strictObject({ zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: z.number().int().min(0).max(MAX_MODEL_WORKERS) }),
   numericWind: z.literal(true).optional(),
   /** Shards render only the coarse raster fallback pyramid; set with `numericWind` when the API serves artifact `maxZoom`. */
   coarseRaster: z.literal(true).optional(),
   groups: z.array(z.array(z.number().int().positive()).min(1).max(MAX_SAMPLE_VALUES)).min(1).max(MAX_FORECAST_SHARDS)
 });
 const planSchema = buildPlanBase.superRefine((plan, ctx) => {
-  if (!isForecastPlanDeadline(plan.createdAt, forecastPlanDeadline(plan))) ctx.addIssue({ code: 'custom', message: 'Invalid forecast plan deadline' });
+  if (!isForecastPlanDeadline(plan.createdAt, Date.parse(plan.deadlineAt))) ctx.addIssue({ code: 'custom', message: 'Invalid forecast plan deadline' });
   if (plan.coarseRaster && !plan.numericWind) ctx.addIssue({ code: 'custom', message: 'Coarse raster requires numeric map-data' });
 });
 export type BuildPlan = z.infer<typeof planSchema>;
@@ -100,8 +98,21 @@ const wholeDomainReceiptSchema = z.strictObject({
     objects: z.array(objectReceiptSchema.extend({ bytes: z.number().int().positive().max(MAX_V5_SHARD_BYTES), etag: z.string().min(1).optional() })).max(MAX_FORECAST_RECEIPT_ENTRIES) }).optional(),
   metrics: metricsSchema
 });
-type WholeDomainReceipt = z.infer<typeof wholeDomainReceiptSchema>;
-const same = sameJsonValue;
+export type WholeDomainReceipt = z.infer<typeof wholeDomainReceiptSchema>;
+async function readShardReceipts(root: string, plan: BuildPlan, product: ForecastInputs['product'], whole: WholeDomainPrepared, maxLevels: number): Promise<WholeDomainReceipt[]> {
+  const receipts: WholeDomainReceipt[] = [];
+  for (let shard = 0; shard < plan.groups.length; shard++) {
+    const receipt = parseForecastShardReceipt(await readLocalFile(localPath(root, `shards/${shard}/receipt.json`), MAX_PROVENANCE_BYTES), plan, shard);
+    assertWholeDomainReceipt(receipt, plan, shard, product, whole, maxLevels);
+    receipts.push(receipt);
+  }
+  return receipts;
+}
+
+function untilDeadline(signal: AbortSignal | undefined, deadlineAt: string): AbortSignal {
+  const timeout = AbortSignal.timeout(Math.max(1, Date.parse(deadlineAt) - Date.now()));
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
 const planHash = (plan: BuildPlan) => sha256(encodeBoundedJson(plan, MAX_MANIFEST_BYTES));
 export function parseForecastShardReceipt(bytes: Uint8Array, plan: BuildPlan, shard: number): WholeDomainReceipt {
   const receipt = wholeDomainReceiptSchema.parse(parseBoundedJson(bytes, MAX_PROVENANCE_JSON_TOKENS, MAX_FORECAST_RECEIPT_ENTRIES));
@@ -113,11 +124,11 @@ function assertWholeDomainReceipt(receipt: WholeDomainReceipt, plan: BuildPlan, 
   const hours = plan.groups[shard]!, frames = hours.map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(product, hour))), layers = wholeDomainSurfaceLayers(product);
   if (receipt.provenance.length !== frames.length || receipt.provenance.some((entry, index) => entry.hour !== hours[index] || entry.frame !== frames[index]!.id
     || entry.key !== `builds/${plan.model}/${plan.buildId}/provenance/${entry.frame}.json`)) throw new Error('Forecast shard provenance frame mismatch');
-  if (!same(Object.keys(receipt.metrics.frames), frames.map(frame => frame.id))) throw new Error('Forecast shard metric frames mismatch');
+  if (!sameJsonValue(Object.keys(receipt.metrics.frames), frames.map(frame => frame.id))) throw new Error('Forecast shard metric frames mismatch');
   const prefix = `builds/${plan.model}/${plan.buildId}`;
   const mapped = mapFrameCount({ ...product, frameHours: plan.groups[shard]! });
   const numericFrames = frames.slice(0, mapped).map(frame => frame.id);
-  if (plan.numericWind ? (mapped > 0 && !receipt.numeric) || !same(receipt.numeric?.frames.map(frame => frame.id) ?? [], numericFrames) : Boolean(receipt.numeric)) {
+  if (plan.numericWind ? (mapped > 0 && !receipt.numeric) || !sameJsonValue(receipt.numeric?.frames.map(frame => frame.id) ?? [], numericFrames) : Boolean(receipt.numeric)) {
     throw new Error('Forecast shard numeric frame mismatch');
   }
   if (receipt.numeric) {
@@ -137,7 +148,7 @@ function assertWholeDomainReceipt(receipt: WholeDomainReceipt, plan: BuildPlan, 
   if (receipt.artifacts.length !== artifacts.length) throw new Error('Forecast shard artifact count mismatch');
   if (receipt.artifacts.some((artifact, index) => artifact.layer !== artifacts[index]!.layer || artifact.frame !== artifacts[index]!.frame || artifact.tilesKey !== artifacts[index]!.key)) throw new Error('Forecast shard artifact record mismatch');
   const expectedSurfaces = (['native', 'fine'] as const).filter(id => layers[id].length && (id === 'native' || mapped));
-  if (!same(receipt.surfaces.map(surface => surface.id), expectedSurfaces)) throw new Error('Forecast shard surface set mismatch');
+  if (!sameJsonValue(receipt.surfaces.map(surface => surface.id), expectedSurfaces)) throw new Error('Forecast shard surface set mismatch');
   for (const surface of receipt.surfaces) {
     const id = surface.id, info = id === 'native' ? whole.native : whole.fine;
     const binding = { grid: id === 'native' ? whole.plan.native : whole.plan.fine, gridHash: info.descriptor.gridHash,
@@ -176,7 +187,7 @@ async function assertWholeDomainProvenance(root: string, plan: BuildPlan, shard:
     const value = await readFrameProvenance(root, plan, frames[index]!, reference);
     if (!matchesFrameIntervals(value.intervals, frames[index]!, product.layers.includes('precip-rate'))) throw new Error('Forecast shard provenance interval mismatch');
     if (plan.sourcePin && (!value.receipt || typeof value.receipt !== 'object' || !('sourcePin' in value.receipt)
-        || !same(value.receipt.sourcePin, plan.sourcePin))) throw new Error('Forecast shard provenance differs from its pinned upstream receipt');
+        || !sameJsonValue(value.receipt.sourcePin, plan.sourcePin))) throw new Error('Forecast shard provenance differs from its pinned upstream receipt');
   }
   return frames;
 }
@@ -220,8 +231,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   options.signal?.throwIfAborted();
   const stamp = createBuildStamp();
   const deadlineAt = new Date(Date.parse(stamp.createdAt) + BUILD_BUDGETS.elapsedMs).toISOString();
-  const deadlineSignal = AbortSignal.timeout(Math.max(1, Date.parse(deadlineAt) - Date.now()));
-  options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, deadlineSignal]) : deadlineSignal };
+  options = { ...options, signal: untilDeadline(options.signal, deadlineAt) };
   const { product, provider, mask } = options, root = resolve(options.out);
   assertForecastInputs(mask, product);
   if (typeof options.cycle !== 'string' || !Number.isFinite(Date.parse(options.cycle))) throw new Error('A resolved forecast cycle is required');
@@ -231,7 +241,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind), Boolean(options.numericWind && options.coarseRaster)));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
   const numericWind = Boolean(options.numericWind && capacity.mapFrames), coarseRaster = numericWind && options.coarseRaster === true;
-  if (numericWind) createWindDataWriter(root, product.modelId, stamp.buildId, provider.maxLevels, prepared.plan, capacity, options.signal, windSparsity(prepared));
+  if (numericWind) estimateWindData(provider.maxLevels + 1, prepared.plan, capacity, windSparsity(prepared));
   const source = !options.sourcePin && provider.resolveRun ? await provider.resolveRun({ cycle: options.cycle,
     cacheDir: localPath(root, '.cache/source'), store: options.store, signal: options.signal }) : undefined;
   if (source && Date.parse(source.cycle) !== Date.parse(options.cycle)) throw new Error('Pinned upstream cycle differs from the planned cycle');
@@ -239,8 +249,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   if (!!provider.resolveRun !== !!sourcePin) throw new Error('Forecast plan must pin its private source');
   if (sourcePin) pinnedSourcePrefix(product, options.cycle, sourcePin.key);
   const frozen = frozenWholeDomain(prepared);
-  const identity = await buildIdentity(product, prepared.native.hash, { wholeDomain:
-    { k: prepared.plan.k, nativeCoverageHash: prepared.native.hash, fineCoverageHash: prepared.fine.hash, fineGridHash: prepared.fine.descriptor.gridHash, terrain: prepared.terrain } });
+  const identity = await buildIdentity(product, prepared.native.hash, { wholeDomain: wholeDomainIdentity(prepared) });
   const preparation = preparationSchema.parse({ elapsedMs: Date.now() - Date.parse(stamp.createdAt), peakRssBytes: process.resourceUsage().maxRSS * 1024 });
   const dependencies: ObjectReceipt[] = [];
   if (options.store) {
@@ -273,70 +282,59 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   plan = parsed.data;
   if (!!provider.resolveRun !== !!plan.sourcePin) throw new Error('Forecast plan must pin its private source');
   if (plan.sourcePin) pinnedSourcePrefix(product, plan.cycle, plan.sourcePin.key);
-  if (plan.execution) product = { ...product, maxNativeZoom: plan.execution.zoom,
-    execution: { ...product.execution, workers: plan.execution.workers } };
+  product = { ...product, maxNativeZoom: plan.execution.zoom, execution: { ...product.execution, workers: plan.execution.workers } };
   assertForecastInputs(mask, product);
   if (plan.model !== product.modelId || plan.providerId !== provider.id
       || !plan.buildId.startsWith(plan.createdAt.replace(/[-:]/g, '').slice(0, 15) + 'Z-')
-      || !same(plan.groups, partitionForecastHours(resolveProductFrameHours(product, mask, plan.cycle), plan.groups.length))) {
+      || !sameJsonValue(plan.groups, partitionForecastHours(resolveProductFrameHours(product, mask, plan.cycle), plan.groups.length))) {
     throw new Error('Invalid forecast plan identity or frame groups');
   }
   const now = Date.now(), age = now - Date.parse(plan.createdAt);
   if (age < -60_000 || (!resume && age > MAX_BUILD_LIFETIME_MS)) throw new Error('Forecast plan exceeds publisher lifetime');
-  if (!resume && now >= forecastPlanDeadline(plan)) throw new Error('Forecast plan exceeds elapsed-time budget; start a new build');
+  if (!resume && now >= Date.parse(plan.deadlineAt)) throw new Error('Forecast plan exceeds elapsed-time budget; start a new build');
   const prepared = await loadFrozenWholeDomain({ product, frozen: plan.wholeDomain, out: resolve(inputs.out), maxLevels: provider.maxLevels, signal: inputs.signal });
   if (plan.coverageHash !== prepared.native.hash || mask.maxZoom !== prepared.nativeMask.maxZoom
       || (['output', 'halo', 'tiles'] as const).some(name => {
         const bytes = mask[name];
         return !Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).equals(prepared.nativeMask[name]);
       })) throw new Error('Forecast plan coverage changed');
-  const identity = await buildIdentity(product, plan.coverageHash, { wholeDomain:
-    { k: prepared.plan.k, nativeCoverageHash: prepared.native.hash, fineCoverageHash: prepared.fine.hash, fineGridHash: prepared.fine.descriptor.gridHash, terrain: prepared.terrain } });
+  const identity = await buildIdentity(product, plan.coverageHash, { wholeDomain: wholeDomainIdentity(prepared) });
   // Receipt-only resume can cross unrelated commits; producer content and dirty state stay pinned.
   const recipe = resume ? { ...identity.recipe, sourceRevision: plan.recipe.sourceRevision } : identity.recipe;
-  if (!same(plan.recipe, recipe)) throw new Error('Forecast plan recipe or source revision changed; start a fresh forecast');
-  if (plan.numericWind) createWindDataWriter(resolve(inputs.out), plan.model, plan.buildId, provider.maxLevels, prepared.plan, admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, plan.groups, true, plan.coarseRaster === true)), inputs.signal, windSparsity(prepared));
+  if (!sameJsonValue(plan.recipe, recipe)) throw new Error('Forecast plan recipe or source revision changed; start a fresh forecast');
+  if (plan.numericWind) estimateWindData(provider.maxLevels + 1, prepared.plan, admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, plan.groups, true, plan.coarseRaster === true)), windSparsity(prepared));
   return { plan, prepared, identity, product };
 }
 
 async function writeReceipt(path: string, receipt: unknown): Promise<string> {
-  const tmp = `${path}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(tmp, encodeBoundedJson(receipt, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_FORECAST_RECEIPT_ENTRIES), { flag: 'wx' });
-    await rename(tmp, path);
-    return path;
-  } finally {
-    await rm(tmp, { force: true }).catch(() => {});
-  }
+  await writeFileAtomic(path, encodeBoundedJson(receipt, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_FORECAST_RECEIPT_ENTRIES));
+  return path;
 }
 
 /** One job owns one group; completion is recorded only after its pack and archives finish. */
 export async function buildShard(options: ForecastInputs & { plan: BuildPlan; shard: number; out: string; cacheDir?: string; signal?: AbortSignal; store?: ObjectStorage }): Promise<string> {
-  const deadline = forecastPlanDeadline(options.plan);
-  const deadlineSignal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-  options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, deadlineSignal]) : deadlineSignal };
+  options = { ...options, signal: untilDeadline(options.signal, options.plan.deadlineAt) };
   const { shard } = options, root = resolve(options.out);
   options.signal?.throwIfAborted();
-  const admitted = await admitPlan(options.plan, options), { plan, prepared } = admitted;
+  const admitted = await admitPlan(options.plan, options), { plan, prepared: whole } = admitted;
   options = { ...options, product: admitted.product };
   if (!Number.isSafeInteger(shard) || shard < 0 || shard >= plan.groups.length) throw new Error('Invalid forecast shard');
   await mkdir(localPath(root, 'shards'), { recursive: true });
   const prefix = `shards/${shard}`;
   await mkdir(localPath(root, prefix));
   try {
-    const whole = prepared;
     if (options.store) await stagePlanTerrain(root, plan, whole, options.store, options.signal);
     const capacity = admitWholeDomain(wholeDomainCapacityInput(options.product, options.provider, whole, [plan.groups[shard]], Boolean(plan.numericWind), plan.coarseRaster === true));
     const numericWriter = plan.numericWind && capacity.mapFrames ? createWindDataWriter(root, plan.model, plan.buildId, options.provider.maxLevels, whole.plan, capacity, options.signal, windSparsity(whole)) : undefined;
     const result = await buildWholeDomainFrames({ ...options, prepared: whole, buildId: plan.buildId, createdAt: plan.createdAt, cycle: plan.cycle,
-      sourceStore: options.store, sourcePin: plan.sourcePin, hours: plan.groups[shard], deadlineAt: deadline, journalPrefix: prefix, sampleGroup: shard, coarseRaster: plan.coarseRaster === true,
+      sourceStore: options.store, sourcePin: plan.sourcePin, hours: plan.groups[shard], deadlineAt: Date.parse(plan.deadlineAt), journalPrefix: prefix, sampleGroup: shard, coarseRaster: plan.coarseRaster === true,
       ...(numericWriter ? { onNumericFrame: numericWriter.writeFrame } : {}) });
     const numericResult = numericWriter?.finishShard() ?? { frames: [], objects: [] };
     // Reject an over-budget shard before uploading objects that no receipt would reference.
     withProcessPeakRss(result.metrics);
     const numericReader = createLocalFileReader(MAX_V5_SHARD_BYTES), validation = { reader: numericReader, signal: options.signal };
     for (const surface of result.surfaces) {
-      const coverage = surface.id === 'native' ? whole.native : whole.fine;
+      const coverage = surface.kind === 'native' ? whole.native : whole.fine;
       await validateSampleGroup(root, surface, coverage.mask.coverage, createWholeDomainDescriptors(options.product), { channels: surface.layout.channelCount, shards: surface.shards! }, validation);
       if (surface.profiles) await validateSampleGroup(root, surface, coverage.mask.coverage, createWholeDomainDescriptors(options.product), {
         channels: surface.profiles.layout.channelCount, recordBytes: surface.profiles.recordBytes, shards: surface.profiles.shards
@@ -373,8 +371,8 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
     }
     const receipt: WholeDomainReceipt = wholeDomainReceiptSchema.parse({ version: 2, planHash: planHash(plan), shard,
       artifacts: result.artifacts, provenance,
-      surfaces: result.surfaces.map(surface => ({ id: surface.id, channelCount: surface.layout.channelCount,
-        shards: surface.shards!.map(item => ({ ...item, key: item.key })),
+      surfaces: result.surfaces.map(surface => ({ id: surface.kind, channelCount: surface.layout.channelCount,
+        shards: surface.shards!,
         ...(surface.profiles ? { profiles: { levelCount: surface.profiles.levelCount, recordBytes: surface.profiles.recordBytes, shards: surface.profiles.shards } } : {}) })), metrics: withProcessPeakRss(result.metrics), ...(objects.length ? { objects } : {}), ...(plan.numericWind ? { numeric: { frames: numericResult.frames, objects: numericObjects } } : {}) });
     options.signal?.throwIfAborted();
     return await writeReceipt(localPath(root, `${prefix}/receipt.json`), receipt);
@@ -396,28 +394,13 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
   }));
   await runConcurrent(reads, WIND_DESCRIPTOR_READS, async ({ key, frame, recorded }) => {
     const bytes = store ? (await store.get(key, undefined, frame.bytes, signal, undefined, recorded.etag ? { ...recorded, etag: recorded.etag } : undefined))?.bytes : await readLocalFile(localPath(root, key), WIND_FRAME_LIMIT, frame.bytes);
-    if (!bytes || bytes.length !== frame.bytes || sha256(bytes) !== frame.sha256) throw new Error('Numeric wind frame receipt digest mismatch');
+    if (!bytes) throw new Error('Numeric wind frame receipt missing');
     descriptors.set(key, bytes);
   });
   for (const receipt of receipts) {
     const numeric = receipt.numeric ?? { frames: [], objects: [] }, objects = new Map(numeric.objects.map(object => [object.key, object]));
     if (objects.size !== numeric.objects.length) throw new Error('Duplicate numeric wind receipt');
-    const expected = new Map<string, { bytes: number; sha256: string }>();
-    for (const frame of numeric.frames) {
-      const key = `${prefix}/map-data/${frame.id}.json`, bytes = descriptors.get(key);
-      if (!bytes) throw new Error('Numeric wind frame receipt missing');
-      const descriptor = parseWindFrame(bytes);
-      if (descriptor.frame !== frame.id) throw new Error('Numeric wind frame identity mismatch');
-      assertWindFrameLayout(descriptor, whole.plan);
-      expected.set(key, frame);
-      for (const { kind, shards } of windFrameParts(descriptor)) {
-        for (const [page, shard] of shards.entries()) {
-          const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`;
-          expected.set(`${base}.idx`, { bytes: shard.count * 32, sha256: shard.indexSha256 });
-          expected.set(`${base}.bin`, { bytes: shard.bytes, sha256: shard.sha256 });
-        }
-      }
-    }
+    const expected = new Map(numeric.frames.flatMap(frame => windFrameObjects(prefix, frame, descriptors.get(`${prefix}/map-data/${frame.id}.json`)!, whole.plan)).map(object => [object.key, object]));
     if (objects.size !== expected.size || [...expected].some(([key, value]) => { const object = objects.get(key); return !object || object.bytes !== value.bytes || object.sha256 !== value.sha256 || (store && !object.etag); })) throw new Error('Numeric wind object receipt set mismatch');
   }
   const key = `${prefix}/map-data.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
@@ -450,32 +433,23 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
 
 /** Repack hour packs into serving groups, then use the ordinary full-build validator/publisher. */
 export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan; store?: ObjectStorage } & Pick<BuildOptions, 'out' | 'signal' | 'onValidated'>): Promise<string> {
-  const deadline = forecastPlanDeadline(options.plan);
-  const deadlineSignal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-  options = { ...options, signal: options.signal ? AbortSignal.any([options.signal, deadlineSignal]) : deadlineSignal };
+  options = { ...options, signal: untilDeadline(options.signal, options.plan.deadlineAt) };
   const assemblyStartedAt = Date.now();
   const root = resolve(options.out);
   options.signal?.throwIfAborted();
-  const admitted = await admitPlan(options.plan, options), { plan, prepared, identity } = admitted;
+  const admitted = await admitPlan(options.plan, options), { plan, prepared: whole, identity } = admitted;
   options = { ...options, product: admitted.product };
   const entries = await readdir(localPath(root, 'shards'), { withFileTypes: true });
   const expected = plan.groups.map((_, i) => String(i));
-  if (entries.some(entry => !entry.isDirectory()) || !same(entries.map(entry => entry.name).sort(), expected.sort())) throw new Error('Missing or extra forecast shard directories');
-  const whole = prepared;
+  if (entries.some(entry => !entry.isDirectory()) || !sameJsonValue(entries.map(entry => entry.name).sort(), expected.sort())) throw new Error('Missing or extra forecast shard directories');
   if (options.store) await stagePlanTerrain(root, plan, whole, options.store, options.signal);
-  const receipts: WholeDomainReceipt[] = [];
-  for (let shard = 0; shard < plan.groups.length; shard++) {
-    const bytes = await readLocalFile(localPath(root, `shards/${shard}/receipt.json`), MAX_PROVENANCE_BYTES);
-    const receipt = parseForecastShardReceipt(bytes, plan, shard);
-    assertWholeDomainReceipt(receipt, plan, shard, options.product, whole, options.provider.maxLevels);
-    receipts.push(receipt);
-  }
-  const assembledWind = await assembleWindData(root, plan, prepared, receipts, options.store, options.signal);
+  const receipts = await readShardReceipts(root, plan, options.product, whole, options.provider.maxLevels);
+  const assembledWind = await assembleWindData(root, plan, whole, receipts, options.store, options.signal);
   const mapData = assembledWind?.reference;
   const { capacity, layouts, profileLayout } = planWholeDomainCapacity(wholeDomainCapacityInput(options.product, options.provider, whole, plan.groups, false, plan.coarseRaster === true));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
   if (receipts.some(receipt => receipt.artifacts.some(artifact => (artifact.maxZoom ?? options.product.maxNativeZoom) !== capacity.rasterMaxZoom))) throw new Error('Forecast shard raster zoom mismatch');
-  const terrainData = await loadWholeDomainTerrain({ ref: whole.terrain, out: root, grid: whole.plan.fine,
+  const terrainData = await loadSparsePreparedTerrain({ ref: whole.terrain, out: root, grid: whole.plan.fine,
     coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal: options.signal, collect: false });
   const surfaces: WholeDomainSurfaceResult[] = [];
   const sampleGroups: Partial<Record<'native' | 'fine', ManifestV5['surfaces'][number]['samples']['shards']>> = {};
@@ -510,7 +484,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
       profiles = { levelCount: options.provider.maxLevels, recordBytes, shards: groups.flatMap(group => group.shards),
         layout: profileLayout };
     }
-    surfaces.push({ id, kind: id, grid: id === 'native' ? whole.plan.native : whole.plan.fine, gridHash: info.descriptor.gridHash,
+    surfaces.push({ kind: id, grid: id === 'native' ? whole.plan.native : whole.plan.fine, gridHash: info.descriptor.gridHash,
       coverage: { id: info.descriptor.id, hash: info.hash, maskKey: `coverage/${info.hash}/manifest.json`, maxZoom: options.product.maxNativeZoom, gridHash: info.descriptor.gridHash },
       layers: [...layers], layout, shards, ...(profiles ? { profiles } : {}), ...(id === 'fine' ? { terrain: { dataId: terrainData.descriptor.dataId, verticalDatum: terrainData.descriptor.source.verticalDatum,
       surface: terrainData.descriptor.source.surface, ref: whole.terrain, layoutVersion: 1 as const } } : {}) });
@@ -521,7 +495,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   const result: FinishWholeDomainOptions['result'] = { cycle: plan.cycle, frames, artifacts: receipts.flatMap(receipt => receipt.artifacts),
     receipts: receipts.flatMap(receipt => receipt.provenance), surfaces, capacity,
     metrics: { phasesMs: { ...phasesMs, ...scalarPhasesMs }, renderer: { shards: receipts.map(receipt => receipt.metrics.renderer) },
-      peakRssBytes: Math.max(plan.preparation!.peakRssBytes, process.resourceUsage().maxRSS * 1024, ...receipts.map(receipt => receipt.metrics.peakRssBytes)) } };
+      peakRssBytes: Math.max(plan.preparation.peakRssBytes, process.resourceUsage().maxRSS * 1024, ...receipts.map(receipt => receipt.metrics.peakRssBytes)) } };
   const hourObjects = options.store ? receipts.flatMap(receipt => {
     if (!receipt.objects) throw new Error('Forecast shard lacks remote object receipts');
     return receipt.objects;
@@ -560,16 +534,11 @@ export async function verifyBuildReceipts(root: string, manifest: ManifestV5, st
   const plan = await readBuildPlan(localPath(root, 'plan.json'));
   const inputs = trustedInputs ?? await inputsFor(plan.model, plan.numericWind === true), admitted = await admitPlan(plan, { ...inputs, out: root, signal }, true);
   if (manifest.model !== plan.model || manifest.buildId !== plan.buildId || manifest.cycle !== plan.cycle
-      || manifest.createdAt !== plan.createdAt || !same(manifest.recipe, plan.recipe)) throw new Error('Manifest forecast plan identity mismatch');
+      || manifest.createdAt !== plan.createdAt || !sameJsonValue(manifest.recipe, plan.recipe)) throw new Error('Manifest forecast plan identity mismatch');
   const whole = admitted.prepared;
   await stagePlanTerrain(root, plan, whole, store, signal);
-  const receipts: WholeDomainReceipt[] = [];
-  for (let shard = 0; shard < plan.groups.length; shard++) {
-    const receipt = parseForecastShardReceipt(await readLocalFile(localPath(root, `shards/${shard}/receipt.json`), MAX_PROVENANCE_BYTES), plan, shard);
-    assertWholeDomainReceipt(receipt, plan, shard, admitted.product, whole, inputs.provider.maxLevels);
-    if (!receipt.objects) throw new Error('Forecast shard lacks remote object receipts');
-    receipts.push(receipt);
-  }
+  const receipts = await readShardReceipts(root, plan, admitted.product, whole, inputs.provider.maxLevels);
+  if (receipts.some(receipt => !receipt.objects)) throw new Error('Forecast shard lacks remote object receipts');
   const assembledWind = await assembleWindData(root, plan, whole, receipts, store, signal, true);
   const mapData = assembledWind?.reference;
   if (manifest.mapData && (!mapData || manifest.mapData.sha256 !== mapData.sha256 || manifest.mapData.bytes !== mapData.bytes)) throw new Error('Manifest numeric wind identity mismatch');
@@ -577,5 +546,3 @@ export async function verifyBuildReceipts(root: string, manifest: ManifestV5, st
   const baseReceipts = await verifyPublicationReceipts({ root, manifest, store, plan, receipts, product: admitted.product, whole, signal });
   return [...baseReceipts, ...(assembledWind?.objects ?? [])];
 }
-
-export { type WholeDomainReceipt };

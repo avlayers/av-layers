@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatPlaceTime, formatRunAge, formatPointMapTimes, formatViewerTime, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectExplicitFrame, selectHostFrame, watchBuildExpiry } from './index';
+import { formatPlaceTime, formatRunAge, formatPointMapTimes, formatViewerTime, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
 
 afterEach(() => vi.useRealTimers());
 
@@ -64,11 +64,6 @@ it('calculates age from build creation rather than fetch time', () => {
 });
 
 describe('frame selection', () => {
-  it('selects an explicit frame by stable id only', () => {
-    expect(selectExplicitFrame(frames, 'f006')?.validTime).toBe('2026-10-30T06:00:00.000Z');
-    expect(selectExplicitFrame(frames, 'f007')).toBeNull();
-  });
-
   it('follows the latest frame at or before the host time', () => {
     const at = (value: string) => Date.parse(value);
     expect(selectHostFrame(frames, at('2026-10-30T04:59:00.000Z'))?.id).toBe('f003');

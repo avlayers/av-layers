@@ -1,7 +1,6 @@
-import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
+import { sampleStatusName, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { decodeStarReason, LENSCHOW_F_MAX, SINK_RATE_MPS, windFromComponents, type StarFactor } from '@av/soaring';
 import { prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
-import { sampleStatusName } from '@av/contracts/layers';
 import { publishedReduction, sampleCells, type Cell } from '@av/forecast/sampler';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
@@ -62,12 +61,21 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSamp
   };
 }
 
+/** Missing storm data is no data, not a hazard. */
+export const isHazard = (value: RouteSampleValues | null | undefined): boolean => !!value?.hazard && value.hazard !== 'hazard-data-missing';
+
+/** The usable ceiling in m MSL: the top of lift, held under cloud base. */
+export function usableCeilingM(value: Pick<RouteSampleValues, 'liftMslM' | 'cloudBaseM'> | null | undefined): number | null {
+  if (value?.liftMslM == null) return null;
+  return value.cloudBaseM !== null ? Math.min(value.liftMslM, value.cloudBaseM) : value.liftMslM;
+}
+
 /** A pack a route needs: block `block` of the build's route grid over `routePackDays`' day `day`. */
 export interface RoutePackKey { readonly block: readonly [number, number]; readonly day: number; readonly key: string }
 
 interface Neighbour { readonly pack: string; readonly index: number; readonly row: number; readonly column: number; readonly weight: number }
 /** Where one point reads: the grid cells around it in the packs of its hour, or null off the grid. */
-export type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string } | null;
+type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
 const dayPlans = new WeakMap<object, ReturnType<typeof routePackDays>>();

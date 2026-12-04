@@ -153,9 +153,9 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     },
     overlay: emptyOverlay,
     wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
-    point: { open: false, location: '', horizonSelectable: false, horizonLabel: '24 hours', busy: false, status: '', wind: '' },
+    point: { open: false, location: '', busy: false, status: '', wind: '' },
     location: { message: '', detail: '', busy: false },
-    notices: { error: '', tileError: '', horizon: '', hint: '', freshness: 'Loading latest immutable build…', runAge: '', newRun: '', frameStatus: 'Loading forecast…', skyStatus: {}, overviewReady: 0, overviewTotal: 0, overviewFailed: 0, detailReady: 0, preparationLimited: false, scaleWidth: 1, scaleText: '' }
+    notices: { error: '', tileError: '', horizon: '', hint: '', freshness: 'Loading latest run…', runAge: '', newRun: '', frameStatus: 'Loading forecast…', skyStatus: {}, overviewReady: 0, overviewTotal: 0, overviewFailed: 0, detailReady: 0, preparationLimited: false, scaleWidth: 1, scaleText: '' }
   };
   return { query, preferences, initial, browserZone };
 }

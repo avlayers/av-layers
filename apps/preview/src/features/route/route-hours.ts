@@ -1,38 +1,33 @@
-import type { RouteSampleValues } from '@av/client';
-import { cumulativeM, flightMs, nearestFrame, pointAlong, type RouteSample, type Turnpoint } from './route-model';
+import { timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
+import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteSample, type Turnpoint } from './route-model';
 import { condition, CONDITIONS, type Condition } from './route-reading';
 
 interface Frame { readonly id: string; readonly validMs: number }
-
-/** Start hours shown: the selected day's frames from this hour to the last before `LAST_HOUR`, a fixed row whatever the selected hour. */
-const FIRST_HOUR = 6, LAST_HOUR = 21;
 /** Points read per start hour: turnpoints and leg middles, thinned to this many. */
 const POINTS = 16;
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
 
-/** The days of the run and the daytime start hours of the selected frame's day, on the map's clock (`offsetMinutes`). */
-export function startHours(frames: readonly Frame[], selected: string, offsetMinutes: (ms: number) => number, daylight?: (ms: number) => boolean): {
-  day: string | null; days: { key: string; weekday: number; frame: string }[]; hours: { frame: string; hour: number }[];
+/** The days of the run and the start times of the selected frame's day with the sun up (`daylight`), on the clock of `timeZone`. */
+export function startHours(frames: readonly Frame[], selected: string, timeZone: string, daylight: (ms: number) => boolean): {
+  day: string | null; days: { key: string; weekday: number; frame: string }[]; hours: { frame: string; hour: number; minute: number }[];
 } {
-  const local = (ms: number) => new Date(ms + offsetMinutes(ms) * 60_000);
   const at = frames.find(frame => frame.id === selected);
   if (!at) return { day: null, days: [], hours: [] };
-  const hourOf = local(at.validMs).getUTCHours(), dayOf = (ms: number) => local(ms).toISOString().slice(0, 10);
-  // Hours with the sun up at the route's start; a fixed window where the sun is unknown.
-  const daytime = (frame: Frame) => {
-    if (daylight) return daylight(frame.validMs);
-    const hour = local(frame.validMs).getUTCHours(); return hour >= FIRST_HOUR && hour < LAST_HOUR;
+  const local = (frame: Frame) => {
+    const clock = new Date(frame.validMs + timeZoneOffsetMinutesAt(frame.validMs, timeZone) * 60_000);
+    return { day: clock.toISOString().slice(0, 10), hour: clock.getUTCHours(), minute: clock.getUTCMinutes() };
   };
+  const minutes = (frame: Frame) => local(frame).hour * 60 + local(frame).minute;
   const byDay = new Map<string, Frame[]>();
-  for (const frame of frames) if (daytime(frame)) byDay.set(dayOf(frame.validMs), [...(byDay.get(dayOf(frame.validMs)) ?? []), frame]);
-  // Each day opens at the frame nearest the selected hour, so changing day keeps the plan's start time.
+  for (const frame of frames) if (daylight(frame.validMs)) byDay.set(local(frame).day, [...(byDay.get(local(frame).day) ?? []), frame]);
+  // Each day opens at the frame nearest the selected time, so changing day keeps the plan's start time.
   const days = [...byDay].map(([key, list]) => ({
-    key, weekday: local(list[0]!.validMs).getUTCDay(),
-    frame: list.reduce((best, frame) => Math.abs(local(frame.validMs).getUTCHours() - hourOf) < Math.abs(local(best.validMs).getUTCHours() - hourOf) ? frame : best).id
+    key, weekday: new Date(key).getUTCDay(),
+    frame: list.reduce((best, frame) => Math.abs(minutes(frame) - minutes(at)) < Math.abs(minutes(best) - minutes(at)) ? frame : best).id
   }));
-  const hours = (byDay.get(dayOf(at.validMs)) ?? []).map(frame => ({ frame: frame.id, hour: local(frame.validMs).getUTCHours() }));
-  return { day: dayOf(at.validMs), days, hours };
+  const day = local(at).day, hours = (byDay.get(day) ?? []).map(frame => ({ frame: frame.id, hour: local(frame).hour, minute: local(frame).minute }));
+  return { day, days, hours };
 }
 
 /** A few points along the route at their ETA from each start, sharing samples across starts; -1 marks a point past the run. */
@@ -51,11 +46,7 @@ export function hourSamples(points: readonly Turnpoint[], starts: readonly strin
       if (!frame) return [-1];
       const key = `${frame}|${atM}`;
       let index = seen.get(key);
-      if (index === undefined) {
-        const at = pointAlong(points, cumulative, atM);
-        index = samples.push({ atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame }) - 1;
-        seen.set(key, index);
-      }
+      if (index === undefined) seen.set(key, index = samples.push(sampleAt(points, cumulative, atM, etaMs, frame)) - 1);
       return [index];
     });
   });

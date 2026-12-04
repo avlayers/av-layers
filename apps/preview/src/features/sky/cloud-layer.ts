@@ -1,12 +1,12 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
-import type { ResolvedChannelStyles } from '../map/channel-styles';
-import type { CloudStyleId } from '../../themes/theme';
+import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
 import { contourLines, type GeoPt } from './contours';
 import {
   cloudRasterBeforeId,
   isBitmapPendingOnImageSource,
   OwnedImageBitmapRetirer,
+  removeStyle,
   weatherContourBeforeId
 } from './sky-layer-order';
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
@@ -17,7 +17,8 @@ export const CLOUD_CONTOUR_LEVELS = [
   { tier: 'broken', percent: SKY_COVER_TIERS.broken },
   { tier: 'overcast', percent: SKY_COVER_TIERS.overcast }
 ] as const;
-import { invMercY, mercY } from './mercator';
+import { invMercY, mercY } from '../map/mercator';
+import { lruGet } from '../../platform/lru';
 
 type Coordinates = [[number, number], [number, number], [number, number], [number, number]];
 interface ImageSourceLike {
@@ -285,7 +286,7 @@ export class CloudLayerController {
     this.canvas = supported ? new OffscreenCanvas(CLOUD_CANVAS_W, CLOUD_CANVAS_H) : null;
   }
 
-  paint(field: SynopticField, styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  paint(field: SynopticField, styles: ChannelStyles, opacity: number, visible: boolean): void {
     if (!this.canvas || !field.hasClouds) {
       this.syncVisibilityAndStyle(styles, opacity, false);
       return;
@@ -351,7 +352,7 @@ export class CloudLayerController {
     this.syncVisibilityAndStyle(styles, opacity, visible);
   }
 
-  syncVisibilityAndStyle(styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  syncVisibilityAndStyle(styles: ChannelStyles, opacity: number, visible: boolean): void {
     const effOpacity = this.effectiveOpacity(opacity, visible);
     const cc = styles.cloudContours;
     const isNeph = styles.cloudStyle === 'nephanalysis';
@@ -382,16 +383,7 @@ export class CloudLayerController {
   }
 
   clear(): void {
-    if (typeof this.map.getLayer === 'function') {
-      for (const id of [CLOUD_CONTOUR_OVERCAST_ID, CLOUD_CONTOUR_BROKEN_ID, CLOUD_CONTOUR_HALO_ID, CLOUD_SOURCE_ID]) {
-        if (this.map.getLayer(id)) this.map.removeLayer(id);
-      }
-    }
-    if (typeof this.map.getSource === 'function') {
-      for (const src of [CLOUD_CONTOUR_SOURCE_ID, CLOUD_SOURCE_ID]) {
-        if (this.map.getSource(src)) this.map.removeSource(src);
-      }
-    }
+    removeStyle(this.map, [CLOUD_CONTOUR_OVERCAST_ID, CLOUD_CONTOUR_BROKEN_ID, CLOUD_CONTOUR_HALO_ID, CLOUD_SOURCE_ID], [CLOUD_CONTOUR_SOURCE_ID, CLOUD_SOURCE_ID]);
     this.shownBitmap = null;
     this.shownBitmapKey = '';
     this.shownContourKey = '';
@@ -409,20 +401,9 @@ export class CloudLayerController {
     return clampOpacity((0.56 + opacity * 0.44) * this.fade);
   }
 
-  private paintContours(field: SynopticField, styles: ResolvedChannelStyles, visible: boolean): void {
+  private paintContours(field: SynopticField, styles: ChannelStyles, visible: boolean): void {
     const contourKey = field.id;
-    let geo = this.contours.get(contourKey);
-    if (geo) {
-      this.contours.delete(contourKey);
-      this.contours.set(contourKey, geo);
-    } else {
-      geo = buildCloudContourGeoJson(field);
-      if (this.contours.size >= MAX_CONTOUR_CACHE) {
-        const oldest = this.contours.keys().next().value;
-        if (oldest !== undefined) this.contours.delete(oldest);
-      }
-      this.contours.set(contourKey, geo);
-    }
+    const geo = lruGet(this.contours, contourKey, MAX_CONTOUR_CACHE, () => buildCloudContourGeoJson(field));
 
     const src = this.map.getSource(CLOUD_CONTOUR_SOURCE_ID) as GeoJsonSourceLike | undefined;
     if (src?.setData) {

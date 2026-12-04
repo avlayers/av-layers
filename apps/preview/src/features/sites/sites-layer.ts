@@ -2,15 +2,14 @@ import type { GeoPoint } from '@av/client';
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { sitesBeforeId } from '../sky/sky-layer-order';
+import { removeStyle, sitesBeforeId } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { wingIcon } from './site-icon';
-import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, type LaunchFit, type LaunchWind } from './launch-fit';
+import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, launchFit, type LaunchFit, type LaunchWind } from './launch-fit';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on';
 /** The point card rose's good-sector green: a launch that suits the wind. */
-const ON_GREEN = '#2f9e57';
 /** Opacity of a launch the wind does not suit. */
 const OFF_OPACITY = 0.4;
 const FIT = ['coalesce', ['feature-state', 'fit'], FIT_PLAIN] as ExpressionSpecification;
@@ -30,10 +29,10 @@ export function snapRadius(lat: number, zoom: number, px: number): number {
   return Math.min(px * 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (512 * 2 ** zoom), SNAP_MAX_M);
 }
 
-const dotColour = (marker: string) => byFit(ON_GREEN, marker, marker, marker);
+const dotColour = (marker: string) => byFit(LAUNCH_GREEN, marker, marker, marker);
 /** Stroke of dots and discs: a green ring on cross launches. */
-const ringColour = (halo: string) => byFit(halo, ON_GREEN, halo, halo);
-const discColour = (halo: string) => byFit(ON_GREEN, halo, halo, halo);
+const ringColour = (halo: string) => byFit(halo, LAUNCH_GREEN, halo, halo);
+const discColour = (halo: string) => byFit(LAUNCH_GREEN, halo, halo, halo);
 
 function colours(theme: MapTheme) {
   const { siteMarker, placeText, textHalo } = themeOption(theme).basemap;
@@ -112,8 +111,7 @@ export class SitesChannel implements MapChannel {
     this.map.off('style.load', this.install);
     this.map.off('mouseenter', [DOT, ICON], this.pointer); this.map.off('mouseleave', [DOT, ICON], this.plain);
     try {
-      for (const id of [...LAYERS].reverse()) if (this.map.getLayer(id)) this.map.removeLayer(id);
-      if (this.map.getSource(SOURCE)) this.map.removeSource(SOURCE);
+      removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]);
       for (const image of [WING, WING_ON]) if (this.map.hasImage(image)) this.map.removeImage(image);
     } catch { /* map already removed */ }
   }
@@ -178,7 +176,7 @@ export class SitesChannel implements MapChannel {
     // Before the style has loaded this throws; `style.load` installs then.
     try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
     this.map.addImage(WING, wingIcon(marker, halo), { pixelRatio: 4 });
-    this.map.addImage(WING_ON, wingIcon('#ffffff', ON_GREEN), { pixelRatio: 4 });
+    this.map.addImage(WING_ON, wingIcon('#ffffff', LAUNCH_GREEN), { pixelRatio: 4 });
     const shown = byFit(1, 1, OFF_OPACITY, 1);
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },
@@ -236,14 +234,14 @@ export class SitesChannel implements MapChannel {
       if (fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat])) continue;
       const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M);
       // Unsampled launches, and those without the wind aloft, are tried again on the next refit.
-      if (ground) fits.set(id, launchFit(site, ground, aloft));
+      const fit = ground && launchFit(site, ground, aloft);
+      // Within an hour only a changed fit is written; a fresh hour writes them all below.
+      if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) this.write(id, fit); }
       if (ground && !aloft) this.partial.add(id); else this.partial.delete(id);
     }
-    if (fresh && wind && !fits.size) return;
-    if (fresh) {
-      for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
-      this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame };
-    }
+    if (!fresh || wind && !fits.size) return;
+    for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
+    this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame };
     for (const [id, fit] of fits) this.write(id, fit);
   };
 

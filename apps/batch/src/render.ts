@@ -8,8 +8,7 @@ import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { RASTER_TILE_SIZE, MAX_TILE_BYTES, expectedTiles, LAYERS, type LayerId, type PaletteInterpolation } from '@av/contracts';
 import type { GridField, SamplingMask } from '@av/forecast';
-import { createRasterizer, renderTileRgba } from './raster.js';
-export { mercatorPoint, renderTileRgba } from './raster.js';
+import { createRasterizer } from './raster.js';
 import { encodeWebp } from './webp.js';
 import { createRasterPool, MAX_RASTER_WORKERS, RasterCapacityError, rasterWorkerCount, type RasterMetrics, type RasterPixels } from './raster-pool.js';
 import pmtiles from '../pmtiles.json' with { type: 'json' };
@@ -41,7 +40,7 @@ export function createRenderer(mask: SamplingMask, options: RendererOptions = {}
   const tiles = Array.from({ length: mask.maxZoom + 1 }, (_, z) => expectedTiles(mask, z)).flat();
   const stats = {
     geometryBytes: 0, peakGeometryBytes: 0, geometryHits: 0, geometryMisses: 0,
-    prepareMs: 0, rasterMs: 0, encodeWorkMs: 0, sqliteMs: 0, convertMs: 0, verifyMs: 0,
+    prepareMs: 0, rasterMs: 0, encodeWorkMs: 0,
     mbtilesWriteWallMs: 0, pmtilesConvertWallMs: 0, pmtilesVerifyWallMs: 0, sqliteWorkMs: 0,
     tiles: 0, blankTiles: 0, peakPendingTiles: 0, peakPendingTileBytes: 0,
     rasterWorkers, workerStarts: 0, workerStartupMs: 0, peakSharedInputBytes: 0
@@ -137,7 +136,7 @@ export function createRenderer(mask: SamplingMask, options: RendererOptions = {}
         const tile = tiles[Math.floor(job / targets.length)], started = performance.now();
         inserts[job % targets.length].run(tile.z, tile.x, 2 ** tile.z - 1 - tile.y, result.bytes);
         const elapsed = performance.now() - started;
-        stats.sqliteMs += elapsed; stats.sqliteWorkMs += elapsed;
+        stats.sqliteWorkMs += elapsed;
       }
       for (const db of databases) db.exec('COMMIT');
     } finally {
@@ -179,12 +178,10 @@ export function createRenderer(mask: SamplingMask, options: RendererOptions = {}
         await mkdir(dirname(path), { recursive: true });
         let started = performance.now();
         await execFileAsync(binary, ['convert', '--no-deduplication', paths[i], path], { signal: options.signal });
-        const converted = performance.now() - started;
-        stats.convertMs += converted; stats.pmtilesConvertWallMs += converted;
+        stats.pmtilesConvertWallMs += performance.now() - started;
         started = performance.now();
         await execFileAsync(binary, ['verify', path], { signal: options.signal });
-        const verified = performance.now() - started;
-        stats.verifyMs += verified; stats.pmtilesVerifyWallMs += verified;
+        stats.pmtilesVerifyWallMs += performance.now() - started;
       }
     } finally {
       try { if (dir) await rm(dir, { recursive: true, force: true }); }
@@ -196,15 +193,6 @@ export function createRenderer(mask: SamplingMask, options: RendererOptions = {}
     metrics: () => ({ ...stats }),
     renderTile,
     renderTilePixels: renderRgba,
-    renderTileRgba: (field: GridField, layer: LayerId, z: number, x: number, y: number) => renderRgba(field, layer, z, x, y).rgba,
-    renderArchives,
-    renderArchive: (path: string, field: GridField, layer: LayerId) => renderArchives([{ path, field, layer }])
+    renderArchives
   };
-}
-
-export function renderTile(field: GridField, mask: SamplingMask, layer: LayerId, z: number, x: number, y: number): Promise<Buffer> {
-  return encodeWebp(renderTileRgba(field, mask, layer, z, x, y), RASTER_TILE_SIZE, RASTER_TILE_SIZE);
-}
-export function renderArchive(path: string, field: GridField, mask: SamplingMask, layer: LayerId): Promise<void> {
-  return createRenderer(mask, { rasterWorkers: 0 }).renderArchive(path, field, layer);
 }

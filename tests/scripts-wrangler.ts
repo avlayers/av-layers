@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 
-export const WRANGLER_CONFIG = fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url));
+const WRANGLER_CONFIG = fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url));
 
 /** Starts the test Worker `apps/api/test/<entry>` in local workerd over the R2 state persisted at `persistTo`. */
 export async function startFixtureWorker(entry: string, persistTo: string) {

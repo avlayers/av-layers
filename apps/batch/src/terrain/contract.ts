@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import z from 'zod';
 import type { ObjectStorage } from '../storage.js';
+import { sha256 } from '../local-file.js';
 
 export type TerrainStorage = Pick<ObjectStorage, 'get' | 'head' | 'put'>;
 
@@ -70,9 +70,6 @@ export const terrainCatalogSchema = z.strictObject({
   if (catalog.dataId !== dataIdentity(catalog)) ctx.addIssue({ code: 'custom', message: 'Terrain data identity does not match source contents' });
 });
 export type TerrainCatalog = z.infer<typeof terrainCatalogSchema>;
-export function sha256(bytes: Uint8Array | string): string {
-  return createHash('sha256').update(bytes).digest('hex');
-}
 /** Packing bytes can change while the original samples, placement and interpretation stay identical. */
 export function dataIdentity(catalog: { source: typeof TERRAIN_SOURCE; inventorySha256: string; tiles: readonly TerrainTile[] }): string {
   return sha256(JSON.stringify({ source: sourceSchema.parse(catalog.source), inventorySha256: catalog.inventorySha256,

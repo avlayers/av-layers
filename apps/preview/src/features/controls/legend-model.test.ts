@@ -70,12 +70,12 @@ it('notes a chosen Field the build lacks and convergence lines too coarse to tra
   const convergence = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
   convergence.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const coarse = fieldNotes(intent, convergence, null), lines = { ...intent, convergenceLinesVisible: true };
-  expect(coarse).toEqual({ convergence: true, linesBlocked: 'GFS grid (28 km) too coarse here', field: '' });
+  expect(coarse).toEqual({ convergence: true, linesBlocked: 'Too coarse: GFS 28 km', field: '' });
   const displayed = (layer: LayerId) => ({ build: convergence, layer, frame: convergence.manifest.frames[0]!.id! });
   expect(linesNote(lines, coarse, displayed('usable-lift-agl'))).toBe(coarse.linesBlocked);
   expect(linesNote(lines, coarse, displayed('bl-convergence'))).toBeNull();
   expect(linesNote({ ...lines, peeking: true }, coarse, displayed('usable-lift-agl'))).toBeNull();
-  expect(linesNote(lines, fieldNotes(intent, lift, null), displayed('usable-lift-agl'))).toBe('None on this model');
+  expect(linesNote(lines, fieldNotes(intent, lift, null), displayed('usable-lift-agl'))).toBe('No lines on this model');
   const native = convergence.manifest.surfaces.find(surface => surface.kind === 'native')!;
   Object.assign(native, { grid: { ...NORTHERN_LAMBERT, dxM: 3000, dyM: 3000 } });
   const fine = fieldNotes(intent, convergence, null);

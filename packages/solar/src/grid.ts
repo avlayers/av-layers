@@ -3,27 +3,17 @@ import { DEFAULT_HORIZON_DEG } from './parameters.js';
 import { DEG_TO_RAD, clamp, mod } from './geometry.js';
 import { solarEphemeris } from './position.js';
 
-export type RegularLatLonGridShape =
-  | {
-      readonly kind: 'regular-latlon';
-      readonly width: number;
-      readonly height: number;
-      readonly lat0: number;
-      readonly lon0: number;
-      readonly dx: number;
-      readonly dy: number;
-    }
-  | {
-      readonly kind: 'regular-latlon';
-      readonly width: number;
-      readonly height: number;
-      readonly north: number;
-      readonly west: number;
-      readonly dLat: number;
-      readonly dLon: number;
-    };
+interface RegularLatLonGridShape {
+  readonly kind: 'regular-latlon';
+  readonly width: number;
+  readonly height: number;
+  readonly lat0: number;
+  readonly lon0: number;
+  readonly dx: number;
+  readonly dy: number;
+}
 
-export interface ProjectedGridShape {
+interface ProjectedGridShape {
   readonly kind: 'projected';
   readonly width: number;
   readonly height: number;
@@ -33,9 +23,9 @@ export interface ProjectedGridShape {
   ) => { readonly lat: number; readonly lon: number } | null;
 }
 
-export type DaylightGridShape = RegularLatLonGridShape | ProjectedGridShape;
+type DaylightGridShape = RegularLatLonGridShape | ProjectedGridShape;
 
-export interface ProjectedDaylightSamples {
+interface ProjectedDaylightSamples {
   readonly sinLat: Float64Array;
   readonly cosLat: Float64Array;
   readonly lonDeg: Float64Array;
@@ -122,10 +112,7 @@ export const createGridDaylightTester = (
   const cosDecl = Float64Array.from(ephemerides, (e) => e.cosDeclination);
 
   if (grid.kind === 'regular-latlon') {
-    const lat0 = 'lat0' in grid ? grid.lat0 : grid.north;
-    const lon0 = 'lon0' in grid ? grid.lon0 : grid.west;
-    const dx = 'dx' in grid ? grid.dx : grid.dLon;
-    const dy = 'dy' in grid ? grid.dy : -grid.dLat;
+    const { lat0, lon0, dx, dy } = grid;
 
     const sinLat = new Float64Array(height);
     const cosLat = new Float64Array(height);

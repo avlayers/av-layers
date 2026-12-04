@@ -1,11 +1,11 @@
-import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
+import { KNOTS_PER_MPS, LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
 
+export { KNOTS_PER_MPS };
+export const METRES_PER_FOOT = 0.3048;
+const METRES_PER_MILE = 1609.344;
 export const KPH_PER_MPS = 3.6;
-export const MPH_PER_MPS = 3600 / 1609.344;
-export const KNOTS_PER_MPS = 3600 / 1852;
-export const DISPLAY_MPH_PER_MPS = 2.2369362921;
+export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
 export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
-export const CALM_BARB_KNOTS = 2.5;
 
 export type WindSpeedSystem = 'metric' | 'imperial' | 'knots';
 
@@ -15,13 +15,13 @@ export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' | 'k
 
 /** Map and point labels truncate the converted display speed. */
 export function displayedWindSpeed(speedMps: number, system: WindSpeedSystem): number | null {
-  const speed = speedMps * (system === 'knots' ? DISPLAY_KNOTS_PER_MPS : system === 'imperial' ? DISPLAY_MPH_PER_MPS : KPH_PER_MPS);
+  const speed = speedMps * (system === 'knots' ? DISPLAY_KNOTS_PER_MPS : system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
   return Number.isFinite(speed) && speed >= 0 ? Math.trunc(speed) : null;
 }
 
 /** WMO/ICAO wind barbs quantize true knots to the nearest 5 kt, with calm below 2.5 kt. */
 export function quantizedBarbSpeed(speedKt: number): number {
-  return Number.isFinite(speedKt) && speedKt >= CALM_BARB_KNOTS ? Math.round(speedKt / 5) * 5 : 0;
+  return Number.isFinite(speedKt) && speedKt >= WIND_SPEED_KNOT_THRESHOLDS.calmKt ? Math.round(speedKt / 5) * 5 : 0;
 }
 
 const COMPASS_16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'] as const;

@@ -3,15 +3,11 @@ import configuration from '../config/models.json' with { type: 'json' };
 import { geographicToGrid, gridToGeographic } from './geometry.js';
 import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
 
-// Every configured model is event-driven (av-clock dispatches it); this fixture keeps a cron so the
-// scheduled path stays covered.
 // It keeps the configured type: spreading the union of every model literal into a new object
 // type exhausts tsc's inference cache once the list reaches eight models.
 const configured = structuredClone(configuration.models[0]);
-delete (configured.forecast as { expectedRunsPerDay?: number }).expectedRunsPerDay;
-(configured.execution as { schedule: string[] }).schedule = ['35 4,10,16,22 * * *'];
 const base = getProduct(configured.modelId)!;
-const raw = { ...configured, forecast: base.forecast, freshness: base.freshness,
+const raw = { ...configured, forecast: { ...base.forecast, expectedRunsPerDay: base.expectedRunsPerDay }, freshness: base.freshness,
   execution: { ...configured.execution, shards: base.execution.shards } };
 
 function withWindow(window: unknown) {
@@ -22,10 +18,8 @@ describe('model configuration', () => {
   it('resolves each model window once for consumers and source adapters', () => {
     for (const settings of configuration.models) {
       const product = getProduct(settings.modelId)!, window = settings.forecast.window;
-      if ('expectedRunsPerDay' in settings.forecast) expect(product.expectedRunsPerDay).toBe(settings.forecast.expectedRunsPerDay);
-      const { source, tier } = settings;
-      expect(product.tier).toBe(tier);
-      expect(product.source).toEqual(source);
+      expect(product.expectedRunsPerDay).toBe(settings.forecast.expectedRunsPerDay);
+      expect(product.source).toEqual(settings.source);
       expect(product.frameHours).toBe(product.forecast.hours);
       expect(product.frameHours.every((hour, index, hours) => Number.isSafeInteger(hour) && hour > 0 && (!index || hour > hours[index - 1]))).toBe(true);
       expect(product.mapEndHour).toBe(product.frameHours.at(-1));
@@ -52,7 +46,6 @@ describe('model configuration', () => {
     expect(product.execution.shards).toBe(shards);
     expect(product.freshness.minHorizonHours).toBe(window.minHorizonHours);
     expect(product.execution.parallelism).toBe(base.execution.parallelism);
-    expect(product.execution.schedule).toEqual(configured.execution.schedule);
     expect([27, 123].map(hour => sourceIntervalHours(product, hour))).toEqual([1, 3]);
   });
 
@@ -81,21 +74,18 @@ describe('model configuration', () => {
     expect(() => defineProduct({ ...configured, layers: configured.layers.filter(layer => layer !== 'precip-rate') })).toThrow('requires precip-rate');
   });
 
-  it('admits an event-driven model with a positive expected run count', () => {
-    const settings = { ...configured, execution: { ...configured.execution, schedule: [] },
-      forecast: { ...configured.forecast, expectedRunsPerDay: 4 } };
-    expect(defineProduct(settings).expectedRunsPerDay).toBe(4);
-    expect(defineProduct(settings).execution.schedule).toEqual([]);
-    expect(() => defineProduct({ ...settings, forecast: configured.forecast })).toThrow('Event-driven models require expected runs per day');
+  it('requires a positive expected run count', () => {
+    const { expectedRunsPerDay: _runs, ...forecast } = configured.forecast;
+    expect(() => defineProduct({ ...configured, forecast })).toThrow();
     for (const expectedRunsPerDay of [0, -1, 1.5, 25]) {
-      expect(() => defineProduct({ ...settings, forecast: { ...configured.forecast, expectedRunsPerDay } })).toThrow();
+      expect(() => defineProduct({ ...configured, forecast: { ...forecast, expectedRunsPerDay } })).toThrow();
     }
   });
 
   it('publishes the Virginia 1 km WRF product on its 12Z cycle for leads 1 through 24', () => {
     const product = getProduct('wrf-va-1km')!;
-    expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.execution.schedule, product.expectedRunsPerDay])
-      .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 24 }, (_, hour) => hour + 1), 12, [], 1]);
+    expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.expectedRunsPerDay])
+      .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 24 }, (_, hour) => hour + 1), 12, 1]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 18, maxEarlyHours: 3 });
     expect(product.monitoring).toEqual({ environments: [], maxCycleAgeHours: 30, minHorizonHours: 0 });
     for (const [modelId, monitoring] of [
@@ -127,17 +117,8 @@ describe('model configuration', () => {
     expect(gridToGeographic(product.grid, 266, 203)).toEqual({ lat: expect.closeTo(-42.9532233295, 8), lon: expect.closeTo(171.6325822525, 8) });
   });
 
-  it('leaves every configured model to av-clock or external cycle events, with no GitHub cron', () => {
-    for (const settings of configuration.models) {
-      expect(settings.execution.schedule).toEqual([]);
-      expect(getProduct(settings.modelId)!.expectedRunsPerDay).toBe(settings.forecast.cycleHoursUtc.length);
-    }
-  });
-
-  it('derives scheduled run counts solely from the configured cron starts', () => {
-    expect(defineProduct(configured).expectedRunsPerDay).toBe(4);
-    expect(() => defineProduct({ ...configured, forecast: { ...configured.forecast, expectedRunsPerDay: 4 } }))
-      .toThrow('Scheduled models derive runs per day');
+  it('expects one run per configured cycle', () => {
+    for (const settings of configuration.models) expect(getProduct(settings.modelId)!.expectedRunsPerDay).toBe(settings.forecast.cycleHoursUtc.length);
   });
 
   it('keeps the map prefix and source intervals independent of sparse output hours', () => {
@@ -156,16 +137,13 @@ describe('model configuration', () => {
     for (const id of ['constructor', '__proto__', 'unknown']) expect(getProduct(id)).toBeUndefined();
   });
 
-  it('bounds each manual model and each shared cron cohort by the job budget', async () => {
-    const first = { ...raw, modelId: 'first', id: 'first-product', execution: { ...raw.execution, parallelism: 2, schedule: ['17 5 * * *'] } };
-    const second = { ...raw, modelId: 'second', id: 'second-product', execution: { ...raw.execution, parallelism: 2, schedule: ['23 6 * * *'] } };
-    const event = { ...first, forecast: { ...first.forecast, expectedRunsPerDay: 4 }, execution: { ...first.execution, schedule: [] } };
+  it('bounds each model by the job budget', async () => {
+    const first = { ...raw, modelId: 'first', id: 'first-product', execution: { ...raw.execution, parallelism: 2 } };
+    const second = { ...first, modelId: 'second', id: 'second-product' };
     try {
       for (const [models, admitted] of [
         [[first, second], true],
-        [[event, { ...event, modelId: second.modelId, id: second.id }], true],
-        [[first, { ...second, execution: { ...second.execution, parallelism: 1, schedule: first.execution.schedule } }], false],
-        [[{ ...event, execution: { ...event.execution, parallelism: 3 } }], false]
+        [[{ ...first, execution: { ...first.execution, parallelism: 3 } }], false]
       ] as const) {
         vi.resetModules();
         vi.doMock('../config/models.json', () => ({ default: { defaultModel: first.modelId, parallelism: { jobs: 2, workers: 1 }, models } }));
@@ -182,12 +160,12 @@ describe('model configuration', () => {
       source: { modelFamily: 'regional-test', configurationId: 'regional-source', domainId: 'regional-area' },
       layers: ['usable-lift-agl'],
       forecast: { ...raw.forecast, hours: [3, 6], intervalHours: 3, cycleHoursUtc: [1, 8, 19] },
-      execution: { zoom: 2, shards: 24, parallelism: 2, schedule: ['37 8,20 * * *'] },
+      execution: { zoom: 2, shards: 24, parallelism: 2 },
       upstream: { protocol: 'regional-source' }
     };
     const product = defineProduct(settings, 1);
     expect([product.layers, product.frameHours, product.forecast.cycleHoursUtc, product.maxNativeZoom]).toEqual([['usable-lift-agl'], [3, 6], [1, 8, 19], 2]);
-    expect(product.execution).toEqual({ shards: 24, parallelism: 2, workers: 1, schedule: ['37 8,20 * * *'] });
+    expect(product.execution).toEqual({ shards: 24, parallelism: 2, workers: 1 });
     expect(defineProduct({ ...settings, execution: { ...settings.execution, workers: 0 } }, 1).execution.workers).toBe(0);
   });
 
@@ -216,9 +194,7 @@ describe('model configuration', () => {
 
   it.each([
     { zoom: -1 }, { zoom: 11 }, { shards: 0 }, { shards: 257 }, { parallelism: 0 },
-    { workers: -1 }, { workers: MAX_MODEL_WORKERS + 1 }, { schedule: ['invalid'] },
-    { schedule: ['99 99 * * *'] }, { schedule: ['*/0 * * * *'] },
-    { schedule: ['0 5-3 * * *'] }, { schedule: ['0 * * * *', '0 * * * *'] }, { typo: 1 }
+    { workers: -1 }, { workers: MAX_MODEL_WORKERS + 1 }, { schedule: [] }, { typo: 1 }
   ])('rejects invalid execution settings %j', invalid => {
     expect(() => defineProduct({ ...raw, execution: { ...raw.execution, ...invalid } })).toThrow();
   });

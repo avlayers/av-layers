@@ -1,12 +1,10 @@
-import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
-import type { ManifestV5, StoredModelPointer } from '@av/contracts';
+import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
-import { sha256 } from './coverage';
 import { ensureLive, fail } from './http';
-import { binaryRead, ByteCache, countCacheHit, getR2Object, parseBoundedJson, readObjectBytes, type WaitContext } from './resources';
+import { binaryRead, ByteCache, perBucket, countCacheHit, getR2Object, parseBoundedJson, readObjectBytes, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
-const MAX_WIND_SPAN_BYTES = 1024 * 1024;
 const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
 const hexSlice = (bytes: Uint8Array, start: number, end: number): string => {
   let out = '';
@@ -24,29 +22,27 @@ const LAYOUT_READS = 8;
 
 async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal, remember = true): Promise<Uint8Array> {
   signal.throwIfAborted();
-  let cache = caches.get(bucket);
-  if (!cache) { cache = new ByteCache(128, 4 * 1024 * 1024); caches.set(bucket, cache); }
+  const cache = perBucket(caches, bucket, () => new ByteCache(128, 4 * 1024 * 1024));
   const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
   const hit = cache.get(cacheKey);
   if (hit) { countCacheHit(ctx); return hit; }
   const bytes = await binaryRead(bucket, cacheKey, async ownerSignal => {
-    const cached = cache!.get(cacheKey);
+    const cached = cache.get(cacheKey);
     if (cached) return cached;
     const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
-    const shared = ctx.cacheOrigin ? await matchStorageBytes(sharedKey, limit, ctx, ownerSignal) : undefined;
+    const shared = await matchStorageBytes(sharedKey, limit, ctx, ownerSignal);
     if (shared && shared.until === until && shared.bytes.length === ref.bytes) {
-      if (remember) cache!.set(cacheKey, shared.bytes, shared.bytes.byteLength, until);
+      if (remember) cache.set(cacheKey, shared.bytes, shared.bytes.byteLength, until);
       countCacheHit(ctx);
       return shared.bytes;
     }
     const object = await getR2Object(bucket, key, ctx);
     if (!object) return fail(503, 'publication-incomplete', 'Wind data object missing');
     const bytes = await readObjectBytes(object, limit, false, ctx, ownerSignal);
-    if (bytes.length !== ref.bytes || await sha256(bytes) !== ref.sha256) return fail(503, 'publication-invalid', 'Wind data digest mismatch');
+    if (bytes.length !== ref.bytes || await sha256Hex(bytes) !== ref.sha256) return fail(503, 'publication-invalid', 'Wind data digest mismatch');
     ownerSignal.throwIfAborted();
-    if (remember) cache!.set(cacheKey, bytes, bytes.byteLength, until);
-    const stored = storeStorageBytes(sharedKey, { bytes, until }, ctx);
-    if (ctx) ctx.waitUntil(stored); else await stored;
+    if (remember) cache.set(cacheKey, bytes, bytes.byteLength, until);
+    ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until }, ctx));
     return bytes;
   }, ctx, signal);
   // A remembering caller may have joined a read a layout build started.
@@ -66,8 +62,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
   ensureLive(entry.expiresAt);
   const until = Date.parse(entry.expiresAt), prefix = `builds/${m.model}/${m.buildId}`;
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
-  let rootCache = parsedRoots.get(bucket);
-  if (!rootCache) { rootCache = new ByteCache(32, 512 * 1024); parsedRoots.set(bucket, rootCache); }
+  const rootCache = perBucket(parsedRoots, bucket, () => new ByteCache(32, 512 * 1024));
   const rootKey = `${mapData.sha256}:${mapData.bytes}`;
   let root = rootCache.get(rootKey);
   if (!root) {
@@ -83,8 +78,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
   const bytes = await verified(bucket, `${prefix}/map-data/${frame}.json`, ref, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal, remember);
   const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
   if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
-  let frameCache = parsedFrames.get(bucket);
-  if (!frameCache) { frameCache = new ByteCache(128, 1024 * 1024); parsedFrames.set(bucket, frameCache); }
+  const frameCache = perBucket(parsedFrames, bucket, () => new ByteCache(128, 1024 * 1024));
   const frameKey = `${ref.sha256}:${ref.bytes}:${native.gridHash}:${fine.gridHash}`;
   let parsedFrame = frameCache.get(frameKey);
   if (!parsedFrame) {
@@ -111,8 +105,7 @@ export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
 
 /** The build's frame layout. Reads every map frame once per isolate without caching the frames. */
 export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  let cache = layouts.get(bucket);
-  if (!cache) { cache = new ByteCache(32, 512 * 1024); layouts.set(bucket, cache); }
+  const cache = perBucket(layouts, bucket, () => new ByteCache(32, 512 * 1024));
   const key = `${entry.mapData?.sha256}:${entry.mapData?.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
   // An empty entry records a build whose layouts differ.
   if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
@@ -139,7 +132,7 @@ export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   const page = Math.floor(tile / WIND_INDEX_ENTRIES), index = tile % WIND_INDEX_ENTRIES, shard = parts.get(kind)?.[page];
   if (!shard || count < 1 || index + count > shard.count) return fail(404, 'unknown-resource', 'Unknown wind chunk');
   const chunkBytes = shard.bytes / shard.count, offset = index * chunkBytes, length = count * chunkBytes;
-  if (length > MAX_WIND_SPAN_BYTES) return fail(400, 'invalid-parameter', 'Wind chunk span exceeds byte budget');
+  if (length > WIND_SPAN_MAX_BYTES) return fail(400, 'invalid-parameter', 'Wind chunk span exceeds byte budget');
   const indexes = await verified(bucket, `${prefix}/map-data/${frame}/${kind}-${page}.idx`, { bytes: shard.count * 32, sha256: shard.indexSha256 }, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, signal);
   const expected = Array.from({ length: count }, (_, k) => hexSlice(indexes, (index + k) * 32, (index + k + 1) * 32));
   const key = `${prefix}/map-data/${frame}/${kind}-${page}.bin`;
@@ -152,7 +145,7 @@ export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
     const result = await readObjectBytes(object, length, true, ctx, ownerSignal);
     if (result.length !== length) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
     for (let k = 0; k < count; k++) {
-      if (await sha256(result.subarray(k * chunkBytes, (k + 1) * chunkBytes)) !== expected[k]) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
+      if (await sha256Hex(result.subarray(k * chunkBytes, (k + 1) * chunkBytes)) !== expected[k]) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
     }
     ownerSignal.throwIfAborted();
     return result;

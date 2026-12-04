@@ -2,7 +2,7 @@
 
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { localDateKey } from './internal-meteo.ts';
-import type { SiteForecast } from './model.ts';
+import type { SiteForecast } from './internal-meteo.ts';
 import { daylightForDate } from './windgram-time-axis.ts';
 
 type FrameRef = { readonly id: string; readonly validTime: string };

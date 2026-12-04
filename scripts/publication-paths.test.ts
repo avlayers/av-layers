@@ -81,7 +81,7 @@ it('ignores bench, smoke, test and Markdown changes but not producer, client or 
   const relevant = ['apps/api/wrangler.json', '.npmrc', 'scripts/publication-workflow.ts', 'scripts/setup-pmtiles.mjs', 'apps/batch/src/render.ts', 'apps/batch/pmtiles.json',
     'packages/contracts/config/models.json', 'packages/client/src/client-api.ts', 'package.json', 'pnpm-lock.yaml',
     '.github/workflows/forecast.yml', '.github/workflows/forecast-model.yml', '.github/actions/setup/action.yml'];
-  const ignored = ['scripts/preview-layer-bench.ts', 'scripts/wind-feature-smoke.ts', 'scripts/publication-workflow.test.ts', 'apps/batch/src/render.test.ts',
+  const ignored = ['scripts/preview-scrub.ts', 'scripts/wind-feature-smoke.ts', 'scripts/publication-workflow.test.ts', 'apps/batch/src/render.test.ts',
     'apps/batch/src/split-grib/README.md', 'packages/client/src/client-view.ts', 'packages/client/src/client-route.ts', 'packages/client/src/index.ts', '.github/workflows/ci.yml', '.github/workflows/deploy.yml', 'docs/science.md'];
   for (const path of [...relevant, ...ignored]) expect(existsSync(join(ROOT, path)), path).toBe(true);
   // The same pathspecs assertPublishableRevision hands to `git diff`, evaluated against the tracked tree.

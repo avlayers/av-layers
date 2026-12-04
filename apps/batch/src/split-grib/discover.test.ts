@@ -44,8 +44,7 @@ describe('ICON-EU run admission', () => {
     const level = field === 'T' ? profile.modelLevels.at(-1) : field === 'P' ? profile.modelLevels[0] : field === 'HHL' ? profile.halfLevels[0] : undefined;
     const missing = splitGribFieldUrl(profile, field, cycles[0], { hour: lastHour, level });
     const fetchImpl = vi.fn<typeof fetch>(async input => new Response(null, { status: String(input) === missing ? 404 : 200 }));
-    const result = await discoverSplitGribRun(profile, { now, fetchImpl });
-    expect(result.cycle).toBe(cycles[1]);
+    expect(await discoverSplitGribRun(profile, { now, fetchImpl })).toBe(cycles[1]);
     expect(fetchImpl.mock.calls.some(([input]) => String(input) === missing)).toBe(true);
     expect(fetchImpl.mock.calls.filter(([input]) => String(input) === missing)).toHaveLength(1);
   });
@@ -67,7 +66,7 @@ describe('ICON-EU run admission', () => {
     const result = await pending;
     expect(maximum).toBe(4);
     expect(active).toBe(0);
-    expect(result.cycle).toBe(cycles[0]);
+    expect(result).toBe(cycles[0]);
     expect(fetchImpl).toHaveBeenCalledTimes(splitGribRunSentinelUrls(profile, cycles[0]).length);
   });
   it.each(['transport', 408, 429, 503])('retries a transient %s probe before abandoning the latest run', async failure => {
@@ -79,7 +78,7 @@ describe('ICON-EU run admission', () => {
       const cancel = vi.fn(); cancelled.push(cancel);
       return new Response(new ReadableStream({ cancel }), { status: retry ? Number(failure) : 200 });
     });
-    expect((await withProbeTimers(() => discoverSplitGribRun(profile, { now, fetchImpl }))).cycle).toBe(cycles[0]);
+    expect(await withProbeTimers(() => discoverSplitGribRun(profile, { now, fetchImpl }))).toBe(cycles[0]);
     expect(attempts).toBe(3);
     expect(fetchImpl.mock.calls.every(([input]) => String(input).includes(latestRun))).toBe(true);
     expect(cancelled.every(cancel => cancel.mock.calls.length === 1)).toBe(true);
@@ -88,7 +87,7 @@ describe('ICON-EU run admission', () => {
     const sentinel = splitGribRunSentinelUrls(profile, cycles[0])[0], cancel = vi.fn();
     const fetchImpl = vi.fn<typeof fetch>(async input => String(input) === sentinel
       ? new Response(new ReadableStream({ cancel }), { status: 404 }) : new Response(null));
-    expect((await discoverSplitGribRun(profile, { now, fetchImpl })).cycle).toBe(cycles[1]);
+    expect(await discoverSplitGribRun(profile, { now, fetchImpl })).toBe(cycles[1]);
     expect(cancel).toHaveBeenCalledOnce();
   });
   it('reports exhausted probe URLs and transport causes for each candidate cycle', async () => {
@@ -162,7 +161,7 @@ describe('pinned Split GRIB admission', () => {
     await vi.waitFor(() => { expect(fetchImpl.mock.calls.some(([url]) => String(url) === late)).toBe(true); });
     posted = true;
     await vi.advanceTimersByTimeAsync(60_000);
-    await expect(pending).resolves.toMatchObject({ cycle: cycles[0] });
+    await expect(pending).resolves.toBe(cycles[0]);
   });
   it('gives up on a pinned cycle that stays incomplete', async () => {
     vi.useFakeTimers();

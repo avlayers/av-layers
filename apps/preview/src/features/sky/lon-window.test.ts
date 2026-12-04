@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { alignedTo, lonWindow } from './lon-window';
+import { MAX_LAT } from '../map/mercator';
 import { scaleAdaptiveSampleBox, synopticFieldCoversView } from './synoptic-sampler';
 
 describe('lonWindow', () => {
@@ -16,7 +17,7 @@ describe('lonWindow', () => {
   });
 
   it('treats a world-spanning view as the whole world and clamps latitude', () => {
-    expect(lonWindow(-400, -89, 400, 89)).toEqual({ west: -180, south: -85.05112878, east: 180, north: 85.05112878 });
+    expect(lonWindow(-400, -89, 400, 89)).toEqual({ west: -180, south: -MAX_LAT, east: 180, north: MAX_LAT });
   });
 
   it('pads across the seam without clamping at 180°', () => {
@@ -42,7 +43,7 @@ describe('lonWindow', () => {
     for (const edge of [a.west, a.south, a.east, a.north]) expect(Number.isInteger(edge * 2)).toBe(true);
     const world = scaleAdaptiveSampleBox(lonWindow(-180, -85, 180, 85));
     expect([world.west, world.east]).toEqual([-180, 180]);
-    expect(Math.abs(world.north)).toBeLessThanOrEqual(85.05112878);
+    expect(Math.abs(world.north)).toBeLessThanOrEqual(MAX_LAT);
     const tiny = scaleAdaptiveSampleBox(lonWindow(44.42, 40.12, 44.46, 40.15));
     expect(Number.isInteger(tiny.west * 128)).toBe(true);
     expect(tiny.east - tiny.west).toBeLessThan(0.2);

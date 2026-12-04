@@ -1,9 +1,10 @@
 import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
-import { setBit, STATUS_MASK, STATUS_VALID } from '@av/contracts';
+import { createHash } from 'node:crypto';
+import { canonicalGridJson, planWholeDomainGrid, setBit, sparseCoverageFromDense, STATUS_MASK, STATUS_VALID } from '@av/contracts';
 import { validateNormalizedFrame, type ModelLevelFrame, type NormalizedFrame } from './inputs.js';
 import { createNativeColumnScratch, readNativeColumn } from './column-input.js';
-import { prepareTerrainColumns } from './refinement.js';
+import { preparePackedTerrainColumns } from './refinement.js';
 
 function frame(): NormalizedFrame & { precipitationMmPerHour: Float32Array; pressureLevelsHpa: readonly number[] } {
   const values = () => Float32Array.of(1), missing = () => Uint8Array.of(0), time = '2026-10-30T00:00:00Z', window = { start: time, end: time };
@@ -86,11 +87,13 @@ describe('normalized provider admission', () => {
     readNativeColumn(input, 0, scratch);
     expect(scratch.humidity.specificHumidityKgKg).toBeLessThan(0.0058656);
     expect(scratch.humidity.specificHumidityKgKg).toBeCloseTo(0.005761, 5);
-    const mask = { grid: INDEXED_GRID, output: new Uint8Array(129780), halo: new Uint8Array(129780), tiles: Uint8Array.of(1), maxZoom: 0 };
-    setBit(mask.output, 0);
-    const targetMask = { grid: { ...INDEXED_GRID, width: 1, height: 1 }, output: Uint8Array.of(1), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 };
-    const prepared = prepareTerrainColumns(mask, targetMask, input.activeIndices, 2);
-    const displaced = prepared.derive(input, { elevationM: Float32Array.of(2688.5), valid: Uint8Array.of(1) },
+    const plan = planWholeDomainGrid(INDEXED_GRID, 1), output = new Uint8Array(129780), gridHash = createHash('sha256').update(canonicalGridJson(plan.fine)).digest('hex');
+    setBit(output, 0);
+    const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash, output, halo: new Uint8Array(129780) });
+    const prepared = preparePackedTerrainColumns(plan, coverage, input.activeIndices, 2, { maxBytes: 10_000_000, expectedGridHash: gridHash });
+    const cells = coverage.offsets[coverage.blockIds.length]!, terrain = { elevationM: new Float32Array(cells), valid: new Uint8Array(cells) };
+    terrain.elevationM[0] = 2688.5; terrain.valid[0] = 1;
+    const displaced = prepared.derive(input, terrain,
       { intervalStart: '2026-10-30T11:00:00Z', validTime: '2026-10-30T12:00:00Z' }, { daylightOnly: false });
     expect([displaced.metrics.invalidSurfaceState, displaced.fields['usable-lift-agl'].flags[0]! & STATUS_MASK]).toEqual([0, STATUS_VALID]);
     expect(displaced.fields['usable-lift-agl'].values[0]).toBeGreaterThan(0);

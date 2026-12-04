@@ -19,6 +19,7 @@ export default {
   },
   overrides: [
     { files: ['**/styles/tokens.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null, 'selector-disallowed-list': null, 'selector-max-id': null } },
-    { files: ['**/styles/base.css'], rules: { 'declaration-no-important': null } }
+    { files: ['**/styles/base.css'], rules: { 'declaration-no-important': null } },
+    { files: ['**/features/map/maplibre.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'function-disallowed-list': null, 'media-feature-name-allowed-list': null } }
   ]
 };

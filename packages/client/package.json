@@ -8,7 +8,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/client-api.ts",
-    "./dom": "./src/dom.ts",
     "./timezone": "./src/client-timezone.ts",
     "./wind": "./src/client-wind.ts"
   },

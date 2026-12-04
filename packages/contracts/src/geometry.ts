@@ -7,14 +7,14 @@ export const LAMBERT_GRID_FIELDS = ['kind', 'width', 'height', 'earthRadiusM', '
 export const ROTATED_GRID_FIELDS = ['kind', 'width', 'height', 'earthRadiusM', 'lon0', 'lat0', 'dx', 'dy', 'southPoleLatDeg', 'southPoleLonDeg', 'wrapLongitude'] as const satisfies readonly (keyof RotatedLatLonGrid)[];
 
 export type GeographicBounds = readonly [west: number, south: number, east: number, north: number];
-export interface GridPoint { x: number; y: number }
+interface GridPoint { x: number; y: number }
 export interface GeographicPoint { lat: number; lon: number }
 const RAD = Math.PI / 180;
 const wrapRadians = (value: number) => ((value + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 const wrapDegrees = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
 export const snapGridCoordinate = (value: number): number => Math.abs(value - Math.round(value)) <= 1e-10 ? Math.round(value) : value;
 
-export interface LocatedSampleCell { column: number; row: number; fractionX: number; fractionY: number }
+interface LocatedSampleCell { column: number; row: number; fractionX: number; fractionY: number }
 
 /** Index of the cell that `planSample` would read. A miss is outside that grid. */
 export function locateSampleCell(grid: Grid, lat: number, lon: number, geometry?: GridGeometry | null): LocatedSampleCell | null {
@@ -145,7 +145,7 @@ export interface GridGeometry {
   /** Grid vectors use positive projected axes, independent of signed storage row/column spacing. */
   rotationAndMetrics(lat: number, lon: number): GridMetrics | null;
 }
-export interface GridMetrics {
+interface GridMetrics {
   /** Earth east = cos*u + sin*v; earth north = -sin*u + cos*v. */
   cos: number;
   sin: number;

@@ -41,15 +41,12 @@ the usable-lift cutoff. Diagnostics preserve the published layer values.
 - [`@av/forecast/frame`](src/frame.ts): `deriveFrame` whole-grid calculation.
 - [`@av/forecast/refinement`](src/refinement.ts): reusable native-to-target
   weights, terrain-column MSL/AGL and terrain-clearance fallback.
-- [`@av/forecast/science`](src/science.ts): `deriveColumn` single-column MSL/AGL
-  and status mapping around [`@av/soaring`](../soaring/README.md).
 - [`@av/forecast/sampler`](src/sampler.ts): bilinear/nearest-neighbor point
   sampling and Web Mercator tile sampling plans.
 - [`@av/forecast/intervals`](src/intervals.ts): `recoverTrailingWindow` for
   cumulative and run-averaged model fields.
 - [`@av/forecast/sample-pack`](src/sample-pack.ts): sparse block-shard layouts
   and bounded point-query range plans.
-- [`@av/forecast/support`](src/support.ts): grid neighbor lookup.
 - [`resolveProductFrameHours`](src/daylight.ts): pre-acquisition daylight frame
   filter, exported from `@av/forecast`.
 
@@ -64,8 +61,8 @@ non-convective neighbors are unavailable. See
 
 ## Terrain columns
 
-`prepareTerrainColumns` compiles compact donor slots and returns a per-frame
-`derive` operation for DEM elevations. [terrain-column.ts](src/terrain-column.ts)
+`preparePackedTerrainColumns` compiles compact donor slots and returns a per-frame
+`derive` operation for DEM elevations in sparse active-cell offset order. [terrain-column.ts](src/terrain-column.ts)
 owns surface transfer, pressure and humidity closure, failure counters and probes.
 The solver-owned [workspace](../soaring/src/column.ts) validates native donors
 and merges their breakpoints into an environmental profile above each fine cell.
@@ -77,8 +74,7 @@ have separate lifetimes. [Build admission](../../apps/batch/src/capacity.ts) ret
 the prepared mapping for frame execution and accounts for these buffers.
 
 `packedTerrainColumnBudget` returns those byte counters after the same admission
-checks. `preparePackedTerrainColumns` derives whole-domain fields in sparse
-active-cell offset order. `PackedGridField` shares immutable coverage with the sampler and
+checks. `PackedGridField` shares immutable coverage with the sampler and
 raster consumers. Native-grid donor support comes from
 [`planWholeDomainGrid`](../contracts/src/whole-domain-grid.ts).
 

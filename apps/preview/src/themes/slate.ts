@@ -4,9 +4,6 @@ import { MAX_LIFT_M, type ThemeRecord } from './theme';
 export const slate: ThemeRecord<'slate'> = {
   id: 'slate',
   label: 'Dark Slate Radar',
-  chipLabel: 'Slate',
-  shortLabel: 'Dark Slate',
-  summary: 'Dark relief, gold lift',
   swatch: 'linear-gradient(135deg, #1b222c 0%, #c67e2a 55%, #38bdf8 100%)',
   remap: true,
   darkChrome: true,
@@ -38,7 +35,7 @@ export const slate: ThemeRecord<'slate'> = {
     { color: 'rgba(228, 240, 252, 0.78)', label: `${SKY_COVER_TIERS.overcast}%+ OVC` }
   ],
   rainLegend: [
-    { color: 'linear-gradient(90deg, #e0f2fe 0 22%, rgba(186,224,248,0.42) 55%, transparent 100%)', label: 'Dry halo + inner cuff' },
+    { color: 'linear-gradient(90deg, #e0f2fe 0 22%, rgba(186,224,248,0.42) 55%, transparent 100%)', label: 'Rain edge' },
     { color: 'repeating-linear-gradient(115deg, #e0f2fe 0 2px, #020814 2px 4px)', label: 'Falling rain' },
     { color: 'rgba(224, 242, 254, 0.96)', label: '8+ mm/h squall' }
   ],

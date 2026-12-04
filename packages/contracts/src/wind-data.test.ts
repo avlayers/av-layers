@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
-import { assertWindFrameLayout, decodeLift, decodeWindByte, encodeLift, encodeWindByte, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, parseWindFrame, windFrameParts, windLayout, windOverviewLayout, LIFT_OVERVIEW_TILE_SIZE, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, validateOverviewMode, type WindFrame } from './wind-data.ts';
+import { assertWindFrameLayout, decodeLift, encodeLift, encodeWindByte, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, parseWindFrame, windFrameParts, windLayout, windOverviewLayout, LIFT_OVERVIEW_TILE_SIZE, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, validateOverviewMode, type WindFrame } from './wind-data.ts';
 import { planWholeDomainGrid } from './whole-domain-grid.ts';
 import type { Grid } from './geometry.ts';
 
@@ -179,6 +179,7 @@ it('stores cells as byte planes and reads them back unchanged', async () => {
 });
 
 it('encodes calm wind as exactly zero and keeps the rendered range within half a step', () => {
+  const decodeWindByte = (byte: number) => (byte - 128) / 127 * 100;
   expect([decodeWindByte(encodeWindByte(0)), decodeWindByte(encodeWindByte(-0.2))]).toEqual([0, 0]);
   for (const v of [-100, -37.3, -0.5, 0.5, 12.25, 100]) expect(Math.abs(decodeWindByte(encodeWindByte(v)) - v)).toBeLessThanOrEqual(50 / 127);
   expect([encodeWindByte(-500), encodeWindByte(500)]).toEqual([1, 255]);

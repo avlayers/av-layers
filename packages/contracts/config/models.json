@@ -7,7 +7,6 @@
       "id": "gfs-soaring",
       "coverageDir": "coverage",
       "source": {"modelFamily": "gfs", "configurationId": "noaa-gfs-0p25", "domainId": "global"},
-      "tier": "low",
       "label": "GFS",
       "attribution": "NOAA GFS · Aviation Forecast Layers",
       "layers": [
@@ -151,14 +150,13 @@
         }
       },
       "terrainSubdivisionFactor": 10,
-      "execution": {"zoom": 9, "parallelism": 40, "schedule": []}
+      "execution": {"zoom": 9, "parallelism": 40}
     },
     {
       "modelId": "icon-eu",
       "id": "icon-eu-soaring",
       "coverageDir": "coverage/icon-eu-land-v1",
       "source": {"modelFamily": "icon", "configurationId": "dwd-icon-eu-regular-0p0625", "domainId": "europe"},
-      "tier": "medium",
       "label": "ICON-EU",
       "attribution": "DWD ICON-EU (CC BY 4.0) · Aviation Forecast Layers",
       "layers": [
@@ -286,14 +284,13 @@
         }
       },
       "terrainSubdivisionFactor": 5,
-      "execution": {"zoom": 10, "parallelism": 40, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 40}
     },
     {
       "modelId": "icon",
       "id": "icon-soaring",
       "coverageDir": "coverage/icon-nz-land-v1",
       "source": {"modelFamily": "icon", "configurationId": "dwd-icon-global-r03b07", "domainId": "new-zealand"},
-      "tier": "medium",
       "label": "ICON",
       "attribution": "DWD ICON (CC BY 4.0) · Aviation Forecast Layers",
       "layers": [
@@ -396,14 +393,13 @@
         "derivedSurface": {"pblHeightM": "bulk-richardson"}
       },
       "terrainSubdivisionFactor": 10,
-      "execution": {"zoom": 10, "parallelism": 16, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 16}
     },
     {
       "modelId": "rrfs",
       "id": "rrfs-conus-soaring",
       "coverageDir": "coverage/rrfs-conus-land-v1",
       "source": {"modelFamily": "rrfs", "configurationId": "noaa-rrfs-conus-3km", "domainId": "conus"},
-      "tier": "medium",
       "label": "RRFS",
       "attribution": "NOAA RRFS · Aviation Forecast Layers",
       "layers": [
@@ -543,14 +539,13 @@
         }
       },
       "terrainSubdivisionFactor": 2,
-      "execution": {"zoom": 10, "parallelism": 84, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 84}
     },
     {
       "modelId": "av-wrf",
       "id": "av-wrf-soaring",
       "coverageDir": "coverage/av-wrf-pilot-land-v1",
       "source": {"modelFamily": "wrf", "configurationId": "av-wrf-pilot-v1", "domainId": "pilot"},
-      "tier": "high",
       "label": "av-wrf",
       "attribution": "av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers",
       "layers": [
@@ -623,14 +618,13 @@
       },
       "upstream": {"protocol": "wrf-zarr-v3", "provider": "av-wrf", "modelId": "wrf-armenia-3km"},
       "terrainSubdivisionFactor": 1,
-      "execution": {"zoom": 10, "parallelism": 24, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 24}
     },
     {
       "modelId": "wrf-va-1km",
       "id": "wrf-va-1km-soaring",
       "coverageDir": "coverage/wrf-va-1km-land",
       "source": {"modelFamily": "wrf", "configurationId": "va-1km-v1", "domainId": "va-1km-v1"},
-      "tier": "high",
       "label": "WRF-NOVA",
       "attribution": "av-wrf · WRF-ARW / NOAA RRFS · Aviation Forecast Layers",
       "layers": [
@@ -703,14 +697,13 @@
       },
       "upstream": {"protocol": "wrf-zarr-v3", "provider": "av-wrf", "modelId": "wrf-va-1km"},
       "terrainSubdivisionFactor": 1,
-      "execution": {"zoom": 10, "parallelism": 12, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 12}
     },
     {
       "modelId": "wrf-nz-alps-1p5km",
       "id": "wrf-nz-alps-1p5km-soaring",
       "coverageDir": "coverage/wrf-nz-alps-1p5km-land",
       "source": {"modelFamily": "wrf", "configurationId": "nz-alps-1p5km-v1", "domainId": "nz-alps-1p5km-v1"},
-      "tier": "high",
       "label": "WRF-NZ Alps",
       "attribution": "av-wrf · WRF-ARW / DWD ICON (CC BY 4.0) · Aviation Forecast Layers",
       "layers": [
@@ -786,14 +779,13 @@
       },
       "upstream": {"protocol": "wrf-zarr-v3", "provider": "av-wrf", "modelId": "wrf-nz-alps-1p5km"},
       "terrainSubdivisionFactor": 1,
-      "execution": {"zoom": 10, "parallelism": 12, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 12}
     },
     {
       "modelId": "hrdps",
       "id": "hrdps-continental-soaring",
       "coverageDir": "coverage/hrdps-continental-land-v1",
       "source": {"modelFamily": "gem", "configurationId": "eccc-hrdps-continental-2p5km", "domainId": "canada-continental"},
-      "tier": "medium",
       "label": "HRDPS",
       "attribution": "ECCC HRDPS (Open Government Licence – Canada) · Aviation Forecast Layers",
       "layers": [
@@ -912,7 +904,7 @@
         }
       },
       "terrainSubdivisionFactor": 2,
-      "execution": {"zoom": 10, "parallelism": 32, "schedule": []}
+      "execution": {"zoom": 10, "parallelism": 32}
     }
   ]
 }

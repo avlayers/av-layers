@@ -6,11 +6,10 @@ Follow [development](development.md) for setup and
 ## Configure a model
 
 [models.json](../packages/contracts/config/models.json) owns each model's source
-profile, grid, coverage, capabilities, schedule and zoom, with
-shared job and worker defaults. Model parallelism is its fixed job cap; the sum
-must fit the shared job budget. Set `forecast.window` in the model settings.
-An event-driven model uses an empty `execution.schedule` and sets
-`forecast.expectedRunsPerDay` for capacity planning. Then run:
+profile, grid, coverage, capabilities and zoom, with
+shared job and worker defaults. Model parallelism is its fixed job cap and
+must fit the shared job budget. Set `forecast.window` and
+`forecast.expectedRunsPerDay` (for capacity planning) in the model settings. Then run:
 
 ```sh
 pnpm docs:generate
@@ -106,8 +105,7 @@ Keep at most two versions (`N` and `N - 1`) in the codebase during an active
 
 [geometry.ts](../packages/contracts/src/geometry.ts) implements `regular-latlon`,
 spherical `lambert-conformal` and `rotated-latlon` projections; test new projections against PROJ
-control points. A new model’s coverage seam and Auto admission both come from that grid and its coverage bounds. [support.ts](../packages/forecast/src/support.ts) resolves
-neighboring cells for stencil operations, and
+control points. A new model’s coverage seam and Auto admission both come from that grid and its coverage bounds.
 [coverage.ts](../apps/batch/src/coverage.ts) separates public output cells from
 halo cells. Finish with `pnpm docs:generate` and `pnpm verify`.
 

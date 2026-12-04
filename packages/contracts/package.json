@@ -18,7 +18,6 @@
     "./wind-data": "./src/wind-data.ts",
     "./point-products": "./src/point-products.ts",
     "./route-pack": "./src/route-pack.ts",
-    "./json": "./src/json.ts",
     "./models": "./src/products.ts",
     "./model-options": "./src/model-options.ts",
     "./fixture-product": "./src/fixture-product.ts"

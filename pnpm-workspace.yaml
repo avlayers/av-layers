@@ -17,6 +17,5 @@ catalog:
 # Patched transitive versions until their dependents' constraints admit them (pnpm audit).
 overrides:
   "minimatch@^10 || ^11": "11.0.8"
-  "cross-spawn@^7": "7.1.0"
   "ws@^8": "8.23.0"
   "@types/node": "22.19.15"

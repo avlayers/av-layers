@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { routeFile, waypoints, xctrackLink, xctrackQrSvg, xctrackQrText } from './route-export';
+import { qrSvg, routeFile, waypoints, xctrackLink, xctrackQrText } from './route-export';
 
 const route = waypoints(
   [{ lat: -44.78412, lon: 168.25301, name: 'Coronet Peak <Launch>' }, { lat: -45.0, lon: 168.6 }, { lat: -44.9, lon: 168.1, name: 'Coronet Peak <Launch>' }],
@@ -21,7 +21,7 @@ describe('XCTrack', () => {
     expect(task).toMatchObject({ taskType: 'CLASSIC', version: 2 });
     expect(task.t).toHaveLength(3);
     expect(task.t[0].n).toBe('Coronet Peak');
-    expect(xctrackQrSvg(route)).toMatch(/^<svg/);
+    expect(qrSvg(xctrackQrText(route))).toMatch(/^<svg/);
   });
 
   it('links to the planner with five decimals', () => {

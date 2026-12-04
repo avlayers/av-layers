@@ -1,15 +1,27 @@
-import { open } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { open, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
+
+export function sha256(data: Uint8Array | string | readonly Uint8Array[]): string {
+  const hash = createHash('sha256');
+  for (const chunk of Array.isArray(data) ? data : [data]) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+/** Readers see the old file or the whole new one, never a partial write. */
+export async function writeFileAtomic(path: string, bytes: Uint8Array | string, signal?: AbortSignal): Promise<void> {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, bytes, { flag: 'wx', signal });
+    signal?.throwIfAborted();
+    await rename(temporary, path);
+  } finally { await rm(temporary, { force: true }).catch(() => {}); }
+}
 
 export function localPath(root: string, key: string): string {
   const base = resolve(root), path = resolve(base, key);
   if (!path.startsWith(base + sep)) throw new Error(`Invalid artifact key: ${key}`);
   return path;
-}
-
-/** Bound allocation from the opened descriptor, not a stale earlier path stat. */
-export function readLocalFile(path: string, maxBytes: number, expectedBytes?: number): Promise<Buffer> {
-  return readFileBytes(path, maxBytes, expectedBytes);
 }
 
 /** The callback borrows one buffer through its awaited completion. */
@@ -22,7 +34,7 @@ export function createLocalFileReader(maxBytes: number) {
     if (busy) throw new Error('Local file buffer is in use');
     busy = true;
     try {
-      const bytes = await readFileBytes(path, maxBytes, expectedBytes, signal, workspace);
+      const bytes = await readLocalFile(path, maxBytes, expectedBytes, signal, workspace);
       signal?.throwIfAborted();
       const result = await consume(bytes);
       signal?.throwIfAborted();
@@ -35,7 +47,8 @@ function checkByteBudget(maxBytes: number, expectedBytes?: number): void {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || (expectedBytes !== undefined && (!Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > maxBytes))) throw new Error('Invalid local file byte budget');
 }
 
-async function readFileBytes(path: string, maxBytes: number, expectedBytes?: number, signal?: AbortSignal, workspace?: { bytes?: Buffer }): Promise<Buffer> {
+/** Bound allocation from the opened descriptor, not a stale earlier path stat. */
+export async function readLocalFile(path: string, maxBytes: number, expectedBytes?: number, signal?: AbortSignal, workspace?: { bytes?: Buffer }): Promise<Buffer> {
   checkByteBudget(maxBytes, expectedBytes);
   signal?.throwIfAborted();
   const file = await open(path, 'r');

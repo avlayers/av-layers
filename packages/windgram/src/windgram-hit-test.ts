@@ -5,8 +5,6 @@ import { panelContainingX } from './windgram-panels.ts';
 import { heightToY, yToHeight } from './windgram-vertical.ts';
 import type { WindgramView } from './windgram-view.ts';
 
-export type WindgramInspectionMode = 'magnetic' | 'lift' | 'height';
-
 export const TOL_SNAP_PX = 16;
 
 /** Lowest inspectable height: 10 m above site or model ground, inside the scale. */
@@ -35,10 +33,7 @@ export function resolveChartPointer(
   view: WindgramView,
   visibleHours: readonly number[],
   position: { readonly x: number; readonly y: number },
-  mode: WindgramInspectionMode,
 ): { hourIndex: number; heightM?: number; snapTol: boolean } | null {
-  const heightMode = mode === 'height';
-  const magneticMode = mode === 'magnetic';
   if (position.x < view.left || position.x > view.left + view.plotWidth) return null;
   let candidateHours = visibleHours;
   if (view.dayPanels?.length) {
@@ -60,23 +55,16 @@ export function resolveChartPointer(
   const hourIndex = candidateHours.reduce((best, index) =>
     Math.abs(view.hours[index].x - position.x) < Math.abs(view.hours[best].x - position.x) ? index : best);
   if (position.y < view.top || position.y > view.bottom) {
-    if (magneticMode && position.y >= 0 && position.y <= view.height) {
-      return { hourIndex, snapTol: true };
-    }
-    return null;
+    return position.y >= 0 && position.y <= view.height ? { hourIndex, snapTol: true } : null;
   }
-  if (magneticMode) {
-    const tolM = visibleTolM(view, hourIndex);
-    if (tolM !== null && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
-      return { hourIndex, heightM: tolM, snapTol: true };
-    }
-    const minFloorM = minInspectHeightM(view, hourIndex);
-    const rawM = yToHeight(view, position.y);
-    const heightM = rawM <= minFloorM
-      ? minFloorM
-      : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);
-    return { hourIndex, heightM, snapTol: false };
+  const tolM = visibleTolM(view, hourIndex);
+  if (tolM !== null && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
+    return { hourIndex, heightM: tolM, snapTol: true };
   }
-  const minFloorM = heightMode ? minInspectHeightM(view, hourIndex) : view.floorM;
-  return { hourIndex, heightM: clamp(yToHeight(view, position.y), minFloorM, view.topM), snapTol: !heightMode };
+  const minFloorM = minInspectHeightM(view, hourIndex);
+  const rawM = yToHeight(view, position.y);
+  const heightM = rawM <= minFloorM
+    ? minFloorM
+    : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);
+  return { hourIndex, heightM, snapTol: false };
 }

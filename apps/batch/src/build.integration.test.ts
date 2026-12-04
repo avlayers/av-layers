@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { manifestV5Schema, parseProvenance } from '@av/contracts';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
-import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { fillTarget, normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import type { ForecastProvider } from './provider.js';
+import type { ForecastProvider, NormalizedFrameTarget } from './provider.js';
 import { assertValidatedBuild, finalizeValidatedMetrics, type ValidatedBuild } from './validate.js';
 
 const cycle = '2026-10-30T00:00:00.000Z';
@@ -26,9 +26,9 @@ async function fixture() {
   const wholeDomain = await syntheticWholeDomain(out, product);
   const close = vi.fn(async () => {});
   const frame = (hour: number, active: Uint32Array) => normalizedFixtureFrame(product.grid, active, cycle, hour, product.intervalHours);
-  const acquire = vi.fn(async (hour: number, active: Uint32Array) => frame(hour, active));
+  const acquire = vi.fn(async (hour: number, active: Uint32Array, target?: NormalizedFrameTarget) => fillTarget(frame(hour, active), target));
   const open = vi.fn<ForecastProvider['open']>(async ({ activeIndices }) => ({
-    cycle, acquire: hour => acquire(hour, activeIndices), close, stats: { fixture: true }
+    cycle, acquire: (hour, target) => acquire(hour, activeIndices, target), close, stats: { fixture: true }
   }));
   const provider: ForecastProvider = { id: 'synthetic', provider: 'Synthetic build test', maxLevels: 3, open };
   return { out, open, acquire, close, frame, options: { out, product, mask, provider, wholeDomain, deriveOptions: { daylightOnly: false } } };

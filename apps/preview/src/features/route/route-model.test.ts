@@ -15,6 +15,13 @@ describe('route geometry', () => {
     expect(bearingDeg({ lat: 0, lon: 0 }, { lat: 0, lon: 1 })).toBeCloseTo(90, 5);
   });
 
+  it('crosses ±180° the short way', () => {
+    const points = [{ lat: -17, lon: 179.8 }, { lat: -17, lon: -179.8 }], cumulative = cumulativeM(points);
+    expect(pointAlong(points, cumulative, cumulative[1]! / 4).lon).toBeCloseTo(179.9, 6);
+    expect(pointAlong(points, cumulative, cumulative[1]! * 3 / 4).lon).toBeCloseTo(-179.9, 6);
+    expect(pathBetween(points, cumulative, 0, cumulative[1]!).map(([lon]) => lon)).toEqual([179.8, 180.2]);
+  });
+
   it('finds the point and leg a distance along the route', () => {
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }, { lat: 1, lon: 1 }], cumulative = cumulativeM(points);
     expect(cumulative[0]).toBe(0);
@@ -56,11 +63,6 @@ describe('route samples', () => {
     expect(last.etaMs).toBeCloseTo((last.atM / (20 / 3.6)) * 1000);
     expect(last.frame).toBeNull(); // Five hours at 20 km/h: an hour past the last frame.
     expect(samples.find(s => s.etaMs > 3.6 * HOUR && s.etaMs < 4.4 * HOUR)?.frame).toBe('f4');
-  });
-
-  it('drops samples past the run', () => {
-    const samples = planSamples(points, { startMs: 0, speedMps: 2, minSpacingM: 1000, perFrame: 4, frames });
-    expect(samples.at(-1)!.frame).toBeNull();
   });
 
   it('spaces samples no closer than the grid allows', () => {

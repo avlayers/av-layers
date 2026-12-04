@@ -11,9 +11,11 @@ export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
 /** One mode of one overview tile: int16 u plane, int16 v plane, uint8 status plane. */
 export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
 /** Stored overview wind = round(m/s × WIND_SPEED_SCALE), as int16. Covers ±327.67 m/s. */
-export const WIND_SPEED_SCALE = 100;
+const WIND_SPEED_SCALE = 100;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
+/** One chunk-span request: at most this many tiles of one index page and this many bytes. */
+export const WIND_SPAN_MAX_TILES = 64, WIND_SPAN_MAX_BYTES = 1024 * 1024;
 export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
@@ -24,7 +26,7 @@ export const WIND_FINE_CELL_BYTES = 10;
  * planes. Readers accept `WIND_FRAME_VERSIONS`, so a client deploy can precede the batch one.
  */
 export const WIND_FRAME_VERSION = 5;
-export const WIND_FRAME_VERSIONS = [4, 5] as const;
+const WIND_FRAME_VERSIONS = [4, 5] as const;
 /** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
 export const LIFT_VALUE_OFFSET = 1000;
 export const LIFT_OVERVIEW_TILE_SIZE = 32;
@@ -35,7 +37,7 @@ export const FIELD_TILE_SIZE = 64;
 export const FIELD_CELL_BYTES = 3;
 export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
 /** Most scalar fields one frame descriptor carries. */
-export const MAX_FRAME_FIELDS = 8;
+const MAX_FRAME_FIELDS = 8;
 /** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
 export const fieldKind = (layer: string): string => `field-${layer}`;
 
@@ -65,6 +67,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
+/** `FINE_CELL.packed` bit set on output cells; halo cells lack it. */
+export const FINE_CELL_OUTPUT = 16;
+export const WIND_FINE_TILE_SIZE = 64;
 
 /** True when a descriptor's fine and lift chunks are stored as byte planes (version 5). */
 export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;
@@ -117,7 +122,6 @@ export const decodeLift = (stored: number): number => stored - LIFT_VALUE_OFFSET
  * 128, so calm air is exactly 0.
  */
 export const encodeWindByte = (v: number): number => Math.max(1, Math.min(255, 128 + Math.round(v / 100 * 127)));
-export const decodeWindByte = (byte: number): number => (byte - 128) / 127 * 100;
 
 const pop8 = (v: number): number => {
   v -= (v >>> 1) & 0x55;
@@ -186,7 +190,7 @@ export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.s
 });
 /** Descriptor fields shared by every frame of a build, with shards described by `shardSchema`. */
 const frameShape = <S extends z.ZodType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().int().min(1).max(256),
-  tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(64),
+  tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(WIND_FINE_TILE_SIZE),
   windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
   wind: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES),
   overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
@@ -211,7 +215,6 @@ export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...f
  * every chunk against its frame's checksums.
  */
 export const frameLayoutSchema = z.strictObject(frameShape(shard.pick({ bytes: true, count: true }))).refine(...fieldsNeedV5);
-export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
 export type FrameLayout = z.infer<typeof frameLayoutSchema>;
 

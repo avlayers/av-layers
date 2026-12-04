@@ -2,7 +2,6 @@ import z from 'zod';
 import { isConvergenceLayer, lambertConformalGridSchema, normalizeLon, prepareGridGeometry, regularLatLonGridSchema, validGridCellCount, validLambertProjection, type ModelDefinition } from '@av/contracts';
 import { AUX_SURFACE_UNITS, AUX_LEVEL_UNITS } from '@av/forecast/inputs';
 import { assertIndexedWeatherBindings, requiredAuxiliaryFields, selectConfiguredFields, type AuxiliaryRequirements } from '@av/forecast/direct-scalars';
-import { isPrivateUpstreamKey, privateUpstreamPrefix, sourceUrl } from '../source.js';
 
 const indexedGridSchema = z.discriminatedUnion('kind', [regularLatLonGridSchema, lambertConformalGridSchema]).superRefine((grid, ctx) => {
   if (!validGridCellCount(grid)) ctx.addIssue({ code: 'custom', message: 'Grid cell indices exceed uint32' });
@@ -23,8 +22,6 @@ const auxLevelsSchema = z.partialRecord(z.enum(Object.keys(AUX_LEVEL_UNITS) as [
   }));
 const upstreamSchema = z.object({
   protocol: z.literal('indexed-grib2'), provider: z.string().min(1), centre: z.number().int().nonnegative(),
-  subCentre: z.number().int().min(0).max(65535).optional(),
-  lambertSouthPoleLatitude: z.literal([-90, 0]).optional(),
   urlTemplate: z.string().url(), nativeLongitudeOrigin: z.number().finite().optional(),
   products: z.record(z.string().min(1), z.string().min(1)), surfaceProduct: z.string().min(1),
   pressureLevelsHpa: z.record(z.string().min(1), levels),
@@ -39,21 +36,9 @@ const upstreamSchema = z.object({
 export function indexedSource(model: ModelDefinition, requirements?: AuxiliaryRequirements) {
   if (model.capabilities.verticalCoordinate !== 'isobaric' || model.forecast.statisticsResetHours === null) throw new Error('Indexed GRIB input requires isobaric levels and a statistical reset interval');
   const upstream = upstreamSchema.parse(model.upstream), grid = indexedGridSchema.parse(model.grid);
-  const privateR2 = upstream.urlTemplate.startsWith('r2:');
-  if (privateR2) {
-    const cycleTemplate = privateUpstreamPrefix(model.modelId, { date: '{date}', cycleHour: '{cycleHour}' });
-    const exampleCycle = { date: '20260101', cycleHour: '00' }, examplePrefix = privateUpstreamPrefix(model.modelId, exampleCycle);
-    const template = upstream.urlTemplate;
-    if (!template.startsWith(`r2://${cycleTemplate}`) || !template.includes('{product}') || !template.includes('{hour}')
-        || Object.values(upstream.products).some(product => !isPrivateUpstreamKey(
-          sourceUrl(template, { ...exampleCycle, product, hour: '001' }).slice('r2://'.length), examplePrefix))) {
-      throw new Error('Private Indexed GRIB template must identify its model, cycle, product and hour');
-    }
-  }
   let columnOffset = 0;
   if (grid.kind === 'regular-latlon') {
     if (upstream.nativeLongitudeOrigin === undefined) throw new Error('Regular indexed GRIB input requires a native longitude origin');
-    if (upstream.lambertSouthPoleLatitude !== undefined) throw new Error('Lambert southern pole requires a Lambert grid');
     const offset = normalizeLon(grid.lon0 - upstream.nativeLongitudeOrigin) / grid.dx;
     columnOffset = Math.round(offset);
     if (Math.abs(offset - columnOffset) > 1e-7 || (!grid.wrapLongitude && columnOffset !== 0)) throw new Error('Native longitude origin must align with the configured grid columns');
@@ -95,6 +80,6 @@ export function indexedSource(model: ModelDefinition, requirements?: AuxiliaryRe
   upstream.auxLevels = selectConfiguredFields(upstream.auxLevels, required.levels);
   const fields = { ...upstream.fields, sensibleHeatFlux: upstream.fields.sensibleHeatFlux.slice(0, 2) as [string, string], latentHeatFlux: upstream.fields.latentHeatFlux.slice(0, 2) as [string, string] };
   const fluxScales = { sensibleHeatFlux: upstream.fields.sensibleHeatFlux[2], latentHeatFlux: upstream.fields.latentHeatFlux[2] };
-  return { model, upstream, privateR2, grid, geometry: prepareGridGeometry(grid), columnOffset, pressureLevels, levelProducts, fields, fluxScales };
+  return { model, upstream, grid, geometry: prepareGridGeometry(grid), columnOffset, pressureLevels, levelProducts, fields, fluxScales };
 }
 export type IndexedSource = ReturnType<typeof indexedSource>;

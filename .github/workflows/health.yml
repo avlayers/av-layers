@@ -17,37 +17,13 @@ on:
 permissions:
   contents: read
 jobs:
-  select:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      models: ${{ steps.models.outputs.models }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Select forecast models
-        id: models
-        env:
-          MODEL_SELECTION: ${{ inputs.model || 'all' }}
-          TARGET_ENV: ${{ inputs.environment || 'production' }}
-        run: node --import tsx scripts/workflow-models.ts
   check:
-    name: Check ${{ matrix.model }}
-    needs: select
-    if: needs.select.outputs.models != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        model: ${{ fromJSON(needs.select.outputs.models) }}
+    if: github.ref == 'refs/heads/main'
     concurrency:
-      group: health-${{ inputs.environment || 'production' }}-${{ matrix.model }}
+      group: health-${{ inputs.environment || 'production' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     environment: ${{ inputs.environment || 'production' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -58,12 +34,13 @@ jobs:
       - name: Check publication, horizon and serving
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
-          MODEL: ${{ matrix.model }}
+          MODEL: ${{ inputs.model || 'all' }}
+          TARGET_ENV: ${{ inputs.environment || 'production' }}
         run: pnpm health
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: health-${{ inputs.environment || 'production' }}-${{ matrix.model }}-${{ github.run_id }}
+          name: health-${{ inputs.environment || 'production' }}-${{ github.run_id }}
           overwrite: true
           path: output/health/
           retention-days: 14

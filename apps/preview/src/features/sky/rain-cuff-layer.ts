@@ -1,13 +1,14 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
-import type { ResolvedChannelStyles } from '../map/channel-styles';
 import type { PrecipField } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
+import type { ChannelStyles } from '../../themes/theme';
 import {
   isBitmapPendingOnImageSource,
   OwnedImageBitmapRetirer,
   RAIN_CUFF_LAYER_ID,
-  rainCuffBeforeId
+  rainCuffBeforeId,
+  removeStyle
 } from './sky-layer-order';
 
 type Coordinates = [[number, number], [number, number], [number, number], [number, number]];
@@ -41,7 +42,7 @@ export class RainCuffLayer {
 
   constructor(private readonly map: MapLibreMap) {}
 
-  paint(field: PrecipField, styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  paint(field: PrecipField, styles: ChannelStyles, opacity: number, visible: boolean): void {
     const canvas = this.canvas ??= new OffscreenCanvas(field.cols, field.rows);
 
     const cuffKey = `${field.key}:${styles.rainEdge.cuffRgb.join(',')}:${styles.rainEdge.cuffMaxAlpha}`;
@@ -129,12 +130,7 @@ export class RainCuffLayer {
     this.shownKey = '';
     this.dryHidden = false;
     this.lastStyleSig = '';
-    if (typeof this.map.getLayer === 'function' && this.map.getLayer(RAIN_CUFF_SOURCE_ID)) {
-      this.map.removeLayer(RAIN_CUFF_SOURCE_ID);
-    }
-    if (typeof this.map.getSource === 'function' && this.map.getSource(RAIN_CUFF_SOURCE_ID)) {
-      this.map.removeSource(RAIN_CUFF_SOURCE_ID);
-    }
+    removeStyle(this.map, [RAIN_CUFF_SOURCE_ID], [RAIN_CUFF_SOURCE_ID]);
     for (const entry of this.cache.values()) entry.bitmap?.close();
     this.cache.clear();
     this.bitmaps.releaseAllAfterSourceRemoved();

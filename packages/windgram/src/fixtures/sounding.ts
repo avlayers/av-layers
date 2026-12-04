@@ -204,7 +204,6 @@ export function scenarioForecast(s: Scenario): SiteForecast {
         mixedLayerLclM: diag.mixedLayerLclM,
         effectiveCloudLimitM: diag.effectiveCloudLimitM,
         cuPotentialM: views.cuPotentialM,
-        odPotentialM: views.odPotentialM,
         buoyancyShearRatio: views.buoyancyShearRatio,
         overdeveloped: views.overdeveloped,
         cloudCapped: views.cloudCapped,

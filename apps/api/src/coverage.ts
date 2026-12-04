@@ -1,6 +1,6 @@
-import { MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
+import { MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
-import { getR2Object, countCacheHit, ByteCache, MaterializedReads, readObjectBytes, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
+import { getR2Object, countCacheHit, ByteCache, MaterializedReads, perBucket, readObjectBytes, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 
 export class CoverageError extends Error {}
 interface FrameGroupShard {
@@ -30,12 +30,10 @@ const COVERAGE_CACHE_ENTRIES = 32;
 const MAX_API_SPARSE_BYTES = MAX_SPARSE_COVERAGE_BYTES;
 interface SparseLease { refs: number; loading: boolean; bytes: number; release?: () => void; value?: ResolvedSparseCoverage }
 const sparseLeases = new WeakMap<R2Bucket, Map<string, SparseLease>>();
+/** @internal */
 export function coverageMemory(bucket: R2Bucket): { cachedBytes: number; leasedBytes: number; leaseRefs: number } {
   const leases = [...(sparseLeases.get(bucket)?.values() ?? [])];
   return { cachedBytes: caches.get(bucket)?.bytes ?? 0, leasedBytes: leases.reduce((sum, lease) => sum + lease.bytes, 0), leaseRefs: leases.reduce((sum, lease) => sum + lease.refs, 0) };
-}
-export async function sha256(bytes: Uint8Array): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function coverageCache(): Cache | undefined {
@@ -88,7 +86,7 @@ async function readVerifiedBlob(bucket: R2Bucket, key: string, digest: string, l
   signal.throwIfAborted();
   const cached = await matchVerifiedBlob(digest, limit, signal, reserved);
   signal.throwIfAborted();
-  if (cached && await sha256(cached) === digest) {
+  if (cached && await sha256Hex(cached) === digest) {
     signal.throwIfAborted();
     countCacheHit(ctx);
     return cached;
@@ -96,7 +94,7 @@ async function readVerifiedBlob(bucket: R2Bucket, key: string, digest: string, l
   const object = await getR2Object(bucket, key, ctx);
   if (!object) throw new CoverageError(`${label} missing`);
   const bytes = await readObjectBytes(object, limit, false, ctx, signal, reserved);
-  if (await sha256(bytes) !== digest) throw new CoverageError(`${label} hash mismatch`);
+  if (await sha256Hex(bytes) !== digest) throw new CoverageError(`${label} hash mismatch`);
   signal.throwIfAborted();
   const stored = rememberVerifiedBlob(digest, bytes);
   if (ctx) ctx.waitUntil(stored);
@@ -109,23 +107,21 @@ export async function resolveSparseTiles(bucket: R2Bucket, surface: ForecastSurf
   waiterSignal?.throwIfAborted();
   const { hash, maskKey } = surface.coverage, prefix = coveragePrefix(hash), cacheKey = `${hash}/tiles`;
   if (maskKey !== `${prefix}/manifest.json`) throw new CoverageError('Invalid coverage descriptor key');
-  let cache = caches.get(bucket);
-  if (!cache) { cache = new ByteCache(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES); caches.set(bucket, cache); }
+  const cache = perBucket(caches, bucket, () => new ByteCache(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES));
   let result = cache.get(cacheKey) as SparseTiles | undefined;
   if (result) countCacheHit(ctx);
   if (!result) {
-    let reads = tileFlights.get(bucket);
-    if (!reads) { reads = new MaterializedReads(2); tileFlights.set(bucket, reads); }
+    const reads = perBucket(tileFlights, bucket, () => new MaterializedReads(2));
     result = await reads.run(cacheKey, async signal => {
       const bytes = await readVerifiedBlob(bucket, maskKey, hash, MAX_COVERAGE_DESCRIPTOR_BYTES, ctx, signal, 'Coverage descriptor');
       let descriptor: SparseCoverageDescriptor;
       try { descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(bytes)); }
       catch { throw new CoverageError('Invalid sparse coverage descriptor'); }
-      if (await sha256(new TextEncoder().encode(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash) throw new CoverageError('Sparse coverage grid hash mismatch');
+      if (await sha256Hex(new TextEncoder().encode(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash) throw new CoverageError('Sparse coverage grid hash mismatch');
       const tiles = await readVerifiedBlob(bucket, `${prefix}/tiles.bin`, descriptor.files.tiles.sha256, descriptor.files.tiles.bytes, ctx, signal, 'Coverage tiles');
       if (tiles.length !== descriptor.files.tiles.bytes) throw new CoverageError('Coverage tiles hash mismatch');
       const value = { descriptor, tiles };
-      cache!.set(cacheKey, value, tiles.byteLength + bytes.length * 4, Date.now() + 3_600_000);
+      cache.set(cacheKey, value, tiles.byteLength + bytes.length * 4, Date.now() + 3_600_000);
       return value;
     }, ctx, waiterSignal) as SparseTiles;
   }
@@ -175,8 +171,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
   waiterSignal?.throwIfAborted();
   const { hash, maskKey } = surface.coverage, prefix = coveragePrefix(hash), cacheKey = hash;
   if (maskKey !== `${prefix}/manifest.json`) throw new CoverageError('Invalid coverage descriptor key');
-  let leases = sparseLeases.get(bucket);
-  if (!leases) { leases = new Map(); sparseLeases.set(bucket, leases); }
+  const leases = perBucket(sparseLeases, bucket, () => new Map());
   let lease = leases.get(cacheKey);
   if (!lease) { lease = { refs: 0, loading: false, bytes: 0 }; leases.set(cacheKey, lease); }
   lease.refs++;
@@ -185,11 +180,10 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
   const release = () => {
     if (released) return;
     released = true;
-    if (--state.refs === 0 && !state.loading) { state.release?.(); leases!.delete(cacheKey); }
+    if (--state.refs === 0 && !state.loading) { state.release?.(); leases.delete(cacheKey); }
   };
   try {
-  let cache = caches.get(bucket);
-  if (!cache) { cache = new ByteCache(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES); caches.set(bucket, cache); }
+  const cache = perBucket(caches, bucket, () => new ByteCache(COVERAGE_CACHE_ENTRIES, COVERAGE_CACHE_BYTES));
   let resolved = state.value ?? cache.get(cacheKey) as ResolvedSparseCoverage | undefined;
   if (resolved) {
     countCacheHit(ctx);
@@ -197,8 +191,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
     state.value = resolved;
   }
   if (!resolved) {
-    let reads = flights.get(bucket);
-    if (!reads) { reads = new MaterializedReads(2); flights.set(bucket, reads); }
+    const reads = perBucket(flights, bucket, () => new MaterializedReads(2));
     resolved = await reads.run(cacheKey, async signal => {
       state.loading = true;
       try {
@@ -227,7 +220,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
         const actual = sparseRetainedBytes(result);
         if (actual > retained) throw new CoverageError('Sparse coverage exceeds serving byte budget');
         signal.throwIfAborted();
-        cache!.set(cacheKey, result, actual, Date.now() + 3_600_000);
+        cache.set(cacheKey, result, actual, Date.now() + 3_600_000);
         releaseLoad();
         state.bytes = 0;
         if (state.refs) { state.release = reserveAllocation(actual); state.bytes = actual; state.value = result; }
@@ -236,7 +229,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
       } finally {
         state.loading = false;
         if (!state.release) state.bytes = 0;
-        if (!state.refs) { state.release?.(); leases!.delete(cacheKey); }
+        if (!state.refs) { state.release?.(); leases.delete(cacheKey); }
       }
     }, ctx, waiterSignal) as ResolvedSparseCoverage;
   }
@@ -257,7 +250,7 @@ export async function resolveSparseCoverage(bucket: R2Bucket, surface: ForecastS
       const previous = state.release;
       state.release = () => { previous?.(); releaseExtra(); };
       state.bytes += actual;
-      cache!.set(cacheKey, resolved!, sparseRetainedBytes(resolved!), Date.now() + 3_600_000);
+      cache.set(cacheKey, resolved!, sparseRetainedBytes(resolved!), Date.now() + 3_600_000);
     } catch (error) { releaseExtra(); throw error; }
   };
   if (!scalarBindings.get(resolved)?.has(surface)) {
