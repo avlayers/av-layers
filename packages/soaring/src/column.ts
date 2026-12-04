@@ -1,17 +1,13 @@
 /** Validate a resolved dry column and calculate its convective and usable depths. */
-import { mixingRatioFromDewPointKgKg, saturationVaporPressureHpa } from '@av/thermodynamics';
+import { mixingRatioFromDewPointKgKg, saturationVaporPressureHpa, virtualHeatFluxKmPerS, virtualTemperatureK } from '@av/thermodynamics';
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { DEFAULT_SOARING_PARAMETERS } from './parameters.js';
 import { usableLiftDepthM } from './velocity.js';
 
 const {
   waterDryAirMolarMassRatio: EPSILON,
-  dryAirGasConstantJkgK: RD,
-  dryAirHeatCapacityJkgK: CP,
-  latentHeatVaporizationJkg: LV,
   gravityMps2: G,
   kelvinOffset: KELVIN_OFFSET,
-  pascalsPerHectopascal: PA_PER_HPA,
   dryLapseRateKperM: DRY_LAPSE_RATE
 } = THERMODYNAMIC_CONSTANTS;
 const {
@@ -26,7 +22,6 @@ const {
   crossingFloat32UnitRoundoff: CROSSING_FLOAT32_UNIT_ROUNDOFF,
   crossingEpsilonMultiplier: CROSSING_EPSILON_MULTIPLIER
 } = DEFAULT_SOARING_PARAMETERS;
-const DELTA = (1 - EPSILON) / EPSILON;
 
 /**
  * A donor's share at `height`: none at `bridgeM` below its ground, rising linearly to all of it at its ground, so
@@ -182,12 +177,7 @@ function deriveLiftInternal(
   ) {
     return unavailable();
   }
-  const q = r / (1 + r);
-  const tk = t + KELVIN_OFFSET;
-  const tv = (tk * (1 + r / EPSILON)) / (1 + r);
-  const rho = (p * PA_PER_HPA) / (RD * tv);
-  const virtualFlux =
-    ((1 + DELTA * q) * sh) / (rho * CP) + (DELTA * tk * lh) / (rho * LV);
+  const tk = t + KELVIN_OFFSET, tv = virtualTemperatureK(tk, r), virtualFlux = virtualHeatFluxKmPerS(tk, r, p, sh, lh);
   if (virtualFlux <= 0) {
     return {
       status: 'no-lift',

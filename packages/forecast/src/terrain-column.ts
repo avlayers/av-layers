@@ -5,7 +5,7 @@ import {
 } from '@av/contracts';
 import { ReconstructedProfileWorkspace, reconstructedKnotsPerDonor } from '@av/soaring';
 import { DEFAULT_SOARING_PARAMETERS } from '@av/soaring/parameters';
-import { saturationVaporPressureHpa } from '@av/thermodynamics';
+import { saturationVaporPressureHpa, virtualTemperatureK } from '@av/thermodynamics';
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { clearanceCell } from './clearance-cell.js';
 import { createNativeColumnScratch, readNativeColumn } from './column-input.js';
@@ -448,7 +448,7 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
         } else {
           // Hydrostatic state uses damped surfaceEnvironmentAtGroundC; parcel lift uses undamped environmentAtGroundC.
           const tf = ef + excess;
-          const r0 = q0 / (1 - q0), tv = (t0 + tf) / 2 * (1 + r0 / EPSILON) / (1 + r0);
+          const r0 = q0 / (1 - q0), tv = virtualTemperatureK((t0 + tf) / 2, r0);
           const pf = p0 * Math.exp(-G * (h - hSup) / (RD * tv));
           const vf = rh * saturationVaporPressureHpa(tf - K), rf = EPSILON * vf / (pf / PA - vf), qf = rf / (1 + rf);
           if (![t0, tf, p0, q0, tv, pf, rh, vf, qf].every(Number.isFinite) || t0 <= 0 || tf <= 0 || tv <= 0 || pf <= 0 ||

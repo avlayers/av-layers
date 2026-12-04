@@ -12,6 +12,7 @@ const {
   dryAirHeatCapacityJkgK: DRY_AIR_CP,
   waterDryAirMolarMassRatio: WATER_DRY_AIR_MOLAR_MASS_RATIO,
   pascalsPerHectopascal: PASCALS_PER_HECTOPASCAL,
+  latentHeatVaporizationJkg: LATENT_HEAT_VAPORIZATION,
   dryLapseRateKperM: DRY_LAPSE_RATE_K_PER_M
 } = THERMODYNAMIC_CONSTANTS;
 const STANDARD_PRESSURE_HPA = 1000, POISSON_EXPONENT_DRY_AIR = DRY_AIR_GAS_CONSTANT / DRY_AIR_CP;
@@ -182,6 +183,17 @@ export function dewPointFromSpecificHumidityC(specificHumidityKgKg: number, pres
 }
 
 /** Upward geometric velocity in m/s from pressure velocity omega in Pa/s and optional specific humidity. */
+export const virtualTemperatureK = (temperatureK: number, mixingRatioKgKg: number): number =>
+  temperatureK * (1 + mixingRatioKgKg / WATER_DRY_AIR_MOLAR_MASS_RATIO) / (1 + mixingRatioKgKg);
+
+/** Surface kinematic virtual heat flux from upward sensible and latent heat fluxes. */
+export function virtualHeatFluxKmPerS(temperatureK: number, mixingRatioKgKg: number, pressureHpa: number,
+  sensibleHeatFluxWm2: number, latentHeatFluxWm2: number): number {
+  const delta = (1 - WATER_DRY_AIR_MOLAR_MASS_RATIO) / WATER_DRY_AIR_MOLAR_MASS_RATIO, q = mixingRatioKgKg / (1 + mixingRatioKgKg);
+  const density = pressureHpa * PASCALS_PER_HECTOPASCAL / (DRY_AIR_GAS_CONSTANT * virtualTemperatureK(temperatureK, mixingRatioKgKg));
+  return (1 + delta * q) * sensibleHeatFluxWm2 / (density * DRY_AIR_CP) + delta * temperatureK * latentHeatFluxWm2 / (density * LATENT_HEAT_VAPORIZATION);
+}
+
 export function geometricWFromOmegaMps(omegaPaS: number, pressureHpa: number, temperatureC: number, specificHumidityKgKg = 0): number {
   const temperatureK = temperatureC + ZERO_CELSIUS_K;
   if (!Number.isFinite(omegaPaS) || !Number.isFinite(pressureHpa) || !Number.isFinite(temperatureK) || pressureHpa <= 0 || temperatureK <= 0
