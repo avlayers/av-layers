@@ -6,7 +6,7 @@ export { PointSeriesController, type PointSeriesContext } from './point-series-c
 export * from './client-time.ts';
 export { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain.ts';
 export * from './client-view.ts';
-export { routePackReads, routePackValues, routeSampleValues, type RoutePackKey, type RoutePackRead, type RouteSampleValues } from './client-route.ts';
+export { isHazard, routePackReads, routePackValues, routeSampleValues, usableCeilingM, type RoutePackKey, type RouteSampleValues } from './client-route.ts';
 export * from './client-raster.ts';
 export * from './client-seam.ts';
 

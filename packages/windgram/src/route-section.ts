@@ -1,15 +1,14 @@
 // The route cross-section: the Windgram's climb dome, top of lift, clouds, sky cover and barbs along a route's
 // distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
 
-import { formatNumber } from '@av/client';
-import { SKY_COVER_TIERS } from '@av/contracts/layers';
+import { isHazard, usableCeilingM, type RouteSampleValues } from '@av/client';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
-import type { SkyCoverSpan } from './windgram-clouds.ts';
+import { appendSkyCoverSpan, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
 import { WINDGRAM_HYBRID_SKY_COLOR } from './windgram-atmosphere.ts';
-import { convertQuantity, elevationTickMeters, formatQuantity, mpsToKnots, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { compactLift, convertQuantity, elevationTickMeters, formatQuantity, mpsToKnots, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
-import { escapeMarkup as escape, missingDataPattern, svgText as text } from './windgram-markup.ts';
+import { escapeMarkup as escape, heightAxisHeader, missingDataPattern, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import { WINDGRAM_PRESENTATION } from './windgram-presentation.ts';
 import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
@@ -20,34 +19,16 @@ import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import windgramChartCss from './styles/windgram-chart.css?inline';
 import { createRouteCursor, type RouteCursor } from './route-section-cursor.ts';
 
-/** One forecast column along the route, read at the time a pilot gets there. */
-export interface RouteSectionColumn {
+/** One forecast column along the route: the route's values at the time a pilot gets there. */
+export type RouteSectionColumn = RouteSampleValues & {
   readonly atM: number;
   /** Ground under the column, m MSL; NaN unknown. */
   readonly groundM: number;
-  readonly covered: boolean;
-  readonly liftTopM: number | null;
-  /** Parcel thermal top and condensation level, m MSL: the dome's depth and its cap. */
-  readonly thermalTopM: number | null;
-  readonly lclM: number | null;
-  /** Cumulus base where the column forms cloud, else null. */
-  readonly cloudBaseM: number | null;
-  readonly overdeveloped: boolean;
-  readonly wStarMps: number | null;
-  readonly windFromDeg: number | null;
-  readonly windMps: number | null;
-  readonly hazard: boolean;
   /** The pilot's arrival here, e.g. "14:10". */
   readonly time?: string;
-  /** Surface temperature and dew point, °C; model total and low cloud cover, %; rain, mm/h. */
-  readonly surfaceTempC?: number | null;
-  readonly dewPointC?: number | null;
-  readonly cloudCoverPercent?: number | null;
-  readonly lowCloudPercent?: number | null;
-  readonly precipMmHr?: number | null;
   /** Still loading: drawn as a shimmer that the column replaces when it lands. */
   readonly pending?: boolean;
-}
+};
 
 /** Wind at one height (m MSL) over one point of the route. */
 export interface RouteSectionWind { readonly atM: number; readonly heightM: number; readonly fromDeg: number; readonly mps: number }
@@ -109,7 +90,7 @@ export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): 
 function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' | 'ground'>): WindgramScale {
   let low = Infinity, high = -Infinity;
   for (const { m } of input.ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
-  for (const column of input.columns) for (const m of [column.liftTopM, column.cloudBaseM, column.cloudBaseM === null ? null : column.thermalTopM]) if (m !== null) high = Math.max(high, m);
+  for (const column of input.columns) for (const m of [column.liftMslM, column.cloudBaseM, column.cloudBaseM === null ? null : column.thermalTopM]) if (m !== null) high = Math.max(high, m);
   if (!Number.isFinite(low)) { low = 0; high = Math.max(high, 1000); }
   const floorM = Math.max(0, Math.floor((low - 50) / FLOOR_STEP_M) * FLOOR_STEP_M);
   const topM = Math.ceil(Math.max(high + ROOM_ABOVE_M, floorM + 1000) / TOP_STEP_M) * TOP_STEP_M;
@@ -167,16 +148,6 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
   return out;
 }
 
-/** The ceiling a pilot can use: the top of lift, held under cumulus base. */
-const columnCeilingM = (column: RouteSectionColumn): number | null =>
-  column.liftTopM === null ? null : column.cloudBaseM !== null ? Math.min(column.liftTopM, column.cloudBaseM) : column.liftTopM;
-
-/** The Windgram's hourly climb figure: one decimal in m/s only when it is not whole, whole ft/min grouped. */
-function compactLift(mps: number, system: UnitSystem): string {
-  const value = convertQuantity(mps, 'lift', system)!, rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
-  return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
-}
-
 /** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
 function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
   const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
@@ -198,15 +169,11 @@ function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: 
 function skyCover(input: RouteSectionInput, layout: RouteSectionLayout): SkyCoverSpan[] {
   const spans: SkyCoverSpan[] = [];
   input.columns.forEach((column, i) => {
-    const pct = column.cloudCoverPercent;
-    if (pct == null || !column.covered) return;
-    const tier = pct >= SKY_COVER_TIERS.overcast ? 'ovc' as const : pct >= SKY_COVER_TIERS.broken ? 'bkn' as const : null;
+    const pct = column.cloudCoverPercent, tier = pct === null || !column.covered ? null : skyCoverTier(pct);
     if (!tier) return;
-    const highLevelOnly = column.lowCloudPercent != null && column.lowCloudPercent < 35 && !column.overdeveloped && column.cloudBaseM === null;
-    const [a, b] = layout.span(i), x0 = layout.x(a), x1 = layout.x(b), prev = spans.at(-1);
-    if (prev && prev.tier === tier && Boolean(prev.highLevelOnly) === highLevelOnly && Math.abs(prev.x + prev.width - x0) < 0.75) {
-      spans[spans.length - 1] = { ...prev, width: x1 - prev.x, coverPercent: Math.max(prev.coverPercent, pct) };
-    } else spans.push({ x: x0, width: x1 - x0, tier, coverPercent: pct, ...(highLevelOnly ? { highLevelOnly: true } : {}) });
+    const highLevelOnly = column.lowCloudPercent !== null && column.lowCloudPercent < HIGH_ONLY_LOW_CLOUD_PERCENT && !column.overdeveloped && column.cloudBaseM === null;
+    const [a, b] = layout.span(i), x0 = layout.x(a);
+    appendSkyCoverSpan(spans, { x: x0, width: layout.x(b) - x0, tier, coverPercent: pct!, ...(highLevelOnly ? { highLevelOnly: true } : {}) });
   });
   return spans;
 }
@@ -240,7 +207,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   };
 
   // No lift: the Windgram's stable colour, as its columns without a dome read.
-  columns.forEach((column, i) => { if (column.covered && column.liftTopM === null && !column.pending) parts.push(`<rect ${box(i)} fill="${WINDGRAM_STABLE_COLOR}"/>`); });
+  columns.forEach((column, i) => { if (column.covered && column.liftMslM === null && !column.pending) parts.push(`<rect ${box(i)} fill="${WINDGRAM_STABLE_COLOR}"/>`); });
   // Still loading: a shimmer each column replaces as its hour lands. No data: the Windgram's hatching.
   columns.forEach((column, i) => {
     if (column.pending) parts.push(`<rect ${box(i)} class="route-section-pending" style="animation-delay:${fmt((i % 12) * -0.09)}s"/>`);
@@ -253,7 +220,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
 
   // The climb dome, in the Windgram's bands.
   const envelopes = columns.map(column => Number.isFinite(column.groundM)
-    ? resolveConvectiveEnvelope(column.groundM, column.liftTopM, column.thermalTopM, column.lclM, column.wStarMps) : null);
+    ? resolveConvectiveEnvelope(column.groundM, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps) : null);
   const xs = columns.map(column => x(column.atM)), step = xs.length > 1 ? (xs.at(-1)! - xs[0]!) / (xs.length - 1) : plotW;
   const xAt = (t: number) => t <= 0 ? xs[0]! + t * step : t >= xs.length - 1 ? xs.at(-1)! + (t - xs.length + 1) * step : xs[Math.floor(t)]! + (t - Math.floor(t)) * (xs[Math.ceil(t)]! - xs[Math.floor(t)]!);
   if (columns.length) for (const band of climbDomePaths(envelopes, xAt, scale, left, right)) parts.push(`<path d="${escape(band.path)}" class="${band.className}"/>`);
@@ -262,15 +229,12 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const tol: string[] = [];
   let run: string[] = [];
   for (const column of columns) {
-    const top = column.liftTopM;
+    const top = column.liftMslM;
     if (top === null || column.pending) { if (run.length > 1) tol.push(`M${run.join('L')}`); run = []; continue; }
     run.push(`${fmt(x(column.atM))} ${fmt(y(top))}`);
   }
   if (run.length > 1) tol.push(`M${run.join('L')}`);
-  if (tol.length) {
-    const core = WINDGRAM_PRESENTATION.strokes.lift;
-    parts.push(`<path d="${tol.join('')}" class="wg-tol-halo" stroke-width="${fmt(core + 1.9)}"/><path d="${tol.join('')}" class="wg-tol-core" stroke-width="${core}"/>`);
-  }
+  if (tol.length) parts.push(tolPathMarkup(tol.join(''), WINDGRAM_PRESENTATION.strokes.lift));
 
   // Rain falls from the cloud (or the sky strip) to the ground; the terrain drawn next hides what lands in it.
   columns.forEach((column, i) => {
@@ -280,7 +244,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   });
   // A hazard veils its stretch of sky and bands it under the sky strip: the climb there is not flyable.
   columns.forEach((column, i) => {
-    if (!column.hazard) return;
+    if (!isHazard(column)) return;
     parts.push(`<rect ${box(i)} class="route-section-veil"/><rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-hazard)"/>`);
   });
   if (input.sunsetAtM != null && input.sunsetAtM >= 0 && input.sunsetAtM <= lengthM) {
@@ -318,7 +282,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
       const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
       if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING) return;
       lastBarb = at;
-      const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftTopM ?? floor + 600;
+      const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftMslM ?? floor + 600;
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
       parts.push(`<g transform="translate(${fmt(at)} ${fmt(Math.min(y(floor) - 10, y((floor + Math.max(floor, top)) / 2)))})" class="wg-barb-native ${windBarbTierClass(speedKt, true)}">${barbShapeMarkup(geometry)}</g>`);
     });
@@ -328,7 +292,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   let crux: { column: RouteSectionColumn; gapM: number } | null = null, ceilings = 0;
   // The final glide lands: the goal's column is no crux.
   for (const column of columns.slice(0, -1)) {
-    const ceiling = columnCeilingM(column);
+    const ceiling = usableCeilingM(column);
     if (ceiling === null || column.pending || !Number.isFinite(column.groundM)) continue;
     ceilings += 1;
     if (!crux || ceiling - column.groundM < crux.gapM) crux = { column, gapM: ceiling - column.groundM };
@@ -349,13 +313,11 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     parts.push(`<path d="M${left - 5} ${fmt(at)}h5" stroke="#fff" stroke-width="1"/>`, text(left - 8, at + 4, roundedElevationLabel(heightM, system), 'text-anchor="end" class="wg-axis-feet"'));
   }
   // The Windgram's header and footer rows: time and Lift w* above, distance and ground temperature below.
-  const headerX = left - 7;
-  parts.push(text(headerX, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"'),
-    text(headerX, 30, 'Lift w*', 'text-anchor="end" class="wg-lift"'), text(headerX, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"'),
-    text(headerX, scale.bottom + 14, unit, 'text-anchor="end" class="wg-axis-unit"'),
+  const headerX = left - 8;
+  parts.push(heightAxisHeader(headerX, system), text(headerX, scale.bottom + 14, unit, 'text-anchor="end" class="wg-axis-unit"'),
     text(headerX, scale.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"'));
   for (const slot of labelSlots(input, layout)) {
-    const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(column.wStarMps, system);
+    const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(convertQuantity(column.wStarMps, 'lift', system)!, system);
     const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;
     parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), text(slot.x, 31, lift, 'text-anchor="middle" class="wg-lift"'),
       text(slot.x, scale.bottom + 28, temp, 'text-anchor="middle" class="wg-surface-temp"'));

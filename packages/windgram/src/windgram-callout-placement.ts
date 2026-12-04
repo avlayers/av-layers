@@ -1,6 +1,7 @@
-// Anti-clobber sky-pocket placement for the floating Windgram hover callout.
+// The cursor's crosshair, Top-of-Lift ring and point, and anti-clobber sky-pocket placement for its floating callout.
 
-import { clamp } from './windgram-format.ts';
+import { clamp, svgNumber as fmt } from './windgram-format.ts';
+import { setSvgNumbers } from './windgram-svg-dom.ts';
 
 export type CalloutHorizontalSide = 'left' | 'right';
 
@@ -128,4 +129,47 @@ export function placeWindgramCallout(input: CalloutPlacementInput): CalloutPlace
   }
 
   return best;
+}
+
+/** The cursor's pieces in `svg`, as the Windgram and the route section draw them. */
+export function cursorParts(svg: ParentNode | null) {
+  const q = <T extends Element>(name: string) => svg?.querySelector<T>(`[data-${name}]`) ?? null;
+  return {
+    group: q<SVGGElement>('windgram-cursor'), tolRing: q<SVGCircleElement>('cursor-tol-ring'),
+    verticals: [q<SVGLineElement>('cursor-vertical-halo'), q<SVGLineElement>('cursor-vertical')],
+    horizontals: [q<SVGLineElement>('cursor-horizontal-halo'), q<SVGLineElement>('cursor-horizontal')],
+    points: [q<SVGCircleElement>('cursor-point-halo'), q<SVGCircleElement>('cursor-point')],
+    callout: q<SVGGElement>('cursor-readout'), back: q<SVGRectElement>('cursor-back'),
+  };
+}
+
+interface CursorPaint extends Pick<CalloutPlacementInput, 'bounds' | 'ceilingSamples' | 'preferredSide' | 'touchMode'> {
+  readonly x: number;
+  readonly y: number;
+  /** The crosshair's reach: `top` to `bottom` and `left` to `right`. */
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+  /** The Top-of-Lift ring's y, or null to hide it. */
+  readonly tolY: number | null;
+  /** Paints the callout once the cursor shows, and returns its size. */
+  readonly paintCallout: () => { readonly width: number; readonly height: number };
+}
+
+/** Paints the cursor at (`x`, `y`) and places its callout inside `bounds`, smaller on a narrow chart; returns the side it took. */
+export function paintCursor(parts: ReturnType<typeof cursorParts>, at: CursorPaint): CalloutHorizontalSide {
+  const { x, y, bounds } = at;
+  for (const line of parts.verticals) setSvgNumbers(line, { x1: x, x2: x, y1: at.top, y2: at.bottom });
+  for (const line of parts.horizontals) setSvgNumbers(line, { x1: at.left, x2: at.right, y1: y, y2: y });
+  for (const point of parts.points) setSvgNumbers(point, { cx: x, cy: y });
+  if (at.tolY !== null) setSvgNumbers(parts.tolRing, { cx: x, cy: at.tolY });
+  parts.tolRing?.setAttribute('visibility', at.tolY === null ? 'hidden' : 'visible');
+  parts.group?.setAttribute('visibility', 'visible');
+  const painted = at.paintCallout(), padding = 4, span = Math.max(0, bounds.right - bounds.left), scale = span > 0 && span < 336 ? 0.9 : 1;
+  const width = Math.min(painted.width * scale, Math.max(0, span - padding * 2));
+  if (width / scale < painted.width) setSvgNumbers(parts.back, { width: width / scale });
+  const placed = placeWindgramCallout({ ...at, cursorX: x, cursorY: y, width, height: painted.height * scale });
+  parts.callout?.setAttribute('transform', `translate(${fmt(placed.x)} ${fmt(placed.y)})${scale === 1 ? '' : ` scale(${scale})`}`);
+  return placed.side;
 }
