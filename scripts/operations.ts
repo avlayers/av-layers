@@ -6,7 +6,7 @@ import { getProduct } from '@av/contracts/models';
 import { MAX_FORECAST_SHARDS, readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { workflowAuthority } from '../apps/batch/src/authority.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
-import { assertCurrentMain, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, assertPublishableRevision, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { availableModels, readResponseBytes, retryProbe, validateApiBaseUrl, verifyApiDeployment, type RetryOptions } from './smoke-api.js';
 
@@ -159,8 +159,10 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env): Promi
 
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
-  // Frozen work keeps its plan revision; publication still checks current main.
+  // Frozen work keeps its plan revision; publication still checks current main. Terrain and planning start from a revision
+  // that builds what main would build, so a merge that leaves producer paths alone does not cancel a run that was queued.
   if (command === 'forecast-shard' || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
+  else if (command === 'forecast-terrain' || command === 'forecast-plan') await assertPublishableRevision();
   else await assertCurrentMain();
   if (command === 'forecast-shard') {
     const config = validateShardEnvironment(process.env);

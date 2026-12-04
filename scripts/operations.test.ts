@@ -11,7 +11,7 @@ import { workflowAuthority } from '../apps/batch/src/authority.js';
 import { MAX_FORECAST_SHARDS, readBuildPlan } from '../apps/batch/src/parallel.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { assertCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, assertPublishableRevision, planForecast, runForecastShard } from './publication-workflow.js';
 import { forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
@@ -24,7 +24,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
-vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
+vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), assertPublishableRevision: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
   process.nextTick(() => child.emit('close', 0));
@@ -82,8 +82,19 @@ it('admits explicit forecast commands and bounded worker identities', () => {
   for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard']) expect(() => validateOperationInputs(command, { ...base, SHARD_ID: '0', RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
 });
 
-it.each(['forecast-terrain', 'forecast-plan', 'forecast', 'deploy', 'maintenance'])(
-  'requires current main before new work, resume, deployment or maintenance: %s', async command => {
+it.each(['forecast-terrain', 'forecast-plan'])('requires a revision that builds what main builds before new work: %s', async command => {
+  stubEnv({ ...base, RESUME_RUN_ID: undefined });
+  vi.mocked(assertCurrentMain).mockReset();
+  vi.mocked(assertPublishableRevision).mockReset().mockRejectedValueOnce(new Error('superseded'));
+  try {
+    await expect(runOperation(command)).rejects.toThrow('superseded');
+    expect(assertPublishableRevision).toHaveBeenCalledOnce();
+    expect(assertCurrentMain).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); vi.mocked(assertPublishableRevision).mockReset(); }
+});
+
+it.each(['forecast', 'deploy', 'maintenance'])(
+  'requires current main before resume, deployment or maintenance: %s', async command => {
     stubEnv({ ...base, ACTION: 'cleanup', RESUME_RUN_ID: command === 'forecast' ? '100' : undefined });
     vi.mocked(assertCurrentMain).mockReset().mockRejectedValueOnce(new Error('superseded'));
     try {

@@ -351,13 +351,57 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  it('shares three attempts across a transient HTTP error and an interrupted body', async () => {
+  const quick = { stallMs: 50, timeoutMs: 2_000, backoffMs: 1 };
+  it('shares its attempts across a transient HTTP error and an interrupted body', async () => {
     const fetchImpl = vi.fn(syntheticFetch()).mockResolvedValueOnce(new Response('busy', { status: 503 }))
       .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('connection reset')); } })));
-    const session = await open(shortProfile, { fetchImpl });
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
     await session.acquire(4);
     expect(session.stats.retries).toBe(2);
     expect(fetchImpl.mock.calls.slice(0, 3).map(([url]) => url)).toEqual(Array(3).fill(fetchImpl.mock.calls[0][0]));
+  });
+
+  /** Like fetch, a body that sends its bytes in `parts` chunks `gapMs` apart (or goes silent after one when `stall`) and errors on abort. */
+  function trickle(bytes: Uint8Array, parts: number, gapMs: number, signal: AbortSignal, stall = false): Response {
+    const size = Math.ceil(bytes.byteLength / parts);
+    let sent = 0;
+    return new Response(new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sent) await new Promise<void>((accept, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          if (!stall) setTimeout(accept, gapMs);
+        });
+        controller.enqueue(bytes.subarray(sent, sent + size));
+        sent += size;
+        if (sent >= bytes.byteLength) controller.close();
+      }
+    }));
+  }
+  const hsurf = (url: string) => request(url).field === 'HSURF';
+
+  it('keeps a slow read that is still sending bytes and retries one that stalls', async () => {
+    const good = syntheticFetch();
+    let stalls = 0;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (!hsurf(url)) return good(input, init);
+      const bytes = new Uint8Array(await (await good(input, init)).arrayBuffer());
+      // Four 30 ms gaps outlast the 50 ms stall limit in total but never between chunks.
+      return trickle(bytes, 5, 30, init!.signal!, stalls++ === 0);
+    };
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    expect(stalls).toBe(2);
+    expect(session.stats.retries).toBe(1);
+  });
+
+  it('names the object after five failed tries', async () => {
+    const good = syntheticFetch();
+    let tries = 0;
+    const fetchImpl: typeof fetch = async (input, init) => hsurf(String(input)) ? (tries++, new Response('busy', { status: 503 })) : good(input, init);
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await expect(session.acquire(4)).rejects.toThrow(/Split GRIB object https:\/\/\S+HSURF\S+ failed after 5 tries: Error: HTTP 503/);
+    expect(tries).toBe(5);
   });
 
   it('fails a permanent HTTP status once and preserves an unrelated cache filesystem error', async () => {
