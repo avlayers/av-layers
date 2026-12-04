@@ -119,10 +119,8 @@ export function buildInversionAndCloudDeckPaths(args: {
         plotBottom,
         leftBound,
         rightBound,
-        banding: {
-          breakpoints: [0, 0.5],
-          classNames: ['', 'wg-inversion-weak', 'wg-inversion-strong'],
-        },
+        thresholds: [0, 0.5],
+        classNames: ['wg-inversion-weak', 'wg-inversion-strong'],
       })
     : {};
 
@@ -247,10 +245,8 @@ export function buildInversionAndCloudDeckPaths(args: {
         plotBottom,
         leftBound,
         rightBound,
-        banding: {
-          breakpoints: [CLOUD_SCT_RH_PERCENT, CLOUD_BKN_RH_PERCENT, CLOUD_RH_THRESHOLD_PERCENT],
-          classNames: ['', 'wg-cloud-deck-sct', 'wg-cloud-deck-bkn', 'wg-cloud-deck-ovc'],
-        },
+        thresholds: [CLOUD_SCT_RH_PERCENT, CLOUD_BKN_RH_PERCENT, CLOUD_RH_THRESHOLD_PERCENT],
+        classNames: ['wg-cloud-deck-sct', 'wg-cloud-deck-bkn', 'wg-cloud-deck-ovc'],
       })
     : {};
 
