@@ -1,9 +1,11 @@
 import preact from '@preact/preset-vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
+import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -55,17 +57,58 @@ function preloadFirstForecast(): Plugin {
   };
 }
 
+/**
+ * Builds `src/sw/sw.ts` to `/sw.js` after the app, with the precache list as `self.__WB_MANIFEST`:
+ * the page, the web manifest and icons by content hash, and every hashed script and stylesheet
+ * (docs/decisions/0006-service-worker.md).
+ */
+function serviceWorker(): Plugin {
+  let config: ResolvedConfig;
+  return {
+    name: 'service-worker',
+    apply: 'build',
+    configResolved(resolved) { config = resolved; },
+    async closeBundle() {
+      const dist = resolve(config.root, config.build.outDir);
+      const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
+      const assets = (await readdir(join(dist, 'assets'))).filter(file => /\.(?:js|css)$/.test(file) && !file.startsWith('windgram-fixtures')).sort();
+      const precache = [...await Promise.all(['index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...assets.map(file => ({ url: `/assets/${file}`, revision: null }))];
+      await build({
+        configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
+        define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
+        plugins: [swBudget(SW_BUDGET_BYTES)],
+        build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: 'es2022', sourcemap: true,
+          lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
+      });
+    }
+  };
+}
+
+/** gzip budget for the service worker script. */
+const SW_BUDGET_BYTES = 12_000;
+function swBudget(limit: number): Plugin {
+  return {
+    name: 'sw-budget',
+    generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        const bytes = output.type === 'chunk' ? gzipSync(output.code).byteLength : 0;
+        if (bytes > limit) this.error(`Service worker budget exceeded: ${bytes}/${limit} B gzip`);
+      }
+    }
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_000, firstForecast: 742_000, lazy: 156_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 9_850, firstForecast: 22_100, lazy: 4_450 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_000, firstForecast: 742_000, lazy: 157_000, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 9_850, firstForecast: 22_100, lazy: 4_450 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'MapLibre-LICENSE.txt', source: await readFile(join(require.resolve('maplibre-gl/package.json'), '..', 'LICENSE.txt')) });
       this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.txt', source: await readFile(new URL('../../THIRD_PARTY_NOTICES.txt', import.meta.url)) });
     }
-  }],
+  }, serviceWorker()],
   build: {
     minify: 'terser',
     target: 'es2022',

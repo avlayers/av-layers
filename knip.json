@@ -41,6 +41,7 @@
       "entry": [
         "src/index.tsx",
         "src/windgram-fixtures.ts",
+        "src/sw/sw.ts",
         "src/features/raster/tile-remap.worker.ts",
         "bench.ts",
         "lift-map-check.ts"
