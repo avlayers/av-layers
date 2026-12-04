@@ -359,6 +359,15 @@ it('sets edge cache revalidation on frame descriptors and validates multi-tile c
   for (const spans of ['', 'wind', 'wind:2-1', 'lifts-2:0', 'wind:0;fine:0', Array.from({ length: 33 }, () => 'wind:0').join()]) expect((await call(`${base}/pack?spans=${spans}`)).status, spans).toBe(400);
   expect((await call(`${base}/pack`)).status).toBe(400);
   expect((await call(`${base}/pack?spans=wind:0&x=1`)).status).toBe(400);
+  // Spans of one shard that lie apart are joined as asked, in either order, and a repeated chunk repeats.
+  const one = async (tile: number) => { const res = await call(`${base}/overview-2/${tile}`); expect(res.status, `overview ${tile}`).toBe(200); return [...new Uint8Array(await res.arrayBuffer())]; };
+  const apart = await call(`${base}/pack?spans=overview-2:0,overview-2:2-3,overview-2:1,overview-2:1`);
+  expect(apart.status, await apart.clone().text()).toBe(200);
+  expect(new Uint8Array(await apart.arrayBuffer())).toEqual(Uint8Array.from([...await one(0), ...await one(2), ...await one(3), ...await one(1), ...await one(1)]));
+  // Tiles 0 and 2 to 3 came in one read of the shard, and each lone tile in its own.
+  const fresh = serving(), ranges = fresh.get.mock.calls;
+  expect((await fresh.app.fetch(apiRequest(`${base}/pack?spans=overview-2:0,overview-2:2-3,overview-2:1`, {}, { ip: '192.0.2.10' }), workerEnv({ get: fresh.get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' }), ctx)).status).toBe(200);
+  expect(ranges.filter(([key, options]) => String(key).endsWith('overview-2-0.bin') && options?.range).length).toBe(2);
   // An absent chunk fails the whole pack.
   expect((await call(`${base}/pack?spans=wind:0,wind:511`)).status).toBe(404);
   for (const path of [`${base}/lift-02/0`, `${base}/lift-0/0`, `${base}/lifts-2/0`, `${base}/wind/511-512`, `${runs}/data/${'f'.repeat(129)}`]) {

@@ -127,42 +127,56 @@ export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry,
   return bytes.length ? bytes.slice() : differ();
 }
 
-/** The bytes the chunk spans of one frame hold together, from the frame's descriptor alone; 404 for a span the frame lacks. */
-export async function windSpanBytes(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, spans: ReadonlyArray<{ kind: string; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<number> {
-  const { parts } = await loadFrame(bucket, m, entry, frame, ctx, signal);
+/** The bytes the chunk spans of one frame hold together and each span's chunk size, from the frame's descriptor alone; 404 for a span the frame lacks. */
+export async function windSpanBytes(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, spans: ReadonlyArray<{ kind: string; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<{ bytes: number; chunkBytes: number[] }> {
+  const { parts } = await loadFrame(bucket, m, entry, frame, ctx, signal), chunkBytes: number[] = [];
   let bytes = 0;
   for (const { kind, start, count } of spans) {
     const shard = parts.get(kind)?.[Math.floor(start / WIND_INDEX_ENTRIES)];
     if (!shard || start % WIND_INDEX_ENTRIES + count > shard.count) return fail(404, 'unknown-resource', 'Unknown wind chunk');
-    bytes += count * (shard.bytes / shard.count);
+    chunkBytes.push(shard.bytes / shard.count);
+    bytes += count * chunkBytes.at(-1)!;
   }
-  return bytes;
+  return { bytes, chunkBytes };
 }
 
 export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, tile: number, ctx: WaitContext, signal: AbortSignal, count = 1): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
+  return windSpans(bucket, m, entry, frame, kind, [{ start: tile, count }], ctx, signal);
+}
+
+/**
+ * Chunk spans of one shard, ascending and apart, read from R2 as one range and joined in order. Only the chunks asked
+ * for are verified and returned; the bytes between them are read and dropped.
+ */
+export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, spans: ReadonlyArray<{ start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
   const { parts, prefix } = await loadFrame(bucket, m, entry, frame, ctx, signal);
-  const page = Math.floor(tile / WIND_INDEX_ENTRIES), index = tile % WIND_INDEX_ENTRIES, shard = parts.get(kind)?.[page];
-  if (!shard || count < 1 || index + count > shard.count) return fail(404, 'unknown-resource', 'Unknown wind chunk');
-  const chunkBytes = shard.bytes / shard.count, offset = index * chunkBytes, length = count * chunkBytes;
+  const first = spans[0]!, last = spans.at(-1)!, page = Math.floor(first.start / WIND_INDEX_ENTRIES), shard = parts.get(kind)?.[page];
+  const base = page * WIND_INDEX_ENTRIES, from = first.start - base, to = last.start + last.count - base;
+  if (!shard || to > shard.count || spans.some((span, i) => span.count < 1 || span.start < (i ? spans[i - 1]!.start + spans[i - 1]!.count : base))) return fail(404, 'unknown-resource', 'Unknown wind chunk');
+  const chunkBytes = shard.bytes / shard.count, offset = from * chunkBytes, length = (to - from) * chunkBytes;
   if (length > WIND_SPAN_MAX_BYTES) return fail(400, 'invalid-parameter', 'Wind chunk span exceeds byte budget');
   const indexes = await verified(bucket, `${prefix}/map-data/${frame}/${kind}-${page}.idx`, { bytes: shard.count * 32, sha256: shard.indexSha256 }, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, signal);
-  const expected = Array.from({ length: count }, (_, k) => hexSlice(indexes, (index + k) * 32, (index + k + 1) * 32));
+  const wanted = spans.flatMap(span => Array.from({ length: span.count }, (_, k) => span.start - base + k));
+  const expected = wanted.map(index => hexSlice(indexes, index * 32, (index + 1) * 32));
   const key = `${prefix}/map-data/${frame}/${kind}-${page}.bin`;
-  const bytes = await binaryRead(bucket, JSON.stringify(['wind-range', key, shard.sha256, shard.bytes, offset, length, expected]), async ownerSignal => {
+  const bytes = await binaryRead(bucket, JSON.stringify(['wind-range', key, shard.sha256, shard.bytes, offset, length, wanted, expected]), async ownerSignal => {
     const object = await getR2Object(bucket, key, ctx, { range: { offset, length } });
     if (!object || !('body' in object)) return fail(503, 'publication-incomplete', 'Wind shard missing');
     if (object.size !== shard.bytes || object.customMetadata?.sha256 !== shard.sha256 || !object.range || !('offset' in object.range) || object.range.offset !== offset || !('length' in object.range) || object.range.length !== length) {
       void object.body.cancel().catch(() => {}); return fail(503, 'publication-invalid', 'Wind shard range mismatch');
     }
-    const result = await readObjectBytes(object, length, true, ctx, ownerSignal);
-    if (result.length !== length) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
-    for (let k = 0; k < count; k++) {
-      if (await sha256Hex(result.subarray(k * chunkBytes, (k + 1) * chunkBytes)) !== expected[k]) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
+    const read = await readObjectBytes(object, length, true, ctx, ownerSignal);
+    if (read.length !== length) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
+    const result = new Uint8Array(wanted.length * chunkBytes);
+    for (const [k, index] of wanted.entries()) {
+      const chunk = read.subarray((index - from) * chunkBytes, (index - from + 1) * chunkBytes);
+      if (await sha256Hex(chunk) !== expected[k]) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
+      result.set(chunk, k * chunkBytes);
     }
     ownerSignal.throwIfAborted();
     return result;
   }, ctx, signal);
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
-  return Object.assign(bytes.slice(), { etag: count === 1 ? expected[0]! : `${shard.sha256}-${tile}-${tile + count - 1}` });
+  return Object.assign(bytes.slice(), { etag: wanted.length === 1 ? expected[0]! : `${shard.sha256}-${first.start}-${last.start + last.count - 1}` });
 }
