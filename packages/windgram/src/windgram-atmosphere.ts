@@ -60,6 +60,24 @@ export function omegaToVerticalVelocityMps(
   return Number.isFinite(w) ? w : null;
 }
 
+/**
+ * Drawn wave velocity (m/s) of one level: NaN without omega, 0 inside the thermal column,
+ * in unstable air or in light or missing wind, otherwise w from omega.
+ */
+export function waveVelocityMps(
+  level: PublishedForecastHour['levels'][number] & { heightM: number },
+  thermalCeilingM: number,
+  lapseNodes: readonly FieldNode[],
+): number {
+  if (level.omegaPaS === null || !Number.isFinite(level.omegaPaS)) return NaN;
+  if (level.heightM <= thermalCeilingM + 20) return 0;
+  const localLapse = lapseNodes.length ? sampleHeight(lapseNodes, level.heightM) : null;
+  if (localLapse === null || !Number.isFinite(localLapse) || localLapse <= WAVE_MIN_LAPSE_C_PER_1000FT) return 0;
+  const wind = windFromComponents(finiteScalar(level.uWindMps), finiteScalar(level.vWindMps));
+  if (wind.speedMps === null || mpsToKnots(wind.speedMps) < WAVE_MIN_WIND_KT) return 0;
+  return omegaToVerticalVelocityMps(level.omegaPaS, level.temperatureC, level.pressureHpa, level.heightM) ?? NaN;
+}
+
 /** Clips an ordered altitude field to `scale` bounds and projects heights into pixel offsets from plot bottom. */
 function clipFieldNodesToScale(
   source: readonly FieldNode[],
@@ -137,28 +155,7 @@ export function buildInversionAndCloudDeckPaths(args: {
     const rawNodes = src.levels
       .filter((l): l is typeof l & { heightM: number } => l.heightM !== null && Number.isFinite(l.heightM))
       .sort((a, b) => a.heightM - b.heightM)
-      .map(l => {
-        if (l.omegaPaS === null || !Number.isFinite(l.omegaPaS)) {
-          return { altitudeM: l.heightM, value: NaN };
-        }
-        if (l.heightM <= thermalCeilingM + 20) {
-          return { altitudeM: l.heightM, value: 0 };
-        }
-        const localLapse = lapseNodes.length ? sampleHeight(lapseNodes, l.heightM) : null;
-        if (localLapse === null || !Number.isFinite(localLapse) || localLapse <= WAVE_MIN_LAPSE_C_PER_1000FT) {
-          return { altitudeM: l.heightM, value: 0 };
-        }
-        const levelWind = windFromComponents(finiteScalar(l.uWindMps), finiteScalar(l.vWindMps));
-        const speedKt = levelWind.speedMps === null ? null : mpsToKnots(levelWind.speedMps);
-        if (speedKt === null || speedKt < WAVE_MIN_WIND_KT) {
-          return { altitudeM: l.heightM, value: 0 };
-        }
-        const w = omegaToVerticalVelocityMps(l.omegaPaS, l.temperatureC, l.pressureHpa, l.heightM);
-        return {
-          altitudeM: l.heightM,
-          value: w === null ? NaN : w,
-        };
-      });
+      .map(l => ({ altitudeM: l.heightM, value: waveVelocityMps(l, thermalCeilingM, lapseNodes) }));
     const nodes = withHeightGaps(rawNodes, gaps, altitudeM => ({ altitudeM, value: NaN }));
     return nodes.length ? { nodes, gaps } : null;
   });
