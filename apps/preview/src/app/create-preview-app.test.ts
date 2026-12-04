@@ -44,6 +44,7 @@ vi.mock('../features/lazy', () => ({
   },
   createWindControls: (_host: unknown, options: WindControlsOptions) => { mocks.windControls = options; return { state: { visible: false }, setUnits() {}, setStatus() {}, setQuality() {}, setState() {}, destroy() {} }; }
 }));
+vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {}, dispose() {} }) }));
 vi.mock('../features/map/map-controller', () => ({
   createMap: () => map,
   createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),

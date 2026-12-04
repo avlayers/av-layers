@@ -20,36 +20,30 @@ export function removeStyle(map: MapLibreMap, layers: readonly string[], sources
 
 /** Inserts vector weather lines above roads, borders, and weather rasters, and below airport, peak, and place labels. */
 export function weatherContourBeforeId(map: MapLibreMap): string | undefined {
-  if (typeof map.getLayer === 'function') {
-    if (map.getLayer(FIRST_VECTOR_SYMBOL_ID)) return FIRST_VECTOR_SYMBOL_ID;
-    if (map.getLayer(FALLBACK_SYMBOL_ID)) return FALLBACK_SYMBOL_ID;
-  }
+  if (map.getLayer(FIRST_VECTOR_SYMBOL_ID)) return FIRST_VECTOR_SYMBOL_ID;
+  if (map.getLayer(FALLBACK_SYMBOL_ID)) return FALLBACK_SYMBOL_ID;
   return windInsertBefore(map);
 }
 
 /** Inserts the raster storm cuff (`av-rain-cuff`) above thermal lift and cloud decks, and below vector waterways, roads, borders, and labels. */
 export function rainCuffBeforeId(map: MapLibreMap): string | undefined {
-  if (typeof map.getLayer === 'function' && map.getLayer(FIRST_VECTOR_LINE_ID)) {
-    return FIRST_VECTOR_LINE_ID;
-  }
+  if (map.getLayer(FIRST_VECTOR_LINE_ID)) return FIRST_VECTOR_LINE_ID;
   return weatherContourBeforeId(map);
 }
 
 /** Inserts flying-site dots and names above weather contours and airfield labels, and below peak and place labels. */
 export function sitesBeforeId(map: MapLibreMap): string | undefined {
-  if (typeof map.getLayer === 'function' && map.getLayer(FIRST_PEAK_LABEL_ID)) return FIRST_PEAK_LABEL_ID;
+  if (map.getLayer(FIRST_PEAK_LABEL_ID)) return FIRST_PEAK_LABEL_ID;
   return weatherContourBeforeId(map);
 }
 
 /** Inserts raster cloud cover (`av-sky-clouds`) after `av-hillshade-top` and before `av-rain-cuff`, vector lines, and labels. */
 export function cloudRasterBeforeId(map: MapLibreMap): string | undefined {
-  if (typeof map.getLayer === 'function') {
-    if (map.getLayer(RAIN_CUFF_LAYER_ID)) return RAIN_CUFF_LAYER_ID;
-    if (map.getLayer(FIRST_VECTOR_LINE_ID)) return FIRST_VECTOR_LINE_ID;
-    const contourAnchor = weatherContourBeforeId(map);
-    if (contourAnchor) return contourAnchor;
-    if (map.getLayer(WEATHER_CEILING_ID)) return undefined;
-  }
+  if (map.getLayer(RAIN_CUFF_LAYER_ID)) return RAIN_CUFF_LAYER_ID;
+  if (map.getLayer(FIRST_VECTOR_LINE_ID)) return FIRST_VECTOR_LINE_ID;
+  const contourAnchor = weatherContourBeforeId(map);
+  if (contourAnchor) return contourAnchor;
+  if (map.getLayer(WEATHER_CEILING_ID)) return undefined;
   return seamInsertBefore(map);
 }
 
@@ -60,7 +54,6 @@ export function isobarLabelBeforeId(map: MapLibreMap): string | undefined {
 
 /** Returns true if MapLibre's `ImageSource` still holds an un-uploaded reference to `bitmap`. */
 export function isBitmapPendingOnImageSource(map: MapLibreMap, sourceId: string, bitmap: ImageBitmap): boolean {
-  if (typeof map.getSource !== 'function') return false;
   const src = map.getSource(sourceId) as ImageSourceInternal | undefined;
   if (!src) return false;
   return src.image === bitmap && src._imageDirty !== false;

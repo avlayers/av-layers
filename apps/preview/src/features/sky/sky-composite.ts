@@ -100,7 +100,7 @@ export class SkyComposite implements MapChannel {
     this.rainVisible = options.rainVisible;
     this.isobarsVisible = options.isobarsVisible;
 
-    this.supported = typeof map.addSource === 'function' && typeof map.getStyle === 'function' && canRemapTiles();
+    this.supported = canRemapTiles();
     this.sampler = new SynopticSampler(api);
     this.clouds = new CloudLayerController(map, this.supported);
     this.isobars = new IsobarLayerController(map);
@@ -290,7 +290,7 @@ export class SkyComposite implements MapChannel {
     this.warmTimer = setTimeout(() => {
       this.warmTimer = null;
       if (this.disposed || this.peeking || this.build !== build || this.frame !== frame) return;
-      if (this.map.isMoving?.()) return;
+      if (this.map.isMoving()) return;
       const raw = rawMapViewBounds(this.map);
       if (this.cloudsVisible || this.isobarsVisible) {
         this.sampler.warmHorizon(build, frame, raw, {

@@ -1,8 +1,8 @@
 import type { GeoPoint } from '@av/client';
 
 interface ProjectableMap {
-  project?(lngLat: [number, number]): { x: number; y: number };
-  getContainer(): unknown;
+  project(lngLat: [number, number]): { x: number; y: number };
+  getContainer(): Pick<HTMLElement, 'append'>;
 }
 
 export interface PointMarker {
@@ -18,22 +18,19 @@ export function createPointMarker(map: ProjectableMap, doc: Document = document)
   let marker: HTMLElement | null = null;
   let disposed = false;
 
-  const ensureElement = (): HTMLElement | null => {
+  const ensureElement = (): HTMLElement => {
     if (marker) return marker;
-    const container = map.getContainer() as { append?: (...nodes: Node[]) => void } | null;
-    if (!container || typeof container.append !== 'function' || typeof doc.createElement !== 'function') return null;
     const dot = doc.createElement('div');
     dot.className = 'point-marker';
     dot.setAttribute('aria-hidden', 'true');
-    container.append(dot);
+    map.getContainer().append(dot);
     marker = dot;
     return dot;
   };
 
   const sync = (): void => {
-    if (disposed || !point || typeof map.project !== 'function') return;
+    if (disposed || !point) return;
     const dot = ensureElement();
-    if (!dot) return;
     const projected = map.project(point);
     if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) return;
     const x = Math.round(projected.x * 10) / 10;

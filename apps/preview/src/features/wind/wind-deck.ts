@@ -154,11 +154,11 @@ export class WindDeck {
 
   private readonly ensureAttached = (): void => {
     if (this.destroyed || !this.attached || !this.deck.interleaved) return;
-    if (!this.map.isStyleLoaded?.()) return;
+    if (!this.map.isStyleLoaded()) return;
     const beforeId = windInsertBefore(this.map);
     const groupId = beforeId ? `deck-maplibre-layer-group-before:${beforeId}` : 'deck-maplibre-layer-group-last';
     const hasContent = this.options.visible && !!(this.prepared || this.field);
-    if (hasContent && !this.map.getLayer?.(groupId) && !this.map.getLayer?.('deck-maplibre-layer-group-last')) {
+    if (hasContent && !this.map.getLayer(groupId) && !this.map.getLayer('deck-maplibre-layer-group-last')) {
       this.renderedEmpty = false;
       this.render();
     }
