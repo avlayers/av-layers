@@ -55,8 +55,8 @@ describe('bounded per-frame raster workers', () => {
     }
     const sparse = { grid: mask.grid, tiles: mask.tiles, maxZoom: mask.maxZoom, coverage };
     const denseRaster = createRenderer(mask, { rasterWorkers: 0 }), sparseRaster = createRenderer(sparse, { rasterWorkers: 0 });
-    const expected = denseRaster.renderTileRgba(field, targets[0].layer, 0, 0, 0);
-    expect(sparseRaster.renderTileRgba(packed, targets[0].layer, 0, 0, 0)).toEqual(expected);
+    const expected = denseRaster.renderTilePixels(field, targets[0].layer, 0, 0, 0).rgba;
+    expect(sparseRaster.renderTilePixels(packed, targets[0].layer, 0, 0, 0).rgba).toEqual(expected);
     const pool = await createRasterPool(sparse, [{ field: packed, layer: targets[0].layer }], { workers: 1, geometryCacheBytes: 120_000, maxPending: 1 });
     try {
       expect(pool.sharedInputBytes).toBe(137);
@@ -79,7 +79,7 @@ describe('bounded per-frame raster workers', () => {
     try {
       expect(pool.copiedInputBytes).toBe(0);
       values.fill(5); flags.fill(0);
-      const expected = createRenderer(sparse, { rasterWorkers: 0 }).renderTileRgba(packed, targets[0].layer, 0, 0, 0);
+      const expected = createRenderer(sparse, { rasterWorkers: 0 }).renderTilePixels(packed, targets[0].layer, 0, 0, 0).rgba;
       expect((await pool.render(0, 0, 0, 0, 0)).rgba).toEqual(expected);
     } finally { await pool.close(); }
   }, 20_000);
@@ -121,7 +121,7 @@ describe('bounded per-frame raster workers', () => {
     const archive = await openArchive(path);
     try {
       const encoded = await archive.reader.getZxy(0, 0, 0);
-      expect(Buffer.from((await decodeWebp(new Uint8Array(encoded!.data))).data)).toEqual(Buffer.from(createRenderer(mask, { rasterWorkers: 0 }).renderTileRgba(targets[0].field, targets[0].layer, 0, 0, 0)));
+      expect(Buffer.from((await decodeWebp(new Uint8Array(encoded!.data))).data)).toEqual(Buffer.from(createRenderer(mask, { rasterWorkers: 0 }).renderTilePixels(targets[0].field, targets[0].layer, 0, 0, 0).rgba));
     } finally { await archive.close(); }
   }, 20_000);
 
@@ -159,7 +159,7 @@ describe('bounded per-frame raster workers', () => {
         for (const tile of [...expectedTiles(mask, 0), ...expectedTiles(mask, 1)]) {
           const encoded = await source.reader.getZxy(tile.z, tile.x, tile.y);
           expect(encoded).toBeDefined();
-          const actual = (await decodeWebp(new Uint8Array(encoded!.data))).data, expected = inline.renderTileRgba(target.field, target.layer, tile.z, tile.x, tile.y);
+          const actual = (await decodeWebp(new Uint8Array(encoded!.data))).data, expected = inline.renderTilePixels(target.field, target.layer, tile.z, tile.x, tile.y).rgba;
           expect(Buffer.from(actual).equals(Buffer.from(expected)), `${target.layer}/${tile.z}/${tile.x}/${tile.y}`).toBe(true);
         }
       } finally { await source.close(); }
@@ -173,7 +173,7 @@ describe('bounded per-frame raster workers', () => {
   it('keeps worker lift interpolation identical to inline for step and linear-rgb modes', async () => {
     const { mask, targets } = fixture(), target = targets[0];
     await Promise.all((['step', 'linear-rgb'] as const).map(async mode => {
-      const inline = createRenderer(mask, { rasterWorkers: 0, liftInterpolation: mode }).renderTileRgba(target.field, target.layer, 1, 0, 0);
+      const inline = createRenderer(mask, { rasterWorkers: 0, liftInterpolation: mode }).renderTilePixels(target.field, target.layer, 1, 0, 0).rgba;
       const pool = await createRasterPool(mask, [target], { workers: 1, geometryCacheBytes: 120_000, maxPending: 1, liftInterpolation: mode });
       try {
         const result = await pool.render(0, 0, 1, 0, 0);
