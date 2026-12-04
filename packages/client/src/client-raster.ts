@@ -168,6 +168,13 @@ function createProtocol(baseUrl: string, options: RasterTileOptions, sourceRegis
     }
     return lease;
   }
+  /** Drops cached tiles until a first tile reserve fits, when dropping them can make it fit. */
+  function makeRoom(budget: PreparationBudget, priority: RequestPriority): void {
+    const free = (priority === 'foreground' ? budget.limit : budget.backgroundLimit) - budget.used;
+    if (free < INITIAL_TILE_RESERVE && free + cachedBytes >= INITIAL_TILE_RESERVE) {
+      while (cache.size && !budget.canReserve(INITIAL_TILE_RESERVE, priority)) dropCache(cache.keys().next().value!);
+    }
+  }
   function activePrefetches(): number {
     let count = 0;
     for (const task of active) if (!interactive(task)) count++;
@@ -303,23 +310,12 @@ function createProtocol(baseUrl: string, options: RasterTileOptions, sourceRegis
       try {
         try {
         if (options.request) {
-          if (options.budget && options.budget.limit >= INITIAL_TILE_RESERVE && cache.size) {
-            const priority = foreground ? 'foreground' : 'background';
-            const free = (priority === 'foreground' ? options.budget.limit : options.budget.backgroundLimit) - options.budget.used;
-            if (free < INITIAL_TILE_RESERVE && free + cachedBytes >= INITIAL_TILE_RESERVE) {
-              while (cache.size && !options.budget.canReserve(INITIAL_TILE_RESERVE, priority)) dropCache(cache.keys().next().value!);
-            }
-          }
+          const requestPriority = foreground ? 'foreground' : 'background';
+          if (options.budget && options.budget.limit >= INITIAL_TILE_RESERVE && cache.size) makeRoom(options.budget, requestPriority);
           const handle = options.request({ url: task.url, priority: foreground ? 'foreground' : 'background', kind: 'raster', maxResponseBytes: MAX_TILE_BYTES, init: { redirect: 'error', headers: { accept: 'image/webp' } } });
           task.handle = handle;
-          const cancel = () => handle.cancel(signal.reason), requestPriority = foreground ? 'foreground' : 'background';
-          const release = options.budget?.onRelease(() => {
-            if (handle.started) return;
-            const free = (requestPriority === 'foreground' ? options.budget!.limit : options.budget!.backgroundLimit) - options.budget!.used;
-            if (free < INITIAL_TILE_RESERVE && free + cachedBytes >= INITIAL_TILE_RESERVE) {
-              while (cache.size && !options.budget!.canReserve(INITIAL_TILE_RESERVE, requestPriority)) dropCache(cache.keys().next().value!);
-            }
-          });
+          const cancel = () => handle.cancel(signal.reason), budget = options.budget;
+          const release = budget?.onRelease(() => { if (!handle.started) makeRoom(budget, requestPriority); });
           signal.addEventListener('abort', cancel, { once: true });
           try { response = await handle.response; } finally { release?.(); signal.removeEventListener('abort', cancel); if (response === undefined) task.handle = undefined; }
         } else {
