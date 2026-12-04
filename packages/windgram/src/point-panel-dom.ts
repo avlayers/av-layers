@@ -26,7 +26,7 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const compareBtn = node('button', 'wg-models-btn');
   compareBtn.type = 'button';
   compareBtn.ariaLabel = 'Models';
-  compareBtn.title = 'Models';
+  compareBtn.title = 'Compare models';
   compareBtn.setAttribute?.('data-point-view', 'models');
   compareBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h10M5 18h6"/></svg>';
   compareBtn.hidden = !hasCompare;
