@@ -113,6 +113,12 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   // The stored part is served, as a run not yet whole, and the catalog is stored for it.
   expect([...(await heldBuilds(db, NOW)).builds.values()].map(build => build.held)).toEqual([false]);
   expect(await db.get('meta', 'catalog')).toBeDefined();
+  expect(await (await env.caches.open(buildCache(A))).match(`${API}/v1/models/gfs/latest?expand=manifest`)).toBeDefined();
+  // A newer run published before the download resumes: the part stored of the first stays served until the new run is whole.
+  const newer = network({ buildId: B, fail: url => url.includes('/pack?') });
+  await expect(syncPack({ ...env, fetch: newer.fetchImpl }, pack.id, live)).rejects.toThrow('Failed to fetch');
+  expect((await db.get('packs', pack.id))!.builds.map(build => [build.buildId, build.held])).toEqual([[A, false], [B, false]]);
+  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   const before = seen.length, first = new Set(seen);
   const resumed = network({ buildId: A }), progress: number[] = [];
   const done = await syncPack({ ...env, fetch: resumed.fetchImpl }, pack.id, live, ({ done: count, total }) => progress.push(count / total));

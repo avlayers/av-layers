@@ -194,7 +194,7 @@ function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<
 
 /**
  * Runs the worker answers for, by build id, and the run of each model the device serves. A model with no whole run
- * is served the newest run a download has begun: what is stored of it draws without a connection, hour by hour.
+ * is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
  */
 export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild> }> {
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), packs = await db.getAll('packs'), served = servedBuilds(packs, now);
@@ -203,10 +203,8 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
     builds.set(build.buildId, build);
     if (served.get(build.model) === build.buildId) latest.set(build.model, build);
   }
-  // Of runs begun, the newest cycle.
-  const begun = new Map<string, PackBuild>();
-  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.expiresAtMs > now && !latest.has(build.model) && (begun.get(build.model)?.cycle ?? '') < build.cycle) begun.set(build.model, build);
-  for (const build of begun.values()) { builds.set(build.buildId, build); latest.set(build.model, build); }
+  // Of runs begun, the first: a later one has stored less.
+  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.expiresAtMs > now && !latest.has(build.model)) { builds.set(build.buildId, build); latest.set(build.model, build); }
   return { builds, latest };
 }
 

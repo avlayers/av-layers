@@ -214,7 +214,7 @@ it('serves the stored part of a run still downloading to a model with no whole r
   const state = await heldBuilds(db);
   expect([...state.builds.keys()]).toEqual(['build-a']);
   expect(state.latest.get('gfs')?.buildId).toBe('build-a');
-  // Of two runs begun, the newer cycle; an expired one is no run.
-  await db.put('packs', pack([build({ held: false }), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z', held: false }), build({ buildId: 'build-c', cycle: '2026-12-04T00:00:00.000Z', held: false, expiresAtMs: 1 })]));
-  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-b');
+  // Of two runs begun, the first, which has stored more; an expired one is no run.
+  await db.put('packs', pack([build({ buildId: 'build-c', cycle: '2026-12-03T06:00:00.000Z', held: false, expiresAtMs: 1 }), build({ held: false }), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z', held: false })]));
+  expect([...(await heldBuilds(db)).builds.keys()]).toEqual(['build-a']);
 });
