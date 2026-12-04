@@ -2,9 +2,9 @@
 type Lanes = number | { readonly min: number; readonly max: number; readonly now?: () => number };
 /**
  * How long the pool measures before it changes its lanes, how many it adds or drops, the change in throughput that counts,
- * and how many windows it stays at a count after a step up did not pay.
+ * how many windows it stays at a count after a step up did not pay, and how many items each lane must finish in a window.
  */
-const LANE_WINDOW_MS = 1_000, LANE_STEP = 2, LANE_GAIN = 1.1, LANE_HOLD = 5;
+const LANE_WINDOW_MS = 1_000, LANE_STEP = 2, LANE_GAIN = 1.1, LANE_HOLD = 5, LANE_ITEMS = 4;
 
 /**
  * Runs `work` over `items` in parallel. With a range of lanes it starts at `min` and adds `LANE_STEP` while
@@ -27,7 +27,8 @@ export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSi
       catch (error) { failure ??= { error }; stop.abort(); }
       finished++;
       const elapsed = clock() - windowStart;
-      if (range.max > range.min && elapsed >= LANE_WINDOW_MS) {
+      // A window with few items finished measures noise: on a slow connection it runs on until each lane has finished a few.
+      if (range.max > range.min && elapsed >= LANE_WINDOW_MS && finished >= open * LANE_ITEMS) {
         const rate = finished / elapsed;
         if (grew) {
           // A step up that paid leads to the next; one that did not is taken back, to the count `lastRate` was measured at.
