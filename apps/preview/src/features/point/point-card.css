@@ -74,7 +74,7 @@
   .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
   .point-summary-sub { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
   .point-summary-sub[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
-  .point-hazard { flex: none; margin-left: 2px; padding: 1px 7px; border-radius: var(--av-radius-pill); background: var(--av-hazard); color: var(--av-text-inverse); font-size: 11px; font-weight: 750; white-space: nowrap; }
+  .point-hazard { display: inline-flex; flex: none; align-items: center; margin-left: 2px; padding: 2px 6px; border-radius: var(--av-radius-pill); background: var(--av-hazard); color: var(--av-text-inverse); }
   .point-head-tools { display: flex; gap: 4px; margin-left: auto; }
   .point-close {
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;
@@ -91,9 +91,10 @@
   /* The wind's barb colour on the face, the gust's on the ring: the same swatches as the Windgram's pills. */
   .rose-ring, .rose-face { fill: var(--swatch-bg, var(--av-surface-subtle)); stroke: var(--av-text-faint); }
   .rose-ring[data-hazard] { stroke: var(--av-hazard); stroke-width: 2.5; }
-  .rose-wedge, .rose-north, .rose-num { fill: var(--swatch-ink, var(--av-text)); stroke: var(--swatch-ink, var(--av-text)); }
+  .rose-wedge, .rose-north, .rose-num { fill: var(--swatch-ink, var(--av-text)); }
+  .rose-north { stroke: var(--swatch-ink, var(--av-text)); }
   .rose-wedge { stroke: var(--av-surface); }
-  .rose-num { stroke: none; font-weight: 800; text-anchor: middle; }
+  .rose-num { font-weight: 800; text-anchor: middle; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
   .point-line { display: flex; align-items: center; gap: 5px; height: 20px; overflow: hidden; color: var(--av-text-soft); font-size: 13px; white-space: nowrap; }
   .point-ref, .point-muted { color: var(--av-text-muted); font-size: 11.5px; font-weight: 650; }

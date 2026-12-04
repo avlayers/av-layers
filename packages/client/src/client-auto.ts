@@ -13,7 +13,7 @@ const GLOBE_MIN_LONGITUDE_SPAN = 180;
 /** Minimum viewport degree-area fraction for an off-center regional domain to qualify as covering the camera view. */
 const VIEWPORT_MIN_OVERLAP_FRACTION = 0.15;
 export interface AutoForecastSelection { build: PinnedBuild; frame: FrameLike }
-export interface GlobeView { zoom?: number; west?: number; east?: number }
+interface GlobeView { zoom?: number; west?: number; east?: number }
 
 interface CatalogSelection {
   models: readonly CatalogModelEntry[];
@@ -87,6 +87,7 @@ function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validT
   return candidates;
 }
 
+/** @internal */
 export function selectBestCatalogModel(options: CatalogSelection): string | null {
   return rankCatalogModels(options)[0]?.model.model ?? null;
 }

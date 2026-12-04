@@ -1,19 +1,8 @@
-// Pluggable point forecast view modes and pure multi-day window helpers.
-// Adding a future view mode (e.g. 'scorecard' or 'horizon-strip') only requires
-// registering its ID here and wiring its renderer in point-windgram.ts.
+// Point forecast view modes and pure multi-day window helpers.
 
-export const POINT_VIEW_MODES = ['1d', '3d'] as const;
-export type PointViewMode = (typeof POINT_VIEW_MODES)[number];
+export type PointViewMode = '1d' | '3d';
 export const DEFAULT_POINT_VIEW_MODE: PointViewMode = '3d';
 export const DEFAULT_MULTI_DAY_SPAN = 3;
-
-export function isPointViewMode(value: string | null | undefined): value is PointViewMode {
-  return value === '1d' || value === '3d';
-}
-
-export function resolvePointViewMode(value: string | null | undefined): PointViewMode {
-  return isPointViewMode(value) ? value : DEFAULT_POINT_VIEW_MODE;
-}
 
 const SHORT_WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
 

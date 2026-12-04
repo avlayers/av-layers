@@ -1,6 +1,4 @@
-import { displayedWindSpeed, quantizedBarbSpeed } from '@av/contracts/units';
-
-export { displayedWindSpeed as displayedBarbSpeed, quantizedBarbSpeed };
+import { quantizedBarbSpeed } from '@av/contracts/units';
 
 export interface WindBarbGeometry {
   staff: string;

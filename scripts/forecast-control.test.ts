@@ -7,8 +7,8 @@ import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from '../apps/batch/src/capacity.js
 import { putImmutableReceipt, type ObjectReceipt } from '../apps/batch/src/immutable-upload.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
-import { sha256 } from '../apps/batch/src/validate.js';
-import { TerrainTestStorage } from '../apps/batch/src/terrain/test-fixtures.js';
+import { sha256 } from '../apps/batch/src/local-file.js';
+import { TerrainTestStorage } from '../tests/terrain-fixtures.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, uploadForecastControlPlan } from './forecast-control.js';
 
 class ControlStorage extends TerrainTestStorage {
@@ -24,7 +24,7 @@ class ControlStorage extends TerrainTestStorage {
 }
 
 const testPlan = (groups: number[][]) => ({ model: 'gfs', buildId: '20261111T080000Z-00000000-0000-4000-8000-000000000000',
-  createdAt: new Date().toISOString(), groups }) as BuildPlan;
+  createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 3_600_000).toISOString(), groups }) as BuildPlan;
 
 async function inTemp(prefix: string, run: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), prefix));

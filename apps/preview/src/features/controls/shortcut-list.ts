@@ -16,7 +16,7 @@ export const SHORTCUT_LIST: readonly { readonly keys: string; readonly action: s
   { keys: 'M', action: 'Choose the forecast model', character: true },
   { keys: '[ / ]', action: 'Previous / next map style', character: true },
   { keys: 'P or hold Space', action: 'Peek at bare terrain', character: true },
-  { keys: 'F', action: 'Forecast at the map centre', character: true },
+  { keys: 'F', action: 'Forecast at map centre', character: true },
   { keys: 'X', action: 'Route planner', character: true },
   { keys: 'Ctrl+Z / Delete', action: 'Route: undo / delete point', character: false },
   { keys: '/', action: 'Search launches', character: true },

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { CELL_BYTES, SAMPLE_BLOCK_SIZE, STATUS_OUTSIDE, setBit, sparseCoverageFromDense, sparseCoverageLookup, type RegularLatLonGrid } from '@av/contracts';
 import { packedCellsFromRange, packedRecordsFromRange, profileRecordBytes, readProfileRecord, validateProfileRecord, writeProfileRecord, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES, type GridField } from '@av/forecast';
 import { createShardedSamplePackWriter, mergeShardedSamplePacks, samplePackAssemblyBufferBytes, samplePackWriterBufferBytes, sampleShardKey } from './sample-pack-v5.js';
-import { localPath } from './validate.js';
+import { localPath } from './local-file.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
 const tempRoot = temporaryRoots();

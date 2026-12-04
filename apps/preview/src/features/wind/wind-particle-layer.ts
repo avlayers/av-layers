@@ -62,12 +62,8 @@ export function isSoftwareOrAutomatedRenderer(): boolean {
   return env?.VITE_OFFLINE_FIXTURE === 'true';
 }
 
-/**
- * Particle count, trail length and first-upload prewarm steps for the requested profile.
- * The preview bench imports it in the page to record each variant's own profile.
- * @public
- */
-export function particleProfile(reduced: boolean, numParticles: number, trailSteps = DEFAULT_TRAIL_STEPS): { numParticles: number; trailSteps: number; prewarmSteps: number } {
+/** Particle count, trail length and first-upload prewarm steps for the requested profile. */
+function particleProfile(reduced: boolean, numParticles: number, trailSteps = DEFAULT_TRAIL_STEPS): { numParticles: number; trailSteps: number; prewarmSteps: number } {
   return reduced ? { numParticles: Math.min(numParticles, 64), trailSteps: Math.min(trailSteps, 8), prewarmSteps: 2 } : { numParticles, trailSteps, prewarmSteps: PREWARM_STEPS };
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RAIN_EDGES } from '@av/contracts/layers';
-import { rainContourStrokePair, resolveChannelStyles } from '../map/channel-styles';
-import { MAP_THEMES, THEME_OPTIONS } from '../../themes/registry';
+import { rainContourStrokePair } from './rain-contour-layer';
+import { MAP_THEMES, THEME_OPTIONS, themeOption } from '../../themes/registry';
 import { buildCloudContourGeoJson, renderSmoothCloudRgba } from './cloud-layer';
 import { precipFieldFromRates, samplePrecipMmh } from './precip-field';
 import { RainAnimator } from './rain-animator';
@@ -25,7 +25,7 @@ function rateGrid(size: number, from: number, to: number, rate: (x: number, y: n
 describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud cover & adversarial lifecycle guards', () => {
   it('returns zero active wet cells, no cuff, and an empty contour set when the viewport is dry', () => {
     const field = precipFieldFromRates(new Float32Array(16 * 16), 16, 16, { west: -60, south: -25, east: -45, north: -10 }, 'dry');
-    const cuff = new Uint8ClampedArray(16 * 16 * 4), styles = resolveChannelStyles('classic');
+    const cuff = new Uint8ClampedArray(16 * 16 * 4), styles = themeOption('classic');
     expect(field.maxMmh).toBe(0);
     expect(field.wetIndices.length).toBe(0);
     expect(samplePrecipMmh(field, -52, -16)).toBe(0);
@@ -35,7 +35,7 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
 
   it('short-circuits cuff upload when 100% of crop cells are uniformly inside a rain shield', () => {
     const field = precipFieldFromRates(new Float32Array(24 * 24).fill(SQUALL_MMH), 24, 24, { west: 43, south: 39, east: 46, north: 42 }, 'all-wet');
-    expect(renderRainInnerVignetteRgba(field, resolveChannelStyles('classic'), new Uint8ClampedArray(24 * 24 * 4))).toBe(false);
+    expect(renderRainInnerVignetteRgba(field, themeOption('classic'), new Uint8ClampedArray(24 * 24 * 4))).toBe(false);
   });
 
   it('retires replaced ImageBitmaps only after MapLibre ImageSource finishes uploading', () => {
@@ -68,7 +68,7 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
 
   it('preserves dual-polarity outer casing + inner rim contrast in every theme', () => {
     for (const theme of MAP_THEMES) {
-      const pair = rainContourStrokePair(resolveChannelStyles(theme));
+      const pair = rainContourStrokePair(themeOption(theme));
       expect(pair.haloColor).not.toBe(pair.showerColor);
     }
   });
@@ -88,7 +88,7 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
   it('renders #1 Asymmetric Inner Vignette Cuff strictly inside wet cells while fading to 0% in the storm interior', () => {
     const size = 48, field = precipFieldFromRates(rateGrid(size, 8, 40, () => SQUALL_MMH), size, size, STORM, 'storm');
     const cuff = new Uint8ClampedArray(size * size * 4);
-    expect(renderRainInnerVignetteRgba(field, resolveChannelStyles('classic'), cuff)).toBe(true);
+    expect(renderRainInnerVignetteRgba(field, themeOption('classic'), cuff)).toBe(true);
     expect(cuff[(2 * size + 2) * 4 + 3]).toBe(0);
     expect(cuff[(9 * size + 24) * 4 + 3]!).toBeGreaterThan(45);
     expect(cuff[(24 * size + 24) * 4 + 3]).toBe(0);

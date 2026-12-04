@@ -16,7 +16,7 @@ import {
 import { sampleHeight } from './windgram-sampling.ts';
 import type { WindgramCloud, WindgramView } from './windgram-view.ts';
 
-import type { WindgramReading } from './scene-types.ts';;
+import type { WindgramReading } from './scene-types.ts';
 
 function windShearAtHeight(sample: WindgramView['sampling'][number] | undefined, heightM: number): WindgramReading['windShear'] {
   if (!sample || sample.windU.length < 2 || heightM < sample.windU[0].altitudeM || heightM > sample.windU.at(-1)!.altitudeM) return null;
@@ -104,13 +104,10 @@ function hasWarmLayerAboveSubfreezing(
   return false;
 }
 
-const NON_OMEGA_MODELS = new Set(['gfs', 'icon-eu']);
-
 interface HourInspectorCache {
   readonly cloudsByHour: readonly (readonly WindgramCloud[])[];
   readonly warmLayerByHour: (boolean | undefined)[];
   readonly windShiftByHour: (WindgramReading['surfaceWindShift'] | undefined)[];
-  readonly modelOmitsOmega: boolean;
 }
 
 const inspectorCacheByView = new WeakMap<WindgramView, HourInspectorCache>();
@@ -122,19 +119,10 @@ function getHourInspectorMeta(view: WindgramView, index: number, gustKt: number 
     for (const c of view.clouds) {
       if (c.hourIndex >= 0 && c.hourIndex < grouped.length) grouped[c.hourIndex]!.push(c);
     }
-    const hasViewOmega = view.modelHasAnyOmega ?? view.sourceHours.some(
-      h => h.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS)),
-    );
-    const modelOmitsOmega =
-      !hasViewOmega &&
-      (view.model !== undefined
-        ? NON_OMEGA_MODELS.has(view.model)
-        : view.sourceHours.some(h => h.levels.length > 0));
     cache = {
       cloudsByHour: grouped,
       warmLayerByHour: new Array<boolean | undefined>(view.hours.length),
       windShiftByHour: new Array<WindgramReading['surfaceWindShift'] | undefined>(view.hours.length),
-      modelOmitsOmega,
     };
     inspectorCacheByView.set(view, cache);
   }
@@ -153,7 +141,6 @@ function getHourInspectorMeta(view: WindgramView, index: number, gustKt: number 
     clouds: cache.cloudsByHour[index] ?? [],
     warmLayerAloft,
     surfaceWindShift,
-    modelOmitsOmega: cache.modelOmitsOmega,
   };
 }
 
@@ -238,11 +225,9 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     windShear: windShearAtHeight(sample, z),
     verticalVelocitySource: omega === null ? null : sample?.verticalVelocityPaS.some(n => Math.abs(n.altitudeM - z) < .00001) ? 'model-level' : 'interpolated',
     verticalVelocityUnavailableReason: omega === null
-      ? (hourMeta.modelOmitsOmega
-          ? 'Vertical motion unavailable (not published for this model).'
-          : source?.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))
-            ? 'Vertical motion unavailable at this height.'
-            : 'Vertical motion unavailable for the selected frame and height.')
+      ? (source?.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))
+          ? 'Vertical motion unavailable at this height'
+          : 'Vertical motion unavailable')
       : null,
     surfaceWindSpeedMps: finiteScalar(surface?.windSpeedMps),
     surfaceWindDirectionDeg: finiteScalar(surface?.windDirectionDeg),

@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import z from 'zod';
 import { gridSchema, sameGrid, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SAMPLE_VALUES, parseBoundedJson, sourceIntervalHours, type ModelDefinition } from '@av/contracts';
 import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { forecastSourcePinSchema, type ForecastSourcePin, type ForecastSourceStore } from '../provider.js';
 import { privateUpstreamPrefix, sourceCycle, sourceCycleParts, sourceModelId } from '../source.js';
+import { sha256 } from '../local-file.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/), timestamp = z.iso.datetime();
 const times = z.array(timestamp).min(1).max(MAX_SAMPLE_VALUES);
@@ -22,7 +22,6 @@ const receiptSchema = z.strictObject({
 });
 const latestSchema = z.object({ model_id: z.string(), cycle_partition: z.string(), publish_origin_utc: timestamp, ready_key: z.string() });
 export const COORDINATES = ['time', 'valid_time_unix_s', 'window_start_unix_s', 'window_end_unix_s', 'level', 'y', 'x'] as const;
-const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 export function shardKey(field: typeof contract.fields[number], index: number): string {
   return `${field.name}/c/${field.dims.length === 2 ? '0/0' : field.dims.length === 3 ? `${index}/0/0` : `${index}/0/0/0`}`;

@@ -77,6 +77,14 @@ export function elevationTickMeters(floorM: number, topM: number, system: UnitSy
   return ticks;
 }
 
+/** Signed climb rate: ft/min rounded to 5, or m/s to one decimal. */
+export function formatClimbRate(mps: number, system: UnitSystem): string {
+  const sign = mps < 0 ? '-' : '+';
+  const value = system === 'imperial' ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5 : Math.round(Math.abs(mps) * 10) / 10;
+  const digits = system === 'imperial' ? 0 : 1;
+  return `${value > 0 ? sign : ''}${formatNumber(value, digits)} ${unitLabel('lift', system)}`;
+}
+
 export function formatQuantity(value: number | null | undefined, kind: QuantityKind, digits: number | undefined, system: UnitSystem): string {
   const converted = convertQuantity(value, kind, system);
   if (converted === null) return '—';
@@ -89,4 +97,10 @@ export function gustNoun(semantics: SiteForecast['semantics']['gust']): string {
   if (semantics === 'hourMax') return 'hour-max gust';
   if (semantics === 'instant') return 'gust sample';
   return 'gust';
+}
+
+/** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
+export function compactLift(value: number, system: UnitSystem): string {
+  const rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
+  return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
 }

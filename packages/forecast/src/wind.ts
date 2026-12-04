@@ -1,7 +1,7 @@
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { WIND_CHUNK_LIMIT } from '@av/contracts/wind-data';
-import type { NormalizedFrame } from './inputs.ts';
-import { nearerContributor, sampleCells, type Cell, type SamplePlan } from './sampler.ts';
+import type { NormalizedFrame } from './inputs.js';
+import { nearerContributor, type SamplePlan } from './sampler.js';
 
 export type WindVector = { u: number; v: number };
 type WindLevel = { height: number; wind: WindVector } | null;
@@ -139,15 +139,4 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
   if (missing || !validCount || validWeight <= 0) return { u: nearestStatus === STATUS_VALID ? nearestU : null, v: nearestStatus === STATUS_VALID ? nearestV : null, status: nearestStatus, interpolated: false };
   const s = validCount === chunks.length ? 1 : 1 / validWeight;
   return { u: u * s, v: v * s, status: STATUS_VALID, interpolated: validCount > 1 };
-}
-
-const TERRAIN_SAMPLE_SPEC = {
-  supportsNoLift: false, noLiftSampleValue: null, supportsLiftFlags: false, zeroOnNoLiftInterpolation: false
-} as const;
-
-export function windTargetHeight(plan: SamplePlan, cells: readonly Cell[], mode: { agl: number } | { lift: true }) {
-  if ('lift' in mode) return sampleCells(plan, cells, 'usable-lift-msl');
-  if (!Number.isFinite(mode.agl) || mode.agl < 0) throw new RangeError('Invalid AGL height');
-  const terrain = sampleCells(plan, cells, TERRAIN_SAMPLE_SPEC);
-  return { ...terrain, value: terrain.value === null ? null : terrain.value + mode.agl };
 }

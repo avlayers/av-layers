@@ -4,11 +4,10 @@ import type { PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';
 import type { WindControlsOptions } from '../features/wind/wind-controls';
-import type { BrowserLifecycleOptions } from '../platform/browser-lifecycle';
 import type { OverlayState, RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), lifecycle: null as BrowserLifecycleOptions | null, rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -45,6 +44,7 @@ vi.mock('../features/lazy', () => ({
   },
   createWindControls: (_host: unknown, options: WindControlsOptions) => { mocks.windControls = options; return { state: { visible: false }, setUnits() {}, setStatus() {}, setQuality() {}, setState() {}, destroy() {} }; }
 }));
+vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {}, dispose() {} }) }));
 vi.mock('../features/map/map-controller', () => ({
   createMap: () => map,
   createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
@@ -54,7 +54,6 @@ vi.mock('../features/raster/raster-overlay', () => ({ RasterOverlay: class { upd
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, _source: unknown, onState: (state: OverlayState) => void) { mocks.liftState = onState; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
 vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} clear() {} destroy() {} } }));
 vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class { select(...args: unknown[]) { mocks.skySelect(...args); } prepare(...args: unknown[]) { mocks.skyPrepare(...args); } update() {} preferFrames() {} clear() {} destroy() {} } }));
-vi.mock('../features/map/coverage-seam', () => ({ CoverageSeam: class { sync() {} markReady() {} destroy() {} } }));
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
@@ -70,7 +69,6 @@ vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
 vi.mock('../features/wind/wind-session', () => ({ createWindSession: () => ({ ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }) }));
 vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, reset() { mocks.locationReset(); }, dispose() {} }) }));
-vi.mock('../platform/browser-lifecycle', () => ({ installBrowserLifecycle(options: BrowserLifecycleOptions) { mocks.lifecycle = options; } }));
 vi.mock('../features/timeline/timeline-controller', () => ({
   createCompactTimeline(_host: unknown, options: CompactTimelineOptions) {
     timelineOptions = options;
@@ -91,6 +89,8 @@ let map: {
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
   getLayer(id: string): undefined;
+  getSource(id: string): undefined;
+  getStyle(): object;
   jumpTo(camera: { center: [number, number]; zoom: number }): void;
   zoom: number;
   remove(): void;
@@ -106,7 +106,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     on: listen, once: listen, off() {},
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
-    getContainer: () => ({}), getLayer: () => undefined, remove: vi.fn(),
+    getContainer: () => ({}), getLayer: () => undefined, getSource: () => undefined, getStyle: () => ({}), remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { for (const handler of handlers.get(type) ?? []) handler(event as never); }
   };
@@ -132,7 +132,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset(); mocks.windControls = null;
-  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.locationReset.mockReset(); mocks.lifecycle = null;
+  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.locationReset.mockReset();
   const app = createPreviewApp();
   started = app;
   app.start(root);
@@ -197,7 +197,7 @@ it('suspends outstanding work for BFCache even when clearing graphics fails', as
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
   mocks.windClear.mockImplementationOnce(() => { throw error; });
   try {
-    expect(() => mocks.lifecycle!.onPageHide({ persisted: true } as PageTransitionEvent)).not.toThrow();
+    expect(() => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))).not.toThrow();
     expect(request.signal.aborted).toBe(true);
     expect(mocks.locationReset).toHaveBeenCalled();
     expect(mocks.rasterClear).toHaveBeenCalled();

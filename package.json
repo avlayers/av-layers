@@ -19,7 +19,7 @@
   "scripts": {
     "terrain": "node --import tsx apps/batch/src/terrain/cli.ts",
     "lint": "eslint . && stylelint \"apps/preview/src/**/*.css\"",
-    "knip": "knip --no-progress",
+    "knip": "knip --no-progress && knip --production --no-progress",
     "typecheck": "pnpm run \"/^typecheck:(root|preview|api)$/\"",
     "typecheck:root": "tsc --noEmit",
     "typecheck:preview": "tsc --noEmit -p apps/preview/tsconfig.json",
@@ -37,7 +37,6 @@
     "docs:generate": "node --import tsx scripts/generate-reference.ts",
     "docs:check": "node --import tsx scripts/generate-reference.ts --check",
     "operations": "node --import tsx scripts/operations.ts",
-    "bench:preview": "node --import tsx scripts/preview-layer-bench.ts",
     "bench:scrub": "node --import tsx scripts/preview-scrub.ts",
     "bytes": "node --import tsx scripts/forecast-bytes.ts",
     "smoke:wind": "node --import tsx scripts/wind-feature-smoke.ts",
@@ -46,8 +45,6 @@
     "sites:build": "node --import tsx scripts/sites.ts",
     "verify": "pnpm run verify:ci && vitest run --project integration",
     "verify:ci": "node scripts/setup-pmtiles.mjs --check && pnpm run \"/^(lint|typecheck|knip|docs:check|build)$/\" && vitest run --project unit && git diff --check",
-    "test:frontend": "vitest run --project unit apps/preview packages/client packages/windgram",
-    "check:frontend": "pnpm lint && pnpm typecheck && pnpm test:frontend && pnpm --filter @av/preview build",
     "visual-check": "node --import tsx scripts/visual-check.ts",
     "preview:screens": "node --import tsx scripts/visual-check.ts --screens",
     "api-golden": "node --import tsx scripts/api-golden.ts"

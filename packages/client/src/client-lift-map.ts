@@ -1,6 +1,6 @@
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE } from '@av/contracts/layers';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, liftOverviewLayout, planarChunks, windLayout, type FrameLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, decodeTileMask, liftOverviewLayout, planarChunks, windLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type MosaicLevel, type MosaicPlan, type MosaicViewRequest, type Placement } from './client-numeric-mosaic.ts';
 import { validateChunk, validateLiftChunk } from './client-wind-sampling.ts';
@@ -15,9 +15,9 @@ export interface LiftMosaic extends MosaicBox {
   readonly aglFlags: Uint8Array;
 }
 
-export type LiftViewRequest = MosaicViewRequest;
+type LiftViewRequest = MosaicViewRequest;
 
-const FINE_TILE = 64, FINE_CHUNK_BYTES = FINE_TILE * FINE_TILE * WIND_FINE_CELL_BYTES;
+const FINE_CHUNK_BYTES = WIND_FINE_TILE_SIZE ** 2 * WIND_FINE_CELL_BYTES;
 const LIFT_CHUNK_BYTES = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
 
 /**
@@ -35,7 +35,7 @@ export class LiftMapSource extends NumericMosaicSource<LiftViewRequest, LiftMosa
   protected levelsFor(descriptor: FrameLayout, _request: LiftViewRequest, grid: Grid): MosaicLevel[] {
     const fineMask = decodeTileMask(descriptor.fineMask, windLayout(grid.width, grid.height, descriptor.fineTileSize).count) ?? undefined;
     return [
-      { stride: 1, kind: 'fine', first: 0, tileNodes: FINE_TILE, chunkBytes: FINE_CHUNK_BYTES, ...(fineMask ? { mask: fineMask } : {}) },
+      { stride: 1, kind: 'fine', first: 0, tileNodes: WIND_FINE_TILE_SIZE, chunkBytes: FINE_CHUNK_BYTES, ...(fineMask ? { mask: fineMask } : {}) },
       ...descriptor.lift.map(level => {
         // Level 2 tiles are the fine tiles, so level 2 shares the fine mask.
         const mask = level.stride === 2 ? fineMask : decodeTileMask(level.mask, liftOverviewLayout(grid, level.stride).total) ?? undefined;
@@ -71,7 +71,7 @@ const copyFine: Copy = (view, size, tile, box, msl, agl, mslFlags, aglFlags) => 
     const target = (tile.y - box.y + row) * box.width + tile.x - box.x;
     for (let column = 0; column < tile.columns; column++) {
       const pos = (row * size + column) * WIND_FINE_CELL_BYTES, index = target + column;
-      if ((view.getUint8(pos + FINE_CELL.packed) & 16) === 0) continue;
+      if ((view.getUint8(pos + FINE_CELL.packed) & FINE_CELL_OUTPUT) === 0) continue;
       const m = view.getUint8(pos + FINE_CELL.mslFlags), a = view.getUint8(pos + FINE_CELL.aglFlags);
       mslFlags[index] = m; aglFlags[index] = a;
       msl[index] = (m & STATUS_MASK) === STATUS_OUTSIDE ? 0 : view.getUint16(pos + FINE_CELL.liftMsl, true);

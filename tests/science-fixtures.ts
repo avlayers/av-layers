@@ -1,5 +1,5 @@
 // Shared builders for the contracts, forecast, soaring and thermodynamics tests. Every builder returns fresh objects.
-import { setBit, type CoverageMask, type Grid, type RegularLatLonGrid } from '@av/contracts';
+import { CELL_BYTES, setBit, type CoverageMask, type Grid, type RegularLatLonGrid } from '@av/contracts';
 
 /** A regular lat/lon grid; the defaults describe one cell at the origin. */
 export const latlon = (grid: Partial<RegularLatLonGrid> = {}): RegularLatLonGrid =>
@@ -31,3 +31,15 @@ export function denseCoverage(width: number, height: number, wrapLongitude: bool
 
 /** A scalar sample record in its "not yet written" state. */
 export const emptySample = () => ({ value: null as number | null, status: 3, support: 0, interpolated: false });
+
+/** A dense field as little-endian `CELL_BYTES` records (Float32 value, status byte), and back. */
+export function packCells(field: { values: Float32Array; flags: Uint8Array }): Uint8Array {
+  const bytes = new Uint8Array(field.values.length * CELL_BYTES), view = new DataView(bytes.buffer);
+  for (let i = 0; i < field.values.length; i++) { view.setFloat32(i * CELL_BYTES, field.values[i]!, true); view.setUint8(i * CELL_BYTES + 4, field.flags[i]!); }
+  return bytes;
+}
+export function unpackCells(bytes: Uint8Array): { values: Float32Array; flags: Uint8Array } {
+  const values = new Float32Array(bytes.byteLength / CELL_BYTES), flags = new Uint8Array(values.length), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < values.length; i++) { values[i] = view.getFloat32(i * CELL_BYTES, true); flags[i] = view.getUint8(i * CELL_BYTES + 4); }
+  return { values, flags };
+}

@@ -6,8 +6,7 @@ import type { IndexedSource } from './source.js';
 import { IndexedGribError } from './errors.ts';
 import { cycleStamp, indexedGribCompanionSpecs, indexedGribCurrentSpecs, indexedGribFileUrl, indexedGribWindowNeedsCompanion } from './fields.ts';
 import { IndexedGribTransport, selectIndexedGribRecord, type IndexResult, type IndexedGribTransportStats } from './transport.ts';
-import { readIndexedR2Run, verifyIndexedR2Objects } from './ready.ts';
-import type { DiscoveredIndexedGribRun, DiscoverIndexedGribRunOptions, IndexedGribFieldSpec } from './types.ts';
+import type { DiscoverIndexedGribRunOptions, IndexedGribFieldSpec } from './types.ts';
 
 function unavailableRun(error: unknown): boolean {
   return error instanceof IndexedGribError && (error.code === 'record-missing' ||
@@ -20,30 +19,27 @@ async function checkSpecList(source: IndexedSource,
   indexes: Map<string, IndexResult>,
   specs: readonly IndexedGribFieldSpec[],
   hour: number,
-  role: 'current' | 'companion',
-  duplicates: DiscoveredIndexedGribRun['duplicates']
+  role: 'current' | 'companion'
 ): Promise<void> {
   for (const spec of specs) {
     const index = indexes.get(`${spec.product}:${hour}`);
     if (!index) throw new IndexedGribError('run-unavailable', `Missing ${role === 'companion' ? 'companion ' : ''}Indexed GRIB index for ${spec.key}`);
     const url = indexedGribFileUrl(source, cycle, hour, source.upstream.products[spec.product]);
-    const selection = await selectIndexedGribRecord(transport, url, index, spec);
-    if (selection.duplicates) duplicates.push({ key: spec.key, role, url, verification: selection.duplicates });
+    await selectIndexedGribRecord(transport, url, index, spec);
   }
 }
 
-async function checkRun(source: IndexedSource, cycle: string, transport: IndexedGribTransport, refresh = false): Promise<DiscoveredIndexedGribRun> {
+/** Resolves to `cycle` once every configured record is inventoried and unambiguous. */
+async function checkRun(source: IndexedSource, cycle: string, transport: IndexedGribTransport, refresh = false): Promise<string> {
   const stamp = cycleStamp(cycle);
   const indexes = new Map<string, IndexResult>();
-  const duplicates: DiscoveredIndexedGribRun['duplicates'] = [];
   const lastHour = source.model.forecast.hours.at(-1)!;
   const loadInventory = async ({ hour, product }: { hour: number; product: string }): Promise<void> => {
     const index = await transport.index(`${indexedGribFileUrl(source, cycle, hour, source.upstream.products[product])}.idx`, stamp, refresh);
     indexes.set(`${product}:${hour}`, index);
   };
   for (const product of Object.keys(source.upstream.products)) await loadInventory({ hour: lastHour, product });
-  const lastDuplicates: DiscoveredIndexedGribRun['duplicates'] = [];
-  await checkSpecList(source, cycle, transport, indexes, indexedGribCurrentSpecs(source, lastHour), lastHour, 'current', lastDuplicates);
+  await checkSpecList(source, cycle, transport, indexes, indexedGribCurrentSpecs(source, lastHour), lastHour, 'current');
   const inventoryJobs = new Map<string, { hour: number; product: string }>();
   const addInventory = (hour: number, product: string) => inventoryJobs.set(`${product}:${hour}`, { hour, product });
   for (const hour of source.model.forecast.hours) {
@@ -58,36 +54,19 @@ async function checkRun(source: IndexedSource, cycle: string, transport: Indexed
     });
   } catch (error) { throw terminalFailure?.error ?? error; }
   for (const hour of source.model.forecast.hours) {
-    if (hour === lastHour) duplicates.push(...lastDuplicates);
-    else await checkSpecList(source, cycle, transport, indexes, indexedGribCurrentSpecs(source, hour), hour, 'current', duplicates);
+    if (hour !== lastHour) await checkSpecList(source, cycle, transport, indexes, indexedGribCurrentSpecs(source, hour), hour, 'current');
     if (indexedGribWindowNeedsCompanion(source, hour)) {
-      await checkSpecList(source, cycle, transport, indexes, indexedGribCompanionSpecs(source, hour), hour - sourceIntervalHours(source.model.forecast, hour), 'companion', duplicates);
+      await checkSpecList(source, cycle, transport, indexes, indexedGribCompanionSpecs(source, hour), hour - sourceIntervalHours(source.model.forecast, hour), 'companion');
     }
   }
-  return {
-    cycle,
-    products: { ...source.upstream.products },
-    availableHours: [...source.model.forecast.hours],
-    inventoryComplete: true,
-    decodedAdmission: 'not-checked',
-    duplicates,
-    checkedAt: new Date().toISOString(),
-  };
-}
-
-export async function discoverPrivateIndexedGribRun(source: IndexedSource, options: DiscoverIndexedGribRunOptions, stats?: IndexedGribTransportStats) {
-  const r2 = await readIndexedR2Run(source, options);
-  await verifyIndexedR2Objects(r2, options.signal);
-  const transport = new IndexedGribTransport({ ...options, stats, r2 });
-  const run = await checkRun(source, r2.cycle, transport);
-  return { run, sourcePin: r2.pin };
+  return cycle;
 }
 
 const ADMISSION_WAIT_MINUTES = 25;
 
 /** Waits up to 25 min for a pinned cycle: NOAA's AWS sync can land earlier hours after the last one, and a
  * trigger can fire a few minutes before the run is complete. The build deadline starts after admission. */
-export async function admitIndexedGribRun(source: IndexedSource, cycle: string, options: DiscoverIndexedGribRunOptions = {}): Promise<DiscoveredIndexedGribRun> {
+export async function admitIndexedGribRun(source: IndexedSource, cycle: string, options: DiscoverIndexedGribRunOptions = {}): Promise<string> {
   const transport = new IndexedGribTransport(options);
   let refresh = false;
   // Retries are bounded by the clock as well as the count, so slow inventory reads cannot outlast the plan job.
@@ -102,17 +81,16 @@ export async function admitIndexedGribRun(source: IndexedSource, cycle: string, 
   });
 }
 
-export async function discoverIndexedGribRun(source: IndexedSource, options: DiscoverIndexedGribRunOptions = {}, stats?: IndexedGribTransportStats): Promise<DiscoveredIndexedGribRun> {
-  if (source.privateR2) return (await discoverPrivateIndexedGribRun(source, options, stats)).run;
+export async function discoverIndexedGribRun(source: IndexedSource, options: DiscoverIndexedGribRunOptions = {}, stats?: IndexedGribTransportStats): Promise<string> {
   const transport = new IndexedGribTransport({ ...options, stats });
   return discoverIndexedGribRunWithTransport(source, options, transport);
 }
 
 // Shared transport keeps admitted inventories and duplicate evidence build-owned.
-export async function discoverIndexedGribRunWithTransport(source: IndexedSource, options: DiscoverIndexedGribRunOptions, transport: IndexedGribTransport): Promise<DiscoveredIndexedGribRun> {
-  const now = options.now ?? new Date();
+export async function discoverIndexedGribRunWithTransport(source: IndexedSource, options: DiscoverIndexedGribRunOptions, transport: IndexedGribTransport): Promise<string> {
+  const candidates = recentSourceCycles(options.now ?? new Date(), source.model.forecast.cycleHoursUtc, source.upstream.discoveryLagHours, source.upstream.discoveryCandidates).map(value => value.replace('.000Z', 'Z'));
   const failures: string[] = [];
-  for (const cycle of recentSourceCycles(now, source.model.forecast.cycleHoursUtc, source.upstream.discoveryLagHours, source.upstream.discoveryCandidates).map(value => value.replace('.000Z', 'Z'))) {
+  for (const cycle of candidates) {
     options.signal?.throwIfAborted();
     try {
       try { return await checkRun(source, cycle, transport); }
@@ -129,7 +107,6 @@ export async function discoverIndexedGribRunWithTransport(source: IndexedSource,
     }
   }
   throw new IndexedGribError('run-unavailable', 'No inventory-complete Indexed GRIB primary/secondary run found', {
-    candidates: recentSourceCycles(now, source.model.forecast.cycleHoursUtc, source.upstream.discoveryLagHours, source.upstream.discoveryCandidates).map(value => value.replace('.000Z', 'Z')),
-    failures,
+    candidates, failures,
   });
 }

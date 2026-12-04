@@ -81,7 +81,7 @@ export class RasterStaging {
   /** Stages the requested frame's overview; false when the overview cannot show it. */
   stageOverview(): boolean {
     const next = this.host.requested();
-    if (!next || this.host.moving() || this.host.map.isMoving?.() || !this.overview?.ready(next.build, next.layer, next.frame)) return false;
+    if (!next || this.host.moving() || this.host.map.isMoving() || !this.overview?.ready(next.build, next.layer, next.frame)) return false;
     if (matches(this.coarse, next) && !this.overview.needsUpdate?.(next.build, next.layer, next.frame)) return true;
     if (matches(this.pendingOverview, next)) {
       if (this.overview.canPaint?.() !== false) this.reveal(next);

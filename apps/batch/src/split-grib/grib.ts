@@ -452,7 +452,7 @@ function decodePreparedSplitGribField(
   }));
 }
 
-/** Decode selected native mesh or structured grid cells into caller-owned targets. */
+/** Decode selected native mesh or structured grid cells into caller-owned targets. @internal */
 export function decodeSplitGribField(source: SplitSource,
   gribBytes: Uint8Array,
   activeIndices: Uint32Array,

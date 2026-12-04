@@ -31,7 +31,7 @@ async function harness(initialFrames?: PinnedBuild['manifest']['frames']) {
   const sample = vi.fn(() => ({ u: 3, v: 4, status: 'valid' }));
   let selectedFrame = build.manifest.frames[0]!.id;
   let wind: PointWind | null = { build, frame: selectedFrame, sample };
-  const publish = { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), horizon: vi.fn(), wind: vi.fn() };
+  const publish = { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), wind: vi.fn() };
   let rootElement: HTMLElement | null = null;
   const feature = createPointFeature({
     root: () => rootElement,
@@ -69,7 +69,6 @@ describe('point map wind readout', () => {
     expect(test.feature.pending).toBe(false);
     await pending;
     expect(test.session.open).not.toHaveBeenCalled();
-    expect(test.publish.horizon).not.toHaveBeenCalled();
     expect(importing).toBe(true);
     expect(test.feature.pending).toBe(false);
     if (action === 'dispose') {

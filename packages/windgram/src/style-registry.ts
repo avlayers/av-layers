@@ -44,7 +44,7 @@ export function adoptDocumentStyleSheet(owner: Document | undefined, id: string,
     }
   }
 
-  if (!owner.head || owner.getElementById?.(id)) return;
+  if (!owner.head || owner.getElementById(id)) return;
   const style = owner.createElement('style');
   style.id = id;
   style.textContent = cssText;

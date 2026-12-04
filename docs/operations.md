@@ -49,15 +49,13 @@ gh workflow run forecast.yml --ref main -f environment=staging -f model=all
 
 `all` selects every model that reads its own upstream (not the av-wrf
 products). An explicit model ID selects one model.
-[models.json](../packages/contracts/config/models.json) owns schedules,
-forecast windows, rendered zoom and parallelism. Tune that entry, then run
+[models.json](../packages/contracts/config/models.json) owns forecast
+windows, rendered zoom and parallelism. Tune that entry, then run
 `pnpm docs:generate`, `pnpm verify` and `pnpm capacity --model MODEL`.
 Production builds have no GitHub cron: GitHub started scheduled runs hours late,
 so [av-clock](https://github.com/avlayers/av-clock) dispatches each model with
 `model` and `cycle` once every object that cycle's build reads is published.
-Every model's `execution.schedule` is empty and `forecast.expectedRunsPerDay`
-sets its capacity plan. A model given a schedule again gets a generated cron
-trigger that selects models by the cron expression that fired.
+`forecast.expectedRunsPerDay` sets each model's capacity plan.
 Manual runs finish each model before starting the next. Without `cycle`, each model
 discovers its latest complete upstream run. A GFS or RRFS `cycle` waits up to
 25 minutes for every forecast hour's inventory; an ICON-EU, ICON or HRDPS `cycle` waits
@@ -90,8 +88,7 @@ their staged inputs. Profiles retain their compute groups. Validation HEADs ever
 remote object receipt once, and publication reuses those sealed receipts in the
 same process; numeric wind receipts are checked again just before the pointer
 commit. A finalizer for a superseded revision stops before assembly.
-Each model and each group sharing a cron expression fit the
-job budget. Use the same cron string for models intended to run together. The
+Each model fits the job budget. The
 global worker default may be overridden per model; CPU and memory admission bounds
 actual workers. Plans freeze rendered zoom,
 worker ceilings and frame groups for their workers.
@@ -315,7 +312,7 @@ Inspect the run's uploaded receipt artifacts:
 
 The hourly [health workflow](https://github.com/avlayers/av-layers/actions/workflows/health.yml)
 checks each model enrolled in `monitoring.environments` for the selected
-environment. An empty list leaves the model out of that matrix. A manual run
+environment. An empty list leaves the model out of that check. A manual run
 can still name it. Enroll `staging` after a validated staging publication, and
 `production` after the production pointer exists. An enrolled model with no
 publication fails the check.

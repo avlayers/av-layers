@@ -17,3 +17,8 @@ it('bounds circular, broad, deep and long details without invoking getters', () 
   expect(result.details).toHaveProperty('self', '[circular]');
   expect(failureReason('aborted')).toEqual({ name: 'Error', message: 'aborted' });
 });
+
+it('keeps two levels of cause', () => {
+  const error = new Error('plan', { cause: new Error('groups', { cause: new Error('zod', { cause: new Error('deep') }) }) });
+  expect(failureReason(error)).toEqual({ name: 'Error', message: 'plan', cause: { name: 'Error', message: 'groups', cause: { name: 'Error', message: 'zod' } } });
+});

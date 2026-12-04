@@ -1,3 +1,5 @@
+import { tileLat } from '../map/mercator';
+
 /** Detail-tile accounting for the requested frame: which viewport tiles are required, loaded, pending or errored. */
 export type DetailReadiness = 'idle' | 'valid-empty' | 'complete' | 'partial' | 'failed' | 'timed-out';
 interface Canonical { x?: number; y?: number; z?: number }
@@ -17,8 +19,7 @@ export function coveredTileKeys(covering: unknown, bounds: readonly number[] | u
     if (!canonical) continue;
     if (bounds) {
       const n = 2 ** canonical.z, west = canonical.x / n * 360 - 180, east = (canonical.x + 1) / n * 360 - 180;
-      const north = Math.atan(Math.sinh(Math.PI * (1 - 2 * canonical.y / n))) * 180 / Math.PI;
-      const south = Math.atan(Math.sinh(Math.PI * (1 - 2 * (canonical.y + 1) / n))) * 180 / Math.PI;
+      const north = tileLat(canonical.y, n), south = tileLat(canonical.y + 1, n);
       if (east <= bounds[0] || west >= bounds[2] || north <= bounds[1] || south >= bounds[3]) continue;
     }
     const key = canonicalKey(canonical);

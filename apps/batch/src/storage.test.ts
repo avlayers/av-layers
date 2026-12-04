@@ -5,7 +5,7 @@ import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObject
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assertBuildBucketLock, r2ClientOptions, r2ShardStorage, r2Storage, sealShardCredentials } from './storage';
 import { putImmutable } from './immutable-upload';
-import { BUILD_BUDGETS, LEGACY_FORECAST_ELAPSED_MS } from './capacity';
+import { BUILD_BUDGETS } from './capacity';
 import { getProduct } from '@av/contracts/models';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from './source.js';
 
@@ -15,8 +15,7 @@ const plan = { model: 'gfs' as const, buildId: '20261104T190000Z-00000000-0000-4
 const issuer = { ...env, R2_BUCKET: 'bucket', FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32) };
 const shard = { CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID, R2_BUCKET: 'bucket', FORECAST_SHARD_CREDENTIAL_KEY: issuer.FORECAST_SHARD_CREDENTIAL_KEY };
 const NOW = Date.parse('2026-11-04T19:10:00.000Z');
-type PlanLike = typeof plan | (Omit<typeof plan, 'deadlineAt'> & { deadlineAt: string | undefined });
-const makeStore = (value: PlanLike) => r2ShardStorage(shard, value, Buffer.from(sealShardCredentials(issuer, value)));
+const makeStore = (value: typeof plan) => r2ShardStorage(shard, value, Buffer.from(sealShardCredentials(issuer, value)));
 const store = () => r2Storage({ ...env, R2_BUCKET: 'test' });
 const send = () => vi.spyOn(S3Client.prototype, 'send');
 const clock = () => vi.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -183,14 +182,12 @@ describe('R2 shard credentials', () => {
     const now = clock(), spy = send().mockResolvedValue({ ContentLength: 1, ETag: 'etag' } as never);
     await makeStore({ ...plan, deadlineAt: '2026-11-04T23:00:00.000Z' }).head('key');
     expect(jwtPayload(await jwtOf(spy, 0)).exp).toBe((Date.now() + BUILD_BUDGETS.elapsedMs) / 1000);
-    await makeStore({ ...plan, deadlineAt: undefined }).head('key');
-    const fallbackDeadline = Date.parse(plan.createdAt) + LEGACY_FORECAST_ELAPSED_MS;
-    expect(jwtPayload(await jwtOf(spy, 1)).exp).toBe(fallbackDeadline / 1000);
-    now.mockReturnValue(fallbackDeadline - 30_000);
-    await makeStore({ ...plan, deadlineAt: undefined }).head('key');
-    expect(jwtPayload(await jwtOf(spy, 2)).exp).toBe(fallbackDeadline / 1000);
-    now.mockReturnValue(fallbackDeadline);
-    expect(() => makeStore({ ...plan, deadlineAt: undefined })).toThrow('deadline expired');
+    const deadline = Date.parse(plan.deadlineAt);
+    now.mockReturnValue(deadline - 30_000);
+    await makeStore(plan).head('key');
+    expect(jwtPayload(await jwtOf(spy, 1)).exp).toBe(deadline / 1000);
+    now.mockReturnValue(deadline);
+    expect(() => makeStore(plan)).toThrow('deadline expired');
     now.mockReturnValue(NOW);
     for (const deadlineAt of ['2026-11-04T19:10:00.000Z', 'invalid']) expect(() => makeStore({ ...plan, deadlineAt })).toThrow('deadline');
     expect(() => makeStore({ ...plan, buildId: '../other' })).toThrow('identity');

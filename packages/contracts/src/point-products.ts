@@ -38,14 +38,14 @@ export const multiPointSampleResponseSchema = z.strictObject({
 });
 
 const scalar = z.number().finite().nullable(), regime = z.boolean().nullable();
-export const soaringViewsSchema = z.strictObject({
+const soaringViewsSchema = z.strictObject({
   usableLiftTopV2M: scalar, hcritWxtoflyM: scalar, dryHcritM: scalar, cuPotentialM: scalar, odPotentialM: scalar,
   wind10mSpeedMps: scalar, wind10mDirDeg: scalar, 
   blMeanWindSpeedMps: scalar, blMeanWindDirDeg: scalar, blTopWindSpeedMps: scalar, blTopWindDirDeg: scalar,
   blWindShearMps: scalar, buoyancyShearRatio: scalar, cumulus: regime, overdeveloped: regime, cloudCapped: regime
 } satisfies { [Key in keyof SoaringViews]: z.ZodType<SoaringViews[Key]> });
 
-export const profileLevelSchema = z.strictObject({
+const profileLevelSchema = z.strictObject({
   pressureHpa: z.number().finite().positive().nullable(), heightM: scalar, temperatureC: scalar,
   dewPointC: scalar, uWindMps: scalar, vWindMps: scalar, omegaPaS: scalar
 });

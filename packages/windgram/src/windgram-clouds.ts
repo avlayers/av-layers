@@ -6,17 +6,20 @@ import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import type { SkyCoverageCode, WindgramCloudLayerSummary } from './scene-types.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { clamp, finiteScalar } from './windgram-format.ts';
-import { CLOUD_RH_THRESHOLD_PERCENT, sampleHeight } from './windgram-sampling.ts';
+import { CLOUD_RH_THRESHOLD_PERCENT, crossingHeight, sampleHeight } from './windgram-sampling.ts';
 import { hourX } from './windgram-time-axis.ts';
 
 export const CLOUD_SCT_RH_PERCENT = 83;
 export const CLOUD_BKN_RH_PERCENT = 89;
 
-/** Standard aviation METAR/ASOS sky-cover category from 0..100% cloud fraction. */
+/** Sky cover at or below this percent reads as clear. */
+export const CLEAR_SKY_MAX_PERCENT = 5;
+
+/** Sky-cover code from 0..100% cloud fraction; BKN and OVC start at the sky strip's tiers. */
 export function skyCoverageCode(percent: number | null | undefined): SkyCoverageCode {
-  if (percent === null || percent === undefined || !Number.isFinite(percent) || percent < 6) return 'CLR';
+  if (percent === null || percent === undefined || !Number.isFinite(percent) || percent <= CLEAR_SKY_MAX_PERCENT) return 'CLR';
   if (percent <= 25) return 'FEW';
-  if (percent <= 50) return 'SCT';
+  if (percent < SKY_COVER_TIERS.broken) return 'SCT';
   if (percent < SKY_COVER_TIERS.overcast) return 'BKN';
   return 'OVC';
 }
@@ -90,12 +93,8 @@ export function analyzeHourCloudLayers(
     if (peak < CLOUD_SCT_RH_PERCENT) continue;
     let baseM = a.altitudeM;
     let topM = b.altitudeM;
-    if (a.value < CLOUD_SCT_RH_PERCENT && b.value !== a.value) {
-      baseM += (b.altitudeM - a.altitudeM) * ((CLOUD_SCT_RH_PERCENT - a.value) / (b.value - a.value));
-    }
-    if (b.value < CLOUD_SCT_RH_PERCENT && b.value !== a.value) {
-      topM = a.altitudeM + (b.altitudeM - a.altitudeM) * ((CLOUD_SCT_RH_PERCENT - a.value) / (b.value - a.value));
-    }
+    if (a.value < CLOUD_SCT_RH_PERCENT) baseM = crossingHeight(a, b, CLOUD_SCT_RH_PERCENT);
+    if (b.value < CLOUD_SCT_RH_PERCENT) topM = crossingHeight(a, b, CLOUD_SCT_RH_PERCENT);
     if (topM - baseM < 5) continue;
     const prev = rawMoist.at(-1);
     if (prev && baseM - prev.topM <= 120 && a.value >= 78) {
@@ -230,7 +229,7 @@ export interface SkyCoverSpan {
   readonly width: number;
   readonly tier: 'bkn' | 'ovc';
   readonly coverPercent: number;
-  /** True when heavy sky cover originates strictly above the plotted soaring ceiling (e.g. high cirrus). */
+  /** The hour's cloud is high cloud only (analyzeHourCloudLayers().highCloudOnly). */
   readonly highLevelOnly?: boolean;
 }
 
@@ -246,65 +245,44 @@ export function buildSkyCoverSpans(args: {
   columnWidth: number;
   leftBound: number;
   rightBound: number;
-  topM?: number;
+  highCloudOnly: readonly boolean[];
 }): SkyCoverSpan[] {
-  const { sourceHours, sampling, viewHours, columnWidth, leftBound, rightBound, topM } = args;
+  const { sourceHours, sampling, viewHours, columnWidth, leftBound, rightBound } = args;
   if (!viewHours.length) return [];
   const spans: SkyCoverSpan[] = [];
 
   for (let i = 0; i < viewHours.length; i++) {
     const src = sourceHours[i];
     const totalPct = finiteScalar(src?.surface.cloudCoverTotalPercent);
-    const lowPct = finiteScalar(src?.surface.cloudCoverLowPercent);
     const rhNodes = sampling[i]?.cloudHumidityPercent ?? sampling[i]?.relativeHumidityPercent ?? [];
     let maxRh = 0;
-    let inDomainMaxRh = 0;
-    for (const node of rhNodes) {
-      if (!Number.isFinite(node.value)) continue;
-      if (node.value > maxRh) maxRh = node.value;
-      if (topM === undefined || node.altitudeM <= topM + 50) {
-        if (node.value > inDomainMaxRh) inDomainMaxRh = node.value;
-      }
-    }
+    for (const node of rhNodes) if (Number.isFinite(node.value) && node.value > maxRh) maxRh = node.value;
     // Model total cloud when published; humidity only stands in for it when it is missing.
     const pct = clamp(totalPct ?? (maxRh >= CLOUD_RH_THRESHOLD_PERCENT ? 95 : maxRh >= CLOUD_BKN_RH_PERCENT ? 70 : 0), 0, 100);
-    const tier: SkyCoverSpan['tier'] | null = pct >= SKY_COVER_TIERS.overcast ? 'ovc' : pct >= SKY_COVER_TIERS.broken ? 'bkn' : null;
+    const tier = skyCoverTier(pct);
     if (!tier) continue;
-    const highLevelOnly =
-      totalPct !== null &&
-      lowPct !== null &&
-      lowPct < 35 &&
-      inDomainMaxRh < 86 &&
-      src?.overdeveloped !== true;
+    const highLevelOnly = args.highCloudOnly[i] === true;
 
     const x0 = Math.max(leftBound, hourX(viewHours, i - 0.5, columnWidth));
     const x1 = Math.min(rightBound, hourX(viewHours, i + 0.5, columnWidth));
     const width = x1 - x0;
     if (width <= 0.2) continue;
-
-    const prev = spans.at(-1);
-    if (
-      prev &&
-      prev.tier === tier &&
-      Boolean(prev.highLevelOnly) === highLevelOnly &&
-      Math.abs(prev.x + prev.width - x0) < 0.75
-    ) {
-      spans[spans.length - 1] = {
-        x: prev.x,
-        width: x1 - prev.x,
-        tier,
-        coverPercent: Math.max(prev.coverPercent, pct),
-        ...(highLevelOnly ? { highLevelOnly: true } : {}),
-      };
-    } else {
-      spans.push({
-        x: x0,
-        width,
-        tier,
-        coverPercent: pct,
-        ...(highLevelOnly ? { highLevelOnly: true } : {}),
-      });
-    }
+    appendSkyCoverSpan(spans, { x: x0, width, tier, coverPercent: pct, ...(highLevelOnly ? { highLevelOnly: true } : {}) });
   }
   return spans;
+}
+
+/** Low cloud under this (%) leaves heavy sky cover to high cloud. */
+export const HIGH_ONLY_LOW_CLOUD_PERCENT = 35;
+
+/** Broken or overcast at `pct` total cloud, else null. */
+export const skyCoverTier = (pct: number): SkyCoverSpan['tier'] | null =>
+  pct >= SKY_COVER_TIERS.overcast ? 'ovc' : pct >= SKY_COVER_TIERS.broken ? 'bkn' : null;
+
+/** Appends `span`, merged into the last span when it is the same kind and touches it. */
+export function appendSkyCoverSpan(spans: SkyCoverSpan[], span: SkyCoverSpan): void {
+  const prev = spans.at(-1);
+  if (prev && prev.tier === span.tier && Boolean(prev.highLevelOnly) === Boolean(span.highLevelOnly) && Math.abs(prev.x + prev.width - span.x) < 0.75) {
+    spans[spans.length - 1] = { ...prev, width: span.x + span.width - prev.x, coverPercent: Math.max(prev.coverPercent, span.coverPercent) };
+  } else spans.push(span);
 }

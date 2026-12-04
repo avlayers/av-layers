@@ -9,6 +9,7 @@ const compressible = () => Uint8Array.from({ length: 64 * 1024 }, (_, index) => 
 let released = false, cancelWaiters = false;
 let discoveryLoads = 0, discoveryUntil = 0;
 
+/** @public Wrangler entry point, loaded by path. */
 export default {
   async fetch(request: Request, env: { BUCKET: R2Bucket }, ctx: ExecutionContext): Promise<Response> {
     const path = new URL(request.url).pathname;

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import type { RoutePlannerModule, RouteWiring } from '../features/route/route-types';
+import type { RoutePlannerModule, RouteSessionDeps, RouteWiring } from '../features/route/route-types';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 
@@ -10,14 +10,7 @@ export const routeOpen = signal(false);
  * The route's handle in the startup bundle. The planner chunk loads on first use (the Route button, **X**, the
  * point card or a `route=` link) and its session does the rest; until then the map's clicks and Escape are its own.
  */
-export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'writeUrl'>, deps: {
-  readonly root: HTMLElement;
-  readonly hint: (text: string) => void;
-  readonly snap: (at: { lat: number; lon: number }, zoom: number) => { lat: number; lon: number; name?: string } | null;
-  readonly launch: (at: { lat: number; lon: number }, radiusM: number) => { lat: number; lon: number; name?: string } | null;
-  readonly selectFrame: (id: string) => void;
-  readonly openPoint: (at: { lat: number; lon: number }) => void;
-  readonly closePoint: () => void;
+export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'writeUrl'>, deps: Omit<RouteSessionDeps, 'opened'> & {
   /** Loads the planner chunk; the entry passes it, so the startup graph never reaches the planner's TSX. */
   readonly load: () => Promise<RoutePlannerModule>;
 }): RouteWiring {
@@ -30,7 +23,6 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   return {
     toggle: () => later(route => route.toggle()),
     fromPoint: at => later(route => route.fromPoint(at)),
-    consumes: point => session?.consumes(point) ?? false,
     escape: () => session?.escape() ?? false,
     key: event => session?.key(event) ?? false,
     encoded: () => session?.encoded() ?? null,

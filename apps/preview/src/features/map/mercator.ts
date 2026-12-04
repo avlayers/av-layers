@@ -1,6 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
-export const MAX_LAT = 85.05112878;
+/** Web Mercator's latitude limit: `atan(sinh(π))` in degrees. */
+export const MAX_LAT = 85.0511287798066;
 const DEG = Math.PI / 180;
 
 export function mercY(lat: number): number {
@@ -11,6 +12,11 @@ export function mercY(lat: number): number {
 export function invMercY(my: number): number {
   return Math.atan(Math.sinh(my)) / DEG;
 }
+
+/** Pixel row of `lat` in a Mercator world `size` pixels square, north at 0. */
+export const worldY = (lat: number, size: number): number => (1 - mercY(lat) / Math.PI) / 2 * size;
+/** Latitude of pixel row `y` in a Mercator world `size` pixels (or tiles) square. */
+export const tileLat = (y: number, size: number): number => invMercY(Math.PI * (1 - 2 * y / size));
 
 export interface FastMercatorProjector {
   readonly cx: number;

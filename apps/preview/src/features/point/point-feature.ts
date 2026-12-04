@@ -1,5 +1,4 @@
 import {
-  pointSeriesSelection,
   type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
@@ -37,7 +36,6 @@ interface PointFeatureOptions {
     close(): void;
     status(text: string): void;
     busy(busy: boolean): void;
-    horizon(selectable: boolean, label: string): void;
     wind(text: string): void;
     elevation?(elevationM: number | null, reference: 'terrain' | 'model' | null): void;
     card?(card: PointCardState): void;
@@ -54,7 +52,7 @@ export interface PointFeature {
   collapse(): void;
   followMapFrame(frameId: string | null): void;
   syncWind(): void;
-  setHorizon(horizon: PointHorizon): Promise<void>;
+  loadRange(): Promise<void>;
   suspend(): void;
   dispose(): void;
   readonly pending: boolean;
@@ -99,7 +97,6 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
           close: () => { options.publish.close(); },
           status,
           busy: options.publish.busy,
-          horizon: options.publish.horizon,
           wind: options.publish.wind,
           elevation: options.publish.elevation,
           card: options.publish.card,
@@ -134,9 +131,6 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         await ensure();
         if (disposed || openIntent !== intent) return;
         await session?.open(point);
-        if (disposed || openIntent !== intent) return;
-        const horizon = options.getBuild() ? pointSeriesSelection(options.getBuild()!).frames.length !== options.getBuild()!.manifest.frames.length : false;
-        options.publish.horizon(horizon, 'Map forecast');
       } finally { if (openIntent === intent) openIntent = null; }
     },
     close() {
@@ -153,7 +147,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     collapse() { session?.collapse(); },
     followMapFrame(frameId) { session?.followMapFrame(frameId); session?.updateSelection(); syncWind(); },
     syncWind,
-    async setHorizon(horizon) { await session?.loadRange(); void horizon; },
+    async loadRange() { await session?.loadRange(); },
     suspend() { openIntent = null; session?.suspend(); },
     dispose() {
       if (disposed) return;

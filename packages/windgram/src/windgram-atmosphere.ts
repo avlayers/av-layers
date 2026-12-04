@@ -1,4 +1,4 @@
-// Atmospheric field layers for Windgram Concept 1 ('hybrid-climb'):
+// Atmospheric field layers of the chart:
 // 1. Environmental temperature inversion layers (dT/dz > 0) rendered as dark stratified lids.
 // 2. Hydrostatic vertical velocity w = -ω R_d T / (p g) for resolved model ascent aloft.
 // 3. Contoured 3-tier RH cloud decks.
@@ -24,11 +24,7 @@ import {
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 
-export const WINDGRAM_FIELD_MODES = ['hybrid-climb', 'lapse'] as const;
-export type WindgramFieldMode = (typeof WINDGRAM_FIELD_MODES)[number];
-export const DEFAULT_WINDGRAM_FIELD_MODE: WindgramFieldMode = 'hybrid-climb';
-
-/** Calm desaturated slate-blue backdrop for non-convective air in hybrid-climb mode. */
+/** Calm desaturated slate-blue backdrop for non-convective air. */
 export const WINDGRAM_HYBRID_SKY_COLOR = '#4f5c87';
 
 /** Minimum resolved statically stable upward vertical velocity (m/s, ~120 / ~295 ft/min) contoured as model ascent aloft. */
@@ -36,13 +32,10 @@ export const WAVE_ASCENT_MIN_MPS = 0.6;
 const WAVE_ASCENT_STRONG_MPS = 1.5;
 /** Filter near-adiabatic convective chimneys (<= -2.45 °C/1kft) and light-wind (<12 kt) plumes on background ascent contours. */
 const WAVE_MIN_LAPSE_C_PER_1000FT = -2.45;
-export const WAVE_MIN_WIND_KT = 12;
+const WAVE_MIN_WIND_KT = 12;
 
-/** Cool dark stratified indigo-slate lids for temperature inversions. */
-export const WINDGRAM_INVERSION_BANDS = [
-  { className: 'wg-inversion-weak', minLapse: 0, maxLapse: 0.5, color: '#2c355d' },
-  { className: 'wg-inversion-strong', minLapse: 0.5, maxLapse: Infinity, color: '#171c36' },
-] as const;
+/** `.wg-inversion-strong` fill, for the key's icon. */
+export const WINDGRAM_STRONG_INVERSION_COLOR = '#171c36';
 
 /**
  * Hydrostatic conversion from pressure vertical velocity ω (Pa/s, negative = ascent)
@@ -62,6 +55,24 @@ export function omegaToVerticalVelocityMps(
     : 1013.25 * Math.pow(Math.max(0.1, 1 - (0.0065 * clamp(altitudeM, 0, 11_000)) / 288.15), 5.25588);
   const w = geometricWFromOmegaMps(omegaPaS, pHpa, tempC);
   return Number.isFinite(w) ? w : null;
+}
+
+/**
+ * Drawn wave velocity (m/s) of one level: NaN without omega, 0 inside the thermal column,
+ * in unstable air or in light or missing wind, otherwise w from omega.
+ */
+export function waveVelocityMps(
+  level: PublishedForecastHour['levels'][number] & { heightM: number },
+  thermalCeilingM: number,
+  lapseNodes: readonly FieldNode[],
+): number {
+  if (level.omegaPaS === null || !Number.isFinite(level.omegaPaS)) return NaN;
+  if (level.heightM <= thermalCeilingM + 20) return 0;
+  const localLapse = lapseNodes.length ? sampleHeight(lapseNodes, level.heightM) : null;
+  if (localLapse === null || !Number.isFinite(localLapse) || localLapse <= WAVE_MIN_LAPSE_C_PER_1000FT) return 0;
+  const wind = windFromComponents(finiteScalar(level.uWindMps), finiteScalar(level.vWindMps));
+  if (wind.speedMps === null || mpsToKnots(wind.speedMps) < WAVE_MIN_WIND_KT) return 0;
+  return omegaToVerticalVelocityMps(level.omegaPaS, level.temperatureC, level.pressureHpa, level.heightM) ?? NaN;
 }
 
 /** Clips an ordered altitude field to `scale` bounds and projects heights into pixel offsets from plot bottom. */
@@ -123,10 +134,8 @@ export function buildInversionAndCloudDeckPaths(args: {
         plotBottom,
         leftBound,
         rightBound,
-        banding: {
-          breakpoints: [0, 0.5],
-          classNames: ['', 'wg-inversion-weak', 'wg-inversion-strong'],
-        },
+        thresholds: [0, 0.5],
+        classNames: ['wg-inversion-weak', 'wg-inversion-strong'],
       })
     : {};
 
@@ -143,28 +152,7 @@ export function buildInversionAndCloudDeckPaths(args: {
     const rawNodes = src.levels
       .filter((l): l is typeof l & { heightM: number } => l.heightM !== null && Number.isFinite(l.heightM))
       .sort((a, b) => a.heightM - b.heightM)
-      .map(l => {
-        if (l.omegaPaS === null || !Number.isFinite(l.omegaPaS)) {
-          return { altitudeM: l.heightM, value: NaN };
-        }
-        if (l.heightM <= thermalCeilingM + 20) {
-          return { altitudeM: l.heightM, value: 0 };
-        }
-        const localLapse = lapseNodes.length ? sampleHeight(lapseNodes, l.heightM) : null;
-        if (localLapse === null || !Number.isFinite(localLapse) || localLapse <= WAVE_MIN_LAPSE_C_PER_1000FT) {
-          return { altitudeM: l.heightM, value: 0 };
-        }
-        const levelWind = windFromComponents(finiteScalar(l.uWindMps), finiteScalar(l.vWindMps));
-        const speedKt = levelWind.speedMps === null ? null : mpsToKnots(levelWind.speedMps);
-        if (speedKt === null || speedKt < WAVE_MIN_WIND_KT) {
-          return { altitudeM: l.heightM, value: 0 };
-        }
-        const w = omegaToVerticalVelocityMps(l.omegaPaS, l.temperatureC, l.pressureHpa, l.heightM);
-        return {
-          altitudeM: l.heightM,
-          value: w === null ? NaN : w,
-        };
-      });
+      .map(l => ({ altitudeM: l.heightM, value: waveVelocityMps(l, thermalCeilingM, lapseNodes) }));
     const nodes = withHeightGaps(rawNodes, gaps, altitudeM => ({ altitudeM, value: NaN }));
     return nodes.length ? { nodes, gaps } : null;
   });
@@ -251,10 +239,8 @@ export function buildInversionAndCloudDeckPaths(args: {
         plotBottom,
         leftBound,
         rightBound,
-        banding: {
-          breakpoints: [CLOUD_SCT_RH_PERCENT, CLOUD_BKN_RH_PERCENT, CLOUD_RH_THRESHOLD_PERCENT],
-          classNames: ['', 'wg-cloud-deck-sct', 'wg-cloud-deck-bkn', 'wg-cloud-deck-ovc'],
-        },
+        thresholds: [CLOUD_SCT_RH_PERCENT, CLOUD_BKN_RH_PERCENT, CLOUD_RH_THRESHOLD_PERCENT],
+        classNames: ['wg-cloud-deck-sct', 'wg-cloud-deck-bkn', 'wg-cloud-deck-ovc'],
       })
     : {};
 

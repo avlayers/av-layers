@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { routeSectionSvg, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
 
 const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
-  atM, groundM: 600, covered: true, liftTopM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
-  wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: false, ...over
+  atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
+  noLift: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null,
+  surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> = {}): RouteSectionInput => ({
   width: 360, height: 124, lengthM: 40_000, columns, ground: columns.map(item => ({ atM: item.atM, m: item.groundM })),
@@ -31,7 +32,7 @@ describe('routeSectionSvg', () => {
   });
 
   it('breaks the top of lift where a column has none, and veils a hazard', () => {
-    const svg = routeSectionSvg(input([column(0), column(10_000), column(20_000, { liftTopM: null, wStarMps: null, hazard: true }), column(30_000), column(40_000)]));
+    const svg = routeSectionSvg(input([column(0), column(10_000), column(20_000, { liftMslM: null, wStarMps: null, hazard: 'storm' }), column(30_000), column(40_000)]));
     expect(svg.match(/class="wg-tol-core"/g)).toHaveLength(1);
     expect((svg.match(/d="M[^"]*"\s+class="wg-tol-core"/)?.[0].match(/M/g) ?? []).length).toBe(2);
     expect(svg).toContain('route-section-veil');
@@ -43,7 +44,7 @@ describe('routeSectionSvg', () => {
   });
 
   it('draws sky cover, rain from the cloud, the crux, and the Windgram rows and cursor', () => {
-    const svg = routeSectionSvg(input([column(0), column(10_000, { cloudCoverPercent: 95, lowCloudPercent: 80, precipMmHr: 1.2, cloudBaseM: 1800 }), column(20_000, { liftTopM: 1100 }), column(30_000), column(40_000)],
+    const svg = routeSectionSvg(input([column(0), column(10_000, { cloudCoverPercent: 95, lowCloudPercent: 80, precipMmHr: 1.2, cloudBaseM: 1800 }), column(20_000, { liftMslM: 1100 }), column(30_000), column(40_000)],
       { height: 220 }));
     expect(svg).toContain('data-sky-cover="ovc"');
     expect(svg).toContain('route-section-rain');

@@ -1,4 +1,5 @@
-import { ASSET_MAX_BYTES, TERRAIN_SOURCE, sha256, terrainInventorySchema, type TerrainCatalog, type TerrainInventory, type TerrainStorage, type TerrainTileSource } from './contract.js';
+import { ASSET_MAX_BYTES, TERRAIN_SOURCE, terrainInventorySchema, type TerrainCatalog, type TerrainInventory, type TerrainStorage, type TerrainTileSource } from './contract.js';
+import { sha256 } from '../local-file.js';
 import pRetry from 'p-retry';
 import { retriable } from '../retriable.js';
 

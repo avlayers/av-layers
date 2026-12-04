@@ -1,7 +1,7 @@
-import type { LayerId, ManifestV5 } from '@av/contracts';
+import { STATUS_MASK, STATUS_OUTSIDE, type LayerId, type ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { encodeRoutePack, routePackBlocks, routePackDays, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE } from '@av/contracts/route-pack';
-import { cached, fail, gzipOnSend, response } from './http';
+import { cached, canonicalRequest, edgeRevalidate, fail, gzipOnSend, response } from './http';
 import type { WaitContext } from './resources';
 import { readSampleValues } from './sample';
 
@@ -26,7 +26,7 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
   if (!block || !chosen || bx >= blocks[0] || by >= blocks[1] || !span) fail(400, 'invalid-parameter', 'Invalid route pack');
   const layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer)), frames = m.frames.slice(span[0], span[0] + span[1]);
   const columns = Math.min(ROUTE_PACK_SIDE, grid.width - bx * ROUTE_PACK_SIDE), rows = Math.min(ROUTE_PACK_SIDE, grid.height - by * ROUTE_PACK_SIDE);
-  const result = await cached(request, m.expiresAt, ctx, async () => {
+  return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(request, url, { block: `${bx},${by}`, day: String(day) }), m.expiresAt, ctx, async () => {
     const geometry = prepareGridGeometry(grid), points: { lat: number; lon: number }[] = [], at: number[] = [];
     for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
       const point = geometry.gridToGeographic(bx * ROUTE_PACK_SIDE + column, by * ROUTE_PACK_SIDE + row);
@@ -35,13 +35,13 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
     const count = columns * rows, frameAt = new Map(frames.map((frame, f) => [frame.id, f])), layerAt = new Map<LayerId, number>(layers.map((layer, l) => [layer, l]));
     const entry = (l: number, f: number, cell: number) => (l * frames.length + f) * count + cell;
     // Cells the grid cannot place read as outside; every other entry must arrive.
-    const raw = new Float32Array(layers.length * frames.length * count).fill(NaN), flags = new Uint8Array(raw.length).fill(3), filled = new Uint8Array(raw.length).fill(1);
+    const raw = new Float32Array(layers.length * frames.length * count).fill(NaN), flags = new Uint8Array(raw.length).fill(STATUS_OUTSIDE), filled = new Uint8Array(raw.length).fill(1);
     for (const cell of at) for (let l = 0; l < layers.length; l++) for (let f = 0; f < frames.length; f++) filled[entry(l, f, cell)] = 0;
     if (points.length) await readSampleValues(request, bucket, ctx, m, points, frames, [...layers], {
       maxBytes: MAX_ROUTE_PACK_READ_BYTES, gapBytes: ROUTE_PACK_GAP_BYTES, retainNoLiftValue: true,
       sink: (point, frameId, layer, sample) => {
         const index = entry(layerAt.get(layer)!, frameAt.get(frameId)!, at[point]!);
-        raw[index] = sample.value ?? NaN; flags[index] = (sample.status & 3) | (sample.support & ~3); filled[index] = 1;
+        raw[index] = sample.value ?? NaN; flags[index] = (sample.status & STATUS_MASK) | (sample.support & ~STATUS_MASK); filled[index] = 1;
       }
     });
     if (filled.includes(0)) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
@@ -51,7 +51,5 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
     });
     const bytes = encodeRoutePack({ version: 1, buildId: m.buildId, block: [bx, by], columns, rows, frames: frames.map(frame => frame.id), layers, scales, values, flags });
     return response(bytes as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, `route-pack-v3-${m.buildId}-${bx}-${by}-${day}`);
-  }, 'route-pack-v3');
-  result.headers.set('cloudflare-cdn-cache-control', result.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
-  return gzipOnSend(result);
+  }, 'route-pack-v3')));
 }

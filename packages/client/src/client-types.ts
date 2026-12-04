@@ -1,7 +1,7 @@
 import type { ExtraScalarField, PublishedIdentity } from '@av/contracts/manifest-client';
 import type { LayerId } from '@av/contracts/layers';
 import type { ProfileResponse } from '@av/contracts/point-products';
-import type { latestV5Schema, ManifestV5, sampleResponseV5Schema } from '@av/contracts/publication';
+import type { ManifestV5, sampleResponseV5Schema } from '@av/contracts/publication';
 
 export type PaletteSummary = ManifestV5['descriptors']['palettes'][number];
 export type SamplePayload = ReturnType<typeof sampleResponseV5Schema.parse>;
@@ -49,5 +49,3 @@ export interface PointSeriesLoader {
   }): Promise<PointSeries>;
   dispose(): void;
 }
-
-export type LatestPayload = ReturnType<typeof latestV5Schema.parse>;

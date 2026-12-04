@@ -1,5 +1,5 @@
 import {
-  pointCardValues, pointSeriesSelection, type GeoPoint, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  pointCardValues, type GeoPoint, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
@@ -44,7 +44,6 @@ export interface PointSessionOptions {
     close(): void;
     status(text: string): void;
     busy(busy: boolean): void;
-    horizon(selectable: boolean, label: string): void;
     wind(text: string): void;
     elevation?(elevationM: number | null, reference: 'terrain' | 'model' | null): void;
     /** The point card: the selected hour's values and time, or that the series failed before any arrived. */
@@ -192,7 +191,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   async function expand(): Promise<void> {
     cancelPreload?.(); cancelPreload = null;
     options.onVisibleDaysChange?.(visibleDays);
-    try { await loadWindgram(); } catch { setStatus('Windgram unavailable. Try again.'); return; }
+    try { await loadWindgram(); } catch { setStatus('Windgram unavailable: try again'); return; }
     if (lastRendered !== progress) renderWindgram();
   }
 
@@ -248,7 +247,6 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     updatePointSeries = selection = lastRendered = progress = visibleDays = null;
     options.onVisibleDaysChange?.(null);
     options.publish.card?.(NO_CARD);
-    options.publish.horizon(pointSeriesSelection(build).frames.length !== build.manifest.frames.length, 'Map forecast');
     await loadRange();
   }
 

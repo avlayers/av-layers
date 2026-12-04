@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import type { PinnedBuild, PreparationBudget } from '@av/client';
+import { windFromComponents, type PinnedBuild, type PreparationBudget } from '@av/client';
 import type { WindDataCache } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import { windHorizonProtectedBytes } from '../features/raster/raster-budget';
@@ -186,6 +186,12 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     });
   }
 
+  /** The installed wind when it shows the hour the map shows. */
+  const shownInstalled = () => {
+    const installed = session.installed, displayed = options.shownHour();
+    return installed && installed.build === build() && displayed?.build === installed.build && displayed.frame === installed.frame ? installed : null;
+  };
+
   return {
     overlay, session, protectedBytes, syncReservation, syncHostVisibility, set,
     readyFrames: () => wanted() ? readyAtHeight() : null,
@@ -209,22 +215,21 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     },
     setUnits(units) { controls?.setUnits(units); },
     pointWind() {
-      const installed = session.installed, displayed = options.shownHour();
-      return installed && installed.build === build() && displayed?.build === installed.build && displayed.frame === installed.frame
+      const installed = shownInstalled();
+      return installed
         ? { build: installed.build, frame: installed.frame, overview: installed.isOverview, sample: (lat, lon) => installed.source.sample(lat, lon, installed.height) }
         : null;
     },
     launchWind() {
-      const installed = session.installed, displayed = options.shownHour();
-      if (!intent().windVisible || !installed || installed.build !== build() || displayed?.build !== installed.build || displayed.frame !== installed.frame) return null;
+      const installed = shownInstalled();
+      if (!intent().windVisible || !installed) return null;
       const { source } = installed;
       return {
         key: source, frame: installed.frame,
         sample(lat, lon, height) {
           if (!source.hasHeight(height)) return null;
-          const wind = source.sample(lat, lon, height);
-          if (wind.status !== 'valid' || wind.u === null || wind.v === null) return null;
-          return { mps: Math.hypot(wind.u, wind.v), fromDeg: (Math.atan2(-wind.u, -wind.v) * 180 / Math.PI + 360) % 360 };
+          const wind = source.sample(lat, lon, height), flow = windFromComponents(wind.u, wind.v);
+          return wind.status === 'valid' && flow.speedMps !== null ? { mps: flow.speedMps, fromDeg: flow.directionDeg ?? 0 } : null;
         }
       };
     },

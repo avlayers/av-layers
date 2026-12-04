@@ -1,4 +1,4 @@
-import { CELL_BYTES, forecastStartsPerDay, LAYERS, MAX_GRID_CELLS, MAX_RETAINED_BUILDS, sameGrid, RETENTION_DAYS, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { CELL_BYTES, LAYERS, MAX_GRID_CELLS, MAX_RETAINED_BUILDS, sameGrid, RETENTION_DAYS, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 /** Admission budgets, not predictions about an unknown runner or upstream service. */
 export const BUILD_BUDGETS = {
@@ -15,16 +15,10 @@ export const BUILD_BUDGETS = {
   peakRssBytes: 8 * 1024 ** 3
 } as const;
 
-export const LEGACY_FORECAST_ELAPSED_MS = 90 * 60_000;
 export const MAX_BUILD_LIFETIME_MS = 6 * 3_600_000;
 
-export function forecastPlanDeadline(plan: { createdAt: string; deadlineAt?: string }): number {
-  return plan.deadlineAt === undefined ? Date.parse(plan.createdAt) + LEGACY_FORECAST_ELAPSED_MS : Date.parse(plan.deadlineAt);
-}
-
 export function isForecastPlanDeadline(createdAt: string, deadline: number): boolean {
-  const elapsed = deadline - Date.parse(createdAt);
-  return elapsed === BUILD_BUDGETS.elapsedMs || elapsed === LEGACY_FORECAST_ELAPSED_MS;
+  return deadline - Date.parse(createdAt) === BUILD_BUDGETS.elapsedMs;
 }
 export const MAX_V5_SHARD_BYTES = 64 * 1024 * 1024;
 // Worst-case 40-frame GFS group receipt fits within 8,192 object entries (<= 127 numeric objects/frame dense, ~35/frame sparse).
@@ -41,13 +35,12 @@ export function normalizedFrameBytes(activeCells: number, verticalCoordinate: Pr
   return bytes;
 }
 
-interface RetentionScenario { cadenceHours?: number; retentionDays?: number; expectedRunsPerDay?: number }
+interface RetentionScenario { cadenceHours?: number; retentionDays?: number }
 
-/** Project retained builds from configured starts or an operator's interval. */
-export function estimateRetention(schedule: readonly string[], { cadenceHours, retentionDays = RETENTION_DAYS, expectedRunsPerDay }: RetentionScenario = {}) {
+/** Project retained builds from expected runs per day or an operator's interval. */
+export function estimateRetention(runsPerDay: number, { cadenceHours, retentionDays = RETENTION_DAYS }: RetentionScenario = {}) {
   if (!Number.isFinite(retentionDays) || retentionDays <= 0 ||
     (cadenceHours !== undefined && (!Number.isFinite(cadenceHours) || cadenceHours <= 0))) throw new RangeError('Invalid capacity scenario');
-  const runsPerDay = cadenceHours !== undefined ? 0 : schedule.length ? forecastStartsPerDay(schedule) : expectedRunsPerDay ?? 0;
   if (cadenceHours === undefined && (!Number.isSafeInteger(runsPerDay) || runsPerDay <= 0)) throw new RangeError('Retention requires positive runs per day');
   const retainedPerModel = cadenceHours === undefined
     ? Math.ceil(retentionDays) * runsPerDay
@@ -55,7 +48,7 @@ export function estimateRetention(schedule: readonly string[], { cadenceHours, r
   if (!Number.isSafeInteger(retainedPerModel)) throw new RangeError('Invalid capacity scenario');
   return {
     cadenceHours: cadenceHours ?? 24 / runsPerDay, retentionDays,
-    retainedPerModel, retentionBasis: cadenceHours !== undefined ? 'cadence-override' : schedule.length ? 'schedule' : 'expected-runs',
+    retainedPerModel, retentionBasis: cadenceHours !== undefined ? 'cadence-override' : 'expected-runs',
     violations: retainedPerModel >= MAX_RETAINED_BUILDS ? ['retention leaves no room for a replacement build'] : []
   };
 }
@@ -69,20 +62,17 @@ export function assertForecastInputs(mask: CoverageMask, product: ProductDefinit
   if (mask.grid.width * mask.grid.height > BUILD_BUDGETS.gridCells) throw new Error('Grid-cell budget exceeded');
 }
 
-function rendererTileCount(renderer: unknown): number {
-  if (!renderer || typeof renderer !== 'object' || Array.isArray(renderer)) return NaN;
-  const shards = 'shards' in renderer ? renderer.shards : [renderer];
-  if (!Array.isArray(shards) || !shards.length) return NaN;
-  let total = 0;
-  for (const shard of shards) {
-    if (!shard || typeof shard !== 'object' || Array.isArray(shard)) return NaN;
-    for (const kind of ['native', 'fine'] as const) {
-      const surface = shard[kind];
-      if (!surface || typeof surface !== 'object' || Array.isArray(surface) || !Number.isSafeInteger(surface.tiles) || surface.tiles < 0) return NaN;
-      total += surface.tiles;
-    }
+/** Sums native and fine tiles over one renderer record or its `shards`; throws on a missing or invalid count. */
+export function rendererTotals(renderer: unknown) {
+  const shards: unknown = renderer && typeof renderer === 'object' && 'shards' in renderer ? renderer.shards : [renderer];
+  if (!Array.isArray(shards) || !shards.length) throw new Error('Missing renderer metrics');
+  const result = { native: { tiles: 0 }, fine: { tiles: 0 } };
+  for (const shard of shards as (Partial<Record<'native' | 'fine', { tiles?: unknown }>> | null)[]) for (const kind of ['native', 'fine'] as const) {
+    const count = shard?.[kind]?.tiles;
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid renderer tile count');
+    result[kind].tiles += count;
   }
-  return Number.isSafeInteger(total) ? total : NaN;
+  return result;
 }
 
 /** Check observed build resources before publication. */
@@ -94,22 +84,15 @@ export function checkPerformance(manifest: ManifestV5) {
     return value;
   };
   const elapsedMs = metric('elapsedMs'), peakRssBytes = metric('peakRssBytes');
-  const counts = manifest.metrics.tiles;
-  const maxZoom = Math.max(...manifest.surfaces.map(surface => surface.coverage.maxZoom));
-  const validCounts = Array.isArray(counts) && counts.length === maxZoom + 1 && counts.every(n => Number.isSafeInteger(n) && n >= 0);
-  let tiles: number;
-  if (manifest.metrics.renderer !== undefined) {
-    tiles = rendererTileCount(manifest.metrics.renderer);
-    if (!Number.isSafeInteger(tiles) || tiles < manifest.artifacts.length) failures.push('missing or invalid renderer tile counts');
-    const capacity = manifest.metrics.capacity;
-    if (capacity && typeof capacity === 'object' && 'tiles' in capacity &&
-        (!Number.isSafeInteger(capacity.tiles) || capacity.tiles !== tiles)) failures.push('rendered tile count differs from admitted coverage');
-  } else {
-    // Older single-surface v5 records share one coverage mask across every archive.
-    if (!validCounts || manifest.surfaces.length !== 1) failures.push('missing or invalid tile counts');
-    tiles = validCounts ? counts.reduce((sum: number, count: number) => sum + count, 0) * manifest.artifacts.length : NaN;
-    if (!Number.isSafeInteger(tiles)) failures.push('unsafe tile count');
-  }
+  let tiles = NaN;
+  try {
+    const totals = rendererTotals(manifest.metrics.renderer);
+    tiles = totals.native.tiles + totals.fine.tiles;
+  } catch { /* reported below */ }
+  if (!Number.isSafeInteger(tiles) || tiles < manifest.artifacts.length) failures.push('missing or invalid renderer tile counts');
+  const capacity = manifest.metrics.capacity;
+  if (capacity && typeof capacity === 'object' && 'tiles' in capacity &&
+      (!Number.isSafeInteger(capacity.tiles) || capacity.tiles !== tiles)) failures.push('rendered tile count differs from admitted coverage');
   let samplePackBytes = 0, emittedSampleBytes = 0, profileBytes = 0, gridCells = 0, fineGridCells = 0;
   for (const surface of manifest.surfaces) {
     const cells = surface.grid.width * surface.grid.height;

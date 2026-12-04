@@ -5,7 +5,7 @@ interface SchedulerOptions {
   budget?: PreparationBudget;
   maxActive?: number;
   maxQueued?: number;
-  /** When set, each request reserves bytes until its body settles. */
+  /** Bytes requests reserve until their bodies settle; 24 MiB by default. */
   maxInFlightBytes?: number;
   /** Maximum simultaneous speculative bodies. */
   maxBackgroundActive?: number;
@@ -68,9 +68,9 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
   const maxBackgroundBytes = options.maxBackgroundBytes ?? (maxActive >= 16 ? Math.max(1024, maxInFlightBytes - desiredReserveBytes) : Math.min(BACKGROUND_BYTES, maxInFlightBytes));
   if (!Number.isSafeInteger(maxActive) || maxActive < 1 || maxActive > 32
     || !Number.isSafeInteger(maxQueued) || maxQueued < 0 || maxQueued > 64
-    || (maxInFlightBytes !== undefined && (!Number.isSafeInteger(maxInFlightBytes) || maxInFlightBytes < 1024 || maxInFlightBytes > MAX_IN_FLIGHT_BYTES))
+    || !Number.isSafeInteger(maxInFlightBytes) || maxInFlightBytes < 1024 || maxInFlightBytes > MAX_IN_FLIGHT_BYTES
     || !Number.isSafeInteger(maxBackgroundActive) || maxBackgroundActive < 1 || maxBackgroundActive > maxActive
-    || !Number.isSafeInteger(maxBackgroundBytes) || maxBackgroundBytes < 1024 || maxBackgroundBytes > (maxInFlightBytes ?? MAX_IN_FLIGHT_BYTES)) throw new Error('Invalid forecast request limits');
+    || !Number.isSafeInteger(maxBackgroundBytes) || maxBackgroundBytes < 1024 || maxBackgroundBytes > maxInFlightBytes) throw new Error('Invalid forecast request limits');
 
   const reserveBytes = Math.min(desiredReserveBytes, Math.max(0, maxInFlightBytes - maxBackgroundBytes));
 

@@ -30,7 +30,8 @@
     color: var(--av-text);
     pointer-events: auto;
   }
-  @media (min-width: 761px) {
+  /* Desktop and short landscape: readout and controls beside the rail and days, two rows instead of three. */
+  @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) {
     .map-dock {
       grid-template-columns: 228px minmax(0, 1fr);
       grid-template-areas: "readout rail" "key days";
@@ -153,8 +154,6 @@
 
   @media (max-height: 560px) and (orientation: landscape) {
     .map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }
-    /* Readout and controls beside the rail and days, as on desktop: two rows instead of three. */
-    .map-dock { grid-template-columns: 228px minmax(0, 1fr); grid-template-areas: "readout rail" "key days"; column-gap: 14px; }
     .capsule-legend:not([hidden]) { justify-self: start; }
     .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { grid-template-areas: "readout ." "key days"; }
     .windgram-bar { justify-self: start; }

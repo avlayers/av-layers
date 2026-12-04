@@ -6,6 +6,7 @@ import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { STOP_RAMP_SIZE } from '../raster/tile-remap-core';
 import { HATCH_WASH, type NumericPicture } from './lift-colour';
+import { MAX_LAT } from '../map/mercator';
 
 type MosaicPlacement = Pick<MosaicBox, 'stride' | 'originX' | 'originY' | 'width' | 'height'>;
 
@@ -32,7 +33,6 @@ export interface LiftMapLayerProps {
 
 /** Vertices every 4 texels: the mesh follows map projection curvature without a vertex per texel. */
 const VERTEX_STEP = 4;
-const MAX_MERCATOR_LAT = 85.0511;
 
 interface LiftGeometry { positions: Float32Array; texCoords: Float32Array; indices: Uint32Array; key: string }
 
@@ -67,7 +67,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
       lon = reference + (((point.lon - reference + 180) % 360) + 360) % 360 - 180; lat = point.lat;
     }
     valid[index] = 1;
-    positions[index * 2] = lon; positions[index * 2 + 1] = Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat));
+    positions[index * 2] = lon; positions[index * 2 + 1] = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
     texCoords[index * 2] = u + 0.5; texCoords[index * 2 + 1] = v + 0.5;
   }
   const indices: number[] = [];

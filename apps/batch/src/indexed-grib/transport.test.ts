@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseIdx } from '@azohra/meteo.grib';
-import { MAX_NOAA_INDEX_BYTES, IndexedGribTransport, sha256 } from './transport.ts';
+import { MAX_NOAA_INDEX_BYTES, IndexedGribTransport } from './transport.ts';
+import { sha256 } from '../local-file.js';
 
 const stamp = '2026103000', url = 'https://example.test/a.idx';
 const inventory = `1:0:d=${stamp}:TMP:850 mb:3 hour fcst:\n2:10:d=${stamp}:HGT:850 mb:3 hour fcst:`;

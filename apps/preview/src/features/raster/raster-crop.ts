@@ -1,6 +1,6 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
+import { tileLat, worldY } from '../map/mercator';
 
-const LATITUDE_LIMIT = 85.0511287798066;
 const MAX_TILES = 64;
 const MAX_EDGE = 4096;
 
@@ -51,12 +51,7 @@ export function canonicalTileX(x: number, zoom: number): number {
 }
 
 const worldX = (longitude: number, worldSize: number): number => (longitude + 180) / 360 * worldSize;
-const worldY = (latitude: number, worldSize: number): number => {
-  const clamped = Math.max(-LATITUDE_LIMIT, Math.min(LATITUDE_LIMIT, latitude));
-  return (1 - Math.asinh(Math.tan(clamped * Math.PI / 180)) / Math.PI) / 2 * worldSize;
-};
 const longitude = (x: number, worldSize: number): number => x / worldSize * 360 - 180;
-const latitude = (y: number, worldSize: number): number => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / worldSize))) * 180 / Math.PI;
 
 /**
  * Native-pixel crop for one coherent camera rectangle.
@@ -101,8 +96,8 @@ export function planRasterCrop(bounds: readonly [number, number, number, number]
     zoom, worldSize, left, top, right, bottom, width, height, visiblePixelSize,
     retainedPixelSize: [width, height], tiles,
     coordinates: [
-      [westLongitude - shift, latitude(top, worldSize)], [eastLongitude - shift, latitude(top, worldSize)],
-      [eastLongitude - shift, latitude(bottom, worldSize)], [westLongitude - shift, latitude(bottom, worldSize)]
+      [westLongitude - shift, tileLat(top, worldSize)], [eastLongitude - shift, tileLat(top, worldSize)],
+      [eastLongitude - shift, tileLat(bottom, worldSize)], [westLongitude - shift, tileLat(bottom, worldSize)]
     ],
     bytes: width * height * 4
   };

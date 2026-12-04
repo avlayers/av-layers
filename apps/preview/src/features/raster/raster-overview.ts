@@ -86,7 +86,7 @@ export class RasterOverview {
   constructor(private readonly map: Map, private readonly protocol: RasterTileSourceProtocol, private readonly onReady: () => void, private readonly options: RasterOverviewOptions = {}) {
     this.theme = options.theme ?? DEFAULT_THEME;
     this.display = new OverviewDisplay(map, this.id, options.budget, image => [...this.previews.values()].includes(image));
-    this.canvas = typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function' && typeof map.getCanvas === 'function'
+    this.canvas = typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function'
       ? new OffscreenCanvas(RASTER_TILE_SIZE, RASTER_TILE_SIZE) : null;
     this.supported = !!this.canvas?.getContext('2d') && typeof this.canvas.transferToImageBitmap === 'function';
     if (this.canvas) { this.canvas.width = 0; this.canvas.height = 0; }

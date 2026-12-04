@@ -7,7 +7,7 @@ import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, createWholeDomainDescriptors, cre
 import { workflowAuthority } from './authority.js';
 import { temporaryRoots, testAuthority } from '../../../tests/batch-fixtures.js';
 import { putImmutable, uploadBounded } from './immutable-upload.js';
-import { BUILD_BUDGETS, LEGACY_FORECAST_ELAPSED_MS } from './capacity.js';
+import { BUILD_BUDGETS } from './capacity.js';
 import { writeNativeCoverage } from './whole-domain/coverage.js';
 import type { ObjectStorage } from './storage.js';
 
@@ -27,12 +27,12 @@ vi.mock('node:fs/promises', async importOriginal => {
 
 vi.mock('./validate.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./validate.js')>();
-  return { ...actual, validateBuild: vi.fn(async (root: string, manifest: ManifestV5) => ({ root: resolve(root), manifest, hash: actual.sha256(Buffer.from(JSON.stringify(manifest))) })) };
+  return { ...actual, validateBuild: vi.fn(async (root: string, manifest: ManifestV5) => ({ root: resolve(root), manifest, hash: sha256(Buffer.from(JSON.stringify(manifest))) })) };
 });
 
 import { assertUsefulHorizon, buildIdTime, cleanup, MAX_UPLOAD_ARTIFACT_BYTES, publish, rollback, type CleanupSummary } from './publication.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
-import { localPath, sha256 } from './validate.js';
+import { localPath, sha256 } from './local-file.js';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 
 class MemoryStore implements ObjectStorage {
@@ -174,7 +174,7 @@ describe('immutable publication', () => {
     await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
     const pointer = store.objects.get(POINTER)!.bytes.slice();
     store.objects.get(surface.samples.shards[0]!.key)!.bytes[0] ^= 1;
-    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('Rollback object corrupt');
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('Remote object corrupt');
     expect(store.objects.get(POINTER)!.bytes).toEqual(pointer);
   });
 
@@ -558,17 +558,6 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     };
     await expect(publish(store, root, manifest, { ...at, committedOnly: true })).rejects.toThrow('changed during validation');
   });
-  it('allows a new plan to publish after the original 90-minute window while preserving the old deadline', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
-    const created = Date.parse(manifest.createdAt);
-    const deadline = (elapsed: number) => new Date(created + elapsed).toISOString();
-    const clock = () => created + LEGACY_FORECAST_ELAPSED_MS + 60_000;
-    await expect(publish(store, root, manifest, { authority, now: clock, deadlineAt: deadline(LEGACY_FORECAST_ELAPSED_MS) }))
-      .rejects.toThrow('pre-publication deadline');
-    expect(await store.get(POINTER)).toBeNull();
-    await publish(store, root, manifest, { authority, now: clock, deadlineAt: deadline(BUILD_BUDGETS.elapsedMs) });
-    expect((await readPointer(store)).latestBuildId).toBe(manifest.buildId);
-  });
   it('recovers an expired-deadline committed build without permitting a new CAS', async () => {
     const { root, manifest, store } = await published();
     const deadline = Date.parse(manifest.createdAt) + BUILD_BUDGETS.elapsedMs;
@@ -627,7 +616,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     else store.objects.get(key)!.bytes[0] ^= 1;
     const pointer = store.objects.get(POINTER)!.bytes.slice(), writes: string[] = [];
     store.beforePut = key => { writes.push(key); };
-    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow(/coverage|Rollback object/);
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow(/coverage|Remote object/);
     expect(writes).toEqual([]);
     expect(store.objects.get(POINTER)!.bytes).toEqual(pointer);
   });

@@ -1,7 +1,7 @@
 /**
- * Route packs: the route planner's layers for one block of grid points over one run of hours, so the browser
- * reads any route inside it without another request. `encodeRoutePack` (API) and `decodeRoutePack` (client) own
- * the bytes; `routePackBlocks` counts the packs over a grid.
+ * Route packs: the route planner's layers for one block of grid points over one local day (`routePackDays`), so
+ * the browser reads any route inside it without another request. `encodeRoutePack` (API) and `decodeRoutePack`
+ * (client) own the bytes; `routePackBlocks` counts the packs over a grid.
  */
 import { SAMPLE_BLOCK_SIZE } from './format.js';
 import { prepareGridGeometry, type Grid } from './geometry.js';
@@ -60,7 +60,7 @@ export function routePackDays(frames: readonly { readonly validTime: string }[],
   return days;
 }
 
-export interface RoutePackHeader {
+interface RoutePackHeader {
   readonly version: 1;
   readonly buildId: string;
   readonly block: readonly [number, number];

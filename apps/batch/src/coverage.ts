@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { readLocalFile } from './local-file.js';
+import { readLocalFile, sha256 } from './local-file.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSparseCoverageHalo, canonicalGridJson, coverageDescriptorSchema, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, encodeSparseCoverage, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, parseBoundedJson, sameGrid, SAMPLE_BLOCK_SIZE, type CoverageDescriptor, type CoverageMask, type ProductDefinition, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 
-const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const names = ['output', 'halo', 'tiles'] as const;
 
 type CoverageDefinition = Pick<ProductDefinition, 'coverageId' | 'coverageDescription' | 'bounds' | 'supportHaloCells'>;
@@ -15,24 +13,10 @@ export function describeCoverage(mask: CoverageMask, product: CoverageDefinition
     version: 1, id: product.coverageId, grid: mask.grid, bounds: mask.bounds ?? product.bounds,
     policy: product.coverageDescription, maxZoom: mask.maxZoom, supportHaloCells: product.supportHaloCells,
     sampleLayout: { format: 'cell-major-blocks-v1', blockSize: SAMPLE_BLOCK_SIZE },
-    files: Object.fromEntries(names.map(name => [name, { bytes: mask[name].byteLength, sha256: hash(mask[name]) }]))
+    files: Object.fromEntries(names.map(name => [name, { bytes: mask[name].byteLength, sha256: sha256(mask[name]) }]))
   });
   const bytes = Buffer.from(JSON.stringify(descriptor));
-  return { descriptor, bytes, hash: hash(bytes) };
-}
-
-/** Write once or prove equality. Repeated builds reuse the same immutable coverage object. */
-export async function writeCoverage(root: string, mask: CoverageMask, product: CoverageDefinition): Promise<string> {
-  const description = describeCoverage(mask, product), dir = join(root, coveragePrefix(description.hash));
-  await mkdir(dir, { recursive: true });
-  for (const [name, bytes] of [...names.map(name => [`${name}.bin`, mask[name]] as const), ['manifest.json', description.bytes] as const]) {
-    const path = join(dir, name);
-    try { await writeFile(path, bytes, { flag: 'wx' }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !Buffer.from(await readLocalFile(path, bytes.byteLength, bytes.byteLength)).equals(bytes)) throw error;
-    }
-  }
-  return description.hash;
+  return { descriptor, bytes, hash: sha256(bytes) };
 }
 
 async function readCoverageDirectory(dir: string): Promise<{ mask: CoverageMask; descriptor: CoverageDescriptor }> {
@@ -40,7 +24,7 @@ async function readCoverageDirectory(dir: string): Promise<{ mask: CoverageMask;
   const descriptor = coverageDescriptorSchema.parse(parseBoundedJson(bytes));
   const files = await Promise.all(names.map(async name => {
     const expected = descriptor.files[name], data = await readLocalFile(join(dir, `${name}.bin`), MAX_COVERAGE_BITSET_BYTES, expected.bytes);
-    if (hash(data) !== expected.sha256) throw new Error(`Coverage ${name} bitset hash mismatch`);
+    if (sha256(data) !== expected.sha256) throw new Error(`Coverage ${name} bitset hash mismatch`);
     return data;
   }));
   return { descriptor, mask: { grid: descriptor.grid, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, output: files[0], halo: files[1], tiles: files[2] } };
@@ -52,15 +36,15 @@ export async function loadCoverage(product: ProductDefinition): Promise<Coverage
   let result: { mask: CoverageMask; descriptor: CoverageDescriptor };
   try {
     result = await readCoverageDirectory(dir);
-  } catch {
-    throw new Error('Coverage does not match the trusted product');
+  } catch (cause) {
+    throw new Error('Coverage does not match the trusted product', { cause });
   }
   if (!sameGrid(result.mask.grid, product.grid) || result.mask.maxZoom < product.maxNativeZoom || JSON.stringify(result.mask.bounds) !== JSON.stringify(product.bounds) || JSON.stringify(describeCoverage(result.mask, product).descriptor) !== JSON.stringify(result.descriptor)) throw new Error('Coverage does not match the trusted product');
   return result.mask;
 }
 
 export function describeSparseCoverage(mask: SparseCoverageMask, product: CoverageDefinition): { descriptor: SparseCoverageDescriptor; bytes: Uint8Array; sparseBytes: Uint8Array; hash: string } {
-  const gridHash = hash(Buffer.from(canonicalGridJson(mask.grid)));
+  const gridHash = sha256(Buffer.from(canonicalGridJson(mask.grid)));
   if (mask.coverage.gridHash !== gridHash || mask.coverage.width !== mask.grid.width || mask.coverage.height !== mask.grid.height || mask.coverage.wrapLongitude !== mask.grid.wrapLongitude || mask.coverage.blockIds.length === 0) throw new Error('Sparse coverage grid mismatch');
   assertSparseCoverageHalo(mask.coverage);
   const sparseBytes = encodeSparseCoverage(mask.coverage);
@@ -68,11 +52,11 @@ export function describeSparseCoverage(mask: SparseCoverageMask, product: Covera
     version: 2, id: product.coverageId, grid: mask.grid, gridHash, bounds: mask.bounds ?? product.bounds,
     policy: product.coverageDescription, maxZoom: mask.maxZoom, supportHaloCells: 1,
     sampleLayout: { format: 'cell-major-block-shards-v1', blockSize: SAMPLE_BLOCK_SIZE },
-    files: { sparse: { bytes: sparseBytes.length, sha256: hash(sparseBytes) }, tiles: { bytes: mask.tiles.length, sha256: hash(mask.tiles) } }
+    files: { sparse: { bytes: sparseBytes.length, sha256: sha256(sparseBytes) }, tiles: { bytes: mask.tiles.length, sha256: sha256(mask.tiles) } }
   });
   const bytes = Buffer.from(JSON.stringify(descriptor));
   if (bytes.length > MAX_COVERAGE_DESCRIPTOR_BYTES) throw new Error('Coverage descriptor exceeds byte limit');
-  return { descriptor, bytes, sparseBytes, hash: hash(bytes) };
+  return { descriptor, bytes, sparseBytes, hash: sha256(bytes) };
 }
 
 export async function writeSparseCoverage(root: string, mask: SparseCoverageMask, product: CoverageDefinition): Promise<string> {
@@ -90,12 +74,12 @@ export async function writeSparseCoverage(root: string, mask: SparseCoverageMask
 
 export async function readSparseCoverage(root: string, coverageHash: string): Promise<{ descriptor: SparseCoverageDescriptor; mask: SparseCoverageMask; bytes: Uint8Array }> {
   const dir = join(root, coveragePrefix(coverageHash)), bytes = await readLocalFile(join(dir, 'manifest.json'), MAX_COVERAGE_DESCRIPTOR_BYTES);
-  if (hash(bytes) !== coverageHash) throw new Error('Coverage descriptor hash mismatch');
+  if (sha256(bytes) !== coverageHash) throw new Error('Coverage descriptor hash mismatch');
   const descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(bytes));
-  if (hash(Buffer.from(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash) throw new Error('Sparse coverage grid hash mismatch');
+  if (sha256(Buffer.from(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash) throw new Error('Sparse coverage grid hash mismatch');
   const [sparse, tiles] = await Promise.all((['sparse', 'tiles'] as const).map(async name => {
     const file = descriptor.files[name], data = await readLocalFile(join(dir, `${name}.bin`), name === 'sparse' ? MAX_SPARSE_COVERAGE_BYTES : MAX_COVERAGE_BITSET_BYTES, file.bytes);
-    if (hash(data) !== file.sha256) throw new Error(`Coverage ${name} hash mismatch`);
+    if (sha256(data) !== file.sha256) throw new Error(`Coverage ${name} hash mismatch`);
     return data;
   }));
   const coverage = decodeSparseCoverage(new Uint8Array(sparse.buffer, sparse.byteOffset, sparse.byteLength), descriptor.gridHash);

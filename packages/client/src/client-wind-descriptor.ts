@@ -39,7 +39,7 @@ async function readDescriptor(transport: WindTransport, cache: WindDataCache, ur
   const pending = entry.used === null ? entry.pending ?? cache.start([entry], async owner => {
     const used = await transport.read(url, 'application/json', [entry], owner);
     if (typeof used === 'number') {
-      validate(entry.bytes.subarray(0, used), frame, grids);
+      entry.layout = validate(entry.bytes.subarray(0, used), frame, grids);
       entry.used = used;
     }
     return used;
@@ -48,9 +48,7 @@ async function readDescriptor(transport: WindTransport, cache: WindDataCache, ur
     const used = entry.used ?? await transport.wait(pending!, request.signal);
     if (used === 'product-unavailable') return used;
     if (typeof used !== 'number') { transport.release(entry); return null; }
-    const layout = validate(entry.bytes.subarray(0, used), frame, grids);
-    entry.used = used;
-    return { entry, layout };
+    return { entry, layout: entry.layout ??= validate(entry.bytes.subarray(0, used), frame, grids) };
   } catch (error) { transport.release(entry); throw error; }
 }
 

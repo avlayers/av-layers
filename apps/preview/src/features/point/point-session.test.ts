@@ -26,7 +26,7 @@ function harness() {
     getBuild: () => build, getSelectedFrame: () => 'f024', getUnits: () => 'metric', getHorizon: () => 'day',
     getMapOffset: () => 0, getDisplayedFrame: () => 'f024', ensureLive: () => true,
     selectFrameById: vi.fn(),
-    publish: { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), horizon: vi.fn(), wind: vi.fn(), changed: vi.fn() }
+    publish: { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), wind: vi.fn(), changed: vi.fn() }
   };
   return { session: createPointSession(options), series, updates: [] as Array<string | null>, options };
 }

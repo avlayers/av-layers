@@ -87,6 +87,22 @@ export function gzipOnSend(res: Response): Response {
   return res;
 }
 
+/**
+ * Lets the edge front-cache a verified immutable response. Workers Cache skips the Worker on hits; revalidation prevents
+ * stale-on-error past expiry. https://developers.cloudflare.com/workers/cache/configuration/
+ */
+export function edgeRevalidate(res: Response): Response {
+  res.headers.set('cloudflare-cdn-cache-control', res.headers.get('cache-control')!.replace(', immutable', ', must-revalidate'));
+  return res;
+}
+
+/** `request` with only `params` as its query, in this order, so equal selections share one cache entry. */
+export function canonicalRequest(request: Request, url: URL, params: Record<string, string>): Request {
+  const canonical = new URL(url.origin + url.pathname);
+  for (const [key, value] of Object.entries(params)) canonical.searchParams.set(key, value);
+  return new Request(canonical, { headers: request.headers, signal: request.signal });
+}
+
 export function json(value: unknown, expiresAt?: string, etag?: string): Response {
   const release = reserveAllocation(Math.max(1024, estimateJsonBytes(value) * 2));
   try { return response(JSON.stringify(value), 'application/json; charset=utf-8', expiresAt, etag); }
@@ -134,8 +150,6 @@ export async function cached(request: Request, expiresAt: string | undefined, ct
   if (ctx.metrics) ctx.metrics.responseCache = hit ? 'hit' : 'miss';
   if (hit) { countCacheHit(ctx); return finish(request, boundCachedResponse(hit), expiresAt, edgeUntil); }
   let result = await build();
-  try { if (expiresAt) ensureLive(expiresAt); }
-  catch (error) { void result.body?.cancel().catch(() => {}); throw error; }
   if (expiresAt || edgeUntil !== undefined) result.headers.set('cache-control', cacheControl(expiresAt, edgeUntil));
   if (edgeUntil !== undefined) result.headers.set('date', new Date().toUTCString());
   if (cache && result.status === 200 && fresh()) {

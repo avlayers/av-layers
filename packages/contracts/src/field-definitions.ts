@@ -41,7 +41,7 @@ const capeDefinition = z.object({
 }).strict();
 
 export const weatherFieldDefinitionSchema = z.discriminatedUnion('kind', [precipitationRateDefinition, cloudCoverDefinition, capeDefinition]);
-export type WeatherFieldDefinition = z.infer<typeof weatherFieldDefinitionSchema>;
+type WeatherFieldDefinition = z.infer<typeof weatherFieldDefinitionSchema>;
 
 export const WEATHER_LAYER_IDS = ['precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg'] as const;
 export type WeatherLayerId = (typeof WEATHER_LAYER_IDS)[number];

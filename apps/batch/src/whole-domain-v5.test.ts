@@ -7,27 +7,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, afterAll, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
-import { LAYER_IDS, LIFT_METHOD, MAX_METADATA_JSON_TOKENS, PRECIPITATION_ALL_HOURS_METHOD, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, TERRAIN_COLUMN_METHOD, canonicalGridJson, coverageIndices, createProductDescriptors, createProductMethodId, getBit, manifestV5Schema, modelPointerSchema, storedModelPointerSchema, parseBoundedJson, planWholeDomainGrid, sampleResponseV5Schema, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_MASK, surfaceFrameCount, wholeDomainDonorSupport, type CoverageMask, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
+import { LAYER_IDS, LIFT_METHOD, MAX_METADATA_JSON_TOKENS, PRECIPITATION_ALL_HOURS_METHOD, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, TERRAIN_COLUMN_METHOD, canonicalGridJson, coverageIndices, createProductDescriptors, getBit, manifestV5Schema, modelPointerSchema, storedModelPointerSchema, parseBoundedJson, planWholeDomainGrid, sampleResponseV5Schema, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_MASK, surfaceFrameCount, wholeDomainDonorSupport, type CoverageMask, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
 import { deriveTerrainM } from '@av/client';
 import { deriveFrame, profileRecordBytes, readProfileRecord, prepareShardedSamplePackLayout } from '@av/forecast';
-import { preparePackedTerrainColumns, prepareTerrainColumns } from '@av/forecast/refinement';
+import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
 import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan } from './parallel.js';
-import { seedTerrainCatalog, TerrainTestStorage } from './terrain/test-fixtures.js';
+import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { acquisitionSupport, loadBundledFineCoverage, nativeSparseMask, sparseActiveIndices, stageFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
 import { admitWholeDomain, wholeDomainCapacityInput, wholeDomainSampleGroupLayouts } from './whole-domain/capacity.js';
 import { samplePackWriterBufferBytes } from './sample-pack-v5.js';
 import { rasterWorkerCount } from './raster-pool.js';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, checkPerformance } from './capacity.js';
 import { fixtureProvider, PublicationStore } from '../parallel-fixtures.js';
-import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import type { ForecastProvider } from './provider.js';
-import { frozenWholeDomain, loadFrozenWholeDomain, loadWholeDomainTerrain, prepareWholeDomain } from './whole-domain/prepare.js';
+import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain } from './whole-domain/prepare.js';
+import { loadSparsePreparedTerrain } from './terrain/staging.js';
 import { prepareWholeDomainTerrain } from './whole-domain/terrain.js';
 import { buildWholeDomainFrames } from './whole-domain/frames.js';
-import { assertValidatedBuild, sha256, validateBuild, validateSampleGroup, type ValidatedBuild } from './validate.js';
+import { assertValidatedBuild, validateBuild, validateSampleGroup, type ValidatedBuild } from './validate.js';
+import { sha256 } from './local-file.js';
 import { assertUsefulHorizon, cleanup, publish, rollback, type CleanupSummary } from './publication.js';
 import { forecastObjects } from './publication-objects.js';
 import { createLocalFileReader, readLocalFile } from './local-file.js';
@@ -205,9 +207,7 @@ it('serves separate 1 km Lambert lift and native surfaces with serial and shard 
   expect(Array.from({ length: grid.width * grid.height }, (_, index) => index).filter(index => getBit(donors, index))).toEqual(corners);
 
   const cycle = '2026-06-21T12:00:00.000Z';
-  const provider: ForecastProvider = { id: 'fixture', provider: 'Synthetic', maxLevels: 3, async open({ activeIndices }) {
-    return { cycle, stats: { fixture: true }, async close() {}, async acquire(hour) { return normalizedFixtureFrame(grid, activeIndices, cycle, hour, 1); } };
-  } };
+  const provider = syntheticProvider(grid, { cycle });
   const options = { cycle, product: configured, provider, mask: denseFixtureMask(configured, grid) };
   const serialRoot = await root('wd-lambert-k1-serial'), out = await root('wd-lambert-k1-shards'), store = new PublicationStore();
   const elevationM = 175;
@@ -312,9 +312,7 @@ describe('whole-domain v5 production', () => {
     const fineMask: SparseCoverageMask = { grid: fineGrid, bounds: configured.bounds, maxZoom: 0, tiles: Uint8Array.of(1),
       coverage: sparseCoverageFromDense({ width: fineGrid.width, height: fineGrid.height, wrapLongitude: true, gridHash: sha256(Buffer.from(canonicalGridJson(fineGrid))), output, halo }) };
     const storage = new TerrainTestStorage(), catalogRef = seedTerrainCatalog(storage), description = describeSparseCoverage(fineMask, configured);
-    const provider: ForecastProvider = { id: configured.source.configurationId, provider: 'Synthetic fixture', maxLevels: 3,
-      async open({ cycle, activeIndices }) { const selected = cycle ?? CYCLE; return { cycle: selected, stats: { fixture: true },
-        async acquire(hour) { return normalizedFixtureFrame(grid, activeIndices, selected, hour, configured.intervalHours); }, async close() {} }; } };
+    const provider = syntheticProvider(grid, { id: configured.source.configurationId, intervalHours: configured.intervalHours });
     const out = await root('wd-diagonal'), path = await buildForecast({ out, cycle: CYCLE, product: configured, mask, provider,
       wholeDomain: { storage, catalogRef, fine: { mask: fineMask, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } } });
     const manifest = await readV5(path), fine = surface(manifest, 'fine'), layout = prepareShardedSamplePackLayout(fine.grid, fineMask.coverage.blockIds, fine.samples.channelCount);
@@ -565,7 +563,7 @@ describe('whole-domain v5 production', () => {
     expect(serial.descriptors.methods[LIFT_METHOD.id]).toBeUndefined();
     const wrongMethod = structuredClone(serial);
     wrongMethod.descriptors = createProductDescriptors(product);
-    wrongMethod.method.id = createProductMethodId(product);
+    wrongMethod.method.id = [...new Set(product.layers.map(layer => wrongMethod.descriptors.layers[layer].methodId))].join('+');
     await expect(validateBuild(serialRoot, wrongMethod, nativeMask, configured)).rejects.toThrow('Unsupported model, grid or layers');
     const wrongGround = structuredClone(serial);
     wrongGround.descriptors.layers['usable-lift-agl'].verticalReference = 'model-AGL';
@@ -947,7 +945,7 @@ describe('whole-domain v5 production', () => {
 
   it('emits lazy native clearance fallback for bridge-exceeded fine cells', async () => {
     const { out, source, prepared } = await preparedFixture('wd-fallback');
-    const terrain = await loadWholeDomainTerrain({ ref: prepared.terrain, out, grid: prepared.plan.fine, coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes });
+    const terrain = await loadSparsePreparedTerrain({ ref: prepared.terrain, out, grid: prepared.plan.fine, coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes });
     const session = await source.provider.open({ cycle: CYCLE, activeIndices: prepared.acquisitionActive, cacheDir: out });
     const frame = await session.acquire(2); await session.close();
     const diagnostics = { ceilingMslM: new Float32Array(cells), buoyancyM2S3: new Float32Array(cells), branch: new Uint8Array(cells) };
@@ -960,24 +958,9 @@ describe('whole-domain v5 production', () => {
     expect(expected.metrics.clearance).toBeGreaterThan(0);
     const target = Array.from(expected.fields['usable-lift-agl'].flags).findIndex((flag, i) => flag !== noFallback.fields['usable-lift-agl'].flags[i]);
     expect(target).toBeGreaterThanOrEqual(0);
-    const fineCells = prepared.plan.fine.width * prepared.plan.fine.height;
-    const denseMask: CoverageMask = { grid: prepared.plan.fine, output: new Uint8Array(Math.ceil(fineCells / 8)), halo: new Uint8Array(Math.ceil(fineCells / 8)), tiles: Uint8Array.of(1), maxZoom: 0 };
-    const denseTerrain = { elevationM: new Float32Array(fineCells), valid: new Uint8Array(fineCells) };
-    let targetIndex = -1;
-    for (let i = 0; i < fineCells; i++) {
-      const lookup = sparseCoverageLookup(prepared.fine.mask.coverage, i % prepared.plan.fine.width, Math.floor(i / prepared.plan.fine.width));
-      if (!lookup) continue;
-      setBit(lookup.output ? denseMask.output : denseMask.halo, i);
-      denseTerrain.elevationM[i] = terrain.elevationM[lookup.offset]!; denseTerrain.valid[i] = terrain.valid[lookup.offset]!;
-      if (lookup.offset === target) targetIndex = i;
-    }
-    const reference = prepareTerrainColumns(nativeMask, denseMask, prepared.acquisitionActive, 3, { clearanceFallback: 'unsupported' }).derive(frame, denseTerrain, descriptor, options);
-    expect(targetIndex).toBeGreaterThanOrEqual(0);
-    expect(expected.fields['usable-lift-agl'].flags[target]).toBe(reference.fields['usable-lift-agl'].flags[targetIndex]);
-    expect(expected.fields['usable-lift-agl'].values[target]).toBe(reference.fields['usable-lift-agl'].values[targetIndex]);
     const result = await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
       ...run('fallback-test', 'fallback-journal'), hours: [2], deriveOptions: { daylightOnly: false } });
-    const fine = result.surfaces.find(item => item.id === 'fine')!, coverage = prepared.fine.mask.coverage;
+    const fine = result.surfaces.find(item => item.kind === 'fine')!, coverage = prepared.fine.mask.coverage;
     let checked = false;
     for (let ordinal = 0; ordinal < fine.layout.blockCount; ordinal++) {
       const block = fine.layout.block(ordinal), bytes = await readFile(join(out, fine.shards![block.shard]!.key));
@@ -1015,7 +998,7 @@ describe('whole-domain v5 production', () => {
     const loaded = await loadFrozenWholeDomain({ product, frozen, out, maxLevels: source.provider.maxLevels });
     expect(loaded.native.bytes).toEqual(native.bytes);
     expect(loaded.fine.bytes).toEqual(fine.bytes);
-    const data = await loadWholeDomainTerrain({ ref: terrain, out, grid: loaded.plan.fine, coverage: loaded.fine.mask.coverage, coverageDescriptor: loaded.fine.bytes });
+    const data = await loadSparsePreparedTerrain({ ref: terrain, out, grid: loaded.plan.fine, coverage: loaded.fine.mask.coverage, coverageDescriptor: loaded.fine.bytes });
     expect(data.descriptor.coverageHash).toBe(fine.hash);
   });
 

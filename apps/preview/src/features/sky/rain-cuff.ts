@@ -1,5 +1,5 @@
-import type { ResolvedChannelStyles } from '../map/channel-styles';
 import type { PrecipField } from './precip-field';
+import type { ChannelStyles } from '../../themes/theme';
 
 const RAIN_CUFF_EDGE_MMH = 0.65;
 
@@ -10,7 +10,7 @@ const RAIN_CUFF_EDGE_MMH = 0.65;
  */
 export function renderRainInnerVignetteRgba(
   field: PrecipField,
-  styles: ResolvedChannelStyles,
+  styles: ChannelStyles,
   outData: Uint8ClampedArray
 ): boolean {
   const { cols, rows, mmh } = field;

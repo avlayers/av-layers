@@ -1,4 +1,4 @@
-import { mercY } from './mercator';
+import { mercY } from '../map/mercator';
 import { MIN_RAIN_MMH, mmhWeight, type PrecipBounds, type PrecipField } from './precip-field';
 
 export interface ViewportSpawnDistribution {

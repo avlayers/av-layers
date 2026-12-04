@@ -22,12 +22,12 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
       () => ctx.forecastSession.dispose(), () => ctx.lifecycle.abort(),
       () => live.timeline?.destroy(), () => live.locationController?.dispose(),
       () => live.point?.marker.dispose(), () => live.point?.feature.dispose(), () => services.pointSeries.dispose(),
-      () => live.wind?.destroyControls(), () => live.wind?.session.destroy(), () => services.windCache.clear(), () => services.mapCache.clear(), () => live.seam?.destroy(),
+      () => live.wind?.destroyControls(), () => live.wind?.session.destroy(), () => services.windCache.clear(), () => services.mapCache.clear(),
       ...[...live.channels].reverse().map(channel => () => channel.destroy()),
       () => services.forecastScheduler.dispose(), () => live.map?.remove()
     ]);
     live.timeline = live.locationController = live.point = live.wind = null;
-    live.seam = live.sky = live.overlay = null; live.channels = []; live.map = null;
+    live.sky = live.overlay = null; live.channels = []; live.map = null;
   }
 
   return {
@@ -43,7 +43,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
           live.point?.marker.clear();
           if (!pointInterrupted) return;
           try { live.point?.feature.suspend(); }
-          finally { writer.point({ open: true, busy: false, status: 'Point failed. Click again.', card: null, failed: true }); }
+          finally { writer.point({ open: true, busy: false, status: 'Point failed: click again', card: null, failed: true }); }
         },
         ...[...live.channels].reverse().map(channel => () => channel.clear(true))
       ]);

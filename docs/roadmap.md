@@ -24,11 +24,10 @@ case set is a project of its own; numeric rain waits for value tiles.
 - **Numeric rain transport:** carry precipitation values separately from
   palette colours before rain feeds any quantitative readout.
 
-## Publication tiers and fast client delivery
+## Publication tiers
 
-New physics outputs and interactive queries map to three storage tiers and a
-block-cached delivery path within [`format.ts`](../packages/contracts/src/format.ts)
-and [serving budgets](serving-budgets.md):
+New physics outputs map to three storage tiers within
+[`format.ts`](../packages/contracts/src/format.ts) and [serving budgets](serving-budgets.md):
 
 1. **Tier 1 — Spare support bits in `samples.bin` (0 extra bytes):** each 5-byte
    sample record (`Float32` value + 1-byte `flags` in
@@ -52,25 +51,6 @@ and [serving budgets](serving-budgets.md):
    `SUPPORT_OVERDEVELOPED`, and `bs-ratio` at zero storage cost, and optionally
    quantized into a companion $16 \times 16$ block-indexed `profiles.bin` on the
    native grid (`~8 bytes/level`) for `/profile` Skew-T and Windgram queries.
-4. **Fast spatial delivery (0-request hover, 1-request routes, and immutable
-   $16 \times 16$ blocks):**
-   - **0-request hover readout:** because quantized `linear-rgb` tiles (`176`
-     LUT steps) map each RGB color uniquely back to a height bin (`±18 m`), the
-     client can read loaded WebP tile pixels on `mousemove` for instant `0 ms`
-     altitude tooltips without network calls.
-   - **Single-request route cross-sections:** a 100 km XC route across a 1 km
-     refinement patch intersects only `6–8` spatial blocks (`16 × 16 km` each)
-     in [`sample-pack.ts`](../packages/forecast/src/sample-pack.ts). Grouping
-     waypoint samples by `blockSlot` in [`serveSample`](../apps/api/src/sample.ts)
-     and caching `69 KiB` blocks in Worker / Edge Cache serves full 24-hour
-     route cross-sections in a single HTTP request (`~20–40 ms`).
-   - **Client-cached $16 \times 16$ blocks and quantized wire records:** serving
-     immutable $16 \times 16$ spatial blocks (`~20 KiB` compressed per block)
-     lets the browser run [`sampleCells`](../packages/forecast/src/sampler.ts)
-     locally at 60 FPS while dragging turnpoints or changing sink-rate presets;
-     quantizing altitudes to `Uint16` (`0.5–1 m` steps, `2 B`) and climb/wind to
-     `Uint8`/`Int8` (`0.05–0.5 m/s` steps, `1 B`) packs 7 soaring variables into
-     the same byte budget as 2 `Float32` channels.
 
 ## 1. 1 km terrain-column baseline & sampling invariants (`@av/soaring`, `@av/forecast`, `@av/contracts`)
 
@@ -97,15 +77,6 @@ and [serving budgets](serving-budgets.md):
   ratio of [`solarFluxFactor`](../packages/solar/src/position.ts) at `validTime`
   to the window mean so morning ramp-up and late-afternoon decay are not lagged
   by the accumulation window width.
-- **Thermal climb rate (`w*` / net climb layer):** publish `thermalVelocityMps`
-  already computed by [`deriveLift`](../packages/soaring/src/column.ts) in
-  [`science.ts`](../packages/forecast/src/science.ts) as a Tier 2 scalar
-  climb-rate layer (`m/s`).
-- **Cloud-base (`LCL`) cap and cumulus support bit:** compute Bolton dewpoint
-  $T_d$ and [`lclHeightMetersAgl`](../packages/thermodynamics/src/index.ts) in
-  [`column.ts`](../packages/soaring/src/column.ts) to cap usable VFR depth at
-  $\min(z_{\text{usable,dry}}, z_{\text{LCL}})$, set Tier 1 `SUPPORT_CUMULUS` in
-  `flags`, and optionally pack `lcl-msl` in `samples.bin`.
 - **Topographic solar incidence and self-shadowing:** combine precomputed 1 km
   DEM slope normals $(n_E, n_N, n_U)$ with direct East-North-Up solar vectors
   $(s_E, s_N, s_U)$ to zero direct beam flux on self-shadowed slopes
@@ -120,7 +91,7 @@ and [serving budgets](serving-budgets.md):
 
 - **Trig-free projected daylight and solar incidence (`@av/solar`, `@av/forecast`):**
   cache per-cell $(\sin\phi, \cos\phi, \sin\lambda, \cos\lambda)$ and DEM normal
-  $(n_E, n_N, n_U)$ once during `prepareTerrainColumns` (when `gridToGeographic`
+  $(n_E, n_N, n_U)$ once during `preparePackedTerrainColumns` (when `gridToGeographic`
   already runs), and evaluate Greenwich solar hour angle $(\sin\omega_0, \cos\omega_0)$
   once per timestamp so per-cell daylight and 3D slope incidence $(s_E, s_N, s_U)$
   reduce to 6 multiplies and 3 adds with zero per-frame inverse-projection or
@@ -163,19 +134,12 @@ and [serving budgets](serving-budgets.md):
   cells (and `msl - agl` on valid cells) in
   [`serveSample`](../apps/api/src/sample.ts) so the client always knows exact
   model/DEM ground elevation at the clicked point without extra channels.
-- **Basemap hillshade, roads/labels above overlay, and patch outline:** place
-  terrain hillshade beneath the forecast raster,
-  render roads, borders, and place/peak labels in a symbol layer above the
-  forecast raster, render refinement polygon outlines (`zone-001`), and allow
+- **Roads/labels above overlay and patch outline:** render roads, borders, and
+  place/peak labels in a symbol layer above the forecast raster, render refinement polygon outlines (`zone-001`), and allow
   `maxZoom: 9` inside 1 km patches.
-## 6. Route cross-sections, soundings, high-res feeds, and calibration
 
-- **Route cross-sections and client block caching:** extend
-  [`serveSample`](../apps/api/src/sample.ts) to accept a waypoint polyline
-  (grouping reads by $16 \times 16$ `blockSlot` with Worker/Edge block caching)
-  and optionally expose immutable $16 \times 16$ spatial blocks so the browser
-  can evaluate [`sampleCells`](../packages/forecast/src/sampler.ts) locally at
-  60 FPS while dragging route waypoints.
+## 6. Soundings, high-res feeds, and calibration
+
 - **Additional public NWP adapters:** add pluggable providers for
   `0.1°` ECMWF IFS Open Data and `2–3 km` regional convection-permitting feeds
   (`ICON-D2`, `HRRR`, `AROME`).

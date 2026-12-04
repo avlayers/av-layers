@@ -193,7 +193,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const next = horizon as PointHorizon;
       if (ctx.intent().pointHorizon === next) return;
       writer.intent({ pointHorizon: next });
-      void live.point?.feature.setHorizon(next);
+      void live.point?.feature.loadRange();
     },
     setPointViewMode(mode) {
       // Picking a day view, such as with a shortcut, leaves the Models view.
@@ -202,7 +202,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const horizonChanged = nextHorizon !== ctx.intent().pointHorizon;
       writer.intent({ pointViewMode: mode, pointHorizon: nextHorizon });
       preferences.setPointViewMode(mode);
-      if (horizonChanged) void live.point?.feature.setHorizon(nextHorizon);
+      if (horizonChanged) void live.point?.feature.loadRange();
       else live.point?.feature.syncViewMode?.();
       // 1 and 3 on the card open the Windgram in that view.
       if (live.point?.isOpen() && !ctx.store.view.point.value.expanded && !ctx.forecast().expired && ctx.forecast().pendingModel === null) live.point.expand();

@@ -17,9 +17,6 @@ function methodForLayer(product: Pick<ProductDefinition, 'capabilities'>, layer:
   if (!method) throw new Error(`Unknown method for ${layer}`);
   return method.id === LIFT_METHOD.id ? LIFT_METHODS_BY_VERTICAL_COORDINATE[product.capabilities.verticalCoordinate] : method;
 }
-export function createProductMethodId(product: Pick<ProductDefinition, 'layers' | 'capabilities'>): string {
-  return [...new Set(product.layers.map(id => methodForLayer(product, id).id))].join('+');
-}
 const FLUX_INPUTS = ['sensibleHeatFluxWm2', 'latentHeatFluxWm2'];
 const instantaneousField = z.looseObject({ statistic: z.never().optional() });
 /** Split GRIB fluxes without a statistic are instantaneous (template 4.0, e.g. HRDPS `SHTFL_Sfc`/`LHTFL_Sfc`). */
@@ -33,7 +30,7 @@ function snapshotFluxInputs(raw: unknown): unknown {
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
 export type LegacyConvergence = 'pre-upfit' | 'v1' | 'v2';
-export interface DescriptorOptions {
+interface DescriptorOptions {
   /**
    * Builds published before rain moved to map-data `fields` rendered `precip-rate` tiles with the `rain` palette.
    * Delete with the API's legacy acceptance once those builds have expired.

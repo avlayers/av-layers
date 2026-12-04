@@ -1,9 +1,10 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity } from '@av/client';
-import { rainContourStrokePair, type ResolvedChannelStyles } from '../map/channel-styles';
+import type { ChannelStyles } from '../../themes/theme';
 import type { PrecipField } from './precip-field';
 import { buildRainContourGeoJson, type RainContourGeoJson } from './rain-contours';
-import { weatherContourBeforeId } from './sky-layer-order';
+import { removeStyle, weatherContourBeforeId } from './sky-layer-order';
+import { lruGet } from '../../platform/lru';
 
 interface GeoJsonSourceLike {
   setData?: (data: unknown) => void;
@@ -23,21 +24,9 @@ export class RainContourLayer {
 
   constructor(private readonly map: MapLibreMap) {}
 
-  paint(field: PrecipField, styles: ResolvedChannelStyles, visible: boolean): void {
+  paint(field: PrecipField, styles: ChannelStyles, visible: boolean): void {
     const contourKey = field.key;
-
-    let geo = this.cache.get(contourKey);
-    if (geo) {
-      this.cache.delete(contourKey);
-      this.cache.set(contourKey, geo);
-    } else {
-      geo = buildRainContourGeoJson(field);
-      if (this.cache.size >= MAX_RAIN_CONTOUR_CACHE) {
-        const oldest = this.cache.keys().next().value;
-        if (oldest !== undefined) this.cache.delete(oldest);
-      }
-      this.cache.set(contourKey, geo);
-    }
+    const geo = lruGet(this.cache, contourKey, MAX_RAIN_CONTOUR_CACHE, () => buildRainContourGeoJson(field));
 
     const src = this.map.getSource(RAIN_CONTOUR_SOURCE_ID) as GeoJsonSourceLike | undefined;
     if (src?.setData) {
@@ -92,7 +81,7 @@ export class RainContourLayer {
     }, beforeId);
   }
 
-  syncStyle(styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  syncStyle(styles: ChannelStyles, opacity: number, visible: boolean): void {
     const hasHaloLayer = Boolean(this.map.getLayer(RAIN_CONTOUR_HALO_ID));
     const re = styles.rainEdge;
     const { haloColor, showerColor } = rainContourStrokePair(styles);
@@ -125,14 +114,13 @@ export class RainContourLayer {
   clear(): void {
     this.shownKey = '';
     this.lastStyleSig = '';
-    if (typeof this.map.getLayer === 'function') {
-      for (const id of [RAIN_CONTOUR_SQUALL_ID, RAIN_CONTOUR_SHOWER_ID, RAIN_CONTOUR_HALO_ID]) {
-        if (this.map.getLayer(id)) this.map.removeLayer(id);
-      }
-    }
-    if (typeof this.map.getSource === 'function' && this.map.getSource(RAIN_CONTOUR_SOURCE_ID)) {
-      this.map.removeSource(RAIN_CONTOUR_SOURCE_ID);
-    }
+    removeStyle(this.map, [RAIN_CONTOUR_SQUALL_ID, RAIN_CONTOUR_SHOWER_ID, RAIN_CONTOUR_HALO_ID], [RAIN_CONTOUR_SOURCE_ID]);
     this.cache.clear();
   }
+}
+
+/** Outer halo casing and inner perimeter stroke colours for rain cell edges. */
+export function rainContourStrokePair(styles: ChannelStyles): { readonly haloColor: string; readonly showerColor: string } {
+  const re = styles.rainEdge;
+  return { haloColor: re.haloCasingColor, showerColor: styles.darkChrome ? re.rimStrokeColor : re.dryHaloColor };
 }

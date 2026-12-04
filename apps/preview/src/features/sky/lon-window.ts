@@ -1,4 +1,4 @@
-import { MAX_LAT } from './mercator';
+import { MAX_LAT } from '../map/mercator';
 
 /**
  * Longitude windows for sky fields: one coherent span with its centre in [-180, 180), so a window

@@ -1,6 +1,5 @@
-import type { PointFrame, pointMapLift } from '@av/client';
+import { isUtcZone, type PointFrame, type pointMapLift } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import type { UpperAirMoistureReference } from '@av/thermodynamics';
 import type { WindgramReading } from './scene-types.ts';
 import { METRES_PER_THOUSAND_FEET } from './windgram-format.ts';
 
@@ -25,8 +24,6 @@ export interface PublishedForecastHour {
   readonly validAt: string;
   readonly modelTerrainM: number | null;
   readonly fineTerrainM?: number | null;
-  readonly finePointInterpolated?: boolean;
-  readonly upperAirDewpointReference?: UpperAirMoistureReference;
   readonly mapLift: ReturnType<typeof pointMapLift>;
   readonly surface: {
     readonly temperatureC: number | null;
@@ -50,7 +47,6 @@ export interface PublishedForecastHour {
   readonly mixedLayerLclM?: number | null;
   readonly effectiveCloudLimitM: number | null;
   readonly cuPotentialM?: number | null;
-  readonly odPotentialM?: number | null;
   readonly buoyancyShearRatio?: number | null;
   readonly overdeveloped?: boolean | null;
   readonly cloudCapped?: boolean | null;
@@ -108,7 +104,7 @@ export function localDateKey(iso: string, timeZone: string): string {
 export function localInstantMs(dateKey: string, hour: number, timeZone: string): number {
   const [y, m, d] = dateKey.split('-').map(Number);
   const targetUtc = Date.UTC(y!, m! - 1, d!, 0, 0, 0) + hour * 3_600_000;
-  if (timeZone === 'UTC' || timeZone === 'Etc/UTC') return targetUtc;
+  if (isUtcZone(timeZone)) return targetUtc;
   let guess = targetUtc;
   for (let i = 0; i < 3; i++) {
     const diff = targetUtc - (guess + timeZoneOffsetMinutesAt(guess, timeZone) * 60_000);

@@ -64,10 +64,7 @@ export function isHourNativeLiftFallback(
   viewUsableLiftTopM?: number | null,
 ): boolean {
   const mapTop = viewUsableLiftTopM !== undefined ? viewUsableLiftTopM : hour.mapLift.mslM;
-  if (mapTop !== null) return false;
-  const status = hour.mapLift.msl?.status;
-  if (status && status !== 'unavailable') return false;
-  return hour.nativeUsableLiftTopM != null;
+  return mapTop === null && effectiveHourUsableLiftTopM(hour, viewUsableLiftTopM) !== null;
 }
 
 /** Resolves the Lenschow convective mixed-layer envelope for one forecast hour. */
@@ -236,23 +233,11 @@ export function climbDomePaths(
       let convectiveDepthM: number;
       let wStar: number;
 
-      if (t < startIdx) {
-        const env = envelopes[startIdx]!;
-        if (rampLeft) {
-          const frac = clamp((t - tMin) / Math.max(1e-6, startIdx - tMin), 0, 1);
-          const eased = Math.sqrt(frac);
-          solverGroundM = env.groundM;
-          floorM = env.floorM;
-          usableTopM = env.floorM + (env.usableTopM - env.floorM) * eased;
-          convectiveDepthM = Math.max(1, env.convectiveDepthM * (env.floorM === env.groundM ? eased : 0.6 + 0.4 * eased));
-          wStar = env.thermalVelocityMps * (0.75 + 0.25 * frac);
-        } else {
-          ({ groundM: solverGroundM, floorM, usableTopM, convectiveDepthM, thermalVelocityMps: wStar } = env);
-        }
-      } else if (t > endIdx) {
-        const env = envelopes[endIdx]!;
-        if (rampRight) {
-          const frac = clamp((tMax - t) / Math.max(1e-6, tMax - endIdx), 0, 1);
+      if (t < startIdx || t > endIdx) {
+        const left = t < startIdx;
+        const env = envelopes[left ? startIdx : endIdx]!;
+        if (left ? rampLeft : rampRight) {
+          const frac = clamp(left ? (t - tMin) / Math.max(1e-6, startIdx - tMin) : (tMax - t) / Math.max(1e-6, tMax - endIdx), 0, 1);
           const eased = Math.sqrt(frac);
           solverGroundM = env.groundM;
           floorM = env.floorM;
