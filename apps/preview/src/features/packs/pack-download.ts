@@ -311,14 +311,8 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
   }
   // Stored under `assetKey`: a tile the device holds is not fetched again when the basemap host dates a new version.
   const needed = new Map(packs.flatMap(pack => packAssetUrls(pack.bounds, tileJson.tiles[0]!, deps.origin)).map(url => [assetKey(url), url]));
-  const stored = new Set<string>();
-  for (const { url } of await cache.keys()) {
-    const key = assetKey(url);
-    // A tile stored under its dated address, before keys left the date out, moves to its key.
-    signal.throwIfAborted();
-    if (key !== url) { const held = await cache.match(url); if (held && !(await cache.match(key))) await cache.put(key, held).catch(quota); await cache.delete(url); }
-    stored.add(key);
-  }
+  // By key, the address each file is stored under: a build before keys stored tiles under their dated one, and they stay there.
+  const stored = new Map((await cache.keys()).map(({ url }) => [assetKey(url), url]));
   const missing = [...needed].filter(([key]) => !stored.has(key));
   return {
     count: missing.length,
@@ -342,7 +336,7 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
       // Written last, so the stored document never names tiles that are not stored. The worker answers
       // with it only without a network; the map then overzooms from the deepest zoom every pack holds.
       if (fresh) await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom: Math.min(...packs.map(pack => vectorMaxZoom(pack.bounds))) }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(quota);
-      for (const url of stored) if (!needed.has(url) && url !== VECTOR_TILEJSON_URL) await cache.delete(url);
+      for (const [key, url] of stored) if (!needed.has(key) && url !== VECTOR_TILEJSON_URL) await cache.delete(url);
     }
   };
 }
