@@ -152,7 +152,7 @@ function starText(frame: FrameSample): string | null {
   return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
 }
 
-export { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor };
+export { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_WET, windFromComponents, type StarFactor };
 
 /** An hour's stars for the point card: the shown stars, or a hazard, with what caps them and the weather flags. */
 export interface PointCardStars {
@@ -297,7 +297,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   return rows;
 }
 
-export function formatSampleStatus(sample: FrameSampleLayer): string {
+function formatSampleStatus(sample: FrameSampleLayer): string {
   if (sample.status === 'valid') return sample.value === null ? '—' : String(sample.value);
   if (sample.status === 'no-usable-lift') return 'no lift';
   if (sample.status === 'not-evaluated') return 'not evaluated';
@@ -335,7 +335,7 @@ const DEFAULT_OPACITY = 0.5;
 const OVERLAY_SOURCE_ID = 'av-overlay';
 const OVERLAY_LAYER_ID = 'av-overlay-raster';
 
-export interface PreviewRasterSource {
+interface PreviewRasterSource {
   type: 'raster';
   tiles: string[];
   tileSize: number;
@@ -345,7 +345,7 @@ export interface PreviewRasterSource {
   bounds?: readonly [number, number, number, number];
 }
 
-export interface PreviewRasterLayer {
+interface PreviewRasterLayer {
   id: string;
   type: 'raster';
   source: string;
@@ -366,7 +366,7 @@ export function frameTileUrl(template: string | undefined, frame: string): strin
   return template.split('{frame}').join(encodeURIComponent(frame));
 }
 
-export interface ViewportTile { z: number; x: number; y: number }
+interface ViewportTile { z: number; x: number; y: number }
 
 /** Enumerate at most 64 visible XYZ tiles for one world-width viewport. */
 export function viewportTiles(bounds: { west: number; south: number; east: number; north: number }, zoom: number): ViewportTile[] {

@@ -15,7 +15,7 @@ export function longitudeOffsetHours(lon: number): number {
 
 export type PlaceTimeStyle = 'clock' | 'stamp';
 
-export interface PlaceClock {
+interface PlaceClock {
   readonly validTime: string;
   readonly offsetMinutes: number;
 }
@@ -100,7 +100,7 @@ export function formatPointMapTimes(point: PlaceClock | null, map: PlaceClock | 
   return `Point: ${pointStamp} · Map: ${formatPlaceTime(mapMs, map.offsetMinutes, 'stamp')}`;
 }
 
-export function frameTime(value: string): number {
+function frameTime(value: string): number {
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed)) throw new RangeError(`Invalid frame timestamp: ${value}`);
   return parsed;
@@ -127,7 +127,7 @@ export function selectHostFrame<T extends FrameLike>(frames: readonly T[], times
   return covered ?? earliest;
 }
 
-export function formatDuration(ms: number): string {
+function formatDuration(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -181,7 +181,7 @@ export function watchBuildExpiry(expiresAtMs: number, expire: () => void, target
 
 type MapTimeline = Parameters<typeof renderedFrames>[0];
 
-export function mapForecastEnd(manifest: MapTimeline): number | null {
+function mapForecastEnd(manifest: MapTimeline): number | null {
   const frames = renderedFrames(manifest);
   return frames.length ? Math.max(...frames.map(frame => frameTime(frame.validTime))) : null;
 }

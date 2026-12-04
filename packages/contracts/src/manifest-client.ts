@@ -18,7 +18,7 @@ export interface ExtraScalarField {
   method: Record<string, unknown>;
 }
 
-export interface PublishedSurface {
+interface PublishedSurface {
   id: string;
   kind: 'native' | 'fine';
   layers: readonly string[];

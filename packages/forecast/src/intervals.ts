@@ -2,7 +2,7 @@
  * windows and statistic semantics before calling. Keep source precision until
  * subtraction; only the normalized result is rounded to Float32.
  */
-export type TrailingStatistic = 'mean' | 'accumulation';
+type TrailingStatistic = 'mean' | 'accumulation';
 
 export interface CompactTrailingWindowInput {
   currentValues: Float32Array | Float64Array;

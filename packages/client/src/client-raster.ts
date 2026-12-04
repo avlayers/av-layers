@@ -81,6 +81,7 @@ interface RasterTileOptions {
   request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
 }
 
+/** @internal */
 export function createRasterTileProtocol(baseUrl: string, options: RasterTileOptions = {}): RasterTileProtocol {
   return createProtocol(baseUrl, options);
 }

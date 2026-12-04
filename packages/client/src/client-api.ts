@@ -18,13 +18,13 @@ import { ForecastCapacityError, schedulerFetchBudget } from './client-request-sc
 const JSON_PARSED_ESTIMATE_PER_BYTE = 16;
 const JSON_UTF16_BYTES_PER_BYTE = 2;
 
-export interface RequestOptions {
+interface RequestOptions {
   signal?: AbortSignal;
   /** Scheduler and budget class; speculative warming passes `background`. */
   priority?: RequestPriority;
 }
 
-export interface SampleRequest extends RequestOptions {
+interface SampleRequest extends RequestOptions {
   lat: number;
   lon: number;
   /** Defaults to the first published frame. */
@@ -33,11 +33,11 @@ export interface SampleRequest extends RequestOptions {
   now?: number;
 }
 
-export interface MultiPointSampleRequest extends Omit<SampleRequest, 'lat' | 'lon'> {
+interface MultiPointSampleRequest extends Omit<SampleRequest, 'lat' | 'lon'> {
   points: readonly GeoPoint[];
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
@@ -57,7 +57,7 @@ export class ExpiredBuildError extends Error {
 
 export { InvalidApiResponseError };
 
-export interface ApiClientOptions {
+interface ApiClientOptions {
   baseUrl: string;
   fetchImpl?: typeof fetch;
   budget?: PreparationBudget;
@@ -79,7 +79,7 @@ function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '');
 }
 
-export function expiryTime(expiresAt: string): number {
+function expiryTime(expiresAt: string): number {
   const value = Date.parse(expiresAt);
   if (!Number.isFinite(value)) throw new InvalidApiResponseError(`Invalid expiry timestamp: ${expiresAt}`);
   return value;

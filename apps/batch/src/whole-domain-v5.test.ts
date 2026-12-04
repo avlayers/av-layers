@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, afterAll, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
-import { LAYER_IDS, LIFT_METHOD, MAX_METADATA_JSON_TOKENS, PRECIPITATION_ALL_HOURS_METHOD, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, TERRAIN_COLUMN_METHOD, canonicalGridJson, coverageIndices, createProductDescriptors, createProductMethodId, getBit, manifestV5Schema, modelPointerSchema, storedModelPointerSchema, parseBoundedJson, planWholeDomainGrid, sampleResponseV5Schema, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_MASK, surfaceFrameCount, wholeDomainDonorSupport, type CoverageMask, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
+import { LAYER_IDS, LIFT_METHOD, MAX_METADATA_JSON_TOKENS, PRECIPITATION_ALL_HOURS_METHOD, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, TERRAIN_COLUMN_METHOD, canonicalGridJson, coverageIndices, createProductDescriptors, getBit, manifestV5Schema, modelPointerSchema, storedModelPointerSchema, parseBoundedJson, planWholeDomainGrid, sampleResponseV5Schema, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_MASK, surfaceFrameCount, wholeDomainDonorSupport, type CoverageMask, type ProductDefinition, type RegularLatLonGrid, type SparseCoverageMask } from '@av/contracts';
 import { deriveTerrainM } from '@av/client';
 import { deriveFrame, profileRecordBytes, readProfileRecord, prepareShardedSamplePackLayout } from '@av/forecast';
 import { preparePackedTerrainColumns } from '@av/forecast/refinement';
@@ -563,7 +563,7 @@ describe('whole-domain v5 production', () => {
     expect(serial.descriptors.methods[LIFT_METHOD.id]).toBeUndefined();
     const wrongMethod = structuredClone(serial);
     wrongMethod.descriptors = createProductDescriptors(product);
-    wrongMethod.method.id = createProductMethodId(product);
+    wrongMethod.method.id = [...new Set(product.layers.map(layer => wrongMethod.descriptors.layers[layer].methodId))].join('+');
     await expect(validateBuild(serialRoot, wrongMethod, nativeMask, configured)).rejects.toThrow('Unsupported model, grid or layers');
     const wrongGround = structuredClone(serial);
     wrongGround.descriptors.layers['usable-lift-agl'].verticalReference = 'model-AGL';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dewPointFromSpecificHumidityC, dewpointFromTempAndRhC } from '@av/thermodynamics';
 import { createPointForecast } from './from-av-profile.ts';
 import { readWindgram } from './windgram-inspector.ts';
-import { resolveCivilTimeZone } from '@av/client/timezone';
+import { resolveSiteTimeZone } from '@av/client/timezone';
 import { type SiteForecast } from './internal-meteo.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
@@ -260,7 +260,7 @@ describe('Windgram review findings', () => {
       [47.56, -52.71, 'America/St_Johns'], [27.7172, 85.324, 'Asia/Kathmandu'], [-31.676, 128.885, 'Australia/Eucla'],
       [-32.8895, -68.8458, 'America/Argentina/Mendoza'], [30.0, -40.0, 'UTC'],
     ] as const;
-    expect(zones.map(([lat, lon]) => resolveCivilTimeZone(lat, lon))).toEqual(zones.map(zone => zone[2]));
+    expect(zones.map(([lat, lon]) => resolveSiteTimeZone(lat, lon).timeZone)).toEqual(zones.map(zone => zone[2]));
 
     const { formatWindgramHourTag } = await import('./windgram-readout.ts');
     const { build, profile } = fixture([1, 2, 3, 4], 4);

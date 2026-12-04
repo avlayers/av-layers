@@ -11,7 +11,7 @@ export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
 /** One mode of one overview tile: int16 u plane, int16 v plane, uint8 status plane. */
 export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
 /** Stored overview wind = round(m/s × WIND_SPEED_SCALE), as int16. Covers ±327.67 m/s. */
-export const WIND_SPEED_SCALE = 100;
+const WIND_SPEED_SCALE = 100;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
@@ -26,7 +26,7 @@ export const WIND_FINE_CELL_BYTES = 10;
  * planes. Readers accept `WIND_FRAME_VERSIONS`, so a client deploy can precede the batch one.
  */
 export const WIND_FRAME_VERSION = 5;
-export const WIND_FRAME_VERSIONS = [4, 5] as const;
+const WIND_FRAME_VERSIONS = [4, 5] as const;
 /** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
 export const LIFT_VALUE_OFFSET = 1000;
 export const LIFT_OVERVIEW_TILE_SIZE = 32;
@@ -37,7 +37,7 @@ export const FIELD_TILE_SIZE = 64;
 export const FIELD_CELL_BYTES = 3;
 export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
 /** Most scalar fields one frame descriptor carries. */
-export const MAX_FRAME_FIELDS = 8;
+const MAX_FRAME_FIELDS = 8;
 /** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
 export const fieldKind = (layer: string): string => `field-${layer}`;
 
@@ -122,7 +122,6 @@ export const decodeLift = (stored: number): number => stored - LIFT_VALUE_OFFSET
  * 128, so calm air is exactly 0.
  */
 export const encodeWindByte = (v: number): number => Math.max(1, Math.min(255, 128 + Math.round(v / 100 * 127)));
-export const decodeWindByte = (byte: number): number => (byte - 128) / 127 * 100;
 
 const pop8 = (v: number): number => {
   v -= (v >>> 1) & 0x55;

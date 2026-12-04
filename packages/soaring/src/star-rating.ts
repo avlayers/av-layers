@@ -11,7 +11,7 @@ import { STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P } from './paramet
 import { usableLiftTopM } from './views.js';
 
 /** Reason codes in publication order; append only. */
-export const STAR_FACTORS = [
+const STAR_FACTORS = [
   'night', 'no-thermals', 'cloud-too-low', 'climb', 'height', 'strong-thermals', 'wind-aloft', 'gusts',
   'storms', 'spreading-out', 'rain', 'low-cloud', 'hazard-data-missing', 'storm-nearby', 'storm', 'showers', 'wind-low'
 ] as const;

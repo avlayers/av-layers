@@ -32,7 +32,7 @@ export interface NativeDiagnosticInput {
   levels: readonly NativeDiagnosticLevel[];
 }
 
-export type NativeDepthBranch = 'parcel-crossing' | 'profile-top' | 'model-pbl-fallback' | 'heat-flux-fallback' | 'non-convective' | 'unavailable';
+type NativeDepthBranch = 'parcel-crossing' | 'profile-top' | 'model-pbl-fallback' | 'heat-flux-fallback' | 'non-convective' | 'unavailable';
 const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
 const value = (n: number): number | null => Number.isFinite(n) ? n : null;
 function checkLevelCount(input: NativeDiagnosticInput, count: number): void {

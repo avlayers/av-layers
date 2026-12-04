@@ -77,7 +77,8 @@ export interface RouteSectionLayout {
   readonly span: (index: number) => readonly [number, number];
 }
 
-/** Draws the section into `host`, installing the Windgram's chart and tile sheets, and returns its cursor. */
+/** Draws the section into `host`, installing the Windgram's chart and tile sheets, and returns its cursor.
+ * @public Loaded by `import('@av/windgram/route-section')` in the preview's route profile. */
 export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): RouteCursor {
   adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-chart-style', windgramChartCss);
   adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-tile-style', tile2x2Renderer.stylesheet);

@@ -5,13 +5,13 @@ import { cachedFormatter, formatPlaceTime, isUtcZone, longitudeOffsetHours, time
 export { timeZoneOffsetMinutesAt };
 import type { GeoPoint } from './client-types.ts';
 
-export interface SiteTimeZoneResolution {
+interface SiteTimeZoneResolution {
   readonly timeZone: string;
   readonly isUtcFallback: boolean;
 }
 
 /** Fixed solar UTC offset IANA identifier (`Etc/GMT±N`) from longitude. */
-export function timeZoneForLongitude(lon: number): string {
+function timeZoneForLongitude(lon: number): string {
   const offsetHours = longitudeOffsetHours(lon);
   return offsetHours === 0 ? 'Etc/UTC' : `Etc/GMT${offsetHours > 0 ? '-' : '+'}${Math.abs(offsetHours)}`;
 }
@@ -31,11 +31,6 @@ export function resolveSiteTimeZone(lat: number, lon: number): SiteTimeZoneResol
   } catch {
     return { timeZone: 'UTC', isUtcFallback: true };
   }
-}
-
-/** Civil IANA time zone for `(lat, lon)`, returning `'UTC'` over international waters. */
-export function resolveCivilTimeZone(lat: number, lon: number): string {
-  return resolveSiteTimeZone(lat, lon).timeZone;
 }
 
 /** Map clock zone: the civil zone on land, the nautical longitude zone (`Etc/GMT±N`) offshore. */

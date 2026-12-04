@@ -7,7 +7,7 @@ import type { ApiClient } from './client-api.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
 
 /** Layers one comparison reads, when the model publishes them. */
-export const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const satisfies readonly LayerId[];
+const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const satisfies readonly LayerId[];
 
 /** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
 export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
@@ -37,7 +37,7 @@ export type ModelDaysRow =
   /** Each requested day maps to that day's peak, or null when the run has no flying hour that day. */
   | RowBase & { readonly state: 'ready'; readonly build: PinnedBuild; readonly days: Readonly<Record<string, ModelDayPeak | null>> };
 
-export interface CompareDaysOptions {
+interface CompareDaysOptions {
   readonly point: GeoPoint;
   /** Local dates (YYYY-MM-DD) at the point, in display order. */
   readonly days: readonly string[];

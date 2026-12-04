@@ -33,7 +33,7 @@ export interface PackedGridField extends GridField { coverage: SparseCoverage }
 export interface SparseSamplingMask { grid: Grid; bounds?: GeographicBounds; tiles: Uint8Array; maxZoom: number; coverage: SparseCoverage }
 export type SamplingMask = CoverageMask | SparseSamplingMask;
 export interface Cell { value: number; flags: number }
-export interface Contributor { index: number; row: number; column: number; weight: number }
+interface Contributor { index: number; row: number; column: number; weight: number }
 export interface SamplePlan { contributors: Contributor[]; byteRange: { offset: number; length: number } }
 export interface Sample { value: number | null; status: number; support: number; interpolated: boolean }
 
@@ -244,6 +244,7 @@ export function samplingCovered(mask: SamplingMask, lat: number, lon: number): b
   return outputAt(mask, fx < 0.5 ? column : fx > 0.5 ? next : Math.min(column, next), fy <= 0.5 ? row : Math.min(mask.grid.height - 1, row + 1));
 }
 
+/** @internal */
 export function sampleGrid(grid: Grid, field: GridField | PackedGridField, lat: number, lon: number, layer: LayerId | ReductionSpec, mask?: SamplingMask): Sample {
   const outside: Sample = { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
   if (mask && !samplingCovered(mask, lat, lon)) return outside;
@@ -270,7 +271,7 @@ export interface PreparedGridAxis {
   readonly byteLength: number;
 }
 
-export interface GridSamplingAxes { readonly rows: PreparedGridAxis; readonly columns: PreparedGridAxis }
+interface GridSamplingAxes { readonly rows: PreparedGridAxis; readonly columns: PreparedGridAxis }
 
 function prepareAxis(coordinates: Float64Array, origin: number, step: number, size: number, wrap: boolean, column: boolean): PreparedGridAxis {
   const lower = new Float64Array(coordinates.length), upper = new Float64Array(coordinates.length), fraction = new Float64Array(coordinates.length);

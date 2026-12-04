@@ -9,7 +9,7 @@ const capabilitiesSchema = z.object({
   maxVerticalLevels: z.number().int().positive().max(256),
   daylightFrames: z.enum(['all-hours', 'regional-daylight'])
 }).strict().readonly();
-export type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
+type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
 export type VerticalCoordinateKind = ProductCapabilities['verticalCoordinate'];
 
 export const MAX_MODEL_WORKERS = 3;
@@ -18,7 +18,7 @@ const jobLimit = z.number().int().positive().max(MAX_FORECAST_SHARDS);
 const modelExecutionSchema = z.object({
   shards: jobLimit, parallelism: jobLimit, workers: workerLimit
 }).strict();
-export type ModelExecution = Readonly<z.infer<typeof modelExecutionSchema>>;
+type ModelExecution = Readonly<z.infer<typeof modelExecutionSchema>>;
 export const MODEL_CONFIG_PATH = 'packages/contracts/config/models.json';
 export const parallelismSchema = z.object({ jobs: jobLimit, workers: workerLimit }).strict().readonly();
 
@@ -47,7 +47,7 @@ export interface ProductDefinition {
   readonly execution: ModelExecution;
 }
 
-export interface ModelMonitoring {
+interface ModelMonitoring {
   readonly environments: readonly ('staging' | 'production')[];
   readonly maxCycleAgeHours: number;
   readonly minHorizonHours: number;

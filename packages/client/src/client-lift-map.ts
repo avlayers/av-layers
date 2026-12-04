@@ -15,7 +15,7 @@ export interface LiftMosaic extends MosaicBox {
   readonly aglFlags: Uint8Array;
 }
 
-export type LiftViewRequest = MosaicViewRequest;
+type LiftViewRequest = MosaicViewRequest;
 
 const FINE_CHUNK_BYTES = WIND_FINE_TILE_SIZE ** 2 * WIND_FINE_CELL_BYTES;
 const LIFT_CHUNK_BYTES = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;

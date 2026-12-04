@@ -26,7 +26,7 @@ export interface TerrainColumnNativeClearance {
   readonly flags: Uint8Array;
 }
 
-export interface TerrainColumnMetrics {
+interface TerrainColumnMetrics {
   outside: number; dark: number; invalidDem: number; missingDonor: number;
   invalidDonorInput: number; unsupportedHeight: number; belowGroundBridgeExceeded: number;
   invalidSurfaceState: number; solverRejected: number; valid: number; noLift: number;
@@ -90,6 +90,7 @@ export interface PreparedPackedTerrainColumns {
 const { kelvinOffset: K, pascalsPerHectopascal: PA, waterDryAirMolarMassRatio: EPSILON,
   gravityMps2: G, dryAirGasConstantJkgK: RD } = THERMODYNAMIC_CONSTANTS;
 
+/** @internal */
 export function terrainColumnDaylightBufferBytes(grid: Grid, timestampCount: number): number {
   if (!Number.isSafeInteger(timestampCount) || timestampCount < 0 || timestampCount > 3 ||
       !Number.isSafeInteger(grid.width) || grid.width < 1 || !Number.isSafeInteger(grid.height) || grid.height < 1 ||

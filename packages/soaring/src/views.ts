@@ -2,7 +2,7 @@
 import { lenschowNormalizedUpdraft, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, usableLiftDepthM, WXTOFLY_SINK_MPS } from './velocity.js';
 import { NATIVE_DIAGNOSTIC_PARAMETERS } from './parameters.js';
 
-export interface SoaringViewInput {
+interface SoaringViewInput {
   terrainM?: number | null;
   thermalTopM?: number | null;
   thermalVelocityMps?: number | null;

@@ -5,7 +5,7 @@ import type { LayerProperties, LayerSpec } from './layer-schemas.js';
 export type { LayerSpec } from './layer-schemas.js';
 
 /** Wire status codes (`STATUS_*`), by code, as the samples encode them. */
-export const SAMPLE_STATUSES = ['valid', 'no-usable-lift', 'unavailable', 'outside-domain'] as const;
+const SAMPLE_STATUSES = ['valid', 'no-usable-lift', 'unavailable', 'outside-domain'] as const;
 /** Public statuses: the wire's, plus what layers report for their no-lift code: convergence `not-evaluated`, star rating `hazard`. */
 export const PUBLIC_SAMPLE_STATUSES = [...SAMPLE_STATUSES, 'not-evaluated', 'hazard'] as const;
 export const STATUS_VALID = 0, STATUS_NO_LIFT = 1, STATUS_UNAVAILABLE = 2, STATUS_OUTSIDE = 3, STATUS_MASK = 3;
@@ -13,14 +13,14 @@ export const SUPPORT_PARCEL_CROSSING = 4, SUPPORT_PROFILE_TOP = 8, SUPPORT_PBL_C
 export const SUPPORT_CUMULUS = 32, SUPPORT_OVERDEVELOPED = 64, SUPPORT_CLOUD_CAPPED = 128;
 export const CLOUD_SUPPORT_MASK = SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED;
 export const SUPPORT_MASK = SUPPORT_PARCEL_CROSSING | SUPPORT_PROFILE_TOP | SUPPORT_PBL_CLOSURE | CLOUD_SUPPORT_MASK;
-export type SampleStatus = (typeof PUBLIC_SAMPLE_STATUSES)[number];
+type SampleStatus = (typeof PUBLIC_SAMPLE_STATUSES)[number];
 
 export const LIFT_EDGES = [0,300,600,900,1200,1500,1850,2150,2450,2750,3050,3350,3650,3950,4250,4550,4900,5200,5500,5800,6100,6400,6700] as const;
 export const LIFT_COLORS = ['#55184d','#b93b88','#8f7fac','#62cbff','#0168ff','#00345d','#036d00','#35cd34','#9dff64','#fefa02','#cbc939','#d59b99','#d3595a','#f92d2d','#9b0900','#d87400','#ffa50b','#f1cd5d','#a6a7a9','#516565','#1c4f4f','#003333'] as const;
 export const LIFT_STEP_RENDER_STYLE = 'terrain-msl-step-v1' as const;
 export const LIFT_RENDER_STYLE = 'terrain-msl-linear-rgb-v1' as const;
 export const RAIN_EDGES = [0.1,0.5,1,2,5,10,20,50] as const;
-export const RAIN_COLORS = ['#b9e5ff','#66b3ff','#2d78d2','#36a657','#f0dc43','#f09b32','#dc493c','#963f9c'] as const;
+const RAIN_COLORS = ['#b9e5ff','#66b3ff','#2d78d2','#36a657','#f0dc43','#f09b32','#dc493c','#963f9c'] as const;
 export const PALETTE_INTERPOLATIONS = ['step', 'linear-rgb'] as const;
 export type PaletteInterpolation = typeof PALETTE_INTERPOLATIONS[number];
 export function paletteInterpolation(palette: object | null | undefined): PaletteInterpolation {
@@ -29,12 +29,12 @@ export function paletteInterpolation(palette: object | null | undefined): Palett
 export function liftRenderStyle(interpolation: PaletteInterpolation | undefined): typeof LIFT_RENDER_STYLE | typeof LIFT_STEP_RENDER_STYLE {
   return interpolation === 'linear-rgb' ? LIFT_RENDER_STYLE : LIFT_STEP_RENDER_STYLE;
 }
-export const CLOUD_EDGES = [10, 25, 50, 75, 90] as const;
+const CLOUD_EDGES = [10, 25, 50, 75, 90] as const;
 /** Total cloud % where map rings, legends and the Windgram sky strip call cover broken and overcast. */
 export const SKY_COVER_TIERS = { broken: 65, overcast: 85 } as const;
-export const CLOUD_COLORS = ['#dce6f2', '#b8cce4', '#8eaadb', '#5b84c4', '#2f5597'] as const;
+const CLOUD_COLORS = ['#dce6f2', '#b8cce4', '#8eaadb', '#5b84c4', '#2f5597'] as const;
 export const PALETTE_IDS = ['lift', 'rain', 'cloud'] as const;
-export type PaletteId = (typeof PALETTE_IDS)[number];
+type PaletteId = (typeof PALETTE_IDS)[number];
 const PALETTE_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(PALETTE_IDS);
 export const PALETTES = {
   lift: { id: 'lift', edges: LIFT_EDGES, colors: LIFT_COLORS, units: 'm', noLiftColor: '#00000000', interpolation: 'step' },
@@ -86,19 +86,19 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 2 keeps a level within
  * Float32 rounding of the parcel as neutral, so lift runs on through it; version 1 stopped there.
  */
-export const NATIVE_PARCEL_METHOD_VERSION = 2;
+const NATIVE_PARCEL_METHOD_VERSION = 2;
 /**
  * Bump with any change to the star rating's inputs, constants or outputs. Version 2 caps a missing gust
  * at 3 stars and counts the strongest level wind inside the climb; version 1 did neither.
  */
-export const STAR_RATING_METHOD_VERSION = 2;
+const STAR_RATING_METHOD_VERSION = 2;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave
  * from each column and filters the rest at about one cell; version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
  * layer mean and a 10 m terrain estimate.
  */
-export const CONVERGENCE_METHOD_VERSION = 4;
+const CONVERGENCE_METHOD_VERSION = 4;
 /** Whether a published convergence layer's `methodId` is version 1 (see `CONVERGENCE_METHOD_VERSION`). */
 export const isWholeMotionConvergence = (methodId: string): boolean => methodId.endsWith('-v1');
 
@@ -252,12 +252,14 @@ export function paletteBinIndex(layer: LayerId, value: number | null, status: nu
   for (let i = maxBin; i > 0; i--) if (value >= palette.edges[i]) return i;
   return 0;
 }
+/** @internal */
 export function paletteColor(layer: LayerId, value: number | null, status: number): string | null {
   const palette = PALETTES[layerPalette(layer)];
   const bin = paletteBinIndex(layer, value, status, palette.colors.length);
   return bin < 0 ? null : palette.colors[bin];
 }
 
+/** @internal */
 export function validateSampleFlags(bytes: Uint8Array, expectedLength: number, layer?: string, mask?: CoverageMask, key = 'samples'): void {
   if (bytes.length !== expectedLength) throw new Error(`samples length ${bytes.length}, expected ${expectedLength}`);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
