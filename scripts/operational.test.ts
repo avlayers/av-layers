@@ -96,7 +96,7 @@ describe('declarative workflows', () => {
     expect(dispatch).toMatchObject({ if: "github.event_name == 'repository_dispatch'", run: 'node --import tsx scripts/forecast-dispatch.ts' });
     expect(workflow('maintenance.yml')['run-name']).toBe("Maintenance ${{ inputs.environment || 'production' }} ${{ inputs.model }} ${{ inputs.action }}");
     const forecastJobs = record(workflow('forecast-model.yml').jobs);
-    for (const name of ['terrain', 'prepare', 'build-publish']) {
+    for (const name of ['prepare', 'build-publish']) {
       const job = record(forecastJobs[name]);
       expect(job.environment).toBe('${{ inputs.environment }}');
       expect(record(job.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
@@ -124,12 +124,12 @@ describe('declarative workflows', () => {
 
   it('isolates forecast shards from publication credentials and preserves the resume path', () => {
     const forecast = workflow('forecast-model.yml'), jobs = record(forecast.jobs), shard = record(jobs.shard), publisher = record(jobs['build-publish']);
-    const terrain = record(jobs.terrain), prepare = record(jobs.prepare);
-    expect(prepare.needs).toBe('terrain');
-    expect(terrain.if).toBe("${{ github.ref == 'refs/heads/main' && !inputs['resume-run-id'] }}");
-    expect(prepare.if).toBe(terrain.if);
-    expect(terrain.env).toEqual(prepare.env);
-    expect(list(terrain.steps).map(record).some(step => step.run === 'pnpm operations forecast-terrain')).toBe(true);
+    const prepare = record(jobs.prepare), runs = list(prepare.steps).map(record).map(step => step.run);
+    expect(jobs.terrain).toBeUndefined();
+    expect(prepare.if).toBe("${{ github.ref == 'refs/heads/main' && !inputs['resume-run-id'] }}");
+    // Terrain is prepared in the planning job, before admission.
+    expect(runs.indexOf('pnpm operations forecast-terrain')).toBeGreaterThanOrEqual(0);
+    expect(runs.indexOf('pnpm operations forecast-terrain')).toBeLessThan(runs.indexOf('pnpm operations forecast-plan'));
     expect(record(shard.strategy)['max-parallel']).toBe('${{ inputs.parallelism }}');
     expect(record(shard.strategy)['fail-fast']).toBe(false);
     expect(shard.needs).toBe('prepare');

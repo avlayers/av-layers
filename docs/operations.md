@@ -67,8 +67,8 @@ UTC cycle. Pass
 `-f retain-full-artifacts=true` to retain full build artifacts after a
 successful run.
 
-Each selected model runs `forecast-terrain` (160m job timeout), `forecast-plan`
-(55m timeout), parallel `forecast-shard` jobs (180m timeout), and
+Each selected model runs `forecast-terrain` then `forecast-plan` in one job (200m
+timeout), parallel `forecast-shard` jobs (180m timeout), and
 `forecast` (`build-publish`, 180m timeout) to assemble, validate, publish to R2,
 clean up expired builds, and verify live API serving. A new plan has three hours
 from creation, including runner queues. Existing plans keep their original
@@ -288,7 +288,7 @@ variable to the complete JSON reference in that environment's import artifact,
 environment's bucket. Configured whole-domain products require a catalog.
 Catalog selection binds terrain preparation and cache validation; workers use
 the frozen plan. Changes to source data, grid, coverage or preparation method
-select a new terrain cache. Missing or corrupt assets fail the terrain job.
+select a new terrain cache. Missing or corrupt assets fail the terrain step.
 
 ## Check a failure
 

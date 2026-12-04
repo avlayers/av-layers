@@ -136,7 +136,7 @@ flowchart LR
 ```
 
 The model configuration selects native-grid subdivision factors.
-The hosted `forecast-terrain` job prepares or validates reusable packed DEMs
+The hosted `forecast-terrain` step prepares or validates reusable packed DEMs
 before forecast planning. [Whole-domain preparation](../apps/batch/src/whole-domain/prepare.ts)
 loads the cache, freezes sparse coverage and packed DEM identities in the build
 plan, and stages their files for workers. Local builds prepare missing terrain
