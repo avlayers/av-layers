@@ -97,15 +97,6 @@ and [serving budgets](serving-budgets.md):
   ratio of [`solarFluxFactor`](../packages/solar/src/position.ts) at `validTime`
   to the window mean so morning ramp-up and late-afternoon decay are not lagged
   by the accumulation window width.
-- **Thermal climb rate (`w*` / net climb layer):** publish `thermalVelocityMps`
-  already computed by [`deriveLift`](../packages/soaring/src/column.ts) in
-  [`science.ts`](../packages/forecast/src/science.ts) as a Tier 2 scalar
-  climb-rate layer (`m/s`).
-- **Cloud-base (`LCL`) cap and cumulus support bit:** compute Bolton dewpoint
-  $T_d$ and [`lclHeightMetersAgl`](../packages/thermodynamics/src/index.ts) in
-  [`column.ts`](../packages/soaring/src/column.ts) to cap usable VFR depth at
-  $\min(z_{\text{usable,dry}}, z_{\text{LCL}})$, set Tier 1 `SUPPORT_CUMULUS` in
-  `flags`, and optionally pack `lcl-msl` in `samples.bin`.
 - **Topographic solar incidence and self-shadowing:** combine precomputed 1 km
   DEM slope normals $(n_E, n_N, n_U)$ with direct East-North-Up solar vectors
   $(s_E, s_N, s_U)$ to zero direct beam flux on self-shadowed slopes
