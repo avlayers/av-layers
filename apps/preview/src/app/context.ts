@@ -4,7 +4,6 @@ import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
 import type { createForecastSession } from '../features/forecast/forecast-session';
 import type { createLocationController } from '../features/location/location-controller';
-import type { CoverageSeam } from '../features/map/coverage-seam';
 import type { MapCamera, maplibregl } from '../features/map/map-controller';
 import { createHistoryController } from '../features/navigation/history-controller';
 import type { LiftSurface } from '../channels/lift-surface';
@@ -26,7 +25,6 @@ interface LiveParts {
   overlay: LiftSurface | null;
   clock: PresentationClock | null;
   sky: SkyComposite | null;
-  seam: CoverageSeam | null;
   sites: SiteCatalog | null;
   wind: WindWiring | null;
   point: PointWiring | null;
@@ -53,7 +51,7 @@ export function createPreviewContext(given?: Services) {
   const services = given ?? createServices();
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
-    map: null, camera: null, overlay: null, clock: null, sky: null, seam: null, sites: null,
+    map: null, camera: null, overlay: null, clock: null, sky: null, sites: null,
     wind: null, point: null, timeline: null, locationController: null, route: null, channels: []
   };
   const state = {

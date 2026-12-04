@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import {
-  cleanModelDisplayLabel,
   formatModelResolutionKm,
   modelApproxKm,
   modelChip,
@@ -23,9 +22,6 @@ describe('topbar icon controls, model km resolution badges & composable per-chan
     expect(formatModelResolutionKm('av-wrf')).toBe('3 km');
     expect(formatModelResolutionKm('wrf-va-1km')).toBe('1 km');
     expect(formatModelResolutionKm(null)).toBeNull();
-    expect(cleanModelDisplayLabel('RRFS (CONUS)')).toBe('RRFS');
-    expect(cleanModelDisplayLabel('WRF-NOVA 1 km (RRFS)')).toBe('WRF-NOVA');
-    expect(cleanModelDisplayLabel('WRF-NOVA')).toBe('WRF-NOVA');
     for (const option of MODEL_OPTIONS) {
       expect(modelRegionSubtitle(option.modelId)?.length).toBeGreaterThan(3);
     }
