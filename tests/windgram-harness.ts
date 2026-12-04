@@ -121,7 +121,3 @@ export function svgHost(view: { width: number; height: number }, markers: Map<st
     host.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse', pointerId: 1, clientX, clientY, ...extra }));
   return { host, pointer };
 }
-
-/** Screen y of a height in a view. */
-export const yAt = (view: { bottom: number; floorM: number; topM: number; plotHeight: number }, heightM: number) =>
-  view.bottom - ((heightM - view.floorM) / (view.topM - view.floorM)) * view.plotHeight;

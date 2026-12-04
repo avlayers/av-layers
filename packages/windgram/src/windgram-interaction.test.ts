@@ -3,7 +3,8 @@ import { mountWindgram } from './windgram-dom.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
 import { FakeElement, fixture, point } from './windgram-test-fixture.ts';
-import { add, dataNodes, dayView, forecastOf, merged, siteTerrain, svgHost, yAt } from '../../../tests/windgram-harness.ts';
+import { add, dataNodes, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
+import { heightToY } from './windgram-vertical.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -30,14 +31,14 @@ describe('Windgram interaction', () => {
 
     // The tile stays hidden at rest; hovering within 16px of cloud-capped Top of Lift (2100 m < 2500 m thermal top) snaps onto it.
     expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
-    const x = scene.hours[0].x, tolY = yAt(scene, 2100);
+    const x = scene.hours[0].x, tolY = heightToY(scene, 2100);
     pointer('pointermove', x, tolY - 11);
     expectSnapped();
     expect(n.text('tile-climb-val')).toMatch(/^\+\d+\.\d m\/s$/);
     expect(canSnap.at(-1)).toBe(false);
 
     // Dragging inside the convective layer (>16px below TOL) frees the cursor.
-    const midY = yAt(scene, 1800), touch = { pointerType: 'touch', pointerId: 2, isPrimary: true };
+    const midY = heightToY(scene, 1800), touch = { pointerType: 'touch', pointerId: 2, isPrimary: true };
     pointer('pointerdown', x, tolY, touch);
     pointer('pointermove', x, midY, touch);
     pointer('pointerup', x, midY, touch);
@@ -75,7 +76,7 @@ describe('Windgram interaction', () => {
     const n = dataNodes('windgram-cursor', 'cursor-agl', 'cursor-msl');
     const { host, pointer } = svgHost(scene, n.map);
     const chart = mountWindgram(host as unknown as HTMLElement, { view: scene, idPrefix: 'lift-card', selectedValidAt: scene.hours[0].validAt });
-    const at = (type: string) => pointer(type, scene.hours[1].x, yAt(scene, 2200));
+    const at = (type: string) => pointer(type, scene.hours[1].x, heightToY(scene, 2200));
     const visibility = () => n.attr('windgram-cursor', 'visibility');
 
     at('pointermove');
@@ -132,17 +133,17 @@ describe('Windgram interaction', () => {
       const x = scene.hours[0].x;
 
       // Move vertically within the same hour from 1,528 m AGL to 982 m AGL.
-      pointer('pointermove', x, yAt(scene, 500 + 1528));
+      pointer('pointermove', x, heightToY(scene, 500 + 1528));
       expect(n.text('cursor-agl')).toBe('1,528 m AGL');
       expect(readout.textContent).toContain('1,528 m AGL');
-      pointer('pointermove', x, yAt(scene, 500 + 982));
+      pointer('pointermove', x, heightToY(scene, 500 + 982));
       expect(n.text('cursor-agl')).toBe('982 m AGL');
       vi.advanceTimersByTime(80);
       expect(readout.textContent).toContain('982 m AGL');
 
       // Scroll the container by 70 CSS pixels and point at the same chart position.
       offsetY = 70;
-      pointer('pointermove', x, yAt(scene, 500 + 982) + 70);
+      pointer('pointermove', x, heightToY(scene, 500 + 982) + 70);
       vi.advanceTimersByTime(80);
       expect(n.text('cursor-agl')).toBe('982 m AGL');
       expect(readout.textContent).toContain('982 m AGL');

@@ -8,7 +8,8 @@ import { type SiteForecast } from './internal-meteo.ts';
 import { findBestSoaringDayKey, formatDayWindowLabel, resolveStitchedDayWindow } from './point-view-mode.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
-import { add, dateView, dayView, fakeDocument, forecastOf, level, merged, set, siteTerrain, stitchedView, tile, yAt } from '../../../tests/windgram-harness.ts';
+import { add, dateView, dayView, fakeDocument, forecastOf, level, merged, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { heightToY } from './windgram-vertical.ts';
 
 describe('Stitched windgram', () => {
   it('stitches 3 daylight panels with zero plotHeight/plotWidth shrinkage, midnight isolation, interact-only hover, and chip-free bar controls', () => {
@@ -96,7 +97,7 @@ describe('Stitched windgram', () => {
     gapFrame.profile.levels = [level(880, 1000, 8, -5, 14, 0, -18), level(750, null, 2, -8, 15, 0, -18), level(620, 4000, -8, -18, 18, 0, -18)];
     const gapView = dayView(forecastOf(build, point, [gapFrame]), { heightRange: 'full' });
     expect(readWindgram(gapView, 0, 2500).waveVelocityMps).toBeNull();
-    const y2500 = yAt(gapView, 2500);
+    const y2500 = heightToY(gapView, 2500);
     for (const field of gapView.fields.filter(f => f.className.startsWith('wg-wave-'))) {
       for (const ring of field.path.split('Z').filter(Boolean)) {
         const ys = [...ring.matchAll(/[ML][-\d.]+\s+([-\d.]+)/g)].map(m => Number(m[1]));
