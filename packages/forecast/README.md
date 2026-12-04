@@ -41,15 +41,12 @@ the usable-lift cutoff. Diagnostics preserve the published layer values.
 - [`@av/forecast/frame`](src/frame.ts): `deriveFrame` whole-grid calculation.
 - [`@av/forecast/refinement`](src/refinement.ts): reusable native-to-target
   weights, terrain-column MSL/AGL and terrain-clearance fallback.
-- [`@av/forecast/science`](src/science.ts): `deriveColumn` single-column MSL/AGL
-  and status mapping around [`@av/soaring`](../soaring/README.md).
 - [`@av/forecast/sampler`](src/sampler.ts): bilinear/nearest-neighbor point
   sampling and Web Mercator tile sampling plans.
 - [`@av/forecast/intervals`](src/intervals.ts): `recoverTrailingWindow` for
   cumulative and run-averaged model fields.
 - [`@av/forecast/sample-pack`](src/sample-pack.ts): sparse block-shard layouts
   and bounded point-query range plans.
-- [`@av/forecast/support`](src/support.ts): grid neighbor lookup.
 - [`resolveProductFrameHours`](src/daylight.ts): pre-acquisition daylight frame
   filter, exported from `@av/forecast`.
 
