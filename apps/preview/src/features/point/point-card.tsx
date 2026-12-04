@@ -6,7 +6,7 @@ import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
-import { sectorLevel } from '../sites/launch-fit';
+import { LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
 
 interface PointCardProps {
   readonly open: boolean;
@@ -79,11 +79,11 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
   return (
     <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
-        <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill="#2f9e57" /></pattern>
+        <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
       </defs>
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
         const level = sectorLevel(sectors, i);
-        return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? '#2f9e57' : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
+        return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
       }) : null}
       <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={ring ? { '--swatch-bg': ring.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
