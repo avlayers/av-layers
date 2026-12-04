@@ -6,7 +6,7 @@ import { canonicalGridJson, createSparseCoverage, readerDigest, encodeSparseCove
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
-import { localPath } from '../apps/batch/src/validate.js';
+import { localPath } from '../apps/batch/src/local-file.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
 const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), capability: vi.fn(), reader: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({

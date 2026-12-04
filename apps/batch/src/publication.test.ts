@@ -27,12 +27,12 @@ vi.mock('node:fs/promises', async importOriginal => {
 
 vi.mock('./validate.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./validate.js')>();
-  return { ...actual, validateBuild: vi.fn(async (root: string, manifest: ManifestV5) => ({ root: resolve(root), manifest, hash: actual.sha256(Buffer.from(JSON.stringify(manifest))) })) };
+  return { ...actual, validateBuild: vi.fn(async (root: string, manifest: ManifestV5) => ({ root: resolve(root), manifest, hash: sha256(Buffer.from(JSON.stringify(manifest))) })) };
 });
 
 import { assertUsefulHorizon, buildIdTime, cleanup, MAX_UPLOAD_ARTIFACT_BYTES, publish, rollback, type CleanupSummary } from './publication.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
-import { localPath, sha256 } from './validate.js';
+import { localPath, sha256 } from './local-file.js';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 
 class MemoryStore implements ObjectStorage {

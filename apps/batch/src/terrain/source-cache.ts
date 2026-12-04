@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { ASSET_MAX_BYTES, sha256, terrainAssetSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
+import { ASSET_MAX_BYTES, terrainAssetSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
+import { sha256 } from '../local-file.js';
 import { localTerrainStorage } from './local-store.js';
 
 interface Entry {

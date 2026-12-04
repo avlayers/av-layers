@@ -7,7 +7,7 @@ import { putImmutableReceipt } from '../apps/batch/src/immutable-upload.js';
 import { localPath, readLocalFile } from '../apps/batch/src/local-file.js';
 import { parseForecastShardReceipt, type BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
-import { sha256 } from '../apps/batch/src/validate.js';
+import { sha256 } from '../apps/batch/src/local-file.js';
 
 type ControlPlan = Pick<BuildPlan, 'model' | 'buildId' | 'createdAt' | 'deadlineAt' | 'groups'>;
 

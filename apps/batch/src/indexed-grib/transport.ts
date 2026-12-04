@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
@@ -7,13 +7,7 @@ import pRetry from 'p-retry';
 import { retriable } from '../retriable.ts';
 import { IndexedGribError } from './errors.ts';
 import type { IndexedGribDuplicateVerification, SelectedIdxRecord, SourceAssetReceipt, IndexedGribFetchOptions } from './types.ts';
-
-export function sha256(bytes: Uint8Array | string | readonly Uint8Array[]): string {
-  const hash = createHash('sha256');
-  if (Array.isArray(bytes)) for (const chunk of bytes) hash.update(chunk);
-  else hash.update(bytes as Uint8Array | string);
-  return hash.digest('hex');
-}
+import { sha256 } from '../local-file.js';
 
 async function atomicWrite(path: string, bytes: Uint8Array | string): Promise<void> {
   const partial = `${path}.${randomUUID()}.partial`;

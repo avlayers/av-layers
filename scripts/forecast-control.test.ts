@@ -7,7 +7,7 @@ import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from '../apps/batch/src/capacity.js
 import { putImmutableReceipt, type ObjectReceipt } from '../apps/batch/src/immutable-upload.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
-import { sha256 } from '../apps/batch/src/validate.js';
+import { sha256 } from '../apps/batch/src/local-file.js';
 import { TerrainTestStorage } from '../tests/terrain-fixtures.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, uploadForecastControlPlan } from './forecast-control.js';
 

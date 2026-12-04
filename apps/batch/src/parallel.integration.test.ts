@@ -8,7 +8,8 @@ import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { buildShard, createBuildPlan, finalizeBuild, MAX_FORECAST_SHARDS, type BuildPlan } from './parallel.js';
-import { assertValidatedBuild, localPath, validateBuild } from './validate.js';
+import { assertValidatedBuild, validateBuild } from './validate.js';
+import { localPath } from './local-file.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, readManifest, temporaryRoot, tilePixels } from '../parallel-fixtures.js';
 
 // Keep real rasterization, encoding and archive validation, without starting workers for one tile.

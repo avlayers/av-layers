@@ -1,5 +1,5 @@
 import { canonicalGridJson, encodeSparseCoverage, sparseCoverageFromDense, type SparseCoverage } from '@av/contracts';
-import { sha256 } from '../apps/batch/src/terrain/contract.js';
+import { sha256 } from '../apps/batch/src/local-file.js';
 
 type TerrainTargetGrid = { kind: 'regular-latlon'; width: number; height: number; earthRadiusM: number; lon0: number; lat0: number; dx: number;
   dy: number; wrapLongitude: false };

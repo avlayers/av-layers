@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { MODEL_CONFIG_PATH, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, liftRenderStyle } from '@av/contracts';
-import { sha256 } from './terrain/contract.js';
+import { sha256 } from './local-file.js';
 import { buildIdentity, PRODUCER_GROUPS, PRODUCER_SOURCE_PATHS, readProducerSourceState } from './identity.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 

@@ -4,7 +4,7 @@ import { parseFields, parseGrid, parseProduct, type GribField, type Grid, type P
 import { IndexedGribError } from './errors.ts';
 import { indexedGribFirstFixedSurface } from './fields.ts';
 import { readIndexedGribStatisticalInterval, receiptInterval, validAt, type IndexedGribInterval } from './intervals.ts';
-import { sha256 } from './transport.ts';
+import { sha256 } from '../local-file.js';
 import type { DecodedFieldReceipt, IndexedGribFieldSpec } from './types.ts';
 
 const SUPPORTED_PACKING = new Set([0, 2, 3, 40]);

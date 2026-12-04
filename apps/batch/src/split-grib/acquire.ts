@@ -10,7 +10,7 @@ import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.gri
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
-import { readLocalFile } from '../local-file.js';
+import { readLocalFile, sha256 } from '../local-file.js';
 import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
 import {
   formatSplitGribRunStamp,
@@ -91,8 +91,6 @@ interface SplitGribStaticGeometryCache {
   readonly receipts: readonly SplitGribObjectReceipt[];
 }
 
-const sha256Hex = (bytes: Uint8Array): string =>
-  createHash('sha256').update(bytes).digest('hex');
 
 async function mapConcurrent<T, R>(
   items: readonly T[],
@@ -170,7 +168,7 @@ async function loadSplitGribField(
     const decoded = await timedDecode(cached);
     options.signal?.throwIfAborted();
     stats.cacheHits += 1;
-    return { decoded, compressedBytes: cached.byteLength, sha256: sha256Hex(cached), cacheHit: true };
+    return { decoded, compressedBytes: cached.byteLength, sha256: sha256(cached), cacheHit: true };
   } catch (error) {
     options.signal?.throwIfAborted();
     if (options.readOnlyCache || options.offline) {
@@ -202,7 +200,7 @@ async function loadSplitGribField(
       options.signal?.throwIfAborted();
       await rename(tmpPath, cachePath);
     } finally { await rm(tmpPath, { force: true }).catch(() => {}); }
-    return { decoded, compressedBytes: buffer.byteLength, sha256: sha256Hex(buffer), cacheHit: false };
+    return { decoded, compressedBytes: buffer.byteLength, sha256: sha256(buffer), cacheHit: false };
   };
 
   // A mirror serves the same path. It gets one try per object, decode included, so an error page or a truncated
@@ -507,7 +505,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     signal.throwIfAborted();
     if (source.grid.kind !== 'regular-latlon') throw new Error('Native mapping requires a regular-latlon output grid');
     const mapping = prepareNativeMapping(source.grid, activeIndices, latitude.decoded.values, longitude.decoded.values, native.maxMappingDistanceM);
-    return { indices: mapping, receipts: [latitude.receipt, longitude.receipt], sha256: sha256Hex(new Uint8Array(mapping.buffer)) };
+    return { indices: mapping, receipts: [latitude.receipt, longitude.receipt], sha256: sha256(new Uint8Array(mapping.buffer)) };
   })().catch(error => { nativeMappingPromise = null; throw error; });
 
   const getFluxField = (

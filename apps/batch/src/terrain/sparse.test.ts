@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, sparseCoverageFromDense } from '@av/contracts';
 import { sparseTerrainTarget } from '../../../../tests/sources-terrain.js';
-import { dataIdentity, sha256 } from './contract.js';
+import { dataIdentity } from './contract.js';
+import { sha256 } from '../local-file.js';
 import { createTerrainReader, type TerrainReadStats } from './reader.js';
 import { prepareSparseTerrain, type SparseTerrainProgress } from './sparse.js';
 import { verifyTerrainCatalogInventory } from './source.js';

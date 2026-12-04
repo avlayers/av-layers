@@ -9,7 +9,7 @@ import { readLocalFile } from './local-file.js';
 import type { BuildPlan, WholeDomainReceipt } from './parallel.js';
 import { servingSampleShards, type HourSamplePart } from './serving-groups.js';
 import type { ObjectStorage } from './storage.js';
-import { localPath, sha256 } from './validate.js';
+import { localPath, sha256 } from './local-file.js';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from './capacity.js';
 

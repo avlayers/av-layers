@@ -5,7 +5,8 @@ import { assertSparseCoverageHalo, CELL_BYTES, canonicalGridJson, sparseCoverage
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { ObjectStorage } from './storage.js';
-import { assertTerrainManifestBinding, assertValidatedBuild, localPath, sha256, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
+import { assertTerrainManifestBinding, assertValidatedBuild, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
+import { localPath, sha256 } from './local-file.js';
 import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './capacity.js';
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';

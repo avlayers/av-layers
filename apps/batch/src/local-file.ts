@@ -1,5 +1,12 @@
+import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
+
+export function sha256(data: Uint8Array | string | readonly Uint8Array[]): string {
+  const hash = createHash('sha256');
+  for (const chunk of Array.isArray(data) ? data : [data]) hash.update(chunk);
+  return hash.digest('hex');
+}
 
 export function localPath(root: string, key: string): string {
   const base = resolve(root), path = resolve(base, key);

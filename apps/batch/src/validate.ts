@@ -10,11 +10,10 @@ import { prepareShardedSamplePackLayout, resolveProductFrameHours, validateProfi
 import { BUILD_BUDGETS } from './capacity.js';
 import { decodeWebp } from './webp.js';
 import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage } from './coverage.js';
-import { localPath, readLocalFile, type createLocalFileReader } from './local-file.js';
+import { localPath, readLocalFile, type createLocalFileReader, sha256 } from './local-file.js';
 import { readLocalProvenance, readFrameProvenance } from './frame-provenance.js';
 import { buildObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData } from './wind-data.js';
-export { localPath } from './local-file.js';
 import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from './whole-domain/coverage.js';
 import { validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
@@ -23,7 +22,6 @@ import { runConcurrent } from './concurrent.js';
 import { LRUCache } from 'lru-cache';
 export { runConcurrent } from './concurrent.js';
 
-export const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
 /** An in-process validation result, never a serialized trust token. Upload still rechecks each file. */
 const validationSeal = Symbol('ValidatedBuild');

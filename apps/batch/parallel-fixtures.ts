@@ -9,7 +9,7 @@ import { INDEXED_PRODUCT } from '../../tests/model-fixtures.js';
 import { fillTarget, normalizedFixtureFrame } from '../../scripts/fixtures/normalized-provider.js';
 import type { ForecastProvider } from './src/provider.js';
 import type { ObjectStorage } from './src/storage.js';
-import { localPath } from './src/validate.js';
+import { localPath } from './src/local-file.js';
 import { decodeWebp } from './src/webp.js';
 
 export const CYCLE = '2026-06-21T00:00:00.000Z';

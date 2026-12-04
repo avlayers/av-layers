@@ -3,7 +3,8 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { dataIdentity, sha256 } from './contract.js';
+import { dataIdentity } from './contract.js';
+import { sha256 } from '../local-file.js';
 import { openTerrainSourceCache, type TerrainSourceCache } from './source-cache.js';
 import { TerrainTestStorage, terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
 

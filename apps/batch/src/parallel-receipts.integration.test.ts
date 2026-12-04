@@ -9,7 +9,8 @@ import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { describeSparseCoverage } from './coverage.js';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
-import { assertValidatedBuild, sha256 } from './validate.js';
+import { assertValidatedBuild } from './validate.js';
+import { sha256 } from './local-file.js';
 import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, temporaryRoot } from '../parallel-fixtures.js';
 

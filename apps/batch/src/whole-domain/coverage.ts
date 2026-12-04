@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,9 +9,8 @@ import {
   type ProductDefinition, type SparseCoverage, type SparseCoverageDescriptor, type SparseCoverageMask, type WholeDomainGrid
 } from '@av/contracts';
 import { describeSparseCoverage, writeSparseCoverage } from '../coverage.js';
-import { readLocalFile } from '../local-file.js';
+import { readLocalFile, sha256 } from '../local-file.js';
 
-const digest = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
 const packageRoot = fileURLToPath(new URL('../../../../packages/contracts/', import.meta.url));
 
 export function wholeDomainPlan(product: ProductDefinition): WholeDomainGrid | undefined {
@@ -34,7 +32,7 @@ export async function stageFineCoverage(root: string, fine: { hash: string; byte
 
 function sparseCoverageFromMask(mask: CoverageMask): SparseCoverage {
   return sparseCoverageFromDense({ width: mask.grid.width, height: mask.grid.height, wrapLongitude: mask.grid.wrapLongitude,
-    gridHash: digest(canonicalGridJson(mask.grid)), output: mask.output, halo: mask.halo });
+    gridHash: sha256(canonicalGridJson(mask.grid)), output: mask.output, halo: mask.halo });
 }
 
 export function nativeSparseMask(mask: CoverageMask): SparseCoverageMask {
@@ -55,15 +53,15 @@ export async function loadBundledFineCoverage(product: ProductDefinition, plan: 
   catch (error) { throw new Error(`Fine coverage is missing: ${directory}/manifest.json`, { cause: error }); }
   const bytes = new Uint8Array(manifest.buffer, manifest.byteOffset, manifest.byteLength);
   const descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(bytes));
-  if (descriptor.gridHash !== digest(canonicalGridJson(plan.fine)) || !sameGrid(descriptor.grid, plan.fine) || descriptor.id !== product.coverageId || JSON.stringify(descriptor.bounds) !== JSON.stringify(product.bounds) || descriptor.maxZoom < product.maxNativeZoom) throw new Error('Fine coverage does not match the configured whole-domain grid');
+  if (descriptor.gridHash !== sha256(canonicalGridJson(plan.fine)) || !sameGrid(descriptor.grid, plan.fine) || descriptor.id !== product.coverageId || JSON.stringify(descriptor.bounds) !== JSON.stringify(product.bounds) || descriptor.maxZoom < product.maxNativeZoom) throw new Error('Fine coverage does not match the configured whole-domain grid');
   const sparseBytes = await readLocalFile(`${directory}/sparse.bin`, MAX_SPARSE_COVERAGE_BYTES, descriptor.files.sparse.bytes);
-  if (sparseBytes.byteLength !== descriptor.files.sparse.bytes || digest(sparseBytes) !== descriptor.files.sparse.sha256) throw new Error('Fine sparse coverage integrity mismatch');
+  if (sparseBytes.byteLength !== descriptor.files.sparse.bytes || sha256(sparseBytes) !== descriptor.files.sparse.sha256) throw new Error('Fine sparse coverage integrity mismatch');
   const tiles = await readLocalFile(`${directory}/tiles.bin`, MAX_COVERAGE_BITSET_BYTES, descriptor.files.tiles.bytes);
-  if (tiles.byteLength !== descriptor.files.tiles.bytes || digest(tiles) !== descriptor.files.tiles.sha256) throw new Error('Fine tile coverage integrity mismatch');
+  if (tiles.byteLength !== descriptor.files.tiles.bytes || sha256(tiles) !== descriptor.files.tiles.sha256) throw new Error('Fine tile coverage integrity mismatch');
   const coverage = decodeSparseCoverage(new Uint8Array(sparseBytes.buffer, sparseBytes.byteOffset, sparseBytes.byteLength), descriptor.gridHash);
   if (coverage.width !== plan.fine.width || coverage.height !== plan.fine.height || coverage.wrapLongitude !== plan.fine.wrapLongitude || !coverage.blockIds.length) throw new Error('Fine sparse coverage grid mismatch');
   assertSparseCoverageHalo(coverage);
-  return { mask: { grid: plan.fine, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, tiles: new Uint8Array(tiles), coverage }, descriptor, bytes, hash: digest(bytes) };
+  return { mask: { grid: plan.fine, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, tiles: new Uint8Array(tiles), coverage }, descriptor, bytes, hash: sha256(bytes) };
 }
 
 export function* sparseActiveIndices(coverage: SparseCoverage): Generator<number> {

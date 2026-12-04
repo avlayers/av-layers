@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, sparseCoverageFromDense, type CoverageMask, type ProductDefinition, type RegularLatLonGrid } from '@av/contracts';
 import { describeSparseCoverage } from '../coverage.js';
-import { sha256 } from '../terrain/contract.js';
+import { sha256 } from '../local-file.js';
 import { createTerrainReader } from '../terrain/reader.js';
 import { seedTerrainCatalog, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 import { prepareWholeDomain } from './prepare.js';

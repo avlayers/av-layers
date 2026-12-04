@@ -10,9 +10,8 @@ import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { GridField } from '@av/forecast/sampler';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS, MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from './capacity.js';
-import { readLocalFile } from './local-file.js';
+import { readLocalFile, sha256 } from './local-file.js';
 
-const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 type WindGrids = Pick<WholeDomainGrid, 'native' | 'fine'>;
 /** `shardMapFrames` (default `mapFrames`) bounds the map frames one shard receipt lists. */
 interface WindCapacity { mapFrames: number; shardMapFrames?: number; numericBytes: number; estimatedPeakBytes: number; workingSet?: Record<string, number> }
@@ -608,9 +607,9 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         } finally { await file.close(); }
         signal?.throwIfAborted();
         await writeFile(resolve(directory, id, `${kind}-${page}.idx`), indexes, { flag: 'wx' });
-        const sha256 = digest ? digest.digest('hex') : singleSha, indexSha256 = hash(indexes);
-        shards.push({ sha256, bytes, indexSha256, count: length });
-        frameObjects.push({ key: `${prefix}/${id}/${kind}-${page}.bin`, bytes, sha256, contentType: 'application/octet-stream' },
+        const dataSha256 = digest ? digest.digest('hex') : singleSha, indexSha256 = sha256(indexes);
+        shards.push({ sha256: dataSha256, bytes, indexSha256, count: length });
+        frameObjects.push({ key: `${prefix}/${id}/${kind}-${page}.bin`, bytes, sha256: dataSha256, contentType: 'application/octet-stream' },
           { key: `${prefix}/${id}/${kind}-${page}.idx`, bytes: indexes.length, sha256: indexSha256, contentType: 'application/octet-stream' });
       }
       return shards;
@@ -666,9 +665,9 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     const bytes = encodeBoundedJson(data, WIND_FRAME_LIMIT);
     await writeFile(resolve(directory, `${id}.json`), bytes, { flag: 'wx' });
     signal?.throwIfAborted();
-    const sha256 = hash(bytes);
-    frames.push({ id, bytes: bytes.length, sha256 });
-    objects.push(...frameObjects, { key: `${prefix}/${id}.json`, bytes: bytes.length, sha256, contentType: 'application/json' });
+    const frameSha256 = sha256(bytes);
+    frames.push({ id, bytes: bytes.length, sha256: frameSha256 });
+    objects.push(...frameObjects, { key: `${prefix}/${id}.json`, bytes: bytes.length, sha256: frameSha256, contentType: 'application/json' });
   }
   function finishShard(expectedFrames = capacity.mapFrames) {
     if (!Number.isSafeInteger(expectedFrames) || expectedFrames < 1 || expectedFrames > capacity.mapFrames || frames.length !== expectedFrames) throw new Error('Wind frame count differs from admitted capacity');
@@ -678,7 +677,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     finishShard(expectedFrames);
     const bytes = encodeBoundedJson(windDataSchema.parse({ version: 1, model, buildId, frames }), WIND_ROOT_LIMIT);
     await writeFile(resolve(root, `builds/${model}/${buildId}/map-data.json`), bytes, { flag: 'wx' });
-    return { bytes: bytes.length, sha256: hash(bytes) };
+    return { bytes: bytes.length, sha256: sha256(bytes) };
   }
   return { writeFrame, finish, finishShard };
 }
@@ -696,7 +695,7 @@ export async function localWindData(root: string, manifest: ManifestV5, signal?:
   for (const frame of data.frames) {
     signal?.throwIfAborted();
     const key = `${prefix}/map-data/${frame.id}.json`, bytes = await readLocalFile(resolve(root, key), WIND_FRAME_LIMIT, frame.bytes);
-    if (hash(bytes) !== frame.sha256) throw new Error('Wind frame digest mismatch');
+    if (sha256(bytes) !== frame.sha256) throw new Error('Wind frame digest mismatch');
     const descriptor = parseWindFrame(bytes);
     if (descriptor.frame !== frame.id) throw new Error('Wind frame identity mismatch');
     assertWindFrameLayout(descriptor, { native: native.grid, fine: fine.grid });
@@ -707,7 +706,7 @@ export async function localWindData(root: string, manifest: ManifestV5, signal?:
         const chunkBytes = shard.bytes / shard.count;
         const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`, idxKey = `${base}.idx`, dataKey = `${base}.bin`;
         const index = await readLocalFile(resolve(root, idxKey), WIND_INDEX_ENTRIES * 32, shard.count * 32);
-        if (hash(index) !== shard.indexSha256) throw new Error('Wind index digest mismatch');
+        if (sha256(index) !== shard.indexSha256) throw new Error('Wind index digest mismatch');
         const file = await open(resolve(root, dataKey), 'r'), digest = shard.count > 1 ? createHash('sha256') : undefined, buffer = Buffer.alloc(chunkBytes);
         let singleSha = '';
         try {
@@ -716,7 +715,7 @@ export async function localWindData(root: string, manifest: ManifestV5, signal?:
           for (let i = 0; i < shard.count; i++) {
             signal?.throwIfAborted();
             const { bytesRead } = await file.read(buffer, 0, chunkBytes, i * chunkBytes);
-            const chunkHex = hash(buffer);
+            const chunkHex = sha256(buffer);
             if (bytesRead !== chunkBytes || chunkHex !== index.subarray(i * 32, (i + 1) * 32).toString('hex')) throw new Error('Wind chunk digest mismatch');
             if (digest) digest.update(buffer); else singleSha = chunkHex;
           }
@@ -728,7 +727,7 @@ export async function localWindData(root: string, manifest: ManifestV5, signal?:
       }
     }
   }
-  const reference = { bytes: rootBytes.length, sha256: hash(rootBytes) };
+  const reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
   signal?.throwIfAborted();
   objects.push({ key: rootKey, ...reference, contentType: 'application/json' });
   return { reference, objects };

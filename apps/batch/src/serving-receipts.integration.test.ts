@@ -1,11 +1,11 @@
-import { cp, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { manifestV5Schema, type ProductDefinition } from '@av/contracts';
+import type { ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, PublicationStore, readManifest, temporaryRoot } from '../parallel-fixtures.js';
-import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts, type WholeDomainReceipt } from './parallel.js';
+import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from './parallel.js';
 import * as identity from './identity.js';
 
 // Force multiple serving shards on the small grid to exercise the HEAD limit.

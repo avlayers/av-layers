@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { parseBoundedJson, renderedFrames, type ManifestV5, type parseProvenance } from '@av/contracts';
 import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, assertWindFrameLayout, parseWindFrame, windDataSchema, windFrameParts } from '@av/contracts/wind-data';
-import { readLocalFile } from './local-file.js';
+import { readLocalFile, sha256 } from './local-file.js';
 import type { ObjectStorage } from './storage.js';
 
 interface ForecastObject {
@@ -12,7 +11,6 @@ interface ForecastObject {
   bytes?: number;
 }
 
-const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 /** List numeric packs before raster archives in publication order. */
 export function forecastObjects(manifest: ManifestV5): ForecastObject[] {

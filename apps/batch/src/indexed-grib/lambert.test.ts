@@ -9,7 +9,7 @@ import { indexedSource } from './source.js';
 import { acquireIndexedGribFrame, contractIndexToNativeIndex } from './acquire.js';
 import { inspectIndexedGribField } from './admission.js';
 import { indexedGribCurrentSpecs, indexedGribFirstFixedSurface } from './fields.js';
-import { sha256 } from './transport.js';
+import { sha256 } from '../local-file.js';
 import type { IndexedGribFieldSpec } from './types.js';
 
 const fixture = 'rrfs-shtfl-mean-7-8h-sparse';
