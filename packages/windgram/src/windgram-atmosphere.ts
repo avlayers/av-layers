@@ -1,4 +1,4 @@
-// Atmospheric field layers for Windgram Concept 1 ('hybrid-climb'):
+// Atmospheric field layers of the chart:
 // 1. Environmental temperature inversion layers (dT/dz > 0) rendered as dark stratified lids.
 // 2. Hydrostatic vertical velocity w = -ω R_d T / (p g) for resolved model ascent aloft.
 // 3. Contoured 3-tier RH cloud decks.
@@ -24,11 +24,7 @@ import {
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 
-export const WINDGRAM_FIELD_MODES = ['hybrid-climb', 'lapse'] as const;
-export type WindgramFieldMode = (typeof WINDGRAM_FIELD_MODES)[number];
-export const DEFAULT_WINDGRAM_FIELD_MODE: WindgramFieldMode = 'hybrid-climb';
-
-/** Calm desaturated slate-blue backdrop for non-convective air in hybrid-climb mode. */
+/** Calm desaturated slate-blue backdrop for non-convective air. */
 export const WINDGRAM_HYBRID_SKY_COLOR = '#4f5c87';
 
 /** Minimum resolved statically stable upward vertical velocity (m/s, ~120 / ~295 ft/min) contoured as model ascent aloft. */

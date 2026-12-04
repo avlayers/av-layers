@@ -161,7 +161,6 @@ describe('Windgram scene', () => {
     expect(metric).not.toMatch(/amber\/red strong/i);
     expect(imperial).toContain('Green &lt; 14.4 mph · yellow 20 mph+ · red 32 mph+ · magenta 55 mph+');
     expect(imperial).not.toMatch(/amber\/red strong/i);
-    expect(renderWindgramKey('metric', false, 'lapse')).toContain('Green &lt; 16.7 km/h');
   });
 
   it('uses pinned CAPE and gust semantics for an older build of the same model', () => {

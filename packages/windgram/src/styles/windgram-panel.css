@@ -337,10 +337,6 @@ button.wg-chip.is-alt:hover {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
-.wg-key-bands-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .wg-key-band {
   display: flex;
   flex-direction: column;
@@ -373,15 +369,6 @@ button.wg-chip.is-alt:hover {
 .wg-key-seg.wg-climb-good { background: #f58220; }
 .wg-key-seg.wg-climb-strong { background: #e5484d; }
 .wg-key-seg.wg-climb-booming { background: #b91c5c; }
-
-.wg-key-seg.meteo-gram-stab-very-unstable { background: #ff4444; }
-.wg-key-seg.meteo-gram-stab-unstable { background: #ff9900; }
-.wg-key-seg.meteo-gram-stab-conditional-strong { background: #ffbbff; }
-.wg-key-seg.meteo-gram-stab-conditional { background: #ccbbff; }
-.wg-key-seg.meteo-gram-stab-near-neutral { background: #ffeeee; }
-.wg-key-seg.meteo-gram-stab-stable { background: #7777dd; }
-.wg-key-seg.meteo-gram-stab-inverted { background: #cccccc; }
-.wg-key-seg.meteo-gram-stab-strong-inversion { background: #999999; }
 
 .wg-key-band-rng {
   font-size: 10.5px;

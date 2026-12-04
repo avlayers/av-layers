@@ -6,7 +6,6 @@
 import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast } from './internal-meteo.ts';
 import { formatShortDayLabel } from './point-view-mode.ts';
 import type { WindgramCloudLayerSummary, WindgramOptions } from './scene-types.ts';
-import { DEFAULT_WINDGRAM_FIELD_MODE, type WindgramFieldMode } from './windgram-atmosphere.ts';
 import type { SkyCoverSpan } from './windgram-clouds.ts';
 import { gustNoun, type UnitSystem } from './windgram-format.ts';
 import { visiblePanelHourIndices } from './windgram-panels.ts';
@@ -34,8 +33,6 @@ export function buildStitchedWindgramView(
   options: StitchedWindgramOptions,
 ): WindgramView {
   const system: UnitSystem = options.unitSystem;
-  const fieldMode: WindgramFieldMode = options.fieldMode ?? DEFAULT_WINDGRAM_FIELD_MODE;
-  const hybrid = fieldMode === 'hybrid-climb';
   const compact = options.compact ?? true;
   const timeZone = options.timeZone;
   const dateKeys = options.dateKeys.slice(0, 4);
@@ -116,12 +113,11 @@ export function buildStitchedWindgramView(
 
   const scale = { anchors, top, bottom, floorM, topM };
 
-  const seriesDefs = windgramSeriesDefinitions(hybrid);
+  const seriesDefs = windgramSeriesDefinitions();
   const seriesPaths = new Map<string, string[]>();
 
   const barbs: WindgramView['barbs'] = [];
   const clouds: WindgramView['clouds'] = [];
-  const cloudBands: WindgramView['cloudBands'] = [];
   const freezing: WindgramView['freezing'] = [];
   const contours: WindgramView['contours'] = [];
 
@@ -140,8 +136,6 @@ export function buildStitchedWindgramView(
       selection: slice.selection,
       timeZone,
       system,
-      fieldMode,
-      hybrid,
       presentation,
       panelLeft,
       panelWidth,
@@ -203,7 +197,6 @@ export function buildStitchedWindgramView(
     for (const b of built.localBarbs) barbs.push(startHourIndex === 0 ? b : { ...b, hourIndex: startHourIndex + b.hourIndex });
     for (const f of built.localFreezing) freezing.push(startHourIndex === 0 ? f : { ...f, hourIndex: startHourIndex + f.hourIndex });
     for (const c of built.localClouds) clouds.push(startHourIndex === 0 ? c : { ...c, hourIndex: startHourIndex + c.hourIndex });
-    cloudBands.push(...built.cloudBands);
     for (const [key, subPath] of built.seriesSubPaths) {
       const list = seriesPaths.get(key);
       if (list) list.push(subPath);
@@ -238,7 +231,6 @@ export function buildStitchedWindgramView(
     model: profile.model,
     modelHasAnyOmega: profile.hours.some(h => h.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))),
     unitSystem: system,
-    fieldMode,
     presentation,
     width: presentation.width,
     height: presentation.height,
@@ -271,7 +263,6 @@ export function buildStitchedWindgramView(
     contours,
     barbs,
     clouds,
-    cloudBands,
     freezing,
     series: seriesDefs.map(([key, label, color, dash]) => ({
       key,

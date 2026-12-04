@@ -38,10 +38,9 @@ describe('Windgram physics', () => {
     const site = fix.forecast(frames);
     const allDays = [...new Set(site.hours.map(h => h.validAt.slice(0, 10)))];
 
-    // 1) Stitched 2-day hybrid-climb default scene
+    // 1) Stitched 2-day scene
     const stitched = stitchedView(site, { unitSystem: 'imperial', compact: true, heightRange: 'soaring', widthPx: 620, heightPx: 320, dateKeys: allDays });
     const internal = sceneData(stitched);
-    expect(internal.fieldMode).toBe('hybrid-climb');
 
     // Day 1 has climb dome paths & morning inversion; Day 2 (dead overcast) has ZERO climb paths inside its x-span!
     const climbFields = internal.fields.filter(f => f.className.startsWith('wg-climb-'));
@@ -65,14 +64,7 @@ describe('Windgram physics', () => {
     for (const hook of ['class="wg-tol-halo"', 'class="wg-tol-core"', 'data-sky-cover="ovc"', '>OVC<', 'class="wg-cloud-deck-ovc"', 'data-cumulus="cu"']) {
       expect(svg).toContain(hook);
     }
-    expect(svg).not.toContain('class="wg-cloud-potential"');
-
-    // 2) Classic 'lapse' mode remains cleanly swappable via fieldMode: 'lapse'.
-    const lapseSvg = renderWindgramSvg(dateView(site, allDays[0]!, { unitSystem: 'imperial', fieldMode: 'lapse' }));
-    expect(lapseSvg).toContain('meteo-gram-stab-');
-    expect(lapseSvg).toContain('class="wg-cloud-potential"');
-    expect(renderWindgramKey('imperial', true, 'hybrid-climb')).toContain('Net climb ft/min');
-    expect(renderWindgramKey('imperial', true, 'lapse')).toContain('Lapse rate °F/1,000 ft');
+    expect(renderWindgramKey('imperial', true)).toContain('Net climb ft/min');
   });
 
   it('models multi-regime soaring days faithfully: native-tail continuity past mapFrameCount, OD cumulus with zero fake lightning, Scorer-gated mountain wave w(ω), WMO 2.5+5n kt wind barbs, and -20..0°C SLW icing', () => {

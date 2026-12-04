@@ -13,12 +13,7 @@ export {
   type PointViewMode,
 } from './point-view-mode.ts';
 export { barbGeometry, displayedBarbSpeed, quantizedBarbSpeed, type WindBarbGeometry } from './wind-barb.ts';
-export {
-  DEFAULT_WINDGRAM_FIELD_MODE,
-  omegaToVerticalVelocityMps,
-  WINDGRAM_FIELD_MODES,
-  type WindgramFieldMode,
-} from './windgram-atmosphere.ts';
+export { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 export {
   analyzeHourCloudLayers,
   classifyConvectiveCloudRegime,

@@ -1,7 +1,7 @@
-// Visual chart key: climb or lapse bands, wind barb strip, and mark legend.
+// Visual chart key: climb bands, wind barb strip, and mark legend.
 
 import { SINK_RATE_MPS } from '@av/soaring';
-import { WINDGRAM_HYBRID_SKY_COLOR, WINDGRAM_INVERSION_BANDS, DEFAULT_WINDGRAM_FIELD_MODE, type WindgramFieldMode } from './windgram-atmosphere.ts';
+import { WINDGRAM_HYBRID_SKY_COLOR, WINDGRAM_INVERSION_BANDS } from './windgram-atmosphere.ts';
 import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
@@ -9,12 +9,9 @@ import { formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgr
 import { CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, SVG_NS } from './windgram-markup.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
-import { WINDGRAM_STABILITY, WINDGRAM_STABLE_COLOR, stabilityRange } from './windgram-stability.ts';
 import { barbGeometry } from './wind-barb.ts';
 
-function renderKeyWindStrip(fieldMode: WindgramFieldMode, southernHemisphere = false): string {
-  const hybrid = fieldMode === 'hybrid-climb';
-  const colorFor = (kt: number) => (hybrid ? windBarbSpeedColor(kt) : kt < 9 ? '#78ff78' : '#ffffff');
+function renderKeyWindStrip(southernHemisphere: boolean): string {
   const samples = [
     { kt: 0, x: 14, label: '0' },
     { kt: 5, x: 38, label: '5' },
@@ -25,7 +22,7 @@ function renderKeyWindStrip(fieldMode: WindgramFieldMode, southernHemisphere = f
   const glyphs = samples
     .map(({ kt, x, label }) => {
       const geo = barbGeometry(kt, 0, 14, southernHemisphere);
-      const color = colorFor(kt);
+      const color = windBarbSpeedColor(kt);
       const body = geo.calm
         ? `<circle r="${CALM_RADIUS}" fill="none" stroke="${color}" stroke-width="1.35"/>`
         : `<path d="${geo.staff}" fill="none" stroke="${color}" stroke-width="1.35" stroke-linecap="round"/>` +
@@ -53,31 +50,18 @@ function renderKeyWindStrip(fieldMode: WindgramFieldMode, southernHemisphere = f
   return `<svg xmlns="${SVG_NS}" viewBox="0 0 184 32" width="184" height="32" class="wg-key-wind-svg" aria-hidden="true">${glyphs}${dialSample}</svg>`;
 }
 
-const LAPSE_SHORT_LABELS = [
-  'Strong',
-  'Good',
-  'Unstable',
-  'Weak',
-  'Marginal',
-  'Stable',
-  'Weak inv',
-  'Inversion',
-] as const;
-
 const CLIMB_SHORT_LABELS = ['Marginal', 'Light', 'Moderate', 'Good', 'Strong', 'Booming'] as const;
 
-/** Opens the preview's fixtures page, which draws every sample weather situation in the key's units and field mode. */
-const examplesLink = (system: UnitSystem, fieldMode: WindgramFieldMode) =>
-  `<a class="wg-key-examples" href="windgram-fixtures.html?units=${system}&amp;field=${fieldMode}" target="_blank" rel="noopener">Examples</a>`;
+/** Opens the preview's fixtures page, which draws every sample weather situation in the key's units. */
+const examplesLink = (system: UnitSystem) =>
+  `<a class="wg-key-examples" href="windgram-fixtures.html?units=${system}" target="_blank" rel="noopener">Examples</a>`;
 
 export function renderWindgramKey(
   system: UnitSystem,
   usesDsm = false,
-  fieldMode: WindgramFieldMode = DEFAULT_WINDGRAM_FIELD_MODE,
   southernHemisphere = false,
 ): string {
   const icon = (content: string, width = 32) => `<svg xmlns="${SVG_NS}" viewBox="0 0 ${width} 22" width="${width}" height="22" aria-hidden="true">${content}</svg>`;
-  const lapseGreenLimit = formatQuantity(knotsToMps(9), 'wind', undefined, system);
   const freezing = icon(
     `<path d="M1 11H31" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${SNOWFLAKE_PATH}" transform="translate(16 11)" fill="none" stroke="#67e8f9"/>`,
   );
@@ -85,53 +69,7 @@ export function renderWindgramKey(
     '<rect x="2" y="2" width="28" height="18" rx="3" fill="#a7a4c0"/>' +
     '<path d="M4 19L19 4M12 19L27 4M4 11L11 4M20 19L27 12" stroke="#5b5875" stroke-width="1.2"/>',
   );
-  const windStrip = renderKeyWindStrip(fieldMode, southernHemisphere);
-
-  if (fieldMode === 'lapse') {
-    const humidity = icon(
-      `<rect x="2" y="2" width="28" height="18" rx="3" fill="${WINDGRAM_STABLE_COLOR}"/><path d="M4 4L20 19M12 4L28 19M4 19L20 4M12 19L28 4" stroke="#fff" stroke-width="1"/>`,
-    );
-    const potential = icon(`<path d="${CLOUD_PATH}" transform="translate(16 18) scale(.52)" fill="none" stroke="#93c5fd" stroke-width="1.7" stroke-dasharray="3.5 2.5"/>`);
-    const lift = icon(
-      '<path d="M1 11H31" stroke="#3b82f6" stroke-width="2"/>' +
-      '<circle cx="9" cy="11" r="3" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>' +
-      '<circle cx="23" cy="11" r="3" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>',
-    );
-    const lapseUnit = unitLabel('lapseRate', system);
-    const lapseCells = WINDGRAM_STABILITY.map(({ className }, i) => {
-      const range = stabilityRange(i, system);
-      const shortName = LAPSE_SHORT_LABELS[i] ?? `Band ${i + 1}`;
-      return (
-        `<div class="wg-key-band" role="listitem" tabindex="0" aria-label="${escape(`${shortName}: ${range} ${lapseUnit}`)}">` +
-        `<span class="wg-key-band-lbl">${escape(shortName)}</span>` +
-        `<span class="wg-key-seg meteo-gram-stab-${escape(className)}"></span>` +
-        `<span class="wg-key-band-rng">${escape(range)}</span>` +
-        `</div>`
-      );
-    }).join('');
-    return (
-      `<div class="windgram-legend">` +
-      `<div class="wg-key-head"><strong>Key</strong><span>Lapse rate ${escape(lapseUnit)}</span>${examplesLink(system, fieldMode)}</div>` +
-      `<div class="wg-key-spectrum">` +
-      `<div class="wg-key-bands wg-key-bands-4" role="list" aria-label="Environmental lapse rate bands">${lapseCells}</div>` +
-      `</div>` +
-      `<div class="wg-key-wind-box">` +
-      `<div class="wg-key-wind-copy"><strong>Wind</strong><span>Green &lt; ${escape(lapseGreenLimit)}</span></div>` +
-      windStrip +
-      `</div>` +
-      `<div class="wg-key-grid">` +
-      `<div class="wg-key-item">${lift}<div><strong>Top of lift</strong></div></div>` +
-      `<div class="wg-key-item">${potential}<div><strong>Cloud base (LCL)</strong></div></div>` +
-      `<div class="wg-key-item">${humidity}<div><strong>Moisture</strong><span>RH ≥${CLOUD_RH_THRESHOLD_PERCENT}%</span></div></div>` +
-      `<div class="wg-key-item">${freezing}<div><strong>${escape(formatQuantity(0, 'temperature', undefined, system))}</strong></div></div>` +
-      `<div class="wg-key-item">${missing}<div><strong>No data</strong></div></div>` +
-      `</div>` +
-      `<details class="wg-key-more"><summary>More</summary>` +
-      `<p class="wg-key-foot">Faint barbs: interpolated · dashed amber: parcel top · teal: cloud limit · gray: fine terrain${usesDsm ? ' (DSM, includes trees and buildings)' : ''}</p>` +
-      `</details>` +
-      `</div>`
-    );
-  }
+  const windStrip = renderKeyWindStrip(southernHemisphere);
 
   const greenLimit = formatQuantity(knotsToMps(WIND_SPEED_KNOT_THRESHOLDS.greenMaxKt), 'wind', undefined, system);
   const yellowLimit = formatQuantity(knotsToMps(WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt), 'wind', 0, system);
@@ -182,7 +120,7 @@ export function renderWindgramKey(
 
   return (
     `<div class="windgram-legend">` +
-    `<div class="wg-key-head"><strong>Key</strong><span>Net climb ${escape(liftUnit)}, after ${escape(sinkLabel)} sink</span>${examplesLink(system, fieldMode)}</div>` +
+    `<div class="wg-key-head"><strong>Key</strong><span>Net climb ${escape(liftUnit)}, after ${escape(sinkLabel)} sink</span>${examplesLink(system)}</div>` +
     `<div class="wg-key-spectrum">` +
     `<div class="wg-key-bands wg-key-bands-6" role="list" aria-label="Net thermal climb bands">${climbCells}</div>` +
     `<div class="wg-key-backdrops">` +

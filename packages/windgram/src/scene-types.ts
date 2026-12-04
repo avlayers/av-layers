@@ -44,8 +44,6 @@ export interface WindgramOptions extends WindgramHourFilterOptions {
   compact?: boolean;
   /** Vertical extent; single-day charts retain sunrise through sunset. */
   heightRange?: 'soaring' | 'full';
-  /** Pluggable background field mode ('hybrid-climb' default, 'lapse' classic environmental lapse rate). */
-  fieldMode?: import('./windgram-atmosphere.ts').WindgramFieldMode;
 }
 export type SkyCoverageCode = 'CLR' | 'FEW' | 'SCT' | 'BKN' | 'OVC';
 

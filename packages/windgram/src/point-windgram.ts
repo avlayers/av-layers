@@ -44,7 +44,6 @@ import {
 } from './point-view-mode.ts';
 import { renderPointSeries } from './scalar-point.ts';
 import { renderWindgramKey } from './svg.ts';
-import { DEFAULT_WINDGRAM_FIELD_MODE, type WindgramFieldMode } from './windgram-atmosphere.ts';
 import { findVisibleChartHourIndex } from './windgram-dom.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 
@@ -67,7 +66,6 @@ export interface PointWindgramOptions {
   readonly totalFrames?: number;
   readonly loading?: boolean;
   readonly mapOffsetMinutes?: number;
-  readonly fieldMode?: WindgramFieldMode;
   readonly viewMode?: PointViewMode;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
   readonly onRequestFullHorizon?: () => void;
@@ -137,7 +135,6 @@ function createPointWindgram(
   let mapFrameId = options.mapFrameId === undefined ? options.frameId : options.mapFrameId;
   const todayLocalKey = localDateKey(new Date().toISOString(), initialProbeSite.timeZone);
   const initialWindowStartKey = resolveInitialWindowStartKey(manifestCalendar.dayKeys, todayLocalKey);
-  let fieldMode: WindgramFieldMode = options.fieldMode ?? DEFAULT_WINDGRAM_FIELD_MODE;
   let viewMode: PointViewMode = supportsMultiDay ? (options.viewMode ?? DEFAULT_POINT_VIEW_MODE) : '1d';
   // The day view last handed in, so a new one picked elsewhere leaves the Models view.
   let passedMode = options.viewMode;
@@ -293,11 +290,11 @@ function createPointWindgram(
 
   const dayViews = (dayKey: string, hours: readonly DayHour[], widthPx: number, heightPx: number | undefined) => {
     const frames = hours.map(hour => data.loaded.get(hour.id));
-    const key = `${dayKey}|${units}|${fieldMode}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}`;
+    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}`;
     if (singleDayCache?.key !== key || singleDayCache.frames.some((frame, i) => frame !== frames[i])) {
       const timeZone = data.forecast.site.timeZone;
       const daylight = buildWindgramView(data.forecast, {
-        unitSystem: units, fieldMode, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: { timeZone, dateKey: dayKey },
+        unitSystem: units, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: { timeZone, dateKey: dayKey },
       });
       singleDayCache = { key, frames, daylight };
     }
@@ -312,11 +309,10 @@ function createPointWindgram(
     heightPx: number | undefined,
   ): WindgramView => {
     const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${units}|${fieldMode}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}`;
+    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}`;
     if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
       const view = buildStitchedWindgramView(data.forecast, {
         unitSystem: units,
-        fieldMode,
         timeZone: data.forecast.site.timeZone,
         widthPx,
         heightPx,
@@ -402,9 +398,9 @@ function createPointWindgram(
     }
 
     const southernHemisphere = options.point.lat < 0;
-    const nextKeySig = `${units}|${fieldMode}|${southernHemisphere ? 'S' : 'N'}`;
+    const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}`;
     if (keySignature !== nextKeySig) {
-      keyCard.innerHTML = renderWindgramKey(units, usesDsm, fieldMode, southernHemisphere);
+      keyCard.innerHTML = renderWindgramKey(units, usesDsm, southernHemisphere);
       keySignature = nextKeySig;
     }
 
@@ -473,7 +469,7 @@ function createPointWindgram(
       const visibleDayHours = daylightView.hours.filter(hour => hour.x >= daylightView.left && hour.x <= daylightView.left + daylightView.plotWidth);
       const useDaylightCrop = visibleDayHours.length >= Math.min(2, dayHours.length) && visibleDayHours.length > 0;
       view = useDaylightCrop ? daylightView : (views.full ??= buildWindgramView(data.forecast, {
-        unitSystem: units, fieldMode, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: dayHours,
+        unitSystem: units, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: dayHours,
       }));
     }
 
@@ -485,7 +481,7 @@ function createPointWindgram(
     if (!selectedInVisibleChart && selectedValidAt !== null && dayHours) {
       const fullView = sceneData(
         dayViews(targetDayKey, dayHours, widthPx, heightPx).full ??= buildWindgramView(data.forecast, {
-          unitSystem: units, fieldMode, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: dayHours,
+          unitSystem: units, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: dayHours,
         }),
       );
       const fullIdx = fullView.hours.findIndex(hour => hour.validAt === selectedValidAt);
@@ -527,9 +523,6 @@ function createPointWindgram(
     compare = nextOptions.compare;
     // The host closed the view, for example for a day view picked elsewhere.
     if (!compare?.isOpen()) comparing = false;
-    if (nextOptions.fieldMode !== undefined) {
-      fieldMode = nextOptions.fieldMode;
-    }
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {
       // Picking a day view elsewhere, such as with a keyboard shortcut, leaves the Models view.
       if (comparing && nextOptions.viewMode !== passedMode) { comparing = false; compare?.close(); }

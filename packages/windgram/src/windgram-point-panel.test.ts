@@ -92,20 +92,12 @@ describe('Point windgram panel', () => {
     expect(disconnected).toHaveBeenCalledOnce();
   });
 
-  it('aligns Windgram Key swatches, ranges, 15 kt white lapse barb, 50 kt pennant, scientific wording, and trigger glyph', () => {
-    const hybridMetric = renderWindgramKey('metric', true, 'hybrid-climb');
-    const lapseMetric = renderWindgramKey('metric', false, 'lapse');
-    // Hybrid: 6 climb swatches, sink stated in both units, sky and inversion separate.
+  it('aligns Windgram Key swatches, ranges, scientific wording, and trigger glyph', () => {
+    const hybridMetric = renderWindgramKey('metric', true);
+    // 6 climb swatches, sink stated in both units, sky and inversion separate.
     expect(hybridMetric.match(/class="wg-key-band"/g)).toHaveLength(6);
-    expect(renderWindgramKey('imperial', false, 'hybrid-climb')).toContain('after 236 ft/min sink');
-    for (const text of ['after 1.2 m/s sink', 'wg-key-backdrops', 'Neutral sky', 'Inversion']) expect(hybridMetric).toContain(text);
-    // Lapse: 8 swatches, white 15 kt barb, filled 50 kt pennant.
-    expect(lapseMetric.match(/class="wg-key-band"/g)).toHaveLength(8);
-    const barb = (kt: number) => new RegExp(`data-key-barb="${kt}"[^>]*>([\\s\\S]*?)</g>`).exec(lapseMetric)?.[1];
-    expect(barb(15)).toContain('stroke="#ffffff"');
-    expect(barb(15)).not.toContain('#78ff78');
-    expect(barb(50)).toContain('Z" fill="#ffffff"');
-    expect(lapseMetric).toContain('data-key-hover-dial');
+    expect(renderWindgramKey('imperial', false)).toContain('after 236 ft/min sink');
+    for (const text of ['after 1.2 m/s sink', 'wg-key-backdrops', 'Neutral sky', 'Inversion', 'data-key-hover-dial']) expect(hybridMetric).toContain(text);
     // Wording: modeled ascent aloft, inferred moisture ranges, lift line samples, missing data, secondary disclosure.
     const wording = ['Ascent aloft', 'Moisture', 'RH 83 / 89 / 94%', 'Model lift top', 'No data', '<details class="wg-key-more">'];
     for (const text of wording) expect(hybridMetric).toContain(text);
@@ -118,7 +110,6 @@ describe('Point windgram panel', () => {
     const chartCss = (await import('./styles/windgram-chart.css?inline')).default;
     const panelCss = (await import('./styles/windgram-panel.css?inline')).default;
     const { CLIMB_BANDS } = await import('@av/contracts/units');
-    const { WINDGRAM_STABILITY } = await import('./windgram-stability.ts');
 
     // One CSSStyleSheet is shared across documents in the same realm.
     let constructed = 0;
@@ -137,18 +128,13 @@ describe('Point windgram panel', () => {
     expect(docA.head.children).toHaveLength(0);
 
     // Keys carry no inline style, and the panel CSS has no host #app selector.
-    expect(renderWindgramKey('metric', true, 'hybrid-climb')).not.toContain('style=');
-    expect(renderWindgramKey('imperial', false, 'lapse')).not.toContain('style=');
+    expect(renderWindgramKey('metric', true)).not.toContain('style=');
     expect(panelCss).not.toContain('#app');
 
     // TS band colors match the stylesheets.
     for (const band of CLIMB_BANDS) {
       expect(chartCss).toContain(`.${band.className} { fill: ${band.color.toLowerCase()}; }`);
       expect(panelCss).toContain(`.wg-key-seg.${band.className} { background: ${band.color.toLowerCase()}; }`);
-    }
-    for (const stab of WINDGRAM_STABILITY) {
-      expect(chartCss).toContain(`.meteo-gram-stab-${stab.className} { fill: ${stab.color.toLowerCase()}; }`);
-      expect(panelCss).toContain(`.wg-key-seg.meteo-gram-stab-${stab.className} { background: ${stab.color.toLowerCase()}; }`);
     }
   });
 
@@ -276,11 +262,8 @@ describe('Point windgram panel', () => {
       expect(readWindgram(jetView, 0, 500).publishedLayerWind?.maxDepartureFromSurfaceMps).toBeCloseTo(23, 5);
     }
 
-    // 6) F16 & F17: southern-hemisphere key barbs mirror; lapse key says "Weak inv".
-    expect(renderWindgramKey('metric', false, 'hybrid-climb', true)).not.toBe(renderWindgramKey('metric', false, 'hybrid-climb', false));
-    const lapseKey = renderWindgramKey('metric', false, 'lapse', false);
-    expect(lapseKey).toContain('Weak inv');
-    expect(lapseKey).not.toContain('Very stbl');
+    // 6) F16: southern-hemisphere key barbs mirror.
+    expect(renderWindgramKey('metric', false, true)).not.toBe(renderWindgramKey('metric', false, false));
   });
 });
 
