@@ -187,7 +187,13 @@ it('frees the map of a deleted area at once, and keeps what the other area share
   expect(assets().length).toBeGreaterThan(alone.length);
   // A tile an older app stored under a dated address goes with its area too.
   await (await env.caches.open(ASSET_CACHE)).put('https://tiles.test/planet/20261101_000000_pt/13/0/0.pbf', new Response('old'));
+  // While an area waits to fill a new place, nothing goes: it still draws from the old one.
+  await db.put('packs', { ...(await db.get('packs', near.id))!, moved: true });
+  const both = assets().length;
   await deletePack(env, far.id);
+  expect(assets().length).toBe(both);
+  await db.put('packs', { ...(await db.get('packs', near.id))!, moved: false });
+  await deletePack(env, 'gone');
   expect(assets().sort()).toEqual(alone.sort());
   expect(packMap((await db.get('packs', near.id))!)).toBe(true);
 });

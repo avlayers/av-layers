@@ -449,11 +449,13 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
 /** Removes the pack `id` and everything only it held. */
 export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now' | 'origin'>, id: string): Promise<void> {
   await deps.store.delete('packs', id);
-  await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
-  // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
-  // Without the stored basemap document the tiles cannot be named: the next sync drops them.
-  const packs = await deps.store.getAll('packs'), cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
-  const tiles = (await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined)?.tiles?.[0];
-  if (cache && tiles) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey)));
-  announce();
+  try {
+    await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
+    // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
+    // A moved pack still draws from its old area's files until a sync fills the new one, so nothing goes while one waits.
+    // Without the stored basemap document the tiles cannot be named. Either way, and if the browser refuses, the next sync drops them.
+    const packs = await deps.store.getAll('packs'), cache = packs.length && !packs.some(pack => pack.moved) ? await deps.caches.open(ASSET_CACHE) : undefined;
+    const tiles = (await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined)?.tiles?.[0];
+    if (cache && tiles) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+  } finally { announce(); }
 }
