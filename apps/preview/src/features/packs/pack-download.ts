@@ -325,9 +325,9 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     }
     // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
     await save(current => current.filter(build => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available)), { moved: false });
-    // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here.
+    // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here. Only a model's latest run can leave the pack short.
     let pointsMissed = false;
-    for (const build of pack.builds) if (build.held && points.length) pointsMissed = !(await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; return false; })) || pointsMissed;
+    for (const build of pack.builds) if (build.held && points.length) pointsMissed = !(await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; return false; })) && wanted.some(entry => entry.latestBuildId === build.buildId) || pointsMissed;
     while (pointSteps-- > 0) step();
     if (!assets) throw basemapFailure;
     await assets.download(step);

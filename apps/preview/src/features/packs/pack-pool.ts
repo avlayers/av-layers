@@ -9,7 +9,7 @@ const LANE_WINDOW_MS = 1_000, LANE_STEP = 2, LANE_GAIN = 1.1, LANE_HOLD = 5;
 /**
  * Runs `work` over `items` in parallel. With a range of lanes it starts at `min` and adds `LANE_STEP` while
  * each step raises the items finished per second by `LANE_GAIN`. A step that did not pay is taken back and
- * the count held for `LANE_HOLD` windows, dropping further if throughput falls meanwhile, before the next try.
+ * the count held for `LANE_HOLD` windows before the next try. Held or at its limit, the pool narrows after two slow windows running.
  * The first failure stops the other lanes, and is thrown once they have all stopped.
  */
 export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<void>): Promise<void> {
@@ -18,7 +18,7 @@ export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSi
   if (signal.aborted) abort();
   const range = typeof lanes === 'number' ? { min: lanes, max: lanes } : lanes, clock = range.now ?? Date.now;
   let next = 0, failure: { error: unknown } | undefined, open = Math.min(range.min, items.length), running = 0;
-  let windowStart = clock(), finished = 0, lastRate = 0, grew = false, hold = 0;
+  let windowStart = clock(), finished = 0, lastRate = 0, grew = false, hold = 0, slow = 0;
   const lane = async (index: number): Promise<void> => {
     running++;
     // A lane past the open count ends after its item: that is how the pool narrows.
@@ -29,11 +29,16 @@ export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSi
       const elapsed = clock() - windowStart;
       if (range.max > range.min && elapsed >= LANE_WINDOW_MS) {
         const rate = finished / elapsed;
-        // `lastRate` is the throughput at the count below a step up, or at the held count.
-        if (grew && rate < lastRate * LANE_GAIN) { open = Math.max(range.min, open - LANE_STEP); grew = false; hold = LANE_HOLD; }
-        // Held, or at the limit: a connection that got worse narrows the pool.
-        else if (hold > 0 || open >= range.max) { hold = Math.max(0, hold - 1); if (rate * LANE_GAIN < lastRate && open > range.min) { open = Math.max(range.min, open - LANE_STEP); hold = LANE_HOLD; } lastRate = rate; }
-        else { lastRate = rate; grew = open < range.max; open = Math.min(range.max, open + LANE_STEP); }
+        if (grew) {
+          // A step up that paid leads to the next; one that did not is taken back, to the count `lastRate` was measured at.
+          if (rate >= lastRate * LANE_GAIN) { lastRate = rate; grew = open < range.max; open = Math.min(range.max, open + LANE_STEP); }
+          else { open = Math.max(range.min, open - LANE_STEP); grew = false; hold = LANE_HOLD; }
+        } else if (hold > 0 || open >= range.max) {
+          // Holding, or at the limit: two slow windows running narrow the pool, and the next window sets the rate to hold.
+          hold = Math.max(0, hold - 1);
+          if (lastRate && rate * LANE_GAIN < lastRate && open > range.min) { if (++slow > 1) { open = Math.max(range.min, open - LANE_STEP); hold ||= LANE_HOLD; lastRate = slow = 0; } }
+          else { lastRate = rate; slow = 0; }
+        } else { lastRate = rate; slow = 0; grew = true; open = Math.min(range.max, open + LANE_STEP); }
         windowStart = clock(); finished = 0;
         for (let extra = running; extra < open && next < items.length; extra++) lanesRunning.push(lane(extra));
       }

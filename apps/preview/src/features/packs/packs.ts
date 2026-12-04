@@ -209,6 +209,8 @@ export function createPacks(env: Environment): Packs {
     state,
     async estimate(bounds, signal) { return await estimate({ bounds, detail: [] }, signal) + estimateAssetBytes(bounds); },
     async add(area, saved) {
+      // A pass that waits behind this download follows what is saved now.
+      if (saved) wanted = saved;
       const db = await open(), old = area.id === undefined ? undefined : await db.get('packs', area.id);
       if (await switchedOff(db)) return;
       // A pack whose area moved keeps serving what it holds until its download fills the new area.
@@ -220,7 +222,7 @@ export function createPacks(env: Environment): Packs {
       return serial(async signal => {
         patch({ failed: null, pass: { index: 0, count: 1 } });
         // With what is saved, the new pack takes its launches before it downloads, and the other packs follow it.
-        if (saved) await refresh(db, signal, wanted ?? saved, pack.id);
+        if (saved) await refresh(db, signal, wanted, pack.id);
         else await syncOne(pack.id, signal);
       }, true);
     },

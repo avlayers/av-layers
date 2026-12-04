@@ -25,12 +25,12 @@ function keepCurrent(registration: ServiceWorkerRegistration, signal: AbortSigna
   }, { signal });
 }
 
-let watch: AbortController | null = null, removed = false;
+let watch: AbortController | null = null, watched: ServiceWorkerRegistration | null = null, removed = false;
 
 /** Removes the worker and its shell once the last pack is deleted. */
 export async function removeWorker(): Promise<void> {
   // The page keeps its controller until it reloads, so the next worker registered here replaces nothing.
-  watch?.abort(); watch = null; removed = true;
+  watch?.abort(); watch = watched = null; removed = true;
   for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
   await caches.delete('av-shell-v1');
 }
@@ -42,9 +42,11 @@ export const switchedOff = (): Promise<boolean> => fetch('/sw-off.json', { cache
 export async function ensureWorker(): Promise<void> {
   if (!(await switchedOff())) {
     const registration = await navigator.serviceWorker.register('/sw.js');
-    if (!watch) {
-      watch = new AbortController();
-      keepCurrent(registration, watch.signal, !removed && !!navigator.serviceWorker.controller);
+    // Another tab can remove the worker too: a registration this page was not watching replaces nothing either.
+    if (registration !== watched) {
+      watch?.abort(); watch = new AbortController();
+      keepCurrent(registration, watch.signal, !removed && !watched && !!navigator.serviceWorker.controller);
+      watched = registration;
     }
     return;
   }
