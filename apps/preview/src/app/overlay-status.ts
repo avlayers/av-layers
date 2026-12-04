@@ -1,4 +1,4 @@
-import { formatZoneTime, timeZoneOffsetMinutesAt } from '@av/client';
+import { formatZoneTime, zoneDateKey } from '@av/client';
 import type { OverlayState } from '../features/raster/raster-overlay';
 
 export function sameSelection(a: OverlayState['displayed'], b: OverlayState['displayed']): boolean {
@@ -72,8 +72,8 @@ export function shownTimeNote(state: Pick<OverlayState, 'displayed' | 'requested
   const shownMs = time(displayed), wantedMs = time(requested);
   if (!Number.isFinite(shownMs)) return '';
   const clock = formatZoneTime(shownMs, timeZone, 'clock').split(' (')[0];
-  const day = (ms: number) => new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000).toISOString().slice(0, 10);
-  const weekday = Number.isFinite(wantedMs) && day(shownMs) !== day(wantedMs)
-    ? `${new Date(`${day(shownMs)}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ` : '';
+  const shownDay = zoneDateKey(shownMs, timeZone);
+  const weekday = Number.isFinite(wantedMs) && shownDay !== zoneDateKey(wantedMs, timeZone)
+    ? `${new Date(`${shownDay}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ` : '';
   return `Showing ${weekday}${clock} · ${state.replacementFailed ? 'unavailable' : 'loading'}`;
 }
