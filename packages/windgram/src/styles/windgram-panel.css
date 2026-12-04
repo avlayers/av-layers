@@ -396,6 +396,12 @@ button.wg-chip.is-alt:hover {
   color: var(--av-wg-key-muted);
 }
 
+.wg-key-wind-copy b { font-weight: 650; }
+.wg-key-wind-copy .is-ok { color: #78ff78; }
+.wg-key-wind-copy .is-caution { color: #fde047; }
+.wg-key-wind-copy .is-danger { color: #fca5a5; }
+.wg-key-wind-copy .is-pennant { color: #e879f9; }
+
 .wg-key-wind-svg {
   display: block;
   max-width: 100%;

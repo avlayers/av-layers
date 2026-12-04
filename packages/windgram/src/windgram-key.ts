@@ -1,11 +1,12 @@
 // Visual chart key: climb bands, wind barb strip, and mark legend.
 
+import { formatNumber } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
 import { WINDGRAM_HYBRID_SKY_COLOR, WINDGRAM_STRONG_INVERSION_COLOR } from './windgram-atmosphere.ts';
 import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
-import { formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, missingDataPattern, SVG_NS } from './windgram-markup.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -70,10 +71,13 @@ export function renderWindgramKey(
   );
   const windStrip = renderKeyWindStrip(southernHemisphere);
 
-  const greenLimit = formatQuantity(knotsToMps(WIND_SPEED_KNOT_THRESHOLDS.greenMaxKt), 'wind', undefined, system);
-  const yellowLimit = formatQuantity(knotsToMps(WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt), 'wind', 0, system);
-  const redLimit = formatQuantity(knotsToMps(WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt), 'wind', 0, system);
-  const pennantLimit = formatQuantity(knotsToMps(WIND_SPEED_KNOT_THRESHOLDS.redMaxKt), 'wind', 0, system);
+  // Barb-tier thresholds in the barb colours: green below, then yellow, red and magenta from.
+  const windLimit = (kt: number, digits: number) => formatNumber(convertQuantity(knotsToMps(kt), 'wind', system)!, digits);
+  const windTiers =
+    `<b class="is-ok">&lt; ${windLimit(WIND_SPEED_KNOT_THRESHOLDS.greenMaxKt, 1)}</b> · ` +
+    `<b class="is-caution">${windLimit(WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt, 0)}+</b> · ` +
+    `<b class="is-danger">${windLimit(WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt, 0)}+</b> · ` +
+    `<b class="is-pennant">${windLimit(WIND_SPEED_KNOT_THRESHOLDS.redMaxKt, 0)}+</b> ${escape(unitLabel('wind', system))}`;
   const liftUnit = unitLabel('lift', system);
   const sinkLabel = formatQuantity(SINK_RATE_MPS, 'lift', system === 'metric' ? 1 : 0, system);
   const climbCells = CLIMB_BANDS.map(({ className, label }, i) => {
@@ -128,7 +132,7 @@ export function renderWindgramKey(
     `</div>` +
     `</div>` +
     `<div class="wg-key-wind-box">` +
-    `<div class="wg-key-wind-copy"><strong>Wind</strong><span>Green &lt; ${escape(greenLimit)} · yellow ${escape(yellowLimit)}+ · red ${escape(redLimit)}+ · magenta ${escape(pennantLimit)}+</span></div>` +
+    `<div class="wg-key-wind-copy"><strong>Wind</strong><span>${windTiers}</span></div>` +
     windStrip +
     `</div>` +
     `<div class="wg-key-grid">` +
@@ -141,7 +145,7 @@ export function renderWindgramKey(
     `<div class="wg-key-item">${missing}<div><strong>No data</strong></div></div>` +
     `</div>` +
     `<details class="wg-key-more"><summary>More</summary>` +
-    `<p class="wg-key-foot">Top strip: sky cover · faint barbs: interpolated · dashed pink: LCL · amber: parcel top · teal: cloud limit · slate: model ground${usesDsm ? ' · ground is DSM, includes trees and buildings' : ''}</p>` +
+    `<p class="wg-key-foot">Top strip: sky cover · dashed pink: LCL · amber: parcel top · teal: cloud limit · slate: model ground${usesDsm ? ' · ground is DSM, includes trees and buildings' : ''}</p>` +
     `</details>` +
     `</div>`
   );

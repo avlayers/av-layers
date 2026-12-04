@@ -347,7 +347,7 @@ function createPointWindgram(
     liftSummary.textContent = pendingLift ? 'Loading map lift…' : `MSL ${formatMapLiftCell(lift.msl, units)} · AGL ${formatMapLiftCell(lift.agl, units)}`;
     const hasProfile = loadedFrame?.profile?.status === 'valid' && loadedFrame.profile.levels.length > 0;
     profileStatus.hidden = hasProfile;
-    profileStatus.textContent = loading && !loadedFrame?.profile ? 'Loading native profile…' : 'Native profile unavailable.';
+    profileStatus.textContent = loading && !loadedFrame?.profile ? 'Loading profile…' : 'No profile';
 
     const selectedValidAt = pointFrame?.validTime ?? null;
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;

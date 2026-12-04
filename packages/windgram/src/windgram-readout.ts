@@ -115,9 +115,9 @@ export function formatSnappedMapLiftAgl(
   }
   if (includeSiteClearance && reading.heightAglM !== null) {
     const refLabel = reading.heightAglReference === 'model' ? 'model AGL' : 'site AGL';
-    return `${base} donor AGL (${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${refLabel})`;
+    return `${base} AGL (${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${refLabel})`;
   }
-  return `${base} donor AGL`;
+  return `${base} AGL`;
 }
 
 interface SnappedTolClimbChoice {
@@ -146,9 +146,9 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     : `${formatQuantity(speed, 'wind', undefined, system)}${direction === null || speed === 0 ? '' : ` from ${compassDegrees(direction)}`}`;
   const fineTerrainDetail =
     reading.fineTerrainM != null && reading.terrainDeltaM != null && Math.abs(reading.terrainDeltaM) >= 5
-      ? `Fine surface elevation ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL (${reading.terrainDeltaM > 0 ? '+' : ''}${formatQuantity(reading.terrainDeltaM, 'elevation', undefined, system)} vs model ground)`
+      ? `Ground ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL (${reading.terrainDeltaM > 0 ? '+' : ''}${formatQuantity(reading.terrainDeltaM, 'elevation', undefined, system)} vs model ground)`
       : reading.fineTerrainM != null
-        ? `Fine surface elevation ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL`
+        ? `Ground ${formatQuantity(reading.fineTerrainM, 'elevation', undefined, system)} MSL`
         : null;
   const shift = reading.surfaceWindShift;
   const shiftDetail = shift
@@ -162,9 +162,9 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     reading.warmLayerAloft ? 'Warm layer aloft (>0.5 °C above sub-freezing layer)' : null,
     `${view.capeLabel} ${reading.capeJkg === null ? 'unavailable' : `${formatNumber(reading.capeJkg)} J/kg`}`,
     fineTerrainDetail,
-    ...([['Model ground', reading.modelTerrainM], ['Native potential cloud base (surface LCL)', reading.cloudBaseM],
-      ['Native effective cloud limit', reading.effectiveCloudLimitM],
-      ['Native thermal top (parcel)', reading.nativeThermalTopM],
+    ...([['Model ground', reading.modelTerrainM], ['LCL', reading.cloudBaseM],
+      ['Cloud limit', reading.effectiveCloudLimitM],
+      ['Parcel top', reading.nativeThermalTopM],
       ['Model boundary-layer top', reading.modelPblTopM]] as const)
       .map(([label, height]) => height === null ? null : `${label} ${formatQuantity(height, 'elevation', undefined, system)} MSL`),
     ...(layer ? [

@@ -155,7 +155,7 @@ export function renderPointSeries(
     );
     time.hidden = !pointFrame || pointFrame.id === mapFrameId;
     const hasSelection = frame !== undefined;
-    summary.textContent = frame ? currentViews[selectedIndex].summary : loading ? 'Loading selected point hour…' : 'Selected point hour unavailable.';
+    summary.textContent = frame ? currentViews[selectedIndex].summary : loading ? 'Loading hour…' : 'No data for this hour';
     bars.forEach((bar, index) => {
       const frame = payload.frames[index], selected = frame.id === frameId;
       bar.ariaPressed = String(selected);

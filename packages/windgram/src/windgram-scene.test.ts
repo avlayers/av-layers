@@ -82,7 +82,7 @@ describe('Windgram scene', () => {
     expect(scene.hours.map(hour => hour.usableLiftTopM)).toEqual([1300, null, null, null]);
     const svg = renderWindgramSvg(scene);
     expect(svg.match(/data-map-lift-ceiling/g)).toHaveLength(1);
-    expect(svg).toContain('Map usable lift');
+    expect(svg).toContain('<title>Top of lift</title>');
     expect(readWindgram(scene, 0, 1300)).toMatchObject({ heightM: 1300, temperatureF: null, speedKt: null, heightAglM: null });
     expect(readWindgram(scene, 1, 1800)).toMatchObject({ nativeThermalTopM: 1500, modelPblTopM: 1600, heightAglM: 300, heightAglReference: 'model' });
   });
@@ -157,11 +157,11 @@ describe('Windgram scene', () => {
 
   it('formats WMO-aligned horizontal wind thresholds in displayed units without adjectives while keeping knot feather increments', () => {
     const metric = renderWindgramKey('metric'), imperial = renderWindgramKey('imperial');
-    expect(metric).toContain('Green &lt; 23.2 km/h · yellow 32 km/h+ · red 51 km/h+ · magenta 88 km/h+');
+    expect(metric).toContain('&lt; 23.2</b> · <b class="is-caution">32+</b> · <b class="is-danger">51+</b> · <b class="is-pennant">88+</b> km/h');
     expect(metric).toContain('Cu / OD');
     for (const text of ['Cb', '⚡']) expect(metric).not.toContain(text);
     expect(metric).not.toMatch(/amber\/red strong/i);
-    expect(imperial).toContain('Green &lt; 14.4 mph · yellow 20 mph+ · red 32 mph+ · magenta 55 mph+');
+    expect(imperial).toContain('&lt; 14.4</b> · <b class="is-caution">20+</b> · <b class="is-danger">32+</b> · <b class="is-pennant">55+</b> mph');
     expect(imperial).not.toMatch(/amber\/red strong/i);
   });
 

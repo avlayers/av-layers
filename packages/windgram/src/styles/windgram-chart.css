@@ -35,7 +35,6 @@
 .windgram .wg-temperature { font-size: 12px; font-weight: 650; fill: #ffffff; }
 .windgram .wg-temperature-back { fill: #4f549c; stroke: #ffffff; stroke-opacity: 0.18; stroke-width: 0.65; }
 .windgram .wg-temperature-freezing { fill: #d4ffff; }
-.windgram .wg-unavailable { fill: #ffffff; font-size: 11px; font-weight: 650; paint-order: stroke; stroke: #77758f; stroke-width: 3px; }
 
 .windgram .wg-barb { fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
 .windgram .wg-barb.wg-barb-flag { fill: currentColor; }

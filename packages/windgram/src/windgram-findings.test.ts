@@ -283,7 +283,7 @@ describe('Windgram review findings', () => {
     const offshoreDay = dayView(offshoreSite, { hours: offshoreSite.hours.slice(2, 3) });
     const offshoreStitched = stitchedView(offshoreSite, { dateKeys: ['2026-11-01', '2026-11-02'] });
     expect(tag(offshoreDay, 0)).toBe('3p UTC');
-    for (const view of [offshoreDay, offshoreStitched]) expect(renderWindgramSvg(view)).toContain('time UTC (fallback)');
+    for (const view of [offshoreDay, offshoreStitched]) expect(renderWindgramSvg(view)).toContain(' · UTC</text>');
   });
 
   it('prevents a weather donor from becoming site ground across mixed contributors, absence, outside-domain, loading-order reversal, and SVG footer', async () => {
@@ -305,14 +305,14 @@ describe('Windgram review findings', () => {
     const araTerrain = siteTerrain(2297.272);
     const soaring = (site: SiteForecast) => dayView(site, { heightRange: 'soaring' });
 
-    // 1) Mixed contributor with valid siteTerrain: snapped preserves 300 m labeled 'donor AGL', free reads 473 m site AGL
+    // 1) Mixed contributor with valid siteTerrain: snapped preserves the donor's 300 m AGL, free reads 473 m site AGL
     const withSite = createPointForecast(build, ara, { siteTerrain: araTerrain })(build.manifest.frames, loaded);
     const viewWithSite = soaring(withSite);
     const mixedFree = readWindgram(viewWithSite, 0, 2770.101);
     expect(mixedFree.heightAglM!).toBeCloseTo(472.829, 2);
     expect(mixedFree.heightAglReference).toBe('terrain');
     const snappedAgl = formatSnappedMapLiftAgl(withSite.hours[0]!.mapLift, mixedFree, 'metric', true);
-    for (const text of ['300 m donor AGL', '473 m site AGL']) expect(snappedAgl).toContain(text);
+    for (const text of ['300 m AGL', '473 m site AGL']) expect(snappedAgl).toContain(text);
 
     // 2) Site terrain unavailable: donor never carries into Hour 1 (never turns 300 m into 127 m), free cursor uses 'model AGL', SVG footer never prints donor as 'Ground'
     const toForecast = createPointForecast(build, ara);

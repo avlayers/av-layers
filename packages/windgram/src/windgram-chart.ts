@@ -126,7 +126,6 @@ export function renderWindgramSvg(
     parts.push(
       `<rect x="${fmt(span.x)}" y="${view.top}" width="${fmt(span.width)}" height="${fmt(view.plotHeight)}" fill="url(#${id}-missing)" data-forecast-unavailable=""><title>No data</title></rect>`,
     );
-    if (span.width >= 64) parts.push(text(span.x + span.width / 2, view.top + view.plotHeight / 2, 'Unavailable', 'text-anchor="middle" class="wg-unavailable"'));
   }
 
   for (const deck of view.cloudDeckFields ?? []) {
@@ -208,8 +207,8 @@ export function renderWindgramSvg(
     const geometry = windBarbGlyph(barb, view.presentation);
     const tierClass = windBarbTierClass(barb.speedKt);
     const reference = barb.surface
-      ? `Model surface · 10 m above model ground (${formatQuantity(view.sourceHours[barb.hourIndex].modelTerrainM, 'elevation', undefined, system)} MSL)`
-      : `${formatQuantity(barb.heightM, 'elevation', undefined, system)} MSL · ${barb.interpolated ? 'Interpolated' : 'Model level'}`;
+      ? `${formatQuantity(10, 'elevation', undefined, system)} AGL`
+      : `${formatQuantity(barb.heightM, 'elevation', undefined, system)} MSL`;
     const windLabel = geometry.calm ? 'Calm' : `${barbSpeed(barb.speedKt, system)} from ${compassDegrees(barb.directionDeg)}`;
     const title = `${windLabel} · ${reference}`;
     const shape = barbShapeMarkup(geometry);
@@ -250,8 +249,8 @@ export function renderWindgramSvg(
       const pillTitle = `${panel.isBestDay ? '▲ ' : ''}${panel.label}`;
       const rankHint = panel.isBestDay ? ' · best day' : '';
       parts.push(
-        `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${panel.label} 1-day windgram${rankHint}`)}">` +
-        `<title>${escape(`Open ${panel.label} 1-day windgram${rankHint}`)}</title>` +
+        `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${panel.label}${rankHint}`)}">` +
+        `<title>${escape(`${panel.label}${rankHint}`)}</title>` +
         `<rect x="${fmt(pillX)}" y="2.5" width="${fmt(pillW)}" height="14" rx="4.5" class="wg-day-banner-pill"/>` +
         text(pillCx, 12.2, pillTitle, 'text-anchor="middle" class="wg-day-banner-label"') +
         `</g>`,
@@ -304,7 +303,7 @@ export function renderWindgramSvg(
       ? `Model ground ${formatQuantity(modelGroundM, 'elevation', undefined, system)} MSL · `
       : '';
   parts.push(text(view.width / 2, view.bottom + 41,
-    `${groundPrefix}Wind ${unitLabel('wind', system)} · temperature ${unitLabel('temperature', system)}${view.isUtcFallback ? ' · time UTC (fallback)' : ''}`,
+    `${groundPrefix}Wind ${unitLabel('wind', system)} · temperature ${unitLabel('temperature', system)}${view.isUtcFallback ? ' · UTC' : ''}`,
     'text-anchor="middle" class="wg-axis-unit wg-footer"'));
   parts.push(
     '<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">' +

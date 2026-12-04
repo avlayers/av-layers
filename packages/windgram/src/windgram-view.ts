@@ -350,20 +350,20 @@ export function populateHourColumnMarks(args: {
 export function windgramSeriesDefinitions(): readonly WindgramSeriesSpec[] {
   const convectiveOnly = (hour: ProfileHour) => (hour.thermalVelocityMps ?? 0) > 0;
   return [
-    ['thermalTopM', 'Native thermal top (parcel)', '#fcd34d', '6 5', (hour: ProfileHour) => (convectiveOnly(hour) ? hour.thermalTopM : null)],
-    ['usableLiftTopM', 'Map usable lift', '#134ac4', null, (hour: ProfileHour) => hour.mapLift.mslM],
-    ['nativeUsableLiftTopM', 'Native usable lift (beyond map horizon)', '#7dd3fc', '5 3', (hour: ProfileHour) =>
+    ['thermalTopM', 'Parcel top', '#fcd34d', '6 5', (hour: ProfileHour) => (convectiveOnly(hour) ? hour.thermalTopM : null)],
+    ['usableLiftTopM', 'Top of lift', '#134ac4', null, (hour: ProfileHour) => hour.mapLift.mslM],
+    ['nativeUsableLiftTopM', 'Model lift top', '#7dd3fc', '5 3', (hour: ProfileHour) =>
       hour.mapLift.mslM === null ? (hour.nativeUsableLiftTopM ?? null) : null],
-    ['modelTerrainM', 'Model ground elevation', '#94a3b8', '4 4', (hour: ProfileHour, floorM: number) =>
+    ['modelTerrainM', 'Model ground', '#94a3b8', '4 4', (hour: ProfileHour, floorM: number) =>
       hour.modelTerrainM !== null && hour.modelTerrainM > floorM + 5 ? hour.modelTerrainM : null],
-    ['terrainM', 'Fine surface elevation', '#cbd5e1', '3 4', (hour: ProfileHour, floorM: number) => {
+    ['terrainM', 'Ground', '#cbd5e1', '3 4', (hour: ProfileHour, floorM: number) => {
       const fineM = hour.fineTerrainM ?? null;
       return fineM !== null && fineM > floorM + 2 ? fineM : null;
     }],
-    ['surfaceLclM', 'Native potential cloud base (surface LCL)', '#f9a8d4', '3 4', (hour: ProfileHour) => (convectiveOnly(hour) ? hour.surfaceLclM : null)],
+    ['surfaceLclM', 'LCL', '#f9a8d4', '3 4', (hour: ProfileHour) => (convectiveOnly(hour) ? hour.surfaceLclM : null)],
     [
       'effectiveCloudLimitM',
-      'Native effective cloud limit',
+      'Cloud limit',
       '#5eead4',
       '5 2',
       (hour: ProfileHour) => {
