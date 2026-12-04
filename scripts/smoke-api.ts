@@ -69,12 +69,6 @@ async function apiHealth(baseUrl: URL, options: { fetchImpl?: typeof fetch; sign
   }
 }
 
-/** True when the API at `baseUrl` advertises `capability` on `/healthz`; any failure reads as false. */
-export async function apiHasCapability(baseUrl: URL, capability: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<boolean> {
-  const capabilities = (await apiHealth(baseUrl, options))?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(capability);
-}
-
 /** The deployed API's reader digest for `model` (see `readerDigest`), or undefined when it advertises none. */
 export async function apiReaderDigest(baseUrl: URL, model: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<string | undefined> {
   const readers = (await apiHealth(baseUrl, options))?.readers;

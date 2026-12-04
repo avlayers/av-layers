@@ -170,9 +170,8 @@ detail zoom, since the map draws lift detail from map-data and uses the raster
 only as a fallback. It is off by default. Set the repository variable
 `AV_COARSE_RASTER` to `true` to turn it on. A plan opts in only when that
 variable is set, the build publishes map-data, and the deployed API's `/healthz`
-lists the `artifact-max-zoom` capability; publication checks the capability
-again before the pointer moves. Plans freeze the choice, so changing the
-variable affects the next plan.
+reader digest for the model matches the publisher's. Plans freeze the choice, so
+changing the variable affects the next plan.
 
 Devices whose GPU cannot run the numeric map draw every build from the raster,
 so they see the coarse pyramid at every zoom. Workers logs count those pages as

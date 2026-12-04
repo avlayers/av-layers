@@ -3,7 +3,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct } from '@av/contracts/models';
-import { ARTIFACT_MAX_ZOOM_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity, PRODUCER_SOURCE_PATHS } from '../apps/batch/src/identity.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { checkPerformance, forecastPlanDeadline, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -16,7 +16,7 @@ import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/sour
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { localPath, sha256, type ValidatedBuild } from '../apps/batch/src/validate.js';
-import { apiHasCapability, apiReaderDigest, validateApiBaseUrl, verifyPublishedForecast } from './smoke-api.js';
+import { apiReaderDigest, validateApiBaseUrl, verifyPublishedForecast } from './smoke-api.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
 import { terrainCatalogInput } from './terrain-inputs.js';
 import pRetry from 'p-retry';
@@ -142,9 +142,6 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       await writeFile(join(dirname(path), 'performance.json'), JSON.stringify(budget, null, 2));
       if (!budget.passed) throw new Error(`Performance budget failed: ${budget.failures.join('; ')}`);
       await assertPublishableRevision(signal);
-      if (manifest.artifacts.some(artifact => artifact.maxZoom !== undefined) && !await apiHasCapability(apiUrl, ARTIFACT_MAX_ZOOM_CAPABILITY, { signal })) {
-        throw new Error('The deployed API does not serve coarse raster archives; deploy it, then resume this build');
-      }
       // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
       const reader = await apiReaderDigest(apiUrl, manifest.model, { signal });
       if (reader === undefined) throw new Error(`The deployed API's /healthz is unreachable or reports no reader for ${manifest.model}; check or deploy it, then resume this build`);
@@ -297,9 +294,9 @@ export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | n
     const { createForecastPlan } = await import('../apps/batch/src/parallel.js');
     const wholeDomain = configuredWholeDomain(model, process.env, store);
     const numericWind = process.env.AV_NUMERIC_WIND === 'true';
-    // Opt-in, and only once the deployed API bounds tiles by artifact maxZoom; otherwise shards render the full pyramid.
+    // Opt-in, and only while the deployed API reads this model like this publisher; otherwise shards render the full pyramid.
     const coarseRaster = numericWind && process.env.AV_COARSE_RASTER === 'true'
-      && await apiHasCapability(validateApiBaseUrl(process.env.API_BASE_URL), ARTIFACT_MAX_ZOOM_CAPABILITY, { signal });
+      && await apiReaderDigest(validateApiBaseUrl(process.env.API_BASE_URL), model, { signal }) === await readerDigest(getProduct(model)!);
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
       ...(pinned ? { sourcePin: pinned.sourcePin } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
