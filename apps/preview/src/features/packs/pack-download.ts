@@ -120,15 +120,27 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
     const add = (x0: number, x1: number, y0: number, y1: number) => {
       const block = (value: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(value / ROUTE_PACK_SIDE)));
       for (let y = block(y0, rows); y <= block(y1 + 1, rows); y++) for (let x = block(x0, columns); x <= block(x1 + 1, columns); x++) blocks.add(`${x},${y}`);
+      // On a grid that wraps, the cell east of the last column is the first: the planner reads it.
+      if (grid.wrapLongitude && x1 + 1 >= grid.width) for (let y = block(y0, rows); y <= block(y1 + 1, rows); y++) blocks.add(`0,${y}`);
     };
     if (pack.line?.length) {
       pack.line.forEach((from, index) => {
         const to = pack.line![index + 1] ?? from, start = geometry.geographicToGrid(from.lat, from.lon), end = geometry.geographicToGrid(to.lat, to.lon);
-        const steps = start && end ? Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) * LINE_STEPS_PER_CELL) || 1) : 1;
+        // Across the seam of a grid that wraps, the columns between the two ends are the few the short way, not the grid's width.
+        const across = start && end ? (grid.wrapLongitude ? ((end.x - start.x + 1.5 * grid.width) % grid.width) - grid.width / 2 : end.x - start.x) : 0;
+        const steps = start && end ? Math.max(1, Math.ceil(Math.hypot(across, end.y - start.y) * LINE_STEPS_PER_CELL) || 1) : 1;
         // The rectangle between consecutive samples: a leg that passes a block corner reads the block diagonal to both.
+        // A leg across 180° goes the short way.
         let last: [number, number] | null = null;
+        const east = ((to.lon - from.lon + 540) % 360) - 180;
         for (let step = 0; step <= steps; step++) {
-          const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + (to.lon - from.lon) * step / steps);
+          const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + east * step / steps);
+          if (last && at && Math.abs(at[0] - last[0]) > grid.width / 2) {
+            // Either side of the seam: the rows between the two samples, up to the last column and from the first.
+            const y0 = Math.min(at[1], last[1]), y1 = Math.max(at[1], last[1]);
+            add(Math.max(at[0], last[0]), grid.width - 1, y0, y1); add(0, Math.min(at[0], last[0]), y0, y1);
+            last = null;
+          }
           if (at) add(Math.min(at[0], last?.[0] ?? at[0]), Math.max(at[0], last?.[0] ?? at[0]), Math.min(at[1], last?.[1] ?? at[1]), Math.max(at[1], last?.[1] ?? at[1]));
           last = at;
         }
@@ -293,6 +305,11 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   await pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, signal, async (item, lane) => { await item.run(lane); for (let count = item.steps; count > 0; count--) step(); });
 }
 
+/** Deletes the stored map files that `needed` does not name by key, under whichever address each is stored. The basemap document stays. */
+async function dropAssets(cache: Cache, needed: { has(key: string): boolean }): Promise<void> {
+  await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
+}
+
 /**
  * Lists the basemap, terrain, launch and font files `packs` need that are not stored. `basemap` stores
  * all but the terrain, then the basemap document that names the tiles: small files from other hosts than
@@ -343,7 +360,7 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
     },
     async terrain(step) {
       await download(missing.filter(([, url]) => isTerrain(url)), step, signal);
-      for (const [key, url] of stored) if (!needed.has(key) && url !== VECTOR_TILEJSON_URL) await cache.delete(url);
+      await dropAssets(cache, needed);
     }
   };
 }
@@ -380,7 +397,8 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
   // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
   await save(current => {
-    const kept = current.filter((build, index) => build.held || current.findIndex(other => !other.held && other.model === build.model) === index);
+    // A begun run of a model that holds a whole one is never served nor resumed: it goes, so a refresh that stops twice does not store three runs.
+    const kept = current.filter((build, index) => build.held || (!current.some(other => other.held && other.model === build.model && other.throughMs > now()) && current.findIndex(other => !other.held && other.model === build.model) === index));
     return [...kept, ...plans.map(plan => plan.build).filter(build => !kept.some(other => other.buildId === build.buildId))];
   });
   try {
@@ -442,9 +460,15 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
 }
 
 /** Removes the pack `id` and everything only it held. */
-export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now'>, id: string): Promise<void> {
+export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now' | 'origin'>, id: string): Promise<void> {
   await deps.store.delete('packs', id);
-  // Basemap files other packs share stay; the next sync drops the rest.
-  await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
-  announce();
+  try {
+    await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
+    // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
+    // A moved pack still draws from its old area's files until a sync fills the new one, so nothing goes while one waits.
+    // Without the stored basemap document the tiles cannot be named. Either way, and if the browser refuses, the next sync drops them.
+    const packs = await deps.store.getAll('packs'), cache = packs.length && !packs.some(pack => pack.moved) ? await deps.caches.open(ASSET_CACHE) : undefined;
+    const tiles = (await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined)?.tiles?.[0];
+    if (cache && tiles) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+  } finally { announce(); }
 }

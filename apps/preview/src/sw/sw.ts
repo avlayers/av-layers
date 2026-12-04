@@ -2,7 +2,8 @@
 // The app's service worker: it serves the precached shell and the forecast builds packs hold (docs/decisions/0006-service-worker.md).
 import { setCacheNameDetails } from 'workbox-core';
 import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
-import { openPackStore, PACK_CHANNEL, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
+import { SHELL_CACHE_PARTS } from '../features/packs/pack-flag';
+import { clearPackStore, openPackStore, PACK_CHANNEL, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
 import { createHeldResponder } from './held';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
@@ -14,7 +15,7 @@ const SHELL = '/index.html', SHELL_WAIT_MS = 2_500, KILL_DELAY_MS = 2_000;
  */
 const networkPages = new Set<string>();
 
-setCacheNameDetails({ prefix: 'av', precache: 'shell', suffix: 'v1' });
+setCacheNameDetails(SHELL_CACHE_PARTS);
 precache(self.__WB_MANIFEST);
 
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
@@ -45,7 +46,7 @@ async function killSwitch(): Promise<void> {
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion. A database that will not open still leaves the caches and the registration to go.
     try {
       const db = await (store ??= openPackStore(() => { store = undefined; }));
-      await Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
+      await clearPackStore(db);
       await held.refresh();
       db.close(); store = undefined;
       indexedDB.deleteDatabase(PACK_DATABASE);
