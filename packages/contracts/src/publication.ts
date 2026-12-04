@@ -120,6 +120,12 @@ export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
 export const RASTER_FALLBACK_ZOOM_DROP = 2;
 /** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; publishers wait for it before writing coarse builds. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
+/**
+ * The `/healthz` capability of an API that reads the stored formats this code writes. A forecast publishes when the deployed API
+ * lists it and reads the product the same way (`readerDigest`), whatever main has become since the build started. Rename it
+ * (`manifest-format-2`) when a stored-format change would make an older API misread a build; publication-format.test.ts says when.
+ */
+export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-1';
 /** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
 export function rasterZoomFor(maxZoom: number, numericMapData: boolean): number {
   return numericMapData ? Math.max(0, maxZoom - RASTER_FALLBACK_ZOOM_DROP) : maxZoom;

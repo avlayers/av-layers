@@ -7,7 +7,7 @@ import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { workflowAuthority } from '../apps/batch/src/authority.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
-import { assertCurrentMain, assertPublishableRevision, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { availableModels, readResponseBytes, retryProbe, validateApiBaseUrl, verifyApiDeployment, type RetryOptions } from './smoke-api.js';
 
@@ -160,10 +160,9 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env): Promi
 
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
-  // Frozen shard work keeps its plan revision. Terrain, planning and publication accept a revision whose PUBLICATION_PATHS
-  // match main's, so a merge that leaves them alone does not cancel a queued run. Resume, deploy and maintenance need current main.
-  if (command === 'forecast-shard' || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
-  else if (command === 'forecast-terrain' || command === 'forecast-plan') await assertPublishableRevision();
+  // A new build runs on the revision it started from; publication checks that the deployed API reads it. Resume, deploy and
+  // maintenance need current main.
+  if (['forecast-terrain', 'forecast-plan', 'forecast-shard'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
   else await assertCurrentMain();
   if (command === 'forecast-shard') {
     const config = validateShardEnvironment(process.env);

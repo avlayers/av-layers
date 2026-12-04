@@ -67,8 +67,8 @@ UTC cycle. Pass
 `-f retain-full-artifacts=true` to retain full build artifacts after a
 successful run.
 
-Each selected model runs `forecast-terrain` (160m job timeout), `forecast-plan`
-(55m timeout), parallel `forecast-shard` jobs (180m timeout), and
+Each selected model runs `forecast-terrain` then `forecast-plan` in one job (200m
+timeout), parallel `forecast-shard` jobs (180m timeout), and
 `forecast` (`build-publish`, 180m timeout) to assemble, validate, publish to R2,
 clean up expired builds, and verify live API serving. A new plan has three hours
 from creation, including runner queues. Existing plans keep their original
@@ -87,7 +87,7 @@ downloaded inputs; existing local inputs use hardlinks. Completed groups release
 their staged inputs. Profiles retain their compute groups. Validation HEADs every
 remote object receipt once, and publication reuses those sealed receipts in the
 same process; numeric wind receipts are checked again just before the pointer
-commit. A finalizer for a superseded revision stops before assembly.
+commit.
 Each model fits the job budget. The
 global worker default may be overridden per model; CPU and memory admission bounds
 actual workers. Plans freeze rendered zoom,
@@ -107,19 +107,12 @@ new build after expiry or rotation. A shard that failed after uploading frame
 provenance but before completing its receipt can be rerun too: when the
 reacquired upstream objects match, it adopts the stored provenance, whose only
 difference is the capture time. Changed upstream objects still need a new build.
-Workers and assembly finish under their frozen revision when main advances.
-Terrain preparation, planning and publication proceed when main advanced without changing `PUBLICATION_PATHS`
-in [publication-workflow.ts](../scripts/publication-workflow.ts): producer code,
-the publisher scripts (`PUBLISHER_SCRIPTS`, kept equal to the forecast
-workflows' import closure by a test), the client's HTTP API that the serving
-check runs (`SERVING_CLIENT_PATHS`, the import closure of `@av/client/api`) and
-the forecast workflows,
-ignoring tests and Markdown, plus the API's `wrangler.json` (bucket names) and
-`.npmrc`. Benches, other non-publisher scripts and CI or deploy workflow
-changes, and map or UI changes elsewhere in `packages/client`, do not stop a
-queued or finished build. Otherwise
-[resume the completed artifact](#resume-a-build) from a current-main run with
-matching producer content.
+A build runs under the revision it started from when main advances. Before the
+pointer moves, publication requires the deployed API's `/healthz` to list
+`MANIFEST_FORMAT_CAPABILITY` and the build's reader digest (see
+[publication.ts](../packages/contracts/src/publication.ts) and
+[reader-digest.ts](../packages/contracts/src/reader-digest.ts)); otherwise deploy
+the API and [resume the completed artifact](#resume-a-build).
 
 `forecast-terrain` prepares a missing R2 cache or validates the existing arrays,
 reporting progress in the job log. Planning requires that cache; a missing cache
@@ -295,7 +288,7 @@ variable to the complete JSON reference in that environment's import artifact,
 environment's bucket. Configured whole-domain products require a catalog.
 Catalog selection binds terrain preparation and cache validation; workers use
 the frozen plan. Changes to source data, grid, coverage or preparation method
-select a new terrain cache. Missing or corrupt assets fail the terrain job.
+select a new terrain cache. Missing or corrupt assets fail the terrain step.
 
 ## Check a failure
 

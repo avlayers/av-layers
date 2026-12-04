@@ -41,7 +41,7 @@ async function withBackoff<T>(start: () => Promise<T>): Promise<T> {
   const pending = start().then(value => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
   void pending.then(() => { settled = true; }, () => { settled = true; });
   // SDK setup timers and the faked backoff have to run on alternate turns.
-  for (let step = 0; step < 240 && !settled; step++) {
+  for (let step = 0; step < 800 && !settled; step++) {
     await vi.advanceTimersByTimeAsync(250);
     if (!settled) await new Promise(resolve => { setImmediate(resolve); });
   }
@@ -397,13 +397,15 @@ describe('R2 S3 client configuration', () => {
     expect(body.destroyed).toBe(true);
   });
 
-  it('stops after five failed budgeted transport attempts spread over at least 15 seconds', async () => {
-    const sentAt: number[] = [], onRetry = vi.fn();
+  it('stops after eight failed budgeted transport attempts spread over at least 90 seconds, logging each retry', async () => {
+    const sentAt: number[] = [], onRetry = vi.fn(), warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const spy = send().mockImplementation(async () => { sentAt.push(Date.now()); throw status('unavailable', 503); });
     await expect(withBackoff(() => store().get('tile', undefined, 2, undefined, onRetry))).rejects.toThrow('unavailable');
-    expect(spy).toHaveBeenCalledTimes(5);
-    expect(onRetry).toHaveBeenCalledTimes(4);
-    expect(sentAt.at(-1)! - sentAt[0]!).toBeGreaterThanOrEqual(15_000);
+    expect(spy).toHaveBeenCalledTimes(8);
+    expect(onRetry).toHaveBeenCalledTimes(7);
+    expect(sentAt.at(-1)! - sentAt[0]!).toBeGreaterThanOrEqual(90_000);
+    expect(warn).toHaveBeenCalledTimes(7);
+    expect(JSON.parse(String(warn.mock.calls[0]![0]))).toEqual({ event: 'r2-retry', operation: 'get', key: 'tile', attempt: 1, status: 503, error: 'unavailable' });
   });
 
   it('cancels a budgeted transport retry during backoff', async () => {
@@ -443,7 +445,7 @@ describe('R2 S3 client configuration', () => {
     });
     await expect(withBackoff(() => store().get('terrain/tile.tif', { offset: 7, length: 2 }, 2)))
       .rejects.toMatchObject({ message: 'R2 GET terrain/tile.tif (bytes 7–8): aborted [ECONNRESET]', cause: failure });
-    expect(spy).toHaveBeenCalledTimes(5);
+    expect(spy).toHaveBeenCalledTimes(8);
     expect(bodies.every(body => body.destroyed)).toBe(true);
   });
 
@@ -522,7 +524,7 @@ describe('R2 S3 client configuration', () => {
     const spy = send().mockRejectedValue(status('unavailable', 503)), s = store();
     const outcomes = await withBackoff(() => Promise.allSettled(Array.from({ length: 20 }, (_, i) => s.head(`tile-${i}`))));
     expect(outcomes.every(outcome => outcome.status === 'rejected')).toBe(true);
-    expect(spy).toHaveBeenCalledTimes(100);
+    expect(spy).toHaveBeenCalledTimes(160);
     expect(await clientOf(spy).config.maxAttempts()).toBe(1);
   });
 

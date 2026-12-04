@@ -299,11 +299,11 @@ describe('read-only worker', () => {
     // Each model advertises what its reader admits, as the publisher computes it from the same contracts.
     const readers = Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product.modelId === 'gfs' ? publication(primary).product : product)])));
     expect(new Set(Object.values(readers)).size).toBe(PRODUCTS.length);
-    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom'], readers });
+    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1'], readers });
     for (const deploymentId of [`${'a'.repeat(40)}-12345-1`, `${'a'.repeat(40)}-12345-2`]) {
       const response = await app.fetch(new Request('https://api.example/healthz'), bindings({ AV_DEPLOYMENT_ID: deploymentId }), ctx);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom'], readers });
+      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'manifest-format-1'], readers });
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.has('etag')).toBe(false);
     }
