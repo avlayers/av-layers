@@ -21,7 +21,7 @@ interface PackSession {
   resume(): void;
 }
 
-interface PackSessionDeps {
+export interface PackSessionDeps {
   readonly root: HTMLElement;
   readonly map: maplibregl.Map;
   /** The known launch nearest `at` within `radiusM` metres: a pack framed over it takes its name. */

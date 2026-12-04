@@ -1,6 +1,6 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
-// Checks: a visit without packs runs no worker; a framed area downloads, basemap included, and draws with the network cut; and
+// Checks: the route planner opens; a visit without packs runs no worker; a framed area downloads, basemap included, and draws with the network cut; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
 // answered here, so a run asks nothing of them. Warm reload times with and without a pack are printed, not judged.
 import { writeFile } from 'node:fs/promises';
@@ -52,6 +52,9 @@ try {
   await plainPage.goto(stack.baseUrl);
   await presented(plainPage);
   const withoutWorker = await warmPresented(plainPage);
+  // The planner's code loads on first use, and a failure there shows only as a hint.
+  await plainPage.locator('#route-button').click();
+  check('the route planner opens', await plainPage.waitForSelector('[data-route]', { timeout: 15_000 }).then(() => true, () => false));
   await plain.close();
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });

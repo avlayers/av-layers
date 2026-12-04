@@ -112,7 +112,9 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
     const blocks = new Set<string>();
     /** The blocks of the four cells around a point: the planner interpolates between them. */
     const cell = (lat: number, lon: number): [number, number] | null => {
-      const at = geometry.geographicToGrid(lat, lon), x = grid.wrapLongitude ? ((at.x % grid.width) + grid.width) % grid.width : at.x;
+      const at = geometry.geographicToGrid(lat, lon);
+      if (!at) return null; // Off the projection.
+      const x = grid.wrapLongitude ? ((at.x % grid.width) + grid.width) % grid.width : at.x;
       return Number.isFinite(x) && Number.isFinite(at.y) ? [x, at.y] : null;
     };
     const add = (x0: number, x1: number, y0: number, y1: number) => {
@@ -122,7 +124,7 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
     if (pack.line?.length) {
       pack.line.forEach((from, index) => {
         const to = pack.line![index + 1] ?? from, start = geometry.geographicToGrid(from.lat, from.lon), end = geometry.geographicToGrid(to.lat, to.lon);
-        const steps = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) * LINE_STEPS_PER_CELL) || 1);
+        const steps = start && end ? Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) * LINE_STEPS_PER_CELL) || 1) : 1;
         // The rectangle between consecutive samples: a leg that passes a block corner reads the block diagonal to both.
         let last: [number, number] | null = null;
         for (let step = 0; step <= steps; step++) {

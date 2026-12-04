@@ -84,7 +84,7 @@ const GLYPHS = {
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
   'route-planner': glyph('0 0 24 24', stroke('1.8'), circle('5', '18', '2.2'), circle('19', '6', '2.2'), path('M7 16.5 11 12l3 2.5 3.6-6.6')),
   // An arrow down into a tray: keep this area on the device.
-  download: glyph('0 0 24 24', stroke('1.8'), path('M12 4v10.5M7.5 10.5 12 15l4.5-4.5M5 19.5h14')),
+  offline: glyph('0 0 24 24', stroke('1.8'), path('M12 4v10.5M7.5 10.5 12 15l4.5-4.5M5 19.5h14')),
   retry: glyph('0 0 24 24', stroke('1.9'), path('M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.2h-4.2')),
   check: glyph('0 0 24 24', stroke('2.2'), path('m5 12.5 4.5 4.5L19 7.5')),
   more: glyph('0 0 18 4', { fill: 'currentColor' }, circle('2', '2', '2'), circle('9', '2', '2'), circle('16', '2', '2')),
