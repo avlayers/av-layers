@@ -1,7 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { IsobarThemeTokens } from '../../themes/theme';
 import { buildIsobarGeoJson, type IsobarGeoJson } from './isobars';
-import { isobarLabelBeforeId, weatherContourBeforeId } from './sky-layer-order';
+import { isobarLabelBeforeId, removeStyle, weatherContourBeforeId } from './sky-layer-order';
 import type { SynopticField } from './synoptic-sampler';
 
 interface GeoJsonSourceLike {
@@ -169,16 +169,7 @@ export class IsobarLayerController {
   }
 
   clear(): void {
-    if (typeof this.map.getLayer === 'function') {
-      for (const id of [ISOBAR_CENTER_ID, ISOBAR_LABEL_ID, ISOBAR_LINE_ID, ISOBAR_HALO_ID]) {
-        if (this.map.getLayer(id)) this.map.removeLayer(id);
-      }
-    }
-    if (typeof this.map.getSource === 'function') {
-      for (const src of [ISOBAR_CENTER_SOURCE_ID, ISOBAR_LINE_SOURCE_ID]) {
-        if (this.map.getSource(src)) this.map.removeSource(src);
-      }
-    }
+    removeStyle(this.map, [ISOBAR_CENTER_ID, ISOBAR_LABEL_ID, ISOBAR_LINE_ID, ISOBAR_HALO_ID], [ISOBAR_CENTER_SOURCE_ID, ISOBAR_LINE_SOURCE_ID]);
     this.shownGeoKey = '';
     this.lastStyleKey = '';
     this.geoCache.clear();

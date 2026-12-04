@@ -12,6 +12,12 @@ interface ImageSourceInternal {
   readonly _imageDirty?: boolean;
 }
 
+/** Removes `layers`, then `sources`, where the style has them. */
+export function removeStyle(map: MapLibreMap, layers: readonly string[], sources: readonly string[]): void {
+  for (const id of layers) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of sources) if (map.getSource(id)) map.removeSource(id);
+}
+
 /** Inserts vector weather lines above roads, borders, and weather rasters, and below airport, peak, and place labels. */
 export function weatherContourBeforeId(map: MapLibreMap): string | undefined {
   if (typeof map.getLayer === 'function') {

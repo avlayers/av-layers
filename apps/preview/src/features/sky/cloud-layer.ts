@@ -6,6 +6,7 @@ import {
   cloudRasterBeforeId,
   isBitmapPendingOnImageSource,
   OwnedImageBitmapRetirer,
+  removeStyle,
   weatherContourBeforeId
 } from './sky-layer-order';
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
@@ -381,16 +382,7 @@ export class CloudLayerController {
   }
 
   clear(): void {
-    if (typeof this.map.getLayer === 'function') {
-      for (const id of [CLOUD_CONTOUR_OVERCAST_ID, CLOUD_CONTOUR_BROKEN_ID, CLOUD_CONTOUR_HALO_ID, CLOUD_SOURCE_ID]) {
-        if (this.map.getLayer(id)) this.map.removeLayer(id);
-      }
-    }
-    if (typeof this.map.getSource === 'function') {
-      for (const src of [CLOUD_CONTOUR_SOURCE_ID, CLOUD_SOURCE_ID]) {
-        if (this.map.getSource(src)) this.map.removeSource(src);
-      }
-    }
+    removeStyle(this.map, [CLOUD_CONTOUR_OVERCAST_ID, CLOUD_CONTOUR_BROKEN_ID, CLOUD_CONTOUR_HALO_ID, CLOUD_SOURCE_ID], [CLOUD_CONTOUR_SOURCE_ID, CLOUD_SOURCE_ID]);
     this.shownBitmap = null;
     this.shownBitmapKey = '';
     this.shownContourKey = '';

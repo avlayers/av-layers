@@ -3,7 +3,7 @@ import { clampOpacity } from '@av/client';
 import type { ChannelStyles } from '../../themes/theme';
 import type { PrecipField } from './precip-field';
 import { buildRainContourGeoJson, type RainContourGeoJson } from './rain-contours';
-import { weatherContourBeforeId } from './sky-layer-order';
+import { removeStyle, weatherContourBeforeId } from './sky-layer-order';
 
 interface GeoJsonSourceLike {
   setData?: (data: unknown) => void;
@@ -125,14 +125,7 @@ export class RainContourLayer {
   clear(): void {
     this.shownKey = '';
     this.lastStyleSig = '';
-    if (typeof this.map.getLayer === 'function') {
-      for (const id of [RAIN_CONTOUR_SQUALL_ID, RAIN_CONTOUR_SHOWER_ID, RAIN_CONTOUR_HALO_ID]) {
-        if (this.map.getLayer(id)) this.map.removeLayer(id);
-      }
-    }
-    if (typeof this.map.getSource === 'function' && this.map.getSource(RAIN_CONTOUR_SOURCE_ID)) {
-      this.map.removeSource(RAIN_CONTOUR_SOURCE_ID);
-    }
+    removeStyle(this.map, [RAIN_CONTOUR_SQUALL_ID, RAIN_CONTOUR_SHOWER_ID, RAIN_CONTOUR_HALO_ID], [RAIN_CONTOUR_SOURCE_ID]);
     this.cache.clear();
   }
 }

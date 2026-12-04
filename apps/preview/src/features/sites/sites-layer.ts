@@ -2,7 +2,7 @@ import type { GeoPoint } from '@av/client';
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { sitesBeforeId } from '../sky/sky-layer-order';
+import { removeStyle, sitesBeforeId } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, type LaunchFit, type LaunchWind } from './launch-fit';
@@ -112,8 +112,7 @@ export class SitesChannel implements MapChannel {
     this.map.off('style.load', this.install);
     this.map.off('mouseenter', [DOT, ICON], this.pointer); this.map.off('mouseleave', [DOT, ICON], this.plain);
     try {
-      for (const id of [...LAYERS].reverse()) if (this.map.getLayer(id)) this.map.removeLayer(id);
-      if (this.map.getSource(SOURCE)) this.map.removeSource(SOURCE);
+      removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]);
       for (const image of [WING, WING_ON]) if (this.map.hasImage(image)) this.map.removeImage(image);
     } catch { /* map already removed */ }
   }
