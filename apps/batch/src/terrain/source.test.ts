@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ASSET_MAX_BYTES, sha256 } from './contract.js';
 import * as contract from './contract.js';
 import { fetchSourceInventory, fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, TERRAIN_INVENTORY_BYTES, TERRAIN_INVENTORY_SHA256, verifyTerrainCatalogInventory } from './source.js';
-import { terrainCatalogFixture, TerrainTestStorage } from './test-fixtures.js';
+import { terrainCatalogFixture, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 
 const north = 'Copernicus_DSM_COG_30_N40_00_E044_00_DEM';
 const south = 'Copernicus_DSM_COG_30_S90_00_W180_00_DEM';

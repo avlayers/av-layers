@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dataIdentity, sha256 } from './contract.js';
 import { openTerrainSourceCache, type TerrainSourceCache } from './source-cache.js';
-import { TerrainTestStorage, terrainCatalogFixture } from './test-fixtures.js';
+import { TerrainTestStorage, terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
 
 let directory: string;
 const caches: TerrainSourceCache[] = [];

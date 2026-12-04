@@ -3,7 +3,7 @@ import type { ObjectStorage } from '../storage.js';
 import { encodeJson, parseJson, sha256, terrainCatalogSchema } from './contract.js';
 import { finalizeTerrainCatalog, syncTerrainShard, terrainImportId } from './ingest.js';
 import { parseSourceInventory } from './source.js';
-import { TerrainTestStorage } from './test-fixtures.js';
+import { TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 
 /** Import storage that refuses bucket-wide listing and deletion. */
 class ImportStorage extends TerrainTestStorage {

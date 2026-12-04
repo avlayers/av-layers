@@ -14,7 +14,7 @@ import { preparePackedTerrainColumns, prepareTerrainColumns } from '@av/forecast
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
 import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan } from './parallel.js';
-import { seedTerrainCatalog, TerrainTestStorage } from './terrain/test-fixtures.js';
+import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { acquisitionSupport, loadBundledFineCoverage, nativeSparseMask, sparseActiveIndices, stageFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
 import { admitWholeDomain, wholeDomainCapacityInput, wholeDomainSampleGroupLayouts } from './whole-domain/capacity.js';
 import { samplePackWriterBufferBytes } from './sample-pack-v5.js';

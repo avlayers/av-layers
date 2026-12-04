@@ -6,7 +6,7 @@ import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, s
 import { describeSparseCoverage } from '../coverage.js';
 import { sha256 } from '../terrain/contract.js';
 import { createTerrainReader } from '../terrain/reader.js';
-import { seedTerrainCatalog, TerrainTestStorage } from '../terrain/test-fixtures.js';
+import { seedTerrainCatalog, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 import { prepareWholeDomain } from './prepare.js';
 import { ensureWholeDomainTerrain, loadWholeDomainTerrain } from './terrain.js';
 import { temporaryRoots } from '../../../../tests/batch-fixtures.js';

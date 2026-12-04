@@ -5,7 +5,7 @@ import { dataIdentity, sha256 } from './contract.js';
 import { createTerrainReader, type TerrainReadStats } from './reader.js';
 import { prepareSparseTerrain, type SparseTerrainProgress } from './sparse.js';
 import { verifyTerrainCatalogInventory } from './source.js';
-import { terrainCatalogFixture, TerrainTestStorage } from './test-fixtures.js';
+import { terrainCatalogFixture, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 
 const hooks = vi.hoisted(() => ({
   sourceBlocks: undefined as ((latitude: number, longitude: number) => string | void) | undefined,

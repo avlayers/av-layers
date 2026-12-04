@@ -8,7 +8,7 @@ import { putImmutableReceipt, type ObjectReceipt } from '../apps/batch/src/immut
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
 import { sha256 } from '../apps/batch/src/validate.js';
-import { TerrainTestStorage } from '../apps/batch/src/terrain/test-fixtures.js';
+import { TerrainTestStorage } from '../tests/terrain-fixtures.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, uploadForecastControlPlan } from './forecast-control.js';
 
 class ControlStorage extends TerrainTestStorage {

@@ -10,7 +10,7 @@ import { BUILD_BUDGETS } from './capacity.js';
 import { describeSparseCoverage } from './coverage.js';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild, sha256 } from './validate.js';
-import { seedTerrainCatalog, TerrainTestStorage } from './terrain/test-fixtures.js';
+import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, temporaryRoot } from '../parallel-fixtures.js';
 
 const metricsHooks = vi.hoisted(() => ({ afterPrepare: undefined as (() => void) | undefined, afterMerge: undefined as (() => void) | undefined, afterValidate: undefined as (() => void) | undefined, afterShardValidate: undefined as (() => void) | undefined }));

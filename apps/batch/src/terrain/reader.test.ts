@@ -7,7 +7,7 @@ import { coverageDescriptor as descriptorOf, sparseTerrainTarget } from '../../.
 import { createTerrainReadBudget, createTerrainReader, TERRAIN_READ_LIMITS } from './reader';
 import * as terrainReader from './reader';
 import { ASSET_MAX_BYTES, dataIdentity, encodeJson, sha256, TERRAIN_BATCH_POINTS, TERRAIN_PACKING, TERRAIN_SOURCE, type TerrainCatalog, type TerrainGeometry, type TerrainTile } from './contract';
-import { TerrainTestStorage } from './test-fixtures';
+import { TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 import { PREPARED_TERRAIN_METHOD, prepareSparseTerrain, readSparsePreparedTerrain, validateSparsePreparedTerrain } from './sparse';
 import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './staging';
 import * as terrainSource from './source.js';
