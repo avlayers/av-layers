@@ -426,8 +426,11 @@ function chunkSpan(kind: string, tile: string): { kind: string; start: number; c
   if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start >= WIND_SPAN_MAX_TILES || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
   return { kind, start, count: end - start + 1 };
 }
-/** R2 reads one frame pack keeps in flight: a dozen packs at once stay well inside the isolate's read queue. */
-const PACK_READS = 3;
+/**
+ * R2 reads one frame pack keeps in flight. Six is what one Worker request may hold open at once; a dozen packs at once
+ * (72 reads) stay inside the isolate's 32 running and 128 queued. Measured in production at 3: a 21-span pack took 1.3 s, all of it R2.
+ */
+const PACK_READS = 6;
 /**
  * `GET …/data/{frame}/pack?spans=kind:first-last,…`: the named chunk spans of one frame, verified as single spans are and
  * joined in the order asked. A download reads a frame in one request, and the frame's descriptor and indexes once.
