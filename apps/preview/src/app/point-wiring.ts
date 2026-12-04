@@ -72,7 +72,6 @@ export interface PointWiring {
   at(): (Coords & { readonly name?: string }) | null;
   /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
   relabel(units: UnitSystem): void;
-  syncBarReserve(): void;
   /** Stops a pending ease when the user moves the map. */
   cancelEase(): void;
   /** Leaves the Models view of the point card, if it is open. */
@@ -101,13 +100,6 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;
 
-  const syncBarReserve = (): void => {
-    const card = root.querySelector<HTMLElement>('#point-card');
-    const trigger = root.querySelector<HTMLElement>('#point-info-trigger');
-    if (!card || !trigger || !('offsetWidth' in trigger)) return;
-    const width = trigger.offsetWidth;
-    if (width > 0) card.style?.setProperty?.('--av-wg-bar-reserve-right', `${Math.ceil(width + 8)}px`);
-  };
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();
     syncSite();
@@ -116,7 +108,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => {
     const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
     schedule(() => {
-      syncBarReserve(); anchor.sync();
+      anchor.sync();
       if (!options.destroyed() && ease === token && view.point.value.open) easePointIntoClearView(map, root, token.point);
     });
   };
@@ -199,7 +191,6 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
-        syncBarReserve();
         if (ease && !ease.settled && root.querySelector('#point-body .av-point-series')) {
           ease.settled = true;
           easeAfterLayout(ease);
@@ -257,7 +248,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   }
 
   return {
-    feature, marker, relabel, syncBarReserve, site: () => linked, expand, collapse,
+    feature, marker, relabel, site: () => linked, expand, collapse,
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,

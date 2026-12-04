@@ -19,6 +19,8 @@ const NO_CARD: PointCardState = { values: null, validMs: null, failed: false };
 export interface PointSessionOptions {
   readonly series: PointSeriesController;
   readonly body: () => HTMLElement | null;
+  /** Where the Windgram's bar (Models, back to Top of Lift, key) goes: the dock's header. */
+  readonly barHost?: () => HTMLElement | null;
   readonly getBuild: () => PinnedBuild | null;
   readonly getSelectedFrame: () => string | null;
   readonly getUnits: () => UnitSystem;
@@ -153,6 +155,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       onRequestFullHorizon: options.onRequestFullHorizon,
       onVisibleDaysChange: days => { visibleDays = days; if (expanded()) options.onVisibleDaysChange?.(days); },
       compare: options.compare,
+      barHost: options.barHost?.() ?? undefined,
       onFrame(id) {
         if (options.getBuild() !== context.build || !options.ensureLive() || !series.selectFrame(context, id)) return;
         options.selectFrameById(id);

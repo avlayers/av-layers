@@ -1,4 +1,4 @@
-// Mounts one chart SVG: renders the scene, adds the selected-hour marks, and rebinds the inspector.
+// Mounts one chart SVG: renders the scene, adds the selected-hour marks (column, Top-of-Lift dot, playhead), and rebinds the inspector.
 
 import { type WindgramCalloutVariant } from './windgram-callout.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
@@ -76,6 +76,12 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         cursor.setAttribute('width', String(Math.max(2, right - left)));
       }
     }
+    // The map's playhead: the selected hour's dot on the time axis, as on the timeline rail.
+    const head = host.querySelector?.<SVGCircleElement>('[data-selected-head]') ?? null;
+    if (head) {
+      head.setAttribute('visibility', index >= 0 ? 'visible' : 'hidden');
+      if (index >= 0) head.setAttribute('cx', String(fmt(view.hours[index]!.x)));
+    }
     const tolDot = host.querySelector?.<SVGCircleElement>('[data-selected-tol-dot]') ?? null;
     if (tolDot) {
       const tolM = index >= 0 ? visibleTolM(view, index) : null;
@@ -140,6 +146,13 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         visibility: 'hidden', 'pointer-events': 'none', 'data-selected-tol-dot': '',
       })) selectedTolDot.setAttribute(key, String(value));
       svg.insertBefore?.(selectedTolDot, inspectorGroup);
+
+      const head = ownerDocument.createElementNS(SVG_NS, 'circle');
+      for (const [key, value] of Object.entries({
+        cy: fmt(view.bottom), r: '4.5', class: 'wg-playhead',
+        visibility: 'hidden', 'pointer-events': 'none', 'data-selected-head': '',
+      })) head.setAttribute(key, String(value));
+      svg.append?.(head);
     }
     bindInspector();
   };

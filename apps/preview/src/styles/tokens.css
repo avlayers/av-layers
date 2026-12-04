@@ -74,20 +74,10 @@
   /* @av/windgram chrome, mapped onto the tokens above. */
   /* The Windgram's frame (its stable-air colour): the route profile's placeholder before the ground lands. */
   --av-wg-frame: #7777dd;
-  --av-wg-seg-bg: var(--av-surface-subtle);
-  --av-wg-seg-border: var(--av-border);
-  --av-wg-seg-text: var(--av-text-muted);
   --av-wg-seg-hover-bg: var(--av-surface-hover);
   --av-wg-seg-hover-fg: var(--av-text-strong);
   --av-wg-seg-active-bg: var(--av-accent);
   --av-wg-seg-active-fg: var(--av-accent-on);
-  --av-wg-step-bg: var(--av-surface-subtle);
-  --av-wg-step-border: var(--av-border);
-  --av-wg-step-btn-fg: var(--av-text-soft);
-  --av-wg-step-hover-bg: var(--av-surface-hover);
-  --av-wg-step-hover-fg: var(--av-text-strong);
-  --av-wg-step-label-fg: var(--av-text);
-  --av-wg-step-best-fg: var(--av-text-best);
   --av-wg-chip-bg: var(--av-surface-subtle);
   --av-wg-chip-border: var(--av-border);
   --av-wg-chip-fg: var(--av-text);
@@ -98,6 +88,8 @@
   --av-wg-key-btn-bg: var(--av-surface-subtle);
   --av-wg-key-btn-border: var(--av-border);
   --av-wg-key-btn-fg: var(--av-text);
+  --av-wg-playhead: var(--av-playhead);
+  --av-wg-ink: var(--av-ink);
   --av-wg-warn-fg: var(--av-text-warn);
   --av-wg-raised: var(--av-shadow-raised);
   --av-wg-key-bg: var(--av-surface-inverse);
