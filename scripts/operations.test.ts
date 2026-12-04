@@ -12,7 +12,7 @@ import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { assertCurrentMain, assertPublishableRevision, planForecast, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
 import { forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
@@ -25,7 +25,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
-vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), assertPublishableRevision: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
+vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
   process.nextTick(() => child.emit('close', 0));
@@ -83,17 +83,6 @@ it('admits explicit forecast commands and bounded worker identities', () => {
   for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard']) expect(() => validateOperationInputs(command, { ...base, SHARD_ID: '0', RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
 });
 
-it.each(['forecast-terrain', 'forecast-plan'])('requires a revision that builds what main builds before new work: %s', async command => {
-  stubEnv({ ...base, RESUME_RUN_ID: undefined });
-  vi.mocked(assertCurrentMain).mockReset();
-  vi.mocked(assertPublishableRevision).mockReset().mockRejectedValueOnce(new Error('superseded'));
-  try {
-    await expect(runOperation(command)).rejects.toThrow('superseded');
-    expect(assertPublishableRevision).toHaveBeenCalledOnce();
-    expect(assertCurrentMain).not.toHaveBeenCalled();
-  } finally { vi.unstubAllEnvs(); vi.mocked(assertPublishableRevision).mockReset(); }
-});
-
 it.each(['forecast', 'deploy', 'maintenance'])(
   'requires current main before resume, deployment or maintenance: %s', async command => {
     stubEnv({ ...base, ACTION: 'cleanup', RESUME_RUN_ID: command === 'forecast' ? '100' : undefined });
@@ -105,7 +94,7 @@ it.each(['forecast', 'deploy', 'maintenance'])(
   }
 );
 
-it.each(['forecast-shard', 'forecast'])('requires workflow authority before frozen %s work', async command => {
+it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast'])('requires workflow authority, not current main, before new %s work', async command => {
   stubEnv({ ...base, ...workflow, SHARD_ID: '0', RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });
   vi.mocked(assertCurrentMain).mockClear();
   try {
@@ -164,7 +153,7 @@ it('opens frozen shard storage after main advances using the validated plan and 
 it('seals the plan with the environment key only after the bucket lock and control upload', async () => {
   const plan = { ...shardPlan(), groups: [[1]], cycle: new Date().toISOString() };
   const root = mkdtempSync(join(tmpdir(), 'av-key-')), output = join(root, 'output'), key = 'ab'.repeat(32);
-  stubEnv({ ...base, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret', FORECAST_SHARD_CREDENTIAL_KEY: key,
+  stubEnv({ ...base, ...workflow, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret', FORECAST_SHARD_CREDENTIAL_KEY: key,
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: undefined });
   vi.mocked(planForecast).mockReset();
   vi.mocked(planForecast).mockResolvedValueOnce(plan as Awaited<ReturnType<typeof planForecast>>)

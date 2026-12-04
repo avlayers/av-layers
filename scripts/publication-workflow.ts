@@ -3,8 +3,8 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct } from '@av/contracts/models';
-import { ARTIFACT_MAX_ZOOM_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
-import { buildIdentity, PRODUCER_SOURCE_PATHS } from '../apps/batch/src/identity.js';
+import { ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { buildIdentity } from '../apps/batch/src/identity.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
 import { workflowAuthority, workflowContext, type PublicationAuthority } from '../apps/batch/src/authority.js';
@@ -25,76 +25,15 @@ import pRetry from 'p-retry';
 const TERRAIN_ATTEMPTS = 3;
 
 const SUPERSEDED = 'This revision was superseded on main; rerun the latest revision';
-/**
- * Scripts the forecast workflows run and every script they or producer code import. Other scripts (benches, smoke checks, docs and
- * fixtures) cannot change a forecast build. publication-paths.test.ts keeps this list equal to the import closure.
- */
-export const PUBLISHER_SCRIPTS = [
-  'scripts/fixtures/normalized-provider.ts',
-  'scripts/forecast-control.ts',
-  'scripts/forecast-dispatch.ts',
-  'scripts/operations.ts',
-  'scripts/publication-workflow.ts',
-  'scripts/setup-pmtiles.mjs',
-  'scripts/smoke-api.ts',
-  'scripts/workflow-models.ts'
-] as const;
-/**
- * Client files the serving check (smoke-api.ts, through `@av/client/api`) runs: the HTTP client and what it imports. Map and
- * UI code elsewhere in packages/client never runs in a forecast workflow, so merging it no longer discards a finished build.
- * publication-paths.test.ts keeps this list equal to that import closure.
- */
-export const SERVING_CLIENT_PATHS = [
-  'packages/client/package.json',
-  'packages/client/src/client-api.ts',
-  'packages/client/src/client-body.ts',
-  'packages/client/src/client-point-terrain.ts',
-  'packages/client/src/client-point.ts',
-  'packages/client/src/client-preparation-budget.ts',
-  'packages/client/src/client-request-scheduler.ts',
-  'packages/client/src/client-types.ts',
-  'packages/client/src/client-wind-sampling.ts'
-] as const;
-/** Workflow files that run a forecast build: the caller, the reusable model workflow and the shared setup action. */
-export const FORECAST_WORKFLOW_PATHS = ['.github/workflows/forecast.yml', '.github/workflows/forecast-model.yml', '.github/actions'] as const;
-/**
- * Producer content plus the workflows that run it and the client its serving check uses, as `git diff` pathspecs.
- * Tests and Markdown never run in a build, so a commit that touches only those does not supersede one.
- */
-export const PUBLICATION_PATHS = [
-  ...PRODUCER_SOURCE_PATHS.filter(path => path !== 'scripts'), ...PUBLISHER_SCRIPTS, ...SERVING_CLIENT_PATHS, ...FORECAST_WORKFLOW_PATHS,
-  // operations.ts reads the R2 bucket names from the API's Wrangler config.
-  'apps/api/wrangler.json',
-  // pnpm install reads it in the setup action.
-  '.npmrc',
-  ':(glob,exclude)**/*.test.ts', ':(glob,exclude)**/*.md'
-];
-
 async function mainRevision(repository: string, signal?: AbortSignal): Promise<string> {
   const { stdout } = await promisify(execFile)('gh', ['api', `repos/${repository}/git/ref/heads/main`, '--jq', '.object.sha'], { timeout: 15_000, signal });
   return stdout.trim();
 }
 
-/** Check before resumes, deploys and maintenance, which run only from current main. New terrain and plans use `assertPublishableRevision`. */
+/** Check before resumes, deploys and maintenance, which run only from current main. New builds publish whenever the deployed API reads them. */
 export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
   const { repository, revision } = workflowContext();
   if (await mainRevision(repository, signal) !== revision) throw new Error(SUPERSEDED);
-}
-
-/**
- * Check before planning a forecast and immediately before publishing it. Main may have moved by commits that leave
- * `PUBLICATION_PATHS` byte-identical; the checkout's tree is compared with main's tree.
- */
-export async function assertPublishableRevision(signal?: AbortSignal): Promise<void> {
-  const { repository, revision } = workflowContext();
-  const main = await mainRevision(repository, signal);
-  if (main === revision) return;
-  const git = promisify(execFile);
-  await git('git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', main], { timeout: 60_000, signal });
-  const { stdout } = await git('git', ['diff', '--name-only', revision, main, '--', ...PUBLICATION_PATHS], { timeout: 30_000, maxBuffer: 1024 * 1024, signal });
-  const changed = stdout.split('\n').filter(Boolean);
-  if (changed.length) throw new Error(`${SUPERSEDED} (changed: ${changed.slice(0, 5).join(', ')})`);
-  console.log(`Main advanced to ${main} without producer changes; continuing with the ${revision} build`);
 }
 
 export async function downloadForecastArtifact(runId: string, root = 'output'): Promise<string> {
@@ -157,9 +96,12 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       const budget = checkPerformance(manifest);
       await writeFile(join(dirname(path), 'performance.json'), JSON.stringify(budget, null, 2));
       if (!budget.passed) throw new Error(`Performance budget failed: ${budget.failures.join('; ')}`);
-      await assertPublishableRevision(signal);
       if (manifest.artifacts.some(artifact => artifact.maxZoom !== undefined) && !await apiHasCapability(apiUrl, ARTIFACT_MAX_ZOOM_CAPABILITY, { signal })) {
         throw new Error('The deployed API does not serve coarse raster archives; deploy it, then resume this build');
+      }
+      // Main may have moved since this build started; the build publishes when the deployed API reads its format and product.
+      if (!await apiHasCapability(apiUrl, MANIFEST_FORMAT_CAPABILITY, { signal })) {
+        throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds; deploy it, then resume this build`);
       }
       // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
       const reader = await apiReaderDigest(apiUrl, manifest.model, { signal });
@@ -401,8 +343,6 @@ export async function finalizeAndPublish(store?: ObjectStorage): Promise<void> {
     const { finalizeForecastBuild, readBuildPlan } = await import('../apps/batch/src/parallel.js');
     const plan = await readBuildPlan(join(root, 'plan.json'));
     identifyBuild(plan.buildId);
-    // Stop a superseded finalizer before an hour of assembly; commit checks again before publishing.
-    await assertPublishableRevision(forecastPlanSignal(plan, signal));
     await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal));
     await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: new Date(Date.parse(plan.deadlineAt)).toISOString(), receiptsOnly: true, publishNumericWind: plan.numericWind }) });
   }, store);
