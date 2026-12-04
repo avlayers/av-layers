@@ -21,7 +21,7 @@ import { samplePackWriterBufferBytes } from './sample-pack-v5.js';
 import { rasterWorkerCount } from './raster-pool.js';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, checkPerformance } from './capacity.js';
 import { fixtureProvider, PublicationStore } from '../parallel-fixtures.js';
-import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import type { ForecastProvider } from './provider.js';
 import { frozenWholeDomain, loadFrozenWholeDomain, loadWholeDomainTerrain, prepareWholeDomain } from './whole-domain/prepare.js';
@@ -205,9 +205,7 @@ it('serves separate 1 km Lambert lift and native surfaces with serial and shard 
   expect(Array.from({ length: grid.width * grid.height }, (_, index) => index).filter(index => getBit(donors, index))).toEqual(corners);
 
   const cycle = '2026-06-21T12:00:00.000Z';
-  const provider: ForecastProvider = { id: 'fixture', provider: 'Synthetic', maxLevels: 3, async open({ activeIndices }) {
-    return { cycle, stats: { fixture: true }, async close() {}, async acquire(hour) { return normalizedFixtureFrame(grid, activeIndices, cycle, hour, 1); } };
-  } };
+  const provider = syntheticProvider(grid, { cycle });
   const options = { cycle, product: configured, provider, mask: denseFixtureMask(configured, grid) };
   const serialRoot = await root('wd-lambert-k1-serial'), out = await root('wd-lambert-k1-shards'), store = new PublicationStore();
   const elevationM = 175;
@@ -312,9 +310,7 @@ describe('whole-domain v5 production', () => {
     const fineMask: SparseCoverageMask = { grid: fineGrid, bounds: configured.bounds, maxZoom: 0, tiles: Uint8Array.of(1),
       coverage: sparseCoverageFromDense({ width: fineGrid.width, height: fineGrid.height, wrapLongitude: true, gridHash: sha256(Buffer.from(canonicalGridJson(fineGrid))), output, halo }) };
     const storage = new TerrainTestStorage(), catalogRef = seedTerrainCatalog(storage), description = describeSparseCoverage(fineMask, configured);
-    const provider: ForecastProvider = { id: configured.source.configurationId, provider: 'Synthetic fixture', maxLevels: 3,
-      async open({ cycle, activeIndices }) { const selected = cycle ?? CYCLE; return { cycle: selected, stats: { fixture: true },
-        async acquire(hour) { return normalizedFixtureFrame(grid, activeIndices, selected, hour, configured.intervalHours); }, async close() {} }; } };
+    const provider = syntheticProvider(grid, { id: configured.source.configurationId, intervalHours: configured.intervalHours });
     const out = await root('wd-diagonal'), path = await buildForecast({ out, cycle: CYCLE, product: configured, mask, provider,
       wholeDomain: { storage, catalogRef, fine: { mask: fineMask, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } } });
     const manifest = await readV5(path), fine = surface(manifest, 'fine'), layout = prepareShardedSamplePackLayout(fine.grid, fineMask.coverage.blockIds, fine.samples.channelCount);

@@ -73,7 +73,7 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
     capeField: fieldName('auxSurface.capeJkg') ?? ''
   });
   return {
-    id: model.source.configurationId, provider: upstream.provider, maxLevels: model.capabilities.maxVerticalLevels, directTargets: true,
+    id: model.source.configurationId, provider: upstream.provider, maxLevels: model.capabilities.maxVerticalLevels,
     auxiliarySurfaceFields: surfaceIds.length, auxiliaryLevelFields: levelIds.length,
     async resolveRun(options) {
       const run = await readRun(model, options);

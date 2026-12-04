@@ -4,29 +4,19 @@ import { pathToFileURL } from 'node:url';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import type { CoverageMask } from '@av/contracts';
 import { buildForecast } from '../apps/batch/src/build.js';
-import type { ForecastProvider } from '../apps/batch/src/provider.js';
-import { normalizedFixtureFrame } from './fixtures/normalized-provider.js';
+import { syntheticProvider } from './fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from './fixtures/whole-domain.js';
 import { previewBuild } from './sample-preview.js';
 
 export async function generateOfflineFixture(out: string, now = Date.now()): Promise<string> {
   const product = OFFLINE_PRODUCT, cycle = new Date(Math.floor(now / 3600000) * 3600000).toISOString();
   const mask: CoverageMask = denseFixtureMask(product, product.grid);
-  const provider: ForecastProvider = {
-    id: 'synthetic-offline', provider: 'SYNTHETIC offline fixture; not weather data', maxLevels: 3,
-    async open({ activeIndices }) {
-      return { cycle, stats: { fixture: true, networkRequests: 0 },
-        async acquire(hour) {
-          const frame = normalizedFixtureFrame(product.grid, activeIndices, cycle, hour, product.intervalHours);
-          const field = (base: number) => ({ values: Float32Array.from(activeIndices, index => base + hour * 0.5 + (index % product.grid.width) * 0.2), missing: new Uint8Array(activeIndices.length) });
-          frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
-          frame.auxLevels = { uWindMps: [field(6), field(9), field(12)], vWindMps: [field(3), field(5), field(7)] };
-          return frame;
-        },
-        async close() {}
-      };
-    }
-  };
+  const provider = syntheticProvider(product.grid, { id: 'synthetic-offline', provider: 'SYNTHETIC offline fixture; not weather data', cycle,
+    intervalHours: product.intervalHours, edit(frame, hour) {
+      const field = (base: number) => ({ values: Float32Array.from(frame.activeIndices, index => base + hour * 0.5 + (index % product.grid.width) * 0.2), missing: new Uint8Array(frame.activeIndices.length) });
+      frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
+      frame.auxLevels = { uWindMps: [field(6), field(9), field(12)], vWindMps: [field(3), field(5), field(7)] };
+    } });
   return buildForecast({ out, product, mask, provider, wholeDomain: await syntheticWholeDomain(out, product), deriveOptions: { daylightOnly: false }, numericWind: true });
 }
 

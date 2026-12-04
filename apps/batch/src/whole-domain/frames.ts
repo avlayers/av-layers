@@ -137,17 +137,17 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       values: new Float32Array(new SharedArrayBuffer(fineCells * Float32Array.BYTES_PER_ELEMENT)),
       flags: new Uint8Array(new SharedArrayBuffer(fineCells))
     }])) as { 'usable-lift-msl': GridField; 'usable-lift-agl': GridField } : undefined;
-    if (fineOutput && terrainData && provider.directTargets && capacity.deriveWorkers > 0) derivePool = await createWholeDomainDerivePool({
+    if (fineOutput && terrainData && capacity.deriveWorkers > 0) derivePool = await createWholeDomainDerivePool({
       plan: prepared.plan, coverage: prepared.fine.mask.coverage, activeIndices: prepared.acquisitionActive, maxLevels: provider.maxLevels,
       terrain: terrainData, output: fineOutput, workers: capacity.deriveWorkers, maxFrameCopyBytes: capacity.deriveFrameCopyBytes, signal
     });
     let acquireMs = 0, deriveMs = 0, packMs = 0, renderMs = 0;
-    const ring = provider.directTargets ? Array.from({ length: 1 + capacity.prefetchFrameCount }, () => createNormalizedFrameTarget(prepared.acquisitionActive.length, provider.maxLevels,
-      product.capabilities.verticalCoordinate === 'model-levels', product.layers.includes('precip-rate'))) : undefined;
+    const ring = Array.from({ length: 1 + capacity.prefetchFrameCount }, () => createNormalizedFrameTarget(prepared.acquisitionActive.length, provider.maxLevels,
+      product.capabilities.verticalCoordinate === 'model-levels', product.layers.includes('precip-rate')));
     const session = acquisition;
     const acquire = async (hour: number, ordinal: number) => {
       const start = Date.now();
-      const frame = await session.acquire(hour, ring?.[ordinal % ring.length]);
+      const frame = await session.acquire(hour, ring[ordinal % ring.length]);
       return { frame, workMs: Date.now() - start };
     };
     for (let ordinal = 0; ordinal < hours.length; ordinal++) {

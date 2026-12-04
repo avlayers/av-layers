@@ -2,14 +2,13 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { encodeBoundedJson, LIFT_STEP_RENDER_STYLE, liftRenderStyle, MAX_MANIFEST_BYTES, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { LIFT_STEP_RENDER_STYLE, liftRenderStyle, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
-import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
+import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { buildShard, createBuildPlan, finalizeBuild, MAX_FORECAST_SHARDS, readBuildPlan, type BuildPlan } from './parallel.js';
-import type { ForecastProvider } from './provider.js';
-import { assertValidatedBuild, localPath, sha256, validateBuild } from './validate.js';
+import { buildShard, createBuildPlan, finalizeBuild, MAX_FORECAST_SHARDS, type BuildPlan } from './parallel.js';
+import { assertValidatedBuild, localPath, validateBuild } from './validate.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, readManifest, temporaryRoot, tilePixels } from '../parallel-fixtures.js';
 
 // Keep real rasterization, encoding and archive validation, without starting workers for one tile.
@@ -151,26 +150,14 @@ describe('forecast hour-group builds', () => {
       output: Uint8Array.of(255, 1), halo: new Uint8Array(2), tiles: Uint8Array.of(1)
     };
     const acquire = vi.fn();
-    const provider: ForecastProvider = {
-      id: regional.source.configurationId, provider: 'Synthetic model-level fixture', maxLevels: 3,
-      async open({ cycle = CYCLE, activeIndices }) {
-        return {
-          cycle, stats: {},
-          async acquire(hour) {
-            acquire(hour);
-            const frame = normalizedFixtureFrame(regional.grid, activeIndices, cycle, hour, regional.intervalHours);
-            for (let index = 0; index < activeIndices.length; index++) frame.temp2mK[index] += hour * 0.25 + activeIndices[index] * 0.05;
-            const pressurePa = frame.pressureLevelsHpa.map(pressure => new Float32Array(activeIndices.length).fill(pressure * 100));
-            delete frame.precipitationMmPerHour;
-            delete frame.missing.precipitation;
-            delete frame.intervals.precipitationWindow;
-            delete frame.intervals.precipitationSourceWindow;
-            return { ...frame, pressureLevelsHpa: undefined, pressurePa, missing: { ...frame.missing, pressure: pressurePa.map(() => new Uint8Array(activeIndices.length)) } };
-          },
-          async close() {}
-        };
-      }
-    };
+    const provider = syntheticProvider(regional.grid, { id: regional.source.configurationId, intervalHours: regional.intervalHours, modelLevels: true, edit(frame, hour) {
+      acquire(hour);
+      for (let index = 0; index < frame.activeIndices.length; index++) frame.temp2mK[index] += hour * 0.25 + frame.activeIndices[index] * 0.05;
+      delete frame.precipitationMmPerHour;
+      delete frame.missing.precipitation;
+      delete frame.intervals.precipitationWindow;
+      delete frame.intervals.precipitationSourceWindow;
+    } });
     const root = await temporaryRoot(), localOut = join(root, 'local'), parallelOut = join(root, 'parallel');
     const inputs = { cycle: CYCLE, product: regional, mask: regionalMask, provider };
     const local = await readManifest(await buildForecast({ ...inputs, out: localOut, wholeDomain: await syntheticWholeDomain(localOut, regional) }));

@@ -15,7 +15,7 @@ export function createIndexedGribProvider(model: ModelDefinition, requirements?:
     0,
   );
   return { id: model.source.configurationId, provider: source.upstream.provider,
-    maxLevels: model.capabilities.maxVerticalLevels, directTargets: true,
+    maxLevels: model.capabilities.maxVerticalLevels,
     auxiliarySurfaceFields: Object.keys(source.upstream.auxSurface ?? {}).length,
     auxiliaryLevelFields: source.pressureLevels.length ? Math.ceil(scheduledAuxLevelSlots / source.pressureLevels.length) : 0,
     ...(source.privateR2 ? { resolveRun } : {}),

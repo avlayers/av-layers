@@ -6,7 +6,7 @@ import { expect, vi } from 'vitest';
 import { PMTiles } from 'pmtiles';
 import { manifestV5Schema, setBit, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { INDEXED_PRODUCT } from '../../tests/model-fixtures.js';
-import { normalizedFixtureFrame } from '../../scripts/fixtures/normalized-provider.js';
+import { fillTarget, normalizedFixtureFrame } from '../../scripts/fixtures/normalized-provider.js';
 import type { ForecastProvider } from './src/provider.js';
 import type { ObjectStorage } from './src/storage.js';
 import { localPath } from './src/validate.js';
@@ -44,7 +44,7 @@ export function fixtureProvider(options: { failHour?: number; abort?: AbortContr
     return {
       cycle: options.returnedCycle ?? cycle ?? CYCLE,
       stats: { fixture: true, networkRequests: 0 },
-      async acquire(hour) {
+      async acquire(hour, target) {
         acquire(hour);
         observed.hours.push(hour);
         await options.beforeAcquire?.(hour);
@@ -60,7 +60,7 @@ export function fixtureProvider(options: { failHour?: number; abort?: AbortContr
           for (const heights of frame.hgtM) heights[index] += elevation;
         }
         frame.missing.temp[0][5] = 1;
-        return frame;
+        return fillTarget(frame, target);
       },
       close
     };

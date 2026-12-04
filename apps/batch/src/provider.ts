@@ -56,7 +56,6 @@ export interface ForecastProvider {
   id: string;
   provider: string;
   maxLevels: number;
-  directTargets?: boolean;
   /** Cached Float32 value/Uint8 mask pairs retained alongside each normalized frame. */
   retainedGeometryFields?: number;
   /** Retained source-grid mapping bytes per active normalized cell. */
