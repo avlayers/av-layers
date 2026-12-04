@@ -129,9 +129,9 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
   const state = packs.state.value, { packs: held, active, failed, usage, quota, busy } = state;
   const room = bytes.value === null || usage === null || quota === null || bytes.value < quota - usage;
   // The pack this frame was downloaded as: the button shows its state in place of its label.
-  // Or an area still downloading that covers it: a second press, after a reload too, makes no second area.
+  // Or an area that covers it and is downloading, or stopped before it held a run: a second press, after a reload too, makes no second area.
   const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
-    ?? (bounds.value && busy ? held.find(pack => !packWhole(pack, Date.now()) && covers([pack.bounds], bounds.value!)) : undefined);
+    ?? (bounds.value ? held.find(pack => !packWhole(pack, Date.now()) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
   // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
   // A frame the held areas already cover has nothing to download.
   const status = mine ? statusOf(mine, state) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
@@ -226,12 +226,14 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       const [west, north, east, south] = mark.dataset.at!.split(',').map(Number), at = map.project([west!, north!]), far = map.project([east!, south!]);
       mark.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
       // Zoomed out, an area smaller than its mark carries none: the marks would pile up.
-      mark.hidden = far.x - at.x < MARK_ROOM || far.y - at.y < MARK_ROOM;
+      mark.hidden = Math.hypot(far.x - at.x, far.y - at.y) < MARK_ROOM * Math.SQRT2;
     }
   };
   /** The areas on the map: the stored ones, and the one just pressed until it is listed. */
   const areas = (): readonly Pack[] => { const list = packs.state.value.packs, next = pending.value; return next && !list.some(pack => pack.id === next.id) ? [...list, next] : list; };
   map.on('move', place);
+  // Listed, the pressed area is the stored one.
+  const stopPending = effect(() => { const next = pending.value; if (next && packs.state.value.packs.some(pack => pack.id === next.id)) pending.value = null; });
   const stopMarks = effect(() => { const state = packs.state.value; render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} onRetry={retry} />)}</>, marks); place(); });
 
   let drawn: readonly Pack[] | null = null;
@@ -288,7 +290,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);
         }}
-        onDelete={pack => { deleted.add(pack.id); if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
+        onDelete={pack => { deleted.add(pack.id); if (pending.value?.id === pack.id) pending.value = null; if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={retry}
         onFly={pack => { picked.value = pack.id; const [west, south, east, north] = pack.bounds; map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding: 40, duration: 500 }); }} />, host);
       map.on('moveend', measure);
@@ -303,7 +305,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   }
   map.on('style.load', draw);
-  map.once('remove', () => { stopDrawing(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', resume); packs.dispose(); });
+  map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', resume); packs.dispose(); });
   return {
     toggle: () => show(!open),
     // The open list closes first.
