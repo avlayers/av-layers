@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
-import { planWholeDomainGrid, type RegularLatLonGrid } from '@av/contracts';
+import { planWholeDomainGrid, RETENTION_DAYS, type RegularLatLonGrid } from '@av/contracts';
 import { BUILD_BUDGETS } from './capacity.js';
 
 const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn() }));
@@ -115,8 +115,8 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
   expect(report.capacity.workingSet.shardAssembly).toBeGreaterThan(0);
   expect(report.capacity.violations).toEqual([]);
   expect(report.violations).toEqual([]);
-  const retained = product.expectedRunsPerDay * 7;
-  expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: 7, retainedPerModel: retained,
+  const retained = product.expectedRunsPerDay * RETENTION_DAYS;
+  expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
     retentionBasis: 'expected-runs', retainedNumericBytes: retained * report.capacity.numericBytes });
   expect(report.capacity.tiles).toBeGreaterThan(0);
   expect(report.capacity.tiles).toBeLessThanOrEqual(BUILD_BUDGETS.tiles);
