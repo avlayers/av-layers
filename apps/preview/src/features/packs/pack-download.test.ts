@@ -177,6 +177,17 @@ it('deletes a pack with everything it held, and reports a full device', async ()
   await expect(syncPack(deps(network({ buildId: A }).fetchImpl, full), second.id, live)).rejects.toBeInstanceOf(PackQuotaError);
 });
 
+it('drops a refresh that stopped when a newer run begins beside the whole one', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const C = '20261030T120000Z-22222222-2222-4222-8222-222222222222', builds = async () => (await db.get('packs', pack.id))!.builds.map(build => [build.buildId, build.held]);
+  for (const [buildId, cycle] of [[B, '2026-10-30T06:00:00.000Z'], [C, '2026-10-30T12:00:00.000Z']] as const) {
+    await expect(syncPack({ ...env, fetch: network({ buildId, cycle, fail: url => url.includes('/pack?') }).fetchImpl }, pack.id, live)).rejects.toThrow('Failed to fetch');
+    // The whole run is what is served: one begun run beside it, never two.
+    expect(await builds()).toEqual([[A, true], [buildId, false]]);
+  }
+});
+
 it('frees the map of a deleted area at once, and keeps what the other area shares', async () => {
   const env = deps(network({ buildId: A }).fetchImpl), assets = () => [...env.caches.stores.get(ASSET_CACHE)!.keys()];
   const near = await createPack(db, { id: 'near', name: 'Near', bounds: BOUNDS }, NOW);
@@ -381,6 +392,16 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   const wanted = routePackReads(build, along.map(point => ({ ...point, frame }))).packs;
   expect(wanted.length).toBeGreaterThan(0);
   for (const { block, day } of wanted) expect(net.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
+
+  // A route across 180° goes the short way: its blocks are held, not a band around the globe.
+  const far = network({ buildId: A }), seam = [{ lat: 10, lon: 179.6 }, { lat: 10.4, lon: -179.6 }];
+  const across = await createPack(db, { id: 'seam', name: 'Seam', bounds: [179, 9, -179, 11], line: seam }, NOW);
+  await syncPack(deps(far.fetchImpl), across.id, live);
+  const crossing = routePackReads(build, Array.from({ length: 401 }, (_, step) => ({ lat: 10 + 0.4 * step / 400, lon: ((179.6 + 0.8 * step / 400 + 180) % 360) - 180, frame }))).packs;
+  expect(far.seen.filter(url => url.includes('route-pack')).length).toBeLessThan(20);
+  expect(crossing.length).toBeGreaterThan(0);
+  for (const { block, day } of crossing) expect(far.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
+  await deletePack(deps(far.fetchImpl), across.id);
 
   await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true });
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
