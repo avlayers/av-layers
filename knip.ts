@@ -6,8 +6,7 @@ export default {
     '.': {
       entry: ['scripts/*.{ts,mjs}!', 'scripts/masks/check_fine_masks.ts!'],
       project: ['scripts/*.{ts,mjs}!', 'scripts/masks/*.ts!', 'scripts/fixtures/**/*.ts', 'tests/**/*.ts'],
-      ignoreDependencies: ['@av/solar'],
-      includeEntryExports: true
+      ignoreDependencies: ['@av/solar']
     },
     'apps/api': { entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
     'apps/batch': {
@@ -21,6 +20,7 @@ export default {
     'packages/*': { project: ['src/**/*.ts!', '!src/windgram-test-fixture.ts!'] }
   },
   ignoreBinaries: ['uv'],
+  includeEntryExports: true,
   ignoreIssues: {
     'packages/forecast/src/column-input.ts': ['types']
   },

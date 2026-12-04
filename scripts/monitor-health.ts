@@ -63,7 +63,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   for (const { model } of models) {
     // One slow model must not starve the rest of the job's 30 minutes.
     const result = await Promise.race([monitor(baseUrl.replace(/\/+$/, ''), model),
-      sleep(MODEL_TIMEOUT_MS, undefined, { ref: false }).then(() => ({ model, healthy: false, findings: [`timeout: no result in ${MODEL_TIMEOUT_MS / 60_000} min`] }))]);
+      sleep(MODEL_TIMEOUT_MS).then(() => ({ model, healthy: false, findings: [`timeout: no result in ${MODEL_TIMEOUT_MS / 60_000} min`] }))]);
     await writeFile(`output/health/${model}.json`, JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));
     if (!result.healthy) process.exitCode = 1;
