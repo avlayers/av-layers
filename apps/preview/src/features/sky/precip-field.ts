@@ -1,4 +1,4 @@
-import { mercY } from './mercator';
+import { mercY } from '../map/mercator';
 
 export const MIN_RAIN_MMH = 0.15;
 /** The rate the shower outline traces. */

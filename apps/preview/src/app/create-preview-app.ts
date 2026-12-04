@@ -3,7 +3,6 @@ import { renderedFrames } from '@av/contracts/publication';
 import { publishDockClearance } from '../features/controls/dock-clearance';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
-import { CoverageSeam } from '../features/map/coverage-seam';
 import { createMap, createMapCamera } from '../features/map/map-controller';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
@@ -14,7 +13,6 @@ import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog } from '../features/sites/site-catalog';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
-import { installBrowserLifecycle } from '../platform/browser-lifecycle';
 import { constrainedNetwork } from '../platform/network';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
@@ -171,7 +169,6 @@ export function createPreviewApp(options: {
       fields: new FieldMapSource(fieldSource),
       onStatus: skyStatus => writer.notices({ skyStatus })
     });
-    live.seam = new CoverageSeam(map);
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     // A hatched star cell's hazards are the one reading that asks, once the pointer rests on it.
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
@@ -354,7 +351,10 @@ export function createPreviewApp(options: {
       }
     });
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
-    installBrowserLifecycle({ document, window, signal, onVisibility: () => ops.updateFreshness(), onPageHide: page.pageHide, onPageShow: page.pageShow });
+    document.addEventListener('visibilitychange', () => ops.updateFreshness(), { signal });
+    window.addEventListener('focus', () => ops.updateFreshness(), { signal });
+    window.addEventListener('pagehide', page.pageHide, { signal });
+    window.addEventListener('pageshow', page.pageShow, { signal });
     window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();

@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { prefersReducedMotion } from '../../platform/layout';
-import { calibrateMercatorProjector, invMercY, type FastMercatorProjector } from './mercator';
+import { calibrateMercatorProjector, invMercY, type FastMercatorProjector } from '../map/mercator';
 import { alignedTo, lonWindow } from './lon-window';
 import { MIN_RAIN_MMH, samplePrecipMmh, type PrecipBounds, type PrecipField } from './precip-field';
 import {
@@ -97,18 +97,11 @@ export class RainAnimator {
     this.opacity = options.opacity;
     this.visible = options.visible;
 
-    const host = (
-      (typeof (map as { getCanvasContainer?: () => HTMLElement }).getCanvasContainer === 'function'
-        ? (map as { getCanvasContainer: () => HTMLElement }).getCanvasContainer()
-        : null)
-      ?? (typeof map.getContainer === 'function' ? map.getContainer() : null)
-    );
-
-    if (typeof document !== 'undefined' && host && typeof host.appendChild === 'function' && typeof map.project === 'function') {
+    if (typeof document !== 'undefined') {
       const el = document.createElement('canvas');
       el.className = 'av-rain-canvas';
       el.setAttribute('aria-hidden', 'true');
-      host.appendChild(el);
+      map.getCanvasContainer().appendChild(el);
       this.canvas = el;
       this.ctx = el.getContext('2d');
       this.syncCanvasSize();
@@ -203,9 +196,6 @@ export class RainAnimator {
   }
 
   private currentViewBounds(): PrecipBounds {
-    if (typeof this.map.getBounds !== 'function') {
-      return this.field ?? { west: -180, south: -60, east: 180, north: 60 };
-    }
     const b = this.map.getBounds();
     const view = lonWindow(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
     return this.field ? alignedTo(view, this.field) : view;
@@ -295,8 +285,8 @@ export class RainAnimator {
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
-    const w = Math.max(1, Math.round(rect.width || this.map.getCanvas?.()?.clientWidth || 1));
-    const h = Math.max(1, Math.round(rect.height || this.map.getCanvas?.()?.clientHeight || 1));
+    const w = Math.max(1, Math.round(rect.width || this.map.getCanvas().clientWidth || 1));
+    const h = Math.max(1, Math.round(rect.height || this.map.getCanvas().clientHeight || 1));
     this.cssW = w;
     this.cssH = h;
     this.dpr = dpr;

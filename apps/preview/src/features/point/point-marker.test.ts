@@ -34,7 +34,7 @@ describe('createPointMarker', () => {
     };
     const doc = { createElement: () => new StubElement() } as unknown as Document;
 
-    const marker = createPointMarker(map, doc);
+    const marker = createPointMarker(map as never, doc);
     marker.show({ lat: 40.25, lon: 44.5 });
     expect(container.children).toHaveLength(1);
     const dot = container.children[0]!;

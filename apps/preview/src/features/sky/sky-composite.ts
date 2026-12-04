@@ -3,9 +3,9 @@ import {
   ApiClient,
   type FieldMapSource, type PinnedBuild, type PreparationBudget
 } from '@av/client';
-import { resolveChannelStyles, type ResolvedChannelStyles } from '../map/channel-styles';
 import type { ChannelView, MapChannel } from '../../channels/channel';
-import type { MapTheme } from '../../themes/registry';
+import { themeOption, type MapTheme } from '../../themes/registry';
+import type { ChannelStyles } from '../../themes/theme';
 import type { LayerId } from '@av/contracts/layers';
 import { liftLayerFor, skyOverField } from '../../layers/registry';
 import { canRemapTiles } from '../raster/tile-remap';
@@ -44,7 +44,7 @@ export class SkyComposite implements MapChannel {
   private build: PinnedBuild | null = null;
   private frame: string | null = null;
   private theme: MapTheme;
-  private styles: ResolvedChannelStyles;
+  private styles: ChannelStyles;
   private cloudsVisible: boolean;
   private rainVisible: boolean;
   private isobarsVisible: boolean;
@@ -95,12 +95,12 @@ export class SkyComposite implements MapChannel {
   ) {
     this.onStatus = options.onStatus ?? (() => {});
     this.theme = options.theme;
-    this.styles = resolveChannelStyles(this.theme);
+    this.styles = themeOption(this.theme);
     this.cloudsVisible = options.cloudsVisible;
     this.rainVisible = options.rainVisible;
     this.isobarsVisible = options.isobarsVisible;
 
-    this.supported = typeof map.addSource === 'function' && typeof map.getStyle === 'function' && canRemapTiles();
+    this.supported = canRemapTiles();
     this.sampler = new SynopticSampler(api);
     this.clouds = new CloudLayerController(map, this.supported);
     this.isobars = new IsobarLayerController(map);
@@ -290,7 +290,7 @@ export class SkyComposite implements MapChannel {
     this.warmTimer = setTimeout(() => {
       this.warmTimer = null;
       if (this.disposed || this.peeking || this.build !== build || this.frame !== frame) return;
-      if (this.map.isMoving?.()) return;
+      if (this.map.isMoving()) return;
       const raw = rawMapViewBounds(this.map);
       if (this.cloudsVisible || this.isobarsVisible) {
         this.sampler.warmHorizon(build, frame, raw, {
@@ -372,7 +372,7 @@ export class SkyComposite implements MapChannel {
   }
 
   private recomputeStyles(): void {
-    this.styles = resolveChannelStyles(this.theme);
+    this.styles = themeOption(this.theme);
     const raw = rawMapViewBounds(this.map);
     const current = this.build && this.frame
       ? (this.sampler.findCached(this.build, this.frame, raw, { needClouds: this.wanted('clouds'), needMslp: this.wanted('isobars') }) ?? this.sampler.current)

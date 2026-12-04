@@ -7,7 +7,7 @@ import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel
 import type { RasterSelection } from '../raster/raster-slots';
 import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
-import { rowField } from './field-overlays';
+import { NO_LINES, rowField } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { canHideSink, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
@@ -103,7 +103,7 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
 
 const rgba = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 255).toFixed(2)})`;
 /** Land each star swatch is blended over, so a faint band looks as it does on the map. */
-const swatchLand = (theme: MapTheme): readonly [number, number, number] => theme === 'slate' ? [44, 50, 58] : [224, 226, 222];
+const swatchLand = (theme: MapTheme): readonly [number, number, number] => themeOption(theme).darkChrome ? [44, 50, 58] : [224, 226, 222];
 
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
@@ -125,12 +125,9 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme)
  * Convergence lines drawn over another field: the thin and bold line values at this build's grid scale. Null when `build` has no convergence lines to trace.
  */
 export function convergenceLinesNote(build: PinnedBuild, units: UnitSystem): string | null {
-  const record = scalarLayer('bl-convergence'), descriptor = build.manifest.descriptors.layers['bl-convergence'];
-  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null;
-  if (!record?.lines || !descriptor || !grid || gridSpacingM(grid) > CONVERGENCE_LINE_MAX_SPACING_M) return null;
-  const shown = displayUnit(descriptor.units, units), scale = scalarScale('bl-convergence', grid);
-  const text = (value: number) => shown.digits > 0 ? (value * scale * shown.factor).toFixed(2) : String(Math.round(value * scale * shown.factor));
-  return `Lines ${text(record.lines[0]!)} / bold ${text(record.lines.at(-1)!)} ${shown.unit}`;
+  const record = scalarLayer('bl-convergence');
+  if (!record?.bands || !build.manifest.descriptors.layers['bl-convergence']) return null;
+  return bandLegend(build, 'bl-convergence', record.bands, record.help, units, DEFAULT_THEME, false).noLift || null;
 }
 
 const WHOLE_MOTION_CONVERGENCE_HELP = 'Rising and sinking air, upper boundary layer';
@@ -155,7 +152,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     // Retained version 1 builds draw the whole motion. Delete with `legacyConvergence: 'v1'`.
     reference: layer === 'bl-convergence' && isWholeMotionConvergence(descriptor.methodId) ? WHOLE_MOTION_CONVERGENCE_HELP : help,
     noLift: lines,
-    cutoff: km ? `Scaled to ${km} km grid` : '',
+    cutoff: km ? `${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
     ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };
@@ -182,7 +179,7 @@ export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fix
   const missing = !!build && !!intent.requestedLayer && rowField(intent.requestedLayer) !== rowField(intent.customLayer);
   return {
     convergence,
-    linesBlocked: convergence && !convergenceLinesTraceable(build) ? `${label} grid${km ? ` (${km})` : ''} too coarse here` : undefined,
+    linesBlocked: convergence && !convergenceLinesTraceable(build) ? `Too coarse: ${label}${km ? ` ${km}` : ''}` : undefined,
     field: missing ? `Not in ${label}; showing ${fieldName(intent.customLayer ?? 'lift')}` : ''
   };
 }
@@ -190,5 +187,5 @@ export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fix
 /** What convergence lines over the `displayed` Field show, or why they cannot draw; null without lines. */
 export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null): string | null {
   if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence') return null;
-  return !notes.convergence ? 'None on this model' : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
+  return !notes.convergence ? NO_LINES : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
 }

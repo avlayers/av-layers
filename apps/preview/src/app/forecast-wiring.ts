@@ -24,9 +24,9 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
     },
     mapFailed: ctx.mapFailed, aborted: ctx.aborted, now: () => Date.now(),
     hooks: {
-      onLoading(model) {
+      onLoading() {
         live.wind?.session.clear(); live.point?.close();
-        writer.notices({ horizon: '', error: '', freshness: `Loading ${model} latest immutable build…`, runAge: '' });
+        writer.notices({ horizon: '', error: '', freshness: 'Loading latest run…', runAge: '' });
         ops.updateTimeUi();
       },
       onBuild(next) {
@@ -45,14 +45,14 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         state.urlReady = true;
         live.point?.buildChanged(null);
         live.wind?.syncSupport(); ops.syncLayers(); ops.clearForecast();
-        ops.showError(message); writer.notices({ freshness: 'No viewable build' });
+        ops.showError(message); writer.notices({ freshness: 'No forecast' });
       },
       onExpired() {
         writer.notices({ horizon: '' });
         intentBuild = null;
         ctx.services.windCache.clear(); ctx.services.mapCache.clear(); ops.clearForecast();
-        writer.notices({ freshness: 'Expired immutable build', runAge: '' });
-        ops.showError('Forecast expired. Reload.');
+        writer.notices({ freshness: 'Forecast expired', runAge: '' });
+        ops.showError('Forecast expired: reload');
       },
       // Every settled load ends here, so a site waiting for its view's build opens now.
       onUrl(mode) { ops.writeUrl(mode); ops.openPendingSite(); },

@@ -124,8 +124,6 @@ export function createPreviewGeography(map: ScaffoldMap, theme: () => MapTheme, 
     get version() { return version; },
     destroy() {
       base = lines = null;
-      // The map may already be torn down by the time the page lifecycle ends.
-      if (typeof map.off !== 'function') return;
       map.off('movestart', onMoveStart);
       map.off('moveend', onMoveEnd);
       map.off('sourcedata', onData);

@@ -19,7 +19,6 @@ export function hazardGlyphs(factor: StarFactor | null, flags: number, hazard = 
   return glyphs;
 }
 
-
 /** How long the pointer rests on a cell before its hazard is asked for, so a sweep across a storm sends nothing. */
 const DWELL_MS = 120;
 const CACHE_SIZE = 256;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mapClockTimeZone } from '@av/client/timezone';
 import { createMap, createMapCamera, maplibregl } from './map-controller';
 
-vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(), Map: vi.fn(function () { return {}; }) }));
+vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(), AttributionControl: class {}, Map: vi.fn(function () { return { addControl() {} }; }) }));
 
 it('uses the bounded per-source tile cache on every memory class', () => {
   createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null });

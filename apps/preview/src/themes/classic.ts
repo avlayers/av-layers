@@ -5,9 +5,6 @@ import { stone } from './stone';
 export const classic: ThemeRecord<'classic'> = {
   id: 'classic',
   label: 'Classic Soaring',
-  chipLabel: 'Classic',
-  shortLabel: 'Classic',
-  summary: 'Shaded relief, 22-step lift',
   swatch: `linear-gradient(135deg, ${LIFT_COLORS[3]} 0%, ${LIFT_COLORS[7]} 35%, ${LIFT_COLORS[9]} 68%, ${LIFT_COLORS[13]} 100%)`,
   remap: false,
   darkChrome: false,
@@ -31,7 +28,7 @@ export const classic: ThemeRecord<'classic'> = {
     { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+ OVC` }
   ],
   rainLegend: [
-    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Dry halo + inner cuff' },
+    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Rain edge' },
     { color: 'repeating-linear-gradient(115deg, #f8fafc 0 2px, #0f172a 2px 4px)', label: 'Falling rain' },
     { color: 'rgba(15, 23, 42, 0.96)', label: '8+ mm/h squall' }
   ],

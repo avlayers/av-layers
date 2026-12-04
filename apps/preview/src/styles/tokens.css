@@ -47,7 +47,6 @@
   --av-marker: #f97316;
   /* The timeline playhead: the same orange in both themes. */
   --av-playhead: #f97316;
-  --av-ground: #8d969f;
   --av-alt: #60a5fa;
   --av-text-best: #16324f;
   --av-focus-inset: -2px;
@@ -133,7 +132,6 @@
   --av-focus: #60a5fa;
   --av-highlight: #f59e0b;
   --av-marker: #fbbf24;
-  --av-ground: #4b5868;
   --av-alt: #38bdf8;
   --av-text-best: #fde68a;
   --av-hazard: #ef4444;

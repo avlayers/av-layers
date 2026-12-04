@@ -29,7 +29,7 @@ export interface IsobarThemeTokens {
 }
 
 /** Rain cell edge strokes and the inner cuff drawn by the rain animation. */
-export interface RainEdgeTokens {
+interface RainEdgeTokens {
   readonly haloCasingColor: string;
   readonly dryHaloColor: string;
   readonly rimStrokeColor: string;
@@ -38,7 +38,7 @@ export interface RainEdgeTokens {
   readonly cuffMaxAlpha: number;
 }
 
-export interface CloudContourTokens {
+interface CloudContourTokens {
   readonly brokenColor: string;
   readonly overcastColor: string;
   readonly haloColor: string;
@@ -81,10 +81,6 @@ export interface BasemapTokens {
 export interface ThemeRecord<Id extends string = string> {
   readonly id: Id;
   readonly label: string;
-  /** Short name on the theme picker chip and tiles. */
-  readonly chipLabel: string;
-  readonly shortLabel: string;
-  readonly summary: string;
   readonly swatch: string;
   /** False draws lift tiles in the published server palette, unchanged. */
   readonly remap: boolean;
@@ -102,3 +98,6 @@ export interface ThemeRecord<Id extends string = string> {
   readonly rainLegend: readonly MiniScaleStop[];
   readonly basemap: BasemapTokens;
 }
+
+/** The theme tokens the sky channels (clouds, rain, isobars) paint with. */
+export type ChannelStyles = Pick<ThemeRecord, 'darkChrome' | 'cloudStyle' | 'cloudContours' | 'rainEdge' | 'isobar'>;

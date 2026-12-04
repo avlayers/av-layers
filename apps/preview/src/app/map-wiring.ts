@@ -81,6 +81,6 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.aborted() || ctx.mapFailed()) return;
     if (!ctx.startup.query.camera) ops.focusRegion(ctx.intent().model);
     writer.forecast({ mapReady: true });
-    live.seam?.markReady(); ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
+    ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
   });
 }

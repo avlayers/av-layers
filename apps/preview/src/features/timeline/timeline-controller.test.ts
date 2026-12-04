@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
-import { buildDayScale, coarseSpanFractions, dayHatchFractions, frameIndexForDayFraction, minuteToX, nearestFrameIndexForDay } from './day-scale';
+import { buildDayScale, coarseSpanFractions, dayHatchFractions, minuteToX, nearestFrameIndexForDay } from './day-scale';
 import { solarMinuteBounds, solarRibbonStops } from './solar-day';
 import { createCompactTimeline, type CompactTimelineOptions } from './timeline-controller';
 import type { TimelineFrame } from './timeline-model';
@@ -117,14 +117,13 @@ afterEach(() => { vi.useRealTimers(); });
 it('chooses the nearest frame on a target day and keeps ties stable', () => {
   expect(nearestFrameIndexForDay(hourFrames([3, 10, 16, 22]), [0, 1, 2, 3], 'UTC', 12, 0)).toBe(1);
   expect(nearestFrameIndexForDay(hourFrames([10, 14]), [0, 1], 'UTC', 12, 0)).toBe(0);
-  expect(frameIndexForDayFraction(frames, [0, 1, 2], 'UTC', 0.9)).toBe(1);
-  expect(frameIndexForDayFraction(frames, [0, 1, 2], 'UTC', 0.05)).toBe(2);
-  expect(frameIndexForDayFraction(frames, [], 'UTC', 0.5)).toBe(-1);
-  expect(frameIndexForDayFraction(frames, [0], 'UTC', Number.NaN)).toBe(-1);
+  expect(nearestFrameIndexForDay(frames, [0, 1, 2], 'UTC', 21, 36)).toBe(1);
+  expect(nearestFrameIndexForDay(frames, [0, 1, 2], 'UTC', 1, 12)).toBe(2);
+  expect(nearestFrameIndexForDay(frames, [], 'UTC', 12, 0)).toBe(-1);
 });
 it('snaps a coarse gap to the nearest frame and marks the span', () => {
   const hourly = hourFrames([12, 13, 14, 15, 18, 21]), indices = hourly.map((_, index) => index);
-  expect([(13 + 20 / 60) / 24, 16.5 / 24, 17.75 / 24].map(fraction => frameIndexForDayFraction(hourly, indices, 'UTC', fraction))).toEqual([1, 3, 4]);
+  expect([[13, 20], [16, 30], [17, 45]].map(([hour, minute]) => nearestFrameIndexForDay(hourly, indices, 'UTC', hour!, minute!))).toEqual([1, 3, 4]);
   expect(coarseSpanFractions(hourly, indices, 'UTC')).toEqual([{ start: 15 / 24, end: 18 / 24 }, { start: 18 / 24, end: 21 / 24 }]);
   expect(dayHatchFractions(hourly, indices, 'UTC')).toEqual([{ start: 0, end: 12 / 24 }, { start: 21 / 24, end: 1 }]);
   expect(coarseSpanFractions(frames, [0, 1], 'UTC')).toEqual([{ start: 18 / 24, end: 21 / 24 }]);

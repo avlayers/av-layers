@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { LIFT_COLORS } from '@av/contracts/layers';
 import { compositeBasemapStyle } from './basemap';
-import { resolveChannelStyles } from './channel-styles';
 import { themeLiftLegendColors } from '../../themes/palette';
 import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
 import { remapRgbaInPlace } from '../raster/tile-remap-core';
@@ -37,11 +36,10 @@ function remapHash(theme: MapTheme): string {
 
 function fingerprint(theme: MapTheme): unknown {
   const option = themeOption(theme);
-  const styles = resolveChannelStyles(theme);
   return {
     darkChrome: option.darkChrome,
     basemap: createHash('sha256').update(JSON.stringify(compositeBasemapStyle(theme))).digest('hex'),
-    channels: { cloudContours: styles.cloudContours, rainEdge: styles.rainEdge, isobar: styles.isobar },
+    channels: { cloudContours: option.cloudContours, rainEdge: option.rainEdge, isobar: option.isobar },
     liftStops: themeOption(theme).liftStops,
     legends: { lift: themeLiftLegendColors(theme), rain: themeOption(theme).rainLegend, cloud: themeOption(theme).cloudLegend },
     remap: { lift: remapHash(theme) }

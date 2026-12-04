@@ -66,10 +66,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
     timer = setTimeout(clearMarker, 2000);
   };
   const cameraStillNear = (target: [number, number], targetZoom: number): boolean => {
-    if (typeof map.getCenter !== 'function') return true;
     const center = map.getCenter();
-    const zoomOk = typeof map.getZoom !== 'function' || Math.abs(map.getZoom() - targetZoom) < 1e-2;
-    return zoomOk && Math.abs(center.lng - target[0]) < 1e-4 && Math.abs(center.lat - target[1]) < 1e-4;
+    return Math.abs(map.getZoom() - targetZoom) < 1e-2 && Math.abs(center.lng - target[0]) < 1e-4 && Math.abs(center.lat - target[1]) < 1e-4;
   };
 
   function locate(): void {

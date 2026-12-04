@@ -1,7 +1,8 @@
 import { IconLayer } from '@deck.gl/layers';
-import { windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
+import { windFromComponents, windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
 import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
+import { MAX_LAT, tileLat, worldY } from '../map/mercator';
 import { DISPLAY_KNOTS_PER_MPS, displayedWindSpeed, type WindSpeedSystem } from '@av/contracts/units';
 import { encodeWindByte } from '@av/contracts/wind-data';
 import type { Map } from 'maplibre-gl';
@@ -23,7 +24,7 @@ interface BarbWindow {
   readonly north: number;
 }
 
-const MAX_LAT = 85.05112878, DEG = Math.PI / 180, DISPLAY_BYTES = 8 * 1024 * 1024, FALLBACK_GRID_SIZE = 128;
+const DISPLAY_BYTES = 8 * 1024 * 1024, FALLBACK_GRID_SIZE = 128;
 const PREMULT_PARAMS = {
   depthWriteEnabled: false,
   depthCompare: 'always' as const,
@@ -37,8 +38,6 @@ const ATLAS_SAMPLER = { magFilter: 'linear' as const, minFilter: 'linear' as con
 
 const valid = (sample: ReturnType<WindField['sample']>): sample is { u: number; v: number; status: number } =>
   (sample.status & STATUS_MASK) === STATUS_VALID && sample.u !== null && sample.v !== null && Number.isFinite(sample.u) && Number.isFinite(sample.v);
-const worldY = (lat: number, size: number) => (1 - Math.asinh(Math.tan(Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * DEG)) / Math.PI) * size / 2;
-const latitude = (y: number, size: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / size))) / DEG;
 const worldShift = (bounds: readonly [number, number, number, number], centerLon: number) =>
   bounds[2] - bounds[0] >= 359 ? 0 : 360 * Math.round((centerLon - (bounds[0] + bounds[2]) * 0.5) / 360);
 
@@ -155,11 +154,11 @@ export class WindDeck {
 
   private readonly ensureAttached = (): void => {
     if (this.destroyed || !this.attached || !this.deck.interleaved) return;
-    if (!this.map.isStyleLoaded?.()) return;
+    if (!this.map.isStyleLoaded()) return;
     const beforeId = windInsertBefore(this.map);
     const groupId = beforeId ? `deck-maplibre-layer-group-before:${beforeId}` : 'deck-maplibre-layer-group-last';
     const hasContent = this.options.visible && !!(this.prepared || this.field);
-    if (hasContent && !this.map.getLayer?.(groupId) && !this.map.getLayer?.('deck-maplibre-layer-group-last')) {
+    if (hasContent && !this.map.getLayer(groupId) && !this.map.getLayer('deck-maplibre-layer-group-last')) {
       this.renderedEmpty = false;
       this.render();
     }
@@ -419,15 +418,14 @@ export class WindDeck {
     const stride = Math.max(1, Math.ceil(Math.sqrt(Math.max(0, x1 - x0 + 1) * Math.max(0, y1 - y0 + 1) / 5000)));
     const features: BarbFeature[] = [];
     for (let y = Math.ceil(y0 / stride) * stride; y <= y1; y += stride) for (let x = Math.ceil(x0 / stride) * stride; x <= x1; x += stride) {
-      const lon = (x * step + 16) / size * 360 - 180, lat = latitude(y * step + 16, size), sample = this.field.sample(lat, lon);
+      const lon = (x * step + 16) / size * 360 - 180, lat = tileLat(y * step + 16, size), sample = this.field.sample(lat, lon);
       if (!valid(sample)) continue;
-      const speed = Math.hypot(sample.u, sample.v), speedText = displayedWindSpeed(speed, this.options.units);
-      if (speedText === null || !Number.isFinite(speed)) continue;
+      const { speedMps: speed, directionDeg } = windFromComponents(sample.u, sample.v), speedText = speed === null ? null : displayedWindSpeed(speed, this.options.units);
+      if (speed === null || speedText === null) continue;
       const icon = this.atlas.key(speed * DISPLAY_KNOTS_PER_MPS, lat < 0);
       if (!icon) continue;
-      const direction = (Math.atan2(-sample.u, -sample.v) * 180 / Math.PI + 360) % 360;
       const text = icon === CALM_BARB_KEY ? '' : this.atlas.labelKey(String(speedText));
-      features.push({ position: [lon, lat], icon, angle: direction, text, dynamic: icon.startsWith('d') });
+      features.push({ position: [lon, lat], icon, angle: directionDeg ?? 0, text, dynamic: icon.startsWith('d') });
     }
     this.atlas.flushLabels();
     return features;

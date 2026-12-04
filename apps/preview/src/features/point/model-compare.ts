@@ -136,7 +136,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       const point = options.point();
       if (!point || !days.length) {
         controller?.abort(); controller = null; request = null; rows = [];
-        body!.replaceChildren(element('p', 'Pick a point.', 'model-compare-note'));
+        body!.replaceChildren(element('p', 'Pick a point', 'model-compare-note'));
         return;
       }
       const current = options.builds();
