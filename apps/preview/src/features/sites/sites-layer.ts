@@ -234,14 +234,14 @@ export class SitesChannel implements MapChannel {
       if (fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat])) continue;
       const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M);
       // Unsampled launches, and those without the wind aloft, are tried again on the next refit.
-      if (ground) fits.set(id, launchFit(site, ground, aloft));
+      const fit = ground && launchFit(site, ground, aloft);
+      // Within an hour only a changed fit is written; a fresh hour writes them all below.
+      if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) this.write(id, fit); }
       if (ground && !aloft) this.partial.add(id); else this.partial.delete(id);
     }
-    if (fresh && wind && !fits.size) return;
-    if (fresh) {
-      for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
-      this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame };
-    }
+    if (!fresh || wind && !fits.size) return;
+    for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
+    this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame };
     for (const [id, fit] of fits) this.write(id, fit);
   };
 
