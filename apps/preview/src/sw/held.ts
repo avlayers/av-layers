@@ -33,6 +33,8 @@ const notFound = (): Response => new Response(JSON.stringify({ type: 'urn:windy-
 
 /** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;
+/** The wait while the run served is one still downloading: longer, since its listing may be an older run's, and shorter than the app's own 15 s limit so the stored copy still answers a weak signal. */
+const BEGUN_WAIT_MS = 10_000;
 
 interface HeldResponder {
   /** Whether `respond` may answer `url`. False costs nothing: the request goes to the network untouched. */
@@ -68,16 +70,15 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Map(); });
 
   /**
-   * `request` from the network within `DISCOVERY_WAIT_MS`; `stored` when it fails, takes longer, answers 5xx,
+   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 5xx,
    * or its host failed within the last `NETWORK_DOWN_MS`. A slow answer is no failure: the next request tries again.
-   * Not `quick`, the network has all the time it takes: a run still downloading is no better answer than a slow one.
    */
-  async function network(request: Request, stored: () => Promise<Response>, quick = true): Promise<Response> {
+  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS): Promise<Response> {
     const host = new URL(request.url).origin;
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
     let timedOut = false;
-    const timer = quick ? setTimeout(() => { timedOut = true; controller.abort(); }, DISCOVERY_WAIT_MS) : undefined, abort = () => controller.abort();
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, wait), abort = () => controller.abort();
     request.signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
@@ -115,10 +116,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     async respond(request, url) {
       await loading;
       const item = target(url), state = held!;
-      if (item?.type === 'catalog' && state.latest.size) return network(request, catalog, [...state.latest.values()].every(build => build.held));
+      if (item?.type === 'catalog' && state.latest.size) return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (build && build.expiresAtMs > now()) return network(request, async () => (await cached(build, url)) ?? notFound(), build.held);
+        if (build && build.expiresAtMs > now()) return network(request, async () => (await cached(build, url)) ?? notFound(), build.held ? undefined : BEGUN_WAIT_MS);
       }
       const build = item && 'buildId' in item ? state.builds.get(item.buildId) : undefined;
       if (!build || !item) return deps.fetch(request);

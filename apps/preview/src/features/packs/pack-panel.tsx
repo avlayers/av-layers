@@ -1,4 +1,4 @@
-import { effect, signal, type Signal } from '@preact/signals';
+import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
 import type { GeographicBounds } from '@av/contracts/geometry';
@@ -269,7 +269,9 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const controller = estimating = new AbortController();
     timer = setTimeout(() => { packs.estimate(next, controller.signal).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
   };
-  const stopDrawing = effect(() => { void packs.state.value.packs; void pending.value; void picked.value; draw(); });
+  // Only a change of the list redraws the map: progress changes the state ten times a second, and a repaint of the map for each starves the download.
+  const stored = computed(() => packs.state.value.packs);
+  const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; draw(); });
 
   function show(next: boolean): void {
     if (open === next) return;

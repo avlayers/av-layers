@@ -228,9 +228,14 @@ it('serves the stored part of a run still downloading to a model with no whole r
   const begun = await heldBuilds(db);
   expect([...begun.builds.keys()]).toEqual(['build-a', 'build-b']);
   expect(begun.latest.get('gfs')?.buildId).toBe('build-a');
-  // A slow network is waited for while the only run is one still downloading: its listing is no better answer.
-  vi.useFakeTimers();
-  const slow = responder((async () => { await new Promise(resolve => setTimeout(resolve, 10_000)); return Response.json({ models: [] }); }) as typeof fetch), answer = get(slow, `${API}/v1/catalog`);
+  // A slow network is waited for longer while the run served is one still downloading, and the stored catalog answers before the app gives up.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const slow = (ms: number) => responder((async (_input: RequestInfo | URL, init?: RequestInit) => { await new Promise((resolve, reject) => { setTimeout(resolve, ms); init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }); return Response.json({ models: [] }); }) as typeof fetch);
+  const near = slow(8_000), far = slow(60_000);
+  // The registry is read before the clock is moved: the requests then start their waits at once.
+  await near.refresh(); await far.refresh();
+  const waited = get(near, `${API}/v1/catalog`), given = get(far, `${API}/v1/catalog`);
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(await (await answer).json()).toEqual({ models: [] });
+  expect(await (await waited).json()).toEqual({ models: [] });
+  expect(((await (await given).json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
 });
