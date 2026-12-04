@@ -209,14 +209,30 @@ it('frees the map of a deleted area at once, and keeps what the other area share
   expect(packMap((await db.get('packs', near.id))!)).toBe(true);
 });
 
-it('throws the failure of the planner\'s data, not the stop it caused', async () => {
-  const net = network({ buildId: A, status: url => url.includes('/route-pack?') ? 503 : undefined }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  try {
-    const result = syncPack(deps(net.fetchImpl), pack.id, live).then(() => 'stored', (error: Error) => error.message);
-    for (let turn = 0; turn < 200; turn++) await vi.advanceTimersByTimeAsync(1_000);
-    expect(await result).toContain('503');
-  } finally { vi.useRealTimers(); }
+it('throws the failure that stopped a run, whichever part met it, and stops the other part', async () => {
+  // The planner's data fails while the forecast hours are in flight, and the reverse.
+  for (const [failing, other] of [['/route-pack?', '/pack?'], ['/pack?', '/route-pack?']] as const) {
+    const net = network({ buildId: A });
+    let release = () => {}, asked = 0;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes(failing)) { await held; throw new PackQuotaError('full'); }
+      // The other part is in flight when the failure comes, and asks for nothing after it.
+      if (url.includes(other) && ++asked === 1) release();
+      return net.fetchImpl(input, init);
+    }) as typeof fetch;
+    const pack = await createPack(db, { id: `alps${failing.length}`, name: 'Alps', bounds: BOUNDS }, NOW);
+    await expect(syncPack(deps(fetchImpl), pack.id, live)).rejects.toBeInstanceOf(PackQuotaError);
+    const total = net.seen.filter(url => url.includes(other)).length;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(net.seen.filter(url => url.includes(other)).length).toBe(total);
+    await deletePack(deps(net.fetchImpl), pack.id);
+  }
+  // A cancel is thrown as the cancel.
+  const cancel = new AbortController(), net = network({ buildId: A }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => { if (String(input).includes('/pack?')) cancel.abort(new DOMException('stopped', 'AbortError')); return net.fetchImpl(input, init); }) as typeof fetch;
+  await expect(syncPack(deps(fetchImpl), pack.id, cancel.signal)).rejects.toThrow('stopped');
 }, 20_000);
 
 it('stops every lane on the first failure', async () => {

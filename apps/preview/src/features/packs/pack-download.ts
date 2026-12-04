@@ -16,7 +16,7 @@ const PACK_MODELS = 3;
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput, to the count past which
  * production gained nothing (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
-/** The planner's data takes few lanes beside the forecast's: each of its requests is one storage read. OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
+/** The planner's data takes few lanes beside the forecast's, which matter more. OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
 const API_LANES = { min: 6, max: 12 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
@@ -304,16 +304,24 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       } });
     }
   }
-  // The first failure of either stops both.
-  const both = new AbortController(), stop = () => both.abort(signal.reason), run = async (item: typeof work[number], lane: AbortSignal) => { await item.run(lane); for (let count = item.steps; count > 0; count--) step(); };
+  // The first failure of either stops both at once, and is the one thrown.
+  const both = new AbortController(), stop = () => both.abort(signal.reason), taken = new Set<unknown>();
+  let failure: { error: unknown } | undefined;
+  const run = async (item: typeof work[number], lane: AbortSignal) => {
+    // The planner's data is offered to two pools: each piece runs once.
+    if (taken.has(item)) return;
+    taken.add(item);
+    try { await item.run(lane); } catch (error) { failure ??= { error }; both.abort(); throw error; }
+    for (let count = item.steps; count > 0; count--) step();
+  };
+  const lanes = { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) };
   signal.addEventListener('abort', stop);
   if (signal.aborted) stop();
   try {
-    const ended = await Promise.allSettled([pool(work, { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) }, both.signal, run), pool(beside, EXTRA_LANES, both.signal, run)].map(done => done.catch((error: unknown) => { both.abort(); throw error; })));
+    // Once the forecast hours are stored their lanes take what is left of the planner's data, so it never holds a run back.
+    await Promise.allSettled([pool(work, lanes, both.signal, run).then(() => pool(beside, lanes, both.signal, run)), pool(beside, EXTRA_LANES, both.signal, run)]);
     signal.throwIfAborted();
-    // The failure itself, not the abort it caused in the other pool.
-    const failed = ended.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failed.length) throw (failed.find(result => (result.reason as { name?: string } | undefined)?.name !== 'AbortError') ?? failed[0]!).reason;
+    if (failure) throw failure.error;
   } finally { signal.removeEventListener('abort', stop); }
 }
 
