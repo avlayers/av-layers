@@ -211,7 +211,6 @@ export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...f
  * every chunk against its frame's checksums.
  */
 export const frameLayoutSchema = z.strictObject(frameShape(shard.pick({ bytes: true, count: true }))).refine(...fieldsNeedV5);
-export type WindData = z.infer<typeof windDataSchema>;
 export type WindFrame = z.infer<typeof windFrameSchema>;
 export type FrameLayout = z.infer<typeof frameLayoutSchema>;
 

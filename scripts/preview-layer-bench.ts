@@ -334,7 +334,7 @@ try {
         } }
       ]
     });
-    const probeIds = ['@av/client', '@av/client/dom', '@av/client/wind', '@av/contracts', '@av/contracts/wind-data', '@av/forecast/wind', '@av/soaring'];
+    const probeIds = ['@av/client', '@av/client/wind', '@av/contracts', '@av/contracts/wind-data', '@av/forecast/wind', '@av/soaring'];
     const probes: { id: string; resolved: string; sha256: string }[] = [];
     for (const id of probeIds) {
       const hit = await vite.pluginContainer.resolveId(id);

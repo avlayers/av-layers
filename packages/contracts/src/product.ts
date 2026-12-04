@@ -11,7 +11,6 @@ const capabilitiesSchema = z.object({
 }).strict().readonly();
 export type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
 export type VerticalCoordinateKind = ProductCapabilities['verticalCoordinate'];
-export type DaylightFramePolicy = ProductCapabilities['daylightFrames'];
 
 export { RESOLUTION_TIERS } from './format.js';
 export type ResolutionTier = (typeof RESOLUTION_TIERS)[number];

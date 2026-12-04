@@ -3,11 +3,9 @@ import { KNOTS_PER_MPS, KPH_PER_MPS, MPH_PER_MPS, windSpeedUnitLabel, type WindS
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
-import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
-import { AUTO_MODEL_ID } from './client-auto.js';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
 export { layerRasterMaxZoom };
@@ -244,12 +242,6 @@ export function samePoint(a: GeoPoint | null | undefined, b: GeoPoint | null | u
   return Math.abs(a.lat - b.lat) <= 1e-9 && Math.abs(a.lon - b.lon) <= 1e-9;
 }
 
-export function coverageSummaryText(build: PinnedBuild): string {
-  const manifest = build.manifest;
-  const ids = manifest.surfaces.map(surface => surface.coverage.id).join(', ');
-  return `Coverage ${ids}: ${manifest.descriptors.coverageDescription}`;
-}
-
 function layerSurface(manifest: ManifestV5, layer: LayerId) {
   const surface = manifest.surfaces.find(surface => surface.layers.includes(layer));
   if (!surface) throw new Error(`No surface owns ${layer}`);
@@ -339,9 +331,9 @@ export function seriesTable(payload: { frames: readonly FrameSample[] }, layers:
   };
 }
 
-export const DEFAULT_OPACITY = 0.5;
-export const OVERLAY_SOURCE_ID = 'av-overlay';
-export const OVERLAY_LAYER_ID = 'av-overlay-raster';
+const DEFAULT_OPACITY = 0.5;
+const OVERLAY_SOURCE_ID = 'av-overlay';
+const OVERLAY_LAYER_ID = 'av-overlay-raster';
 
 export interface PreviewRasterSource {
   type: 'raster';
@@ -507,10 +499,6 @@ export function previewRasterSource(template: string | undefined, frame: string,
   };
 }
 
-export function previewRasterSourceKey(source: PreviewRasterSource): string {
-  return JSON.stringify(source);
-}
-
 export function previewRasterLayer(opacity = DEFAULT_OPACITY): PreviewRasterLayer {
   return {
     id: OVERLAY_LAYER_ID,
@@ -521,15 +509,4 @@ export function previewRasterLayer(opacity = DEFAULT_OPACITY): PreviewRasterLaye
       'raster-fade-duration': 0
     }
   };
-}
-
-export function populateModelOptions(select: { add(option: unknown): void }): void {
-  const OptionCtor = (globalThis as { Option?: new (text: string, value: string) => { disabled: boolean } }).Option;
-  if (!OptionCtor) throw new Error('Global Option constructor is not available');
-  for (const { label, modelId } of MODEL_OPTIONS) {
-    const option = new OptionCtor(label, modelId);
-    option.disabled = false;
-    select.add(option);
-  }
-  select.add(new OptionCtor('Auto', AUTO_MODEL_ID));
 }

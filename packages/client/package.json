@@ -7,7 +7,6 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./dom": "./src/dom.ts",
     "./timezone": "./src/client-timezone.ts",
     "./wind": "./src/client-wind.ts"
   },
