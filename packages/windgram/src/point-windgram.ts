@@ -2,6 +2,8 @@
 
 import {
   formatMapLiftCell,
+  formatPlaceTime,
+  formatPointMapTimes,
   hasNativeProfiles,
   pointLiftExpectation,
   pointMapLift,
@@ -11,7 +13,7 @@ import {
   type PointFrame,
   type UnitSystem,
 } from '@av/client';
-import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
+import { formatSitePlaceTime, timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { adoptPanelStyles } from './panel-dom.ts';
@@ -23,7 +25,6 @@ import {
   type Calendar,
   type DayHour,
 } from './point-calendar.ts';
-import { formatSplitClocks } from './point-clocks.ts';
 import { createPointDataSource, type PointWindgramInput } from './point-data.ts';
 import { buildPointPanel } from './point-panel-dom.ts';
 import {
@@ -41,6 +42,34 @@ import { renderWindgramKey } from './windgram-key.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
+
+/** Point and map valid-time label shown when the chart hour differs from the map hour. */
+function formatSplitClocks(
+  point: GeoPoint,
+  explicitTimeZone: string | undefined,
+  isUtcFallback: boolean,
+  pointValidTime: string | null,
+  pointOffsetMinutes: number,
+  mapValidTime: string | null,
+  mapOffsetMinutes: number,
+): string {
+  if (!pointValidTime) return 'Point time unavailable';
+  if (!isUtcFallback) {
+    return formatPointMapTimes(
+      { validTime: pointValidTime, offsetMinutes: pointOffsetMinutes },
+      mapValidTime ? { validTime: mapValidTime, offsetMinutes: mapOffsetMinutes } : null,
+    );
+  }
+  const pointMs = Date.parse(pointValidTime);
+  const pointStamp = formatSitePlaceTime(pointMs, point, 'stamp', explicitTimeZone);
+  if (!mapValidTime) return `Point: ${pointStamp} · Map: unavailable`;
+  const mapMs = Date.parse(mapValidTime);
+  if (pointMs === mapMs && mapOffsetMinutes === 0) return pointStamp;
+  const mapStamp = mapOffsetMinutes === 0
+    ? formatSitePlaceTime(mapMs, point, 'stamp', explicitTimeZone)
+    : formatPlaceTime(mapMs, mapOffsetMinutes, 'stamp');
+  return `Point: ${pointStamp} · Map: ${mapStamp}`;
+}
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */
 export interface PointCompareView {
