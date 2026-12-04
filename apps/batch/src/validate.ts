@@ -20,7 +20,6 @@ import { verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js'
 import type { ObjectStorage } from './storage.js';
 import { runConcurrent } from './concurrent.js';
 import { LRUCache } from 'lru-cache';
-export { runConcurrent } from './concurrent.js';
 
 
 /** An in-process validation result, never a serialized trust token. Upload still rechecks each file. */

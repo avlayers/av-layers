@@ -20,6 +20,7 @@ import {
 } from './fields.js';
 import { decodeSplitGribFieldAsync, MAX_REGION_DECODE_POINTS, type DecodedSplitGribField } from './grib.js';
 import { createAuxiliaryTargets, type NormalizedFrameTarget } from '../provider.js';
+import { runConcurrent } from '../concurrent.js';
 import type { AuxSurfaceId, AuxLevelId, AuxField } from '@av/forecast/inputs';
 import { prepareNativeMapping } from './native-grid.js';
 
@@ -91,31 +92,6 @@ interface SplitGribStaticGeometryCache {
   readonly receipts: readonly SplitGribObjectReceipt[];
 }
 
-
-async function mapConcurrent<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  fn: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  let failed = false, failure: unknown;
-  const worker = async (): Promise<void> => {
-    while (!failed && nextIndex < items.length) {
-      const current = nextIndex;
-      nextIndex += 1;
-      try { results[current] = await fn(items[current]!); }
-      catch (error) { if (!failed) { failed = true; failure = error; } }
-    }
-  };
-  const workers = Array.from(
-    { length: Math.min(concurrency, items.length) },
-    () => worker()
-  );
-  await Promise.all(workers);
-  if (failed) throw failure;
-  return results;
-}
 
 class InvalidSplitGribResponse extends Error {}
 
@@ -542,7 +518,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
           receipts: [...mappingReceipts, hsurfRes.receipt]
         };
       }
-      const hhlResults = await mapConcurrent(source.halfLevels, concurrency, level =>
+      const hhlResults = await runConcurrent(source.halfLevels, concurrency, level =>
         loadDecodedField(source.fields.halfLevelHeight!, 0, level)
       );
       const halfMap = new Map<number, DecodedSplitGribField>();
@@ -632,7 +608,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       ...auxiliaryRequests,
       ...halfLevelRequests
     ];
-    const fields = await mapConcurrent(requests, concurrency, request => {
+    const fields = await runConcurrent(requests, concurrency, request => {
       const isStatisticalWindow = ((request.field === source.fields.sensibleHeatFlux || request.field === source.fields.latentHeatFlux) && !instantaneousFluxes) || request.field === precipitationField;
       if (isStatisticalWindow && (request.hour === previousHour || retainCompanion)) {
         return getFluxField(request.field, request.hour);
