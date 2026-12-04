@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { GeographicBounds } from '@av/contracts/geometry';
 
-/** One model's run inside a pack. The worker serves it once `held` is set, which happens when every map chunk is stored. */
+/** One model's run inside a pack. `held` is set when every map chunk is stored; until then the worker serves it only to a model with no whole run (`heldBuilds`). */
 export interface PackBuild {
   readonly model: string;
   readonly buildId: string;
@@ -192,7 +192,10 @@ function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<
   }));
 }
 
-/** Held runs by build id, and the run of each model the device serves. */
+/**
+ * Runs the worker answers for, by build id, and the run of each model the device serves. A model with no whole run
+ * is served the newest run a download has begun: what is stored of it draws without a connection, hour by hour.
+ */
 export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild> }> {
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), packs = await db.getAll('packs'), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
@@ -200,6 +203,10 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
     builds.set(build.buildId, build);
     if (served.get(build.model) === build.buildId) latest.set(build.model, build);
   }
+  // Of runs begun, the newest cycle.
+  const begun = new Map<string, PackBuild>();
+  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.expiresAtMs > now && !latest.has(build.model) && (begun.get(build.model)?.cycle ?? '') < build.cycle) begun.set(build.model, build);
+  for (const build of begun.values()) { builds.set(build.buildId, build); latest.set(build.model, build); }
   return { builds, latest };
 }
 

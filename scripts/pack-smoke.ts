@@ -114,6 +114,19 @@ try {
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
   check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-offline.png') });
+  // A download that stopped half way: the run is not whole, and what is stored of it still draws.
+  const hold = (held: boolean) => page.evaluate(async held => {
+    const open = indexedDB.open('av-packs');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
+    const tx = db.transaction('packs', 'readwrite'), all = await new Promise<Array<{ builds: Array<{ held: boolean }> }>>(resolve => { const request = tx.objectStore('packs').getAll(); request.onsuccess = () => resolve(request.result); });
+    for (const pack of all) tx.objectStore('packs').put({ ...pack, builds: pack.builds.map(build => ({ ...build, held })) });
+    await new Promise(resolve => { tx.oncomplete = resolve; });
+    db.close();
+  }, held);
+  await hold(false);
+  await page.reload();
+  check('an unfinished download draws offline', stored && await presented(page).then(() => true, () => false));
+  await hold(true);
   await context.setOffline(false);
 
   // A saved launch asks for a pack of its own on every load: switched off, it gets none.

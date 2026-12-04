@@ -110,8 +110,9 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   const { fetchImpl, seen } = network({ buildId: A, fail: url => url.includes('/lift-') && seen.filter(item => item.includes('/pack?')).length > 3 });
   const env = deps(fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
-  // Nothing is servable until every chunk is stored.
-  expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
+  // The stored part is served, as a run not yet whole, and the catalog is stored for it.
+  expect([...(await heldBuilds(db, NOW)).builds.values()].map(build => build.held)).toEqual([false]);
+  expect(await db.get('meta', 'catalog')).toBeDefined();
   const before = seen.length, first = new Set(seen);
   const resumed = network({ buildId: A }), progress: number[] = [];
   const done = await syncPack({ ...env, fetch: resumed.fetchImpl }, pack.id, live, ({ done: count, total }) => progress.push(count / total));
@@ -218,7 +219,7 @@ it('takes the worker\'s own 404 for a failure, never for a chunk the API lacks',
   const answered = (async (input: RequestInfo | URL, init?: RequestInit) => /[/=,]fine[/:]/.test(String(input)) ? new Response(null, { status: 404, headers: { 'x-av-miss': '1' } }) : net.fetchImpl(input, init)) as typeof fetch;
   const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(deps(answered), pack.id, live)).rejects.toThrow('Failed to fetch');
-  expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
+  expect([...(await heldBuilds(db, NOW)).builds.values()].some(build => build.held)).toBe(false);
 });
 
 it('stores the forecast of a launch inside the pack, and the worker answers any page of it', async () => {

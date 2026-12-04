@@ -358,6 +358,9 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored.
   await save(current => [...current.filter(build => build.held), ...plans.map(plan => plan.build).filter(build => !current.some(held => held.held && held.buildId === build.buildId))]);
+  // A first download that stops half way still opens without a connection: the worker needs the catalog and the run's listing now.
+  if (plans.length && (await deps.store.get('meta', 'catalog')) === undefined) await deps.store.put('meta', text, 'catalog');
+  announce();
   try {
     const points = pack.points ?? [];
     // A basemap host that does not answer costs only the map under the forecasts: they download, then the failure is thrown.

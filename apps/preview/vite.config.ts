@@ -95,8 +95,8 @@ function serviceWorker(): Plugin {
   };
 }
 
-/** gzip budget for the service worker script. */
-const SW_BUDGET_BYTES = 8_900;
+/** gzip budget for the service worker script. Measured 8,931 B with unfinished runs served offline. */
+const SW_BUDGET_BYTES = 8_950;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',

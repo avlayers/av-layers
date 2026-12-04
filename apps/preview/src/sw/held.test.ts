@@ -199,3 +199,22 @@ it('does not take a slow answer for a dead network', async () => {
   await vi.advanceTimersByTimeAsync(4_000);
   await second;
 });
+
+it('serves the stored part of a run still downloading to a model with no whole run, and never beside one', async () => {
+  await db.put('packs', pack([build({ held: false })]));
+  await db.put('meta', JSON.stringify({ models: [{ model: 'gfs' }] }), 'catalog');
+  const held = responder(offline);
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+  expect(new Uint8Array(await (await get(held, `${RUN}/data/f000/lift-2/5`)).arrayBuffer())).toEqual(chunk(5));
+  // An hour not yet stored reads as the API's 404, and the catalog names the run.
+  expect((await get(held, `${RUN}/data/f001/lift-2/5`)).status).toBe(404);
+  expect(((await (await get(held, `${API}/v1/catalog`)).json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
+  // A whole run of the model is served alone: the refresh downloading beside it waits until it is whole.
+  await db.put('packs', pack([build(), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z', held: false })]));
+  const state = await heldBuilds(db);
+  expect([...state.builds.keys()]).toEqual(['build-a']);
+  expect(state.latest.get('gfs')?.buildId).toBe('build-a');
+  // Of two runs begun, the newer cycle; an expired one is no run.
+  await db.put('packs', pack([build({ held: false }), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z', held: false }), build({ buildId: 'build-c', cycle: '2026-12-04T00:00:00.000Z', held: false, expiresAtMs: 1 })]));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-b');
+});
