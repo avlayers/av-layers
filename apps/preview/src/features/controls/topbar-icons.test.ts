@@ -12,20 +12,8 @@ import { LAYER_IDS } from '@av/contracts/layers';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { fieldButton } from '../../layers/channels';
 import { layerRecord, scalarLayer } from '../../layers/registry';
-import { resolveChannelStyles } from '../map/channel-styles';
-import { MAP_THEMES, THEME_OPTIONS } from '../../themes/registry';
 
 describe('topbar icon controls, model km resolution badges & composable per-channel style resolution', () => {
-  it('defines compact unnumbered labels and chip names for all 8 soaring map styles', () => {
-    expect(THEME_OPTIONS).toHaveLength(MAP_THEMES.length);
-    for (const option of THEME_OPTIONS) {
-      expect(option.label).not.toMatch(/^\d+\s*·/);
-      expect(option.summary.length).toBeGreaterThan(0);
-      expect(option.chipLabel.length).toBeGreaterThan(2);
-      expect(option.chipLabel.length).toBeLessThanOrEqual(10);
-    }
-  });
-
   it('computes approximate horizontal resolution in km for every configured NWP model', () => {
     expect(modelApproxKm('gfs')).toBe(28);
     expect(formatModelResolutionKm('gfs')).toBe('28 km');
@@ -43,12 +31,6 @@ describe('topbar icon controls, model km resolution badges & composable per-chan
     }
   });
 
-  it('binds the cloud style to the theme', () => {
-    expect(resolveChannelStyles('classic').cloudStyle).toBe('sunlit-veil');
-    expect(resolveChannelStyles('stone').cloudStyle).toBe('sunlit-veil');
-    expect(resolveChannelStyles('slate').cloudStyle).toBe('satellite-ir');
-    expect(resolveChannelStyles('chart').cloudStyle).toBe('nephanalysis');
-  });
 });
 
 it('gives Lift and every field layer a Field button glyph and hover copy', () => {

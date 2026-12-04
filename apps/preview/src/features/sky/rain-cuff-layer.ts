@@ -1,8 +1,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
-import type { ResolvedChannelStyles } from '../map/channel-styles';
 import type { PrecipField } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
+import type { ChannelStyles } from '../../themes/theme';
 import {
   isBitmapPendingOnImageSource,
   OwnedImageBitmapRetirer,
@@ -41,7 +41,7 @@ export class RainCuffLayer {
 
   constructor(private readonly map: MapLibreMap) {}
 
-  paint(field: PrecipField, styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  paint(field: PrecipField, styles: ChannelStyles, opacity: number, visible: boolean): void {
     const canvas = this.canvas ??= new OffscreenCanvas(field.cols, field.rows);
 
     const cuffKey = `${field.key}:${styles.rainEdge.cuffRgb.join(',')}:${styles.rainEdge.cuffMaxAlpha}`;

@@ -4,9 +4,6 @@ import { MAX_LIFT_M, type ThemeRecord } from './theme';
 export const slate: ThemeRecord<'slate'> = {
   id: 'slate',
   label: 'Dark Slate Radar',
-  chipLabel: 'Slate',
-  shortLabel: 'Dark Slate',
-  summary: 'Dark relief, gold lift',
   swatch: 'linear-gradient(135deg, #1b222c 0%, #c67e2a 55%, #38bdf8 100%)',
   remap: true,
   darkChrome: true,

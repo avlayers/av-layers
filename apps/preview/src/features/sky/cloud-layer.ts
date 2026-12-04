@@ -1,7 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
-import type { ResolvedChannelStyles } from '../map/channel-styles';
-import type { CloudStyleId } from '../../themes/theme';
+import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
 import { contourLines, type GeoPt } from './contours';
 import {
   cloudRasterBeforeId,
@@ -285,7 +284,7 @@ export class CloudLayerController {
     this.canvas = supported ? new OffscreenCanvas(CLOUD_CANVAS_W, CLOUD_CANVAS_H) : null;
   }
 
-  paint(field: SynopticField, styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  paint(field: SynopticField, styles: ChannelStyles, opacity: number, visible: boolean): void {
     if (!this.canvas || !field.hasClouds) {
       this.syncVisibilityAndStyle(styles, opacity, false);
       return;
@@ -351,7 +350,7 @@ export class CloudLayerController {
     this.syncVisibilityAndStyle(styles, opacity, visible);
   }
 
-  syncVisibilityAndStyle(styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  syncVisibilityAndStyle(styles: ChannelStyles, opacity: number, visible: boolean): void {
     const effOpacity = this.effectiveOpacity(opacity, visible);
     const cc = styles.cloudContours;
     const isNeph = styles.cloudStyle === 'nephanalysis';
@@ -409,7 +408,7 @@ export class CloudLayerController {
     return clampOpacity((0.56 + opacity * 0.44) * this.fade);
   }
 
-  private paintContours(field: SynopticField, styles: ResolvedChannelStyles, visible: boolean): void {
+  private paintContours(field: SynopticField, styles: ChannelStyles, visible: boolean): void {
     const contourKey = field.id;
     let geo = this.contours.get(contourKey);
     if (geo) {

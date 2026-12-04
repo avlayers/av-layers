@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity } from '@av/client';
-import { rainContourStrokePair, type ResolvedChannelStyles } from '../map/channel-styles';
+import type { ChannelStyles } from '../../themes/theme';
 import type { PrecipField } from './precip-field';
 import { buildRainContourGeoJson, type RainContourGeoJson } from './rain-contours';
 import { weatherContourBeforeId } from './sky-layer-order';
@@ -23,7 +23,7 @@ export class RainContourLayer {
 
   constructor(private readonly map: MapLibreMap) {}
 
-  paint(field: PrecipField, styles: ResolvedChannelStyles, visible: boolean): void {
+  paint(field: PrecipField, styles: ChannelStyles, visible: boolean): void {
     const contourKey = field.key;
 
     let geo = this.cache.get(contourKey);
@@ -92,7 +92,7 @@ export class RainContourLayer {
     }, beforeId);
   }
 
-  syncStyle(styles: ResolvedChannelStyles, opacity: number, visible: boolean): void {
+  syncStyle(styles: ChannelStyles, opacity: number, visible: boolean): void {
     const hasHaloLayer = Boolean(this.map.getLayer(RAIN_CONTOUR_HALO_ID));
     const re = styles.rainEdge;
     const { haloColor, showerColor } = rainContourStrokePair(styles);
@@ -135,4 +135,10 @@ export class RainContourLayer {
     }
     this.cache.clear();
   }
+}
+
+/** Outer halo casing and inner perimeter stroke colours for rain cell edges. */
+export function rainContourStrokePair(styles: ChannelStyles): { readonly haloColor: string; readonly showerColor: string } {
+  const re = styles.rainEdge;
+  return { haloColor: re.haloCasingColor, showerColor: styles.darkChrome ? re.rimStrokeColor : re.dryHaloColor };
 }

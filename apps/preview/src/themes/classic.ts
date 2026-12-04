@@ -5,9 +5,6 @@ import { stone } from './stone';
 export const classic: ThemeRecord<'classic'> = {
   id: 'classic',
   label: 'Classic Soaring',
-  chipLabel: 'Classic',
-  shortLabel: 'Classic',
-  summary: 'Shaded relief, 22-step lift',
   swatch: `linear-gradient(135deg, ${LIFT_COLORS[3]} 0%, ${LIFT_COLORS[7]} 35%, ${LIFT_COLORS[9]} 68%, ${LIFT_COLORS[13]} 100%)`,
   remap: false,
   darkChrome: false,

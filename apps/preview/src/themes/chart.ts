@@ -4,9 +4,6 @@ import { MAX_LIFT_M, type ThemeRecord } from './theme';
 export const chart: ThemeRecord<'chart'> = {
   id: 'chart',
   label: 'Chart-Crisp Topo',
-  chipLabel: 'Chart',
-  shortLabel: 'Chart Topo',
-  summary: '500 m lift steps',
   swatch: 'linear-gradient(135deg, #f3efe6 0%, #d97724 55%, #0f4c5c 100%)',
   remap: true,
   darkChrome: false,

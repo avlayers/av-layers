@@ -4,9 +4,6 @@ import { MAX_LIFT_M, type ThemeRecord } from './theme';
 export const stone: ThemeRecord<'stone'> = {
   id: 'stone',
   label: 'Daylight Stone',
-  chipLabel: 'Stone',
-  shortLabel: 'Daylight Stone',
-  summary: 'Warm relief, amber lift',
   swatch: 'linear-gradient(135deg, #e5dfd3 0%, #ea7b36 55%, #8e1428 100%)',
   remap: true,
   darkChrome: false,
