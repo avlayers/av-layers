@@ -204,6 +204,7 @@ export class MaterializedReads<T> {
 
 const MAX_IN_FLIGHT_READ_BYTES = 32 * 1024 * 1024;
 let reservedReadBytes = 0;
+/** @internal */
 export function inFlightAllocationBytes(): number { return reservedReadBytes; }
 
 export function reserveAllocation(bytes: number): () => void {

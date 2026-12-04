@@ -150,7 +150,7 @@ export function servingSampleShards(input: ServingPlan): PlannedShard[] {
   return planGroups(input).flatMap(group => group.shards);
 }
 
-/** Additional disk holds outputs and live remote inputs; local inputs use hardlinks. */
+/** Additional disk holds outputs and live remote inputs; local inputs use hardlinks. @internal */
 export function servingGroupResources(input: ServingPlan, localInputs: ReadonlySet<string> = new Set(), remoteUploads = true): { diskBytes: number; workingBytes: number; sourceBytes: number; outputBytes: number; stageLanes: number; uploadLanes: number } {
   const groups = planGroups(input), estimate = estimateGroupResources(input, groups, localInputs);
   const transfers = servingTransfers(input, groups, localInputs, remoteUploads, estimate.mergeBytes, BUILD_BUDGETS.workingSetBytes);

@@ -19,7 +19,7 @@
   "scripts": {
     "terrain": "node --import tsx apps/batch/src/terrain/cli.ts",
     "lint": "eslint . && stylelint \"apps/preview/src/**/*.css\"",
-    "knip": "knip --no-progress",
+    "knip": "knip --no-progress && knip --production --no-progress",
     "typecheck": "pnpm run \"/^typecheck:(root|preview|api)$/\"",
     "typecheck:root": "tsc --noEmit",
     "typecheck:preview": "tsc --noEmit -p apps/preview/tsconfig.json",

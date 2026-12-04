@@ -196,6 +196,7 @@ export function createRasterizer(mask: SamplingMask, budget = 24 * 1024 * 1024, 
   };
 }
 
+/** @internal */
 export function renderTileRgba(field: GridField, mask: SamplingMask, layer: LayerId, z: number, x: number, y: number, liftInterpolation?: PaletteColorMode): Uint8Array {
   const liftPalette = liftInterpolation === undefined ? defaultLiftPalette : compileLiftPalette(liftInterpolation);
   return raster(field, mask, preparedTileGeometry(mask, z, x, y), layer, imagePalette(layer, liftPalette)).rgba;

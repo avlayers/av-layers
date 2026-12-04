@@ -140,6 +140,7 @@ export async function createIndexedGribAcquisitionSession(source: IndexedSource,
   };
 }
 
+/** @internal */
 export async function acquireIndexedGribFrame(source: IndexedSource, options: AcquireIndexedGribFrameOptions, stats?: IndexedGribTransportStats): Promise<IndexedGribFrameAcquisition> {
   validateHour(source, options.hour);
   const session = await createIndexedGribAcquisitionSession(source, options, stats);

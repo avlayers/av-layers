@@ -14,7 +14,7 @@ export type RouteFormat = 'xctsk' | 'cup' | 'gpx' | 'kml';
 /** Cylinder radius of every turnpoint, as XC planning tools use it. */
 const RADIUS_M = 400;
 
-/** Each turnpoint named after its launch (12 characters, unique) or `TP01`…, with its ground height rounded. */
+/** Each turnpoint named after its launch (12 characters, unique) or `TP01`…, with its ground height rounded. @internal */
 export function waypoints(points: readonly Turnpoint[], groundM: readonly number[]): Waypoint[] {
   const used = new Set<string>();
   return points.map((point, i) => {

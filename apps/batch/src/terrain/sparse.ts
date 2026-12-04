@@ -353,7 +353,7 @@ export async function prepareSparseTerrain(options: SparseTerrainOptions): Promi
   return ref;
 }
 
-/** Encode prepared arrays in sparse coverage order and commit their descriptor last. */
+/** Encode prepared arrays in sparse coverage order and commit their descriptor last. @internal */
 export function writeSparsePreparedTerrain(options: Pick<SparseTerrainOptions, 'storage' | 'grid' | 'coverage' | 'coverageDescriptor' | 'signal'> & {
   dataId: string; source: TerrainCatalog['source']; heights: Uint8Array; valid: Uint8Array;
 }): Promise<SparseTerrainRef> {
