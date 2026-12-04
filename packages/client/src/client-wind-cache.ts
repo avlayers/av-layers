@@ -1,4 +1,4 @@
-import { WIND_FRAME_LIMIT } from '@av/contracts/wind-data';
+import { WIND_FRAME_LIMIT, type FrameLayout } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle } from './client-request-scheduler.ts';
@@ -29,6 +29,8 @@ export interface CachedBytes {
   owners: Set<WindOwner>;
   expiresAt: number;
   decoded?: PackedWindChunk | DataView;
+  /** A descriptor entry's validated layout. */
+  layout?: FrameLayout;
   lease?: PreparationLease;
   pending?: PendingBytes;
 }
