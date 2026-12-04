@@ -177,6 +177,27 @@ it('deletes a pack with everything it held, and reports a full device', async ()
   await expect(syncPack(deps(network({ buildId: A }).fetchImpl, full), second.id, live)).rejects.toBeInstanceOf(PackQuotaError);
 });
 
+it('frees the map of a deleted area at once, and keeps what the other area shares', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl), assets = () => [...env.caches.stores.get(ASSET_CACHE)!.keys()];
+  const near = await createPack(db, { id: 'near', name: 'Near', bounds: BOUNDS }, NOW);
+  await syncPack(env, near.id, live);
+  const alone = assets();
+  const far = await createPack(db, { id: 'far', name: 'Far', bounds: [BOUNDS[0] + 3, BOUNDS[1], BOUNDS[2] + 3, BOUNDS[3]] }, NOW);
+  await syncPack(env, far.id, live);
+  expect(assets().length).toBeGreaterThan(alone.length);
+  // A tile an older app stored under a dated address goes with its area too.
+  await (await env.caches.open(ASSET_CACHE)).put('https://tiles.test/planet/20261101_000000_pt/13/0/0.pbf', new Response('old'));
+  // While an area waits to fill a new place, nothing goes: it still draws from the old one.
+  await db.put('packs', { ...(await db.get('packs', near.id))!, moved: true });
+  const both = assets().length;
+  await deletePack(env, far.id);
+  expect(assets().length).toBe(both);
+  await db.put('packs', { ...(await db.get('packs', near.id))!, moved: false });
+  await deletePack(env, 'gone');
+  expect(assets().sort()).toEqual(alone.sort());
+  expect(packMap((await db.get('packs', near.id))!)).toBe(true);
+});
+
 it('stops every lane on the first failure', async () => {
   const net = network({ buildId: A, status: url => url.includes('/lift-') ? 500 : undefined });
   const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
