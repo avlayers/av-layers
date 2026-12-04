@@ -10,6 +10,7 @@ import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.gri
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
 import type { IsobaricFrame, ModelLevelFrame, NormalizedFrame } from '@av/forecast';
+import { readBoundedBody } from '../http-body.js';
 import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
 import { discoverSplitGribRun, SPLIT_GRIB_USER_AGENT } from './discover.js';
 import {
@@ -95,31 +96,6 @@ interface SplitGribStaticGeometryCache {
 
 class InvalidSplitGribResponse extends Error {}
 
-async function readObjectBody(response: Response): Promise<Uint8Array> {
-  const declaredBytes = response.headers.get('content-length');
-  if (declaredBytes !== null && (!/^\d+$/.test(declaredBytes) || Number(declaredBytes) > MAX_SPLIT_OBJECT_BYTES)) {
-    await response.body?.cancel().catch(() => {});
-    throw new InvalidSplitGribResponse('Split GRIB object byte length out of bounds');
-  }
-  if (!response.body) throw new InvalidSplitGribResponse('Empty Split GRIB object body');
-  const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_SPLIT_OBJECT_BYTES) throw new InvalidSplitGribResponse('Split GRIB object byte length out of bounds');
-      chunks.push(value);
-    }
-    if (!size) throw new InvalidSplitGribResponse('Empty Split GRIB object body');
-    return Buffer.concat(chunks, size);
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    throw error;
-  } finally { reader.releaseLock(); }
-}
-
 async function loadSplitGribField(
   location: SplitGribObjectLocation,
   cacheDir: string,
@@ -164,7 +140,7 @@ async function loadSplitGribField(
       if (!RETRYABLE_HTTP_STATUS.includes(response.status)) throw new InvalidSplitGribResponse(message);
       throw new Error(message);
     }
-    return await readObjectBody(response);
+    return await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'));
   };
   const keep = async (buffer: Uint8Array, decoded: DecodedSplitGribField) => {
     stats.downloads += 1;

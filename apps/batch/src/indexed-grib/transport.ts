@@ -6,6 +6,7 @@ import pRetry from 'p-retry';
 import { retriable } from '../retriable.ts';
 import { IndexedGribError } from './errors.ts';
 import type { IndexedGribDuplicateVerification, SelectedIdxRecord, SourceAssetReceipt, IndexedGribFetchOptions } from './types.ts';
+import { readBoundedBody } from '../http-body.js';
 import { readLocalFile, sha256, writeFileAtomic } from '../local-file.js';
 
 export const MAX_NOAA_INDEX_BYTES = 1024 * 1024;
@@ -13,35 +14,6 @@ const MAX_NOAA_RECORD_BYTES = 128 * 1024 * 1024;
 
 class RetryableTransportError extends Error {
   constructor(message: string, readonly retryAfterMs = 0) { super(message); }
-}
-
-/** Bounds both inventory and range bodies independently of untrusted Content-Length. */
-async function readBody(response: Response, url: string, limit: number, signal: AbortSignal, exactLength?: number): Promise<Buffer> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new IndexedGribError('transport', `Missing NOAA response body for ${url}`);
-  const chunks: Uint8Array[] = [], bytes = exactLength === undefined ? undefined : Buffer.allocUnsafe(exactLength);
-  let position = 0;
-  const abort = () => { void reader.cancel(signal.reason).catch(() => {}); };
-  signal.addEventListener('abort', abort, { once: true });
-  try {
-    signal.throwIfAborted();
-    for (let result = await reader.read(); !result.done; result = await reader.read()) {
-      signal.throwIfAborted();
-      if (result.value.byteLength > limit - position) throw new IndexedGribError('transport', `Oversized NOAA ${bytes ? 'byte range' : 'index'} for ${url}`);
-      if (bytes) bytes.set(result.value, position); else chunks.push(result.value);
-      position += result.value.byteLength;
-    }
-    signal.throwIfAborted();
-    if (exactLength !== undefined && position !== exactLength) throw new IndexedGribError('transport', `Truncated NOAA byte range for ${url}`);
-    return bytes ?? Buffer.concat(chunks, position);
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    if (error instanceof IndexedGribError || signal.aborted) throw error;
-    throw new RetryableTransportError(`NOAA response read failed for ${url}: ${(error as Error).message}`);
-  } finally {
-    signal.removeEventListener('abort', abort);
-    reader.releaseLock();
-  }
 }
 
 export interface IndexResult {
@@ -233,7 +205,10 @@ export class IndexedGribTransport {
             const contentRange = response.headers.get('content-range'), parsed = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(contentRange ?? '');
             if (!parsed || Number(parsed[1]) !== record.offset || Number(parsed[2]) !== record.offset + record.length! - 1 || !Number.isSafeInteger(Number(parsed[3])) || Number(parsed[3]) <= Number(parsed[2])) throw new IndexedGribError('transport', `Wrong NOAA Content-Range for ${url}: ${contentRange ?? 'missing'}`);
           }
-          return await readBody(response, url, record?.length ?? MAX_NOAA_INDEX_BYTES, signal, record?.length);
+          return await readBoundedBody(response, record?.length ?? MAX_NOAA_INDEX_BYTES, reason => new IndexedGribError('transport', `${reason === 'oversized' ? 'Oversized' : reason === 'truncated' ? 'Truncated' : 'Missing'} NOAA ${record ? 'byte range' : 'index'} for ${url}`), signal, record?.length).catch(error => {
+            if (error instanceof IndexedGribError || signal.aborted) throw error;
+            throw new RetryableTransportError(`NOAA response read failed for ${url}: ${(error as Error).message}`);
+          });
         } catch (error) {
           await response?.body?.cancel().catch(() => {});
           this.abort();
