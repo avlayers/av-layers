@@ -339,8 +339,8 @@ function createPointWindgram(
 
     const selectedValidAt = pointFrame?.validTime ?? null;
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
-    // A day picked on the map that the series has not loaded yet: load the rest, and show the nearest loaded day meanwhile.
-    if (selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) onRequestFullHorizon?.();
+    // A day picked on the map that the loaded series lacks: load the rest, and show the nearest loaded day meanwhile.
+    if (!loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) onRequestFullHorizon?.();
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));

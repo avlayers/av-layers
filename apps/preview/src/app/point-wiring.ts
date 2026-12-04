@@ -265,7 +265,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       marker.clear(); anchor.clear();
       feature.close();
       // Focus inside the closed card would fall to the page; the map takes it, so keys keep working.
-      if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
+      if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
     },
     cancelEase() { ease = null; },
     closeModels() { if (comparing) stopComparing(); },

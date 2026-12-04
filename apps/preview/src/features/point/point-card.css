@@ -159,11 +159,6 @@
     top: -10px;
     right: 28px;
   }
-  .point-card:has(.av-point-chart ~ details[open]) .point-settings.point-info-tip {
-    position: static;
-    align-self: flex-end;
-    margin-top: 2px;
-  }
   .point-info-trigger {
     display: inline-flex;
     align-items: center;
