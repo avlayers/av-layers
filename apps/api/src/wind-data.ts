@@ -167,16 +167,17 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
     }
     const read = await readObjectBytes(object, length, true, ctx, ownerSignal);
     if (read.length !== length) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
-    const result = new Uint8Array(wanted.length * chunkBytes);
+    // One unbroken span is returned as read; spans apart are copied out of what lies between them.
+    const whole = wanted.length === to - from, result = whole ? read : new Uint8Array(wanted.length * chunkBytes);
     for (const [k, index] of wanted.entries()) {
       const chunk = read.subarray((index - from) * chunkBytes, (index - from + 1) * chunkBytes);
       if (await sha256Hex(chunk) !== expected[k]) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
-      result.set(chunk, k * chunkBytes);
+      if (!whole) result.set(chunk, k * chunkBytes);
     }
     ownerSignal.throwIfAborted();
     return result;
   }, ctx, signal);
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
-  return Object.assign(bytes.slice(), { etag: wanted.length === 1 ? expected[0]! : `${shard.sha256}-${first.start}-${last.start + last.count - 1}` });
+  return Object.assign(bytes.slice(), spans.length === 1 ? { etag: wanted.length === 1 ? expected[0]! : `${shard.sha256}-${first.start}-${last.start + last.count - 1}` } : {});
 }

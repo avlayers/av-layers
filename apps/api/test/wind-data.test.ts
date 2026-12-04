@@ -368,6 +368,9 @@ it('sets edge cache revalidation on frame descriptors and validates multi-tile c
   const fresh = serving(), ranges = fresh.get.mock.calls;
   expect((await fresh.app.fetch(apiRequest(`${base}/pack?spans=overview-2:0,overview-2:2-3,overview-2:1`, {}, { ip: '192.0.2.10' }), workerEnv({ get: fresh.get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' }), ctx)).status).toBe(200);
   expect(ranges.filter(([key, options]) => String(key).endsWith('overview-2-0.bin') && options?.range).length).toBe(2);
+  // Kinds in turn are each read alone and joined as asked.
+  const turn = await call(`${base}/pack?spans=overview-2:1,lift-2:0,overview-2:0`);
+  expect(new Uint8Array(await turn.arrayBuffer())).toEqual(Uint8Array.from([...await one(1), ...liftBytes, ...await one(0)]));
   // An absent chunk fails the whole pack.
   expect((await call(`${base}/pack?spans=wind:0,wind:511`)).status).toBe(404);
   for (const path of [`${base}/lift-02/0`, `${base}/lift-0/0`, `${base}/lifts-2/0`, `${base}/wind/511-512`, `${runs}/data/${'f'.repeat(129)}`]) {
