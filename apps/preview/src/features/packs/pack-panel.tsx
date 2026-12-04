@@ -230,7 +230,9 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   };
   /** The areas on the map: the stored ones, and the one just pressed until it is listed. */
-  const areas = (): readonly Pack[] => { const list = packs.state.value.packs, next = pending.value; return next && !list.some(pack => pack.id === next.id) ? [...list, next] : list; };
+  // The list alone, not the state: progress changes the state ten times a second, and what reads the list must not run for each.
+  const stored = computed(() => packs.state.value.packs);
+  const areas = (): readonly Pack[] => { const list = stored.value, next = pending.value; return next && !list.some(pack => pack.id === next.id) ? [...list, next] : list; };
   map.on('move', place);
   // Listed, the pressed area is the stored one.
   const stopPending = effect(() => { const next = pending.value; if (next && packs.state.value.packs.some(pack => pack.id === next.id)) pending.value = null; });
@@ -269,8 +271,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const controller = estimating = new AbortController();
     timer = setTimeout(() => { packs.estimate(next, controller.signal).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
   };
-  // Only a change of the list redraws the map: progress changes the state ten times a second, and a repaint of the map for each starves the download.
-  const stored = computed(() => packs.state.value.packs);
+  // Only a change of the list redraws the map.
   const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; draw(); });
 
   function show(next: boolean): void {

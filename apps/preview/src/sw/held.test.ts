@@ -238,4 +238,6 @@ it('serves the stored part of a run still downloading to a model with no whole r
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await (await waited).json()).toEqual({ models: [] });
   expect(((await (await given).json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
+  // The long wait is paid once: the next request is answered from the device at once.
+  expect(((await (await get(far, `${API}/v1/catalog`)).json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
 });

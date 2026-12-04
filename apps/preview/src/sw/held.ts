@@ -86,7 +86,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (response.status < 500) return response;
     } catch (error) {
       if (request.signal.aborted) throw error;
-      if (!timedOut) down.set(host, now() + NETWORK_DOWN_MS);
+      // The long wait is paid once: after it the stored copies answer first for a while, as after a failure.
+      if (!timedOut || wait > DISCOVERY_WAIT_MS) down.set(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
   }

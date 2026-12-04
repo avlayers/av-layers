@@ -240,7 +240,7 @@ it('keeps the map when its host dates a new version, counts tiles stored under a
   const assets = await env.caches.open(ASSET_CACHE), first = tiles.length, keys = async () => (await assets.keys()).map(request => request.url).filter(url => url.includes('/planet/'));
   expect(new Set(tiles).size).toBe(first - 3);
   expect((await keys()).every(url => /\/planet\/\d+\/\d+\/\d+\.pbf$/.test(url))).toBe(true);
-  // A tile stored under its dated address by an older app stays there, counts as held, and goes when no area needs it.
+  // A tile stored under its dated address by an older app stays there and counts as held.
   const [moved] = await keys(), old = moved!.replace('/planet/', '/planet/20261101_000000_pt/');
   await assets.put(old, (await assets.match(moved!))!); await assets.delete(moved!);
   // A new version of the map: nothing is fetched again.
