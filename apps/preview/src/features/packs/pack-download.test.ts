@@ -228,6 +228,16 @@ it('stores the forecast of a launch inside the pack, and the worker answers any 
   expect(again.seen.filter(item => item.includes('/sample?'))).toEqual([]);
 });
 
+it('leaves a pack whose launch forecast failed short of whole, and fetches only that forecast next', async () => {
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS, points: [{ lat: 45.5, lon: 6.5 }] }, NOW), caches = cacheStorage();
+  await syncPack(deps(network({ buildId: A, status: url => url.includes('/sample?') ? 503 : undefined }).fetchImpl, caches), pack.id, live);
+  expect((await db.get('packs', pack.id))).toMatchObject({ whole: false, builds: [{ held: true }] });
+  const again = network({ buildId: A });
+  expect((await syncPack(deps(again.fetchImpl, caches), pack.id, live)).whole).toBe(true);
+  expect(again.seen.some(url => url.includes('/sample?'))).toBe(true);
+  expect(again.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
+});
+
 it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
   const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);

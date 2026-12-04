@@ -27,7 +27,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.enable()]));
 });
 
-// The page asks a waiting worker to take over while it is hidden (worker-registration.ts), then reloads into the new shell.
+// The page asks a waiting worker to take over while it is hidden (worker-control.ts), then reloads into the new shell.
 self.addEventListener('message', event => { if (event.data === 'skip-waiting') void self.skipWaiting(); });
 
 /** Set once `/sw-off.json` switched the worker off: it answers nothing from then on. */

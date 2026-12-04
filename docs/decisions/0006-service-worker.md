@@ -30,7 +30,7 @@ repository's patched `minimatch` override.
   worker claims open pages, so the page that registered it is served without a
   reload.
 - Only a device that holds a pack runs the worker.
-  [worker-registration.ts](../../apps/preview/src/features/packs/worker-registration.ts)
+  [worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)
   registers it on the first download (or the first saved launch), on later
   visits after the first forecast is drawn, and removes it with the last
   pack. A visit without packs has no worker, no precache download and no

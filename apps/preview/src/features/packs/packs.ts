@@ -193,14 +193,14 @@ export function createPacks(env: Environment): Packs {
     else await env.worker?.(false).catch(() => {});
   }
 
-  /** Brings every pack up to date, but `done`, which the job just synced; with `saved`, first makes the packs follow it. */
-  async function refresh(db: PackStore, signal: AbortSignal, saved?: SavedPlaces, done?: string): Promise<void> {
+  /** Brings every pack up to date, `first` before the others; with `saved`, first makes the packs follow it. */
+  async function refresh(db: PackStore, signal: AbortSignal, saved?: SavedPlaces, first?: string): Promise<void> {
     if (saved) await follow(db, saved);
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
     await list();
     // One pack failing (a model's run not yet whole) leaves the others their turn; a full device ends the pass.
-    const ids = (await db.getAll('packs')).map(pack => pack.id).filter(id => id !== done), count = ids.length + (done === undefined ? 0 : 1);
-    for (const [index, id] of ids.entries()) if (!signal.aborted && state.value.failed !== 'full') { patch({ pass: { index: index + count - ids.length, count } }); await syncOne(id, signal); }
+    const ids = (await db.getAll('packs')).map(pack => pack.id).sort((a, b) => Number(b === first) - Number(a === first));
+    for (const [index, id] of ids.entries()) if (!signal.aborted && state.value.failed !== 'full') { patch({ pass: { index, count: ids.length } }); await syncOne(id, signal); }
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
@@ -219,8 +219,9 @@ export function createPacks(env: Environment): Packs {
       await list();
       return serial(async signal => {
         patch({ failed: null, pass: { index: 0, count: 1 } });
-        await syncOne(pack.id, signal);
-        if (saved) await refresh(db, signal, saved, pack.id);
+        // With what is saved, the new pack takes its launches before it downloads, and the other packs follow it.
+        if (saved) await refresh(db, signal, wanted ?? saved, pack.id);
+        else await syncOne(pack.id, signal);
       }, true);
     },
     async remove(id) {

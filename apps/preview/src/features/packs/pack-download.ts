@@ -327,7 +327,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     await save(current => current.filter(build => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available)), { moved: false });
     // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here.
     let pointsMissed = false;
-    for (const build of pack.builds) if (build.held && points.length) await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; pointsMissed = true; });
+    for (const build of pack.builds) if (build.held && points.length) pointsMissed = !(await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; return false; })) || pointsMissed;
     while (pointSteps-- > 0) step();
     if (!assets) throw basemapFailure;
     await assets.download(step);

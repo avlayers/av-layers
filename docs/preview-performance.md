@@ -38,6 +38,10 @@ precache, has no request intercepted, and does not preload the panel's chunk
 group grew by 10,793 B and lazy CSS by 1,370 B. The worker is 8.5 KB gzip and
 precaches 44 files, 1.09 MB gzip, on the first download.
 
+Registering the worker and keeping it current load in a chunk of their own,
+only on a device with packs; with it the lazy group is 160,116 B (cap 160,500)
+and the first-forecast group 741,751 B.
+
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the
 per-chunk deflate the device applies, which keeps about 30%):

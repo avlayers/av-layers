@@ -7,7 +7,7 @@ import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { packWhole, type Pack } from './pack-store';
-import { ensureWorker, removeWorker, switchedOff } from './worker-registration';
+import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
 import { decodeRoute, ROUTE_KEY } from '../route/route-model';
 import { constrainedNetwork } from '../../platform/network';

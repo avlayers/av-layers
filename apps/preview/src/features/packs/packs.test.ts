@@ -43,6 +43,10 @@ it('leaves a pack the pilot framed alone, and gives it the launches inside it', 
   await packs.sync({ launches: [], recent: [launch], route: null });
   const [pack] = packs.state.value.packs;
   expect(pack).toMatchObject({ name: 'Valais', points: [{ lat: 46.2, lon: 7.1 }] });
+  // A pack added beside what is saved has its launches before it downloads.
+  await packs.add({ id: 'next', name: 'Next', bounds: [6.8, 45.8, 7.6, 46.5] }, { launches: [], recent: [launch], route: null });
+  expect(await (await openPackStore()).get('packs', 'next')).toMatchObject({ points: [{ lat: 46.2, lon: 7.1 }] });
+  await packs.remove('next');
   expect(followsSaved(pack!)).toBe(false);
   // A route too long for one pack gets none.
   await packs.sync({ launches: [], recent: [], route: [{ lat: 40, lon: 0 }, { lat: 46, lon: 9 }] });

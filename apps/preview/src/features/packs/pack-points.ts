@@ -8,12 +8,13 @@ const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+
  * Stores the point forecast of each of `points` for the held run `build`: the app's own point loader
  * runs over the whole forecast, and every response it reads is kept by frame, so the worker can
  * answer whichever pages the Windgram later asks for. The terrain chunks the loader reads under the
- * point are kept too. A point that fails is left for the next sync; a full device throws `PackQuotaError`.
+ * point are kept too. Returns whether every point is stored: one that fails is left for the next sync. A full device throws `PackQuotaError`.
  */
-export async function downloadPoints(deps: { api: string; store: PackStore; caches: CacheStorage; fetch: typeof fetch; now?: () => number }, build: PackBuild, points: readonly PackPoint[], signal: AbortSignal, step: () => void): Promise<void> {
+export async function downloadPoints(deps: { api: string; store: PackStore; caches: CacheStorage; fetch: typeof fetch; now?: () => number }, build: PackBuild, points: readonly PackPoint[], signal: AbortSignal, step: () => void): Promise<boolean> {
   const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`;
   const cache = await deps.caches.open(buildCache(build.buildId)), latest = await cache.match(latestUrl);
-  if (!latest) return;
+  if (!latest) return false;
+  let whole = true;
   let writes: Promise<unknown>[] = [];
   const api = new ApiClient({
     baseUrl: deps.api, ...(deps.now ? { now: deps.now } : {}),
@@ -46,9 +47,11 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
         signal.throwIfAborted();
         await Promise.allSettled(writes);
         if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new PackQuotaError('Storage is full');
+        whole = false;
       }
       finally { loader.dispose(); writes = []; }
     }
     step();
   }
+  return whole;
 }

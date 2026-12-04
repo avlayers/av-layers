@@ -31,7 +31,8 @@ export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSi
         const rate = finished / elapsed;
         // `lastRate` is the throughput at the count below a step up, or at the held count.
         if (grew && rate < lastRate * LANE_GAIN) { open = Math.max(range.min, open - LANE_STEP); grew = false; hold = LANE_HOLD; }
-        else if (hold > 0) { hold--; if (rate * LANE_GAIN < lastRate && open > range.min) open = Math.max(range.min, open - LANE_STEP); lastRate = rate; }
+        // Held, or at the limit: a connection that got worse narrows the pool.
+        else if (hold > 0 || open >= range.max) { hold = Math.max(0, hold - 1); if (rate * LANE_GAIN < lastRate && open > range.min) { open = Math.max(range.min, open - LANE_STEP); hold = LANE_HOLD; } lastRate = rate; }
         else { lastRate = rate; grew = open < range.max; open = Math.min(range.max, open + LANE_STEP); }
         windowStart = clock(); finished = 0;
         for (let extra = running; extra < open && next < items.length; extra++) lanesRunning.push(lane(extra));

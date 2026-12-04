@@ -27,6 +27,13 @@ it('takes back a step that did not pay, and holds', async () => {
   expect(late.filter(open => open <= 6).length).toBeGreaterThan(late.length * 0.7);
 });
 
+it('narrows from its limit when the connection gets worse', async () => {
+  let items = 0;
+  const used = await lanesUsed(() => ++items < 1_500 ? 60 : 600);
+  expect(Math.max(...used)).toBe(16);
+  expect(Math.min(...used.slice(-10))).toBeLessThan(16);
+});
+
 it('keeps a fixed count, stops every lane on the first failure and throws it', async () => {
   expect(Math.max(...await lanesUsed(() => 60, 4))).toBe(4);
   let started = 0;
