@@ -3,17 +3,11 @@
   "workspaces": {
     ".": {
       "entry": [
-        "scripts/*.{ts,mjs}",
-        "scripts/fixtures/*.ts",
-        "tests/*.ts",
-        "scripts/masks/*.ts"
+        "scripts/masks/check_fine_masks.ts"
       ],
       "project": [
         "scripts/**/*.{ts,mjs}",
         "tests/**/*.ts"
-      ],
-      "ignoreDependencies": [
-        "@av/solar"
       ]
     },
     "apps/api": {
@@ -58,9 +52,6 @@
   },
   "ignoreBinaries": [
     "uv"
-  ],
-  "ignore": [
-    ".claude/**"
   ],
   "ignoreIssues": {
     "packages/forecast/src/column-input.ts": [

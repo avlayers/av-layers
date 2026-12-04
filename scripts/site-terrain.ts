@@ -23,7 +23,7 @@ export interface LaunchTerrain { readonly altitudeM: number; readonly wind: numb
  * A patch of elevations (row-major from the north-west) around a point at column `x`, row `y`, cells `dxM` by `dyM` metres;
  * `noData` marks cells without ground.
  */
-export interface TerrainPatch { readonly z: ArrayLike<number>; readonly width: number; readonly height: number; readonly x: number; readonly y: number; readonly dxM: number; readonly dyM: number; readonly noData?: number | null }
+interface TerrainPatch { readonly z: ArrayLike<number>; readonly width: number; readonly height: number; readonly x: number; readonly y: number; readonly dxM: number; readonly dyM: number; readonly noData?: number | null }
 
 /** The patch's elevation at (`x`, `y`), or NaN where any cell it blends has no ground. */
 function bilinear(patch: TerrainPatch, x: number, y: number): number {
@@ -66,7 +66,7 @@ const tileId = (lat: number, lon: number) => {
 const pointKey = (lat: number, lon: number) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 
 /** A raster's grid: the first pixel's centre (GLO-30 pixels are points) and the step per pixel, in degrees. */
-export interface RasterGrid { readonly west: number; readonly north: number; readonly dx: number; readonly dy: number; readonly width: number; readonly height: number }
+interface RasterGrid { readonly west: number; readonly north: number; readonly dx: number; readonly dy: number; readonly width: number; readonly height: number }
 
 /** The pixel window `[x0, y0, x1, y1)` to read around a point, and the point's place in it. */
 export function patchWindow(grid: RasterGrid, lat: number, lon: number): { box: readonly [number, number, number, number]; x: number; y: number; dxM: number; dyM: number } {

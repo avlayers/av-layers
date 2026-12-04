@@ -6,13 +6,13 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** A local API Worker and preview dev server serving the synthetic offline fixture. */
-export interface FixtureStack {
+interface FixtureStack {
   readonly baseUrl: string;
   readonly apiUrl: string;
   close(): Promise<void>;
 }
 
-export interface FixtureData {
+interface FixtureData {
   readonly root: string;
   readonly persistTo: string;
   readonly model: string;

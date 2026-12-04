@@ -49,9 +49,6 @@ importers:
       '@av/soaring':
         specifier: workspace:*
         version: link:packages/soaring
-      '@av/solar':
-        specifier: workspace:*
-        version: link:packages/solar
       '@av/thermodynamics':
         specifier: workspace:*
         version: link:packages/thermodynamics

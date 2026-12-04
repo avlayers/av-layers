@@ -68,7 +68,7 @@ export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
  * Check immediately before publishing a completed forecast. Main may have moved by commits that leave
  * `PUBLICATION_PATHS` byte-identical; the checkout's tree is compared with main's tree.
  */
-export async function assertPublishableRevision(signal?: AbortSignal): Promise<void> {
+async function assertPublishableRevision(signal?: AbortSignal): Promise<void> {
   const { repository, revision } = workflowContext();
   const main = await mainRevision(repository, signal);
   if (main === revision) return;
@@ -216,7 +216,7 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
   }
 }
 
-export function configuredWholeDomain(model: string, env: NodeJS.ProcessEnv, store: ObjectStorage) {
+function configuredWholeDomain(model: string, env: NodeJS.ProcessEnv, store: ObjectStorage) {
   const product = getProduct(model);
   if (!product) throw new Error(`No forecast product for ${model}`);
   const factor = product.terrainSubdivisionFactor;
