@@ -28,8 +28,8 @@ import { writeServingGroups } from './serving-groups.js';
 import { putImmutableReceipt, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
-import { createWindDataWriter, estimateWindData, localWindData } from './wind-data.js';
-import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
+import { createWindDataWriter, estimateWindData, localWindData, windFrameObjects } from './wind-data.js';
+import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, windDataSchema } from '@av/contracts/wind-data';
 
 // Frame descriptors are small JSON reads; validateBuild owns the receipt HEADs.
 const WIND_DESCRIPTOR_READS = 8;
@@ -394,28 +394,13 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
   }));
   await runConcurrent(reads, WIND_DESCRIPTOR_READS, async ({ key, frame, recorded }) => {
     const bytes = store ? (await store.get(key, undefined, frame.bytes, signal, undefined, recorded.etag ? { ...recorded, etag: recorded.etag } : undefined))?.bytes : await readLocalFile(localPath(root, key), WIND_FRAME_LIMIT, frame.bytes);
-    if (!bytes || bytes.length !== frame.bytes || sha256(bytes) !== frame.sha256) throw new Error('Numeric wind frame receipt digest mismatch');
+    if (!bytes) throw new Error('Numeric wind frame receipt missing');
     descriptors.set(key, bytes);
   });
   for (const receipt of receipts) {
     const numeric = receipt.numeric ?? { frames: [], objects: [] }, objects = new Map(numeric.objects.map(object => [object.key, object]));
     if (objects.size !== numeric.objects.length) throw new Error('Duplicate numeric wind receipt');
-    const expected = new Map<string, { bytes: number; sha256: string }>();
-    for (const frame of numeric.frames) {
-      const key = `${prefix}/map-data/${frame.id}.json`, bytes = descriptors.get(key);
-      if (!bytes) throw new Error('Numeric wind frame receipt missing');
-      const descriptor = parseWindFrame(bytes);
-      if (descriptor.frame !== frame.id) throw new Error('Numeric wind frame identity mismatch');
-      assertWindFrameLayout(descriptor, whole.plan);
-      expected.set(key, frame);
-      for (const { kind, shards } of windFrameParts(descriptor)) {
-        for (const [page, shard] of shards.entries()) {
-          const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`;
-          expected.set(`${base}.idx`, { bytes: shard.count * 32, sha256: shard.indexSha256 });
-          expected.set(`${base}.bin`, { bytes: shard.bytes, sha256: shard.sha256 });
-        }
-      }
-    }
+    const expected = new Map(numeric.frames.flatMap(frame => windFrameObjects(prefix, frame, descriptors.get(`${prefix}/map-data/${frame.id}.json`)!, whole.plan)).map(object => [object.key, object]));
     if (objects.size !== expected.size || [...expected].some(([key, value]) => { const object = objects.get(key); return !object || object.bytes !== value.bytes || object.sha256 !== value.sha256 || (store && !object.etag); })) throw new Error('Numeric wind object receipt set mismatch');
   }
   const key = `${prefix}/map-data.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };

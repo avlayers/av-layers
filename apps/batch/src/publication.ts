@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { getProduct } from '@av/contracts/models';
 import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
-import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, windFrameParts, windDataSchema, parseWindFrame } from '@av/contracts/wind-data';
+import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
 import { localPath, sha256 } from './local-file.js';
@@ -13,7 +13,7 @@ import { hashRemoteObject, putImmutable, putImmutableReceipt, uploadBounded, ver
 import { readLocalFile } from './local-file.js';
 import { readLocalProvenance } from './frame-provenance.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
-import { localWindData } from './wind-data.js';
+import { localWindData, parseWindRoot, windFrameObjects } from './wind-data.js';
 import { runConcurrent } from './concurrent.js';
 
 type RetainedBuild = StoredModelPointer['retained'][number];
@@ -292,32 +292,20 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
   if (byKey.size !== receipts.length) throw new Error('Duplicate wind object receipt');
   const prefix = `builds/${manifest.model}/${manifest.buildId}`, root = await store.get(`${prefix}/map-data.json`, undefined, WIND_ROOT_LIMIT, signal);
   if (!root || root.bytes.length !== reference.bytes || sha256(root.bytes) !== reference.sha256) throw new Error('Remote wind root missing or corrupt');
-  const data = windDataSchema.parse(parseBoundedJson(root.bytes)), frames = renderedFrames(manifest);
-  if (data.model !== manifest.model || data.buildId !== manifest.buildId || data.frames.length !== frames.length || data.frames.some((item, i) => item.id !== frames[i].id)) throw new Error('Remote wind root identity mismatch');
-  const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine');
-  if (!native || !fine) throw new Error('Remote wind surface missing');
-  const descriptors = new Array<{ frame: typeof data.frames[number]; descriptor: ReturnType<typeof parseWindFrame> }>(data.frames.length);
-  await runConcurrent(data.frames.map((frame, index) => ({ frame, index })), REMOTE_WIND_CONCURRENCY, async ({ frame, index }) => {
+  const { frames, grids } = parseWindRoot(root.bytes, manifest), parts = new Array<ReturnType<typeof windFrameObjects>>(frames.length);
+  await runConcurrent(frames.map((frame, index) => ({ frame, index })), REMOTE_WIND_CONCURRENCY, async ({ frame, index }) => {
     const object = await store.get(`${prefix}/map-data/${frame.id}.json`, undefined, frame.bytes, signal);
-    if (!object || object.bytes.length !== frame.bytes || sha256(object.bytes) !== frame.sha256) throw new Error('Remote wind frame missing or corrupt');
-    const descriptor = parseWindFrame(object.bytes);
-    if (descriptor.frame !== frame.id) throw new Error('Remote wind frame identity mismatch');
-    assertWindFrameLayout(descriptor, { native: native.grid, fine: fine.grid });
-    descriptors[index] = { frame, descriptor };
+    if (!object) throw new Error('Remote wind frame missing');
+    parts[index] = windFrameObjects(prefix, frame, object.bytes, grids).slice(1);
   });
   const matchedReceipts: ObjectReceipt[] = [];
   const unreceipted: Array<{ key: string; expectedHash: string; limit: number; bytes: number; metadata: boolean }> = [];
-  for (const { frame, descriptor } of descriptors) {
-    for (const { kind, shards } of windFrameParts(descriptor)) for (const [page, shard] of shards.entries()) {
-      const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`;
-      for (const [key, expectedHash, bytes, limit, metadata] of [[`${base}.idx`, shard.indexSha256, shard.count * 32, WIND_INDEX_ENTRIES * 32, false], [`${base}.bin`, shard.sha256, shard.bytes, MAX_UPLOAD_ARTIFACT_BYTES, true]] as const) {
-        const receipt = byKey.get(key);
-        if (receipt) {
-          if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);
-          matchedReceipts.push(receipt);
-        } else unreceipted.push({ key, expectedHash, limit, bytes, metadata });
-      }
-    }
+  for (const { key, sha256: expectedHash, bytes } of parts.flat()) {
+    const receipt = byKey.get(key), metadata = key.endsWith('.bin');
+    if (receipt) {
+      if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);
+      matchedReceipts.push(receipt);
+    } else unreceipted.push({ key, expectedHash, limit: metadata ? MAX_UPLOAD_ARTIFACT_BYTES : WIND_INDEX_ENTRIES * 32, bytes, metadata });
   }
   await verifyObjectReceipts(store, matchedReceipts, signal);
   if (unreceipted.length) await runConcurrent(unreceipted, REMOTE_WIND_CONCURRENCY, item =>

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
 import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type FieldEncoding, type WindFrame } from '@av/contracts/wind-data';
-import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
+import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { GridField } from '@av/forecast/sampler';
@@ -677,49 +677,61 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
   return { writeFrame, finish, finishShard };
 }
 
+/** Checks a wind root against its manifest and returns its frames and the grids their descriptors must match. */
+export function parseWindRoot(bytes: Uint8Array, manifest: Pick<ManifestV5, 'model' | 'buildId' | 'frames' | 'mapFrameCount' | 'surfaces'>) {
+  const data = windDataSchema.parse(parseBoundedJson(bytes)), expected = renderedFrames(manifest);
+  if (data.model !== manifest.model || data.buildId !== manifest.buildId || data.frames.length !== expected.length || data.frames.some((frame, i) => frame.id !== expected[i]!.id)) throw new Error('Wind root identity mismatch');
+  const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine');
+  if (!native || !fine) throw new Error('Wind surface missing');
+  return { frames: data.frames, grids: { native: native.grid, fine: fine.grid } };
+}
+
+/** Checks one frame descriptor and lists its objects: the descriptor, then each page's index and data. */
+export function windFrameObjects(prefix: string, frame: { id: string; bytes: number; sha256: string }, bytes: Uint8Array, grids: WindGrids): WindObject[] {
+  if (bytes.length !== frame.bytes || sha256(bytes) !== frame.sha256) throw new Error('Wind frame digest mismatch');
+  const descriptor = parseWindFrame(bytes);
+  if (descriptor.frame !== frame.id) throw new Error('Wind frame identity mismatch');
+  assertWindFrameLayout(descriptor, grids);
+  return [{ key: `${prefix}/map-data/${frame.id}.json`, sha256: frame.sha256, bytes: frame.bytes, contentType: 'application/json' },
+    ...windFrameParts(descriptor).flatMap(({ kind, shards }) => shards.flatMap((shard, page) => {
+      const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`;
+      return [{ key: `${base}.idx`, sha256: shard.indexSha256, bytes: shard.count * 32, contentType: 'application/octet-stream' },
+        { key: `${base}.bin`, sha256: shard.sha256, bytes: shard.bytes, contentType: 'application/octet-stream' }];
+    }))];
+}
+
 export async function localWindData(root: string, manifest: ManifestV5, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const prefix = `builds/${manifest.model}/${manifest.buildId}`, rootKey = `${prefix}/map-data.json`;
   const rootBytes = await readLocalFile(resolve(root, rootKey), WIND_ROOT_LIMIT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!rootBytes) return null;
-  const data = windDataSchema.parse(parseBoundedJson(rootBytes)), expected = manifest.frames.slice(0, manifest.mapFrameCount ?? manifest.frames.length);
-  if (data.model !== manifest.model || data.buildId !== manifest.buildId || data.frames.length !== expected.length || data.frames.some((frame, i) => frame.id !== expected[i].id)) throw new Error('Wind root identity mismatch');
-  const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine');
-  if (!native || !fine) throw new Error('Wind surface missing');
-  const objects: WindObject[] = [];
-  for (const frame of data.frames) {
+  const { frames, grids } = parseWindRoot(rootBytes, manifest), objects: WindObject[] = [];
+  for (const frame of frames) {
     signal?.throwIfAborted();
-    const key = `${prefix}/map-data/${frame.id}.json`, bytes = await readLocalFile(resolve(root, key), WIND_FRAME_LIMIT, frame.bytes);
-    if (sha256(bytes) !== frame.sha256) throw new Error('Wind frame digest mismatch');
-    const descriptor = parseWindFrame(bytes);
-    if (descriptor.frame !== frame.id) throw new Error('Wind frame identity mismatch');
-    assertWindFrameLayout(descriptor, { native: native.grid, fine: fine.grid });
-    objects.push({ key, sha256: frame.sha256, bytes: frame.bytes, contentType: 'application/json' });
-    for (const { kind, shards } of windFrameParts(descriptor)) {
-      for (const [page, shard] of shards.entries()) {
-        signal?.throwIfAborted();
-        const chunkBytes = shard.bytes / shard.count;
-        const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`, idxKey = `${base}.idx`, dataKey = `${base}.bin`;
-        const index = await readLocalFile(resolve(root, idxKey), WIND_INDEX_ENTRIES * 32, shard.count * 32);
-        if (sha256(index) !== shard.indexSha256) throw new Error('Wind index digest mismatch');
-        const file = await open(resolve(root, dataKey), 'r'), digest = shard.count > 1 ? createHash('sha256') : undefined, buffer = Buffer.alloc(chunkBytes);
-        let singleSha = '';
-        try {
-          const before = await file.stat();
-          if (!before.isFile() || before.size !== shard.bytes) throw new Error('Wind shard size mismatch');
-          for (let i = 0; i < shard.count; i++) {
-            signal?.throwIfAborted();
-            const { bytesRead } = await file.read(buffer, 0, chunkBytes, i * chunkBytes);
-            const chunkHex = sha256(buffer);
-            if (bytesRead !== chunkBytes || chunkHex !== index.subarray(i * 32, (i + 1) * 32).toString('hex')) throw new Error('Wind chunk digest mismatch');
-            if (digest) digest.update(buffer); else singleSha = chunkHex;
-          }
-          const after = await file.stat();
-          if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error('Wind shard changed during read');
-        } finally { await file.close(); }
-        if ((digest ? digest.digest('hex') : singleSha) !== shard.sha256) throw new Error('Wind shard digest mismatch');
-        objects.push({ key: idxKey, sha256: shard.indexSha256, bytes: index.length, contentType: 'application/octet-stream' }, { key: dataKey, sha256: shard.sha256, bytes: shard.bytes, contentType: 'application/octet-stream' });
-      }
+    const [descriptor, ...parts] = windFrameObjects(prefix, frame, await readLocalFile(resolve(root, `${prefix}/map-data/${frame.id}.json`), WIND_FRAME_LIMIT, frame.bytes), grids);
+    objects.push(descriptor!);
+    for (let part = 0; part < parts.length; part += 2) {
+      signal?.throwIfAborted();
+      const idx = parts[part]!, data = parts[part + 1]!, count = idx.bytes / 32, chunkBytes = data.bytes / count;
+      const index = await readLocalFile(resolve(root, idx.key), WIND_INDEX_ENTRIES * 32, idx.bytes);
+      if (sha256(index) !== idx.sha256) throw new Error('Wind index digest mismatch');
+      const file = await open(resolve(root, data.key), 'r'), digest = count > 1 ? createHash('sha256') : undefined, buffer = Buffer.alloc(chunkBytes);
+      let singleSha = '';
+      try {
+        const before = await file.stat();
+        if (!before.isFile() || before.size !== data.bytes) throw new Error('Wind shard size mismatch');
+        for (let i = 0; i < count; i++) {
+          signal?.throwIfAborted();
+          const { bytesRead } = await file.read(buffer, 0, chunkBytes, i * chunkBytes);
+          const chunkHex = sha256(buffer);
+          if (bytesRead !== chunkBytes || chunkHex !== index.subarray(i * 32, (i + 1) * 32).toString('hex')) throw new Error('Wind chunk digest mismatch');
+          if (digest) digest.update(buffer); else singleSha = chunkHex;
+        }
+        const after = await file.stat();
+        if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error('Wind shard changed during read');
+      } finally { await file.close(); }
+      if ((digest ? digest.digest('hex') : singleSha) !== data.sha256) throw new Error('Wind shard digest mismatch');
+      objects.push(idx, data);
     }
   }
   const reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
