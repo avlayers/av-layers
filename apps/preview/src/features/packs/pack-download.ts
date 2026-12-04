@@ -365,7 +365,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
-  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole'> = {}) => {
+  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
     pack = { ...current, builds: builds(current.builds), ...patch };
@@ -428,15 +428,15 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       throw held instanceof PackQuotaError && !signal.aborted ? held : error;
     } finally { signal.removeEventListener('abort', stop); }
     // A launch forecast that failed leaves the pack short of whole: the next sync fetches it.
-    await save(current => current, { whole: !pointsMissed });
+    await save(current => current, { whole: !pointsMissed, map: true });
     await sweepPackStore(deps.store, deps.caches, now());
     return pack;
   } finally { announce(); }
 }
 
-/** Records a new pack; `syncPack` fills it. */
+/** Records a new pack, not whole and without its map until `syncPack` fills it: a download that stops at the map must not read as done. */
 export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail' | 'points' | 'line'>>, now = Date.now()): Promise<Pack> {
-  const pack: Pack = { id: area.id ?? crypto.randomUUID(), name: area.name, bounds: area.bounds, detail: area.detail ?? [], points: area.points ?? [], ...(area.line ? { line: area.line } : {}), createdAt: now, builds: [] };
+  const pack: Pack = { id: area.id ?? crypto.randomUUID(), name: area.name, bounds: area.bounds, detail: area.detail ?? [], points: area.points ?? [], ...(area.line ? { line: area.line } : {}), createdAt: now, builds: [], whole: false, map: false };
   await store.put('packs', pack);
   return pack;
 }

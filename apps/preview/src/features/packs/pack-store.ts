@@ -33,6 +33,8 @@ export interface Pack {
   readonly moved?: boolean;
   /** Set once a sync stored everything the area needs, basemap included; cleared when the area changes. A refresh of a whole pack leaves it whole. */
   readonly whole?: boolean;
+  /** Set once the area's basemap and terrain are stored; cleared when the area changes. Unlike the runs, they do not expire. */
+  readonly map?: boolean;
   readonly createdAt: number;
   readonly builds: readonly PackBuild[];
 }
@@ -83,6 +85,8 @@ export const fromApi = (response: Response): Response => { if (response.headers.
  */
 export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
   (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && build.expiresAtMs > now);
+/** Whether the pack holds its map. A pack from before `map` was recorded holds it where it counts as whole. */
+export const packMap = (pack: Pick<Pack, 'map' | 'whole' | 'moved' | 'builds'>): boolean => pack.map ?? pack.whole ?? (!pack.moved && pack.builds.some(build => build.held));
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 
