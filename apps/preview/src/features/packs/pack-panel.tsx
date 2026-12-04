@@ -252,7 +252,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       }
       // Held areas stay outlined on the map, fainter with the panel closed; while an area is chosen, what is held is shaded.
       // The area picked in the list stands out.
-      const mine = ['==', ['get', 'id'], picked.value ?? ''];
+      const mine: maplibregl.ExpressionSpecification = ['==', ['get', 'id'], picked.value ?? ''];
       map.setPaintProperty(LAYER, 'line-width', ['case', mine, 4, open ? 2 : 1]);
       map.setPaintProperty(LAYER, 'line-opacity', ['case', mine, 1, open ? 1 : 0.55]);
       map.setPaintProperty(HELD, 'fill-opacity', open ? 0.22 : 0);

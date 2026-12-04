@@ -35,7 +35,7 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
           data-progress={packsProgress.value === null ? undefined : ''} data-tone={packsFailed.value ? 'warn' : undefined} data-held={packsHeld.value && packsProgress.value === null ? '' : undefined} style={packsProgress.value === null ? undefined : { '--progress': packsProgress.value }}
           onClick={commands.togglePacks}
         >
-          <Glyph id="download" width={20} height={20} />
+          <Glyph id="offline" width={20} height={20} />
           {packsProgress.value === null && (packsFailed.value || packsHeld.value)
             ? <span class="packs-badge" data-tone={packsFailed.value ? 'warn' : undefined}><Glyph id={packsFailed.value ? 'retry' : 'check'} width={10} height={10} /></span> : null}
         </button>

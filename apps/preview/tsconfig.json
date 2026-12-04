@@ -6,5 +6,7 @@
     "jsxImportSource": "preact",
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"],
+  // Its own: the root's exclude names apps/preview/src, and an extended exclude would drop every app file.
+  "exclude": ["dist", "node_modules"]
 }
