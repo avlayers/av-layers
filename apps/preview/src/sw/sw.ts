@@ -2,6 +2,8 @@
 // The app's service worker: the precached shell now; held forecast builds join it (docs/decisions/0006-service-worker.md).
 import { setCacheNameDetails } from 'workbox-core';
 import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
+import { openPackStore, PACK_CHANNEL, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
+import { createHeldResponder } from './held';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
@@ -15,6 +17,11 @@ const networkPages = new Set<string>();
 setCacheNameDetails({ prefix: 'av', precache: 'shell', suffix: 'v1' });
 precache(self.__WB_MANIFEST);
 
+const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
+let store: Promise<PackStore> | undefined;
+const held = createHeldResponder({ store: () => store ??= openPackStore(), caches, fetch: (input, init) => fetch(input, init) });
+new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
+
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
   event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.enable()]));
@@ -27,6 +34,8 @@ async function killSwitch(): Promise<void> {
     if (off !== true) return;
     await self.registration.unregister();
     for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
+    (await (store ??= openPackStore())).close();
+    indexedDB.deleteDatabase(PACK_DATABASE);
   } catch { /* unreachable or not JSON: the worker stays */ }
 }
 
@@ -47,6 +56,10 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  if (url.origin === API_ORIGIN) {
+    if (held.handles(url)) event.respondWith(held.respond(request, url));
+    return;
+  }
   if (url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
     if (url.pathname !== '/' && url.pathname !== SHELL) return;

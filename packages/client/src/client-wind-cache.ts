@@ -29,6 +29,8 @@ export interface CachedBytes {
   owners: Set<WindOwner>;
   expiresAt: number;
   decoded?: PackedWindChunk | DataView;
+  /** The last fill found no such chunk (404). Cleared when a fill starts. */
+  missing?: boolean;
   lease?: PreparationLease;
   pending?: PendingBytes;
 }

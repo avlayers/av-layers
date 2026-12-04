@@ -1,0 +1,111 @@
+import { buildCache, heldBuilds, readTiles, type PackBuild, type PackStore } from '../features/packs/pack-store';
+
+/** What an API URL asks for, as far as held builds are concerned. */
+type Target =
+  | { readonly type: 'tiles'; readonly buildId: string; readonly frame: string; readonly kind: string; readonly first: number; readonly last: number }
+  | { readonly type: 'build'; readonly buildId: string }
+  | { readonly type: 'latest'; readonly model: string }
+  | { readonly type: 'catalog' };
+
+const RUN = /^\/v1\/models\/[^/]+\/runs\/([^/]+)\/(.+)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, LATEST = /^\/v1\/models\/([^/]+)\/latest$/;
+
+function target(url: URL): Target | null {
+  if (url.pathname === '/v1/catalog') return { type: 'catalog' };
+  const latest = LATEST.exec(url.pathname);
+  if (latest) return { type: 'latest', model: decodeURIComponent(latest[1]!) };
+  const run = RUN.exec(url.pathname);
+  if (!run) return null;
+  const buildId = decodeURIComponent(run[1]!), tiles = TILES.exec(run[2]!);
+  if (!tiles) return { type: 'build', buildId };
+  const first = Number(tiles[3]), last = tiles[4] === undefined ? first : Number(tiles[4]);
+  return last < first ? null : { type: 'tiles', buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
+}
+
+/** The API's answer for a resource it does not have; the app's loaders already handle it. */
+const notFound = (): Response => new Response(JSON.stringify({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }),
+  { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store' } });
+
+/** How long discovery and a held build's missing resources wait for the network, and how long one failure answers for. */
+const DISCOVERY_WAIT_MS = 1_500, RESOURCE_WAIT_MS = 4_000, NETWORK_DOWN_MS = 30_000;
+
+interface HeldResponder {
+  /** Whether `respond` may answer `url`. False costs nothing: the request goes to the network untouched. */
+  handles(url: URL): boolean;
+  respond(request: Request, url: URL): Promise<Response>;
+  /** Re-reads the registry after a pack changed. */
+  refresh(): void;
+}
+
+/**
+ * Answers API requests for builds held on the device (features/packs/pack-store.ts) with the
+ * bytes the API sent: map chunks joined from stored chunks, other resources from the build's
+ * cache. What a held build lacks goes to the network, and gets the API's 404 when that fails.
+ * `/v1/catalog` and a model's `latest` come from the network; the stored copies answer when it
+ * fails, errors or takes longer than `DISCOVERY_WAIT_MS`.
+ */
+export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number }): HeldResponder {
+  const now = deps.now ?? Date.now;
+  let held: Awaited<ReturnType<typeof heldBuilds>> | null = null, downUntil = 0;
+  const load = async () => (held = await heldBuilds(await deps.store(), now()));
+  let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; });
+
+  /** `request` from the network within `waitMs`; `stored` on a failure, a timeout, a 5xx when `orOnError`, or while the network is known down. */
+  async function network(request: Request, waitMs: number, stored: () => Promise<Response>, orOnError = false): Promise<Response> {
+    if (now() < downUntil) return stored();
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), waitMs);
+    const abort = () => controller.abort();
+    request.signal.addEventListener('abort', abort, { once: true });
+    try {
+      const response = await deps.fetch(request, { signal: controller.signal });
+      downUntil = 0;
+      if (!orOnError || response.status < 500) return response;
+    } catch (error) {
+      if (request.signal.aborted) throw error;
+      downUntil = now() + NETWORK_DOWN_MS;
+    } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
+    return stored();
+  }
+
+  const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => (await deps.caches.open(buildCache(build.buildId))).match(url.href, { ignoreVary: true });
+
+  async function catalog(): Promise<Response> {
+    const text = await (await deps.store()).get('meta', 'catalog');
+    if (text === undefined) return notFound();
+    const body = JSON.parse(text) as { models: Array<{ model: string }> };
+    // Only models with a held run, each naming that run.
+    const models = body.models.flatMap(entry => {
+      const build = held!.latest.get(entry.model);
+      return build ? [{ ...entry, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
+    });
+    return new Response(JSON.stringify({ ...body, models }), { headers: { 'content-type': 'application/json' } });
+  }
+
+  return {
+    handles(url) {
+      if (!held) return target(url) !== null;
+      const item = target(url);
+      if (!item) return false;
+      return item.type === 'catalog' ? held.latest.size > 0 : item.type === 'latest' ? held.latest.has(item.model) : held.builds.has(item.buildId);
+    },
+    async respond(request, url) {
+      await loading;
+      const item = target(url), state = held!;
+      if (item?.type === 'catalog' && state.latest.size) return network(request, DISCOVERY_WAIT_MS, catalog, true);
+      if (item?.type === 'latest') {
+        const build = state.latest.get(item.model);
+        if (build && build.expiresAtMs > now()) return network(request, DISCOVERY_WAIT_MS, async () => (await cached(build, url)) ?? notFound(), true);
+      }
+      const build = item && 'buildId' in item ? state.builds.get(item.buildId) : undefined;
+      if (!build || !item) return deps.fetch(request);
+      if (item.type === 'tiles') {
+        const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
+        if (bytes) return new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+      } else {
+        const hit = await cached(build, url);
+        if (hit) return hit;
+      }
+      return network(request, RESOURCE_WAIT_MS, async () => notFound());
+    },
+    refresh() { loading = load().catch(() => {}); }
+  };
+}

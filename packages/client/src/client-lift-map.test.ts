@@ -356,3 +356,20 @@ it('reads byte-plane fine and lift chunks from version 5 map-data as it reads ve
   expect(planar[2]).toMatchObject({ msl: 16_005, agl: 16_003 });
   expect(planar).toEqual(await texels(4));
 });
+
+it('draws the chunks it has when some are missing, and fails when all are', async () => {
+  const fixture = mapData(regional), missing = new Set(['2']);
+  const fetchImpl: typeof fetch = async input => {
+    const [kind, tile] = new URL(String(input)).pathname.split('/').slice(-2) as [string, string];
+    return kind === 'fine' && missing.has(tile) ? new Response(null, { status: 404 }) : fixture.fetchImpl(input);
+  };
+  const source = liftSource(fetchImpl), request = () => view(fixture, [20, 5, 40, 10], 20_000);
+  const mosaic = await loaded(source.load(request()));
+  expect(texel(mosaic, 100, 30)).toMatchObject({ msl: 200, mslFlags: STATUS_VALID });
+  expect(texel(mosaic, 150, 30).mslFlags).toBe(STATUS_OUTSIDE);
+  // The chunk is asked for again on the next load.
+  missing.clear();
+  expect(texel(await loaded(source.load(request())), 150, 30)).toMatchObject({ msl: 250, mslFlags: STATUS_VALID });
+  missing.add('1').add('2');
+  await expect(liftSource(fetchImpl).load(request())).rejects.toThrow('Numeric chunk missing');
+});

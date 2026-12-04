@@ -230,7 +230,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   }
 
   private async fetch(plan: MosaicPlan, request: Request): Promise<Map<number, DataView>> {
-    const chunks = await plan.transport.fetchChunks(plan.root, request.build.expiresAtMs, plan.tasks, request.signal, (kind, bytes) => this.decode(plan, kind, bytes));
+    const chunks = await plan.transport.fetchChunks(plan.root, request.build.expiresAtMs, plan.tasks, request.signal, (kind, bytes) => this.decode(plan, kind, bytes), true);
     const bySlot = new Map<number, DataView>();
     for (const chunk of chunks) bySlot.set(chunk.tile - plan.level.first, chunk.decoded as DataView);
     return bySlot;
