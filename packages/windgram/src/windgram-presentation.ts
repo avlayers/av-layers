@@ -5,20 +5,13 @@ export const WINDGRAM_PRESENTATION = {
   minimumPlotHeight: 160,
   top: 46,
   bottomMargin: 45,
-  mobileMargins: { left: 52, right: 8 },
-  desktopMargins: { left: 80, right: 64 },
-  fonts: { family: 'Arial, Helvetica, sans-serif', primary: 12, secondary: 11, lift: 14 },
-  strokes: {
-    grid: 0.6, isotherm: 0.7, freezing: 1.25, barb: 1.1, lift: 1.5,
-    barbRim: 2.1, cloud: 1.4, freezingMark: 1.2,
-  },
+  margins: { left: 52, right: 8 },
+  fonts: { primary: 12 },
+  strokes: { lift: 1.5, barbRim: 2.1, cloud: 1.4, freezingMark: 1.2 },
   glyphs: {
     minimumHorizontalSpacing: 40, minimumVerticalSpacing: 28,
-    barbStaffMobile: 22, barbStaffDesktop: 24, calmRadius: 3,
-    cloudScale: {
-      mobile: { minimum: 0.2, maximum: 0.58, columnDivisor: 60 },
-      desktop: { minimum: 0.64, maximum: 1, columnDivisor: 64 },
-    },
+    barbStaff: 22, calmRadius: 3,
+    cloudScale: { minimum: 0.2, maximum: 0.58, columnDivisor: 60 },
   },
 } as const;
 
@@ -33,13 +26,12 @@ export interface WindgramPresentation {
   plotHeight: number;
   fonts: typeof WINDGRAM_PRESENTATION.fonts;
   strokes: typeof WINDGRAM_PRESENTATION.strokes;
-  glyphs: typeof WINDGRAM_PRESENTATION.glyphs & { barbStaff: number };
+  glyphs: typeof WINDGRAM_PRESENTATION.glyphs;
 }
 
 interface WindgramPresentationOptions {
   widthPx?: number;
   heightPx?: number;
-  compact: boolean;
   /** Already formatted altitude labels, including units when displayed beside each tick. */
   altitudeLabels?: readonly string[];
 }
@@ -59,7 +51,7 @@ export function resolveWindgramPresentation(options: WindgramPresentationOptions
   const style = WINDGRAM_PRESENTATION;
   const width = Math.max(1, Math.min(style.maxWidth,
     Number.isFinite(options.widthPx) ? Math.floor(options.widthPx!) : style.maxWidth));
-  const margins = options.compact ? style.mobileMargins : style.desktopMargins;
+  const margins = style.margins;
   const labelWidth = Math.max(0, ...(options.altitudeLabels ?? []).map(altitudeLabelWidth));
   const right = Math.min(margins.right, width - 1);
   // Include the tick gap and a small outer inset. Only unusually wide labels expand the axis.
@@ -76,6 +68,6 @@ export function resolveWindgramPresentation(options: WindgramPresentationOptions
     height: style.top + plotHeight + style.bottomMargin,
     fonts: style.fonts,
     strokes: style.strokes,
-    glyphs: { ...style.glyphs, barbStaff: options.compact ? style.glyphs.barbStaffMobile : style.glyphs.barbStaffDesktop },
+    glyphs: style.glyphs,
   };
 }

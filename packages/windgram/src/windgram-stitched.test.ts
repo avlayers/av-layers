@@ -133,7 +133,7 @@ describe('Stitched windgram', () => {
     const srEl = new FakeElement('p');
     srEl.id = 'dst-sr';
     const dstChart = mountWindgram(new FakeElement('div') as unknown as HTMLElement, {
-      view: dayView(nySite, { compact: true }), idPrefix: 'dst', readout: srEl as unknown as HTMLElement, selectedValidAt: '2026-11-01T06:00:00.000Z',
+      view: dayView(nySite), idPrefix: 'dst', readout: srEl as unknown as HTMLElement, selectedValidAt: '2026-11-01T06:00:00.000Z',
     });
     expect(srEl.textContent).toContain('01:00 EST (06:00 UTC)');
     dstChart.dispose();
@@ -144,7 +144,7 @@ describe('Stitched windgram', () => {
     rrfs.profile.frames[0].profile.levels = rrfs.profile.frames[0].profile.levels.map(l => ({ ...l, omegaPaS: null }));
     rrfs.profile.frames[1].profile.levels = rrfs.profile.frames[1].profile.levels.map(l => ({ ...l, omegaPaS: -1.5 }));
     const rrfsFrames = merged(rrfs);
-    const omegaReason = (site: SiteForecast) => readWindgram(dayView(site, { compact: true }), 0, 1800).verticalVelocityUnavailableReason;
+    const omegaReason = (site: SiteForecast) => readWindgram(dayView(site), 0, 1800).verticalVelocityUnavailableReason;
     const isolatedReason = omegaReason(createPointForecast(rrfs.build, point)([rrfs.build.manifest.frames[0]], new Map([[rrfsFrames[0].id, rrfsFrames[0]]])));
     expect(isolatedReason).not.toContain('not published for this model');
     expect(omegaReason(forecastOf(rrfs.build, point, rrfsFrames))).toBe(isolatedReason);
@@ -157,7 +157,7 @@ describe('Stitched windgram', () => {
       runBuild.manifest.cycle = cycleIso;
       runBuild.manifest.frames = hours.map(h => ({ id: `f${String(h).padStart(3, '0')}`, validTime: iso(h), intervalStart: iso(h - 3), intervalEnd: iso(h) }));
       const site = forecastOf(runBuild, at, runBuild.manifest.frames.map(fr => ({ ...profile.frames[0], ...fr })));
-      const scene = sceneData(stitchedView(site, { compact: true, widthPx: 420, heightPx: 280, dateKeys: ['2026-11-23', '2026-11-24', '2026-11-25'] }));
+      const scene = sceneData(stitchedView(site, { widthPx: 420, heightPx: 280, dateKeys: ['2026-11-23', '2026-11-24', '2026-11-25'] }));
       return scene.dayPanels![0].visibleAxisIndices.map(i => scene.timeAxis[i].label);
     };
     expect(runTicks('2026-11-24T06:00:00.000Z', [2, 5, 8, 11, 14, 17])).toEqual(['9a', '12p', '3p']); // aligned to 08Z

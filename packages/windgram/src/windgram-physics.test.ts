@@ -39,7 +39,7 @@ describe('Windgram physics', () => {
     const allDays = [...new Set(site.hours.map(h => h.validAt.slice(0, 10)))];
 
     // 1) Stitched 2-day scene
-    const stitched = stitchedView(site, { unitSystem: 'imperial', compact: true, heightRange: 'soaring', widthPx: 620, heightPx: 320, dateKeys: allDays });
+    const stitched = stitchedView(site, { unitSystem: 'imperial', heightRange: 'soaring', widthPx: 620, heightPx: 320, dateKeys: allDays });
     const internal = sceneData(stitched);
 
     // Day 1 has climb dome paths & morning inversion; Day 2 (dead overcast) has ZERO climb paths inside its x-span!
@@ -153,12 +153,12 @@ describe('Windgram physics', () => {
       },
     }));
     const adiabaticSite = createPointForecast(build, point)(build.manifest.frames.slice(8, 12), new Map(adiabaticFrames.map(f => [f.id, f])));
-    const adiabaticScene = dayView(adiabaticSite, { compact: true, heightRange: 'soaring' });
+    const adiabaticScene = dayView(adiabaticSite, { heightRange: 'soaring' });
     expect(renderWindgramSvg(adiabaticScene)).not.toContain('class="wg-wave-lift"');
 
     // Stitched 3-day SVG renders OD cloud (zero fake lightning bolts), coral 30kt & magenta 50kt+ wind barbs, dashed native Day 2 ceiling, and Day 3 wave band
     const stitched = stitchedView(site, {
-      unitSystem: 'imperial', compact: true, heightRange: 'soaring', widthPx: 640, heightPx: 340, dateKeys: allDays.slice(0, 3),
+      unitSystem: 'imperial', heightRange: 'soaring', widthPx: 640, heightPx: 340, dateKeys: allDays.slice(0, 3),
     });
     const stitchedSvg = renderWindgramSvg(stitched);
     for (const hook of ['data-cumulus="od"', 'wg-barb-danger', 'wg-barb-pennant', '--wg-wind-danger: #fca5a5', '--wg-wind-pennant: #e879f9',
@@ -229,7 +229,7 @@ describe('Windgram physics', () => {
       profile: f.profile ? { ...f.profile, levels: f.profile.levels.map(l => ({ ...l, omegaPaS: null })) } : f.profile,
     }));
     const reason = (frames: readonly { id: string }[], hour: number) =>
-      readWindgram(dayView(forecastOf(build, { lat: 38.85, lon: -78.41 }, frames), { compact: true }), hour, 1800).verticalVelocityUnavailableReason;
+      readWindgram(dayView(forecastOf(build, { lat: 38.85, lon: -78.41 }, frames)), hour, 1800).verticalVelocityUnavailableReason;
     expect(reason(noOmegaFrames, 0)).toBe('Vertical motion unavailable (not published for this model).');
     const partialOmegaFrames = noOmegaFrames.map((f, idx) => idx === 1 && f.profile
       ? { ...f, profile: { ...f.profile, levels: f.profile.levels.map((l, j) => (j === 1 ? { ...l, omegaPaS: -0.9 } : l)) } }

@@ -40,8 +40,6 @@ interface StitchedPanelInput {
   readonly panelWidth: number;
   readonly scale: WindgramScale;
   readonly plotHeight: number;
-  /** Rounded scale anchors, shared by every panel of one view. */
-  readonly anchorSig: string;
   readonly labelTime: Intl.DateTimeFormat;
   readonly seriesDefs: ReturnType<typeof windgramSeriesDefinitions>;
 }
@@ -109,8 +107,8 @@ function clipPolylineToBounds(points: readonly (Point | null)[], left: number, r
 
 /** Returns the cached panel for unchanged inputs and hours, building it otherwise. */
 export function stitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
-  const { profile, dateKey, selection, timeZone, system, panelLeft, panelWidth, scale, anchorSig } = input;
-  const { top, bottom } = scale;
+  const { profile, dateKey, selection, timeZone, system, panelLeft, panelWidth, scale } = input;
+  const { top, bottom, floorM, topM } = scale;
   const panelHours = selection.hours;
   const stepSource = panelHours.length > 1
     ? panelHours
@@ -125,7 +123,7 @@ export function stitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
   const rawAlign = Date.parse(profile.hours[0]?.validAt ?? '');
   const effAlign = Number.isFinite(rawAlign) ? ((rawAlign % effCadence) + effCadence) % effCadence : -1;
   const moistureRef = profile.hours[0]?.upperAirDewpointReference ?? '';
-  const panelKey = `${profile.model}|${profile.site.latitude}|${profile.site.longitude}|${timeZone}|${dateKey}|${system}|${panelLeft}|${panelWidth}|${top}|${bottom}|${anchorSig}|${effCadence}|${effAlign}|${moistureRef}`;
+  const panelKey = `${profile.model}|${profile.site.latitude}|${profile.site.longitude}|${timeZone}|${dateKey}|${system}|${panelLeft}|${panelWidth}|${top}|${bottom}|${floorM}|${topM}|${effCadence}|${effAlign}|${moistureRef}`;
 
   const cached = stitchedPanelCache.get(panelKey);
   if (cached && cached.hours.length === panelHours.length && cached.hours.every((h, i) => h === panelHours[i])) return cached;
@@ -200,7 +198,6 @@ function buildStitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
     return visibleWindgramHourIndices(
       {
         hours: rawTicks.map((t) => ({ x: Math.max(panelLeft + 10, Math.min(panelRight - 10, t.x)) })),
-        compact: true,
       },
       38,
     );
@@ -294,7 +291,7 @@ function buildStitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
     const barbInset = Math.min(8, panelWidth * 0.1);
     const barbHourIndices = new Set(
       visibleWindgramHourIndices(
-        { hours: localViewHours, compact: true, left: panelLeft + barbInset, plotWidth: Math.max(12, panelWidth - barbInset * 2) },
+        { hours: localViewHours, left: panelLeft + barbInset, plotWidth: Math.max(12, panelWidth - barbInset * 2) },
         panelWidth < 140 ? 29 : 25,
       ),
     );

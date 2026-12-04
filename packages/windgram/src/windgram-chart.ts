@@ -20,7 +20,6 @@ import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from
 import { escapeMarkup as escape, missingDataPattern, SVG_NS, svgText as text } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
 import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
-import { visibleHeightAnchors } from './windgram-scale.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -62,17 +61,9 @@ function elevationTicks(view: WindgramView, system: UnitSystem): { y: number; la
 }
 
 function heightAxisLabels(view: WindgramView, system: UnitSystem) {
-  const altitudes = elevationTicks(view, system).map(tick => {
-    const mark = `<path d="M${view.left - 5} ${fmt(tick.y)}h5" stroke="#fff" stroke-width="1"/>`;
-    const label = view.compact ? tick.label : `${tick.label} ${unitLabel('elevation', system)}`;
-    return mark + text(view.left - (view.compact ? 9 : 10), tick.y + (view.compact ? 4 : 12), label, `text-anchor="end" class="${view.compact ? 'wg-axis-feet' : 'wg-axis'}"`);
-  }).join('');
-  if (view.compact) return altitudes;
-  const pressures = visibleHeightAnchors(view).map(anchor => {
-    const mark = `<path d="M${view.left - 5} ${fmt(anchor.y)}h5" stroke="#fff" stroke-width="1"/>`;
-    return mark + text(view.left - 10, anchor.y - 3, anchor.pressureHpa === null ? '' : formatQuantity(anchor.pressureHpa, 'pressure', undefined, system), 'text-anchor="end" class="wg-axis"');
-  }).join('');
-  return pressures + altitudes;
+  return elevationTicks(view, system).map(tick =>
+    `<path d="M${view.left - 5} ${fmt(tick.y)}h5" stroke="#fff" stroke-width="1"/>` +
+    text(view.left - 9, tick.y + 4, tick.label, 'text-anchor="end" class="wg-axis-feet"')).join('');
 }
 
 export function renderWindgramSvg(
@@ -89,7 +80,7 @@ export function renderWindgramSvg(
   const visibleHours = stitched
     ? new Set(dayPanels!.flatMap(panel => panel.visibleAxisIndices))
     : new Set(visibleWindgramHourIndices({
-        hours: view.timeAxis.map(tick => ({ x: labelX(tick.x) })), compact: view.compact,
+        hours: view.timeAxis.map(tick => ({ x: labelX(tick.x) })),
       }));
   const panelForX = (x: number) => dayPanels?.find(p => panelShowsX(p, x)) ?? null;
 
@@ -112,7 +103,6 @@ export function renderWindgramSvg(
     `</defs>`,
     `<rect width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="${WINDGRAM_STABLE_COLOR}"/>`,
     heightAxisHeader(view, system),
-    view.compact ? '' : text(right + 12, view.top - 14, `${unitLabel('elevation', system)} MSL`, 'class="wg-axis-unit"'),
     `<g clip-path="url(#${id}-plot)"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>`,
   ];
   for (const field of view.fields) {
@@ -253,12 +243,6 @@ export function renderWindgramSvg(
   parts.push('</g>');
   parts.push(`<rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="none" stroke="#eeebff" stroke-width="1"/>`);
   parts.push(heightAxisLabels(view, system));
-  if (!view.compact) {
-    for (const tick of elevationTicks(view, system)) {
-      parts.push(`<path d="M${fmt(right)} ${fmt(tick.y)}h5" stroke="#fff" stroke-width="1"/>`);
-      parts.push(text(right + 10, tick.y + 4, tick.label, 'class="wg-axis-feet"'));
-    }
-  }
   if (stitched) {
     for (const panel of dayPanels!) {
       const pillX = panel.left + 1.5;
@@ -302,9 +286,9 @@ export function renderWindgramSvg(
   }
   parts.push(
     text(
-      view.left - (view.compact ? 8 : 10),
+      view.left - 8,
       view.bottom + 28,
-      `${view.compact ? 'Gnd' : 'Ground'} ${unitLabel('temperature', system)}`,
+      `Gnd ${unitLabel('temperature', system)}`,
       'text-anchor="end" class="wg-axis-unit"',
     ),
   );
@@ -339,5 +323,5 @@ export function renderWindgramSvg(
   const dayDesc = stitched ? ` (${dayPanels!.map(p => p.label).join(', ')})` : '';
   const coverage = uncovered.length && firstData && lastData ? ` Forecast available ${firstData.label}–${lastData.label}; hatched hours unavailable.` : !view.hours.length ? ' Daylight forecast unavailable in this run.' : '';
   const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dashed moisture bands mark inferred RH ${CLOUD_SCT_RH_PERCENT}–<${CLOUD_RH_THRESHOLD_PERCENT}%; solid frosted bands mark RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%; cloud icons mark cumulus and overdevelopment base; top strip marks model sky-cover shade. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.`;
-  return `<svg xmlns="${SVG_NS}" width="${fmt(view.width)}" height="${fmt(view.height)}" viewBox="0 0 ${fmt(view.width)} ${fmt(view.height)}" role="img" aria-label="Wind, temperature and clouds by hour and altitude" aria-describedby="${id}-description" class="windgram windgram-hybrid${view.compact ? ' windgram-compact' : ''}${stitched ? ' windgram-stitched' : ''}"><desc id="${id}-description">${escape(description)}</desc>${parts.join('\n')}</svg>`;
+  return `<svg xmlns="${SVG_NS}" width="${fmt(view.width)}" height="${fmt(view.height)}" viewBox="0 0 ${fmt(view.width)} ${fmt(view.height)}" role="img" aria-label="Wind, temperature and clouds by hour and altitude" aria-describedby="${id}-description" class="windgram${stitched ? ' windgram-stitched' : ''}"><desc id="${id}-description">${escape(description)}</desc>${parts.join('\n')}</svg>`;
 }

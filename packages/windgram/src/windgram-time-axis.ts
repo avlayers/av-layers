@@ -35,7 +35,7 @@ export function hourX(hours: readonly { x: number }[], position: number, columnW
 
 /** Thin display marks inside the plot, retaining the first and last visible samples. */
 export function visibleWindgramHourIndices(
-  view: { hours: readonly { x: number }[]; compact: boolean; left?: number; plotWidth?: number },
+  view: { hours: readonly { x: number }[]; left?: number; plotWidth?: number },
   minimumSpacingPx: number = WINDGRAM_PRESENTATION.glyphs.minimumHorizontalSpacing,
 ): number[] {
   const selected: number[] = [];

@@ -39,7 +39,7 @@ import {
   type Point,
 } from './windgram-sampling.ts';
 import { buildWindgramVerticalScale } from './windgram-scale.ts';
-import { heightToY, type HeightAnchor, type WindgramScale } from './windgram-vertical.ts';
+import { heightToY, type WindgramScale } from './windgram-vertical.ts';
 import {
   buildWindgramTimeLayout,
   formatWindgramHourLabel,
@@ -115,7 +115,6 @@ export interface WindgramView extends WindgramLayout {
   sourceHours: readonly ProfileHour[];
   offsetMinutes: number;
   presentation: WindgramPresentation;
-  anchors: HeightAnchor[];
   hours: WindgramHour[];
   dayPanels?: readonly WindgramDayPanel[];
   /** Daylight axis includes empty columns outside the selected run's coverage. */
@@ -141,12 +140,7 @@ type WindgramSeriesSpec = readonly [
   heightFn: (hour: ProfileHour, floorM: number) => number | null,
 ];
 
-export function formatAltitudeAxisLabels(
-  hours: readonly ProfileHour[],
-  system: UnitSystem,
-  compact: boolean,
-): string[] {
-  const unitSuffix = compact ? '' : system === 'metric' ? ' m' : ' ft';
+export function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: UnitSystem): string[] {
   return hours
     .flatMap(hour => [
       hour.modelTerrainM,
@@ -156,7 +150,7 @@ export function formatAltitudeAxisLabels(
       ...hour.levels.map(level => level.heightM),
     ])
     .filter((height): height is number => typeof height === 'number' && Number.isFinite(height))
-    .map(height => `${roundedElevationLabel(height, system)}${unitSuffix}`);
+    .map(height => roundedElevationLabel(height, system));
 }
 
 export function resolveSceneTimeZoneMeta(
@@ -387,19 +381,12 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
   const system: UnitSystem = options.unitSystem;
   const selection = selectWindgramHours(profile, options);
   const { hours } = selection;
-  const compact = options.compact ?? false;
-  const altitudeLabels = formatAltitudeAxisLabels(hours, system, compact);
-  const presentation = resolveWindgramPresentation({ compact, widthPx: options.widthPx, heightPx: options.heightPx, altitudeLabels });
+  const altitudeLabels = formatAltitudeAxisLabels(hours, system);
+  const presentation = resolveWindgramPresentation({ widthPx: options.widthPx, heightPx: options.heightPx, altitudeLabels });
   const { left, right, top, columnWidth, plotWidth, xAt, emptyTimes } = buildWindgramTimeLayout(profile, selection, presentation);
   const plotHeight = presentation.plotHeight;
   const bottom = top + plotHeight;
-  const { floorM, topM, anchors } = buildWindgramVerticalScale(profile, hours, {
-    compact,
-    heightRange: options.heightRange,
-    top,
-    bottom,
-    plotHeight,
-  });
+  const { floorM, topM } = buildWindgramVerticalScale(hours, options.heightRange);
 
   const sampling = hours.map(hourSampling);
   const cloudAnalyses = hours.map((h, i) => analyzeHourCloudLayers(h, sampling[i], topM));
@@ -427,11 +414,9 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
     offsetMinutes,
     timeZone: options.timeZone,
     ...(isUtcFallback ? { isUtcFallback: true } : {}),
-    anchors,
     sampling,
     cloudLayersByHour: cloudAnalyses.map(a => a.layers),
     highCloudOnlyByHour: cloudAnalyses.map(a => a.highCloudOnly),
-    compact,
     timeAxis: [],
     hours: hours.map(h => toWindgramHour(h, xAt(Date.parse(h.validAt)), labelTime)),
     fields: [],

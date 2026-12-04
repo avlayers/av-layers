@@ -105,7 +105,7 @@ export function mountWindgramInspector(
       if (matrix) {
         const screen = new DOMPoint(x, view.top).matrixTransform(matrix);
         const rect = host.getBoundingClientRect();
-        const clearance = view.compact ? view.left + 16 : 32;
+        const clearance = view.left + 16;
         if (screen.x < rect.left + clearance) { host.scrollLeft -= rect.left + clearance - screen.x; invalidateGeometry(); }
         else if (screen.x > rect.right - 32) { host.scrollLeft += screen.x - rect.right + 32; invalidateGeometry(); }
       }

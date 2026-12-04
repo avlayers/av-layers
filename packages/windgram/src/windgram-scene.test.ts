@@ -31,7 +31,7 @@ it('labels heights on a regular step instead of each model level', () => {
     '1,600', '1,700', '1,800', '1,900', '2,000', '2,100', '2,200', '2,300', '2,400'
   ]);
   const fix = fixture([14, 15, 16, 17, 18, 19, 20]);
-  const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { compact: true, heightRange: 'soaring', widthPx: 620 }));
+  const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620 }));
   const heights = [...svg.matchAll(/y="([^"]+)"[^>]*class="wg-axis-feet"/g)].map(match => Number(match[1]));
   const gaps = heights.slice(1).map((y, index) => Math.abs(y - heights[index]));
   for (const label of ['>1,600<', '>2,000<']) expect(svg).toContain(label);
@@ -41,16 +41,16 @@ it('labels heights on a regular step instead of each model level', () => {
   expect([...svg.matchAll(/class="wg-temperature[^"]*">([^<]*)</g)].map(match => match[1]).filter(value => value === '10°')).toHaveLength(1);
 });
 
-it('crops a wide soaring chart to the same height band as the phone', () => {
+it('crops the chart to the soaring band unless asked for the full profile', () => {
   const fix = fixture([20]);
   const site = fix.forecast(merged(fix));
-  const [full, wide, phone] = [{}, { heightRange: 'soaring' as const }, { compact: true }].map(over => dayView(site, over));
-  expect(wide.topM).toBe(phone.topM);
-  expect(wide.topM).toBeLessThan(full.topM);
+  const [full, soaring] = [{ heightRange: 'full' as const }, { heightRange: 'soaring' as const }].map(over => dayView(site, over));
+  expect(dayView(site).topM).toBe(soaring.topM);
+  expect(soaring.topM).toBeLessThan(full.topM);
 });
 
 describe('Windgram scene', () => {
-  it.each([false, true])('shows the sampled ceiling below native ground (compact=%s)', compact => {
+  it('shows the sampled ceiling below native ground', () => {
     const fix = fixture([20, 21, 22, 23]);
     const { forecast, view } = fix, frames = merged(fix);
     const [low, calm, missing, outside] = frames;
@@ -75,7 +75,7 @@ describe('Windgram scene', () => {
     }
     expect(frames.every(frame => frame.derived.usableLiftTopV2M === 2500)).toBe(true);
 
-    const scene = view(frames, compact);
+    const scene = view(frames);
     expect(scene.floorM).toBeLessThan(1300);
     expect(scene.hours.map(hour => hour.usableLiftTopM)).toEqual([1300, null, null, null]);
     const svg = renderWindgramSvg(scene);
@@ -103,7 +103,7 @@ describe('Windgram scene', () => {
   it('fits the plot and axes within the panel height budget', () => {
     const { profile, forecast } = fixture([20, 21, 22]);
     const site = forecast(profile.frames);
-    const scene = dayView(site, { compact: true, widthPx: 420, heightPx: 286 });
+    const scene = dayView(site, { widthPx: 420, heightPx: 286 });
     expect(scene.height).toBe(286);
     expect(scene.hours.map(hour => hour.validAt)).toEqual(site.hours.map(hour => hour.validAt));
     expect(renderWindgramSvg(scene)).toContain('width="420" height="286" viewBox="0 0 420 286"');
@@ -124,13 +124,13 @@ describe('Windgram scene', () => {
   });
 
   it('reports the same interpolated humidity that controls hatching', () => {
-    const { profile, view } = fixture([20]);
+    const { profile, forecast } = fixture([20]);
     const column = profile.frames[0].profile;
     column.levels = [
       { ...column.levels[0], pressureHpa: 510, heightM: 5000, temperatureC: -25, dewPointC: -32 },
       { ...column.levels[1], pressureHpa: 420, heightM: 6500, temperatureC: -40, dewPointC: -40 },
     ];
-    const reading = readWindgram(view(profile.frames), 0, 6312.5);
+    const reading = readWindgram(dayView(forecast(profile.frames), { heightRange: 'full' }), 0, 6312.5);
     expect(reading).toMatchObject({ cloud: 'humidity', temperatureF: -36.625, dewPointC: -39 });
     expect(reading.relativeHumidityPercent).toBeCloseTo(94.014, 3);
   });

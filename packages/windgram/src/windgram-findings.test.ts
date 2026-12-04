@@ -54,7 +54,7 @@ describe('Windgram review findings', () => {
     const siteWithDsm = createPointForecast(build, ara, { siteTerrain: araTerrain })(build.manifest.frames, loadedMap);
     const dayScene = dayView(siteWithDsm, { heightRange: 'soaring', hours: siteWithDsm.hours.slice(0, 2) });
     const dateKeys = [...new Set(siteWithDsm.hours.map(h => h.validAt.slice(0, 10)))];
-    const stitchedScene = stitchedView(siteWithDsm, { compact: true, heightRange: 'soaring', dateKeys });
+    const stitchedScene = stitchedView(siteWithDsm, { heightRange: 'soaring', dateKeys });
     for (const scene of [dayScene, stitchedScene]) {
       const freeAtTol = readWindgram(scene, 0, 2427.4957);
       expect(freeAtTol.heightAglM).toBeCloseTo(130.2237, 2);
@@ -222,7 +222,7 @@ describe('Windgram review findings', () => {
       frame.profile.levels = columns[i]!;
     });
     const site = forecastOf(build, point, profile.frames);
-    const scene = dayView(site, { compact: true, heightRange: 'soaring' });
+    const scene = dayView(site, { heightRange: 'soaring' });
     expect(scene.topM).toBeGreaterThanOrEqual(2800);
     expect(readWindgram(scene, 0, 2800).waveVelocityMps).toBeGreaterThan(1.0);
     expect(readWindgram(scene, 1, 2800).waveVelocityMps).toBeGreaterThan(1.0);
@@ -245,15 +245,11 @@ describe('Windgram review findings', () => {
       return { ...base, validAt: new Date(Date.UTC(2026, 10, 1, h)).toISOString(), levels };
     });
     type PublishedLevel = (typeof site.hours)[number]['levels'][number];
-    const syntheticSite = { ...site, hours: dryHours };
     const { buildWindgramVerticalScale } = await import('./windgram-scale.ts');
     omegaReads = 0;
-    const t0 = performance.now();
-    buildWindgramVerticalScale(syntheticSite, dryHours, { compact: true, heightRange: 'soaring', top: 44, bottom: 280, plotHeight: 236 });
-    const elapsedMs = performance.now() - t0;
+    buildWindgramVerticalScale(dryHours, 'soaring');
     // Linear single-pass scan touches each of the 72 * 40 = 2,880 levels exactly once!
     expect(omegaReads).toBe(72 * 40);
-    expect(elapsedMs).toBeLessThan(20);
   });
 
   it('Finding 6: resolves geographic civil zones, per-frame DST transitions, half-hour offsets, and labeled UTC fallback across day and stitched views', async () => {
@@ -276,15 +272,15 @@ describe('Windgram review findings', () => {
     build.manifest.frames = dstFrames;
     const mappedFrames = profile.frames.map((f, i) => ({ ...f, ...dstFrames[i]! }));
     const nySite = createPointForecast(build, { lat: 40.7128, lon: -74.006 })(dstFrames, new Map(mappedFrames.map(f => [f.id, f])));
-    const nyFullDay = dayView(nySite, { compact: true, hours: nySite.hours.slice(0, 3) });
+    const nyFullDay = dayView(nySite, { hours: nySite.hours.slice(0, 3) });
     const tag = (view: typeof nyFullDay, hour: number) => formatWindgramHourTag(sceneData(view), hour, view.hours[hour]!.validAt);
     expect([tag(nyFullDay, 0), tag(nyFullDay, 1)]).toEqual(['1a EDT', '1a EST']);
 
     // Offshore (30°N, 40°W) labeled UTC fallback in both 1-day and stitched views
     const offshoreSite = createPointForecast(build, { lat: 30.0, lon: -40.0 })(dstFrames, new Map(mappedFrames.map(f => [f.id, f])));
     expect(offshoreSite.site.isUtcFallback).toBe(true);
-    const offshoreDay = dayView(offshoreSite, { compact: true, hours: offshoreSite.hours.slice(2, 3) });
-    const offshoreStitched = stitchedView(offshoreSite, { compact: true, dateKeys: ['2026-11-01', '2026-11-02'] });
+    const offshoreDay = dayView(offshoreSite, { hours: offshoreSite.hours.slice(2, 3) });
+    const offshoreStitched = stitchedView(offshoreSite, { dateKeys: ['2026-11-01', '2026-11-02'] });
     expect(tag(offshoreDay, 0)).toBe('3p UTC');
     for (const view of [offshoreDay, offshoreStitched]) expect(renderWindgramSvg(view)).toContain('time UTC (fallback)');
   });

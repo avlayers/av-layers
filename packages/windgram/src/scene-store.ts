@@ -11,7 +11,6 @@ export function publishScene(data: InternalView): WindgramView {
     width: data.width, height: data.height, left: data.left, top: data.top,
     plotWidth: data.plotWidth, plotHeight: data.plotHeight, bottom: data.bottom,
     columnWidth: data.columnWidth, floorM: data.floorM, topM: data.topM,
-    compact: data.compact,
     hours: Object.freeze(data.hours.map(({ validAt, label, x, usableLiftTopM, thermalVelocityMps }) =>
       Object.freeze({ validAt, label, x, usableLiftTopM, thermalVelocityMps }))),
     get selectedHourIndex() { return data.selectedHourIndex; },

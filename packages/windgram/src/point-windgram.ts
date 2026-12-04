@@ -294,7 +294,7 @@ function createPointWindgram(
     if (singleDayCache?.key !== key || singleDayCache.frames.some((frame, i) => frame !== frames[i])) {
       const timeZone = data.forecast.site.timeZone;
       const daylight = buildWindgramView(data.forecast, {
-        unitSystem: units, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: { timeZone, dateKey: dayKey },
+        unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring', hours: { timeZone, dateKey: dayKey },
       });
       singleDayCache = { key, frames, daylight };
     }
@@ -316,7 +316,6 @@ function createPointWindgram(
         timeZone: data.forecast.site.timeZone,
         widthPx,
         heightPx,
-        compact: true,
         heightRange: 'soaring',
         dateKeys: windowDays,
         selectedDateKey: selectedDayKey ?? null,
@@ -469,7 +468,7 @@ function createPointWindgram(
       const visibleDayHours = daylightView.hours.filter(hour => hour.x >= daylightView.left && hour.x <= daylightView.left + daylightView.plotWidth);
       const useDaylightCrop = visibleDayHours.length >= Math.min(2, dayHours.length) && visibleDayHours.length > 0;
       view = useDaylightCrop ? daylightView : (views.full ??= buildWindgramView(data.forecast, {
-        unitSystem: units, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: dayHours,
+        unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring', hours: dayHours,
       }));
     }
 
@@ -481,7 +480,7 @@ function createPointWindgram(
     if (!selectedInVisibleChart && selectedValidAt !== null && dayHours) {
       const fullView = sceneData(
         dayViews(targetDayKey, dayHours, widthPx, heightPx).full ??= buildWindgramView(data.forecast, {
-          unitSystem: units, timeZone, widthPx, heightPx, compact: true, heightRange: 'soaring', hours: dayHours,
+          unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring', hours: dayHours,
         }),
       );
       const fullIdx = fullView.hours.findIndex(hour => hour.validAt === selectedValidAt);

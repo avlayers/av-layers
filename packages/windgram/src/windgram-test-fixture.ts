@@ -13,9 +13,9 @@ export function fixture(hours: readonly number[], mapFrameCount = hours.length) 
   const sample = fixturePointSample(build, url + 'usable-lift-msl,usable-lift-agl');
   const profile = fixtureProfileResponse(build, url + 'thermal-top-msl,pbl-height-agl,thermal-velocity,sfc-temp-c,wind-gust-10m,cloud-cover-total,cloud-cover-low');
   const forecast = (frames: readonly PointFrame[]) => createPointForecast(build, point)(build.manifest.frames, new Map(frames.map(frame => [frame.id, frame])));
-  const view = (frames: readonly PointFrame[], compact = false) => {
+  const view = (frames: readonly PointFrame[]) => {
     const site = forecast(frames);
-    return buildWindgramView(site, { unitSystem: 'metric', compact, timeZone: site.site.timeZone, hours: site.hours });
+    return buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, hours: site.hours });
   };
   return { build, sample, profile, forecast, view };
 }

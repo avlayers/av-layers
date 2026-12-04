@@ -61,7 +61,7 @@ export function dayView(site: SiteForecast, over: Partial<WindgramOptions> = {})
 
 /** Metric view of one local day. */
 export function dateView(site: SiteForecast, dateKey: string, over: Partial<WindgramOptions> = {}) {
-  return dayView(site, { compact: true, heightRange: 'soaring', hours: { timeZone: site.site.timeZone, dateKey }, ...over });
+  return dayView(site, { heightRange: 'soaring', hours: { timeZone: site.site.timeZone, dateKey }, ...over });
 }
 
 export function stitchedView(site: SiteForecast, over: Partial<StitchedWindgramOptions> & Pick<StitchedWindgramOptions, 'dateKeys'>) {

@@ -22,7 +22,6 @@
   stroke-linejoin: round;
 }
 
-.windgram .wg-axis { fill: #f5f3ff; font-size: 12px; }
 .windgram .wg-axis-feet { font-size: 12px; font-weight: 650; }
 .windgram .wg-axis-unit { fill: #eceaff; font-size: 11px; letter-spacing: 0.04em; }
 .windgram .wg-grid { stroke: #f7f1ff; stroke-width: 0.6; opacity: 0.34; }

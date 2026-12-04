@@ -24,7 +24,6 @@ export interface WindgramLayout {
   readonly columnWidth: number;
   readonly floorM: number;
   readonly topM: number;
-  readonly compact: boolean;
   /** Selected hour from which keyboard inspection begins. */
   selectedHourIndex: number;
 }
@@ -41,7 +40,6 @@ export interface WindgramOptions extends WindgramHourFilterOptions {
   widthPx?: number;
   /** Maximum rendered chart height, including the axes. */
   heightPx?: number;
-  compact?: boolean;
   /** Vertical extent; single-day charts retain sunrise through sunset. */
   heightRange?: 'soaring' | 'full';
 }

@@ -23,7 +23,7 @@ describe('windgram fixture scenarios', () => {
           if (i) expect(level.pressureHpa!).toBeLessThan(levels[i - 1]!.pressureHpa!);
         });
       }
-      const view = buildWindgramView(forecast, { unitSystem: 'metric', timeZone: FIXTURE_SITE.timeZone, compact: true, heightRange: 'soaring', hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: s.date } });
+      const view = buildWindgramView(forecast, { unitSystem: 'metric', timeZone: FIXTURE_SITE.timeZone, heightRange: 'soaring', hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: s.date } });
       expect(view.hours.length, s.id).toBeGreaterThan(8);
     }
   });

@@ -18,7 +18,7 @@ it('mirrors the pennant and feathers south of the equator without reversing the 
 });
 
 it.each(['metric', 'imperial'] as const)('draws WMO/ICAO knot barbs invariantly in %s while formatting display speeds', system => {
-  const presentation = resolveWindgramPresentation({ compact: true });
+  const presentation = resolveWindgramPresentation({});
   for (const calmKt of [0, 0.1, 0.4, 1, 2.49]) {
     const glyph = windBarbGlyph({ x: 0, y: 0, speedKt: calmKt, directionDeg: 0, southernHemisphere: false }, presentation, system);
     expect(glyph.calm).toBe(true);
@@ -53,7 +53,7 @@ it('bounds geometry work for extreme finite source winds', () => {
 });
 
 it.each(['metric', 'imperial'] as const)('compresses extreme knot pennants identically in %s inside a mobile staff', system => {
-  const presentation = resolveWindgramPresentation({ compact: true });
+  const presentation = resolveWindgramPresentation({});
   for (const speedKt of [195, 200, 205, 245, 250, 255, 400]) {
     const glyph = windBarbGlyph({ x: 0, y: 0, speedKt, directionDeg: 0, southernHemisphere: false }, presentation, system);
     const quantized = Math.round(speedKt / 5) * 5;

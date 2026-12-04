@@ -14,8 +14,8 @@ export function barbShapeMarkup(geometry: WindBarbGeometry): string {
 }
 
 /** The returned scale is also the exact scale written into the SVG transform. */
-export function windgramCloudScale(view: { compact: boolean; columnWidth: number; presentation: WindgramPresentation }): number {
-  const scale = view.compact ? view.presentation.glyphs.cloudScale.mobile : view.presentation.glyphs.cloudScale.desktop;
+export function windgramCloudScale(view: { columnWidth: number; presentation: WindgramPresentation }): number {
+  const scale = view.presentation.glyphs.cloudScale;
   return Number(Math.max(scale.minimum, Math.min(scale.maximum, view.columnWidth / scale.columnDivisor)).toFixed(2));
 }
 

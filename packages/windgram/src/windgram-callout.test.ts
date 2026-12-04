@@ -24,7 +24,7 @@ describe('Windgram callout', () => {
     const scene = view(frames);
 
     const defaultSvg = renderWindgramSvg(scene);
-    for (const hook of ['windgram-hybrid', 'data-cursor-vertical-halo=""', 'data-cursor-horizontal-halo=""',
+    for (const hook of ['data-cursor-vertical-halo=""', 'data-cursor-horizontal-halo=""',
       'data-cursor-point-halo=""', 'data-tile-wind-arrow=""', 'data-tile-climb-fill=""', 'data-tile-okta="4"', 'data-tile-sky-code=""',
       'data-tile-dewpoint=""', 'data-tile-rain-icon=""']) expect(defaultSvg).toContain(hook);
 

@@ -83,7 +83,7 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
       chartHost.previousElementSibling!.textContent = peakFacts(forecast, variant.units);
       const view = buildWindgramView(forecast, {
         unitSystem: variant.units, timeZone: FIXTURE_SITE.timeZone, widthPx: chartHost.clientWidth || 420,
-        compact: true, heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
+        heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
       });
       const chart = charts[i];
       if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}` }));
