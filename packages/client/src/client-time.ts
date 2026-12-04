@@ -106,10 +106,6 @@ export function frameTime(value: string): number {
   return parsed;
 }
 
-export function selectExplicitFrame<T extends FrameLike>(frames: readonly T[], id: string): T | null {
-  return frames.find(frame => frame.id === id) ?? null;
-}
-
 /** Latest frame whose valid time is at or before the host instant, or the earliest frame when the host is earlier than all of them. */
 export function selectHostFrame<T extends FrameLike>(frames: readonly T[], timestampMs: number): T | null {
   if (!Number.isFinite(timestampMs) || frames.length === 0) return null;

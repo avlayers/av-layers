@@ -65,12 +65,11 @@ export const provenanceSchema = z.strictObject({
   frames: z.array(provenanceFrameReferenceSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES)
 });
 export const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
-const hasLatest = (p: { latestBuildId: string; retained: { buildId: string }[] }) => p.retained.some(b => b.buildId === p.latestBuildId);
-export const modelPointerSchema = z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key, retained: z.array(retainedBuildSchema).min(1).max(MAX_RETAINED_BUILDS) }).refine(hasLatest, { message: 'latest build must be retained' });
+const pointerSchema = <T extends typeof retainedBuildSchema>(retained: T) => z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key,
+  retained: z.array(retained).min(1).max(MAX_RETAINED_BUILDS) }).refine(p => p.retained.some(b => b.buildId === p.latestBuildId), { message: 'latest build must be retained' });
+export const modelPointerSchema = pointerSchema(retainedBuildSchema);
 export const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().int().positive().max(1024 * 1024) });
-export const storedModelPointerSchema = z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key,
-  retained: z.array(retainedBuildSchema.extend({ mapData: mapDataReferenceSchema.optional() })).min(1).max(MAX_RETAINED_BUILDS)
-}).refine(hasLatest, { message: 'latest build must be retained' });
+export const storedModelPointerSchema = pointerSchema(retainedBuildSchema.extend({ mapData: mapDataReferenceSchema.optional() }));
 export type StoredModelPointer = z.infer<typeof storedModelPointerSchema>;
 export const freshnessSchema = z.object({
   ageSeconds: z.number(),
@@ -141,8 +140,8 @@ export const manifestV5Schema = manifestV5BaseSchema.superRefine((manifest, ctx)
   catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid v5 manifest' }); }
 });
 export type ManifestV5 = z.infer<typeof manifestV5Schema>;
-export const latestV5Schema = z.object({ pointer: modelPointerSchema, manifest: manifestV5Schema.optional(), templates: z.record(z.string(), z.string()).optional(), freshness: freshnessSchema });
 export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.unknown().optional(), templates: z.record(z.string(), z.string()).optional(), freshness: freshnessSchema });
+export const latestV5Schema = clientLatestSchema.extend({ manifest: manifestV5Schema.optional() });
 
 const sampleValueV5Schema = z.strictObject({ value: z.number().finite().nullable(), status: sampleStatusSchema,
   support: z.number().int(), interpolated: z.boolean(), surfaceId: modelIdSchema });

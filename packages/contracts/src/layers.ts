@@ -115,10 +115,10 @@ function nativeLayer(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { p
 export const CONVERGENCE_LAYER_IDS = ['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const;
 /** Top edge of the convergence swatch (m/s, as drawn for grids up to 4.5 km) and its clear band about zero. */
 export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
-/** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
-export const convergenceTopMps = (spacingM: number): number => spacingM <= 4500 ? 1.46 : spacingM <= 12_000 ? 0.5 : 0.2;
 /** Grids coarser than this resolve only large-scale ascent, so they draw no lines. */
 export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
+/** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
+export const convergenceTopMps = (spacingM: number): number => spacingM <= 4500 ? CONVERGENCE_SWATCH_TOP : spacingM <= CONVERGENCE_LINE_MAX_SPACING_M ? 0.5 : 0.2;
 export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
 /** Star rating layers: stars, and the limiting factor with weather flags (`decodeStarReason` in `@av/soaring`). */
 export const STAR_RATING_LAYER_IDS = ['star-rating', 'star-rating-reason'] as const;

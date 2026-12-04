@@ -1,5 +1,6 @@
 import { CELL_BYTES } from './format.js';
 import { isLayerId } from './layers.js';
+import { layerDescriptorSchema } from './layer-schemas.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { manifestV5Schema, type ManifestV5 } from './publication.js';
 
@@ -7,8 +8,7 @@ const EXTRA_ID = /^[a-z][a-z0-9-]{0,63}$/;
 const MAX_EXTRAS = 8;
 const MAX_TEXT = 80;
 const MAX_DESCRIPTOR_JSON = 4096;
-const TIME_SUPPORT = ['valid-time', 'interval-mean', 'interval-maximum', 'interval-flux-endpoint-profile'];
-const VERTICAL = ['MSL', 'model-AGL', 'terrain-AGL', 'surface', 'pressure-level'];
+const { timeSupport, verticalReference } = layerDescriptorSchema.shape;
 const SCHEMA_ERROR = 'latest response does not match contract schema';
 
 export interface ExtraScalarField {
@@ -60,7 +60,7 @@ function readExtra(descriptor: unknown, methods: Record<string, MutableMethod>):
   if (record.kind !== 'scalar' || record.delivery !== 'samples-only' || record.palette !== undefined) throw new Error('Unsupported scalar layout');
   if (typeof record.id !== 'string' || !EXTRA_ID.test(record.id) || !text(record.label) || !text(record.quantity) || !text(record.units)) throw new Error('Unsupported contract');
   if (typeof record.methodId !== 'string' || !methods[record.methodId]) throw new Error('Unsupported contract');
-  if (!TIME_SUPPORT.includes(String(record.timeSupport)) || !VERTICAL.includes(String(record.verticalReference))) throw new Error('Unsupported contract');
+  if (!timeSupport.safeParse(record.timeSupport).success || !verticalReference.safeParse(record.verticalReference).success) throw new Error('Unsupported contract');
   for (const key of ['supportsNoLift', 'supportsLiftFlags', 'zeroOnNoLiftInterpolation', 'hideNonPositiveValues'] as const) {
     if (typeof record[key] !== 'boolean') throw new Error('Unsupported contract');
   }
@@ -122,13 +122,7 @@ export function projectClientManifest(value: unknown): { manifest: ManifestV5; e
     return { id, surfaceId: owners[0].id, descriptor: structuredClone(descriptor), method: structuredClone(method) };
   });
   const publishedMethodId = copy.method.id;
-  const publishedMethodIds: string[] = [];
-  for (const layer of copy.layers) {
-    const methodId = descriptors[layer]?.methodId;
-    if (typeof methodId !== 'string') throw new Error('Unsupported contract');
-    if (!publishedMethodIds.includes(methodId)) publishedMethodIds.push(methodId);
-  }
-  if (typeof publishedMethodId !== 'string' || publishedMethodId !== publishedMethodIds.join('+')) throw new Error('Unsupported contract');
+  if (typeof publishedMethodId !== 'string' || publishedMethodId !== methodIdOf(copy.layers, descriptors)) throw new Error('Unsupported contract');
   const publishedSurfaces: PublishedSurface[] = [];
   copy.layers = copy.layers.filter(id => !extra.has(id));
   for (const id of extra) delete descriptors[id];
@@ -142,49 +136,48 @@ export function projectClientManifest(value: unknown): { manifest: ManifestV5; e
     const samples = surface.samples;
     if (!samples || !Array.isArray(samples.shards)) throw new Error('Unsupported contract');
     const frames = frameCount(copy, surface.kind);
-    admitSampleBytes(samples, published.length, frames);
+    admitSampleBytes(samples, published.length, frames, layers.length);
     publishedSurfaces.push({
       id: surface.id, kind: surface.kind, layers: [...published],
       coverage: { id: coverage.id, hash: coverage.hash, maskKey: coverage.maskKey, maxZoom: coverage.maxZoom, gridHash: coverage.gridHash }
     });
     surface.layers = layers;
-    const channels = frames * layers.length;
-    samples.channelCount = channels;
-    for (const shard of samples.shards) {
-      const stored = shard.storedCells;
-      const shardChannels = Number(shard.frameCount) * layers.length;
-      if (typeof stored !== 'number' || !Number.isSafeInteger(stored) || stored < 1 || !Number.isSafeInteger(shardChannels) || shardChannels < 1) throw new Error('Unsupported contract');
-      shard.bytes = stored * shardChannels * CELL_BYTES;
-    }
+    samples.channelCount = frames * layers.length;
   }
   for (const method of Object.values(methods)) {
     if (!Array.isArray(method.outputs)) throw new Error('Unsupported contract');
     method.outputs = method.outputs.filter(id => typeof id === 'string' && !extra.has(id));
   }
-  const methodIds: string[] = [];
-  for (const layer of copy.layers) {
-    const methodId = descriptors[layer]?.methodId;
-    if (typeof methodId !== 'string') throw new Error('Unsupported contract');
-    if (!methodIds.includes(methodId)) methodIds.push(methodId);
-  }
   const referenced = new Set(Object.values(descriptors).map(layer => layer.methodId).filter((id): id is string => typeof id === 'string'));
   for (const id of Object.keys(methods)) if (!referenced.has(id)) delete methods[id];
   for (const method of Object.values(methods)) if (!Array.isArray(method.outputs) || !method.outputs.length) throw new Error('Unsupported scalar layout');
-  copy.method.id = methodIds.join('+');
+  copy.method.id = methodIdOf(copy.layers, descriptors);
   const parsed = manifestV5Schema.safeParse(copy);
   if (!parsed.success) throw new Error('Unsupported contract');
   return { manifest: parsed.data, extraScalars, publication: { method: { id: publishedMethodId, hash: parsed.data.method.hash }, surfaces: publishedSurfaces } };
 }
 
-function admitSampleBytes(samples: NonNullable<MutableSurface['samples']>, layerCount: number, frames: number): void {
+/** The method id a manifest publishes for `layers`: their descriptors' method ids, in first-use order, joined with `+`. */
+function methodIdOf(layers: readonly string[], descriptors: Record<string, { methodId?: unknown }>): string {
+  const ids: string[] = [];
+  for (const layer of layers) {
+    const methodId = descriptors[layer]?.methodId;
+    if (typeof methodId !== 'string') throw new Error('Unsupported contract');
+    if (!ids.includes(methodId)) ids.push(methodId);
+  }
+  return ids.join('+');
+}
+
+/** Checks each shard's bytes for `layerCount` layers, then rewrites them for the `kept` layers the client reads. */
+function admitSampleBytes(samples: NonNullable<MutableSurface['samples']>, layerCount: number, frames: number, kept: number): void {
   const channels = frames * layerCount;
   if (samples.format !== 'frame-group-block-shards-v1' || !Number.isSafeInteger(channels) || samples.channelCount !== channels || !samples.shards) throw new Error('Unsupported contract');
   for (const shard of samples.shards) {
-    const stored = shard.storedCells;
-    const shardChannels = Number(shard.frameCount) * layerCount;
-    if (typeof stored !== 'number' || !Number.isSafeInteger(stored) || stored < 1 || !Number.isSafeInteger(shardChannels) || shardChannels < 1) throw new Error('Unsupported contract');
-    const bytes = stored * shardChannels * CELL_BYTES;
-    if (!Number.isSafeInteger(bytes) || shard.bytes !== bytes) throw new Error('Unsupported contract');
+    const stored = shard.storedCells, frameCount = Number(shard.frameCount);
+    const bytes = Number(stored) * frameCount * layerCount * CELL_BYTES;
+    if (typeof stored !== 'number' || !Number.isSafeInteger(stored) || stored < 1 || !Number.isSafeInteger(frameCount * layerCount) || frameCount * layerCount < 1
+      || !Number.isSafeInteger(bytes) || shard.bytes !== bytes) throw new Error('Unsupported contract');
+    shard.bytes = stored * frameCount * kept * CELL_BYTES;
   }
 }
 

@@ -1,4 +1,4 @@
-import { getR2Object, countCacheHit, MaterializedReads, type WaitContext, readBoundedStream, readObjectBytes, ResourceLimitError } from './resources';
+import { getR2Object, countCacheHit, MaterializedReads, perBucket, type WaitContext, readBoundedStream, readObjectBytes, ResourceLimitError } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { Compression, EtagMismatch, PMTiles, ResolvedValueCache, TileType, type Header, type Entry, type RangeResponse, type Source } from 'pmtiles';
 
@@ -65,8 +65,7 @@ export class R2Source implements Source {
   }
   async getBytes(offset: number, length: number, signal?: AbortSignal, etag?: string, metadata = false): Promise<RangeResponse> {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0 || length > MAX_ARCHIVE_RANGE_BYTES) throw new ResourceLimitError('Invalid or oversized archive range');
-    let reads = archiveRangeReads.get(this.bucket);
-    if (!reads) { reads = new MaterializedReads(TILE_READ_CONCURRENCY, undefined, TILE_READ_WAITERS); archiveRangeReads.set(this.bucket, reads); }
+    const reads = perBucket(archiveRangeReads, this.bucket, () => new MaterializedReads(TILE_READ_CONCURRENCY, undefined, TILE_READ_WAITERS));
     const waiterSignal = this.signal && signal ? AbortSignal.any([this.signal, signal]) : this.signal ?? signal;
     const sharedKey = metadata && this.identity && /^[a-f0-9]{64}$/.test(this.identity.sha256)
       ? `archive:${this.key}:${this.identity.sha256}:${offset}:${length}:${etag ?? ''}` : undefined;
@@ -92,8 +91,7 @@ export class R2Source implements Source {
 
 const tileReads = new WeakMap<R2Bucket, MaterializedReads<ArrayBuffer>>();
 export async function readTile(bucket: R2Bucket, key: string, z: number, x: number, y: number, ctx?: WaitContext, waiterSignal?: AbortSignal, identity?: ArchiveIdentity): Promise<ArrayBuffer> {
-  let reads = tileReads.get(bucket);
-  if (!reads) { reads = new MaterializedReads(TILE_READ_CONCURRENCY, undefined, TILE_READ_WAITERS); tileReads.set(bucket, reads); }
+  const reads = perBucket(tileReads, bucket, () => new MaterializedReads(TILE_READ_CONCURRENCY, undefined, TILE_READ_WAITERS));
   return reads.run(`${key}:${identity?.sha256 ?? ''}:${z}:${x}:${y}`, signal => loadTile(bucket, key, z, x, y, ctx, signal, identity), ctx, waiterSignal);
 }
 async function loadTile(bucket: R2Bucket, key: string, z: number, x: number, y: number, ctx?: WaitContext, signal?: AbortSignal, identity?: ArchiveIdentity): Promise<ArrayBuffer> {

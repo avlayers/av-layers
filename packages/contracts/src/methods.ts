@@ -219,4 +219,3 @@ export const LIFT_METHODS_BY_VERTICAL_COORDINATE = Object.freeze({
   isobaric: LIFT_METHOD,
   'model-levels': MODEL_LEVEL_LIFT_METHOD
 } as const);
-export type MethodId = keyof typeof METHODS;

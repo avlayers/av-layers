@@ -1,4 +1,5 @@
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
+import pRetry from 'p-retry';
+import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
@@ -8,6 +9,7 @@ import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POIN
   profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
 import { createPointSeriesLoader, fieldSeriesPages } from './client-point.ts';
+import { InvalidApiResponseError, readBoundedBody } from './client-body.ts';
 import { PointTerrainCache } from './client-point-terrain.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
@@ -53,12 +55,7 @@ export class ExpiredBuildError extends Error {
   }
 }
 
-export class InvalidApiResponseError extends Error {
-  constructor(detail: string) {
-    super(detail);
-    this.name = 'InvalidApiResponseError';
-  }
-}
+export { InvalidApiResponseError };
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -93,28 +90,17 @@ export function assertNotExpired(expiresAt: string, now = Date.now()): void {
 }
 
 async function readError(response: Response, signal?: AbortSignal, budget?: PreparationBudget, priority: RequestPriority = 'foreground'): Promise<ApiError> {
-  let code = `http-${response.status}`;
-  let detail = response.statusText || `HTTP ${response.status}`;
+  let code = `http-${response.status}`, detail = response.statusText || `HTTP ${response.status}`;
   try {
     const result = await readJsonBounded(response, 64 * 1024, signal, budget, priority);
-    try {
-      const body = result.value as { code?: unknown; type?: unknown; detail?: unknown; title?: unknown };
-      if (typeof body.code === 'string') code = body.code;
-      else if (typeof body.title === 'string') code = body.title;
-      else if (typeof body.type === 'string') code = body.type.replace(/^urn:windy-av:/, '');
-      if (typeof body.detail === 'string') detail = body.detail;
-      else if (typeof body.title === 'string') detail = body.title;
-    } finally { result.release(); }
+    const body = result.value as { title?: unknown; detail?: unknown } | null;
+    result.release();
+    if (typeof body?.title === 'string') code = detail = body.title;
+    if (typeof body?.detail === 'string') detail = body.detail;
   } catch (error) {
     if (error instanceof ForecastCapacityError) throw error;
-    return new ApiError(response.status, code, detail);
   }
   return new ApiError(response.status, code, detail);
-}
-
-function requireObject(value: unknown, name: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InvalidApiResponseError(`${name} must be an object`);
-  return value as Record<string, unknown>;
 }
 
 function requireString(value: unknown, name: string): string {
@@ -130,63 +116,26 @@ function reserveJson(budget: PreparationBudget | undefined, category: string, by
 }
 
 async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BYTES, signal?: AbortSignal, budget?: PreparationBudget, priority: RequestPriority = 'foreground'): Promise<{ value: unknown; release(): void }> {
-  const length = response.headers.get('content-length');
-  if (length && Number(length) > limit) {
-    await response.body?.cancel().catch(() => {});
-    throw new InvalidApiResponseError('Response exceeds byte budget');
-  }
-  if (!response.body) throw new InvalidApiResponseError('Response body is missing');
-  const declaredBytes = Number(length);
+  const declaredBytes = Number(response.headers.get('content-length'));
   // Background bodies reserve without the foreground reserve; refuse before downloading one that cannot be parsed.
   const peak = declaredBytes * (1 + JSON_PARSED_ESTIMATE_PER_BYTE + JSON_UTF16_BYTES_PER_BYTE);
-  if (budget && priority === 'background' && declaredBytes > 0 && !budget.canReserve(peak, 'background')) {
-    await response.body.cancel().catch(() => {});
+  if (budget && priority === 'background' && declaredBytes > 0 && declaredBytes <= limit && !budget.canReserve(peak, 'background')) {
+    await response.body?.cancel().catch(() => {});
     throw new ForecastCapacityError('capacity', 'JSON preparation budget exhausted');
   }
-  const reader = response.body.getReader();
-  let bufferLease: PreparationLease | undefined, cancellation: Promise<void> | undefined;
-  const abort = () => { cancellation ??= reader.cancel(signal?.reason).catch(() => {}); };
-  if (signal?.aborted) abort();
-  else signal?.addEventListener('abort', abort, { once: true });
-  let total = 0, chunks = 0;
+  const body = await readBoundedBody(response, limit, signal, size => reserveJson(budget, 'json-buffer', size, priority));
   try {
-    const initial = Number.isSafeInteger(declaredBytes) && declaredBytes > 0 ? declaredBytes : Math.min(1024, limit);
-    bufferLease = reserveJson(budget, 'json-buffer', initial, priority);
-    let bytes = new Uint8Array(initial);
-    signal?.throwIfAborted();
-    for (;;) {
-      const { done, value } = await reader.read();
-      signal?.throwIfAborted();
-      if (done) break;
-      if (++chunks > 65_536) throw new InvalidApiResponseError('Response fragmentation exceeds budget');
-      if (total + value.length > limit) throw new InvalidApiResponseError('Response exceeds byte budget');
-      if (total + value.length > bytes.length) {
-        const size = Math.min(limit, Math.max(total + value.length, bytes.length * 2));
-        const grownLease = reserveJson(budget, 'json-buffer', size, priority);
-        try {
-          const grown = new Uint8Array(size);
-          grown.set(bytes.subarray(0, total));
-          bytes = grown;
-        } catch (error) { grownLease?.release(); throw error; }
-        bufferLease?.release(); bufferLease = grownLease;
-      }
-      bytes.set(value, total);
-      total += value.length;
-    }
-    const parsedLease = reserveJson(budget, 'json-parsed', total * JSON_PARSED_ESTIMATE_PER_BYTE, priority);
+    const parsedLease = reserveJson(budget, 'json-parsed', body.bytes.length * JSON_PARSED_ESTIMATE_PER_BYTE, priority);
     try {
-      const textLease = reserveJson(budget, 'json-text', total * JSON_UTF16_BYTES_PER_BYTE, priority);
+      const textLease = reserveJson(budget, 'json-text', body.bytes.length * JSON_UTF16_BYTES_PER_BYTE, priority);
       try {
         let value: unknown;
-        try { value = JSON.parse(new TextDecoder().decode(bytes.subarray(0, total))); }
+        try { value = JSON.parse(new TextDecoder().decode(body.bytes)); }
         catch { throw new InvalidApiResponseError('Response is not valid JSON'); }
         return { value, release() { parsedLease?.release(); } };
       } finally { textLease?.release(); }
     } catch (error) { parsedLease?.release(); throw error; }
-  } finally {
-    signal?.removeEventListener('abort', abort);
-    await (cancellation ?? reader.cancel().catch(() => {})); reader.releaseLock(); bufferLease?.release();
-  }
+  } finally { body.release(); }
 }
 
 function validatePoint(point: GeoPoint): void {
@@ -243,7 +192,7 @@ export class ApiClient {
     }, priority);
   }
 
-  /** GET `path` with the client's deadline, one retry on network and 5xx failures, and a metric. */
+  /** GET `path` with the client's deadline, one retry on network and 502–504 failures, and a metric. */
   private async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
@@ -253,25 +202,17 @@ export class ApiClient {
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => controller.abort(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded')), this.requestTimeoutMs);
     const canceled = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }));
-    const load = async () => {
-      for (;;) {
-        controller.signal.throwIfAborted();
-        attempts++;
-        let responseLease: PreparationLease | undefined;
-        try {
-          if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
-          const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
-          if (!response.ok) throw await readError(response, controller.signal, this.budget, priority);
-          return await read(response, controller.signal);
-        } catch (error) {
-          controller.signal.throwIfAborted();
-          const retryable = error instanceof TypeError || (error instanceof ApiError && [502, 503, 504].includes(error.status));
-          if (attempts >= 2 || !retryable) throw error;
-          responseLease?.release(); responseLease = undefined;
-          await Promise.race([new Promise(resolve => setTimeout(resolve, this.retryDelayMs * (1 + Math.random() / 2))), canceled]);
-        } finally { responseLease?.release(); }
-      }
-    };
+    const load = () => pRetry(async () => {
+      attempts++;
+      let responseLease: PreparationLease | undefined;
+      try {
+        if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
+        const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
+        if (!response.ok) throw await readError(response, controller.signal, this.budget, priority);
+        return await read(response, controller.signal);
+      } finally { responseLease?.release(); }
+    }, { retries: 1, minTimeout: this.retryDelayMs, randomize: true, signal: controller.signal,
+      shouldRetry: ({ error }) => error instanceof TypeError || (error instanceof ApiError && isTransientStatus(error.status)) });
     try {
       const result = await Promise.race([load(), canceled]);
       outcome = 'success';
@@ -314,11 +255,8 @@ export class ApiClient {
     const retained = pointer.retained.find(entry => entry.buildId === manifestRaw.buildId);
     if (!retained || retained.cycle !== manifestRaw.cycle || retained.expiresAt !== manifestRaw.expiresAt || retained.manifestKey !== `builds/${model}/${manifestRaw.buildId}/manifest.json`) throw new InvalidApiResponseError('manifest does not match retained entry');
     if (options.requireLive !== false) assertNotExpired(manifestRaw.expiresAt, this.now());
-    const templateRaw = requireObject(raw.templates, 'templates');
     const templates: PinnedBuild['templates'] = {};
-    for (const layer of renderedLayers(manifestRaw.layers, manifestRaw.descriptors.layers)) {
-      templates[layer] = requireString(templateRaw[layer], `templates.${layer}`);
-    }
+    for (const layer of renderedLayers(manifestRaw.layers, manifestRaw.descriptors.layers)) templates[layer] = requireString(raw.templates?.[layer], `templates.${layer}`);
     return {
       manifest: manifestRaw,
       templates,
@@ -399,11 +337,8 @@ export class ApiClient {
   /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
   async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
-    const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`, signal, 'application/octet-stream', async response => {
-      // The sent length is the compressed one, so it only bounds the pack from below.
-      if (Number(response.headers.get('content-length')) > MAX_ROUTE_PACK_BYTES) throw new InvalidApiResponseError('route pack is too large');
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.byteLength > MAX_ROUTE_PACK_BYTES) throw new InvalidApiResponseError('route pack is too large');
+    const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`, signal, 'application/octet-stream', async (response, aborted) => {
+      const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
       return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
     }, priority);
     if (pack.buildId !== build.manifest.buildId || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
@@ -511,6 +446,5 @@ export class ApiClient {
         }
       }
     }
-    assertNotExpired(payload.expiresAt, this.now());
   }
 }
