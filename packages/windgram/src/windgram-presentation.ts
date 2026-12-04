@@ -7,7 +7,7 @@ export const WINDGRAM_PRESENTATION = {
   bottomMargin: 45,
   margins: { left: 52, right: 8 },
   fonts: { primary: 12 },
-  strokes: { lift: 1.5, barbRim: 2.1, cloud: 1.4, freezingMark: 1.2 },
+  strokes: { lift: 1.5, barbRim: 2.85, cloud: 1.65, freezingMark: 1.2 }, // barbRim and cloud match .wg-barb-rim and .wg-cloud-od
   glyphs: {
     minimumHorizontalSpacing: 40, minimumVerticalSpacing: 28,
     barbStaff: 22, calmRadius: 3,
