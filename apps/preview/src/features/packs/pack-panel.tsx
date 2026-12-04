@@ -125,7 +125,9 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
   const state = packs.state.value, { packs: held, active, failed, usage, quota, busy } = state;
   const room = bytes.value === null || usage === null || quota === null || bytes.value < quota - usage;
   // The pack this frame was downloaded as: the button shows its state in place of its label.
-  const mine = kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined;
+  // Or an area still downloading that covers it: a second press, after a reload too, makes no second area.
+  const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
+    ?? (bounds.value ? held.find(pack => !packWhole(pack, Date.now()) && covers([pack.bounds], bounds.value!)) : undefined);
   // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
   // A frame the held areas already cover has nothing to download.
   const status = mine ? statusOf(mine, state) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
@@ -187,6 +189,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     awake: async () => { const lock = await navigator.wakeLock.request('screen'); return () => { void lock.release().catch(() => {}); }; }
   });
   const bounds = signal<GeographicBounds | null>(null), bytes = signal<number | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
+  const deleted = new Set<string>();
   let open = false, asked = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopProgress = effect(() => {
     const { packs: held, busy, failed } = packs.state.value, fraction = packs.progress();
@@ -269,12 +272,12 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           if (!area) return;
           kept.value = { frame: area.join(), id }; asked = true;
           // Switched off, or refused by the browser: the button offers Download again.
-          const dropped = () => { if (packs.state.value.packs.some(pack => pack.id === id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
+          const dropped = () => { if (packs.state.value.packs.some(pack => pack.id === id) || deleted.delete(id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
           void packs.add({ id, name: placeName(area, deps.launch), bounds: area }, saved()).then(dropped, dropped);
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);
         }}
-        onDelete={pack => { if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
+        onDelete={pack => { deleted.add(pack.id); if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={retry}
         onFly={pack => { picked.value = pack.id; const [west, south, east, north] = pack.bounds; map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding: 40, duration: 500 }); }} />, host);
       map.on('moveend', measure);

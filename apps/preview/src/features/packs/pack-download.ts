@@ -88,7 +88,7 @@ async function loadRun(deps: ApiDeps, entry: CatalogEntry, signal: AbortSignal):
   const { manifest } = projectClientManifest(((await latest.clone().json()) as { manifest: unknown }).manifest);
   const root = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/runs/${encodeURIComponent(manifest.buildId)}`;
   if (!manifest.mapData) return { entry, root, latestUrl, latest, manifest, layout: null };
-  const response = fromApi(await deps.fetch(`${root}/data-layout`, { ...FRESH, signal }));
+  const response = await ask(deps, `${root}/data-layout`, signal);
   // A run without a shared layout holds no map data to pack; any other failure is the network's.
   if (response.status !== 404 && !response.ok) throw new Error(`layout ${response.status}`);
   return { entry, root, latestUrl, latest, manifest, layout: response.ok ? parseFrameLayout(new Uint8Array(await response.arrayBuffer())) : null };
@@ -230,13 +230,13 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   await cache.put(plan.latestUrl, plan.latest.clone()).catch(quota);
   const work: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = plan.documents.map(url => ({ steps: 1, run: async lane => {
     if (await cache.match(url)) return;
-    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: lane }));
+    const response = await ask(deps, url, lane);
     if (!response.ok) throw new Error(`${response.status} ${url}`);
     await cache.put(url, response).catch(quota);
   } }));
   for (const url of plan.extras) work.push({ steps: 1, run: async lane => {
     if (await cache.match(url)) return;
-    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: lane }));
+    const response = await ask(deps, url, lane);
     if (response.ok) await cache.put(url, response).catch(quota);
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${url}`);
   } });

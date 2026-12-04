@@ -21,7 +21,7 @@ export function coverage(boxes: readonly GeographicBounds[]): Box[] {
 }
 
 /** How much of each side of a frame may reach past what is held and still count as covered: a frame is read back from pixels. */
-const EDGE = 0.02;
+const EDGE = 0.002;
 
 /** Whether `boxes` together cover `box`, but for `EDGE` of each side. */
 export function covers(boxes: readonly GeographicBounds[], box: GeographicBounds): boolean {

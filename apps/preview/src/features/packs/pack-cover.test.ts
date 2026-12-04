@@ -22,7 +22,7 @@ it('knows a frame the held areas cover between them', () => {
   expect(covers([], [0, 0, 1, 1])).toBe(false);
   // A frame read back from the screen sits a hair off the area it was downloaded as.
   expect(covers([[0, 0, 2, 2]], [-0.00001, 0.000004, 2.00001, 2.000004])).toBe(true);
-  expect(covers([[0, 0, 2, 2]], [0.2, 0, 2.2, 2])).toBe(false);
+  expect(covers([[0, 0, 2, 2]], [0.02, 0, 2.02, 2])).toBe(false);
   // A gap between two areas is not covered.
   expect(covers([[0, 0, 1, 2], [1.5, 0, 3, 2]], [0.5, 0.5, 2, 1])).toBe(false);
   expect(covers([[179, 0, -179, 1]], [-179.8, 0.2, -179.2, 0.8])).toBe(true);
