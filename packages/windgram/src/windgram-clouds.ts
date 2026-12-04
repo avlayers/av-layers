@@ -6,7 +6,7 @@ import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import type { SkyCoverageCode, WindgramCloudLayerSummary } from './scene-types.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { clamp, finiteScalar } from './windgram-format.ts';
-import { CLOUD_RH_THRESHOLD_PERCENT, sampleHeight } from './windgram-sampling.ts';
+import { CLOUD_RH_THRESHOLD_PERCENT, crossingHeight, sampleHeight } from './windgram-sampling.ts';
 import { hourX } from './windgram-time-axis.ts';
 
 export const CLOUD_SCT_RH_PERCENT = 83;
@@ -93,12 +93,8 @@ export function analyzeHourCloudLayers(
     if (peak < CLOUD_SCT_RH_PERCENT) continue;
     let baseM = a.altitudeM;
     let topM = b.altitudeM;
-    if (a.value < CLOUD_SCT_RH_PERCENT && b.value !== a.value) {
-      baseM += (b.altitudeM - a.altitudeM) * ((CLOUD_SCT_RH_PERCENT - a.value) / (b.value - a.value));
-    }
-    if (b.value < CLOUD_SCT_RH_PERCENT && b.value !== a.value) {
-      topM = a.altitudeM + (b.altitudeM - a.altitudeM) * ((CLOUD_SCT_RH_PERCENT - a.value) / (b.value - a.value));
-    }
+    if (a.value < CLOUD_SCT_RH_PERCENT) baseM = crossingHeight(a, b, CLOUD_SCT_RH_PERCENT);
+    if (b.value < CLOUD_SCT_RH_PERCENT) topM = crossingHeight(a, b, CLOUD_SCT_RH_PERCENT);
     if (topM - baseM < 5) continue;
     const prev = rawMoist.at(-1);
     if (prev && baseM - prev.topM <= 120 && a.value >= 78) {
