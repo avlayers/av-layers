@@ -1,3 +1,5 @@
+/*
+  X-Content-Type-Options: nosniff
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /sites/*

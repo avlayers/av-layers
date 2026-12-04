@@ -10,6 +10,8 @@ export interface PackBuild {
   /** Valid time of the run's last stored hour. */
   readonly throughMs: number;
   readonly held: boolean;
+  /** When the run became held: of two runs of one cycle, the later one is the correction. */
+  readonly heldAt?: number;
 }
 
 /**
@@ -29,6 +31,8 @@ export interface Pack {
   readonly line?: readonly PackPoint[];
   /** Set when the area changed since its runs were stored: they serve what they hold until the next sync fills the new area. */
   readonly moved?: boolean;
+  /** Set once a sync stored everything the area needs, basemap included; cleared when the area changes. A refresh of a whole pack leaves it whole. */
+  readonly whole?: boolean;
   readonly createdAt: number;
   readonly builds: readonly PackBuild[];
 }
@@ -65,6 +69,15 @@ export const PACK_CHANNEL = 'av-packs';
 export const ASSET_CACHE = 'av-assets-v1';
 /** Marks a stored response the worker serves only when the network does not answer. */
 export const REVALIDATE_HEADER = 'x-av-revalidate';
+/** Marks the worker's own 404 for something the device lacks, so a download never takes it for the API's. */
+export const MISS_HEADER = 'x-av-miss';
+/** The API's answer to a download, or a failure when the worker answered for it (a browser may not tell the worker a request was `no-store`). */
+export const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
+/**
+ * Whether the pack holds everything its area needs and a run to draw. A pack stored before `whole` existed counts by its runs.
+ */
+export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
+  (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && build.expiresAtMs > now);
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
 export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 
@@ -111,10 +124,11 @@ export async function readTiles(db: PackStore, buildId: string, frame: string, k
   return span;
 }
 
-/** Which of the chunks `first`…`last` are stored, so a resumed download fetches the rest. */
-export async function storedTiles(db: PackStore, buildId: string, frame: string, kind: string, first: number, last: number): Promise<Set<number>> {
-  return new Set((await db.getAllKeys('tiles', IDBKeyRange.bound([buildId, frame, kind, first], [buildId, frame, kind, last]))).map(key => key[3]));
+/** The stored chunks of a build, as `tileKey` names them, so a resumed download fetches the rest: one read for the whole run. */
+export async function storedTiles(db: PackStore, buildId: string): Promise<Set<string>> {
+  return new Set((await db.getAllKeys('tiles', IDBKeyRange.bound([buildId, '', '', 0], [`${buildId}\u0000`, '', '', 0], false, true))).map(key => tileKey(key[1], key[2], key[3])));
 }
+export const tileKey = (frame: string, kind: string, tile: number): string => `${frame}/${kind}/${tile}`;
 
 const at = (point: PackPoint): string => `${point.lat},${point.lon}`;
 
@@ -152,19 +166,16 @@ const live = (build: PackBuild, now: number): boolean => build.held && build.exp
  * the others last refreshed) get the run most of them hold until the next refresh evens them out.
  */
 function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
-  /** Per model and build: its cycle, the packs that hold it, and how late it arrived in any of them. */
+  /** Per model and build: its cycle, the packs that hold it, and when it was first held. */
   const models = new Map<string, { packs: number; builds: Map<string, { cycle: string; packs: number; arrival: number }> }>();
   for (const pack of packs) {
-    const seen = new Map<string, number>();
+    const seen = new Set<string>();
     pack.builds.forEach(build => {
       if (!live(build, now)) return;
       const model = models.get(build.model) ?? models.set(build.model, { packs: 0, builds: new Map() }).get(build.model)!;
-      // Counted among the pack's live runs of the model, so a prune does not reorder them.
-      const arrival = seen.get(build.model) ?? 0;
-      if (!arrival) model.packs++;
-      seen.set(build.model, arrival + 1);
-      const entry = model.builds.get(build.buildId) ?? model.builds.set(build.buildId, { cycle: build.cycle, packs: 0, arrival: 0 }).get(build.buildId)!;
-      entry.packs++; entry.arrival = Math.max(entry.arrival, arrival);
+      if (!seen.has(build.model)) { seen.add(build.model); model.packs++; }
+      const entry = model.builds.get(build.buildId) ?? model.builds.set(build.buildId, { cycle: build.cycle, packs: 0, arrival: Infinity }).get(build.buildId)!;
+      entry.packs++; entry.arrival = Math.min(entry.arrival, build.heldAt ?? 0);
     });
   }
   return new Map([...models].map(([model, { packs: holders, builds }]) => {

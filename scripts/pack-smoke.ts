@@ -75,6 +75,7 @@ try {
   await page.locator('.packs-size:not(:empty)').waitFor({ timeout: 20_000 }).catch(() => {});
   const size = await page.locator('.packs-size').textContent();
   await download.click();
+  check('the pressed button shows the download', await page.locator('.packs-download[data-status]').waitFor({ timeout: 5_000 }).then(() => true, () => false));
   check('the first download starts the worker', await controlled(page).then(() => true, () => false));
   const packs = () => page.evaluate(async () => {
     const open = indexedDB.open('av-packs');
@@ -86,7 +87,7 @@ try {
   let stored = false;
   for (const deadline = Date.now() + 120_000; !stored && Date.now() < deadline; await page.waitForTimeout(500)) {
     const held = await packs();
-    stored = held.length === 1 && held[0]!.builds.length > 0 && held[0]!.builds.every(build => build.held) && await page.locator('.packs-bar').count() === 0;
+    stored = held.length === 1 && held[0]!.builds.length > 0 && held[0]!.builds.every(build => build.held) && await page.locator('.packs-download[data-status="whole"]').count() === 1;
   }
   if (process.env.SMOKE_DEBUG) console.log('packs:', JSON.stringify(await packs()), await page.evaluate(() => caches.keys()));
   check('a framed area downloads', stored, `estimate ${size}`);
@@ -95,6 +96,8 @@ try {
     && await page.locator('.packs-tool[data-tone="warn"]').count() === 0, `${assets.length} files`);
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-panel.png') });
   await page.keyboard.press('Escape');
+  check('the closed map marks the area held', await page.locator('#packs-button[data-held]').waitFor({ timeout: 30_000 }).then(() => true, () => false) && await page.evaluate(() => !document.querySelector('.packs-sheet')));
+  if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
   const withWorker = await warmPresented(page);
   console.log(`warm reload to first forecast: ${withWorker} ms with a held pack, ${withoutWorker} ms without a worker`);
 

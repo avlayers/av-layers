@@ -3,8 +3,8 @@ import type { maplibregl } from '../features/map/map-controller';
 import { hasPacks } from '../features/packs/pack-flag';
 import { constrainedNetwork } from '../platform/network';
 
-/** Whether the download panel is open, how far the running download is (0–1) and whether the last one stopped short, for the rail button. */
-export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false);
+/** For the rail button: whether the download panel is open, how far the running downloads are (0–1), whether one stopped short, and whether every area on the device is whole. */
+export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
 
 /** How long after the first forecast is on screen a device with packs waits before it checks them for new runs. */
 const SYNC_DELAY_MS = 4_000;
@@ -17,6 +17,8 @@ interface PackSession {
   escape(): boolean;
   /** Brings the device's packs up to date, the packs of saved launches and the route among them. */
   sync(): void;
+  /** Picks up a download that stopped short. */
+  resume(): void;
 }
 
 interface PackSessionDeps {
@@ -27,7 +29,8 @@ interface PackSessionDeps {
   /** The launches the pilot saved and the ones opened lately. */
   readonly launches: () => { readonly saved: ReadonlyArray<{ lat: number; lon: number; name: string }>; readonly recent: ReadonlyArray<{ lat: number; lon: number }> };
   readonly opened: (open: boolean) => void;
-  readonly progress: (fraction: number | null, failed: boolean) => void;
+  readonly progress: (fraction: number | null, stopped: boolean, held: boolean) => void;
+  readonly hint: (text: string) => void;
 }
 
 /** The packs chunk ([pack-panel.tsx](../features/packs/pack-panel.tsx)), loaded on first use. */
@@ -43,10 +46,10 @@ export interface PackWiring extends Pick<PackSession, 'toggle' | 'escape'> {
  * pressed, or on a device that holds packs or has a saved launch: shortly after start, and when the
  * app comes back to the front `REFRESH_MS` after the last check, to fetch new runs.
  */
-export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & { readonly hint: (text: string) => void; readonly load: () => Promise<PackPanelModule>; readonly signal: AbortSignal }): PackWiring {
+export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & { readonly load: () => Promise<PackPanelModule>; readonly signal: AbortSignal }): PackWiring {
   let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = Date.now();
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
-    ...deps, opened: open => { packsOpen.value = open; deps.root.toggleAttribute('data-packs', open); }, progress: (fraction, failed) => { packsProgress.value = fraction; packsFailed.value = failed; }
+    ...deps, opened: open => { packsOpen.value = open; deps.root.toggleAttribute('data-packs', open); }, progress: (fraction, stopped, held) => { packsProgress.value = fraction; packsFailed.value = stopped; packsHeld.value = held; }
   }), (error: unknown) => { loading = null; throw error; });
   // New runs download on their own, except where the browser asks for less data; the panel's retry still works there.
   const follows = () => (hasPacks() || deps.launches().saved.length > 0) && !constrainedNetwork();
@@ -57,8 +60,13 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     observer.disconnect();
     timer = setTimeout(sync, SYNC_DELAY_MS);
   });
-  if (follows()) observer.observe({ type: 'mark', buffered: true });
-  const resumed = () => { if (document.visibilityState === 'visible' && Date.now() - checked > REFRESH_MS) sync(); };
+  // A browser that does not replay the mark to a late observer is asked for it directly.
+  if (follows()) { if (performance.getEntriesByName('av:presented').length) timer = setTimeout(sync, SYNC_DELAY_MS); else observer.observe({ type: 'mark', buffered: true }); }
+  // Back at the front: a download the phone's lock or another app cut short goes on at once; new runs are checked for after `REFRESH_MS`.
+  const resumed = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - checked > REFRESH_MS) sync(); else session?.resume();
+  };
   document.addEventListener('visibilitychange', resumed);
   deps.signal.addEventListener('abort', () => { observer.disconnect(); clearTimeout(timer); document.removeEventListener('visibilitychange', resumed); }, { once: true });
   return {

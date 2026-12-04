@@ -105,6 +105,7 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   const resumed = network({ buildId: A }), progress: number[] = [];
   const done = await syncPack({ ...env, fetch: resumed.fetchImpl }, pack.id, live, ({ done: count, total }) => progress.push(count / total));
   expect(done.builds).toEqual([expect.objectContaining({ model: 'gfs', buildId: A, held: true })]);
+  expect(done.whole).toBe(true);
   expect(progress.at(-1)).toBe(1);
   // The resumed call fetched no chunk the first one stored.
   const chunks = resumed.seen.filter(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url));
@@ -193,6 +194,16 @@ it('holds the forecasts when the basemap host is down', async () => {
   const env = deps(net.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  // Without its basemap the pack is not whole.
+  expect((await db.get('packs', pack.id))?.whole).toBeFalsy();
+});
+
+it('takes the worker\'s own 404 for a failure, never for a chunk the API lacks', async () => {
+  const net = network({ buildId: A });
+  const answered = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/fine/') ? new Response(null, { status: 404, headers: { 'x-av-miss': '1' } }) : net.fetchImpl(input, init)) as typeof fetch;
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(deps(answered), pack.id, live)).rejects.toThrow('Failed to fetch');
+  expect((await heldBuilds(db, NOW)).builds.size).toBe(0);
 });
 
 it('stores the forecast of a launch inside the pack, and the worker answers any page of it', async () => {
@@ -217,6 +228,16 @@ it('stores the forecast of a launch inside the pack, and the worker answers any 
   expect(again.seen.filter(item => item.includes('/sample?'))).toEqual([]);
 });
 
+it('leaves a pack whose launch forecast failed short of whole, and fetches only that forecast next', async () => {
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS, points: [{ lat: 45.5, lon: 6.5 }] }, NOW), caches = cacheStorage();
+  await syncPack(deps(network({ buildId: A, status: url => url.includes('/sample?') ? 503 : undefined }).fetchImpl, caches), pack.id, live);
+  expect((await db.get('packs', pack.id))).toMatchObject({ whole: false, builds: [{ held: true }] });
+  const again = network({ buildId: A });
+  expect((await syncPack(deps(again.fetchImpl, caches), pack.id, live)).whole).toBe(true);
+  expect(again.seen.some(url => url.includes('/sample?'))).toBe(true);
+  expect(again.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
+});
+
 it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
   const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);
@@ -230,8 +251,9 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true });
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   const wider = network({ buildId: A }), during: string[][] = [];
+  let seen = false;
   const watched = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (/\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(String(input)) && !during.length) during.push([...(await heldBuilds(db, NOW)).builds.keys()]);
+    if (/\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(String(input)) && !seen) { seen = true; during.push([...(await heldBuilds(db, NOW)).builds.keys()]); }
     return wider.fetchImpl(input, init);
   }) as typeof fetch;
   const moved = await syncPack({ ...env, fetch: watched }, pack.id, live);

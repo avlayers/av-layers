@@ -5,14 +5,20 @@ import { flagPacks } from './pack-flag';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 
+/** How often the stored bytes are measured while a download runs, and how often its progress is redrawn. */
+const USAGE_MS = 2_000, PROGRESS_MS = 100;
 /** One tab downloads at a time. */
 const LOCK = 'av-packs';
 
 interface PacksState {
   readonly packs: readonly Pack[];
-  /** The pack downloading now, and how far along it is. */
+  /** The pack downloading now, and how far along it is; `total` is 0 until its plan is read. */
   readonly active: { readonly id: string; readonly done: number; readonly total: number } | null;
-  /** Why the last download stopped short. */
+  /** Where the running pass over several packs stands: packs finished, of how many. */
+  readonly pass: { readonly index: number; readonly count: number } | null;
+  /** Whether a download runs or waits its turn: a pack that is neither whole nor active is then waiting, and stopped otherwise. */
+  readonly busy: boolean;
+  /** Why the last download stopped short: the device is full, or a request failed. */
   readonly failed: 'full' | 'network' | null;
   /** Bytes the app stores on the device, and the browser's limit; null where the browser does not say. */
   readonly usage: number | null;
@@ -69,13 +75,16 @@ export interface Packs {
   /** Bytes a pack of `bounds` would store. */
   estimate(bounds: GeographicBounds, signal: AbortSignal): Promise<number>;
   /** Records a pack and downloads it. A pack with an `id` that exists is replaced when its area changed. */
-  add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail'>>): Promise<void>;
+  /** With `saved`, the same job then brings the other packs up to date, as `sync` does. */
+  add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail'>>, saved?: SavedPlaces): Promise<void>;
+  /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
+  progress(): number | null;
   remove(id: string): Promise<void>;
   /**
    * Brings every pack up to date: resumes what stopped, fetches new runs. With `saved`, first makes the packs of
    * saved launches and the saved route follow it. `state.failed` says whether any stopped short.
    */
-  sync(saved?: SavedPlaces): Promise<void>;
+  sync(saved?: SavedPlaces, awake?: boolean): Promise<void>;
   dispose(): void;
 }
 
@@ -93,7 +102,8 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
-  const state = signal<PacksState>({ packs: [], active: null, failed: null, usage: null, quota: null });
+  const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null });
+  let jobs = 0, measured = 0;
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
   let store: Promise<PackStore> | undefined, running: AbortController | null = null, pass: AbortController | null = null, wanted: SavedPlaces | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
@@ -102,18 +112,26 @@ export function createPacks(env: Environment): Packs {
   async function list(): Promise<void> {
     const packs = (await (await open()).getAll('packs')).sort((a, b) => b.createdAt - a.createdAt);
     flagPacks(packs.length > 0);
-    const { usage = null, quota = null } = await env.storage?.estimate().catch(() => ({} as StorageEstimate)) ?? {};
-    patch({ packs, usage, quota });
+    patch({ packs, ...await room() });
+  }
+  /** Bytes stored and the browser's limit; Safari before 17 has no estimate. */
+  async function room(): Promise<Pick<PacksState, 'usage' | 'quota'>> {
+    measured = (env.now ?? Date.now)();
+    const { usage = null, quota = null } = await env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? {};
+    return { usage, quota };
   }
   if (channel) channel.onmessage = () => { void list(); };
 
   /** Runs `work` after the work before it, in this tab and in others; `awake` keeps the screen on meanwhile. */
-  const serial = (work: (signal: AbortSignal) => Promise<void>, awake = false): Promise<void> => queue = queue.catch(() => {}).then(async () => {
-    const controller = running = new AbortController();
-    const release = awake ? await env.awake?.().catch(() => undefined) : undefined;
-    try { await (env.locks ? env.locks.request(LOCK, () => work(controller.signal)) : work(controller.signal)); }
-    finally { release?.(); running = null; patch({ active: null }); await list().catch(() => {}); }
-  });
+  const serial = (work: (signal: AbortSignal) => Promise<void>, awake = false): Promise<void> => {
+    jobs++; patch({ busy: true });
+    return queue = queue.catch(() => {}).then(async () => {
+      const controller = running = new AbortController();
+      const release = awake ? await env.awake?.().catch(() => undefined) : undefined;
+      try { await (env.locks ? env.locks.request(LOCK, () => work(controller.signal)) : work(controller.signal)); }
+      finally { release?.(); running = null; jobs--; patch({ active: null, pass: null, busy: jobs > 0 }); await list().catch(() => {}); }
+    });
+  };
 
   /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
   async function syncOne(id: string, outer: AbortSignal): Promise<boolean> {
@@ -122,7 +140,18 @@ export function createPacks(env: Environment): Packs {
     outer.addEventListener('abort', abort, { once: true });
     if (outer.aborted) abort();
     patch({ active: { id, done: 0, total: 0 } });
-    try { await syncPack(deps, id, signal, ({ done, total }) => { if (!signal.aborted) patch({ active: { id, done, total } }); }); }
+    try {
+      let shown = 0;
+      await syncPack(deps, id, signal, ({ done, total }) => {
+        const at = (env.now ?? Date.now)();
+        // Ten redraws a second, and the last step.
+        if (signal.aborted || (done < total && at - shown < PROGRESS_MS)) return;
+        shown = at;
+        patch({ active: { id, done, total } });
+        // The storage line follows the download.
+        if ((env.now ?? Date.now)() - measured > USAGE_MS) void room().then(patch, () => {});
+      });
+    }
     catch (error) {
       if (signal.aborted || (error instanceof Error && error.name === 'PackChangedError')) return true;
       patch({ failed: error instanceof PackQuotaError ? 'full' : 'network' });
@@ -149,7 +178,7 @@ export function createPacks(env: Environment): Packs {
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
       // A pack that moved keeps serving what it holds; the next sync fills the new area.
-      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true } : area ? { ...pack, name: area.name } : pack;
+      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false } : area ? { ...pack, name: area.name } : pack;
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [] });
     for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);
@@ -160,24 +189,42 @@ export function createPacks(env: Environment): Packs {
       if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) await tx.store.put(kept);
     }
     await tx.done;
-    if (next.length) { void env.storage?.persist().catch(() => false); await env.worker?.(true).catch(() => {}); }
+    if (next.length) { void env.storage?.persist?.().catch(() => false); await env.worker?.(true).catch(() => {}); }
     else await env.worker?.(false).catch(() => {});
+  }
+
+  /** Brings every pack up to date, `first` before the others; with `saved`, first makes the packs follow it. */
+  async function refresh(db: PackStore, signal: AbortSignal, saved?: SavedPlaces, first?: string): Promise<void> {
+    if (saved) await follow(db, saved);
+    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+    await list();
+    // One pack failing (a model's run not yet whole) leaves the others their turn; a full device ends the pass.
+    const ids = (await db.getAll('packs')).map(pack => pack.id).sort((a, b) => Number(b === first) - Number(a === first));
+    for (const [index, id] of ids.entries()) if (!signal.aborted && state.value.failed !== 'full') { patch({ pass: { index, count: ids.length } }); await syncOne(id, signal); }
+    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
   void list().catch(() => {});
   return {
     state,
     async estimate(bounds, signal) { return await estimate({ bounds, detail: [] }, signal) + estimateAssetBytes(bounds); },
-    async add(area) {
+    async add(area, saved) {
+      // A pass that waits behind this download follows what is saved now.
+      if (saved) wanted = saved;
       const db = await open(), old = area.id === undefined ? undefined : await db.get('packs', area.id);
       if (await switchedOff(db)) return;
       // A pack whose area moved keeps serving what it holds until its download fills the new area.
-      if (old) await db.put('packs', { ...old, name: area.name, bounds: area.bounds, detail: area.detail ?? [], moved: true });
+      if (old) await db.put('packs', { ...old, name: area.name, bounds: area.bounds, detail: area.detail ?? [], moved: true, whole: false });
       const pack = old ?? await createPack(db, area, (env.now ?? Date.now)());
-      void env.storage?.persist().catch(() => false);
+      void env.storage?.persist?.().catch(() => false);
       await env.worker?.(true).catch(() => {});
       await list();
-      return serial(async signal => { patch({ failed: null }); await syncOne(pack.id, signal); }, true);
+      return serial(async signal => {
+        patch({ failed: null, pass: { index: 0, count: 1 } });
+        // With what is saved, the new pack takes its launches before it downloads, and the other packs follow it.
+        if (saved) await refresh(db, signal, wanted, pack.id);
+        else await syncOne(pack.id, signal);
+      }, true);
     },
     async remove(id) {
       // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
@@ -187,7 +234,11 @@ export function createPacks(env: Environment): Packs {
       if (!(await db.count('packs'))) await env.worker?.(false).catch(() => {});
       await list();
     },
-    sync(saved) {
+    progress() {
+      const { active, pass } = state.value, part = active?.total ? active.done / active.total : 0;
+      return !active ? null : pass ? (pass.index + part) / Math.max(1, pass.count) : part;
+    },
+    sync(saved, awake = false) {
       // What was saved changed: a running pass stops after the requests in flight, and this one starts from the new list. A download the pilot started runs on.
       if (saved && running === pass) pass?.abort();
       // A pass that waited its turn follows what is saved when it starts.
@@ -196,14 +247,9 @@ export function createPacks(env: Environment): Packs {
         pass = running;
         const db = await open();
         if (await switchedOff(db)) return;
-        if (saved) await follow(db, wanted ?? saved);
-        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
-        await list();
         patch({ failed: null });
-        // One pack failing (a model's run not yet whole) leaves the others their turn; a full device ends the pass.
-        for (const pack of await db.getAll('packs')) if (!signal.aborted && state.value.failed !== 'full') await syncOne(pack.id, signal);
-        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
-      });
+        await refresh(db, signal, saved && (wanted ?? saved));
+      }, awake);
     },
     dispose() { running?.abort(); channel?.close(); void store?.then(db => db.close()); }
   };

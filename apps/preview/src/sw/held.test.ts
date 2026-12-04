@@ -133,6 +133,14 @@ it('serves the run most packs hold when they share none, the same one before and
   expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe(before);
 });
 
+it('takes the run held later for the correction when two packs hold different runs of a cycle', async () => {
+  await db.put('packs', pack([build({ heldAt: 1 })]));
+  await db.put('packs', pack([build({ buildId: 'build-0b', heldAt: 2 })], 'second'));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-0b');
+  await db.put('packs', pack([build({ buildId: 'build-0b', heldAt: 0 })], 'second'));
+  expect((await heldBuilds(db)).latest.get('gfs')?.buildId).toBe('build-a');
+});
+
 it('picks each model\'s newest held run and re-reads the registry on refresh', async () => {
   const held = responder(offline);
   await get(held, `${RUN}/data/f000/lift-2/5`);
@@ -152,7 +160,7 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
   const contents = { [buildCache('build-a')]: {}, [buildCache('orphan')]: {}, 'av-assets-v1': {} }, caches = cacheStorage(contents);
   await sweepPackStore(db, caches);
   expect(await readTiles(db, 'build-a', 'f000', 'lift-2', 4, 6)).toHaveLength(192);
-  for (const id of ['orphan', 'build-ab', 'old']) expect(await storedTiles(db, id, 'f000', 'fine', 0, 0)).toEqual(new Set());
+  for (const id of ['orphan', 'build-ab', 'old']) expect(await storedTiles(db, id)).toEqual(new Set());
   expect(Object.keys(contents).sort()).toEqual(['av-assets-v1', buildCache('build-a')].sort());
   expect((await db.get('packs', 'stale'))?.builds).toEqual([]);
 });

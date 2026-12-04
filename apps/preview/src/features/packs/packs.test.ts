@@ -43,6 +43,10 @@ it('leaves a pack the pilot framed alone, and gives it the launches inside it', 
   await packs.sync({ launches: [], recent: [launch], route: null });
   const [pack] = packs.state.value.packs;
   expect(pack).toMatchObject({ name: 'Valais', points: [{ lat: 46.2, lon: 7.1 }] });
+  // A pack added beside what is saved has its launches before it downloads.
+  await packs.add({ id: 'next', name: 'Next', bounds: [6.8, 45.8, 7.6, 46.5] }, { launches: [], recent: [launch], route: null });
+  expect(await (await openPackStore()).get('packs', 'next')).toMatchObject({ points: [{ lat: 46.2, lon: 7.1 }] });
+  await packs.remove('next');
   expect(followsSaved(pack!)).toBe(false);
   // A route too long for one pack gets none.
   await packs.sync({ launches: [], recent: [], route: [{ lat: 40, lon: 0 }, { lat: 46, lon: 9 }] });
@@ -59,6 +63,16 @@ it('packs a route only beside another pack, and at most eight saved launches', a
   expect(worker).not.toHaveBeenCalledWith(true);
   await packs.sync({ launches: Array.from({ length: 10 }, (_, index) => ({ lat: 40 + index, lon: 7, name: `Launch ${index}` })), recent: [], route: null });
   expect(packs.state.value.packs).toHaveLength(8);
+  packs.dispose();
+});
+
+it('lists packs where the browser has no storage estimate, and leaves a pack that stopped short not whole', async () => {
+  const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, storage: {} as StorageManager, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  await packs.add({ id: 'valais', name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });
+  expect(packs.state.value).toMatchObject({ busy: false, failed: 'network', usage: null, packs: [{ id: 'valais' }] });
+  expect(packs.state.value.packs[0]!.whole).toBeFalsy();
+  expect(packs.progress()).toBeNull();
   packs.dispose();
 });
 
