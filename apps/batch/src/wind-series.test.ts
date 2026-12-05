@@ -4,8 +4,8 @@ import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
 import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { writeWindSeries } from './wind-series.js';
 
-// Two chunks a part, so a three-chunk page splits.
-vi.mock('@av/contracts/wind-series', async importOriginal => ({ ...await importOriginal<typeof import('@av/contracts/wind-series')>(), seriesPartSlots: () => 2 }));
+// Two chunks a part, so a three-chunk page splits; lift windows are half as long as fine's.
+vi.mock('@av/contracts/wind-series', async importOriginal => ({ ...await importOriginal<typeof import('@av/contracts/wind-series')>(), seriesPartSlots: () => 2, seriesWindow: (chunkBytes: number) => chunkBytes === 4 ? 6 : 12 }));
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -47,16 +47,17 @@ it.each([14, 24])('stores every chunk but native wind with a window of frames si
   const store = new Store();
   publish(store, A, [], frameCount);
   const outcome = await writeWindSeries(store, 'gfs'), prefix = seriesPrefix('gfs', A), copied = [...store.objects].filter(([key]) => key.startsWith(prefix));
-  // Two windows of: fine page 0 (2 parts), fine page 1 and lift (1 part each), each page with its digests; and the index.
-  expect(outcome).toEqual({ status: 'written', buildId: A, objects: 15, bytes: copied.reduce((sum, [, bytes]) => sum + bytes.length, 0), deleted: 0 });
-  expect(copied).toHaveLength(15);
+  // Fine in two windows of page 0 (2 parts) and page 1 (1 part), lift in windows of six (1 part), each page with its digests; and the index.
+  const objects = 10 + 2 * Math.ceil(frameCount / 6) + 1;
+  expect(outcome).toEqual({ status: 'written', buildId: A, objects, bytes: copied.reduce((sum, [, bytes]) => sum + bytes.length, 0), deleted: 0 });
+  expect(copied).toHaveLength(objects);
   const index = windSeriesSchema.parse(JSON.parse(Buffer.from(store.objects.get(`${prefix}/index.json`)!).toString()));
-  expect(index).toMatchObject({ window: 12, frames: Array.from({ length: frameCount }, (_, frame) => `f${frame}`) });
-  expect(index.kinds.map(kind => [kind.kind, kind.chunkBytes, kind.slots, kind.pages.map(page => page.count)])).toEqual([['fine', 8, 2, [3, 2]], ['lift-2', 4, 2, [2]]]);
-  for (const [k, { kind, chunkBytes, slots, pages }] of index.kinds.entries()) for (const [p, page] of pages.entries()) {
-    expect(page.windows).toHaveLength(2);
+  expect(index).toMatchObject({ frames: Array.from({ length: frameCount }, (_, frame) => `f${frame}`) });
+  expect(index.kinds.map(kind => [kind.kind, kind.chunkBytes, kind.window, kind.slots, kind.pages.map(page => page.count)])).toEqual([['fine', 8, 12, 2, [3, 2]], ['lift-2', 4, 6, 2, [2]]]);
+  for (const [k, { kind, chunkBytes, slots, pages, window: size }] of index.kinds.entries()) for (const [p, page] of pages.entries()) {
+    expect(page.windows).toHaveLength(Math.ceil(frameCount / size));
     for (const [w, window] of page.windows.entries()) {
-      const held = w ? frameCount - 12 : 12, digests = store.objects.get(`${prefix}/${kind}/${w}/${p}.idx`)!;
+      const held = Math.min(size, frameCount - w * size), digests = store.objects.get(`${prefix}/${kind}/${w}/${p}.idx`)!;
       expect(digests).toHaveLength(page.count * 32);
       expect(sha(digests)).toBe(window.indexSha256);
       expect(window.parts.map(part => part.bytes / (held * chunkBytes))).toEqual(page.count === 3 ? [2, 1] : [2]);
@@ -68,7 +69,7 @@ it.each([14, 24])('stores every chunk but native wind with a window of frames si
       // Each chunk as a reader finds it: its part, then its frames in order, under its digest.
       for (let chunk = 0; chunk < page.count; chunk++) {
         const part = store.objects.get(`${prefix}/${kind}/${w}/${p}-${Math.floor(chunk / slots)}.bin`)!, cells = part.subarray(chunk % slots * held * chunkBytes, (chunk % slots + 1) * held * chunkBytes);
-        expect([...cells]).toEqual(Array.from({ length: held * chunkBytes }, (_, i) => fill(k, w * 12 + Math.floor(i / chunkBytes), p, chunk)));
+        expect([...cells]).toEqual(Array.from({ length: held * chunkBytes }, (_, i) => fill(k, w * size + Math.floor(i / chunkBytes), p, chunk)));
         expect(Buffer.from(digests.subarray(chunk * 32, chunk * 32 + 32)).toString('hex')).toBe(sha(cells));
       }
     }
@@ -84,11 +85,11 @@ it('keeps the copies of the latest build and the retained one before it', async 
   const store = new Store();
   for (const [id, retained] of [[A, []], [B, [A]], [C, [B, A]]] as const) { publish(store, id, [...retained]); await writeWindSeries(store, 'gfs'); }
   const held = (id: string) => [...store.objects.keys()].filter(key => key.startsWith(`${seriesPrefix('gfs', id)}/`)).length;
-  expect([held(A), held(B), held(C)]).toEqual([0, 15, 15]);
+  expect([held(A), held(B), held(C)]).toEqual([0, 17, 17]);
   // Rolled back to A, with C still retained: A is copied, C is the build before it, B goes.
   publish(store, A, [C, B]);
-  expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'written', deleted: 15 });
-  expect([held(A), held(B), held(C)]).toEqual([15, 0, 15]);
+  expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'written', deleted: 17 });
+  expect([held(A), held(B), held(C)]).toEqual([17, 0, 17]);
   // A copy that is whole still sweeps: one left behind goes on the next run.
   store.objects.set(`${seriesPrefix('gfs', B)}/index.json`, Uint8Array.of(1));
   expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'present', deleted: 1 });
@@ -99,8 +100,8 @@ it('carries on from what a stopped run left, and writes no index over a publishe
   publish(store, A);
   await writeWindSeries(store, 'gfs');
   const whole = new Map(store.objects);
-  for (const key of [`${prefix}/index.json`, `${prefix}/fine/1/0-1.bin`, `${prefix}/lift-2/0/0.idx`]) store.objects.delete(key);
-  expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'written', objects: 15 });
+  for (const key of [`${prefix}/index.json`, `${prefix}/fine/1/0-1.bin`, `${prefix}/lift-2/2/0.idx`]) store.objects.delete(key);
+  expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'written', objects: 17 });
   expect(store.objects).toEqual(whole);
   // An object that is not the build's bytes is never replaced or indexed.
   store.objects.delete(`${prefix}/index.json`);

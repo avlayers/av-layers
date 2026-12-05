@@ -162,8 +162,8 @@ no age-based expiry; later forecasts reuse them.
 ### Series copy
 
 After a build publishes, the `Series copy` job stores its map data again under
-`series/v1/{model}/{buildId}/`, laid out so that an offline download reads
-twelve forecast hours of a tile in one range
+`series/v1/{model}/{buildId}/`, laid out so that an offline download reads up
+to twelve forecast hours of a tile in one range
 (`packages/contracts/src/wind-series.ts`). It copies every kind but native wind,
 checks each published object against its digest first, and writes `index.json`
 last: a copy without its index is not served, and the next run proves what is
