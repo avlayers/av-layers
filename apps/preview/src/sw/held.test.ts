@@ -173,8 +173,13 @@ it('answers an area\'s map from the device after its forecast runs have all expi
   expect(await (await held.asset(new Request(tile))).text()).toBe('stored tile');
   expect(held.holdsAsset(tile)).toBe(true);
   expect((await heldBuilds(db)).builds.size).toBe(0);
-  // An area whose map never finished and that holds no run answers nothing of its own.
-  await db.put('packs', { ...pack([]), whole: false, map: false });
+  // So does an area stored before the map was recorded apart, and one moved since.
+  for (const patch of [{}, { whole: false, map: false, moved: true }]) {
+    await db.put('packs', { ...pack([]), ...patch });
+    expect(await (await responder(offline, caches).asset(new Request(tile))).text()).toBe('stored tile');
+  }
+  // With no area left nothing stored answers.
+  await db.delete('packs', 'pack');
   const none = responder(offline, caches);
   await none.asset(new Request(tile)).catch(() => {});
   expect(none.holdsAsset(tile)).toBe(false);

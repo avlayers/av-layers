@@ -47,6 +47,8 @@ function packModels(catalog: readonly CatalogEntry[], bounds: GeographicBounds):
   return fallback && !picked.includes(fallback) ? [...picked, fallback] : picked;
 }
 
+/** A map host's refusal of a file, which asking again will not change. */
+class PackAssetError extends Error {}
 const quota = (error: unknown): never => { throw error instanceof DOMException && error.name === 'QuotaExceededError' ? new PackQuotaError('Storage is full') : error; };
 
 /** One model's current run as the API describes it: what a plan for any area starts from. */
@@ -231,17 +233,31 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((r
   if (signal.aborted) stop();
 });
 
+/** A request that brings no byte for this long has stalled. */
+const STALL_MS = 30_000;
 /**
- * `signal`, aborted as well once a request and its body have taken `REQUEST_MS`: a request that stalls on a weak signal
- * fails the download, which then shows as stopped and is taken up again, where it would otherwise hang for good.
+ * `fetch` that fails once the answer or its body stalls for `STALL_MS`: on a weak signal a request can hang for good,
+ * and its download with it. A slow answer that keeps arriving is never cut.
  */
-const REQUEST_MS = 60_000;
-const within = (signal: AbortSignal): AbortSignal => AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]) : signal;
+async function reach(deps: ApiDeps, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+  const stop = new AbortController(), end = () => stop.abort(signal.reason), stalled = () => stop.abort(new DOMException('Request stalled', 'TimeoutError'));
+  let timer = setTimeout(stalled, STALL_MS);
+  const done = () => { clearTimeout(timer); signal.removeEventListener('abort', end); };
+  signal.addEventListener('abort', end);
+  if (signal.aborted) end();
+  try {
+    const response = await deps.fetch(url, { ...init, signal: stop.signal });
+    if (!response.body) { done(); return response; }
+    // Each chunk of the body puts the stall off; its end, or the reader giving it up, ends the watch.
+    const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, controller) { clearTimeout(timer); timer = setTimeout(stalled, STALL_MS); controller.enqueue(chunk); }, flush: done }));
+    return Object.defineProperty(new Response(body, response), 'url', { value: response.url });
+  } catch (error) { done(); throw error; }
+}
 
 /** Fetches from the API past the worker, asking again while it answers that it is busy. */
 async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
-    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: within(signal) }));
+    const response = fromApi(await reach(deps, url, FRESH, signal));
     if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
     void response.body?.cancel().catch(() => {});
     await pause(BUSY_MS * 4 ** (attempt - 1), signal);
@@ -320,7 +336,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   const order = new Map<string, number>(), wanted = new Set(plan.frames);
   let kinds: SeriesLayout['kinds'] = [], copied: string[] = [];
   try {
-    const layout = await deps.fetch(`${plan.root}/series`, { ...FRESH, signal: within(signal) }).then(response => fromApi(response).ok ? response.json() as Promise<SeriesLayout> : null);
+    const layout = await reach(deps, `${plan.root}/series`, FRESH, signal).then(response => fromApi(response).ok ? response.json() as Promise<SeriesLayout> : null);
     for (const id of copied = layout?.frames ?? []) order.set(id, order.size);
     if (order.size === copied.length && plan.frames.every(frame => order.has(frame))) kinds = layout!.kinds.filter((kind, index, list) => Number.isInteger(kind.window) && kind.window > 0 && kind.chunkBytes > 0 && list.findIndex(item => item.kind === kind.kind) === index);
   } catch { kinds = []; }
@@ -432,19 +448,18 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
   const stored = new Map((await cache.keys()).map(({ url }) => [assetKey(url), url]));
   const missing = [...needed].filter(([key]) => !stored.has(key));
   const download = (files: ReadonlyArray<[string, string]>, step: () => void, signal: AbortSignal) => pool(files, ASSET_LANES, signal, async ([key, url], lane) => {
-    // A host that fails once is asked again: one tile in two thousand must not fail the area.
-    let response: Response | undefined;
+    // A host that fails once is asked again, and a file that stalls part way read again: one tile in two thousand must not fail the area.
     for (let attempt = 1; ; attempt++) {
       try {
-        response = await deps.fetch(url, { signal: within(lane) });
-        if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) break;
+        const response = await reach(deps, url, {}, lane);
+        if (response.ok) { await cache.put(key, response).catch(quota); break; }
         void response.body?.cancel().catch(() => {});
-      } catch (error) { if (lane.aborted || attempt === ASSET_TRIES) throw error; }
+        // A tile over open sea or a font range the host lacks is absent: the host answers 404 or 204 for it.
+        if (response.status === 404 || response.status === 204) break;
+        if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${url}`);
+      } catch (error) { if (lane.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error; }
       await pause(BUSY_MS * 2 ** attempt, lane);
     }
-    // A tile over open sea or a font range the host lacks is absent: the host answers 404 or 204 for it.
-    if (response!.ok) await cache.put(key, response!).catch(quota);
-    else if (response!.status !== 404 && response!.status !== 204) throw new Error(`${response!.status} ${url}`);
     step();
   });
   return {
@@ -559,10 +574,14 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
   return pack;
 }
 
-/** Removes the pack `id` and everything only it held. */
-export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now' | 'origin'>, id: string): Promise<void> {
-  await deps.store.delete('packs', id);
+/**
+ * Removes the pack `id`, and with `sweep` everything only it held. The sweep drops every run no pack lists, so beside a
+ * download that is recording one it waits: the pack goes first, and the sweep, without an `id`, once the download ends.
+ */
+export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches' | 'now' | 'origin'>, id?: string, sweep = true): Promise<void> {
+  if (id) await deps.store.delete('packs', id);
   try {
+    if (!sweep) return;
     await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
     // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
     // A moved pack still draws from its old area's files until a sync fills the new one, so nothing goes while one waits.

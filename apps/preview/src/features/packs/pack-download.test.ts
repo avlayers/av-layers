@@ -543,6 +543,35 @@ it('asks a busy API again, and gives up on one that stays busy', async () => {
   } finally { vi.useRealTimers(); }
 }, 20_000);
 
+it('fails a download whose request stalls, and never cuts an answer that keeps arriving', async () => {
+  // One span's request never answers: without a limit the download would hang for good.
+  const never = network({ buildId: A }), stuck = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/pack?')
+    ? new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error))) : never.fetchImpl(input, init)) as typeof fetch;
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(stuck), pack.id, live).then(() => 'stored', (error: Error) => error.name);
+    for (let turn = 0; turn < 40; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect(await result).toBe('TimeoutError');
+    // A body that trickles, a byte-run every twenty seconds for two minutes, is read to its end.
+    const slow = network({ buildId: A }), trickle = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await slow.fetchImpl(input, init);
+      if (!String(input).includes('/pack?')) return response;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      let sent = 0;
+      return new Response(new ReadableStream<Uint8Array>({ async pull(controller) {
+        if (sent) await new Promise(resolve => setTimeout(resolve, 20_000));
+        const size = Math.ceil(bytes.length / 6);
+        controller.enqueue(bytes.subarray(sent, sent += size));
+        if (sent >= bytes.length) controller.close();
+      } }));
+    }) as typeof fetch;
+    const again = syncPack(deps(trickle), pack.id, live).then(done => done.whole, (error: Error) => error.name);
+    for (let turn = 0; turn < 4_000 && !(await Promise.race([again, Promise.resolve('pending')]).then(value => value !== 'pending')); turn++) await vi.advanceTimersByTimeAsync(5_000);
+    expect(await again).toBe(true);
+  } finally { vi.useRealTimers(); }
+}, 60_000);
+
 it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
   const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);

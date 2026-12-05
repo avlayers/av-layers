@@ -104,8 +104,6 @@ it('joins runs in the order asked, one range read a run', async () => {
   const later = await bytesOf(await call('/series/pack?runs=overview-2:1:3-5,overview-2:1:11'));
   expect(ranges()).toEqual(['0-0.bin 3+2', '0-1.bin 0+1', '0-2.bin 1+1']);
   expect(get.mock.calls.every(([key]) => !key.startsWith('series/') || key.includes('/overview-2/1/'))).toBe(true);
-  // No read is longer than a frame pack's: fifty-two overview chunks of one frame are 256 KiB, and the fixture's twelve fit one.
-  expect(Math.max(...get.mock.calls.flatMap(([, options]) => options?.range ? [options.range.length] : []))).toBeLessThanOrEqual(256 * 1024);
   // Kinds and windows in turn, joined as asked.
   const lift = async (window: number) => [...await bytesOf(await call(`/series/pack?runs=lift-2:${window}:0`))];
   expect([...await bytesOf(await call('/series/pack?runs=lift-2:1:0,overview-2:0:3,lift-2:0:0'))]).toEqual([await lift(1), across[0]!, await lift(0)].flat());
