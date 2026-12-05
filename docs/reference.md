@@ -1545,6 +1545,6 @@ The checked-in [OpenAPI document](reference/openapi.json) is generated from the 
 - `GET /v1/models/{model}/runs/{buildId}/sample`.
 - `GET /v1/models/{model}/runs/{buildId}/samples`.
 - `GET /v1/models/{model}/runs/{buildId}/series`.
-- `GET /v1/models/{model}/runs/{buildId}/series/{kind}/{window}`.
+- `GET /v1/models/{model}/runs/{buildId}/series/pack`.
 - `GET /v1/palettes/{id}.json`.
 - `GET /v1/palettes/{id}.svg`.

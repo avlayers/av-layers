@@ -7181,7 +7181,7 @@
         }
       }
     },
-    "/v1/models/{model}/runs/{buildId}/series/{kind}/{window}": {
+    "/v1/models/{model}/runs/{buildId}/series/pack": {
       "get": {
         "parameters": [
           {
@@ -7205,28 +7205,8 @@
             }
           },
           {
-            "in": "path",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "window",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
             "in": "query",
-            "name": "chunks",
+            "name": "runs",
             "required": true,
             "schema": {
               "type": "string"
@@ -7243,7 +7223,7 @@
                 }
               }
             },
-            "description": "The named chunk runs of one kind (`first-last`, comma separated), each chunk as its bytes for every frame of the window in order, verified and joined as asked"
+            "description": "The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window in order, verified and joined as asked"
           },
           "400": {
             "content": {

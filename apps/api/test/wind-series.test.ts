@@ -9,11 +9,13 @@ import { apiRequest, bodyOf, encodeJson, limiter, workerEnv } from './api-env';
 
 // The fixture build holds two frames and a dozen overview chunks: windows of one frame and parts of five chunks give it
 // two windows and three parts.
-vi.mock('@av/contracts/wind-series', async importOriginal => ({ ...await importOriginal<typeof import('@av/contracts/wind-series')>(), seriesPartSlots: () => 5, seriesWindow: () => 1 }));
+// A second copy is written with windows of three: one short window holding both frames of a chunk.
+const sizes = vi.hoisted(() => ({ window: 1 }));
+vi.mock('@av/contracts/wind-series', async importOriginal => ({ ...await importOriginal<typeof import('@av/contracts/wind-series')>(), seriesPartSlots: () => 5, seriesWindow: () => sizes.window }));
 
 type Local = { root: string; manifest: ManifestV5; dispose(): Promise<void> };
 type Stored = { objects: Map<string, Uint8Array>; metadata: Map<string, Record<string, string>> };
-let fixture: { copy(): Promise<Local>; dispose(): Promise<void> }, local: Local, stored: Stored, prefix: string;
+let fixture: { copy(): Promise<Local>; dispose(): Promise<void> }, local: Local, stored: Stored, wide: Stored, prefix: string;
 beforeAll(async () => {
   const fixturePath = '../../../scripts/fixtures/offline-preview.js', dataPath = '../../batch/src/wind-data.js', seriesPath = '../../batch/src/wind-series.js', storePath = '../../../tests/terrain-fixtures.js';
   fixture = await (await import(fixturePath) as { offlinePreviewFixture(): Promise<typeof fixture> }).offlinePreviewFixture();
@@ -31,18 +33,22 @@ beforeAll(async () => {
   store.objects.set(manifestKey, encodeJson(local.manifest));
   const { writeWindSeries } = await import(seriesPath) as { writeWindSeries(store: unknown, model: string): Promise<{ status: string }> };
   expect(await writeWindSeries(store, model)).toMatchObject({ status: 'written' });
-  stored = { objects: store.objects, metadata };
+  stored = { objects: new Map(store.objects), metadata: new Map(metadata) };
   prefix = seriesPrefix(model, buildId);
+  for (const key of store.objects.keys()) if (key.startsWith('series/')) store.objects.delete(key);
+  sizes.window = 3;
+  expect(await writeWindSeries(store, model)).toMatchObject({ status: 'written' });
+  wide = { objects: store.objects, metadata };
 });
 afterAll(async () => { await local.dispose(); await fixture.dispose(); });
 
 /** An API over the stored objects, `changed` applied to each object read. */
-function serving(objects = stored.objects, changed?: (key: string, bytes: Uint8Array) => Uint8Array) {
+function serving(objects = stored.objects, changed?: (key: string, bytes: Uint8Array) => Uint8Array, metadata = stored.metadata) {
   const get = vi.fn(async (key: string, options?: { range?: { offset: number; length: number } }) => {
     const file = objects.get(key), range = options?.range;
     if (!file) return null;
     const bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
-    return { size: file.length, ...(range ? { range } : {}), customMetadata: stored.metadata.get(key), body: bodyOf(changed?.(key, bytes) ?? bytes) };
+    return { size: file.length, ...(range ? { range } : {}), customMetadata: metadata.get(key), body: bodyOf(changed?.(key, bytes) ?? bytes) };
   });
   const app = createApp({ products: { [local.manifest.model]: OFFLINE_PRODUCT } }), env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
   const runs = `/v1/models/${local.manifest.model}/runs/${local.manifest.buildId}`;
@@ -55,54 +61,69 @@ it('serves a chunk of the series copy as the frames a download would read one by
   expect(layout.frames).toEqual(local.manifest.frames.map(frame => frame.id));
   for (const { kind, chunkBytes, chunks, window: size } of layout.kinds) for (const chunk of new Set([0, chunks - 1])) {
     const windows = Math.ceil(layout.frames.length / size), series: number[] = [], frames: number[] = [];
-    for (let window = 0; window < windows; window++) series.push(...await bytesOf(await call(`/series/${kind}/${window}?chunks=${chunk}`)));
+    for (let window = 0; window < windows; window++) series.push(...await bytesOf(await call(`/series/pack?runs=${kind}:${window}:${chunk}`)));
     for (const frame of layout.frames) frames.push(...await bytesOf(await call(`/data/${frame}/${kind}/${chunk}`)));
     expect(series.length, kind).toBe(layout.frames.length * chunkBytes);
     expect(series, kind).toEqual(frames);
   }
   expect(layout.kinds.map(kind => kind.kind)).toEqual(expect.arrayContaining(['fine', 'lift-2', 'overview-2']));
   expect(layout.kinds.some(kind => kind.kind === 'wind')).toBe(false);
-  const res = await call('/series/fine/0?chunks=0');
+  const res = await call('/series/pack?runs=fine:0:0');
   expect(res.headers.get('content-encoding')).toBe('gzip');
   expect(res.headers.get('cloudflare-cdn-cache-control')).toContain('must-revalidate');
   expect(get.mock.calls.some(([key]) => key.startsWith(`${prefix}/`) && key.includes('wind'))).toBe(false);
+});
+
+it('serves a short window as the frames it holds', async () => {
+  const { call } = serving(wide.objects, undefined, wide.metadata), layout = windSeriesLayoutSchema.parse(await (await call('/series')).json());
+  expect(layout.frames.length).toBeLessThan(3);
+  for (const { kind, window, chunks } of layout.kinds) {
+    expect(window).toBe(3);
+    const frames: number[] = [];
+    for (const chunk of [0, chunks - 1]) for (const frame of layout.frames) frames.push(...await bytesOf(await call(`/data/${frame}/${kind}/${chunk}`)));
+    expect([...await bytesOf(await call(`/series/pack?runs=${kind}:0:0,${kind}:0:${chunks - 1}`))], kind).toEqual(frames);
+    expect((await call(`/series/pack?runs=${kind}:1:0`)).status).toBe(404);
+  }
 });
 
 it('joins runs in the order asked, one range read a run', async () => {
   const { call, get } = serving(), layout = windSeriesLayoutSchema.parse(await (await call('/series')).json());
   const overview = layout.kinds.find(kind => kind.kind === 'overview-2')!;
   expect(overview.chunks).toBeGreaterThanOrEqual(4);
-  const one = async (chunk: number) => [...await bytesOf(await call(`/series/overview-2/0?chunks=${chunk}`))];
+  const one = async (chunk: number) => [...await bytesOf(await call(`/series/pack?runs=overview-2:0:${chunk}`))];
   const parts = [await one(2), await one(3), await one(0), await one(0)];
   get.mockClear();
-  expect([...await bytesOf(await call('/series/overview-2/0?chunks=2-3,0,0'))]).toEqual(parts.flat());
+  expect([...await bytesOf(await call('/series/pack?runs=overview-2:0:2-3,overview-2:0:0,overview-2:0:0'))]).toEqual(parts.flat());
   // Chunks 2 to 3 in one read; the repeated chunk is read once and shared.
   const ranges = () => get.mock.calls.filter(([key, options]) => key.endsWith('.bin') && options?.range).map(([key, options]) => `${key.split('/').at(-1)} ${options!.range!.offset / parts[0]!.length}+${options!.range!.length / parts[0]!.length}`).sort();
   expect(ranges()).toEqual(['0-0.bin 0+1', '0-0.bin 2+2']);
   // A run across part objects is a read of each, in the second window as in the first.
   const across = [await one(3), await one(4), await one(5), await one(11)];
-  expect([...await bytesOf(await call('/series/overview-2/0?chunks=3-5,11'))]).toEqual(across.flat());
+  expect([...await bytesOf(await call('/series/pack?runs=overview-2:0:3-5,overview-2:0:11'))]).toEqual(across.flat());
   get.mockClear();
-  const later = await bytesOf(await call('/series/overview-2/1?chunks=3-5,11'));
+  const later = await bytesOf(await call('/series/pack?runs=overview-2:1:3-5,overview-2:1:11'));
   expect(ranges()).toEqual(['0-0.bin 3+2', '0-1.bin 0+1', '0-2.bin 1+1']);
   expect(get.mock.calls.every(([key]) => !key.startsWith('series/') || key.includes('/overview-2/1/'))).toBe(true);
+  // Kinds and windows in turn, joined as asked.
+  const lift = async (window: number) => [...await bytesOf(await call(`/series/pack?runs=lift-2:${window}:0`))];
+  expect([...await bytesOf(await call('/series/pack?runs=lift-2:1:0,overview-2:0:3,lift-2:0:0'))]).toEqual([await lift(1), across[0]!, await lift(0)].flat());
   const frame = async (chunk: number) => [...await bytesOf(await call(`/data/${layout.frames[1]}/overview-2/${chunk}`))];
   expect([...later]).toEqual([await frame(3), await frame(4), await frame(5), await frame(11)].flat());
 });
 
 it('refuses requests it cannot name and answers 404 for what the copy lacks', async () => {
   const { call } = serving(), layout = windSeriesLayoutSchema.parse(await (await call('/series')).json()), fine = layout.kinds.find(kind => kind.kind === 'fine')!;
-  for (const path of ['/series/wind/0?chunks=0', '/series/fines/0?chunks=0', '/series/fine/00?chunks=0', '/series/fine/1000?chunks=0', '/series/fine/x?chunks=0', '/series/fine/0', '/series/fine/0?chunks=', '/series/fine/0?chunks=1-0', '/series/fine/0?chunks=0-512',
-    '/series/fine/0?chunks=0&x=1', `/series/fine/0?chunks=${Array.from({ length: 33 }, () => '0').join()}`, '/series?x=1']) expect((await call(path)).status, path).toBe(400);
-  for (const path of [`/series/fine/0?chunks=${fine.chunks}`, `/series/fine/${Math.ceil(layout.frames.length / fine.window)}?chunks=0`, '/series/lift-3/0?chunks=0']) expect((await call(path)).status, path).toBe(404);
+  for (const runs of ['wind:0:0', 'fines:0:0', 'fine:00:0', 'fine:1000:0', 'fine:x:0', 'fine:0', '', 'fine:0:1-0', 'fine:0:0-512', 'fine:0:0;lift-2:0:0', 'fine:0:0&x=1', Array.from({ length: 33 }, () => 'fine:0:0').join()]) expect((await call(`/series/pack?runs=${runs}`)).status, runs).toBe(400);
+  for (const path of ['/series/pack', '/series?x=1']) expect((await call(path)).status, path).toBe(400);
+  for (const runs of [`fine:0:${fine.chunks}`, `fine:${Math.ceil(layout.frames.length / fine.window)}:0`, 'lift-3:0:0', 'fine:0:0,lift-3:0:0']) expect((await call(`/series/pack?runs=${runs}`)).status, runs).toBe(404);
   // More than a frame pack may hold.
   const most = Math.floor(512 * 1024 / (Math.min(fine.window, layout.frames.length) * fine.chunkBytes));
-  if (fine.chunks > most) expect((await call(`/series/fine/0?chunks=0-${most}`)).status).toBe(400);
+  if (fine.chunks > most) expect((await call(`/series/pack?runs=fine:0:0-${most}`)).status).toBe(400);
 });
 
 it('answers 404 without a copy, after a copy is removed, and 503 for a copy that is not the build\'s', async () => {
   const without = new Map([...stored.objects].filter(([key]) => !key.startsWith('series/')));
-  for (const path of ['/series', '/series/fine/0?chunks=0']) {
+  for (const path of ['/series', '/series/pack?runs=fine:0:0']) {
     const res = await serving(without).call(path);
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ title: 'unknown-resource' });
@@ -111,11 +132,14 @@ it('answers 404 without a copy, after a copy is removed, and 503 for a copy that
   // The index was read, then the copy went: parts and digests answer as absent.
   const going = new Map(stored.objects), live = serving(going);
   expect((await live.call('/series')).status).toBe(200);
+  expect((await live.call('/series/pack?runs=overview-2:0:0')).status).toBe(200);
   for (const key of going.keys()) if (key.startsWith('series/')) going.delete(key);
-  expect((await live.call('/series/lift-2/0?chunks=0')).status).toBe(404);
+  // A part whose digests this isolate still holds, and a kind it never read.
+  expect((await live.call('/series/pack?runs=overview-2:0:1')).status).toBe(404);
+  expect((await live.call('/series/pack?runs=lift-2:0:0')).status).toBe(404);
 
-  expect((await serving(stored.objects, (key, bytes) => { if (key.endsWith('fine/0/0-0.bin')) bytes[0]! ^= 1; return bytes; }).call('/series/fine/0?chunks=0')).status).toBe(503);
-  expect((await serving(stored.objects, (key, bytes) => { if (key.endsWith('fine/0/0.idx')) bytes[0]! ^= 1; return bytes; }).call('/series/fine/0?chunks=0')).status).toBe(503);
+  expect((await serving(stored.objects, (key, bytes) => { if (key.endsWith('fine/0/0-0.bin')) bytes[0]! ^= 1; return bytes; }).call('/series/pack?runs=fine:0:0')).status).toBe(503);
+  expect((await serving(stored.objects, (key, bytes) => { if (key.endsWith('fine/0/0.idx')) bytes[0]! ^= 1; return bytes; }).call('/series/pack?runs=fine:0:0')).status).toBe(503);
   const other = new Map(stored.objects), index = JSON.parse(Buffer.from(other.get(`${prefix}/index.json`)!).toString()) as { mapData: { sha256: string } };
   index.mapData.sha256 = 'b'.repeat(64);
   other.set(`${prefix}/index.json`, encodeJson(index));

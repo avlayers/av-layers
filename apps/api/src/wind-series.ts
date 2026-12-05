@@ -46,26 +46,29 @@ export async function seriesIndex(bucket: R2Bucket, m: ManifestV5, entry: Entry,
 }
 
 /**
- * Runs of chunks of one kind, each chunk as its bytes for every frame of `window`, joined in the order asked. A run
- * inside one part object is one R2 range read. Every chunk is checked against the copy's digest of it. 404 when the
- * build has no copy, the copy lacks a chunk, or the copy has been removed: the caller reads frame by frame.
+ * Runs of chunks, each of a kind and one of its windows, each chunk as its bytes for every frame of that window, joined
+ * in the order asked. A run inside one part object is one R2 range read. Every chunk is checked against the copy's
+ * digest of it. 404 when the build has no copy, the copy lacks a chunk, or the copy has been removed: the caller reads
+ * frame by frame.
  */
-export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry, kind: string, window: number, runs: ReadonlyArray<{ start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  const { index, kinds } = await seriesIndex(bucket, m, entry, ctx, signal), layout = kinds.get(kind);
-  if (!layout) return gone();
-  const held = Math.min(layout.window, index.frames.length - window * layout.window);
-  if (held < 1) return gone();
-  const cellBytes = held * layout.chunkBytes, prefix = `${seriesPrefix(m.model, m.buildId)}/${kind}/${window}`;
+export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry, runs: ReadonlyArray<{ kind: string; window: number; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  const { index, kinds } = await seriesIndex(bucket, m, entry, ctx, signal), root = seriesPrefix(m.model, m.buildId);
   // Each run in pieces that lie inside one part object, with where its bytes go.
-  const pieces: Array<{ page: number; part: number; from: number; count: number; at: number }> = [];
+  const pieces: Array<{ layout: WindSeries['kinds'][number]; window: number; cellBytes: number; page: number; part: number; from: number; count: number; at: number }> = [];
   let total = 0;
-  for (const run of runs) for (let chunk = run.start, end = run.start + run.count; chunk < end;) {
-    const page = Math.floor(chunk / WIND_INDEX_ENTRIES), slot = chunk % WIND_INDEX_ENTRIES, stored = layout.pages[page]?.count ?? 0;
-    if (slot >= stored) return gone();
-    const part = Math.floor(slot / layout.slots), count = Math.min(end - chunk, (part + 1) * layout.slots - slot, stored - slot);
-    pieces.push({ page, part, from: slot, count, at: total });
-    total += count * cellBytes; chunk += count;
-    if (total > WIND_PACK_MAX_BYTES) return fail(400, 'invalid-parameter', 'Series request exceeds byte budget');
+  for (const run of runs) {
+    const layout = kinds.get(run.kind);
+    if (!layout) return gone();
+    const cellBytes = Math.min(layout.window, index.frames.length - run.window * layout.window) * layout.chunkBytes;
+    if (cellBytes < 1) return gone();
+    for (let chunk = run.start, end = run.start + run.count; chunk < end;) {
+      const page = Math.floor(chunk / WIND_INDEX_ENTRIES), slot = chunk % WIND_INDEX_ENTRIES, stored = layout.pages[page]?.count ?? 0;
+      if (slot >= stored) return gone();
+      const part = Math.floor(slot / layout.slots), count = Math.min(end - chunk, (part + 1) * layout.slots - slot, stored - slot);
+      pieces.push({ layout, window: run.window, cellBytes, page, part, from: slot, count, at: total });
+      total += count * cellBytes; chunk += count;
+      if (total > WIND_PACK_MAX_BYTES) return fail(400, 'invalid-parameter', 'Series request exceeds byte budget');
+    }
   }
   const body = new Uint8Array(total), failed = new AbortController(), reads = AbortSignal.any([signal, failed.signal]);
   let next = 0;
@@ -73,7 +76,8 @@ export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry
   await Promise.all(Array.from({ length: Math.min(SERIES_READS, pieces.length) }, async () => {
     try {
       while (next < pieces.length) {
-        const { page, part, from, count, at } = pieces[next++]!, stored = layout.pages[page]!, described = stored.windows[window], ref = described?.parts[part];
+        const { layout, window, cellBytes, page, part, from, count, at } = pieces[next++]!, stored = layout.pages[page]!, described = stored.windows[window], ref = described?.parts[part];
+        const prefix = `${root}/${layout.kind}/${window}`;
         if (!described || !ref) return fail(503, 'publication-invalid', 'Series index lacks a part');
         const digests = await verified(bucket, `${prefix}/${page}.idx`, { bytes: stored.count * 32, sha256: described.indexSha256 }, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, reads)
           // The copy went when newer builds published.

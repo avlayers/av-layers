@@ -115,7 +115,7 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   await next();
 };
 for (const path of ['sample', 'samples', 'profile', 'route-pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
-for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/:kind/:window']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
+for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 const problemSchema = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() });
 const problemResponses = {
@@ -502,33 +502,34 @@ registerJsonRoute('/v1/models/{model}/runs/{buildId}/series', { model: param, bu
 app.openAPIRegistry.registerPath(
   createRoute({
     method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/series/{kind}/{window}',
-    request: { params: z.object({ model: param, buildId: param, kind: param, window: param }), query: z.object({ chunks: z.string() }) },
+    path: '/v1/models/{model}/runs/{buildId}/series/pack',
+    request: { params: z.object({ model: param, buildId: param }), query: z.object({ runs: z.string() }) },
     responses: {
-      200: { description: 'The named chunk runs of one kind (`first-last`, comma separated), each chunk as its bytes for every frame of the window in order, verified and joined as asked', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
+      200: { description: 'The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window in order, verified and joined as asked', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
       ...problemResponses
     }
   })
 );
 /**
- * `GET …/series/{kind}/{window}?chunks=first-last,…`: chunks of the build's series copy, each as one window of frames,
+ * `GET …/series/pack?runs=kind:window:first-last,…`: chunks of the build's series copy, each as one window of frames,
  * so a download reads many forecast hours of a tile in one stored range. Bounded as a frame pack is. 404 when the build
  * has no copy or the copy lacks a chunk: the caller reads those frames by frame pack.
  */
-app.get('/v1/models/:model/runs/:buildId/series/:kind/:window', async c => {
+app.get('/v1/models/:model/runs/:buildId/series/pack', async c => {
   const url = new URL(c.req.url);
-  query(url, ['chunks']);
-  const kind = requiredParam(c, 'kind'), window = requiredParam(c, 'window'), named = url.searchParams.get('chunks') ?? '', list = named.split(',');
-  if (!/^(?:fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind) || !/^(?:0|[1-9][0-9]{0,2})$/.test(window) || named.length > 2048 || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid series request');
+  query(url, ['runs']);
+  const named = url.searchParams.get('runs') ?? '', list = named.split(',');
+  if (named.length > 2048 || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid series request');
   const runs = list.map(item => {
-    const run = /^(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(item), start = run ? Number(run[1]) : -1, end = run ? Number(run[2] ?? run[1]) : -1;
-    if (start < 0 || end < start || end - start >= WIND_INDEX_ENTRIES) fail(400, 'invalid-parameter', 'Invalid series request');
-    return { start, count: end - start + 1 };
+    const run = /^(fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9]):(0|[1-9][0-9]{0,2}):(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(item);
+    const start = run ? Number(run[3]) : -1, end = run ? Number(run[4] ?? run[3]) : -1;
+    if (!run || end < start || end - start >= WIND_INDEX_ENTRIES) return fail(400, 'invalid-parameter', 'Invalid series request');
+    return { kind: run[1]!, window: Number(run[2]), start, count: end - start + 1 };
   });
   const { entry, manifest: m } = await pinnedBuild(c);
-  return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { chunks: named }), m.expiresAt, c.executionCtx, async () => {
-    const bytes = await seriesChunks(c.env.BUCKET, m, entry, kind, Number(window), runs, c.executionCtx, c.req.raw.signal);
-    return response(bytes, 'application/octet-stream', m.expiresAt, `series-${kind}-${window}-${await sha256Hex(new TextEncoder().encode(named))}`);
+  return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { runs: named }), m.expiresAt, c.executionCtx, async () => {
+    const bytes = await seriesChunks(c.env.BUCKET, m, entry, runs, c.executionCtx, c.req.raw.signal);
+    return response(bytes, 'application/octet-stream', m.expiresAt, `series-${await sha256Hex(new TextEncoder().encode(named))}`);
   })));
 });
 
