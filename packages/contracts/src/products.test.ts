@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
 import { geographicToGrid, gridToGeographic } from './geometry.js';
-import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
+import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, PRODUCTS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
 
 // It keeps the configured type: spreading the union of every model literal into a new object
 // type exhausts tsc's inference cache once the list reaches eight models.
@@ -82,6 +82,12 @@ describe('model configuration', () => {
     }
   });
 
+  it('lets every av-wrf product publish up to 3 hours before its cycle origin', () => {
+    // av-wrf starts each run from an earlier boundary cycle, so a run can finish before the origin it is labelled with.
+    const wrf = PRODUCTS.filter(product => product.upstream.provider === 'av-wrf');
+    expect(wrf.map(product => [product.modelId, product.freshness.maxEarlyHours])).toEqual(wrf.map(product => [product.modelId, 3]));
+  });
+
   it('publishes the Virginia 1 km WRF product on its 12Z cycle for leads 1 through 24', () => {
     const product = getProduct('wrf-va-1km')!;
     expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.expectedRunsPerDay])
@@ -110,7 +116,7 @@ describe('model configuration', () => {
     const product = getProduct('wrf-nz-alps-1p5km')!;
     expect([product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards])
       .toEqual([[12], Array.from({ length: 48 }, (_, hour) => hour + 1), 24]);
-    expect(product.freshness).toEqual({ maxCycleAgeHours: 18, minHorizonHours: 30 });
+    expect(product.freshness).toEqual({ maxCycleAgeHours: 18, minHorizonHours: 30, maxEarlyHours: 3 });
     expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-nz-alps-1p5km' });
     // PROJ 9.5.1 +proj=lcc +R=6370000 +lon_0=169.18 +lat_0=-44.35 +lat_1=-46 +lat_2=-42.5.
     expect(geographicToGrid(product.grid, -44.488, 169.968)).toEqual({ x: expect.closeTo(174.6463904402, 6), y: expect.closeTo(91.0765313105, 6) });

@@ -595,7 +595,7 @@
         "expectedRunsPerDay": 1,
         "window": {"hourlyThrough": 36, "endHour": 72, "tailStepHours": 3, "minHorizonHours": 36, "framesPerShard": 2}
       },
-      "freshness": {"maxCycleAgeHours": 36},
+      "freshness": {"maxCycleAgeHours": 36, "maxEarlyHours": 3},
       "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 36, "minHorizonHours": 36},
       "coverage": {
         "id": "av-wrf-pilot-land-v1",
@@ -752,7 +752,7 @@
         "expectedRunsPerDay": 1,
         "window": {"hourlyThrough": 48, "endHour": 48, "tailStepHours": 1, "minHorizonHours": 30, "framesPerShard": 2}
       },
-      "freshness": {"maxCycleAgeHours": 18},
+      "freshness": {"maxCycleAgeHours": 18, "maxEarlyHours": 3},
       "monitoring": {"environments": [], "maxCycleAgeHours": 42, "minHorizonHours": 6},
       "coverage": {
         "id": "wrf-nz-alps-1p5km-land",
