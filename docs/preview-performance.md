@@ -109,6 +109,14 @@ tenth, to 16, where production stopped gaining (510 a second at 12, 540 at
 16). A step that did not pay is taken back and the count held for five
 seconds. 3.1 to 4.7 s on the fixture.
 
+5 December 2026: with requests of up to 256 KiB (frame packs, then the series
+copy) the pool sat at 6 on production: a fresh icon-eu download of 290 series
+requests took 37.5 s, 8 a second, having stepped to 8 once and back. The API
+answered 200 fresh 240 KiB series requests in 7.5 s at 16 in parallel and
+5.7 s at 24, none refused; sixteen 256 KiB responses fill one isolate's
+response pool. The pool now starts at 12, still between 6 and 16: 188 fresh
+series requests in 10.8 s at 10 to 16 lanes, 17 a second.
+
 ## 3 December 2026 pan and zoom
 
 A pan past the loaded box, or a zoom past a 25% scale change, dropped all 40

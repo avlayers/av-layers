@@ -2,13 +2,13 @@ import { expect, it } from 'vitest';
 import { pool } from './pack-pool';
 
 /**
- * Runs `count` items through a pool of 6 to 16 lanes on a clock the items move: each takes `latency(time, running)` ms.
+ * Runs `count` items through a pool of 6 to 16 lanes, from `start` when given, on a clock the items move: each takes `latency(time, running)` ms.
  * Returns the time taken and the lanes running at each second.
  */
-async function run(latency: (time: number, running: number) => number, count = 6_000): Promise<{ time: number; lanes: number[] }> {
+async function run(latency: (time: number, running: number) => number, count = 6_000, start?: number): Promise<{ time: number; lanes: number[] }> {
   let time = 0, running = 0, finished = false;
   const due: Array<{ at: number; done: () => void }> = [], lanes: number[] = [];
-  const whole = pool(Array.from({ length: count }), { min: 6, max: 16, now: () => time }, new AbortController().signal, () => new Promise<void>(resolve => {
+  const whole = pool(Array.from({ length: count }), { min: 6, max: 16, ...(start ? { start } : {}), now: () => time }, new AbortController().signal, () => new Promise<void>(resolve => {
     running++;
     due.push({ at: time + latency(time, running), done: () => { running--; resolve(); } });
   })).then(() => { finished = true; });
@@ -65,4 +65,12 @@ it('keeps a fixed count, stops every lane on the first failure and throws it', a
   let started = 0;
   await expect(pool(Array.from({ length: 100 }), 4, new AbortController().signal, async () => { if (++started === 10) throw new Error('lost'); await Promise.resolve(); })).rejects.toThrow('lost');
   expect(started).toBeLessThan(15);
+});
+
+it('starts where it is told, and still narrows to its floor when throughput keeps falling', async () => {
+  // Fast for 5 s, then a link that slows by the second for half a minute.
+  const { lanes } = await run(now => now < 5_000 ? 60 : 60 * 1.15 ** Math.min(30, (now - 5_000) / 1_000), 6_000, 12);
+  expect(lanes[0]).toBe(12);
+  expect(Math.max(...lanes.slice(0, 5))).toBe(16);
+  expect(Math.min(...lanes)).toBe(6);
 });
