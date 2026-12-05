@@ -1,5 +1,5 @@
-/** How many requests run at once: a fixed count, or a range the pool moves in as the connection allows. */
-type Lanes = number | { readonly min: number; readonly max: number; readonly now?: () => number };
+/** How many requests run at once: a fixed count, or a range the pool moves in as the connection allows, from `start` (`min` when unset). */
+type Lanes = number | { readonly min: number; readonly max: number; readonly start?: number; readonly now?: () => number };
 /**
  * How long the pool measures before it changes its lanes, how many it adds or drops, the change in throughput that counts,
  * how many windows it stays at a count after a step up did not pay, and how many items each lane must finish in a window.
@@ -7,7 +7,7 @@ type Lanes = number | { readonly min: number; readonly max: number; readonly now
 const LANE_WINDOW_MS = 1_000, LANE_STEP = 2, LANE_GAIN = 1.1, LANE_HOLD = 5, LANE_ITEMS = 4;
 
 /**
- * Runs `work` over `items` in parallel. With a range of lanes it starts at `min` and adds `LANE_STEP` while
+ * Runs `work` over `items` in parallel. With a range of lanes it starts at `start` and adds `LANE_STEP` while
  * each step raises the items finished per second by `LANE_GAIN`. A step that did not pay is taken back and
  * the count held for `LANE_HOLD` windows before the next try. Held or at its limit, the pool narrows after two slow windows running.
  * The first failure stops the other lanes, and is thrown once they have all stopped.
@@ -16,8 +16,8 @@ export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSi
   const stop = new AbortController(), abort = () => stop.abort(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) abort();
-  const range = typeof lanes === 'number' ? { min: lanes, max: lanes } : lanes, clock = range.now ?? Date.now;
-  let next = 0, failure: { error: unknown } | undefined, open = Math.min(range.min, items.length), running = 0;
+  const range: Exclude<Lanes, number> = typeof lanes === 'number' ? { min: lanes, max: lanes } : lanes, clock = range.now ?? Date.now;
+  let next = 0, failure: { error: unknown } | undefined, open = Math.min(range.start ?? range.min, items.length), running = 0;
   let windowStart = clock(), finished = 0, lastRate = 0, grew = false, hold = 0, slow = 0;
   const lane = async (index: number): Promise<void> => {
     running++;

@@ -411,7 +411,7 @@ it('reads a frame in one request, and span by span from an API without frame pac
   const old = network({ buildId: A, packs: false }), again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), tiles = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS);
   expect((await syncPack(deps(old.fetchImpl), again.id, live)).whole).toBe(true);
   // Only the lanes already asking when the first refusal lands ask for a pack.
-  expect(old.seen.filter(url => url.includes('/pack?')).length).toBeLessThanOrEqual(8);
+  expect(old.seen.filter(url => url.includes('/pack?')).length).toBeLessThanOrEqual(12);
   // A pack carries many spans.
   expect(spans(old.seen).length).toBeGreaterThan(packs * 4);
   for (const frame of manifestOf(A).frames) for (const tile of tiles) expect((await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);

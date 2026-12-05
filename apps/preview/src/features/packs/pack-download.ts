@@ -13,11 +13,12 @@ import { ASSET_CACHE, assetKey, buildCache, fromApi, PACK_CHANNEL, PackQuotaErro
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
 /**
- * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput, to the count past which
- * production gained nothing (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
+ * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
+ * production answers a fresh download three times as fast as at six, and a connection that slows narrows it to six
+ * (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
 /** The planner's data takes few lanes beside the forecast's, which matter more. OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
-const API_LANES = { min: 6, max: 12 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
+const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 /** Stored bytes per raw chunk byte (docs/preview-performance.md). */
