@@ -60,7 +60,8 @@ describe('resolveDisplay', () => {
     const { preferences } = createStartup('', stored, true);
     expect(resolveDisplay(previewQuery('?theme=classic&layer=thermal-velocity&opacity=0.6', true), preferences).opacityChoices)
       .toEqual({ 'slate:lift': 0.4, 'classic:thermal-velocity': 0.6 });
-    expect(createStartup('?opacity=0.6', stored, true).initial.intent.opacityChoices).toEqual({ 'slate:lift': 0.6 });
+    // A link names a theme only when it is not the default: this one's opacity was the default theme's.
+    expect(createStartup('?opacity=0.6', stored, true).initial.intent.opacityChoices).toEqual({ 'slate:lift': 0.4, 'stone:lift': 0.6 });
   });
 
   it('gives history restore the same display a fresh load of that URL gets', () => {

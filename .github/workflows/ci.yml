@@ -36,6 +36,9 @@ jobs:
             .github/workflows/ci.yml
       - name: Verify foundation
         run: pnpm verify:ci
+        # Builds against production's API address, so budgets and the preconnect check what deploy ships.
+        env:
+          AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
       - name: Ensure browser for wind smoke
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
       - name: Smoke numeric wind preview and Python checks

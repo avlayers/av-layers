@@ -64,8 +64,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   let loads = 0, assets: Map<string, string> | null = null;
   // The latest call wins, whichever read finishes first.
   const load = async () => {
-    const turn = ++loads, [next, keys] = await Promise.all([heldBuilds(await deps.store(), now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
-    if (turn === loads) { held = next; assets = new Map(next.builds.size ? keys.map(key => [assetKey(key.url), key.url]) : []); }
+    const turn = ++loads, db = await deps.store(), [next, packs, keys] = await Promise.all([heldBuilds(db, now()), db.count('packs'), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
+    // The map is held apart from the forecasts: an area whose runs have all expired still draws what it stored of its map.
+    if (turn === loads) { held = next; assets = new Map(packs ? keys.map(key => [assetKey(key.url), key.url]) : []); }
   };
   let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Map(); });
 

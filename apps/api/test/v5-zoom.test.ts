@@ -3,7 +3,7 @@ import { PRODUCTS } from '@av/contracts/models';
 import { LAYER_IDS, LAYERS, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
 import { describeSparseCoverage } from '../../batch/src/coverage.js';
 import { createApp } from '../src/index';
-import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from '../../../tests/api-env';
+import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture } from './v5-fixture';
 
 const noRanges = (fixture: ReturnType<typeof createV5Fixture>) => expect(rangeCalls(fixture.get).length > 0).toBe(false);

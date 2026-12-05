@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { Compression, EtagMismatch } from 'pmtiles';
 import { DirectoryCache, decompress, R2Source, readTile } from '../src/pmtiles';
 import { inFlightAllocationBytes, reserveAllocation } from '../src/resources';
-import { requestMetrics } from '../../../tests/api-env';
+import { requestMetrics } from './api-env';
 afterEach(() => { state.load = undefined; });
 
 describe('PMTiles tile admission', () => {

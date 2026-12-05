@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local --var AV_LOCAL_DEVELOPMENT:true",
-    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist"
   },

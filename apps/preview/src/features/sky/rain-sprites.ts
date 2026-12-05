@@ -3,18 +3,14 @@ export const SPRITE_CELL_W = 36;
 export const SPRITE_CELL_H = 72;
 const SPRITE_TIERS = 4;
 
-let spriteAtlasCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+let spriteAtlasCanvas: OffscreenCanvas | null = null;
 
-/** Lazily draws the shared raindrop atlas: row 0 light chrome, row 1 dark, one `SPRITE_CELL_W` cell per intensity tier. */
-export function getRainSpriteAtlas(): HTMLCanvasElement | OffscreenCanvas | null {
+/** Lazily draws the shared raindrop atlas: row 0 light chrome, row 1 dark, one `SPRITE_CELL_W` cell per intensity tier. The sky only runs with OffscreenCanvas. */
+export function getRainSpriteAtlas(): OffscreenCanvas | null {
   if (spriteAtlasCanvas) return spriteAtlasCanvas;
   const totalW = SPRITE_TIERS * SPRITE_CELL_W;
   const totalH = 2 * SPRITE_CELL_H;
-  const canvas = typeof OffscreenCanvas === 'function'
-    ? new OffscreenCanvas(totalW, totalH)
-    : (typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: totalW, height: totalH }) : null);
-  if (!canvas) return null;
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  const canvas = new OffscreenCanvas(totalW, totalH), ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
   const tierSpecs: ReadonlyArray<{ len: number; headR: number; caseW: number }> = [

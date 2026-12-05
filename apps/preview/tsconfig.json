@@ -1,12 +1,10 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "types": ["vite/client", "node"],
     "jsx": "react-jsx",
-    "jsxImportSource": "preact",
-    "noEmit": true
+    "jsxImportSource": "preact"
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"],
-  // Its own: the root's exclude names apps/preview/src, and an extended exclude would drop every app file.
-  "exclude": ["dist", "node_modules"]
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["dist"]
 }

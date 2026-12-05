@@ -5,8 +5,8 @@ import {
   mapFrameCount, renderedLayers, SAMPLE_BLOCK_SIZE, sourceIntervalHours, type ForecastSurfaceV5, type ManifestV5, type ProductDefinition
 } from '@av/contracts';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
-import { describeSparseCoverage, loadCoverage } from '../apps/batch/src/coverage';
-import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from '../apps/batch/src/whole-domain/coverage';
+import { describeSparseCoverage, loadCoverage } from '../../batch/src/coverage';
+import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from '../../batch/src/whole-domain/coverage';
 
 const loaded = new Map<string, ReturnType<typeof load>>();
 async function load(product: ProductDefinition, kind: 'fine' | 'native') {

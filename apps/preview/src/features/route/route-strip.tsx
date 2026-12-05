@@ -1,8 +1,7 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { cardHour, HAZARD_WORD } from '../point/point-card';
-import { HAZARD_GLYPH } from '../point/star-hazards';
+import { cardHour, HAZARD_GLYPH, HAZARD_WORD } from '../point/point-card';
 import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';

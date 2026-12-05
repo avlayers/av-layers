@@ -343,7 +343,7 @@ export async function finalizeAndPublish(store?: ObjectStorage): Promise<void> {
     const plan = await readBuildPlan(join(root, 'plan.json'));
     identifyBuild(plan.buildId);
     await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal));
-    await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: new Date(Date.parse(plan.deadlineAt)).toISOString(), receiptsOnly: true, publishNumericWind: plan.numericWind }) });
+    await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: plan.deadlineAt, receiptsOnly: true, publishNumericWind: plan.numericWind }) });
   }, store);
 }
 

@@ -21,6 +21,7 @@ export const PRODUCER_SOURCE_PATHS = [
   'package.json',
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
+  'tsconfig.base.json',
   'tsconfig.json'
 ] as const;
 

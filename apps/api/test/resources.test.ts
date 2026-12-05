@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ByteCache, MaterializedReads, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
   MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson } from '../src/resources';
 import { cached, finish, gzipOnSend, response } from '../src/http';
-import { requestMetrics } from '../../../tests/api-env';
+import { requestMetrics } from './api-env';
 
 describe('serving resource bounds', () => {
   it('admits five distinct point pages while bounding their combined reads', async () => {

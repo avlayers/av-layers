@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
-import { compilePaletteColor, LAYERS, layerPalette, paletteBinIndex, paletteInterpolation, PALETTES, samplePaletteColorInto, samplePaletteValueInto, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID, type LayerId, type PaletteColorMode, type PaletteColorTable } from '@av/contracts';
-import { prepareGridAxis, prepareGridSampling, QUAD_OFFSETS, type GridField, type PackedGridField, type PreparedGridAxis, type PreparedGridSampling, type Sample, type SamplingMask } from '@av/forecast';
+import { compilePaletteColor, LAYERS, layerPalette, paletteBinIndex, paletteInterpolation, PALETTES, samplePaletteColorInto, samplePaletteValueInto, STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID, type LayerId, type PaletteColorMode, type PaletteColorTable } from '@av/contracts';
+import { coveredOffset, prepareGridAxis, prepareGridSampling, QUAD_OFFSETS, type GridField, type PreparedGridAxis, type PreparedGridSampling, type Sample, type SamplingMask } from '@av/forecast';
 
 export interface RasterPixels { rgba: Uint8Array; blank: boolean }
 export interface RasterMetrics {
@@ -106,7 +106,7 @@ function raster(field: GridField, mask: SamplingMask, prepared: PreparedGridSamp
   const sampleInto = prepared.bind(field, layer, layer === 'usable-lift-msl');
   const noLiftVisible = palette.noLift !== null && palette.noLift[3] !== 0 && LAYERS[layer].supportsNoLift;
   if (!prepared.contributors.some(idx => {
-    const offset = 'coverage' in field ? sparseCoverageLookup((field as PackedGridField).coverage, idx % mask.grid.width, Math.floor(idx / mask.grid.width))?.offset : idx;
+    const offset = coveredOffset(field, idx, mask.grid.width);
     if (offset === undefined) return false;
     return paletteBinIndex(layer, field.values[offset], colorStatus(layer, field.flags[offset]), palette.colorCount) >= 0
       || noLiftVisible && (field.flags[offset] & STATUS_MASK) === STATUS_NO_LIFT;

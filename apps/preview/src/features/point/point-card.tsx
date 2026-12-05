@@ -3,7 +3,6 @@ import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpe
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
-import { HAZARD_GLYPH } from './star-hazards';
 import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
@@ -31,6 +30,10 @@ interface PointCardProps {
 }
 
 const STORM_NEARBY = 'Storm nearby';
+/** Each hazard's own glyph, so a storm and wind aloft read apart at a glance: the route planner, the readout and the reticle. */
+export const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
+  storm: 'storm', storms: 'storm', 'storm-nearby': 'storm', showers: 'rain', rain: 'rain', gusts: 'gust', 'wind-low': 'wind-low', 'wind-aloft': 'wind-aloft'
+};
 /** Star factors that are a hazard to fly in, as the card's short badge. */
 export const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
   storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Rain', gusts: 'Gusts',

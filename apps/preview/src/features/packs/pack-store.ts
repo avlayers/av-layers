@@ -107,19 +107,19 @@ export const openPackStore = (closed: () => void = () => {}): Promise<PackStore>
 const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
   new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream)).arrayBuffer();
 
-/** Chunks of one kind as the API sends them: `first`, `first + 1`, …, each `tileBytes` of `span`. */
-interface TileSpan { readonly kind: string; readonly first: number; readonly span: Uint8Array; readonly tileBytes: number }
+/** Chunks of one kind as the API sends them: `first`, `first + 1`, …, each `tileBytes` of `span`. `frame` is theirs when it is not the one the call names. */
+interface TileSpan { readonly kind: string; readonly first: number; readonly span: Uint8Array; readonly tileBytes: number; readonly frame?: string }
 
 /**
- * Stores `spans` of one frame in one transaction. Map chunks are mostly empty cells and planes, so they are
+ * Stores `spans` of one frame, or each of its own, in one transaction. Map chunks are mostly empty cells and planes, so they are
  * deflated where the browser can. Returns the bytes stored.
  */
 export async function writeFrame(db: PackStore, buildId: string, frame: string, spans: readonly TileSpan[]): Promise<number> {
-  const tiles = await Promise.all(spans.flatMap(({ kind, first, span, tileBytes }) => {
+  const tiles = await Promise.all(spans.flatMap(({ kind, first, span, tileBytes, frame: own = frame }) => {
     if (span.length % tileBytes) throw new RangeError('Span is not a whole number of chunks');
     return Array.from({ length: span.length / tileBytes }, async (_, index): Promise<{ key: [string, string, string, number]; tile: StoredTile }> => {
       const raw = span.subarray(index * tileBytes, (index + 1) * tileBytes);
-      return { key: [buildId, frame, kind, first + index], tile: typeof CompressionStream === 'function' ? { bytes: await through(raw, new CompressionStream('deflate-raw')), rawBytes: tileBytes } : { bytes: raw.slice().buffer } };
+      return { key: [buildId, own, kind, first + index], tile: typeof CompressionStream === 'function' ? { bytes: await through(raw, new CompressionStream('deflate-raw')), rawBytes: tileBytes } : { bytes: raw.slice().buffer } };
     });
   }));
   const tx = db.transaction('tiles', 'readwrite');

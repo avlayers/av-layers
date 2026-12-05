@@ -7,7 +7,7 @@ import { prepareShardedSamplePackLayout, profileRecordBytes } from '@av/forecast
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
 import { createApp } from '../src/index';
-import { apiRequest, bodyOf, fetchApi, gate, limiter, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from '../../../tests/api-env';
+import { apiRequest, bodyOf, fetchApi, gate, limiter, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from './api-env';
 import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });

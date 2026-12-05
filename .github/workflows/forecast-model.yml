@@ -218,3 +218,30 @@ jobs:
             output/shards/
           if-no-files-found: warn
           retention-days: 7
+  # The copy downloads read (docs/operations.md, "Series copy"). It changes nothing published, so its failure leaves the
+  # build as it is: downloads then read the published map data frame by frame.
+  series:
+    name: Series copy ${{ inputs.model }}
+    needs: build-publish
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-publish.result != 'skipped' }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    # A run that times out leaves what it wrote, and the next carries on from it.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    environment: ${{ inputs.environment }}
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      # The copy follows the pointer, whichever run published it.
+      RESUME_RUN_ID: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Write series copy
+        run: pnpm operations forecast-series

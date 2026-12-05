@@ -43,7 +43,7 @@ const GLYPHS = {
   'wind-hybrid': row(path('M3 7c3.2-2.4 5.8 2.4 9.2 0s4.8-1.8 7.3.4M3 13c2.8-2 5 1.8 8 0'), path('M13.5 18.2 19.5 9.5m0 0 2.5 2.2')),
   clouds: row(path('M6.4 17.8h11.1a3.8 3.8 0 0 0 .5-7.56A5.3 5.3 0 0 0 7.5 8.9a3.6 3.6 0 0 0-1.1 8.9Z')),
   rain: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('m8.6 15.8-1.5 3.9M12.6 15.8l-1.5 3.9M16.6 15.8l-1.5 3.9')),
-  // Star rating hazards, one each so a storm and wind aloft read apart at a glance (`features/point/star-hazards.ts`).
+  // Star rating hazards, one each so a storm and wind aloft read apart at a glance (`features/point/point-card.tsx`).
   storm: row(path('M6.4 13h10.9a3.3 3.3 0 0 0 .4-6.56A4.6 4.6 0 0 0 8.2 5.2 3.2 3.2 0 0 0 6.4 13Z'), path('M13.2 13 10.4 17.4h3.4l-2.6 4.2')),
   gust: row(path('M3 6.5h11.2a2.4 2.4 0 1 0-2.1-3.5'), path('M3 12.5h4.5l2.2-4 3.2 8 2.2-4H21'), path('M3 18.5h8')),
   // Wind against the ground under it: hugging hatched ground, or high over a ridge.

@@ -119,7 +119,7 @@ export function forecastPlanReport(plan: Pick<BuildPlan, 'model' | 'cycle' | 'gr
   return { shards, summary: `## ${plan.model}\n\nCycle: ${plan.cycle}\n\n| Batch | Forecast hours | Valid times (UTC) |\n| --- | --- | --- |\n${rows.join('\n')}\n` };
 }
 
-const OPERATIONS = ['deploy', 'forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'maintenance'] as const;
+const OPERATIONS = ['deploy', 'forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series', 'maintenance'] as const;
 type Operation = typeof OPERATIONS[number];
 const OPERATION_USAGE = `Usage: pnpm operations ${OPERATIONS.join('|')}`;
 export function validateOperationInputs(command: string, env: NodeJS.ProcessEnv = process.env): asserts command is Operation {
@@ -161,8 +161,8 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env): Promi
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
   // A new build runs on the revision it started from; publication checks that the deployed API reads it. Resume, deploy and
-  // maintenance need current main.
-  if (['forecast-terrain', 'forecast-plan', 'forecast-shard'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
+  // maintenance need current main. The series copy changes nothing published, so it follows whichever build it comes after.
+  if (['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-series'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
   else await assertCurrentMain();
   if (command === 'forecast-shard') {
     const config = validateShardEnvironment(process.env);
@@ -221,6 +221,11 @@ export async function runOperation(command: string): Promise<void> {
       await writeFile('output/workflow.json', JSON.stringify({ runId, attempt: Number(attempt), model, environment: config.targetEnv, revision: required(process.env, 'GITHUB_SHA'), artifactDownloadWallMs: Date.now() - downloadStarted }));
       if (sourceRevision) await resumePublication(sourceRevision, store);
       else await finalizeAndPublish(store);
+    } else if (command === 'forecast-series') {
+      const { writeWindSeries } = await import('../apps/batch/src/wind-series.js');
+      const outcome = await writeWindSeries(store, model);
+      console.log(JSON.stringify(outcome));
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Series copy ${outcome.status}${outcome.reason ? ` (${outcome.reason})` : ''}: ${outcome.objects} objects, ${(outcome.bytes / 2 ** 30).toFixed(2)} GiB written, ${outcome.deleted} old objects removed\n`);
     } else {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
       console.log(JSON.stringify(await maintenanceWorkflow({ action: process.env.ACTION as 'rollback' | 'cleanup', model, buildId: process.env.BUILD_ID || undefined, authority: workflowAuthority(), store })));

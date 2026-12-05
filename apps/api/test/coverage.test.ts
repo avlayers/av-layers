@@ -1,6 +1,6 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { encodeJson, r2Object, requestMetrics, sha256Hex } from '../../../tests/api-env';
+import { encodeJson, r2Object, requestMetrics, sha256Hex } from './api-env';
 import * as contracts from '@av/contracts';
 import { canonicalGridJson, gridSchema, sparseCoverageFromDense, type ForecastSurfaceV5, type Grid } from '@av/contracts';
 import { resolveSparseCoverage } from '../src/coverage';

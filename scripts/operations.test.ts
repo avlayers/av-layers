@@ -77,10 +77,10 @@ it('accepts explicit operations without ceremonial confirmation and rejects ambi
 });
 
 it('admits explicit forecast commands and bounded worker identities', () => {
-  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast']) expect(() => validateOperationInputs(command, base)).not.toThrow();
+  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast', 'forecast-series']) expect(() => validateOperationInputs(command, base)).not.toThrow();
   for (const SHARD_ID of ['0', '1', '11', '12', String(MAX_FORECAST_SHARDS - 1)]) expect(() => validateOperationInputs('forecast-shard', { ...base, SHARD_ID })).not.toThrow();
   for (const SHARD_ID of ['', '-1', String(MAX_FORECAST_SHARDS), '0.5', '01', '1; command']) expect(() => validateOperationInputs('forecast-shard', { ...base, SHARD_ID })).toThrow('SHARD_ID');
-  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard']) expect(() => validateOperationInputs(command, { ...base, SHARD_ID: '0', RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
+  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-series']) expect(() => validateOperationInputs(command, { ...base, SHARD_ID: '0', RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
 });
 
 it.each(['forecast', 'deploy', 'maintenance'])(
@@ -94,7 +94,7 @@ it.each(['forecast', 'deploy', 'maintenance'])(
   }
 );
 
-it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast'])('requires workflow authority, not current main, before new %s work', async command => {
+it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series'])('requires workflow authority, not current main, before new %s work', async command => {
   stubEnv({ ...base, ...workflow, SHARD_ID: '0', RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });
   vi.mocked(assertCurrentMain).mockClear();
   try {
