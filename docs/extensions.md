@@ -88,14 +88,14 @@ acquisition.
 
 ## Change an on-disk format or descriptor
 
-Retained builds expire after `RETENTION_DAYS = 7` ([format.ts](../packages/contracts/src/format.ts)).
+Retained builds expire after `RETENTION_DAYS = 2` ([format.ts](../packages/contracts/src/format.ts)).
 Any incompatible change to a stored schema, binary pack layout, or descriptor
 follows a two-step cutover:
 
 1. **Dual-read + new-write:** bump the explicit version or format literal, add
    reader support for `N` and `N - 1`, and switch the batch builder to emit `N`.
 2. **Retire `N - 1`:** once all retained builds in `catalog/{model}/latest.json`
-   across staging and production use `N` (at most 7 days after step 1), delete
+   across staging and production use `N` (at most `RETENTION_DAYS` after step 1), delete
    the `N - 1` schema branch, reader fallback, and fixtures in one change.
 
 Keep at most two versions (`N` and `N - 1`) in the codebase during an active

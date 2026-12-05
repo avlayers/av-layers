@@ -68,7 +68,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       ...(fine ? [`- Terrain subdivision factor: ${code(factor)}; fine grid: ${fine.width} columns × ${fine.height} rows.`] : []),
       `- Bounds [west, south, east, north]: ${code(product.bounds)}.`,
       `- Coverage: ${code(product.coverageId)}. ${product.coverageDescription}`,
-      `- Native tile zoom: 0–${product.maxNativeZoom}; coarse raster lift fallback: 0–${contracts.rasterZoomFor(product.maxNativeZoom, true)} when enabled.`,
+      `- Native tile zoom: 0–${product.maxNativeZoom}; coarse raster lift fallback on numeric builds: 0–${contracts.rasterZoomFor(product.maxNativeZoom, true)}.`,
       `- Execution: ${product.execution.shards} target shards; at most ${product.execution.parallelism} simultaneous shard jobs; worker ceiling ${product.execution.workers}; ${product.expectedRunsPerDay} expected runs per day.`,
       `- Candidate forecast lead hours: ${code(product.frameHours)}; interval: ${product.intervalHours} hours; frame policy: ${code(product.capabilities.daylightFrames)}.`,
       ...(product.mapEndHour === undefined ? [] : [`- Map prefix ends at forecast hour ${product.mapEndHour}; native samples and profiles retain the full selected axis.`]),

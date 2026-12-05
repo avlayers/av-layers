@@ -41,8 +41,6 @@ env:
   RESUME_RUN_ID: ${{ inputs['resume-run-id'] || '' }}
   RETAIN_FULL_ARTIFACTS: ${{ inputs['retain-full-artifacts'] || false }}
   AV_NUMERIC_WIND: ${{ inputs['wind-data'] }}
-  # Repository variable: "true" keeps only a coarse raster lift pyramid on numeric builds once the API serves it.
-  AV_COARSE_RASTER: ${{ vars.AV_COARSE_RASTER || 'false' }}
 jobs:
   prepare:
     name: Plan ${{ inputs.model }}

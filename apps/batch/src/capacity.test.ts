@@ -20,7 +20,7 @@ it('counts auxiliary fields in the shared normalized-frame memory estimate', () 
 
 it('projects retention from expected runs without inventing a zero-run budget', () => {
   expect(estimateRetention(4)).toEqual({
-    cadenceHours: 6, retentionDays: 7, retainedPerModel: 28, retentionBasis: 'expected-runs', violations: []
+    cadenceHours: 6, retentionDays: 2, retainedPerModel: 8, retentionBasis: 'expected-runs', violations: []
   });
   expect(estimateRetention(7, { retentionDays: 1.5 })).toMatchObject({ retainedPerModel: 14 });
   expect(estimateRetention(0, { cadenceHours: 12 }).retentionBasis).toBe('cadence-override');
@@ -73,8 +73,8 @@ describe('build capacity admission and performance budgets', () => {
     expect(() => assertForecastInputs({ ...mask, output: new Uint8Array(mask.output.length), halo: new Uint8Array(mask.halo.length) }, product)).toThrow('before acquisition');
   });
   it('keeps enough retention room for the next build', () => {
-    expect(estimateRetention(4, { cadenceHours: 1 })).toMatchObject({ retainedPerModel: 168, violations: [] });
-    expect(estimateRetention(4, { cadenceHours: 0.5 }).violations).toContain('retention leaves no room for a replacement build');
+    expect(estimateRetention(4, { cadenceHours: 1 })).toMatchObject({ retainedPerModel: 48, violations: [] });
+    expect(estimateRetention(4, { cadenceHours: 0.15 }).violations).toContain('retention leaves no room for a replacement build');
   });
   it.each([2_413_241, 2_427_607])('admits the measured hourly build duration %i ms', elapsedMs => {
     const manifest = receipt();

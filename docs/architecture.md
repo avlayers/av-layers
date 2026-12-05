@@ -90,7 +90,7 @@ uploads and receipt partition before publication. See the
 [capacity checks](../apps/batch/src/capacity.ts) for build budgets.
 
 Each lift layer and frame writes one composited PMTiles archive. Builds that also
-publish numeric map-data and whose plan sets `coarseRaster` (see
+publish numeric map-data (see
 [coarse raster](operations.md#coarse-raster-lift-pyramid)) render that archive only to `RASTER_FALLBACK_ZOOM_DROP`
 (2) zooms below the coverage zoom and record it as each archive's `maxZoom`:
 the map draws lift from map-data, and the coarse raster is the fallback for a

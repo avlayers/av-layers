@@ -1,4 +1,4 @@
-import { ASSET_CACHE, assetKey, buildCache, heldBuilds, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -95,6 +95,15 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
 
   const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => (await deps.caches.open(buildCache(build.buildId))).match(url.href, { ignoreVary: true });
 
+  /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
+  async function heldLatest(response: Response | undefined, build: PackBuild): Promise<Response> {
+    if (!response?.ok) return response ?? notFound();
+    const body = await response.json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }> }; manifest: { expiresAt: string } };
+    const expiresAt = body.manifest.expiresAt = new Date(keptUntil(build)).toISOString();
+    for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
+    return Response.json(body);
+  }
+
   async function catalog(): Promise<Response> {
     const text = await (await deps.store()).get('meta', 'catalog');
     if (text === undefined) return notFound();
@@ -103,7 +112,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const models = body.models.flatMap(entry => {
       const build = held!.latest.get(entry.model);
       // The stored entry's freshness and error describe the run the API had, which may be another.
-      return build && build.expiresAtMs > now() ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(build.expiresAtMs).toISOString() }] : [];
+      return build && keptUntil(build) > now() ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
     });
     return new Response(JSON.stringify({ ...body, models }), { headers: { 'content-type': 'application/json' } });
   }
@@ -121,7 +130,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (item?.type === 'catalog' && state.latest.size) return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (build && build.expiresAtMs > now()) return network(request, async () => (await cached(build, url)) ?? notFound(), build.held ? undefined : BEGUN_WAIT_MS);
+        if (build && keptUntil(build) > now()) return network(request, async () => heldLatest(await cached(build, url), build), build.held ? undefined : BEGUN_WAIT_MS);
       }
       const build = item && 'buildId' in item ? state.builds.get(item.buildId) : undefined;
       if (!build || !item) return deps.fetch(request);

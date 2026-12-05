@@ -7,7 +7,7 @@ import type { PinnedBuild } from '@av/client';
 export const FIXTURE_BUILD_ID = '20261030T000000Z-00000000-0000-4000-8000-000000000000';
 const DEFAULT_CYCLE = '2026-10-30T00:00:00.000Z';
 const DEFAULT_CREATED_AT = '2026-10-30T00:00:01.000Z';
-const DEFAULT_EXPIRES_AT = '2026-11-06T00:00:01.000Z';
+const DEFAULT_EXPIRES_AT = '2026-11-01T00:00:01.000Z';
 const ZERO_HASH = '0'.repeat(64);
 const DEFAULT_FRAMES: ManifestV5['frames'] = [3, 6, 9, 12, 15, 18, 21, 24].map(hour => ({
   id: `f${String(hour).padStart(3, '0')}`,

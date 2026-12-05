@@ -5,7 +5,7 @@ import { createHeldResponder } from './held';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
-const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', expiresAtMs: EXPIRES, throughMs: EXPIRES, held: true, ...patch });
+const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', throughMs: EXPIRES, held: true, ...patch });
 const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
 /** Chunk `tile` of 64 bytes, each byte the tile number. */
 const chunk = (tile: number) => new Uint8Array(64).fill(tile);
@@ -58,7 +58,7 @@ it('sends a partly held span to the network, and answers 404 when the network fa
 });
 
 it('leaves builds the device does not hold to the network', async () => {
-  await db.put('packs', pack([build({ buildId: 'loading', held: false }), build({ buildId: 'expired', expiresAtMs: Date.now() - 1 })], 'other'));
+  await db.put('packs', pack([build({ buildId: 'loading', held: false }), build({ buildId: 'expired', throughMs: Date.now() - 3_600_001 })], 'other'));
   const held = responder(offline);
   await get(held, `${RUN}/data/f000/lift-2/5`);
   for (const id of ['loading', 'expired', 'unknown']) expect(held.handles(new URL(`${API}/v1/models/gfs/runs/${id}/data/f000/lift-2/5`))).toBe(false);
@@ -76,21 +76,24 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
 });
 
 it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
-  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
-  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: '{"held":true}' } });
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, served = new Date(Date.now() - 1).toISOString();
+  const stored = (expiresAt: string) => ({ pointer: { retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }] }, manifest: { expiresAt } });
+  // The API's copy expired; the device draws the run to its last stored hour.
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served)) } });
+  const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
   await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
   expect(await (await get(responder(async () => new Response('{"live":true}'), caches), latestUrl)).json()).toEqual({ live: true });
   for (const failing of [offline, (async () => new Response('down', { status: 503 })) as typeof fetch]) {
     const held = responder(failing, caches);
-    expect(await (await get(held, latestUrl)).json()).toEqual({ held: true });
-    expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().expiresAtMs).toISOString() }] });
+    expect(await (await get(held, latestUrl)).json()).toEqual(heldLatest);
+    expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().throughMs + 3_600_000).toISOString() }] });
   }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
   const held = responder(slow, caches), pending = get(held, latestUrl);
   await vi.waitFor(() => expect(slow).toHaveBeenCalled());
   await vi.advanceTimersByTimeAsync(3_000);
-  expect(await (await pending).json()).toEqual({ held: true });
+  expect(await (await pending).json()).toEqual(heldLatest);
 });
 
 it('serves the run most packs hold, so a refresh that reached one pack leaves the others drawing', async () => {
@@ -155,7 +158,7 @@ it('picks each model\'s newest held run and re-reads the registry on refresh', a
 it('sweeps chunks and caches of unlisted builds and drops expired runs', async () => {
   await writeTiles(db, 'orphan', 'f000', 'fine', 0, chunk(1), 64);
   await writeTiles(db, 'build-ab', 'f000', 'fine', 0, chunk(1), 64);
-  await db.put('packs', pack([build({ buildId: 'old', expiresAtMs: Date.now() - 1 })], 'stale'));
+  await db.put('packs', pack([build({ buildId: 'old', throughMs: Date.now() - 3_600_001 })], 'stale'));
   await writeTiles(db, 'old', 'f000', 'fine', 0, chunk(1), 64);
   const contents = { [buildCache('build-a')]: {}, [buildCache('orphan')]: {}, 'av-assets-v1': {} }, caches = cacheStorage(contents);
   await sweepPackStore(db, caches);
@@ -168,7 +171,7 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
 it('answers an area\'s map from the device after its forecast runs have all expired, and no map once no area holds one', async () => {
   const tile = 'https://tiles.test/v1/13/1/2.pbf', caches = cacheStorage({ 'av-assets-v1': { [tile]: 'stored tile' } });
   // The map is held apart from the forecasts: with every run expired, in the bush a day later, the area still draws.
-  await db.put('packs', { ...pack([build({ expiresAtMs: Date.now() - 1 })]), whole: true, map: true });
+  await db.put('packs', { ...pack([build({ throughMs: Date.now() - 3_600_001 })]), whole: true, map: true });
   const held = responder(offline, caches);
   expect(await (await held.asset(new Request(tile))).text()).toBe('stored tile');
   expect(held.holdsAsset(tile)).toBe(true);
@@ -244,7 +247,7 @@ it('serves the stored part of a run still downloading to a model with no whole r
   expect([...state.builds.keys()]).toEqual(['build-a']);
   expect(state.latest.get('gfs')?.buildId).toBe('build-a');
   // Of two runs begun, the first is served, which has stored more, and both answer for their chunks; an expired one is no run.
-  await db.put('packs', pack([build({ buildId: 'build-c', cycle: '2026-12-03T06:00:00.000Z', held: false, expiresAtMs: 1 }), build({ held: false }), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z', held: false })]));
+  await db.put('packs', pack([build({ buildId: 'build-c', cycle: '2026-12-03T06:00:00.000Z', held: false, throughMs: 1 }), build({ held: false }), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z', held: false })]));
   const begun = await heldBuilds(db);
   expect([...begun.builds.keys()]).toEqual(['build-a', 'build-b']);
   expect(begun.latest.get('gfs')?.buildId).toBe('build-a');

@@ -120,7 +120,7 @@ the 7-day `N` / `N-1` retention policy in
 
 | Object family | R2 key pattern | Version / format | Layout & schema owner |
 | --- | --- | --- | --- |
-| Model pointer | `catalog/{model}/latest.json` | `version: 1` | `latestBuildId` and `retained[]` (`RETENTION_DAYS = 7`); [publication.ts](../packages/contracts/src/publication.ts) |
+| Model pointer | `catalog/{model}/latest.json` | `version: 1` | `latestBuildId` and `retained[]` (`RETENTION_DAYS = 2`); [publication.ts](../packages/contracts/src/publication.ts) |
 | Build manifest | `builds/{model}/{buildId}/manifest.json` | `version: 5` | `frames`, `mapFrameCount`, `surfaces` (`fine`, `native`), `artifacts`, optional `mapData`, `descriptors`; [publication.ts](../packages/contracts/src/publication.ts) |
 | Provenance index & frames | `builds/{model}/{buildId}/provenance.json`, `provenance/{frame}.json` | `version: 2`, frame `version: 1` | Frame index with per-frame `sha256` and `bytes` referencing upstream GRIB2/Zarr receipts; [publication.ts](../packages/contracts/src/publication.ts) |
 | Sparse coverage | `coverage/{coverageHash}/{manifest.json,sparse.bin,tiles.bin}` | `version: 2`, `SCV1` (`0x31564353`) | `16 × 16` block index (`blockIds`, `offsets`) with 32-byte `output` and `halo` bitsets per block, plus packed zoom tile bitsets; [sparse-coverage.ts](../packages/contracts/src/sparse-coverage.ts) |
