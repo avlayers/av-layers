@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto';
 import { encodeBoundedJson, parseBoundedJson, type ModelId, type StoredModelPointer } from '@av/contracts';
-import { parseWindFrame, windDataSchema, windFrameParts } from '@av/contracts/wind-data';
+import { parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, SERIES_WINDOW, seriesPartSlots, seriesPrefix, seriesWindowFrames, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { runConcurrent } from './concurrent.js';
 import { putImmutable, putImmutableReceipt } from './immutable-upload.js';
 import { readPointer } from './publication.js';
 import type { ObjectStorage } from './storage.js';
 
-/** Page-and-window jobs in flight: each holds a window of one published page (at most 12 × 21 MiB today) and one part. */
+/**
+ * Page-and-window jobs in flight: each holds a window of one published page (at most 12 × 21 MiB today) and one part.
+ * A run that stops part way leaves its objects. They are a build's bytes under a build's key, so the next run proves
+ * each by its hash and carries on: a copy too big for one run still converges.
+ */
 const JOBS = 3;
 const FRAME_READS = 4;
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -34,31 +38,28 @@ async function published(store: ObjectStorage, key: string, ref: { bytes: number
 type Entry = StoredModelPointer['retained'][number];
 async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapData: NonNullable<Entry['mapData']> }, signal?: AbortSignal): Promise<Pick<WindSeriesOutcome, 'objects' | 'bytes'> | string> {
   const { buildId } = entry, prefix = seriesPrefix(model, buildId), source = `builds/${model}/${buildId}`;
-  // Without its index a copy is what a failed attempt left: it goes, so every object below is created, never proven or replaced.
-  const partial = await store.list(`${prefix}/`, signal);
-  if (partial.length) await store.delete(partial.map(object => object.key), signal);
   const root = windDataSchema.parse(parseBoundedJson(await published(store, `${source}/map-data.json`, entry.mapData, signal)));
   if (root.model !== model || root.buildId !== buildId) throw new Error('Map data identity mismatch');
   const frames = await runConcurrent(root.frames, 8, async ref => {
     const frame = parseWindFrame(await published(store, `${source}/map-data/${ref.id}.json`, ref, signal));
     if (frame.frame !== ref.id) throw new Error('Map frame identity mismatch');
-    return windFrameParts(frame).filter(part => part.kind !== 'wind');
-  });
-  const shape = (parts: typeof frames[number]): string => JSON.stringify(parts.map(part => [part.kind, part.shards.map(shard => [shard.bytes, shard.count])]));
-  if (frames.some(parts => shape(parts) !== shape(frames[0]!))) return 'frame layouts differ';
+    // The layout, masks included, says which tile a chunk is: the API serves one layout a build on the same test.
+    return { layout: JSON.stringify(windFrameLayout(frame)), parts: windFrameParts(frame).filter(part => part.kind !== 'wind') };
+  }).then(all => all.some(frame => frame.layout !== all[0]!.layout) ? null : all.map(frame => frame.parts));
+  if (!frames) return 'frame layouts differ';
   const windows = Math.ceil(root.frames.length / SERIES_WINDOW);
   const kinds: WindSeries['kinds'] = frames[0]!.map(part => {
     const chunkBytes = part.shards[0]!.bytes / part.shards[0]!.count;
     if (!Number.isInteger(chunkBytes) || part.shards.some(shard => shard.bytes !== shard.count * chunkBytes)) throw new Error(`Uneven chunks: ${part.kind}`);
-    return { kind: part.kind, chunkBytes, pages: part.shards.map(shard => ({ count: shard.count, windows: new Array<WindSeries['kinds'][number]['pages'][number]['windows'][number]>(windows) })) };
+    return { kind: part.kind, chunkBytes, slots: seriesPartSlots(chunkBytes), pages: part.shards.map(shard => ({ count: shard.count, windows: new Array<WindSeries['kinds'][number]['pages'][number]['windows'][number]>(windows) })) };
   });
   const jobs = kinds.flatMap((kind, k) => kind.pages.flatMap((_, page) => Array.from({ length: windows }, (_, window) => ({ k, page, window }))));
   let objects = 0, bytes = 0;
   await runConcurrent(jobs, JOBS, async ({ k, page, window }) => {
-    const { kind, chunkBytes, pages } = kinds[k]!, { count } = pages[page]!, held = seriesWindowFrames(root.frames.length, window), first = window * SERIES_WINDOW;
+    const { kind, chunkBytes, slots, pages } = kinds[k]!, { count } = pages[page]!, held = seriesWindowFrames(root.frames.length, window), first = window * SERIES_WINDOW;
     const sources = await runConcurrent(Array.from({ length: held }, (_, i) => first + i), FRAME_READS, frame =>
       published(store, `${source}/map-data/${root.frames[frame]!.id}/${kind}-${page}.bin`, frames[frame]![k]!.shards[page]!, signal));
-    const digests = new Uint8Array(count * 32), slots = seriesPartSlots(chunkBytes), parts: Array<{ sha256: string; bytes: number }> = [];
+    const digests = new Uint8Array(count * 32), parts: Array<{ sha256: string; bytes: number }> = [];
     for (let from = 0; from < count; from += slots) {
       const part = new Uint8Array(Math.min(slots, count - from) * held * chunkBytes);
       for (let slot = from, offset = 0; offset < part.length; slot++) {
@@ -74,7 +75,7 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
     objects++; bytes += digests.length;
     pages[page]!.windows[window] = { indexSha256: index.sha256, parts };
   });
-  const index = encodeBoundedJson(windSeriesSchema.parse({ version: 1, model, buildId, mapData: entry.mapData, frames: root.frames.map(frame => frame.id), kinds } satisfies WindSeries), SERIES_INDEX_LIMIT);
+  const index = encodeBoundedJson(windSeriesSchema.parse({ version: 1, model, buildId, mapData: entry.mapData, window: SERIES_WINDOW, frames: root.frames.map(frame => frame.id), kinds } satisfies WindSeries), SERIES_INDEX_LIMIT);
   await putImmutable(store, `${prefix}/index.json`, index, 'application/json', signal);
   return { objects: objects + 1, bytes: bytes + index.length };
 }
