@@ -45,8 +45,11 @@ function cacheStorage() {
   return storage as typeof storage & CacheStorage;
 }
 
+/** The byte a chunk of a frame is filled with. */
+const chunkFill = (frame: number, tile: number): number => (frame * 37 + tile) % 251;
+
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
-function network(state: { buildId: string; packs?: boolean; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+function network(state: { buildId: string; packs?: boolean; series?: number; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
   const seen: string[] = [], past: string[] = [];
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -59,11 +62,23 @@ function network(state: { buildId: string; packs?: boolean; cycle?: string; cata
     if (url === `${API}/v1/catalog`) return Response.json({ models: state.catalog ?? [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
     if (url === `${API}/v1/models/gfs/latest?expand=manifest`) return Response.json(fixtureLatest(manifest, API));
     if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
-    const span = (kind: string, first: number, last: number): Uint8Array => {
-      const bytes = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS).find(tile => tile.kind === kind)!.bytes, body = new Uint8Array((last - first + 1) * bytes);
-      for (let tile = first; tile <= last; tile++) body.fill(tile % 251, (tile - first) * bytes, (tile - first + 1) * bytes);
+    const frames = manifest.frames.map(frame => frame.id);
+    let planned: ReturnType<typeof packTiles> | undefined;
+    const tiles = () => planned ??= packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS);
+    const span = (frame: string, kind: string, first: number, last: number): Uint8Array => {
+      const bytes = tiles().find(tile => tile.kind === kind)!.bytes, body = new Uint8Array((last - first + 1) * bytes);
+      for (let tile = first; tile <= last; tile++) body.fill(chunkFill(frames.indexOf(frame), tile), (tile - first) * bytes, (tile - first + 1) * bytes);
       return body;
     };
+    // A run with a series copy: fine in windows of `state.series` frames and the other kinds in twice as many, each chunk as its frames in order.
+    const size = (kind: string) => state.series! * (kind === 'fine' ? 1 : 2);
+    if (state.series && url === `${root}/series`) return Response.json({ frames, kinds: [...new Set(tiles().map(tile => tile.kind))].map(kind => ({ kind, chunkBytes: tiles().find(tile => tile.kind === kind)!.bytes, window: size(kind) })) });
+    const windowed = /\/series\/pack\?runs=(.+)$/.exec(url);
+    if (state.series && url.startsWith(root) && windowed) return new Response(Uint8Array.from(windowed[1]!.split(',').flatMap(run => {
+      const [kind, window, chunks] = run.split(':') as [string, string, string], [first, last = first] = chunks.split('-').map(Number) as [number, number?];
+      const within = frames.slice(Number(window) * size(kind), (Number(window) + 1) * size(kind));
+      return Array.from({ length: last - first + 1 }, (_, i) => within.flatMap(frame => [...span(frame, kind, first + i, first + i)])).flat();
+    })));
     const pack = /\/data\/([^/]+)\/pack\?spans=(.+)$/.exec(url);
     if (url.startsWith(root) && pack) {
       // A frame pack is 404 when the API has no such route, or lacks any span it names.
@@ -73,10 +88,10 @@ function network(state: { buildId: string; packs?: boolean; cycle?: string; cata
       const refused = urls.map(item => state.status?.(item)).find(Boolean);
       if (state.packs === false) return Response.json({ title: 'not-found' }, { status: 404 });
       if (refused) return Response.json({ title: 'unknown-resource' }, { status: refused });
-      return new Response(Uint8Array.from(spans.flatMap(item => [...span(item[1]!, Number(item[2]), Number(item[3] ?? item[2]))])));
+      return new Response(Uint8Array.from(spans.flatMap(item => [...span(pack[1]!, item[1]!, Number(item[2]), Number(item[3] ?? item[2]))])));
     }
-    const chunk = /\/data\/[^/]+\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
-    if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, Number(chunk[2]), Number(chunk[3] ?? chunk[2])) as Uint8Array<ArrayBuffer>);
+    const chunk = /\/data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
+    if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, chunk[2]!, Number(chunk[3]), Number(chunk[4] ?? chunk[3])) as Uint8Array<ArrayBuffer>);
     if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
     if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample(fixtureBuild({ buildId: state.buildId, mapData: { sha256: sha, bytes: 100 } }, API), url));
     if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
@@ -394,6 +409,96 @@ it('reads a frame in one request, and span by span from an API without frame pac
   expect(spans(old.seen).length).toBeGreaterThan(packs * 4);
   for (const frame of manifestOf(A).frames) for (const tile of tiles) expect((await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
 });
+
+it('reads a run with a series copy window by window, each chunk stored under its own frame', async () => {
+  const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frames = manifest.frames.map(frame => frame.id);
+  const stored = async (from = 0) => { for (const [index, frame] of frames.entries()) for (const tile of index < from ? [] : tiles) expect([...new Set(await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))], `${frame} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]); };
+  /** The series requests among `seen`, each as the first frame its runs hold. */
+  const windows = (seen: string[]) => seen.filter(url => url.includes('/series/pack')).map(url => { const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':')); return { url, runs, at: Math.min(...runs.map(run => Number(run[1]) * (run[0] === 'fine' ? 3 : 6))) }; });
+  const net = network({ buildId: A, series: 3 }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), progress: number[] = [];
+  expect((await syncPack(deps(net.fetchImpl), pack.id, live, value => progress.push(value.done / value.total))).whole).toBe(true);
+  // Eight frames: fine in windows of three, three and two, the rest in six and two.
+  expect(frames).toHaveLength(8);
+  const asked = windows(net.seen);
+  expect(net.seen.some(url => /\/data\/[^/]+\/(pack\?|[a-z0-9-]+\/\d)/.test(url))).toBe(false);
+  expect(progress.at(-1)).toBe(1);
+  expect(progress).toEqual([...progress].sort((a, b) => a - b));
+  await stored();
+  // A request holds runs of several kinds, all of windows that begin at one frame, and forecast hours are asked for in order.
+  expect(asked.some(({ runs }) => new Set(runs.map(run => run[0])).size > 1)).toBe(true);
+  for (const { runs, at } of asked) expect(runs.map(run => Number(run[1]) * (run[0] === 'fine' ? 3 : 6))).toEqual(runs.map(() => at));
+  expect(asked.map(request => request.at)).toEqual(asked.map(request => request.at).sort((a, b) => a - b));
+  expect(new Set(asked.map(request => request.at))).toEqual(new Set([0, 3, 6]));
+  // Every chunk of every kind is asked for once a window.
+  const cells = asked.flatMap(({ runs }) => runs.flatMap(([kind, window, chunks]) => { const [first, last = first] = chunks!.split('-').map(Number) as [number, number?]; return Array.from({ length: last - first + 1 }, (_, i) => `${kind}:${window}:${first + i}`); }));
+  expect(cells.sort()).toEqual(tiles.flatMap(tile => Array.from({ length: tile.kind === 'fine' ? 3 : 2 }, (_, window) => `${tile.kind}:${window}:${tile.tile}`)).sort());
+  await deletePack(deps(net.fetchImpl), pack.id);
+
+  // A download that stops keeps what it stored: the next asks only for the windows it lacks.
+  const cut = network({ buildId: A, series: 3, fail: url => windows([url]).some(request => request.at === 6) });
+  const again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), cache = cacheStorage();
+  await expect(syncPack(deps(cut.fetchImpl, cache), again.id, live)).rejects.toThrow('Failed to fetch');
+  const rest = network({ buildId: A, series: 3 });
+  expect((await syncPack(deps(rest.fetchImpl, cache), again.id, live)).whole).toBe(true);
+  expect(new Set(windows(rest.seen).map(request => request.url))).toEqual(new Set(asked.filter(request => request.at === 6).map(request => request.url)));
+  await stored();
+  await deletePack(deps(rest.fetchImpl), again.id);
+
+  // A copy that went between the question and the read: one request learns it, and every chunk arrives frame by frame.
+  const went = network({ buildId: A, series: 3, status: url => url.includes('/series/pack') ? 404 : undefined }), third = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), steps: number[] = [];
+  expect((await syncPack(deps(went.fetchImpl), third.id, live, value => steps.push(value.done / value.total))).whole).toBe(true);
+  expect(windows(went.seen).length).toBeLessThanOrEqual(12);
+  expect(went.seen.some(url => url.includes('/pack?spans='))).toBe(true);
+  expect(Math.max(...steps)).toBe(1);
+  expect(steps.at(-1)).toBe(1);
+  await stored();
+  await deletePack(deps(went.fetchImpl), third.id);
+
+  // Hours already past are not stored, though the window that holds them is read; windows wholly past are not asked for.
+  const later = Date.parse(manifest.frames[7]!.validTime) + 1_800_000, fourth = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), late = network({ buildId: A, series: 3 });
+  await syncPack({ ...deps(late.fetchImpl), now: () => later }, fourth.id, live);
+  expect(new Set(windows(late.seen).map(request => request.at))).toEqual(new Set([6]));
+  for (const tile of tiles) expect(await readTiles(db, A, frames[6]!, tile.kind, tile.tile, tile.tile)).toBeNull();
+  await stored(7);
+});
+
+it('reads frame by frame the kinds a copy lacks, and all of a run whose copy is not of its frames', async () => {
+  const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frames = manifest.frames.map(frame => frame.id);
+  const stored = async () => { for (const [index, frame] of frames.entries()) for (const tile of tiles) expect([...new Set(await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))], `${frame} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]); };
+  /** `net` whose `/series` answer passes through `change`. */
+  const answering = (change: (layout: { frames: string[]; kinds: Array<{ kind: string; chunkBytes: number; window: number }> }) => unknown) => {
+    const net = network({ buildId: A, series: 3 });
+    return { ...net, fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await net.fetchImpl(input, init);
+      return String(input).endsWith('/series') ? Response.json(change(await response.json() as Parameters<typeof change>[0])) : response;
+    }) as typeof fetch };
+  };
+  // A copy without fine, and with lift chunks of another size: those two kinds come by frame pack, the rest from the copy.
+  const part = answering(layout => ({ ...layout, kinds: layout.kinds.filter(kind => kind.kind !== 'fine').map(kind => kind.kind.startsWith('lift') ? { ...kind, chunkBytes: kind.chunkBytes + 1 } : kind) }));
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), progress: number[] = [];
+  expect((await syncPack(deps(part.fetchImpl), pack.id, live, value => progress.push(value.done / value.total))).whole).toBe(true);
+  const series = part.seen.filter(url => url.includes('/series/pack')).join(), framed = part.seen.filter(url => url.includes('/pack?spans=')).join();
+  expect(series).toMatch(/overview-\d+:/);
+  expect(series).not.toMatch(/fine:|lift-/);
+  expect(framed).toMatch(/fine:/);
+  expect(framed).toMatch(/lift-\d+:/);
+  expect(framed).not.toMatch(/overview-/);
+  expect(Math.max(...progress)).toBe(1);
+  expect(progress.at(-1)).toBe(1);
+  await stored();
+  await deletePack(deps(part.fetchImpl), pack.id);
+  for (const change of [
+    (layout: { frames: string[] }) => ({ ...layout, frames: layout.frames.slice(1) }),
+    (layout: { kinds: Array<{ window: number }> }) => ({ ...layout, kinds: layout.kinds.map(kind => ({ ...kind, window: 0 })) }),
+    () => ({ frames: 'none' }), () => 'copy', () => null
+  ]) {
+    const odd = answering(change as never), next = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+    expect((await syncPack(deps(odd.fetchImpl), next.id, live)).whole).toBe(true);
+    expect(odd.seen.some(url => url.includes('/series/pack'))).toBe(false);
+    await stored();
+    await deletePack(deps(odd.fetchImpl), next.id);
+  }
+}, 20_000);
 
 it('asks a busy API again, and gives up on one that stays busy', async () => {
   let busy = 2;

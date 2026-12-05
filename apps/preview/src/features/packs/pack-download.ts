@@ -240,6 +240,8 @@ async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Res
     await pause(BUSY_MS * 4 ** (attempt - 1), signal);
   }
 }
+/** What `GET …/series` answers: the frames in the copy's order, and each kind's chunk size and frames a window. */
+interface SeriesLayout { frames: string[]; kinds: Array<{ kind: string; chunkBytes: number; window: number }> }
 const spanPath = (span: PackSpan): string => `${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`;
 
 /** Stores every document and chunk of `plan` not yet stored. */
@@ -277,16 +279,15 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   };
   // An API without frame packs does not know the route: the rest of the run then asks span by span.
   let packed = true;
-  for (const frame of plan.frames) {
-    const missing = plan.spans.filter(span => { for (let tile = span.first; tile <= span.last; tile++) if (!held.has(tileKey(frame, span.kind, tile))) return true; return false; });
-    if (missing.length < plan.spans.length) work.push({ steps: plan.spans.length - missing.length, run: async () => {} });
-    // One request reads a frame's spans together, up to the API's limits.
-    for (let from = 0; from < missing.length;) {
+  /** The requests that store `spans` of `frame`: one reads several spans together, up to the API's limits. */
+  const packs = (frame: string, spans: readonly PackSpan[]): typeof work => {
+    const items: typeof work = [];
+    for (let from = 0; from < spans.length;) {
       let to = from, bytes = 0, query = 0;
-      while (to < missing.length && to - from < PACK_SPANS && (bytes += spanBytes(missing[to]!)) <= PACK_BYTES && (query += spanPath(missing[to]!).length + 1) <= PACK_QUERY) to++;
-      const batch = missing.slice(from, Math.max(to, from + 1));
+      while (to < spans.length && to - from < PACK_SPANS && (bytes += spanBytes(spans[to]!)) <= PACK_BYTES && (query += spanPath(spans[to]!).length + 1) <= PACK_QUERY) to++;
+      const batch = spans.slice(from, Math.max(to, from + 1));
       from += batch.length;
-      work.push({ steps: batch.length, run: async lane => {
+      items.push({ steps: batch.length, run: async lane => {
         if (packed && batch.length > 1) {
           const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/pack?spans=${batch.map(span => spanPath(span).replace('/', ':')).join()}`, lane);
           if (response.ok) {
@@ -303,7 +304,69 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
         for (const span of batch) await single(frame, span, lane);
       } });
     }
+    return items;
+  };
+  const lacks = (frame: string, kind: string, tile: number): boolean => !held.has(tileKey(frame, kind, tile));
+  // A run with a series copy gives a chunk's forecast hours in one stored range: its kinds are read window by window,
+  // and only what it lacks (native wind, or all of a run without a copy) frame by frame.
+  const layout = await ask(deps, `${plan.root}/series`, signal).then(response => response.ok ? response.json() as Promise<Partial<SeriesLayout>> : null).catch(() => null);
+  const order = new Map((Array.isArray(layout?.frames) ? layout.frames : []).map((id, index) => [id, index])), wanted = new Set(plan.frames);
+  const kinds = plan.frames.every(frame => order.has(frame)) && Array.isArray(layout?.kinds) ? layout.kinds.filter(kind => Number.isInteger(kind.window) && kind.window > 0) : [];
+  /** A request for chunks of the copy: runs of one kind and window each, and the frames each run's chunks hold. */
+  interface Batch { at: number; steps: number; bytes: number; runs: Array<PackSpan & { window: number; frames: string[] }> }
+  let copy = true;
+  const timed: Array<typeof work[number] & { at: number }> = [], batches: Batch[] = [];
+  // The largest cells first, each run then joining the first request of its window with room: a request fills, and neighbours stay one run.
+  for (const { kind, chunkBytes, window } of [...kinds].sort((a, b) => b.chunkBytes * b.window - a.chunkBytes * a.window)) {
+    const spans = plan.spans.filter(span => span.kind === kind && span.bytes === chunkBytes);
+    for (let at = 0; spans.length && at < order.size; at += window) {
+      const frames = layout!.frames!.slice(at, at + window), take = frames.filter(frame => wanted.has(frame)), cell = frames.length * chunkBytes;
+      let free = 0;
+      for (const span of take.length ? spans : []) {
+        let last: Batch | undefined;
+        for (let tile = span.first; tile <= span.last; tile++) {
+          if (!take.some(frame => lacks(frame, kind, tile))) continue;
+          const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= PACK_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile; };
+          last = last && fits(last) && joins(last) ? last : batches.find(batch => fits(batch) && (joins(batch) || batch.runs.length < PACK_SPANS));
+          if (!last) batches.push(last = { at, steps: 0, bytes: 0, runs: [] });
+          if (last.runs.length && joins(last)) last.runs[last.runs.length - 1] = { ...last.runs.at(-1)!, last: tile };
+          else last.runs.push({ kind, first: tile, last: tile, bytes: chunkBytes, window: at / window, frames });
+          last.bytes += cell;
+        }
+        // A span's steps go with its last chunk.
+        if (last) last.steps += take.length; else free += take.length;
+      }
+      if (free) timed.push({ at, steps: free, run: async () => {} });
+    }
   }
+  for (const { at, steps, runs } of batches) timed.push({ at, steps, run: async lane => {
+    const response = copy ? await ask(deps, `${plan.root}/series/pack?runs=${runs.map(run => `${run.kind}:${run.window}:${spanPath(run).slice(run.kind.length + 1)}`).join()}`, lane) : null;
+    if (response?.ok) {
+      const all = new Uint8Array(await response.arrayBuffer());
+      if (all.length !== runs.reduce((sum, run) => sum + spanBytes(run) * run.frames.length, 0)) throw new Error(`Short series ${response.url}`);
+      // Each chunk is its bytes for every frame of its window in order: the wanted frames are stored, each under its own.
+      const tiles: Parameters<typeof writeFrame>[3][number][] = [];
+      let offset = 0;
+      for (const run of runs) for (let tile = run.first; tile <= run.last; tile++) for (const frame of run.frames) {
+        if (wanted.has(frame)) tiles.push({ kind: run.kind, first: tile, frame, tileBytes: run.bytes, span: all.subarray(offset, offset + run.bytes) });
+        offset += run.bytes;
+      }
+      await writeFrame(deps.store, buildId, '', tiles).catch(quota);
+      return;
+    }
+    if (response && response.status !== 404 && response.status !== 400) throw new Error(`${response.status} ${response.url}`);
+    // The copy went, or this API serves none: these chunks, and those of every request after, frame by frame.
+    copy = false;
+    for (const frame of plan.frames) for (const item of packs(frame, runs.filter(run => run.frames.includes(frame)))) await item.run(lane);
+  } });
+  const rest = plan.spans.filter(span => !kinds.some(kind => kind.kind === span.kind && kind.chunkBytes === span.bytes));
+  for (const [index, frame] of plan.frames.entries()) {
+    const missing = rest.filter(span => { for (let tile = span.first; tile <= span.last; tile++) if (lacks(frame, span.kind, tile)) return true; return false; }), at = order.get(frame) ?? index;
+    if (missing.length < rest.length) timed.push({ at, steps: rest.length - missing.length, run: async () => {} });
+    for (const item of packs(frame, missing)) timed.push({ at, ...item });
+  }
+  // Forecast hours arrive in order, whatever their kind.
+  work.push(...timed.sort((a, b) => a.at - b.at));
   // The first failure of either stops both at once, and is the one thrown.
   const both = new AbortController(), stop = () => both.abort(signal.reason), taken = new Set<unknown>();
   let failure: { error: unknown } | undefined;
