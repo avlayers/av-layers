@@ -165,6 +165,26 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
   expect((await db.get('packs', 'stale'))?.builds).toEqual([]);
 });
 
+it('answers an area\'s map from the device after its forecast runs have all expired, and no map once no area holds one', async () => {
+  const tile = 'https://tiles.test/v1/13/1/2.pbf', caches = cacheStorage({ 'av-assets-v1': { [tile]: 'stored tile' } });
+  // The map is held apart from the forecasts: with every run expired, in the bush a day later, the area still draws.
+  await db.put('packs', { ...pack([build({ expiresAtMs: Date.now() - 1 })]), whole: true, map: true });
+  const held = responder(offline, caches);
+  expect(await (await held.asset(new Request(tile))).text()).toBe('stored tile');
+  expect(held.holdsAsset(tile)).toBe(true);
+  expect((await heldBuilds(db)).builds.size).toBe(0);
+  // So does an area stored before the map was recorded apart, and one moved since.
+  for (const patch of [{}, { whole: false, map: false, moved: true }]) {
+    await db.put('packs', { ...pack([]), ...patch });
+    expect(await (await responder(offline, caches).asset(new Request(tile))).text()).toBe('stored tile');
+  }
+  // With no area left nothing stored answers.
+  await db.delete('packs', 'pack');
+  const none = responder(offline, caches);
+  await none.asset(new Request(tile)).catch(() => {});
+  expect(none.holdsAsset(tile)).toBe(false);
+});
+
 it('answers basemap files from the device while a pack is held, and revalidates the ones marked for it', async () => {
   const tile = 'https://tiles.test/v1/13/1/2.pbf', document = 'https://tiles.test/planet', other = 'https://tiles.test/v1/14/1/2.pbf';
   const stored: Record<'av-assets-v1', Record<string, string>> = { 'av-assets-v1': { [tile]: 'stored tile', [document]: 'stored document' } };

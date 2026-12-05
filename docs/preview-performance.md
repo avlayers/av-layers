@@ -43,7 +43,10 @@ only on a device with packs; with it the first-forecast group is 741,751 B.
 The marks on the map, the merged shading, the list's order and facts and the
 frame-pack download bring the lazy group to 162,018 B. The map shown apart
 from the forecasts, in each row and in the estimate, and routes stored across a grid's seam bring it to
-162,762 B (cap 163,500) and the lazy CSS to 6,312 B (cap 6,400).
+162,762 B (cap 163,500) and the lazy CSS to 6,312 B (cap 6,400). Later work
+brought the lazy group to 164,082 B; reading a run's series copy window by
+window, with the frame-pack path kept as its fallback, brings it to 164,831 B,
+and failing a request that stalls, where it used to hang, to 165,101 B (cap 165,500).
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the
