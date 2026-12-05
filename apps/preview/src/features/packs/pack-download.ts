@@ -2,7 +2,7 @@ import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } 
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
 import { ROUTE_PACK_SIDE, routePackDays, routePackSurface } from '@av/contracts/route-pack';
-import { parseFrameLayout, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
+import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
@@ -309,9 +309,15 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   const lacks = (frame: string, kind: string, tile: number): boolean => !held.has(tileKey(frame, kind, tile));
   // A run with a series copy gives a chunk's forecast hours in one stored range: its kinds are read window by window,
   // and only what it lacks (native wind, or all of a run without a copy) frame by frame.
-  const layout = await ask(deps, `${plan.root}/series`, signal).then(response => response.ok ? response.json() as Promise<Partial<SeriesLayout>> : null).catch(() => null);
-  const order = new Map((Array.isArray(layout?.frames) ? layout.frames : []).map((id, index) => [id, index])), wanted = new Set(plan.frames);
-  const kinds = plan.frames.every(frame => order.has(frame)) && Array.isArray(layout?.kinds) ? layout.kinds.filter(kind => Number.isInteger(kind.window) && kind.window > 0) : [];
+  // Asked once, without waiting on a busy API; any answer but a copy of these frames leaves the run to frame packs.
+  const order = new Map<string, number>(), wanted = new Set(plan.frames);
+  let kinds: SeriesLayout['kinds'] = [], copied: string[] = [];
+  try {
+    const layout = await deps.fetch(`${plan.root}/series`, { ...FRESH, signal }).then(response => fromApi(response).ok ? response.json() as Promise<SeriesLayout> : null);
+    for (const id of copied = layout?.frames ?? []) order.set(id, order.size);
+    if (order.size === copied.length && plan.frames.every(frame => order.has(frame))) kinds = layout!.kinds.filter((kind, index, list) => Number.isInteger(kind.window) && kind.window > 0 && kind.chunkBytes > 0 && list.findIndex(item => item.kind === kind.kind) === index);
+  } catch { kinds = []; }
+  if (!kinds.length) order.clear();
   /** A request for chunks of the copy: runs of one kind and window each, and the frames each run's chunks hold. */
   interface Batch { at: number; steps: number; bytes: number; runs: Array<PackSpan & { window: number; frames: string[] }> }
   let copy = true;
@@ -320,13 +326,13 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   for (const { kind, chunkBytes, window } of [...kinds].sort((a, b) => b.chunkBytes * b.window - a.chunkBytes * a.window)) {
     const spans = plan.spans.filter(span => span.kind === kind && span.bytes === chunkBytes);
     for (let at = 0; spans.length && at < order.size; at += window) {
-      const frames = layout!.frames!.slice(at, at + window), take = frames.filter(frame => wanted.has(frame)), cell = frames.length * chunkBytes;
+      const frames = copied.slice(at, at + window), take = frames.filter(frame => wanted.has(frame)), cell = frames.length * chunkBytes;
       let free = 0;
       for (const span of take.length ? spans : []) {
         let last: Batch | undefined;
         for (let tile = span.first; tile <= span.last; tile++) {
           if (!take.some(frame => lacks(frame, kind, tile))) continue;
-          const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= PACK_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile; };
+          const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= PACK_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile && tile % WIND_INDEX_ENTRIES > 0; };
           last = last && fits(last) && joins(last) ? last : batches.find(batch => fits(batch) && (joins(batch) || batch.runs.length < PACK_SPANS));
           if (!last) batches.push(last = { at, steps: 0, bytes: 0, runs: [] });
           if (last.runs.length && joins(last)) last.runs[last.runs.length - 1] = { ...last.runs.at(-1)!, last: tile };
@@ -354,8 +360,9 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       await writeFrame(deps.store, buildId, '', tiles).catch(quota);
       return;
     }
-    if (response && response.status !== 404 && response.status !== 400) throw new Error(`${response.status} ${response.url}`);
-    // The copy went, or this API serves none: these chunks, and those of every request after, frame by frame.
+    // The copy went, is not what its index says, or the API will not serve it now: these chunks, and those of every
+    // request after, frame by frame.
+    void response?.body?.cancel().catch(() => {});
     copy = false;
     for (const frame of plan.frames) for (const item of packs(frame, runs.filter(run => run.frames.includes(frame)))) await item.run(lane);
   } });

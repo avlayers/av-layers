@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
-import { packTiles } from '@av/client/pack-plan';
+import { packSpans, packTiles } from '@av/client/pack-plan';
 import { routePackReads } from '../../../../../packages/client/src/client-route';
 import { fixturePointSample } from '../../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
@@ -49,7 +49,7 @@ function cacheStorage() {
 const chunkFill = (frame: number, tile: number): number => (frame * 37 + tile) % 251;
 
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
-function network(state: { buildId: string; packs?: boolean; series?: number; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+function network(state: { buildId: string; packs?: boolean; series?: number; area?: { bounds: GeographicBounds; detail: GeographicBounds[] }; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
   const seen: string[] = [], past: string[] = [];
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -64,21 +64,26 @@ function network(state: { buildId: string; packs?: boolean; series?: number; cyc
     if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
     const frames = manifest.frames.map(frame => frame.id);
     let planned: ReturnType<typeof packTiles> | undefined;
-    const tiles = () => planned ??= packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS);
+    const tiles = () => planned ??= packTiles(layoutOf(manifest), gridsOf(manifest), state.area?.bounds ?? BOUNDS, { detail: state.area?.detail });
     const span = (frame: string, kind: string, first: number, last: number): Uint8Array => {
       const bytes = tiles().find(tile => tile.kind === kind)!.bytes, body = new Uint8Array((last - first + 1) * bytes);
       for (let tile = first; tile <= last; tile++) body.fill(chunkFill(frames.indexOf(frame), tile), (tile - first) * bytes, (tile - first + 1) * bytes);
       return body;
     };
-    // A run with a series copy: fine in windows of `state.series` frames and the other kinds in twice as many, each chunk as its frames in order.
+    // A run with a series copy, which never holds native wind: fine in windows of `state.series` frames and the other kinds in twice as many, each chunk as its frames in order.
     const size = (kind: string) => state.series! * (kind === 'fine' ? 1 : 2);
-    if (state.series && url === `${root}/series`) return Response.json({ frames, kinds: [...new Set(tiles().map(tile => tile.kind))].map(kind => ({ kind, chunkBytes: tiles().find(tile => tile.kind === kind)!.bytes, window: size(kind) })) });
+    if (state.series && url === `${root}/series`) return Response.json({ frames, kinds: [...new Set(tiles().map(tile => tile.kind))].filter(kind => kind !== 'wind').map(kind => ({ kind, chunkBytes: tiles().find(tile => tile.kind === kind)!.bytes, window: size(kind) })) });
     const windowed = /\/series\/pack\?runs=(.+)$/.exec(url);
-    if (state.series && url.startsWith(root) && windowed) return new Response(Uint8Array.from(windowed[1]!.split(',').flatMap(run => {
-      const [kind, window, chunks] = run.split(':') as [string, string, string], [first, last = first] = chunks.split('-').map(Number) as [number, number?];
-      const within = frames.slice(Number(window) * size(kind), (Number(window) + 1) * size(kind));
-      return Array.from({ length: last - first + 1 }, (_, i) => within.flatMap(frame => [...span(frame, kind, first + i, first + i)])).flat();
-    })));
+    if (state.series && url.startsWith(root) && windowed) {
+      const body = windowed[1]!.split(',').flatMap(run => {
+        const [kind, window, chunks] = run.split(':') as [string, string, string], [first, last = first] = chunks.split('-').map(Number) as [number, number?];
+        const within = frames.slice(Number(window) * size(kind), (Number(window) + 1) * size(kind));
+        return kind === 'wind' || !within.length ? [NaN] : Array.from({ length: last - first + 1 }, (_, i) => within.flatMap(frame => [...span(frame, kind, first + i, first + i)])).flat();
+      });
+      // The API's limits: 32 runs, a 2,048-character query, 512 KiB; and no native wind or window past the last.
+      if (windowed[1]!.length > 2048 || windowed[1]!.split(',').length > 32 || body.length > 512 * 1024) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
+      return body.some(Number.isNaN) ? Response.json({ title: 'unknown-resource' }, { status: 404 }) : new Response(Uint8Array.from(body));
+    }
     const pack = /\/data\/([^/]+)\/pack\?spans=(.+)$/.exec(url);
     if (url.startsWith(root) && pack) {
       // A frame pack is 404 when the API has no such route, or lacks any span it names.
@@ -399,6 +404,8 @@ it('reads a frame in one request, and span by span from an API without frame pac
   const packs = net.seen.filter(url => url.includes('/pack?')).length;
   expect(spans(net.seen)).toEqual([]);
   expect(progress.at(-1)).toBe(1);
+  // A run without a series copy is asked about it once, and for nothing of it.
+  expect(net.seen.filter(url => url.includes('/series'))).toEqual([`${API}/v1/models/gfs/runs/${A}/series`]);
   await deletePack(deps(net.fetchImpl), pack.id);
   // The old API: the first pack is refused, its spans arrive one by one, and no later frame asks for a pack.
   const old = network({ buildId: A, packs: false }), again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), tiles = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS);
@@ -461,6 +468,28 @@ it('reads a run with a series copy window by window, each chunk stored under its
   for (const tile of tiles) expect(await readTiles(db, A, frames[6]!, tile.kind, tile.tile, tile.tile)).toBeNull();
   await stored(7);
 });
+
+it('reads neighbouring chunks as one run, and native wind for a detail area frame by frame beside the copy', async () => {
+  const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [BOUNDS] }, manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), area.bounds, { detail: area.detail });
+  const net = network({ buildId: A, series: 3, area }), pack = await createPack(db, { id: 'wide', name: 'Wide', ...area }, NOW), progress: number[] = [];
+  expect((await syncPack(deps(net.fetchImpl), pack.id, live, value => progress.push(value.done / value.total))).whole).toBe(true);
+  expect(packSpans(tiles).some(span => span.last > span.first && span.kind !== 'wind')).toBe(true);
+  const series = net.seen.filter(url => url.includes('/series/pack')), framed = net.seen.filter(url => /\/data\/[^/]+\/(pack\?|[a-z0-9-]+\/\d)/.test(url));
+  // Runs of several chunks, within what the API takes: none was refused, so only native wind came by frame.
+  expect(series.some(url => /:\d+-\d+/.test(url))).toBe(true);
+  expect(framed.length).toBeGreaterThan(0);
+  for (const url of framed) expect(url).toMatch(/wind[:/]/);
+  expect(framed.join()).not.toMatch(/fine|lift|overview|field/);
+  // A request asks for no more than a frame pack does, and a run never crosses a page of chunks.
+  for (const url of series) {
+    const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':') as [string, string, string]);
+    expect(runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
+      return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0)).toBeLessThanOrEqual(256 * 1024);
+  }
+  expect(Math.max(...progress)).toBe(1);
+  expect(progress.at(-1)).toBe(1);
+  for (const [index, frame] of manifest.frames.entries()) for (const tile of tiles) expect([...new Set(await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))], `${frame.id} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]);
+}, 30_000);
 
 it('reads frame by frame the kinds a copy lacks, and all of a run whose copy is not of its frames', async () => {
   const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frames = manifest.frames.map(frame => frame.id);
