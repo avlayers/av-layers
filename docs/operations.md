@@ -159,6 +159,24 @@ expired objects within 24 hours; see [object lifecycles](https://developers.clou
 Terrain catalogs, source COGs, prepared arrays, coverage and model pointers have
 no age-based expiry; later forecasts reuse them.
 
+### Series copy
+
+After a build publishes, the `Series copy` job stores its map data again under
+`series/v1/{model}/{buildId}/`, laid out so that an offline download reads a
+tile's forecast hours in one range (`packages/contracts/src/wind-series.ts`).
+It copies every kind but native wind, checks each published object against its
+digest first, and writes `index.json` last: a copy without its index is not
+served and the next run replaces it. The job then removes the copies of every
+build but the latest and the retained one before it.
+
+The job changes nothing under `builds/`, the manifest or the pointer, and may
+fail without failing the build: downloads then read the published map data
+frame by frame, as they do for the minutes before a copy lands. Its step summary
+says what it wrote. To write a missing copy, rerun the job; it follows the
+pointer, so it also runs after a resumed publication. `series/` is outside the
+`builds/` bucket lock and has no age-based expiry of its own, so the job is what
+removes old copies.
+
 ### Coarse raster lift pyramid
 
 Numeric builds can render the raster lift archives only two zooms below the

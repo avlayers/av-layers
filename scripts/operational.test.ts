@@ -96,7 +96,7 @@ describe('declarative workflows', () => {
     expect(dispatch).toMatchObject({ if: "github.event_name == 'repository_dispatch'", run: 'node --import tsx scripts/forecast-dispatch.ts' });
     expect(workflow('maintenance.yml')['run-name']).toBe("Maintenance ${{ inputs.environment || 'production' }} ${{ inputs.model }} ${{ inputs.action }}");
     const forecastJobs = record(workflow('forecast-model.yml').jobs);
-    for (const name of ['prepare', 'build-publish']) {
+    for (const name of ['prepare', 'build-publish', 'series']) {
       const job = record(forecastJobs[name]);
       expect(job.environment).toBe('${{ inputs.environment }}');
       expect(record(job.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
@@ -120,6 +120,14 @@ describe('declarative workflows', () => {
     const modelWorkflow = workflow('forecast-model.yml');
     expect(record(record(record(modelWorkflow.on).workflow_call).inputs)['wind-data']).toMatchObject({ type: 'boolean', default: true });
     expect(record(modelWorkflow.env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");
+  });
+
+  it('writes the series copy after any publication, resumed ones too, without failing the build', () => {
+    const series = record(record(workflow('forecast-model.yml').jobs).series);
+    expect(series).toMatchObject({ needs: 'build-publish', 'continue-on-error': true, if: "${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-publish.result != 'skipped' }}" });
+    // The command refuses a resume id, and the copy follows the pointer whichever run moved it.
+    expect(record(series.env).RESUME_RUN_ID).toBe('');
+    expect(list(series.steps).map(record).map(step => step.run).filter(Boolean)).toEqual(['pnpm operations forecast-series']);
   });
 
   it('isolates forecast shards from publication credentials and preserves the resume path', () => {
