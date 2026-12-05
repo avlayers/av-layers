@@ -231,10 +231,17 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((r
   if (signal.aborted) stop();
 });
 
+/**
+ * `signal`, aborted as well once a request and its body have taken `REQUEST_MS`: a request that stalls on a weak signal
+ * fails the download, which then shows as stopped and is taken up again, where it would otherwise hang for good.
+ */
+const REQUEST_MS = 60_000;
+const within = (signal: AbortSignal): AbortSignal => AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]) : signal;
+
 /** Fetches from the API past the worker, asking again while it answers that it is busy. */
 async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
-    const response = fromApi(await deps.fetch(url, { ...FRESH, signal }));
+    const response = fromApi(await deps.fetch(url, { ...FRESH, signal: within(signal) }));
     if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
     void response.body?.cancel().catch(() => {});
     await pause(BUSY_MS * 4 ** (attempt - 1), signal);
@@ -313,7 +320,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   const order = new Map<string, number>(), wanted = new Set(plan.frames);
   let kinds: SeriesLayout['kinds'] = [], copied: string[] = [];
   try {
-    const layout = await deps.fetch(`${plan.root}/series`, { ...FRESH, signal }).then(response => fromApi(response).ok ? response.json() as Promise<SeriesLayout> : null);
+    const layout = await deps.fetch(`${plan.root}/series`, { ...FRESH, signal: within(signal) }).then(response => fromApi(response).ok ? response.json() as Promise<SeriesLayout> : null);
     for (const id of copied = layout?.frames ?? []) order.set(id, order.size);
     if (order.size === copied.length && plan.frames.every(frame => order.has(frame))) kinds = layout!.kinds.filter((kind, index, list) => Number.isInteger(kind.window) && kind.window > 0 && kind.chunkBytes > 0 && list.findIndex(item => item.kind === kind.kind) === index);
   } catch { kinds = []; }
@@ -429,7 +436,7 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
     let response: Response | undefined;
     for (let attempt = 1; ; attempt++) {
       try {
-        response = await deps.fetch(url, { signal: lane });
+        response = await deps.fetch(url, { signal: within(lane) });
         if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) break;
         void response.body?.cancel().catch(() => {});
       } catch (error) { if (lane.aborted || attempt === ASSET_TRIES) throw error; }
@@ -450,7 +457,10 @@ async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal
     },
     async terrain(step) {
       await download(missing.filter(([, url]) => isTerrain(url)), step, signal);
-      await dropAssets(cache, needed);
+      // By the packs there are now: one deleted meanwhile frees its files. A moved pack still draws from its old area's
+      // files until a sync fills the new one, so nothing goes while one waits.
+      const now = await deps.store.getAll('packs');
+      if (!now.some(pack => pack.moved)) await dropAssets(cache, new Set(now.flatMap(pack => packAssetUrls(pack.bounds, tileJson.tiles[0]!, deps.origin)).map(assetKey)));
     }
   };
 }

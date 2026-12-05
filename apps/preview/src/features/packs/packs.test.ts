@@ -56,6 +56,36 @@ it('leaves a pack the pilot framed alone, and gives it the launches inside it', 
   packs.dispose();
 });
 
+it('deletes a pack at once but sweeps only when no download holds the lock', async () => {
+  // A lock another tab's download holds until `release`.
+  let release = () => {}, held = true;
+  const waiting: Array<() => void> = [], request = vi.fn(async (_name: string, ...rest: unknown[]) => {
+    const work = rest.at(-1) as (lock: object | null) => Promise<unknown>, options = rest.length > 1 ? rest[0] as { ifAvailable?: boolean } : {};
+    if (held && options.ifAvailable) return work(null);
+    if (held) await new Promise<void>(resolve => waiting.push(resolve));
+    return work({});
+  });
+  const deleted: string[] = [], caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => ['av-build-orphan'], delete: async (name: string) => { deleted.push(name); return true; } } as unknown as CacheStorage;
+  const db = await openPackStore();
+  await db.put('packs', { id: 'a', name: 'A', bounds: [6.8, 45.8, 7.6, 46.5], detail: [], createdAt: 0, builds: [] });
+  await db.put('packs', { id: 'b', name: 'B', bounds: [6.8, 45.8, 7.6, 46.5], detail: [], createdAt: 0, builds: [] });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, locks: { request } as never, off: async () => false, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  release = () => { held = false; for (const next of waiting.splice(0)) next(); };
+  await packs.remove('a');
+  // Gone from the list; the run another tab may just have recorded is not swept from under it.
+  expect(packs.state.value.packs.map(pack => pack.id)).toEqual(['b']);
+  expect(deleted).toEqual([]);
+  release();
+  await vi.waitFor(() => expect(deleted).toContain('av-build-orphan'));
+  // With the lock free the sweep runs before the delete returns.
+  deleted.length = 0;
+  await packs.remove('b');
+  expect(deleted).toContain('av-build-orphan');
+  expect(await db.count('packs')).toBe(0);
+  db.close();
+  packs.dispose();
+});
+
 it('packs a route only beside another pack, and at most eight saved launches', async () => {
   const { packs, worker } = device(), route = [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }];
   await packs.sync({ launches: [], recent: [], route });

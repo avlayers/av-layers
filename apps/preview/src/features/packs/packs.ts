@@ -226,8 +226,14 @@ export function createPacks(env: Environment): Packs {
     async remove(id) {
       // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
       if (state.value.active?.id === id) current?.abort();
-      const db = await open();
-      await deletePack({ ...env, store: db }, id);
+      const db = await open(), sweep = () => deletePack({ ...env, store: db }, id);
+      // The sweep drops every run no pack lists, so it must not run beside a download that is recording one: with a
+      // download running, here or in another tab, the pack goes from the list now and its files once that download ends.
+      if (!env.locks) await sweep();
+      else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await sweep(); return Boolean(lock); })) {
+        await db.delete('packs', id);
+        void env.locks.request(LOCK, sweep).then(list).catch(() => {});
+      }
       if (!(await db.count('packs'))) await env.worker?.(false).catch(() => {});
       await list();
     },

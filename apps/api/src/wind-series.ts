@@ -10,6 +10,11 @@ type Entry = StoredModelPointer['retained'][number];
 interface Copy { index: WindSeries; kinds: Map<string, WindSeries['kinds'][number]> }
 /** A build without a copy is asked about again after this long: the copy lands minutes after the build publishes. */
 const ABSENT_MS = 60_000;
+/**
+ * The longest range one read covers, as a frame pack's: a range read is charged twice its length against the isolate's
+ * read budget, which map loads share. A longer run is read in pieces; a chunk longer than this is one piece.
+ */
+const SERIES_RANGE_BYTES = 256 * 1024;
 /** R2 reads one request keeps in flight, as a frame pack does. */
 const SERIES_READS = 6;
 const copies = new WeakMap<R2Bucket, ByteCache<string, Copy | { absent: true }>>();
@@ -64,7 +69,7 @@ export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry
     for (let chunk = run.start, end = run.start + run.count; chunk < end;) {
       const page = Math.floor(chunk / WIND_INDEX_ENTRIES), slot = chunk % WIND_INDEX_ENTRIES, stored = layout.pages[page]?.count ?? 0;
       if (slot >= stored) return gone();
-      const part = Math.floor(slot / layout.slots), count = Math.min(end - chunk, (part + 1) * layout.slots - slot, stored - slot);
+      const part = Math.floor(slot / layout.slots), count = Math.min(end - chunk, (part + 1) * layout.slots - slot, stored - slot, Math.max(1, Math.floor(SERIES_RANGE_BYTES / cellBytes)));
       pieces.push({ layout, window: run.window, cellBytes, page, part, from: slot, count, at: total });
       total += count * cellBytes; chunk += count;
       if (total > WIND_PACK_MAX_BYTES) return fail(400, 'invalid-parameter', 'Series request exceeds byte budget');
