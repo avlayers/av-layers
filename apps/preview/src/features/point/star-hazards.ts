@@ -1,11 +1,8 @@
 import { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_WET, type ApiClient, type PinnedBuild, type StarFactor } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
 import type { NumericReadout } from '../lift-map/lift-map-overlay';
+import { HAZARD_GLYPH } from './point-card';
 
-/** Each hazard's own glyph, so a storm and wind aloft read apart at a glance: the route planner, the readout and the reticle. */
-export const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
-  storm: 'storm', storms: 'storm', 'storm-nearby': 'storm', showers: 'rain', rain: 'rain', gusts: 'gust', 'wind-low': 'wind-low', 'wind-aloft': 'wind-aloft'
-};
 const STORMY: ReadonlySet<StarFactor> = new Set(['storm', 'storms', 'storm-nearby', 'showers']);
 
 /**

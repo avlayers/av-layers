@@ -39,6 +39,5 @@ gh workflow run Forecast --ref main -f model=av-wrf \
   -f cycle=2026-11-13T00:00:00Z -f environment=staging
 ```
 
-Automation uses the [GitHub dispatch envelope](../../../../docs/extensions.md#publish-an-external-cycle).
-`av-wrf reconcile` sends a `ReadyReceipt` webhook; connecting it requires a
-receiver that creates this envelope.
+Automation uses the [GitHub dispatch envelope](../../../../docs/extensions.md#publish-an-external-cycle),
+which av-wrf's forecast workflow sends.

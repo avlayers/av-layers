@@ -115,3 +115,9 @@ it('finds an exhausted map prefix even when later native samples remain', async 
   const manifest = { ...retained, mapFrameCount: 2 };
   expect(text(await observe(manifest, Date.parse(manifest.cycle) + 25 * HOUR))).toContain('exhausted-horizon');
 });
+
+it('reports a model that runs out of time as a timeout', async () => {
+  vi.spyOn(serving, 'probeApi').mockImplementation(async ({ signal }) => { signal?.throwIfAborted(); throw new Error('unreachable'); });
+  const result = await monitor('https://api.example', DEFAULT_PRODUCT.modelId, AbortSignal.abort(new DOMException('', 'TimeoutError')));
+  expect(result).toMatchObject({ healthy: false, findings: ['timeout: no result in 5 min'] });
+});

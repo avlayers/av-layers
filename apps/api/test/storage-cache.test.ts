@@ -4,7 +4,7 @@ import { admit, manifest, pointer, pointerCacheState } from '../src/publication'
 import { readTile } from '../src/pmtiles';
 import { matchStorageBytes, storeStorageBytes } from '../src/storage-cache';
 import { inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
-import { narrowBounds, requestMetrics, sha256Hex } from '../../../tests/api-env';
+import { narrowBounds, requestMetrics, sha256Hex } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 class StorageCache {

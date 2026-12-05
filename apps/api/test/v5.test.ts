@@ -3,7 +3,7 @@ import { canonicalGridJson, gridSchema, manifestV5Schema, gridToGeographic, MAX_
 import { ApiClient } from '@av/client';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
 import { inFlightAllocationBytes } from '../src/resources';
-import { apiRequest, bodyOf, encodeJson, gate, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from '../../../tests/api-env';
+import { apiRequest, bodyOf, encodeJson, gate, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from './api-env';
 import { NOW, commonPoint, createV5Fixture, createGroupedV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 type Cell = { value: number | null; status: string; support: number; interpolated: boolean; surfaceId: string };

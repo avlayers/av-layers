@@ -1,7 +1,7 @@
 /** Fake Worker bindings, requests and R2 objects for API tests. Every call returns fresh objects. */
 import { createHash } from 'node:crypto';
 import { vi } from 'vitest';
-import type { createApp } from '../apps/api/src/index';
+import type { createApp } from '../src/index';
 
 type App = ReturnType<typeof createApp>;
 type Limit = (options: { key: string }) => Promise<{ success: boolean }>;

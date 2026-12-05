@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/index';
 import { admit, manifest, readProvenanceFrame } from '../src/publication';
-import { bodyOf, encodeJson as encode, fetchApi, gate, limiter, narrowBounds, sha256Hex as hash, storeManifest, workerEnv } from '../../../tests/api-env';
+import { bodyOf, encodeJson as encode, fetchApi, gate, limiter, narrowBounds, sha256Hex as hash, storeManifest, workerEnv } from './api-env';
 import { NOW, attachNativeProfiles, createV5Fixture } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });

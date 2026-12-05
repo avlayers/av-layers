@@ -8,7 +8,7 @@ import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
 import { frameLayout, windChunk, windFrame } from '../src/wind-data';
 import { binaryRead } from '../src/resources';
-import { apiRequest, bodyOf, encodeJson, gate, limiter, r2Object, requestMetrics, workerEnv } from '../../../tests/api-env';
+import { apiRequest, bodyOf, encodeJson, gate, limiter, r2Object, requestMetrics, workerEnv } from './api-env';
 
 type Local = { root: string; manifest: ManifestV5; dispose(): Promise<void> };
 type Numeric = { reference: { bytes: number; sha256: string }; objects: Array<{ key: string; sha256: string; bytes: number }> };

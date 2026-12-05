@@ -1,7 +1,7 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
 import { CLIMB_BANDS } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
-import { alongTrackMps, bearingDeg, type RouteSample, type Turnpoint } from './route-model';
+import { alongTrackMps, bearingDeg, groundSpeedMps, type RouteSample, type Turnpoint } from './route-model';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, weak lift, workable lift, or no data. */
 export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
@@ -44,6 +44,14 @@ export function groundNear(groundAt: readonly number[], ground: ArrayLike<number
   return ground[i] ?? NaN;
 }
 
+/** Whether `atM` is the goal of a route `lengthM` long, within a metre of rounding. */
+const atGoal = (atM: number, lengthM: number): boolean => atM >= lengthM - 1;
+
+/** Ground a sample's ceiling must clear: none at the goal, where the final glide lands (the chart's crux skips it too). */
+export function clearedGround(groundAt: readonly number[], ground: ArrayLike<number>, atM: number): number {
+  return atGoal(atM, groundAt.at(-1) ?? 0) ? NaN : groundNear(groundAt, ground, atM);
+}
+
 /** One leg's boundary-layer wind: the mean along-track part (positive tailwind) and the mean vector, or nulls without data. */
 interface LegWind {
   readonly along: number | null;
@@ -64,6 +72,11 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
     const mean = windFromComponents(u / n, v / n);
     return n ? { along: sum / n, towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360, speedMps: mean.speedMps } : { along: null, towardDeg: null, speedMps: null };
   });
+}
+
+/** Each leg's ground speed at airspeed `speedMps` in the samples' wind. */
+export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], speedMps: number): number[] {
+  return legWinds(points, samples, values).map(leg => groundSpeedMps(speedMps, leg.along));
 }
 
 /** The one thing the head says about a route, worst first. */
@@ -100,7 +113,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   if (known <= 0) return { kind: 'none' };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest = Infinity;
-  for (const value of values) { const ceiling = usableCeilingM(value); if (ceiling !== null) lowest = Math.min(lowest, ceiling); }
+  values.forEach((value, i) => { const ceiling = usableCeilingM(value); if (ceiling !== null && !atGoal(samples[i]!.atM, lengthM)) lowest = Math.min(lowest, ceiling); });
   return Number.isFinite(lowest) ? { kind: 'ceiling', m: lowest } : { kind: 'weak' };
 }
 

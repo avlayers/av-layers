@@ -89,8 +89,9 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
   const overlays = resolveOverlays(query, preferences);
   return {
     units: query.units ?? preferences.units() ?? 'metric',
-    // A linked opacity holds for the linked theme and field; every other view keeps the pilot's choice or its default.
-    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(theme, visibleCustomLayer(query.layer))]: query.opacity },
+    // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
+    // keeps the pilot's choice or its default.
+    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },
     theme,
     liftVisible: query.liftVisible ?? true,
     ...overlayIntent(overlays), ...moreIntent(overlays),

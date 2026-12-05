@@ -1,6 +1,6 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
-import { bodyOf, encodeJson, r2Object, sha256Hex } from '../../../tests/api-env';
-import { realCoverage, realPublication } from '../../../tests/api-real-publication';
+import { bodyOf, encodeJson, r2Object, sha256Hex } from './api-env';
+import { realCoverage, realPublication } from './api-real-publication';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';

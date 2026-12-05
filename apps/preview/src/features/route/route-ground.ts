@@ -47,7 +47,8 @@ function tile(key: string, signal: AbortSignal): Promise<Float32Array | null> {
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
   // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.
   const load = fetch(url, { mode: 'cors', priority: 'low' } as RequestInit).then(async response => {
-    if (!response.ok) return null;
+    // A missing tile is no ground there; any other failure is read again on the next edit.
+    if (!response.ok) { if (response.status !== 404) tiles.delete(key); return null; }
     const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
     const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;

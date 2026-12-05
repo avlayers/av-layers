@@ -48,7 +48,6 @@
   /* The timeline playhead: the same orange in both themes. */
   --av-playhead: #f97316;
   --av-alt: #60a5fa;
-  --av-text-best: #16324f;
   --av-focus-inset: -2px;
   --av-hazard: #d03a2f;
   --av-info: #7dd3fc;
@@ -90,7 +89,6 @@
   --av-wg-playhead: var(--av-playhead);
   --av-wg-ink: var(--av-ink);
   --av-wg-warn-fg: var(--av-text-warn);
-  --av-wg-raised: var(--av-shadow-raised);
   --av-wg-key-bg: var(--av-surface-inverse);
   --av-wg-key-border: var(--av-border-inverse);
   --av-wg-key-rule: var(--av-border-inverse);
@@ -125,7 +123,6 @@
   --av-highlight: #f59e0b;
   --av-marker: #fbbf24;
   --av-alt: #38bdf8;
-  --av-text-best: #fde68a;
   --av-hazard: #ef4444;
   --av-shadow-card: 0 8px 24px #00000070;
   --av-shadow-popover: 0 10px 28px #00000080;
