@@ -58,7 +58,7 @@ it('sends a partly held span to the network, and answers 404 when the network fa
 });
 
 it('leaves builds the device does not hold to the network', async () => {
-  await db.put('packs', pack([build({ buildId: 'loading', held: false }), build({ buildId: 'expired', throughMs: Date.now() - 1 })], 'other'));
+  await db.put('packs', pack([build({ buildId: 'loading', held: false }), build({ buildId: 'expired', throughMs: Date.now() - 3_600_001 })], 'other'));
   const held = responder(offline);
   await get(held, `${RUN}/data/f000/lift-2/5`);
   for (const id of ['loading', 'expired', 'unknown']) expect(held.handles(new URL(`${API}/v1/models/gfs/runs/${id}/data/f000/lift-2/5`))).toBe(false);
@@ -80,13 +80,13 @@ it('answers latest and the catalog from the network, and from the device when it
   const stored = (expiresAt: string) => ({ pointer: { retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }] }, manifest: { expiresAt } });
   // The API's copy expired; the device draws the run to its last stored hour.
   const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served)) } });
-  const heldLatest = stored(new Date(EXPIRES).toISOString());
+  const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
   await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
   expect(await (await get(responder(async () => new Response('{"live":true}'), caches), latestUrl)).json()).toEqual({ live: true });
   for (const failing of [offline, (async () => new Response('down', { status: 503 })) as typeof fetch]) {
     const held = responder(failing, caches);
     expect(await (await get(held, latestUrl)).json()).toEqual(heldLatest);
-    expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().throughMs).toISOString() }] });
+    expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().throughMs + 3_600_000).toISOString() }] });
   }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const slow = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
@@ -158,7 +158,7 @@ it('picks each model\'s newest held run and re-reads the registry on refresh', a
 it('sweeps chunks and caches of unlisted builds and drops expired runs', async () => {
   await writeTiles(db, 'orphan', 'f000', 'fine', 0, chunk(1), 64);
   await writeTiles(db, 'build-ab', 'f000', 'fine', 0, chunk(1), 64);
-  await db.put('packs', pack([build({ buildId: 'old', throughMs: Date.now() - 1 })], 'stale'));
+  await db.put('packs', pack([build({ buildId: 'old', throughMs: Date.now() - 3_600_001 })], 'stale'));
   await writeTiles(db, 'old', 'f000', 'fine', 0, chunk(1), 64);
   const contents = { [buildCache('build-a')]: {}, [buildCache('orphan')]: {}, 'av-assets-v1': {} }, caches = cacheStorage(contents);
   await sweepPackStore(db, caches);
@@ -171,7 +171,7 @@ it('sweeps chunks and caches of unlisted builds and drops expired runs', async (
 it('answers an area\'s map from the device after its forecast runs have all expired, and no map once no area holds one', async () => {
   const tile = 'https://tiles.test/v1/13/1/2.pbf', caches = cacheStorage({ 'av-assets-v1': { [tile]: 'stored tile' } });
   // The map is held apart from the forecasts: with every run expired, in the bush a day later, the area still draws.
-  await db.put('packs', { ...pack([build({ expiresAtMs: Date.now() - 1 })]), whole: true, map: true });
+  await db.put('packs', { ...pack([build({ throughMs: Date.now() - 3_600_001 })]), whole: true, map: true });
   const held = responder(offline, caches);
   expect(await (await held.asset(new Request(tile))).text()).toBe('stored tile');
   expect(held.holdsAsset(tile)).toBe(true);

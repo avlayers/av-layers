@@ -8,7 +8,7 @@ import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain, packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { ASSET_CACHE, assetKey, buildCache, fromApi, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, fromApi, keptUntil, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -506,14 +506,14 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const { text, models } = await catalogOf(deps, signal);
   const wanted = packModels(models, pack.bounds);
   // A moved pack's runs lack the new area: each is planned again, and only its missing chunks download.
-  const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && build.throughMs > now());
+  const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && keptUntil(build) > now());
   const runs = await Promise.all(wanted.filter(entry => !holds(entry.latestBuildId)).map(entry => loadRun(deps, entry, signal)));
   const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
   // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
   await save(current => {
     // A begun run of a model that holds a whole one is never served nor resumed: it goes, so a refresh that stops twice does not store three runs.
-    const kept = current.filter((build, index) => build.held || (!current.some(other => other.held && other.model === build.model && other.throughMs > now()) && current.findIndex(other => !other.held && other.model === build.model) === index));
+    const kept = current.filter((build, index) => build.held || (!current.some(other => other.held && other.model === build.model && keptUntil(other) > now()) && current.findIndex(other => !other.held && other.model === build.model) === index));
     return [...kept, ...plans.map(plan => plan.build).filter(build => !kept.some(other => other.buildId === build.buildId))];
   });
   try {

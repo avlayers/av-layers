@@ -6,12 +6,15 @@ export interface PackBuild {
   readonly model: string;
   readonly buildId: string;
   readonly cycle: string;
-  /** Valid time of the run's last stored hour: the device keeps and draws the run until then, past the API's expiry. */
+  /** Valid time of the run's last stored hour. */
   readonly throughMs: number;
   readonly held: boolean;
   /** When the run became held: of two runs of one cycle, the later one is the correction. */
   readonly heldAt?: number;
 }
+
+/** The device keeps and draws a run through the hour after its last stored one, past the API's expiry. */
+export const keptUntil = (build: Pick<PackBuild, 'throughMs'>): number => build.throughMs + 3_600_000;
 
 /**
  * A downloaded area. `builds` holds a model's held runs in the order they arrived, plus the run a refresh is
@@ -83,7 +86,7 @@ export const fromApi = (response: Response): Response => { if (response.headers.
  * Whether the pack holds everything its area needs and a run to draw. A pack stored before `whole` existed counts by its runs.
  */
 export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
-  (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && build.throughMs > now);
+  (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && keptUntil(build) > now);
 /** Empties every store: what the kill switch does, in the app and in the worker. */
 export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
 /** Whether the pack holds its map. A pack from before `map` was recorded holds it where it counts as whole. */
@@ -175,7 +178,7 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
   return JSON.stringify({ ...JSON.parse(rest) as object, frames: picked });
 }
 
-const live = (build: PackBuild, now: number): boolean => build.held && build.throughMs > now;
+const live = (build: PackBuild, now: number): boolean => build.held && keptUntil(build) > now;
 
 /**
  * The run of each model the device serves, by build id: the newest one every pack of the model holds, so a refresh
@@ -228,7 +231,7 @@ export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 
   const listed = new Set<string>(), tx = db.transaction('packs', 'readwrite'), packs = await tx.store.getAll(), served = servedBuilds(packs, now);
   for (const pack of packs) {
     const last = new Map(pack.builds.filter(build => live(build, now)).map(build => [build.model, build.buildId]));
-    const builds = pack.builds.filter(build => build.throughMs > now && (!build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model)));
+    const builds = pack.builds.filter(build => keptUntil(build) > now && (!build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model)));
     if (builds.length < pack.builds.length) await tx.store.put({ ...pack, builds });
     for (const build of builds) listed.add(build.buildId);
   }
