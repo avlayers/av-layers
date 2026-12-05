@@ -47,3 +47,7 @@ export const windSeriesSchema = z.strictObject({
   })).min(1).max(128)
 });
 export type WindSeries = z.infer<typeof windSeriesSchema>;
+
+/** What `GET …/series` tells a download: the frames in copy order, and each kind's chunks and how many frames make its windows. */
+export const windSeriesLayoutSchema = z.strictObject({ frames: z.array(z.string()).min(1),
+  kinds: z.array(z.strictObject({ kind: z.string(), chunkBytes: z.number().int().positive(), window: z.number().int().positive(), chunks: z.number().int().positive() })) });

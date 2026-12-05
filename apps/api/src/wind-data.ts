@@ -6,7 +6,7 @@ import { binaryRead, ByteCache, perBucket, countCacheHit, getR2Object, parseBoun
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
-const hexSlice = (bytes: Uint8Array, start: number, end: number): string => {
+export const hexSlice = (bytes: Uint8Array, start: number, end: number): string => {
   let out = '';
   for (let i = start; i < end; i++) out += HEX[bytes[i]!];
   return out;
@@ -20,7 +20,8 @@ const parsedFrames = new WeakMap<R2Bucket, ByteCache<string, ParsedFrame>>();
 const layouts = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
 const LAYOUT_READS = 8;
 
-async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal, remember = true): Promise<Uint8Array> {
+/** A stored object whole, checked against the size and digest its parent names; 503 when it is missing or differs. */
+export async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal, remember = true): Promise<Uint8Array> {
   signal.throwIfAborted();
   const cache = perBucket(caches, bucket, () => new ByteCache(128, 4 * 1024 * 1024));
   const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
