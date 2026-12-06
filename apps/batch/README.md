@@ -21,7 +21,9 @@ pnpm input:proof --model icon-eu --cache-dir .cache/icon-eu
 The [capacity report](src/capacity.ts) estimates memory, raster work, and
 retained bytes before downloading weather. Use `--cadence-hours` to model a
 different publishing interval. `performance.json` records observed grid sizes
-and resource use. [CLI reference](../../docs/reference.md#batch-cli).
+and resource use. `--help` prints every command and option. A bad flag, command
+or model prints one line and exits 2; `capacity` exits 1 over budget.
+[CLI reference](../../docs/reference.md#batch-cli).
 
 ## Parallel builds
 

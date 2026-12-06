@@ -13,3 +13,8 @@ export const CLI_COMMANDS: Readonly<Record<string, readonly (keyof typeof CLI_OP
   'input-proof': ['model', 'cycle', 'cache-dir', 'source-store-dir'],
   validate: ['manifest', 'receipts-only']
 };
+
+/** Each command with its option tokens, as the CLI `--help` and the generated reference print them. */
+export function cliUsage(): [command: string, options: string[]][] {
+  return Object.entries(CLI_COMMANDS).map(([command, options]) => [command, options.map(option => `--${option}${CLI_OPTIONS[option].type === 'string' ? ' <string>' : ''}`)]);
+}
