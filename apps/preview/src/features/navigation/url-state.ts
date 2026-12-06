@@ -1,17 +1,11 @@
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 import type { UnitSystem } from '@av/client';
-import { queryModel } from './query-model';
+import { finiteParam, queryCamera, queryModel } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, layerRecord, type AltitudeReference } from '../../layers/registry';
 
 type WindStyleParam = 'trails' | 'barbs' | 'hybrid';
-
-function finiteParam(value: string | null): number | null {
-  if (value === null || value.trim() === '') return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
 
 function parseFlag(value: string | null): boolean | null {
   return value === '0' ? false : value === '1' ? true : null;
@@ -31,7 +25,6 @@ function parseSite(value: string | null): { lat: number; lon: number } | null {
 
 export function previewQuery(search: string, offline: boolean) {
   const params = new URLSearchParams(search);
-  const lat = finiteParam(params.get('lat')), lon = finiteParam(params.get('lon')), zoom = finiteParam(params.get('z'));
   const opacity = finiteParam(params.get('opacity'));
   const rawLayer = params.get('layer');
   const layer = rawLayer && (LAYER_IDS as readonly string[]).includes(rawLayer) ? rawLayer as LayerId : null;
@@ -63,8 +56,7 @@ export function previewQuery(search: string, offline: boolean) {
     site: parseSite(params.get('site')),
     /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */
     route: /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null,
-    camera: lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null
-      ? { center: [lon, lat] as [number, number], zoom } : null
+    camera: queryCamera(params)
   };
 }
 

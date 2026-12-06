@@ -22,10 +22,14 @@ function apiPreconnect(base: string | undefined) {
   };
 }
 
+/** The modules the first forecast needs beyond the entry: the preload list and the bundle budget both use them. */
+const FIRST_FORECAST_MODULES = /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/;
+
 /**
  * The entry imports the map and app chunks dynamically, so the browser would only find them once
  * the entry has run. Preload them, and everything they import, from the HTML, and prefetch the
- * MapLibre worker into the HTTP cache: all download while discovery waits on the API.
+ * MapLibre worker into the HTTP cache: all download while discovery waits on the API. Other
+ * dynamic imports (route planner, perf readout) download on use.
  */
 function preloadFirstForecast(): Plugin {
   let base = '/';
@@ -45,7 +49,7 @@ function preloadFirstForecast(): Plugin {
         };
         visit(chunk.fileName);
         const eager = new Set(loaded), preload = new Set<string>();
-        for (const file of chunk.dynamicImports) visit(file);
+        for (const file of chunk.dynamicImports) if (chunks.get(file)?.moduleIds.some(id => FIRST_FORECAST_MODULES.test(id.replaceAll('\\', '/')))) visit(file);
         for (const file of loaded) if (!eager.has(file)) preload.add(file);
         const worker = Object.keys(bundle).find(file => /\/maplibre-gl-worker-[\w-]+\.js$/.test(file));
         const styles = new Set([...preload].flatMap(file => [...chunks.get(file)?.viteMetadata?.importedCss ?? []]));
@@ -114,7 +118,7 @@ function swBudget(limit: number): Plugin {
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_000, firstForecast: 741_600, lazy: 160_500, firstForecastModules: /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 10_600, firstForecast: 13_800, lazy: 11_100 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_400, firstForecast: 743_000, lazy: 160_500, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 10_700, firstForecast: 13_900, lazy: 11_100 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

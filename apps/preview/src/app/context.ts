@@ -8,13 +8,15 @@ import type { MapCamera, maplibregl } from '../features/map/map-controller';
 import { createHistoryController } from '../features/navigation/history-controller';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { SiteCatalog } from '../features/sites/site-catalog';
+import type { SitesChannel } from '../features/sites/sites-layer';
 import type { SkyComposite } from '../features/sky/sky-composite';
 import type { CompactTimeline } from '../features/timeline/timeline-controller';
 import { createPreviewStore } from '../stores/app-store';
 import type { PackWiring } from './pack-wiring';
 import type { PointWiring } from './point-wiring';
 import type { PresentationClock } from './presentation-clock';
-import { createStartup, safeStorage } from './startup';
+import { createStartup } from './startup';
+import { safeStorage } from '../features/navigation/stored-view';
 import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
@@ -27,6 +29,8 @@ interface LiveParts {
   clock: PresentationClock | null;
   sky: SkyComposite | null;
   sites: SiteCatalog | null;
+  /** The launches drawn on the map, with their wind marks. */
+  sitesLayer: SitesChannel | null;
   wind: WindWiring | null;
   point: PointWiring | null;
   timeline: CompactTimeline | null;
@@ -54,7 +58,7 @@ export function createPreviewContext(given?: Services) {
   const services = given ?? createServices();
   startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
-    map: null, camera: null, overlay: null, clock: null, sky: null, sites: null,
+    map: null, camera: null, overlay: null, clock: null, sky: null, sites: null, sitesLayer: null,
     wind: null, point: null, timeline: null, locationController: null, route: null, packs: null, channels: []
   };
   const state = {

@@ -255,4 +255,35 @@ describe('discovery handoff cancellation', () => {
     expect(await apis[0]!.catalog({})).toEqual([]);
     expect(test.catalog).not.toHaveBeenCalled();
   });
+
+  it('shares a handed latest build with every Auto attempt and keeps it once it lands', async () => {
+    let resolve!: (fetched: ReturnType<typeof build>) => void;
+    const handed = build();
+    const latest = { model: handed.manifest.model, result: new Promise<ReturnType<typeof build>>(done => { resolve = done; }) };
+    const test = harness({ model: 'auto', result: Promise.resolve([]), latest, controller: new AbortController() });
+    type AutoApi = { latest(model: string, options?: { signal?: AbortSignal }): Promise<unknown> };
+    const apis: AutoApi[] = [];
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: AutoApi) => { apis.push(api); return null; });
+    await test.session.load('auto');
+    const moved = new AbortController();
+    const first = apis[0]!.latest(handed.manifest.model, { signal: moved.signal }).catch(error => error);
+    moved.abort(new Error('moved'));
+    expect(await first).toEqual(new Error('moved'));
+    const second = apis[0]!.latest(handed.manifest.model, {});
+    resolve(handed);
+    expect(await second).toBe(handed);
+    expect(await apis[0]!.latest(handed.manifest.model, {})).toBe(handed);
+    expect(test.latest).not.toHaveBeenCalled();
+  });
+
+  it('fetches normally when the handed latest build fails', async () => {
+    const result = Promise.reject(new Error('offline')); result.catch(() => undefined);
+    const test = harness({ model: 'auto', result: Promise.resolve([]), latest: { model: 'gfs', result }, controller: new AbortController() });
+    type AutoApi = { latest(model: string, options?: { signal?: AbortSignal }): Promise<unknown> };
+    const apis: AutoApi[] = [];
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: AutoApi) => { apis.push(api); return null; });
+    await test.session.load('auto');
+    expect(await apis[0]!.latest('gfs', {})).toBe(test.builds[0]);
+    expect(test.latest).toHaveBeenCalledTimes(1);
+  });
 });

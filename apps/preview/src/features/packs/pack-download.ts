@@ -537,7 +537,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
-  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map'> = {}) => {
+  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'syncedAt'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
     pack = { ...current, builds: builds(current.builds), ...patch };
@@ -599,7 +599,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       throw held instanceof PackQuotaError && !signal.aborted ? held : error;
     }
     // A launch forecast that failed leaves the pack short of whole: the next sync fetches it.
-    await save(current => current, { whole: !pointsMissed, map: true });
+    await save(current => current, { whole: !pointsMissed, map: true, syncedAt: now() });
     await sweepPackStore(deps.store, deps.caches, now());
     return pack;
   } finally { announce(); }

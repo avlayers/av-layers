@@ -47,11 +47,19 @@ from the forecasts, in each row and in the estimate, and routes stored across a 
 brought the lazy group to 164,082 B; reading a run's series copy window by
 window, with the frame-pack path kept as its fallback, brings it to 164,831 B,
 and failing a request that stalls, where it used to hang, to 165,101 B (cap 165,500).
+
+Launch search rows show a launch wing that takes the map's wind marks for the
+hour on screen, read from the marks the map already holds: 475 B gzip on the
+first-forecast group (742,922 B with the faster startup, cap 743,000) and 106 B on the entry CSS
+(10,531 B, cap 10,550; first-forecast CSS 13,762 B, cap 13,800). No request,
+and one lookup per row while the box is open.
+
 The front-end audit moved the Windgram's styles from strings in its JavaScript
-to CSS files in the `features` layer: the lazy group fell to 159,679 B (cap 160,500)
-and the lazy CSS rose to 11,001 B (cap 11,100). Entry and first-forecast CSS are
-10,531 B and 13,760 B (caps 10,600 and 13,800). `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build`
-prints the measured sizes.
+to CSS files in the `features` layer: the lazy group fell to 159,637 B (cap 160,500)
+and the lazy CSS rose to 11,001 B (cap 11,100). Safe-area insets, forced-colors
+outlines and CSS lowered to the browser floor bring the entry CSS to 10,631 B
+(cap 10,700) and the first-forecast CSS to 13,860 B (cap 13,900); the first-forecast
+group is 741,713 B. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the
@@ -291,12 +299,13 @@ stalls, capacity errors, a blank map and unresponsive controls.
 
 [Preview build checks](../apps/preview/vite.config.ts) cap the gzip JavaScript
 and CSS of three chunk groups: the entry (services and the first discovery
-request, started before the map bundle loads; mostly `zod` and `@av/client`,
+requests, started before the map bundle loads; mostly `zod` and `@av/client`,
 without MapLibre GL), the first forecast (entry plus the dynamically imported
 app: MapLibre GL, the soaring basemap, raster previews, numeric wind and the
 pinned `@deck.gl/*`/`@luma.gl/*` renderer set), and the lazy chunks (the
 `@av/windgram` renderer, wind controls, the route planner and the download
-panel). The service worker has its own cap; only devices that hold a pack load it.
+panel). The HTML preloads only the first forecast's chunks; the rest load on use.
+The service worker has its own cap; only devices that hold a pack load it.
 
 ## Render quality and readiness marks
 

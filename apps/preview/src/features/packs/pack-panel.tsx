@@ -6,7 +6,7 @@ import type { PackPanelModule, PackSessionDeps } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
-import { packMap, packWhole, type Pack } from './pack-store';
+import { packAge, packMap, packWhole, type Pack } from './pack-store';
 import { coverage, covers } from './pack-cover';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
@@ -54,18 +54,16 @@ const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']):
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
 
-/** The last hour a pack holds (`Sat 18:00`), and whether that hour has passed. */
-const through = (pack: Pack, now: number): { text: string; past: boolean } | null => {
-  const held = pack.builds.filter(build => build.held);
-  if (!held.length) return null;
-  const last = Math.max(...held.map(build => build.throughMs));
-  return { text: `${new Date(last).toLocaleDateString(undefined, { weekday: 'short' })} ${String(new Date(last).getHours()).padStart(2, '0')}:00`, past: last < now };
+/** How old what a pack holds is, and whether its last forecast hour has passed. */
+const age = (pack: Pack, now: number): { text: string; past: boolean } | null => {
+  const text = packAge(pack, now);
+  return text === null ? null : { text, past: Math.max(...pack.builds.filter(build => build.held).map(build => build.throughMs)) < now };
 };
 
-/** When a pack was downloaded and how far it reaches, under its name: `4 Dec · 62 × 48 km`. */
-const facts = ({ createdAt, bounds: [west, south, east, north] }: Pack): string => {
+/** How far a pack reaches, under its name: `62 × 48 km`. */
+const facts = ({ bounds: [west, south, east, north] }: Pack): string => {
   const wide = ((east < west ? east + 360 : east) - west) * Math.cos((south + north) / 2 * Math.PI / 180) * KM_PER_DEGREE, tall = (north - south) * KM_PER_DEGREE;
-  return `${new Date(createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · ${Math.round(wide)} × ${Math.round(tall)} km`;
+  return `${Math.round(wide)} × ${Math.round(tall)} km`;
 };
 
 /** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
@@ -90,9 +88,9 @@ function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
   );
 }
 
-/** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the last hour held, or retry. */
+/** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the age of what it holds, or retry. */
 function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state']['value']; onRetry(): void }) {
-  const status = statusOf(pack, state), last = through(pack, Date.now());
+  const status = statusOf(pack, state), last = age(pack, Date.now());
   if (status === 'active') return (
     <span class="packs-state" data-status="active">
       <span>{percent(state.active!)}</span>
@@ -100,14 +98,14 @@ function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state'][
     </span>
   );
   if (status === 'waiting') return <span class="packs-state" data-status="waiting" role="img" aria-label="Waiting"><Glyph id="busy" width={16} height={16} /></span>;
-  // Stopped short: the forecasts it holds still say how far they reach, beside the retry.
+  // Stopped short: the forecasts it holds still say how old they are, beside the retry.
   if (status === 'stopped') return (
     <>
-      {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}><Glyph id="wind" width={14} height={14} />{last.text}</span> : null}
+      {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}>{last.text}</span> : null}
       <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
     </>
   );
-  return <span class="packs-state" data-status="whole" data-tone={last?.past ? 'warn' : undefined}><Glyph id="wind" width={14} height={14} />{last?.text}</span>;
+  return <span class="packs-state" data-status="whole" data-tone={last?.past ? 'warn' : undefined}>{last?.text}</span>;
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
@@ -117,7 +115,7 @@ function Mark({ pack, state, pending, onRetry }: { pack: Pack; state: Packs['sta
   if (status === 'whole' && followsSaved(pack)) return null;
   if (status === 'stopped') return <button type="button" class="packs-mark" data-status="stopped" data-at={at} aria-label={`Retry ${pack.name}`} onClick={onRetry}><Glyph id="retry" width={12} height={12} /></button>;
   return (
-    <span class="packs-mark" data-status={status} data-at={at} data-tone={status === 'whole' && through(pack, Date.now())?.past ? 'warn' : undefined}
+    <span class="packs-mark" data-status={status} data-at={at} data-tone={status === 'whole' && age(pack, Date.now())?.past ? 'warn' : undefined}
       role="img" aria-label={`${pack.name}: ${status === 'active' ? percent(state.active!) : status === 'whole' ? 'downloaded' : 'waiting'}`}>
       {status === 'active' ? percent(state.active!) : <Glyph id={status === 'whole' ? 'check' : 'busy'} width={12} height={12} />}
     </span>
@@ -152,7 +150,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
     <>
       <div class="packs-frame" data-off={bounds.value ? undefined : ''} />
       <section class="packs-sheet glass" aria-label="Downloads">
-        <details class="packs-menu" data-empty={held.length ? undefined : ''} open={listOpen.value && held.length > 0} onToggle={event => { listOpen.value = (event.currentTarget as HTMLDetailsElement).open; }}>
+        <details class="packs-menu pop" data-empty={held.length ? undefined : ''} open={listOpen.value && held.length > 0} onToggle={event => { listOpen.value = (event.currentTarget as HTMLDetailsElement).open; }}>
           <summary class="packs-tool" aria-label="Downloaded areas" data-tone={stopped ? 'warn' : undefined}>
             <Glyph id="field" width={20} height={20} /><span class="packs-count">{held.length}</span>
             {overall !== null ? <progress class="packs-pass" aria-hidden="true" max={1} value={overall} /> : null}
@@ -323,8 +321,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', resume); packs.dispose(); });
   return {
     toggle: () => show(!open),
-    // The open list closes first.
-    escape: () => { if (!open) return false; if (listOpen.value) listOpen.value = false; else show(false); return true; },
+    // The open list is a popover: the dismiss stack closes it first.
+    escape: () => { if (!open) return false; show(false); return true; },
     sync: () => { void packs.sync(saved()); },
     resume
   };

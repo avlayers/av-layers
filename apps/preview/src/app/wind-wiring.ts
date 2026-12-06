@@ -223,7 +223,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       if (!intent().windVisible || !installed) return null;
       const { source } = installed;
       return {
-        key: source, frame: installed.frame,
+        key: source, frame: installed.frame, validMs: Date.parse(installed.build.manifest.frames.find(frame => frame.id === installed.frame)?.validTime ?? ''),
         sample(lat, lon, height) {
           if (!source.hasHeight(height)) return null;
           const wind = source.sample(lat, lon, height), flow = windFromComponents(wind.u, wind.v);

@@ -4,7 +4,7 @@ import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
 import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
-import { FIT_OFF, FIT_ON, type LaunchWind } from './launch-fit';
+import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
 
 vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }) }));
 
@@ -141,18 +141,52 @@ describe('SitesChannel', () => {
 
   it('marks launches by how they suit the wind on screen, keeps the marks through a style reload, and clears them with the wind off', async () => {
     const map = fakeMap(), key = {};
-    let wind: LaunchWind | null = { key, frame: 'f1', sample: () => ({ mps: 4, fromDeg: 180 }) };
+    let wind: LaunchWind | null = { key, frame: 'f1', validMs: 1_000, sample: () => ({ mps: 4, fromDeg: 180 }) };
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
     await settle();
     expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
     delete map.layers['av-sites-dot']; delete map.sources['av-sites']; map.states = {};
     map.fire('style.load');
     expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
-    wind = { key, frame: 'f2', sample: () => ({ mps: 4, fromDeg: 0 }) };
+    wind = { key, frame: 'f2', validMs: 2_000, sample: () => ({ mps: 4, fromDeg: 0 }) };
     channel.refit();
     expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_ON });
     channel.update(view({ windVisible: false }));
     expect(map.states).toEqual({ 0: 0, 1: 0 });
+  });
+
+  it('gives launch search the marks the map shows, green ones only, with their hour', async () => {
+    const map = fakeMap(), key = {}, first = { lat: 46, lon: 7 }, second = { lat: 46.05, lon: 7 };
+    let aloft = false, wind: LaunchWind | null = { key, frame: 'f1', validMs: 1_000, sample: (_lat, _lon, height) => height === 'surface' || aloft ? { mps: 4, fromDeg: 180 } : null };
+    const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
+    await settle();
+    // Without the wind aloft a good launch is at best cross; the off one is plain to search.
+    let marks = channel.marksFor();
+    expect([marks.validMs, marks.mark(first), marks.mark(second), marks.mark({ lat: 1, lon: 1 })]).toEqual([1_000, FIT_CROSS, FIT_PLAIN, FIT_PLAIN]);
+    // The wind aloft arriving within the hour upgrades the mark and tells an open list.
+    const version = siteMarksVersion.value;
+    aloft = true; channel.refit();
+    expect(siteMarksVersion.value).toBeGreaterThan(version);
+    expect(channel.marksFor().mark(first)).toBe(FIT_ON);
+    // A new hour without verdicts yet keeps the previous hour's marks and hour, as the map does.
+    wind = { key, frame: 'f2', validMs: 2_000, sample: () => null };
+    channel.refit();
+    marks = channel.marksFor();
+    expect([marks.validMs, marks.mark(first)]).toEqual([1_000, FIT_ON]);
+    // Once it has verdicts, the new hour replaces them and tells an open list.
+    const before = siteMarksVersion.value;
+    wind = { key, frame: 'f3', validMs: 3_000, sample: () => ({ mps: 4, fromDeg: 0 }) };
+    channel.refit();
+    expect(siteMarksVersion.value).toBeGreaterThan(before);
+    marks = channel.marksFor();
+    expect([marks.validMs, marks.mark(first), marks.mark(second)]).toEqual([3_000, FIT_PLAIN, FIT_ON]);
+    channel.update(view({ windVisible: false }));
+    marks = channel.marksFor();
+    expect([marks.validMs, marks.mark(first)]).toEqual([NaN, FIT_PLAIN]);
+    // Already plain: no change to announce.
+    const quiet = siteMarksVersion.value;
+    channel.refit();
+    expect(siteMarksVersion.value).toBe(quiet);
   });
 
   it('stays through clear and leaves the map on destroy', async () => {

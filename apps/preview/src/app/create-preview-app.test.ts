@@ -138,14 +138,14 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   started = app;
   app.start(root);
   map.fire('style.load');
-  if (!settle) return { app, build, frames, requests, writes, location };
+  if (!settle) return { app, build, frames, requests, writes, location, stored };
   requests[0]!.resolve({ build, frame: frames[0] });
   await until(() => expect(app.store.view.forecast.value.selectedFrame).toBe(frames[0]!.id));
   map.fire('click', { lngLat: { lat: 40, lng: -100 } });
   await until(() => expect(mocks.point?.current).toBeTruthy());
   if (wind) await until(() => expect(mocks.windControls).not.toBeNull());
   writes.length = 0;
-  return { app, build, frames, requests, writes, location };
+  return { app, build, frames, requests, writes, location, stored };
 }
 
 function pointSelect(id: string): void {
@@ -234,6 +234,13 @@ it('checks raster admission without collecting whole-horizon wind diagnostics', 
   for (let index = 0; index < 120; index++) expect(mocks.rasterOptions!.protectedBytes!()).toBeGreaterThan(4096);
   expect(mocks.windHorizonRemaining).toHaveBeenCalledTimes(120);
   expect(mocks.windMemory).not.toHaveBeenCalled();
+});
+
+it('stores the view each URL write describes, with the model Auto shows there', async () => {
+  const test = await harness();
+  expect(JSON.parse(test.stored.get('av.view.v1')!)).toEqual({ lat: '40.0000', lon: '-100.0000', z: '6', auto: test.build.manifest.model });
+  map.jumpTo({ center: [6.21, 45.86], zoom: 10 });
+  expect(JSON.parse(test.stored.get('av.view.v1')!)).toMatchObject({ lat: '45.8600', lon: '6.2100', z: '10' });
 });
 
 it('leaves wind alone while the camera moves', async () => {

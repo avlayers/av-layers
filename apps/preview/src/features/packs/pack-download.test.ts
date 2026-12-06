@@ -157,11 +157,14 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   await expect(syncPack({ ...env, fetch: newer.fetchImpl }, pack.id, live)).rejects.toThrow('Failed to fetch');
   expect((await db.get('packs', pack.id))!.builds.map(build => [build.buildId, build.held])).toEqual([[A, false], [B, false]]);
   expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(A);
+  // Only a sync that finishes says when the pack was last brought up to date.
+  expect((await db.get('packs', pack.id))!.syncedAt).toBeUndefined();
   const before = seen.length, first = new Set(seen);
   const resumed = network({ buildId: A }), progress: number[] = [];
   const done = await syncPack({ ...env, fetch: resumed.fetchImpl }, pack.id, live, ({ done: count, total }) => progress.push(count / total));
   expect(done.builds).toEqual([expect.objectContaining({ model: 'gfs', buildId: A, held: true })]);
   expect(done.whole).toBe(true);
+  expect(done.syncedAt).toBe(NOW);
   expect(progress.at(-1)).toBe(1);
   // The resumed call fetched no chunk the first one stored.
   const chunks = resumed.seen.filter(url => url.includes('/pack?'));

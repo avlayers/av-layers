@@ -80,7 +80,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   });
   map.once('style.load', () => {
     if (ctx.aborted() || ctx.mapFailed()) return;
-    if (!ctx.startup.query.camera) ops.focusRegion(ctx.intent().model);
+    if (!ctx.startup.camera) ops.focusRegion(ctx.intent().model);
     writer.forecast({ mapReady: true });
     ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
   });

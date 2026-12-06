@@ -1,8 +1,10 @@
+import { AUTO_MODEL_ID } from '@av/client';
 import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
+import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
 import './styles/index.css';
 import './app-layout.css';
 import './features/controls/model-picker.css';
@@ -31,19 +33,27 @@ function showError(error: unknown): void {
 
 // Discovery starts before the map bundle downloads; the forecast session consumes the handoff.
 // Read before the app rewrites the URL.
-const search = location.search;
+const params = new URLSearchParams(location.search);
+// A route link opens the planner at start: its chunk downloads beside the app's.
+const loadRoutePlanner = () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }));
+let routePlanner = params.has('route') ? loadRoutePlanner() : null;
+routePlanner?.catch(() => undefined);
 try {
   const services = createServices();
-  const handoff = startDiscovery(services, initialModel(queryModel(new URLSearchParams(search), offlineFixture)));
+  const model = initialModel(queryModel(params, offlineFixture));
+  // A bare open under Auto asks for the model Auto showed at the stored view beside the catalog.
+  const autoHint = model === AUTO_MODEL_ID && bareOpen(params, offlineFixture) ? readStoredView(safeStorage())?.auto ?? null : null;
+  const handoff = startDiscovery(services, model, autoHint);
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
   const app = createPreviewApp({
     services, handoff,
-    routePlanner: () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }))
+    // The early import serves the first load only, so a failed one retries on the next press.
+    routePlanner: () => { const early = routePlanner; routePlanner = null; return early ?? loadRoutePlanner(); }
   });
   activeApp = app;
   render(<App store={app.store} commands={app.commands} />, root);
   app.start(root);
-  if (new URLSearchParams(search).has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
+  if (params.has('perf')) void import('./platform/perf-readout').then(({ installPerfReadout }) => installPerfReadout(root));
 } catch (error) { showError(error); }
 
 if (import.meta.hot) {

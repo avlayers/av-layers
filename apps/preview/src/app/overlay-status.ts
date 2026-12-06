@@ -46,9 +46,12 @@ export function shownTimeNote(state: Pick<OverlayState, 'displayed' | 'requested
   };
   const shownMs = time(displayed), wantedMs = time(requested);
   if (!Number.isFinite(shownMs)) return '';
-  const clock = formatZoneTime(shownMs, timeZone, 'clock').split(' (')[0];
-  const shownDay = zoneDateKey(shownMs, timeZone);
-  const weekday = Number.isFinite(wantedMs) && shownDay !== zoneDateKey(wantedMs, timeZone)
-    ? `${new Date(`${shownDay}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ` : '';
-  return `Showing ${weekday}${clock} · ${state.replacementFailed ? 'unavailable' : 'loading'}`;
+  const otherDay = Number.isFinite(wantedMs) && zoneDateKey(shownMs, timeZone) !== zoneDateKey(wantedMs, timeZone);
+  return `Showing ${zoneClock(shownMs, timeZone, otherDay)} · ${state.replacementFailed ? 'unavailable' : 'loading'}`;
+}
+
+/** "14:00" at `ms` in `timeZone`, or "Sun 14:00" with `weekday`. */
+export function zoneClock(ms: number, timeZone: string, weekday = false): string {
+  const clock = formatZoneTime(ms, timeZone, 'clock').split(' (')[0]!;
+  return weekday ? `${new Date(`${zoneDateKey(ms, timeZone)}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ${clock}` : clock;
 }

@@ -7,6 +7,7 @@ import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
 import { committedFrame, LIFT_LAYERS, resumeModelFor } from './forecast-model';
 import { traceMark } from '../../platform/trace';
+import type { DiscoveryHandoff } from '../../app/discovery-handoff';
 
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
 /** How often an open session asks the catalog whether a newer run of the pinned model exists. */
@@ -26,8 +27,8 @@ interface ForecastHooks {
 
 interface ForecastSessionOptions {
   readonly api: ApiClient;
-  /** The first discovery request, already in flight; consumed once when its model matches. */
-  readonly handoff?: { model: ModelId; result: Promise<PinnedBuild | CatalogModelEntry[]>; controller: AbortController } | null;
+  /** The first discovery requests, already in flight; consumed once when the model matches. */
+  readonly handoff?: DiscoveryHandoff | null;
   readonly writer: Pick<PreviewWriter, 'forecast' | 'intent' | 'notices'>;
   readonly intent: () => Pick<PreviewIntent, 'model' | 'reference' | 'customLayer' | 'requestedLayer' | 'requestedTime'>;
   readonly center: () => GeoPoint;
@@ -90,6 +91,17 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
   /** The handed catalog while in flight: shared by every Auto attempt, cached whoever is waiting. */
   let handedCatalog: Promise<CatalogModelEntry[]> | null = null;
+  /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
+  let handedLatest = options.handoff?.latest ?? null;
+  if (handedLatest) {
+    const handed = handedLatest;
+    handed.result.then(fetched => { if (handedLatest === handed) { handedLatest = null; cacheBuild(fetched); } }, () => { if (handedLatest === handed) handedLatest = null; });
+  }
+  /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
+  function cacheBuild(fetched: PinnedBuild): void {
+    const now = options.now();
+    if (!expired && !destroyed && fetched.expiresAtMs > now) cachedBuilds.set(fetched.manifest.model, { build: fetched, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
+  }
 
   const autoApi: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
     async catalog(reqOptions) {
@@ -118,11 +130,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (!expired && build?.manifest.model === model && build.expiresAtMs > now) return build;
       const entry = cachedBuilds.get(model);
       if (entry && entry.cacheExpiresAtMs > now && entry.build.expiresAtMs > now) return entry.build;
-      const fetched = await api.latest(model, reqOptions);
-      const completedAt = options.now();
-      if (!reqOptions?.signal?.aborted && fetched.expiresAtMs > completedAt) {
-        cachedBuilds.set(model, { build: fetched, cacheExpiresAtMs: completedAt + AUTO_METADATA_CACHE_TTL_MS });
+      if (handedLatest?.model === model) {
+        try { return await untilAborted(handedLatest.result, reqOptions?.signal); }
+        catch (error) { if (reqOptions?.signal?.aborted) throw error; }
       }
+      const fetched = await api.latest(model, reqOptions);
+      if (!reqOptions?.signal?.aborted) cacheBuild(fetched);
       return fetched;
     },
     sample(targetBuild, reqOptions) {
@@ -161,7 +174,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function expire(): void {
     if (expired || destroyed) return;
     expired = true;
-    cachedCatalog = null;
+    cachedCatalog = null; handedLatest = null;
     cachedBuilds.clear();
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
@@ -291,7 +304,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   async function updateRun(): Promise<void> {
     if (destroyed || options.mapFailed()) return;
-    cachedCatalog = null; cachedBuilds.clear();
+    cachedCatalog = null; handedLatest = null; cachedBuilds.clear();
     const model = intent().model;
     if (model === AUTO_MODEL_ID) { await loadAuto(true); return; }
     autoAbort?.abort(); loadAbort?.abort();
