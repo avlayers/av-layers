@@ -173,7 +173,7 @@ export function PeekButton({ peeking, disabled, onPeek }: { peeking: boolean; di
   const down = useRef<{ at: number; was: boolean } | null>(null), handled = useRef(false);
   return (
     <button
-      id="peek-toggle" type="button" class="rail-button glass"
+      id="peek-toggle" type="button" class="rail-button peek-button glass"
       aria-label={peeking ? 'Restore weather overlays' : 'Peek at bare terrain'} title="Peek at bare terrain (P, or hold Space)"
       aria-pressed={peeking} aria-keyshortcuts="P" disabled={disabled}
       onPointerDown={event => {

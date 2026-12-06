@@ -29,6 +29,8 @@ interface ShortcutOptions {
   readonly singleKeys?: () => boolean;
   /** The route planner's keys: Escape cancels a drag or stroke, then clears the selected turnpoint; `key` takes undo and delete while it is open. */
   readonly route?: { escape(): boolean; key(event: KeyboardEvent): boolean };
+  /** While true (the download view), only Escape, search, zoom, F and X act: the forecast's chrome is away. */
+  readonly downloading?: () => boolean;
 }
 
 /** A pressed Latin letter, upper case, by its character, or by its key position on a non-Latin layout. */
@@ -127,6 +129,7 @@ export function installShortcuts(options: ShortcutOptions): void {
     if (event.defaultPrevented || event.metaKey || ((event.altKey || event.ctrlKey) && !altGr) || target?.matches?.(TYPING)) return;
     // A focused button or popover summary takes Space and Enter; every other key stays a shortcut.
     const onButton = !!target?.matches?.('button, summary');
+    if (options.downloading?.() && !['/', '+', '=', '-'].includes(event.key) && !['F', 'X'].includes(letterOf(event) ?? '')) return;
     if (event.code === 'Space') {
       if (onButton || options.singleKeys?.() === false) return;
       event.preventDefault();

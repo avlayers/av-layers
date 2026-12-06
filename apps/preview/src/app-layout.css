@@ -52,8 +52,8 @@
   .map .maplibregl-ctrl-bottom-left, .map .maplibregl-ctrl-bottom-right { bottom: var(--row-clearance, var(--dock-clearance, 0px)); }
   .map .maplibregl-ctrl-bottom-left { left: env(safe-area-inset-left, 0px); }
   .map .maplibregl-ctrl-bottom-right { right: env(safe-area-inset-right, 0px); }
-  /* The route planner takes the foot of the screen: the credits move under the right column. */
-  [data-route] .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; }
+  /* The route planner or the download sheet takes the foot of the screen: the credits move under the right column. */
+  :is([data-route], [data-packs]) .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; }
   /*
    * Short, wide screens (a phone in landscape): the wind rail on the right runs down to the dock, so the dock
    * stops short of it and the attribution button drops to the free corner under the rail.

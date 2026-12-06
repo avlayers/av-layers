@@ -24,7 +24,7 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
       <PeekButton peeking={intent.peeking} disabled={controlsDisabled(forecast)} onPeek={commands.setPeeking} />
       <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
       <button
-        id="route-button" type="button" class="rail-button glass" aria-pressed={routeOpen.value}
+        id="route-button" type="button" class="rail-button route-button glass" aria-pressed={routeOpen.value}
         aria-label="Route planner" title="Plan a route (X)" aria-keyshortcuts="X" disabled={forecast.mapFailed} onClick={commands.toggleRoute}
       >
         <Glyph id="route-planner" width={20} height={20} />
