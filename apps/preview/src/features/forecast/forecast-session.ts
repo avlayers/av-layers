@@ -7,6 +7,7 @@ import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
 import { committedFrame, LIFT_LAYERS, resumeModelFor } from './forecast-model';
 import { traceMark } from '../../platform/trace';
+import { modelLabel } from '../controls/topbar-model';
 import type { DiscoveryHandoff } from '../../app/discovery-handoff';
 
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
@@ -43,11 +44,12 @@ interface ForecastSessionOptions {
 interface ForecastSession {
   /** Loads `model`; `chosen` (the pilot picked it) adds a history entry once its build commits. */
   load(model: ModelId, resolved?: AutoForecastSelection, chosen?: boolean): Promise<void>;
-  loadAuto(): Promise<void>;
+  /** Resolves true once settled, false when cancelled. */
+  loadAuto(): Promise<boolean>;
   cancelAuto(): void;
   /** Asks the catalog (at most every few minutes) whether the pinned model has a newer cycle; shows a notice when it does. */
   checkNewRun(): Promise<void>;
-  /** Adopts the newest run of the current model or Auto, keeping the requested time where the new run covers it. */
+  /** Adopts the newest run of the current model or Auto, keeping the requested time where the new run covers it; never steps back to an older run. */
   updateRun(): Promise<void>;
   commitFrame(frameId: string, requestedTime: string): void;
   ensureLive(): boolean;
@@ -59,6 +61,16 @@ interface ForecastSession {
   readonly selectedFrame: string | null;
   readonly pendingModel: ModelId | null;
   readonly expired: boolean;
+}
+
+/**
+ * `New` for a later cycle than `shown`, `Updated` for a later build of its cycle (build ids lead with their
+ * creation time), else null: Update never steps back, such as to an older run held on the device.
+ */
+function laterRun(next: { cycle?: string | undefined; buildId?: string | undefined }, shown: PinnedBuild['manifest']): 'New' | 'Updated' | null {
+  const cycle = Date.parse(next.cycle ?? ''), shownCycle = Date.parse(shown.cycle);
+  if (cycle > shownCycle) return 'New';
+  return cycle === shownCycle && next.buildId !== undefined && next.buildId > shown.buildId ? 'Updated' : null;
 }
 
 /** `promise`, or a rejection with the signal's reason once it aborts first. */
@@ -77,6 +89,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   const { api, writer, intent, hooks } = options;
   let build: PinnedBuild | null = null, selectedFrame: string | null = null, pendingModel: ModelId | null = null, expired = false;
   let buildFromAuto = false, lastRunCheck = Number.NEGATIVE_INFINITY;
+  /** The run the notice offers, such as `New GFS run`, and whether Update is loading it. */
+  let offered: string | null = null, updating = false;
   let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null, resumeModel: ModelId | null = null;
   let disposeExpiry = (): void => {}, destroyed = false;
   let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null;
@@ -152,7 +166,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     }
     writer.forecast({ build: next, selectedFrame: frame, expired: false });
     traceMark('av:metadata-ready', { frame, layer: null, buildId: next.manifest.buildId });
-    writer.notices({ newRun: '' }); lastRunCheck = now;
+    offered = null; writer.notices({ newRun: '', newRunState: 'offered' }); lastRunCheck = now;
   }
   function clearBuild(): void {
     build = null; selectedFrame = null; buildFromAuto = false;
@@ -182,9 +196,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (intent().model === AUTO_MODEL_ID) void loadAuto();
   }
 
-  /** `fresh` resolves without the pinned build, for an explicit update to a newer run. */
-  async function loadAuto(fresh = false): Promise<void> {
-    if (intent().model !== AUTO_MODEL_ID || options.mapFailed() || options.aborted() || destroyed) return;
+  /** `fresh` resolves without the pinned build, for an explicit update to a later run; resolves true once settled, false when cancelled. */
+  async function loadAuto(fresh = false): Promise<boolean> {
+    if (intent().model !== AUTO_MODEL_ID || options.mapFailed() || options.aborted() || destroyed) return false;
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
     const raw = options.center();
@@ -204,11 +218,11 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         now: options.now,
         layers, signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
-      if (destroyed || request.signal.aborted || autoAbort !== request || intent().model !== AUTO_MODEL_ID) return;
+      if (destroyed || request.signal.aborted || autoAbort !== request || intent().model !== AUTO_MODEL_ID) return false;
       if (next) {
-        if (!expired && build?.manifest.model === next.build.manifest.model && build.manifest.buildId === next.build.manifest.buildId) {
+        const sameModel = !expired && build?.manifest.model === next.build.manifest.model;
+        if (sameModel && build!.manifest.buildId === next.build.manifest.buildId) {
           buildFromAuto = true;
-          if (fresh) writer.notices({ newRun: '' });
           if (selectedFrame !== null && selectedFrame !== next.frame.id) hooks.onSameBuild(next.frame.id);
           selectedFrame = next.frame.id;
           writer.forecast({ selectedFrame: next.frame.id });
@@ -218,18 +232,23 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
           hooks.onBuild(next.build, next.frame.id, true);
           hooks.startTimer();
           hooks.onUrl('replace');
+        } else if (fresh && sameModel && !laterRun(next.build.manifest, build!.manifest)) {
+          // An older run of the model shown, such as one held on the device: Update keeps the run on screen.
         } else await load(AUTO_MODEL_ID, next);
-        return;
+        return true;
       }
       if (!expired && buildFromAuto && build && build.expiresAtMs > options.now()) {
         hooks.onUrl('replace');
-        return;
+        return true;
       }
       hooks.stopTimer(); disposeExpiry(); clearBuild();
       hooks.onCleared('No forecast available');
       hooks.onUrl('replace');
+      return true;
     } catch (error) {
-      if (!request.signal.aborted) writer.notices({ error: error instanceof Error ? error.message : String(error) });
+      if (request.signal.aborted) return false;
+      writer.notices({ error: error instanceof Error ? error.message : String(error) });
+      return true;
     } finally { if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); } }
   }
 
@@ -291,35 +310,52 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   async function checkNewRun(): Promise<void> {
     const current = build, now = options.now();
-    if (!current || expired || destroyed || now - lastRunCheck < NEW_RUN_CHECK_MS) return;
+    if (!current || expired || destroyed || updating || now - lastRunCheck < NEW_RUN_CHECK_MS) return;
     lastRunCheck = now;
     try {
       const entry = (await api.catalog()).find(model => model.model === current.manifest.model);
-      if (destroyed || build !== current || !entry?.available || !entry.latestBuildId || entry.latestBuildId === current.manifest.buildId) return;
-      // A later cycle is a new run; the same or an earlier one is a correction or rollback of this run.
-      const newer = entry.cycle !== undefined && Date.parse(entry.cycle) > Date.parse(current.manifest.cycle);
-      writer.notices({ newRun: `${newer ? 'New' : 'Updated'} ${current.manifest.model} run` });
+      if (destroyed || build !== current || updating) return;
+      // Only a later run is offered: a catalog that lags or comes from the device names the run on screen or an older one.
+      const kind = entry?.available ? laterRun({ cycle: entry.cycle, buildId: entry.latestBuildId }, current.manifest) : null;
+      offered = kind && `${kind} ${modelLabel(current.manifest.model)} run`;
+      writer.notices({ newRun: offered ?? '', newRunState: 'offered' });
     } catch { /* Best effort: the next check retries. */ }
   }
 
-  async function updateRun(): Promise<void> {
-    if (destroyed || options.mapFailed()) return;
-    cachedCatalog = null; handedLatest = null; cachedBuilds.clear();
-    const model = intent().model;
-    if (model === AUTO_MODEL_ID) { await loadAuto(true); return; }
+  /** Loads the latest run of `model`, the fixed model shown; true once settled, false when cancelled. */
+  async function loadLatest(model: ModelId, shown: PinnedBuild): Promise<boolean> {
     autoAbort?.abort(); loadAbort?.abort();
     const request = new AbortController(); loadAbort = request;
     try {
       const next = await api.latest(model, { signal: request.signal });
-      if (destroyed || request.signal.aborted || loadAbort !== request) return;
-      // The latest pointer can lag the catalog briefly; keep the pinned build and check again later.
-      if (next.manifest.buildId === build?.manifest.buildId) { writer.notices({ newRun: '' }); lastRunCheck = options.now(); return; }
+      if (destroyed || request.signal.aborted || loadAbort !== request) return false;
+      // The latest pointer can lag the catalog, or answer from the device offline: keep the run on screen.
+      if (!laterRun(next.manifest, shown.manifest)) return true;
       const frame = committedFrame(next, intent().requestedTime, options.now());
       const resolved = next.manifest.frames.find(item => item.id === frame.id);
       if (resolved) await load(model, { build: next, frame: resolved });
+      return true;
     } catch (error) {
-      if (!request.signal.aborted) writer.notices({ error: error instanceof Error ? error.message : String(error) });
+      if (request.signal.aborted) return false;
+      writer.notices({ error: error instanceof Error ? error.message : String(error) });
+      return true;
     } finally { if (loadAbort === request) loadAbort = null; }
+  }
+
+  async function updateRun(): Promise<void> {
+    const shown = build, label = offered;
+    if (destroyed || options.mapFailed() || !shown || updating) return;
+    updating = true;
+    writer.notices({ newRunState: 'loading' });
+    cachedCatalog = null; handedLatest = null; cachedBuilds.clear();
+    const model = intent().model;
+    let settled = false;
+    try { settled = model === AUTO_MODEL_ID ? await loadAuto(true) : await loadLatest(model, shown); }
+    finally {
+      updating = false;
+      // A loaded run clears the notice; one that did not load marks it and offers Update again.
+      if (!destroyed && build === shown) writer.notices(settled && label ? { newRun: `${label} not ready`, newRunState: 'retry' } : { newRun: label ?? '', newRunState: 'offered' });
+    }
   }
 
   return {

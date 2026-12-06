@@ -160,7 +160,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
     point: { open: false, location: '', busy: false, status: '', wind: '' },
     location: { message: '', detail: '', busy: false },
-    notices: { error: '', horizon: '', hint: '', freshness: 'Loading latest run…', runAge: '', newRun: '', skyStatus: {}, scaleWidth: 1, scaleText: '' }
+    notices: { error: '', horizon: '', hint: '', freshness: 'Loading latest run…', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, scaleWidth: 1, scaleText: '' }
   };
   return { query, camera, preferences, initial, browserZone };
 }

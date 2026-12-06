@@ -233,7 +233,7 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
   const { writer, view } = ctx.store;
   const disposers = [
     effect(() => { root.dataset.chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light'; }),
-    effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '' })); }),
+    effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '', newRunState: 'offered' })); }),
     effect(() => {
       const note = shownTimeNote(view.overlay.value, view.forecast.value.timeZone);
       untracked(() => ctx.live.timeline?.setShowing?.(note));
