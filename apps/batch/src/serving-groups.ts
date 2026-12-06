@@ -4,7 +4,7 @@ import { CELL_BYTES, SAMPLE_BLOCK_SIZE, type Grid } from '@av/contracts';
 import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';
 import { runConcurrent } from './concurrent.js';
-import { putImmutableReceipt, type ObjectReceipt } from './immutable-upload.js';
+import { writeImmutable, type ObjectReceipt } from './immutable-upload.js';
 import { createLocalFileReader, localPath, sha256 } from './local-file.js';
 import { mergeShardedSamplePacks, sampleShardKey, type ShardedSamplePackInput } from './sample-pack-v5.js';
 import type { ObjectStorage } from './storage.js';
@@ -172,7 +172,7 @@ function estimateGroupResources(input: ServingPlan, groups: readonly PlannedGrou
     for (const index of staged) if (lastUse[index] === group.group) staged.delete(index);
   }
   if (![diskBytes, sourceBytes, outputBytes, mergeBytes].every(Number.isSafeInteger) || outputBytes > BUILD_BUDGETS.numericBytes || sourceBytes > BUILD_BUDGETS.numericBytes) throw new Error('Serving sample bytes exceed build budget');
-  return { diskBytes, sourceBytes, outputBytes, mergeBytes };
+  return { diskBytes, sourceBytes, outputBytes, mergeBytes, lastUse };
 }
 
 /** Stage each verified input once; merger cursors retain only individual blocks. */
@@ -206,7 +206,7 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
   for (const group of groups) for (const shard of group.shards) await rm(localPath(input.root, shard.key), { force: true });
   const staging = await mkdtemp(join(input.root, '.serving-'));
   const readers = Array.from({ length: transfers.upload }, () => createLocalFileReader(MAX_V5_SHARD_BYTES));
-  const staged = new Set<number>(), lastUse = input.parts.map((_, index) => Math.max(...groups.filter(group => group.sources.some(source => source.partIndex === index)).map(group => group.group)));
+  const staged = new Set<number>(), { lastUse } = resources;
   const shards: ServingSampleShard[] = [], objects: ObjectReceipt[] = [];
   const phasesMs = { stageMs: 0, mergeMs: 0, uploadMs: 0 };
   async function stage(hour: HourSampleShard): Promise<void> {
@@ -251,7 +251,7 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
           const read = readers.pop()!;
           try {
             uploaded[index] = await read(localPath(input.root, shard.key), shard.bytes,
-              bytes => putImmutableReceipt(input.store!, shard.key, bytes, 'application/octet-stream', input.signal, shard.sha256), input.signal);
+              bytes => writeImmutable(input.store!, shard.key, bytes, { contentType: 'application/octet-stream', signal: input.signal, expectedSha256: shard.sha256, requireDigestMetadata: true }), input.signal);
           } finally { readers.push(read); }
         });
         objects.push(...uploaded);

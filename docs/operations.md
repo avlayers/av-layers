@@ -51,7 +51,8 @@ gh workflow run forecast.yml --ref main -f environment=staging -f model=all
 products). An explicit model ID selects one model.
 [models.json](../packages/contracts/config/models.json) owns forecast
 windows, rendered zoom and parallelism. Tune that entry, then run
-`pnpm docs:generate`, `pnpm verify` and `pnpm capacity --model MODEL`.
+`pnpm docs:generate`, `pnpm verify` and `pnpm capacity --model MODEL`
+(exit 1 over budget, 2 on a bad flag or model; `--help` lists options).
 Production builds have no GitHub cron: GitHub started scheduled runs hours late,
 so [av-clock](https://github.com/avlayers/av-clock) dispatches each model with
 `model` and `cycle` once every object that cycle's build reads is published.
@@ -334,7 +335,9 @@ cycle age and remaining horizon. Exhausted valid times, expiry, and serving
 failures stay independent of those thresholds. The report records response cache
 state, storage reads, Worker timings, and client JSON duration and retries. In
 Actions, correlate `forecast-stage`,
-`forecast-published`, and `forecast-failure` by model, build, run and attempt.
+`forecast-published`, and `forecast-failure` by model, build, run and attempt. A shard's
+`forecast-stage` line splits its wall time in `phasesMs`: `acquireMs`,
+`deriveMs`, `packMs`, `renderMs` and `uploadMs`.
 
 Use the report and artifacts to choose a recovery action.
 

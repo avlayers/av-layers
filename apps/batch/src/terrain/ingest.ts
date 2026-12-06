@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import z from 'zod';
-import { putImmutable } from '../immutable-upload.js';
+import { writeImmutable } from '../immutable-upload.js';
 import { ASSET_MAX_BYTES, CATALOG_MAX_BYTES, TERRAIN_PACKING, TERRAIN_SOURCE, dataIdentity, encodeJson, parseJson, terrainCatalogSchema, terrainGeometrySchema, terrainInventorySchema, terrainTileSchema, type TerrainAsset, type TerrainInventory, type TerrainStorage, type TerrainTile, type TerrainTileSource } from './contract.js';
 import { sha256 } from '../local-file.js';
 import { fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, type SourceOptions } from './source.js';
@@ -74,9 +74,9 @@ export async function syncTerrainShard(options: ImportOptions): Promise<{ import
           tile: result, assetEtag: `"${createHash('md5').update(packed.bytes).digest('hex')}"` });
         if (existing && !Buffer.from(encodeJson(existing)).equals(encodeJson(receipt))) throw new Error(`Terrain repacking differs from the retained receipt: ${tile.id}`);
         operation = 'write terrain asset';
-        await putImmutable(store, asset.key, packed.bytes, 'image/tiff', signal);
+        await writeImmutable(store, asset.key, packed.bytes, { contentType: 'image/tiff', signal });
         operation = 'write import receipt';
-        await putImmutable(store, key, encodeJson(receipt, RECEIPT_MAX_BYTES), 'application/json', signal);
+        await writeImmutable(store, key, encodeJson(receipt, RECEIPT_MAX_BYTES), { contentType: 'application/json', signal });
         completed++;
       }
     } catch (error) { throwTileFailure(tile, operation, error, signal); }
@@ -109,7 +109,7 @@ export async function finalizeTerrainCatalog({ store, inventory: input, concurre
   const identity = { source: TERRAIN_SOURCE, inventorySha256: inventory.sha256, tiles };
   const catalog = terrainCatalogSchema.parse({ version: 1, ...identity, dataId: dataIdentity(identity), packing: TERRAIN_PACKING });
   const bytes = encodeJson(catalog, CATALOG_MAX_BYTES), hash = sha256(bytes), asset = { key: `terrain/catalogs/${hash}.json`, sha256: hash, bytes: bytes.byteLength };
-  await putImmutable(store, asset.key, bytes, 'application/json', signal);
+  await writeImmutable(store, asset.key, bytes, { contentType: 'application/json', signal });
   return asset;
 }
 

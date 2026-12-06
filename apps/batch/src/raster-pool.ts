@@ -1,10 +1,9 @@
 import { availableParallelism } from 'node:os';
-import type { Worker } from 'node:worker_threads';
 import { createSparseCoverage, MAX_MODEL_WORKERS, MAX_TILE_BYTES, RASTER_TILE_SIZE, type LayerId, type PaletteInterpolation } from '@av/contracts';
 import { validateSamplingField, type GridField, type SamplingMask } from '@av/forecast';
 import { BUILD_BUDGETS } from './capacity.js';
 import type { RasterMetrics, RasterPixels } from './raster.js';
-import { RASTER_WORKER_RESOURCE_LIMITS, startTsWorker } from './ts-worker.js';
+import { RASTER_WORKER_RESOURCE_LIMITS, startWorkers } from './ts-worker.js';
 import { toShared } from './shared-memory.js';
 export type { RasterMetrics, RasterPixels } from './raster.js';
 
@@ -62,54 +61,31 @@ export async function createRasterPool(mask: SamplingMask, targets: readonly { f
       ...('coverage' in sharedMask ? { coverage: sharedMask.coverage } : {}) };
   });
   const layers = targets.map(target => target.layer);
-  const workers: Worker[] = [], waiting = new Map<number, { resolve: (value: RasterPixels) => void; reject: (error: Error) => void }>();
-  const initialization: ((error: Error) => void)[] = [];
-  let nextId = 0, failed: Error | undefined, closing: Promise<void> | undefined;
-  const fail = (error: unknown) => {
-    failed ??= error instanceof Error ? error : new Error(String(error));
-    for (const reject of initialization) reject(failed);
-    for (const promise of waiting.values()) promise.reject(failed);
-    waiting.clear();
-  };
-  const abort = () => fail(signal?.reason ?? new Error('Raster pool aborted'));
-  signal?.addEventListener('abort', abort, { once: true });
-  const close = (): Promise<void> => {
-    if (closing) return closing;
-    fail(new Error('Raster pool closed')); signal?.removeEventListener('abort', abort);
-    closing = Promise.all(workers.map(worker => worker.terminate())).then(() => undefined);
-    return closing;
-  };
-  const deadline = setTimeout(() => fail(new Error('Raster worker initialization timed out')), 30_000); deadline.unref();
-  try {
-    await Promise.all(Array.from({ length: count }, (_, index) => new Promise<void>((resolve, reject) => {
-      initialization.push(reject);
-      const data: RasterWorkerData = { mask: sharedMask, fields, layers, geometryCacheBytes: Math.floor(geometryCacheBytes / count), liftInterpolation: options.liftInterpolation };
-      const worker = startTsWorker(new URL('./raster-worker.ts', import.meta.url), data, 'Raster', fail, () => Boolean(closing));
-      workers.push(worker);
-      worker.on('message', (message: RasterResult | { ready: true } | { id: number; error: Error }) => {
-        if ('ready' in message) { resolve(); return; }
-        if ('error' in message) { fail(message.error); return; }
-        try {
-          options.onMetrics?.(index, message.metrics);
-          const promise = waiting.get(message.id); waiting.delete(message.id); promise?.resolve(message);
-        } catch (error) { fail(error); }
-      });
-    })));
-    if (failed) throw failed;
-    signal?.throwIfAborted();
-  } catch (error) { await close(); throw error; }
-  finally { clearTimeout(deadline); initialization.length = 0; }
+  const waiting = new Map<number, { resolve: (value: RasterPixels) => void; reject: (error: Error) => void }>();
+  let nextId = 0;
+  const data: RasterWorkerData = { mask: sharedMask, fields, layers, geometryCacheBytes: Math.floor(geometryCacheBytes / count), liftInterpolation: options.liftInterpolation };
+  const group = await startWorkers<RasterResult | { id: number; error: Error }>(new URL('./raster-worker.ts', import.meta.url), count, () => data, {
+    name: 'Raster', signal, initTimeoutMs: 30_000,
+    onMessage(index, message, fail) {
+      if ('error' in message) { void fail(message.error); return; }
+      options.onMetrics?.(index, message.metrics);
+      const promise = waiting.get(message.id); waiting.delete(message.id); promise?.resolve(message);
+    },
+    onFail(error) { for (const promise of waiting.values()) promise.reject(error); waiting.clear(); }
+  });
+  const close = () => group.fail(new Error('Raster pool closed'));
   return {
     sharedInputBytes, copiedInputBytes, admittedPeakBytes, close,
     render(tileIndex: number, field: number, z: number, x: number, y: number): Promise<RasterPixels> {
       return new Promise((resolve, reject) => {
+        const failed = group.failure();
         if (failed) { reject(failed); return; }
         if (waiting.size >= maxPending) { reject(new Error('Raster pending job budget exceeded')); return; }
         if (!Number.isSafeInteger(tileIndex) || tileIndex < 0 || !Number.isSafeInteger(field) || field < 0 || field >= targets.length) { reject(new RangeError('Invalid raster job')); return; }
         const id = nextId++;
         waiting.set(id, { resolve, reject });
-        try { workers[tileIndex % count].postMessage({ id, field, z, x, y } satisfies RasterJob); }
-        catch (error) { fail(error); }
+        try { group.workers[tileIndex % count]!.postMessage({ id, field, z, x, y } satisfies RasterJob); }
+        catch (error) { void group.fail(error); }
       });
     }
   };

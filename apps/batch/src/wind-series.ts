@@ -3,7 +3,8 @@ import { encodeBoundedJson, parseBoundedJson, type ModelId, type StoredModelPoin
 import { parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, seriesPartSlots, seriesPrefix, seriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { runConcurrent } from './concurrent.js';
-import { putImmutable, putImmutableReceipt } from './immutable-upload.js';
+import { writeImmutable } from './immutable-upload.js';
+import { sha256 } from './local-file.js';
 import { readPointer } from './publication.js';
 import type { ObjectStorage } from './storage.js';
 
@@ -14,7 +15,6 @@ import type { ObjectStorage } from './storage.js';
  */
 const JOBS = 3;
 const FRAME_READS = 4;
-const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 interface WindSeriesOutcome {
   /** `written`: the latest build's copy is new. `present`: it was whole already. `unavailable`: nothing to copy, for `reason`. */
@@ -68,16 +68,16 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
         for (const frame of sources) { part.set(frame.subarray(slot * chunkBytes, (slot + 1) * chunkBytes), offset); offset += chunkBytes; }
         digests.set(createHash('sha256').update(part.subarray(start, offset)).digest(), slot * 32);
       }
-      const receipt = await putImmutableReceipt(store, `${prefix}/${kind}/${window}/${page}-${parts.length}.bin`, part, 'application/octet-stream', signal);
+      const receipt = await writeImmutable(store, `${prefix}/${kind}/${window}/${page}-${parts.length}.bin`, part, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
       parts.push({ sha256: receipt.sha256, bytes: receipt.bytes });
       objects++; bytes += part.length;
     }
-    const index = await putImmutableReceipt(store, `${prefix}/${kind}/${window}/${page}.idx`, digests, 'application/octet-stream', signal);
+    const index = await writeImmutable(store, `${prefix}/${kind}/${window}/${page}.idx`, digests, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
     objects++; bytes += digests.length;
     pages[page]!.windows[window] = { indexSha256: index.sha256, parts };
   });
   const index = encodeBoundedJson(windSeriesSchema.parse({ version: 1, model, buildId, mapData: entry.mapData, frames: root.frames.map(frame => frame.id), kinds } satisfies WindSeries), SERIES_INDEX_LIMIT);
-  await putImmutable(store, `${prefix}/index.json`, index, 'application/json', signal);
+  await writeImmutable(store, `${prefix}/index.json`, index, { contentType: 'application/json', signal });
   return { objects: objects + 1, bytes: bytes + index.length };
 }
 

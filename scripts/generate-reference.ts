@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import * as contracts from '@av/contracts';
 import { DEFAULT_MODEL, FORECAST_PARALLELISM, getProduct, MODEL_IDS, PRODUCTS } from '@av/contracts/models';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
-import { CLI_COMMANDS, CLI_OPTIONS } from '../apps/batch/src/commands.js';
+import { cliUsage } from '../apps/batch/src/commands.js';
 import { TERRAIN_COMMANDS } from '../apps/batch/src/terrain/cli.js';
 import { TERRAIN_READ_LIMITS } from '../apps/batch/src/terrain/reader.js';
 import { openApiDocument } from '../apps/api/src/openapi.js';
@@ -32,9 +32,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     'Invoke `pnpm exec node --import tsx apps/batch/src/cli.ts COMMAND` with the options below. See [development](development.md) for local usage and [operations](operations.md) for GitHub workflows.', '',
     'Source: [command definitions](../apps/batch/src/commands.ts), consumed by [CLI](../apps/batch/src/cli.ts).', ''
   ];
-  for (const [command, options] of entries(CLI_COMMANDS)) {
-    lines.push(`- ${code(command)}: ${options.map((option: keyof typeof CLI_OPTIONS) => code(`--${option}${CLI_OPTIONS[option].type === 'string' ? ' <string>' : ''}`)).join(', ')}.`);
-  }
+  for (const [command, options] of cliUsage()) lines.push(`- ${code(command)}: ${options.map(code).join(', ')}.`);
   lines.push('', '## Terrain CLI', '', 'Run `pnpm terrain COMMAND`. `--out` is required. See the [terrain guide](../apps/batch/src/terrain/README.md).', '', 'Source: [terrain commands](../apps/batch/src/terrain/cli.ts).', '');
   for (const [command, options] of Object.entries(TERRAIN_COMMANDS)) lines.push(`- ${code(command)}: ${options.map(option => code(`--${option} <string>`)).join(', ')}.`);
   lines.push('', 'Terrain reader limits ([source](../apps/batch/src/terrain/reader.ts)):', '');

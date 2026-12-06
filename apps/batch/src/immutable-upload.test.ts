@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { putImmutableReceipt, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { writeImmutable, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 
 it('returns the upload proof without another HEAD or body read, including on resume', async () => {
   const bytes = Buffer.from('immutable numeric data'), sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -11,11 +11,11 @@ it('returns the upload proof without another HEAD or body read, including on res
     put: vi.fn(async () => { exists = true; }),
     get: vi.fn(async () => ({ bytes, etag: receipt.etag }))
   };
-  expect(await putImmutableReceipt(store, 'data', bytes, 'application/octet-stream', undefined, sha256)).toEqual(receipt);
+  expect(await writeImmutable(store, 'data', bytes, { contentType: 'application/octet-stream', expectedSha256: sha256, requireDigestMetadata: true })).toEqual(receipt);
   expect(store.head).toHaveBeenCalledTimes(2);
   expect(store.get).toHaveBeenCalledOnce();
   store.head.mockClear(); store.get.mockClear(); store.put.mockClear();
-  expect(await putImmutableReceipt(store, 'data', bytes, 'application/octet-stream', undefined, sha256)).toEqual(receipt);
+  expect(await writeImmutable(store, 'data', bytes, { contentType: 'application/octet-stream', expectedSha256: sha256, requireDigestMetadata: true })).toEqual(receipt);
   expect(store.head).toHaveBeenCalledOnce();
   expect(store.get).toHaveBeenCalledExactlyOnceWith('data', { offset: 0, length: bytes.length }, bytes.length, undefined, undefined, { etag: receipt.etag, bytes: bytes.length });
   expect(store.put).not.toHaveBeenCalled();
@@ -23,7 +23,7 @@ it('returns the upload proof without another HEAD or body read, including on res
 
 it('checks the expected byte digest before any remote operation', async () => {
   const bytes = Buffer.from('changed local serving data'), store = { head: vi.fn(), get: vi.fn(), put: vi.fn() };
-  await expect(putImmutableReceipt(store, 'data', bytes, 'application/octet-stream', undefined, 'a'.repeat(64))).rejects.toThrow('Local hash mismatch');
+  await expect(writeImmutable(store, 'data', bytes, { contentType: 'application/octet-stream', expectedSha256: 'a'.repeat(64), requireDigestMetadata: true })).rejects.toThrow('Local hash mismatch');
   expect(store.head).not.toHaveBeenCalled(); expect(store.get).not.toHaveBeenCalled(); expect(store.put).not.toHaveBeenCalled();
 });
 
@@ -31,7 +31,7 @@ it('still proves every existing remote byte when the expected local digest match
   const bytes = Buffer.from('known local data'), sha256 = createHash('sha256').update(bytes).digest('hex');
   const store = { head: vi.fn(async () => ({ size: bytes.length, etag: 'existing', metadata: { sha256 } })),
     get: vi.fn(async () => ({ bytes: Buffer.alloc(bytes.length), etag: 'existing' })), put: vi.fn() };
-  await expect(putImmutableReceipt(store, 'data', bytes, 'application/octet-stream', undefined, sha256)).rejects.toThrow('Immutable object hash mismatch');
+  await expect(writeImmutable(store, 'data', bytes, { contentType: 'application/octet-stream', expectedSha256: sha256, requireDigestMetadata: true })).rejects.toThrow('Immutable object hash mismatch');
   expect(store.get).toHaveBeenCalledOnce(); expect(store.put).not.toHaveBeenCalled();
 });
 

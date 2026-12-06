@@ -13,7 +13,7 @@ import { deriveFrame, profileRecordBytes, readProfileRecord, prepareShardedSampl
 import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
-import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan } from './parallel.js';
+import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan, type WholeDomainReceipt } from './parallel.js';
 import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { acquisitionSupport, loadBundledFineCoverage, nativeSparseMask, sparseActiveIndices, stageFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
 import { admitWholeDomain, wholeDomainCapacityInput, wholeDomainSampleGroupLayouts } from './whole-domain/capacity.js';
@@ -661,6 +661,8 @@ describe('whole-domain v5 production', () => {
     let measured = core;
     vi.spyOn(process, 'resourceUsage').mockImplementation(() => ({ ...usage, maxRSS: measured / 1024 }));
     const put = store.put.bind(store), upload = vi.spyOn(store, 'put').mockImplementation(async (...args) => {
+      // Slow sample shards finish after later JSON uploads; receipts still keep file order.
+      if (args[0].endsWith('.bin')) await new Promise(resolve => setTimeout(resolve, 10));
       await put(...args);
       if (args[0].startsWith('builds/')) measured = peak;
       if (args[0].endsWith('.bin')) { buffers.push(args[1].buffer); hashes.add(sha256(args[1])); }
@@ -673,14 +675,19 @@ describe('whole-domain v5 production', () => {
       expect(failure.error.message).toContain('peakRssBytes');
       expect(failure.error.message).toContain(String(peak));
     } else {
-      const receipt = JSON.parse(await readFile(await pending, 'utf8'));
+      const receipt = JSON.parse(await readFile(await pending, 'utf8')) as WholeDomainReceipt;
       expect(receipt.metrics.peakRssBytes).toBe(peak);
-      expect(receipt.objects.length).toBeGreaterThan(0);
-      for (const object of receipt.objects) expect(sha256(store.objects.get(object.key)!.bytes)).toBe(object.sha256);
+      expect(receipt.objects!.map(object => object.key)).toEqual([
+        ...receipt.surfaces.flatMap(surface => [...surface.shards, ...surface.profiles?.shards ?? []].map(shard => shard.key)),
+        ...receipt.artifacts.map(artifact => artifact.tilesKey), ...receipt.provenance.map(item => item.key)]);
+      for (const object of receipt.objects!) expect(sha256(store.objects.get(object.key)!.bytes)).toBe(object.sha256);
     }
     expect(upload.mock.calls.some(([key]) => key.startsWith('builds/'))).toBe(true);
     expect(measured).toBe(peak);
-    expect(createLocalFileReader).toHaveBeenCalledExactlyOnceWith(MAX_V5_SHARD_BYTES);
+    // Validation's reader is the first upload lane; each further lane adds one shard-sized reader.
+    const readers = vi.mocked(createLocalFileReader).mock.calls;
+    expect(readers.length).toBeGreaterThan(1); expect(readers.length).toBeLessThanOrEqual(4);
+    expect(readers.every(([bytes]) => bytes === MAX_V5_SHARD_BYTES)).toBe(true);
     const reader = vi.mocked(createLocalFileReader).mock.results[0].value;
     const validations = vi.mocked(validateSampleGroup).mock.calls, profiles = validations.filter(args => args[4].recordBytes !== undefined);
     expect(validations.length).toBeGreaterThan(1); expect(profiles.length).toBeGreaterThan(0);
@@ -688,7 +695,7 @@ describe('whole-domain v5 production', () => {
     const uploaded = new Set(upload.mock.calls.map(([key]) => key));
     expect(profiles.every(args => args[4].shards.every(shard => uploaded.has(shard.key)))).toBe(true);
     expect(buffers.length).toBeGreaterThan(1); expect(hashes.size).toBeGreaterThan(1);
-    expect(buffers.every(buffer => buffer === buffers[0])).toBe(true);
+    expect(new Set(buffers).size).toBeLessThanOrEqual(readers.length);
   }, 60_000);
 
   it.each([
@@ -1341,7 +1348,8 @@ it('emits all native channels and profiles with serial/parallel parity and close
   const receipts = await verifyBuildReceipts(parallelRoot, parallel, store, undefined, inputs);
   expect(receipts.filter(receipt => receipt.key.includes('/profiles/'))).toHaveLength(2);
   store.objects.delete(grouped.groups[0].shards[0].key);
-  await expect(verifyBuildReceipts(parallelRoot, parallel, store, undefined, inputs)).rejects.toThrow();
+  const objects = await verifyBuildReceipts(parallelRoot, parallel, store, undefined, inputs);
+  await expect(validateBuild(parallelRoot, parallel, nativeMask, configured, { store, objects })).rejects.toThrow('Remote object receipt mismatch');
 
   const path = join(serialRoot, profiles.groups[0].shards[0].key), corrupt = Buffer.from(serialBytes);
   // Native cell 16 appears in the first block's right overlap and the next block's core.

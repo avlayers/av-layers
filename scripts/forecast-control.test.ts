@@ -71,7 +71,7 @@ function payloadReceipt(plan: BuildPlan, objects: readonly ObjectReceipt[]) {
   return { version: 2, planHash: sha256(encodeBoundedJson(plan, MAX_MANIFEST_BYTES)), shard: 0,
     artifacts: [], provenance: [{ hour: 1, frame: 'f001', bytes: 8, key: `${prefix}/provenance/f001.json`, sha256: 'b'.repeat(64) }],
     surfaces: [{ id: 'native', channelCount: 1, shards: [sample] }], objects,
-    metrics: { frames: {}, phasesMs: { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0 }, renderer: {}, acquisition: {}, elapsedMs: 0, peakRssBytes: 0 } };
+    metrics: { frames: {}, phasesMs: { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0, uploadMs: 0 }, renderer: {}, acquisition: {}, elapsedMs: 0, peakRssBytes: 0 } };
 }
 
 async function payloadFixture() {

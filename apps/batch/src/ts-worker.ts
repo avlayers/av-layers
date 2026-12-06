@@ -11,13 +11,54 @@ export const RASTER_WORKER_RESOURCE_LIMITS = Object.freeze({
 const BOOTSTRAP = 'import("node:worker_threads").then(async ({workerData}) => { const {tsImport} = await import(workerData.loader); await tsImport(workerData.entry, workerData.entry); })';
 const LOADER = pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm/api')).href;
 
+interface WorkerGroup {
+  workers: readonly Worker[];
+  failure(): Error | undefined;
+  /** Terminates every worker once, then rejects startup and calls `onFail`, so no worker writes shared memory after a waiter rejects. */
+  fail(error: unknown): Promise<void>;
+}
+
 /**
- * Starts a TypeScript worker through tsx under the raster worker memory limits.
- * `onFailure` receives worker errors and any exit while `closing()` is false.
+ * Starts `count` TypeScript workers through tsx under the raster worker memory limits and resolves once each posts
+ * `{ ready: true }`. Worker errors, unexpected exits, `signal` and `initTimeoutMs` fail the group.
  */
-export function startTsWorker(entry: URL, data: object, name: string, onFailure: (error: unknown) => void, closing: () => boolean): Worker {
-  const worker = new Worker(BOOTSTRAP, { eval: true, resourceLimits: { ...RASTER_WORKER_RESOURCE_LIMITS }, workerData: { ...data, loader: LOADER, entry: entry.href } });
-  worker.on('error', onFailure);
-  worker.on('exit', code => { if (!closing()) onFailure(new Error(`${name} worker unexpectedly exited ${code}`)); });
-  return worker;
+export async function startWorkers<M extends object>(entry: URL, count: number, dataFor: (index: number) => object, options: {
+  name: string; signal?: AbortSignal; initTimeoutMs?: number;
+  onMessage: (index: number, message: M, fail: (error: unknown) => Promise<void>) => void; onFail: (error: Error) => void;
+}): Promise<WorkerGroup> {
+  const { name, signal } = options, workers: Worker[] = [], starting = new Set<(error: Error) => void>();
+  let failed: Error | undefined, closing: Promise<void> | undefined;
+  const abort = () => void fail(signal?.reason ?? new Error(`${name} pool aborted`));
+  const fail = (error: unknown): Promise<void> => {
+    if (!closing) {
+      const reason = failed = error instanceof Error ? error : new Error(String(error));
+      signal?.removeEventListener('abort', abort);
+      closing = Promise.all(workers.map(worker => worker.terminate())).then(() => {
+        for (const reject of starting) reject(reason);
+        starting.clear();
+        options.onFail(reason);
+      });
+    }
+    return closing;
+  };
+  signal?.addEventListener('abort', abort, { once: true });
+  const timer = options.initTimeoutMs === undefined ? undefined : setTimeout(() => void fail(new Error(`${name} worker initialization timed out`)), options.initTimeoutMs);
+  timer?.unref();
+  try {
+    await Promise.all(Array.from({ length: count }, (_, index) => new Promise<void>((resolve, reject) => {
+      starting.add(reject);
+      const worker = new Worker(BOOTSTRAP, { eval: true, resourceLimits: { ...RASTER_WORKER_RESOURCE_LIMITS }, workerData: { ...dataFor(index), loader: LOADER, entry: entry.href } });
+      workers.push(worker);
+      worker.on('error', fail);
+      worker.on('exit', code => { if (!closing) void fail(new Error(`${name} worker unexpectedly exited ${code}`)); });
+      worker.on('message', (message: M | { ready: true }) => {
+        if ('ready' in message) { starting.delete(reject); resolve(); return; }
+        try { options.onMessage(index, message, fail); } catch (error) { void fail(error); }
+      });
+    })));
+    if (failed) throw failed;
+    signal?.throwIfAborted();
+  } catch (error) { await fail(error); throw failed ?? error; }
+  finally { clearTimeout(timer); starting.clear(); }
+  return { workers, failure: () => failed, fail };
 }

@@ -37,7 +37,10 @@ describe('coverage integrity', () => {
     const original = await indexedCoverage(), hash = describeCoverage(original, INDEXED_PRODUCT).hash;
     for (const maxNativeZoom of [0, original.maxZoom]) {
       const configured = { ...INDEXED_PRODUCT, maxNativeZoom }, mask = await loadCoverage(configured);
-      expect(mask).toEqual(original);
+      // Bitsets compare as bytes; a deep equal walks them element by element.
+      const bitsets = { output: null, halo: null, tiles: null };
+      expect({ ...mask, ...bitsets }).toEqual({ ...original, ...bitsets });
+      for (const name of ['output', 'halo', 'tiles'] as const) expect(Buffer.compare(mask[name], original[name])).toBe(0);
       expect(describeCoverage(mask, configured).hash).toBe(hash);
     }
   });
