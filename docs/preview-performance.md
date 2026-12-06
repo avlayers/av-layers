@@ -48,6 +48,12 @@ brought the lazy group to 164,082 B; reading a run's series copy window by
 window, with the frame-pack path kept as its fallback, brings it to 164,831 B,
 and failing a request that stalls, where it used to hang, to 165,101 B (cap 165,500).
 
+Launch search rows show a launch wing that takes the map's wind marks for the
+hour on screen, read from the marks the map already holds: 395 B gzip on the
+first-forecast group (741,893 B, cap 742,000) and 121 B on the entry CSS
+(10,546 B, cap 10,600; first-forecast CSS 13,777 B, cap 13,850). No request,
+and one lookup per row while the box is open.
+
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the
 per-chunk deflate the device applies, which keeps about 30%):

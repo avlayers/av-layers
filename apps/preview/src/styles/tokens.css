@@ -33,6 +33,9 @@
   --av-keycap-edge: #cbd5e1;
   --av-keycap-ink: #1c2a38;
   --av-accent: #16324f;
+  /* A launch that suits the wind, as the map marks it; holds in both themes (LAUNCH_GREEN in launch-fit.ts). */
+  --av-launch-green: #2f9e57;
+  --av-launch-green-on: #ffffff;
   --av-accent-border: #0f253c;
   --av-accent-on: #ffffff;
   --av-ramp-edge: transparent;

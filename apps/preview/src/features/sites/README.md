@@ -24,7 +24,9 @@ forms. Results come in this order, each run nearest first:
 
 When nothing matches, names one letter off a typed word of six letters or
 more are offered as similar. A coordinate pair such as `45.81, 6.25` opens
-that point. Each row shows the launch's region, country and altitude. Before
+that point. Each row shows the launch's region, country and altitude, and
+starts with its wing: a green disc or ring where the map marks the launch for
+the hour on screen, and that hour beside the first group holding one. Before
 typing, the box lists the saved launches, the named launches last opened and
 those nearest the map centre, and a last row lists those nearest the user.
 Choosing a launch moves the map to it, zooming in until names show, and opens

@@ -5,11 +5,10 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { wingIcon } from './site-icon';
-import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, launchFit, type LaunchFit, type LaunchWind } from './launch-fit';
+import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on';
-/** The point card rose's good-sector green: a launch that suits the wind. */
 /** Opacity of a launch the wind does not suit. */
 const OFF_OPACITY = 0.4;
 const FIT = ['coalesce', ['feature-state', 'fit'], FIT_PLAIN] as ExpressionSpecification;
@@ -53,7 +52,7 @@ export class SitesChannel implements MapChannel {
   private readonly placed: Site[] = [];
   /** Fits drawn for `fitFor`'s hour, by feature id. */
   private fits = new Map<number, LaunchFit>();
-  private fitFor: { key: object; frame: string } | null = null;
+  private fitFor: { key: object; frame: string; validMs: number } | null = null;
   /** Launches in `fits` classified without the wind aloft. */
   private readonly partial = new Set<number>();
 
@@ -229,6 +228,7 @@ export class SitesChannel implements MapChannel {
     const wind = this.windVisible && !this.peeking && this.map.getZoom() >= SITES_MIN_ZOOM ? this.wind() : null;
     const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
     const bounds = this.map.getBounds();
+    let changed = false;
     for (let id = 0; wind && id < this.placed.length; id++) {
       const site = this.placed[id]!;
       if (fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat])) continue;
@@ -236,14 +236,31 @@ export class SitesChannel implements MapChannel {
       // Unsampled launches, and those without the wind aloft, are tried again on the next refit.
       const fit = ground && launchFit(site, ground, aloft);
       // Within an hour only a changed fit is written; a fresh hour writes them all below.
-      if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) this.write(id, fit); }
+      if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) { this.write(id, fit); changed = true; } }
       if (ground && !aloft) this.partial.add(id); else this.partial.delete(id);
     }
+    if (changed) siteMarksVersion.value++;
     if (!fresh || wind && !fits.size) return;
     for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
-    this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame };
+    if (this.fitFor || fits.size) siteMarksVersion.value++;
+    this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame, validMs: wind.validMs };
     for (const [id, fit] of fits) this.write(id, fit);
   };
+
+  /**
+   * The marks the map shows: when their hour is valid (NaN without marks) and, per launch, its green mark
+   * (`FIT_ON`, `FIT_CROSS`) or plain. Launch search shows the same, so the list never disagrees with the map.
+   */
+  marksFor(): { readonly validMs: number; mark(site: GeoPoint): LaunchFit } {
+    const { fits, ids } = this;
+    return {
+      validMs: this.fitFor?.validMs ?? NaN,
+      mark(site) {
+        const fit = fits.get(ids.get(`${site.lat},${site.lon}`) ?? -1);
+        return fit === FIT_ON || fit === FIT_CROSS ? fit : FIT_PLAIN;
+      }
+    };
+  }
 
   private write(id: number, fit: LaunchFit): void {
     if (this.map.getSource(SOURCE) && this.map.getFeatureState({ source: SOURCE, id }).fit !== fit) this.map.setFeatureState({ source: SOURCE, id }, { fit });

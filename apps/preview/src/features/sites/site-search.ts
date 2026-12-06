@@ -1,6 +1,7 @@
 import { formatAltitude, type GeoPoint, type UnitSystem } from '@av/client';
 import { compassPoint } from '@av/contracts/units';
 import type { Site } from './site-catalog';
+import type { LaunchFit } from './launch-fit';
 
 /** A search result: a launch, or a typed coordinate pair (empty name), with its distance and bearing from the point its group measures from. */
 export interface SiteHit extends Site {
@@ -8,6 +9,9 @@ export interface SiteHit extends Site {
   /** Degrees clockwise from north. */
   readonly bearing: number;
 }
+
+/** The map's launch marks for the search box: the hour they are for ("Sun 14:00", or '' without marks) and each launch's green mark or plain. */
+export interface SearchMarks { readonly hour: string; mark(site: GeoPoint): LaunchFit }
 
 /** A titled run of results in the search box. */
 export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[] }
