@@ -15,7 +15,7 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
   const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value, location = store.view.location.value;
   return (
     <aside id="right-rail" class="right-rail" aria-label="Map instruments">
-      {fixture ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
+      {fixture ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
       <button class="locate rail-button glass" type="button" aria-label="Go to current location"
         aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}
       >

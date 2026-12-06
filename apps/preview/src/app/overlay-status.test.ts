@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OverlayState } from '../features/raster/raster-overlay';
-import { overlayNotices, shownTimeNote } from './overlay-status';
+import { overlayNotices, shownTimeNote, zoneClock } from './overlay-status';
 
 describe('overlayNotices', () => {
   const idle = { displayed: null, requested: null } as unknown as OverlayState;
@@ -20,5 +20,14 @@ describe('shownTimeNote', () => {
     expect(shownTimeNote({ displayed: sel('a'), requested: sel('a'), replacementFailed: false }, 'UTC')).toBe('');
     expect(shownTimeNote({ displayed: sel('a'), requested: sel('b'), replacementFailed: false }, 'UTC')).toBe('Showing 13:00 · loading');
     expect(shownTimeNote({ displayed: sel('b'), requested: sel('c'), replacementFailed: true }, 'UTC')).toBe('Showing Thu 14:00 · unavailable');
+  });
+});
+
+describe('zoneClock', () => {
+  it('gives the local hour, with the local weekday when asked', () => {
+    const ms = Date.parse('2026-12-07T03:00:00Z');
+    expect(zoneClock(ms, 'UTC')).toBe('03:00');
+    expect(zoneClock(ms, 'UTC', true)).toBe('Mon 03:00');
+    expect(zoneClock(ms, 'America/New_York', true)).toBe('Sun 22:00');
   });
 });
