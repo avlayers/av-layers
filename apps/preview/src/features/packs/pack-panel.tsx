@@ -149,7 +149,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
     <>
       <div class="packs-frame" data-off={bounds.value ? undefined : ''} />
       <section class="packs-sheet glass" aria-label="Downloads">
-        <details class="packs-menu" data-empty={held.length ? undefined : ''} open={listOpen.value && held.length > 0} onToggle={event => { listOpen.value = (event.currentTarget as HTMLDetailsElement).open; }}>
+        <details class="packs-menu pop" data-empty={held.length ? undefined : ''} open={listOpen.value && held.length > 0} onToggle={event => { listOpen.value = (event.currentTarget as HTMLDetailsElement).open; }}>
           <summary class="packs-tool" aria-label="Downloaded areas" data-tone={stopped ? 'warn' : undefined}>
             <Glyph id="field" width={20} height={20} /><span class="packs-count">{held.length}</span>
             {overall !== null ? <progress class="packs-pass" aria-hidden="true" max={1} value={overall} /> : null}
@@ -321,8 +321,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', resume); packs.dispose(); });
   return {
     toggle: () => show(!open),
-    // The open list closes first.
-    escape: () => { if (!open) return false; if (listOpen.value) listOpen.value = false; else show(false); return true; },
+    // The open list is a popover: the dismiss stack closes it first.
+    escape: () => { if (!open) return false; show(false); return true; },
     sync: () => { void packs.sync(saved()); },
     resume
   };
