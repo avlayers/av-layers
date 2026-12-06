@@ -64,6 +64,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   const groups = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from, onFind]), hits = groups.flatMap(group => group.hits);
   // Re-read when the map's marks change, only while open; a change never reruns the search.
   const marksVersion = open ? siteMarksVersion.value : 0;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `marksVersion` re-reads marks that `onMarks` holds outside React
   const marks = useMemo(() => open ? onMarks() : null, [open, marksVersion, onMarks]);
   const markOf = (hit: SiteHit) => hit.name && marks ? marks.mark(hit) : 0;
   const hourGroup = marks ? groups.find(group => group.hits.some(markOf)) : undefined;
