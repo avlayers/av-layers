@@ -61,6 +61,11 @@ nothing in view shows ↗ in the list; picking it moves the map to its region.
 
 Auto selects the finest available forecast covering the map center and time, falling back to models covering at least 15% of the camera viewport when the center is over water or outside a regional domain, and clamping out-of-range timestamps to the nearest available frame.
 A globe view, or a map without a location, selects GFS immediately without a center sample when that build is available.
+A URL that names no camera, model, site or route opens on the last view the URL
+showed (`av.view.v1`, [stored-view.ts](src/features/navigation/stored-view.ts)),
+and under Auto asks for the catalog and the build Auto showed there at once.
+Locate asks for a coarse and a precise fix together: the first usable one jumps,
+and the precise one moves the map again only for a correction the pilot would see.
 Builds with numeric wind render GPU particles through the in-house
 `WindParticleLayer` (deck.gl/luma.gl transform feedback) and
 WMO/ICAO knot-feathered barbs through `@deck.gl/layers` (`IconLayer`s for the map-plane

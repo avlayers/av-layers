@@ -1,12 +1,24 @@
 import { AUTO_MODEL_ID } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 
-/**
- * The `model` URL parameter when it names a model this page serves, else null. Kept apart from
- * `previewQuery` so the entry chunk, which only needs the model, leaves the layer and theme
- * registries to the app chunk.
- */
+// URL parameters the entry chunk reads. Kept apart from `previewQuery` so the entry leaves the
+// layer and theme registries to the app chunk.
+
+/** A URL parameter as a finite number, or null. */
+export function finiteParam(value: string | null): number | null {
+  if (value === null || value.trim() === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** The `model` URL parameter when it names a model this page serves, else null. */
 export function queryModel(params: URLSearchParams, offline: boolean): string | null {
   const model = params.get('model');
   return model && (model === AUTO_MODEL_ID ? !offline : offline || MODEL_OPTIONS.some(option => option.modelId === model)) ? model : null;
+}
+
+/** The `lat`, `lon` and `z` URL parameters as a camera, or null when any is missing or out of range. */
+export function queryCamera(params: URLSearchParams): { center: [number, number]; zoom: number } | null {
+  const lat = finiteParam(params.get('lat')), lon = finiteParam(params.get('lon')), zoom = finiteParam(params.get('z'));
+  return lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null ? { center: [lon, lat], zoom } : null;
 }
