@@ -172,6 +172,13 @@ describe('SitesChannel', () => {
     channel.refit();
     marks = channel.marksFor();
     expect([marks.validMs, marks.mark(first)]).toEqual([1_000, FIT_ON]);
+    // Once it has verdicts, the new hour replaces them and tells an open list.
+    const before = siteMarksVersion.value;
+    wind = { key, frame: 'f3', validMs: 3_000, sample: () => ({ mps: 4, fromDeg: 0 }) };
+    channel.refit();
+    expect(siteMarksVersion.value).toBeGreaterThan(before);
+    marks = channel.marksFor();
+    expect([marks.validMs, marks.mark(first), marks.mark(second)]).toEqual([3_000, FIT_PLAIN, FIT_ON]);
     channel.update(view({ windVisible: false }));
     marks = channel.marksFor();
     expect([marks.validMs, marks.mark(first)]).toEqual([NaN, FIT_PLAIN]);

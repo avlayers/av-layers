@@ -49,8 +49,8 @@ export interface PreviewCommands {
   prepareSiteSearch(): Promise<boolean>;
   /** Results for `query` measured from the map centre; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
   findSites(query: string, from?: GeoPoint): readonly SiteResultGroup[];
-  /** The map's launch marks, for the search results. */
-  searchMarks(): SearchMarks;
+  /** The map's launch marks for the search results, or null without marks. */
+  searchMarks(): SearchMarks | null;
   /** The user's position for search, or null where the browser gives none. */
   locateForSearch(): Promise<GeoPoint | null>;
   /** Moves the map to `site` and opens its forecast. */

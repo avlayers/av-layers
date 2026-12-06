@@ -2,7 +2,7 @@ import type { GeoPoint, UnitSystem } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
-import { FIT_CROSS, FIT_ON, siteMarksVersion } from './launch-fit';
+import { FIT_CROSS, FIT_ON, LAUNCH_GREEN, siteMarksVersion } from './launch-fit';
 import { formatAway, formatPlace, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
@@ -12,15 +12,15 @@ interface SiteSearchProps {
   readonly onPrepare: () => Promise<boolean>;
   /** Results for `query`; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
   readonly onFind: (query: string, from?: GeoPoint) => readonly SiteResultGroup[];
-  /** The map's launch marks; each row shows its launch's. */
-  readonly onMarks: () => SearchMarks;
+  /** The map's launch marks, each row showing its launch's; null without marks. */
+  readonly onMarks: () => SearchMarks | null;
   /** The user's position, or null where the browser gives none. */
   readonly onLocate: () => Promise<GeoPoint | null>;
   readonly onOpen: (hit: SiteHit) => void;
 }
 
 /** Each mark's style name and words: read after the name by screen readers, and the hover title. */
-const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Good wind' }, [FIT_CROSS]: { name: 'cross', words: 'Possible wind' } };
+const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Crosswind' } };
 
 const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}°`;
 
@@ -61,9 +61,9 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   const typed = query.trim() !== '', from = !typed && mine && typeof mine === 'object' ? mine : undefined;
   const groups = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from]), hits = groups.flatMap(group => group.hits);
   // Re-read when the map's marks change, only while open; a change never reruns the search.
-  const marks = useMemo(() => open ? onMarks() : null, [open, groups, open ? siteMarksVersion.value : 0]);
+  const marks = useMemo(() => open ? onMarks() : null, [open, open ? siteMarksVersion.value : 0]);
   const markOf = (hit: SiteHit) => hit.name && marks ? marks.mark(hit) : 0;
-  const hourGroup = marks?.hour ? groups.find(group => group.hits.some(markOf)) : undefined;
+  const hourGroup = marks ? groups.find(group => group.hits.some(markOf)) : undefined;
   const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);
   const pick = (index: number) => {
     const hit = hits[index];
@@ -103,7 +103,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
               }
             }}
           />
-          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches">
+          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': '#ffffff' }}>
             {groups.map(group => (
               <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, wind ${marks!.hour}` : group.title}>
                 <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span> · wind {marks!.hour}</span> : null}</p>
@@ -115,7 +115,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
                       class="site-result" onPointerMove={() => setActive(index)} onClick={() => pick(index)}
                     >
                       <span class="site-result-name">
-                        {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} at ${marks!.hour}`} aria-hidden="true"><Glyph id="launch" width={12} height={12} /></span> : null}
+                        {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id="launch" width={12} height={12} /></span> : null}
                         {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}{place ? <small>{place}</small> : null}
                       </span>
                       <span class="site-result-away">{formatAway(hit, units)}</span>

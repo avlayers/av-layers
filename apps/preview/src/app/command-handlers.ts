@@ -7,7 +7,6 @@ import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
 import type { Site } from '../features/sites/site-catalog';
-import { FIT_PLAIN } from '../features/sites/launch-fit';
 import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 
@@ -253,8 +252,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       return [{ title: 'Favourites', hits: saved }, { title: 'Recent', hits: recent }, { title: 'Near this view', hits: nearby }].filter(group => group.hits.length);
     },
     searchMarks() {
-      const { validMs, mark } = live.sitesLayer?.marksFor() ?? { validMs: NaN, mark: () => FIT_PLAIN };
-      return { hour: Number.isFinite(validMs) ? zoneClock(validMs, ctx.forecast().timeZone, true) : '', mark };
+      const marks = live.sitesLayer?.marksFor();
+      return marks && Number.isFinite(marks.validMs) ? { hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true), mark: marks.mark } : null;
     },
     locateForSearch: () => new Promise(resolve => {
       if (!navigator.geolocation) { resolve(null); return; }

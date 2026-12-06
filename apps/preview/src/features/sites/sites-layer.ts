@@ -242,8 +242,9 @@ export class SitesChannel implements MapChannel {
     if (changed) siteMarksVersion.value++;
     if (!fresh || wind && !fits.size) return;
     for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
-    if (this.fitFor || fits.size) siteMarksVersion.value++;
+    const marked = this.fitFor || fits.size;
     this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame, validMs: wind.validMs };
+    if (marked) siteMarksVersion.value++;
     for (const [id, fit] of fits) this.write(id, fit);
   };
 

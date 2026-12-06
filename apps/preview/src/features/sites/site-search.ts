@@ -10,7 +10,7 @@ export interface SiteHit extends Site {
   readonly bearing: number;
 }
 
-/** The map's launch marks for the search box: the hour they are for ("Sun 14:00", or '' without marks) and each launch's green mark or plain. */
+/** The map's launch marks for the search box: the hour they are for ("Sun 14:00") and each launch's green mark or plain. */
 export interface SearchMarks { readonly hour: string; mark(site: GeoPoint): LaunchFit }
 
 /** A titled run of results in the search box. */
