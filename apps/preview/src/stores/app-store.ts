@@ -105,6 +105,8 @@ interface NoticeView {
   readonly runAge: string;
   /** Set while the catalog advertises a newer run than the pinned build; offers an update. */
   readonly newRun: string;
+  /** Update is loading the offered run, or it did not load and Update retries. */
+  readonly newRunState: 'offered' | 'loading' | 'retry';
   /** Sky channels not drawing the selected hour, shown on their layer buttons. */
   readonly skyStatus: SkyStatus;
   readonly scaleWidth: number;

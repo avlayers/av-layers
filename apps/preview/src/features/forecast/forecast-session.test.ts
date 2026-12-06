@@ -134,6 +134,23 @@ describe('forecast session', () => {
     expect(test.calls).not.toContain('forecast:{"build":null,"selectedFrame":null}');
   });
 
+  it('updates Auto to a later run but never back to an older run of the model shown', async () => {
+    const test = harness();
+    const shown = test.builds[0]!, older = build('20261029T000000Z-00000000-0000-4000-8000-000000000001'), later = build('20261030T060000Z-00000000-0000-4000-8000-000000000002');
+    (older.manifest as { cycle: string }).cycle = '2026-10-29T18:00:00.000Z';
+    (later.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
+    mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: shown, frame: shown.manifest.frames[0]! });
+    await test.session.load('auto');
+    mocks.resolveAutoBuild.mockResolvedValueOnce({ build: older, frame: older.manifest.frames[0]! });
+    test.calls.length = 0;
+    await test.session.updateRun();
+    expect(test.session.build).toBe(shown);
+    expect(test.calls.at(-1)).toBe('notices:{"newRun":"","newRunState":"offered"}');
+    mocks.resolveAutoBuild.mockResolvedValueOnce({ build: later, frame: later.manifest.frames[0]! });
+    await test.session.updateRun();
+    expect(test.session.build).toBe(later);
+  });
+
   it('suspends a pending discovery and resumes it', async () => {
     const test = harness();
     test.latest.mockImplementationOnce(() => new Promise(() => undefined));
@@ -156,31 +173,50 @@ describe('forecast session', () => {
       expect(test.catalog).not.toHaveBeenCalled();
       later();
       await test.session.checkNewRun();
-      expect(test.calls).toContain('notices:{"newRun":"New gfs run"}');
+      expect(test.calls).toContain('notices:{"newRun":"New GFS run","newRunState":"offered"}');
       expect(test.session.build).toBe(pinned);
       await test.session.checkNewRun();
       expect(test.catalog).toHaveBeenCalledTimes(1);
 
-      // A latest pointer that still lags keeps the pinned build and clears the offer until the next check.
+      // A latest pointer that still lags keeps the pinned build and says so, offering Update again.
       test.calls.length = 0;
       await test.session.updateRun();
       expect(test.session.build).toBe(pinned);
-      expect(test.calls).toContain('notices:{"newRun":""}');
+      expect(test.calls).toEqual(expect.arrayContaining(['notices:{"newRunState":"loading"}', 'notices:{"newRun":"New GFS run not ready","newRunState":"retry"}']));
 
       test.latest.mockResolvedValueOnce(newer);
       test.calls.length = 0;
       await test.session.updateRun();
       expect(test.session.build).toBe(newer);
       expect(test.calls).not.toContain('forecast:{"build":null,"selectedFrame":null}');
+      expect(test.calls.at(-1)).not.toMatch(/"newRun":"[^"]/);
       later();
       test.calls.length = 0;
       await test.session.checkNewRun();
       expect(test.catalog).toHaveBeenCalledTimes(2);
-      expect(test.calls.some(call => call.includes('"newRun":"A newer'))).toBe(false);
+      expect(test.calls).toContain('notices:{"newRun":"","newRunState":"offered"}');
     } finally { vi.useRealTimers(); }
   });
 
-  it('offers a same-cycle correction of the pinned build as an updated run, and nothing for the build it holds', async () => {
+  it('never steps back: an older run from the catalog or latest (such as one held on the device) is neither offered nor loaded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const test = harness(), later = () => vi.setSystemTime(Date.now() + 5 * 60_000);
+      const shown = build('20261030T120000Z-00000000-0000-4000-8000-000000000012'), older = build('20261030T060000Z-00000000-0000-4000-8000-000000000006');
+      (shown.manifest as { cycle: string }).cycle = '2026-10-30T12:00:00.000Z';
+      (older.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
+      test.latest.mockResolvedValueOnce(shown);
+      await test.session.load('gfs');
+      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: older.manifest.cycle, latestBuildId: older.manifest.buildId }]);
+      later(); await test.session.checkNewRun();
+      expect(test.calls).not.toContainEqual(expect.stringMatching(/"newRun":"[^"]/));
+      test.latest.mockResolvedValueOnce(older);
+      await test.session.updateRun();
+      expect(test.session.build).toBe(shown);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('offers a later build of the same cycle as an updated run, and nothing for the build it holds', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const test = harness(), later = () => vi.setSystemTime(Date.now() + 5 * 60_000);
@@ -188,10 +224,10 @@ describe('forecast session', () => {
       const pinned = test.builds[0]!.manifest;
       test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: pinned.cycle, latestBuildId: pinned.buildId }]);
       later(); await test.session.checkNewRun();
-      expect(test.calls.some(call => /"newRun":"[^"]/.test(call))).toBe(false);
-      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: pinned.cycle, latestBuildId: '20261030T060000Z-00000000-0000-4000-8000-000000000010' }]);
+      expect(test.calls).not.toContainEqual(expect.stringMatching(/"newRun":"[^"]/));
+      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: pinned.cycle, latestBuildId: '99991231T000000Z-00000000-0000-4000-8000-000000000010' }]);
       later(); await test.session.checkNewRun();
-      expect(test.calls).toContain('notices:{"newRun":"Updated gfs run"}');
+      expect(test.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
     } finally { vi.useRealTimers(); }
   });
 });
