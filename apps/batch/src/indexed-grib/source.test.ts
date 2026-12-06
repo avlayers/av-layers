@@ -12,7 +12,7 @@ import { IndexedGribError } from './errors.ts';
 import { indexedGribCurrentSpecs, indexedGribPressureSpecs, indexedGribSurfaceSpecs } from './fields.ts';
 import { admitIndexedGribRun, discoverIndexedGribRun } from './discover.ts';
 import { indexedGribWindowStart, readIndexedGribStatisticalInterval, recoverTrailingWindow } from './intervals.ts';
-import { IndexedGribTransport, selectIndexedGribRecord, selectUniqueRecord, type IndexResult } from './transport.ts';
+import { IndexedGribTransport, parseNoaaIndex, selectIndexedGribRecord, type IndexResult } from './transport.ts';
 import { compactIndexedGribSamples, IndexedGribFieldSampler } from './sampling.ts';
 import { indexedSource } from './source.js';
 
@@ -382,7 +382,7 @@ describe('verified GFS duplicate selection', () => {
     const lines = Array.from({ length: count }, (_, i) => `${i + 1}:${i * length}:d=2026103000:APCP:surface:0-6 hour acc fcst:`);
     if (sentinel) lines.push(`${count + 1}:${count * length}:d=2026103000:DUMMY:surface:other:`);
     const text = lines.join('\n');
-    return { text, records: parseIdx(text), asset: { url: 'https://example.test/a.idx', range: null, sha256: '', size: text.length, file: null } };
+    return { records: parseNoaaIndex(text, '2026103000', 'https://example.test/a.idx'), asset: { url: 'https://example.test/a.idx', range: null, sha256: '', size: text.length, file: null } };
   };
   const fetchMessages = (messages: Buffer[], mode?: 'truncated' | 'range' | 'status'): typeof fetch => async (_input, init) => {
     const range = new Headers(init?.headers).get('range')!;
@@ -410,8 +410,6 @@ describe('verified GFS duplicate selection', () => {
     const index = indexFor(1);
     expect((await selectIndexedGribRecord(transport, 'https://example.test/a', index, spec)).selected.record.offset).toBe(0);
     expect(transport.stats.networkRequests).toBe(0);
-    const duplicate = indexFor(2);
-    expect(() => selectUniqueRecord(duplicate.records, duplicate.text, spec)).toThrow(/Ambiguous/);
   });
 
   it('refuses different packing encodings of numerically identical fields', async () => {
@@ -447,7 +445,7 @@ describe('verified GFS duplicate selection', () => {
   it('rejects conflicting lengths, unbounded records, and excessive duplicates before fetching', async () => {
     const transport = new IndexedGribTransport({ fetchImpl: async () => { throw new Error('unexpected fetch'); } });
     const unequal = indexFor(2);
-    unequal.records[1]!.length = 25;
+    unequal.records[1]!.record.length = 25;
     await expect(selectIndexedGribRecord(transport, 'https://example.test/a', unequal, spec)).rejects.toMatchObject({ code: 'record-ambiguous' });
     await expect(selectIndexedGribRecord(transport, 'https://example.test/a', indexFor(2, 24, false), spec)).rejects.toMatchObject({ code: 'record-missing' });
     await expect(selectIndexedGribRecord(transport, 'https://example.test/a', indexFor(9), spec)).rejects.toMatchObject({ code: 'record-ambiguous' });
@@ -471,17 +469,21 @@ describe('verified GFS duplicate selection', () => {
 });
 
 describe('GFS idx and PDT admission', () => {
-  it('rejects the unbounded last record while accepting its bounded predecessor', () => {
-    const text = '1:0:d=2026080612:TMP:850 mb:6 hour fcst:\n2:100:d=2026080612:HGT:850 mb:6 hour fcst:', records = parseIdx(text);
+  const offline = new IndexedGribTransport({ fetchImpl: async () => { throw new Error('unexpected fetch'); } });
+  const select = (text: string, spec: { key: string; variable: string; level: string; forecast: string }) => selectIndexedGribRecord(offline, 'https://example.test/a',
+    { records: parseNoaaIndex(text, '2026080612', 'https://example.test/a.idx'), asset: { url: 'https://example.test/a.idx', range: null, sha256: '', size: text.length, file: null } }, spec);
+
+  it('rejects the unbounded last record while accepting its bounded predecessor', async () => {
+    const text = '1:0:d=2026080612:TMP:850 mb:6 hour fcst:\n2:100:d=2026080612:HGT:850 mb:6 hour fcst:';
     const spec = { key: '850.tmp', variable: 'TMP', level: '850 mb', forecast: '6 hour fcst' };
-    expect(selectUniqueRecord(records, text, spec).record.length).toBe(100);
-    expect(() => selectUniqueRecord(records, text, { ...spec, key: '850.hgt', variable: 'HGT' })).toThrow(/unsupported byte range/);
+    expect((await select(text, spec)).selected).toMatchObject({ record: { length: 100 }, line: text.split('\n')[0], indexLine: 1 });
+    await expect(select(text, { ...spec, key: '850.hgt', variable: 'HGT' })).rejects.toThrow(/unsupported byte range/);
+    await expect(select(text, { ...spec, key: '850.ugrd', variable: 'UGRD' })).rejects.toMatchObject({ code: 'record-missing' });
   });
 
-  it('rejects duplicate idx identities instead of skipping them', () => {
+  it('rejects duplicate idx identities instead of skipping them', async () => {
     const text = '1:0:d=2026080612:APCP:surface:0-3 hour acc fcst:\n2:100:d=2026080612:APCP:surface:0-3 hour acc fcst:';
-    expect(() => selectUniqueRecord(parseIdx(text), text, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '0-3 hour acc fcst' }))
-      .toThrow(/Ambiguous/);
+    await expect(select(text, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '0-3 hour acc fcst' })).rejects.toMatchObject({ code: 'record-missing' });
   });
 
   it('rejects a discrete PDT 4.8 increment', async () => {
