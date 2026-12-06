@@ -154,7 +154,7 @@ function pointSelect(id: string): void {
 }
 
 let started: ReturnType<typeof createPreviewApp> | null = null;
-afterEach(() => { started?.dispose(); started = null; vi.unstubAllGlobals(); });
+afterEach(() => { started?.dispose(); started = null; });
 
 /** Polls every millisecond: the default 50 ms interval dominated this file's run time. */
 const until = (check: () => void) => vi.waitFor(check, { interval: 1 });

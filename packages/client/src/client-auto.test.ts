@@ -13,7 +13,7 @@ const nz = autoBuild('wrf-nz-3km', REGION_B_BOUNDS, [1, 18, 36]);
 const models = [autoCatalogRow(global.manifest, 27_800), autoCatalogRow(regional.manifest, 6500), autoCatalogRow(regionA.manifest, 3000),
   autoCatalogRow(fine.manifest, 1000), autoCatalogRow(nz.manifest, 3000)];
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); });
 
 it('ranks live coverage by spacing within both advertised time bounds', () => {
   const select = (point: typeof REGION_A_POINT, hour: number, rows = models) => selectBestCatalogModel({ ...point, models: rows,

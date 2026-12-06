@@ -11,7 +11,7 @@ import { apiRequest, bodyOf, fetchApi, gate, limiter, rangeCalls, sha256Hex, sto
 import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 function nativeValue(layer: LayerId, _frame: number, x: number): number | null {
   const values: Partial<Record<LayerId, number>> = {

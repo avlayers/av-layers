@@ -50,7 +50,7 @@ async function withBackoff<T>(start: () => Promise<T>): Promise<T> {
   if (!result.ok) throw result.error;
   return result.value;
 }
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); });
 
 it('uses S3 If-Match and validates the pinned object length and range response', async () => {
   const input = { etag: '"aa"', bytes: 17 }, key = 'upstream/test/20261105/00/data.grib2', range = { offset: 5, length: 3 };

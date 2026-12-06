@@ -1,7 +1,7 @@
 import { INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures.js';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, expectedTiles, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_NO_LIFT, type CoverageMask, type LayerId } from '@av/contracts';
 import { openArchive } from './archive-reader.js';
 import { BUILD_BUDGETS } from './capacity.js';
@@ -13,7 +13,6 @@ import { loadBundledFineCoverage, wholeDomainPlan } from './whole-domain/coverag
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
 const tempRoot = temporaryRoots();
-afterEach(() => { vi.restoreAllMocks(); });
 
 const cachedFine = new Map<string, ReturnType<typeof loadBundledFineCoverage>>();
 function sharedFineCoverage(product: typeof INDEXED_PRODUCT) {

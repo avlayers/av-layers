@@ -187,7 +187,7 @@ beforeEach(() => {
   cache = new MemoryCache();
   vi.stubGlobal('caches', { default: cache });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('read-only worker', () => {
   it('serves configured real fine coverages concurrently and reuses warm sparse masks', async () => {

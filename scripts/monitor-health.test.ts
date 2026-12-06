@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS, getProduct } from '@av/contracts/models';
 import { type ProductDefinition, type ManifestV5 } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
@@ -27,7 +27,6 @@ function observe(manifest: ManifestV5, now: number, during?: (options: ProbeOpti
   return monitor('https://api.example', manifest.model);
 }
 const text = (result: { findings: string[] }) => result.findings.join(';');
-afterEach(() => vi.restoreAllMocks());
 
 it('keeps identity and expiry findings when a later serving probe fails', async () => {
   const manifest = fixture(); manifest.expiresAt = new Date(0).toISOString();

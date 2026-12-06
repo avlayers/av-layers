@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { FIELD_CHUNK_BYTES, WIND_FINE_CELL_BYTES, fieldLevelOffsets, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
@@ -6,7 +6,6 @@ import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
 import { FieldMapSource, fieldValue } from './client-field-map.ts';
 import { WindDataCache } from './client-wind.ts';
 
-afterEach(() => { vi.restoreAllMocks(); });
 
 const native: Grid = { kind: 'regular-latlon', width: 128, height: 64, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
 const fine: Grid = { ...native, width: 512, height: 256, dx: 0.25, dy: 0.25 };

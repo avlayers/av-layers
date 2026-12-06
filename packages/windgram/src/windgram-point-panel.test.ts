@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { disposePointWindgram, renderPointWindgram, type PointCompareView } from './point-windgram.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { resolveStitchedDayWindow } from './point-view-mode.ts';
@@ -9,7 +9,6 @@ import { hourSampling } from './windgram-sampling.ts';
 import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
 import { add, dayView, fakeDocument, forecastOf, level, merged, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
-afterEach(() => vi.unstubAllGlobals());
 
 const keyHost = (el: FakeElement) => (key: string) => el.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
 

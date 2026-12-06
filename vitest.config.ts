@@ -13,6 +13,10 @@ export default defineConfig({
   test: {
     css: { include: [/\?inline$/] },
     testTimeout: 30_000,
+    // Every test starts from real globals, env and spies.
+    unstubGlobals: true,
+    unstubEnvs: true,
+    restoreMocks: true,
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
       { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration] } },

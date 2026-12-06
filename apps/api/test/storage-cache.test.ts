@@ -19,7 +19,7 @@ class StorageCache {
 }
 let cache: StorageCache;
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new StorageCache(); vi.stubGlobal('caches', { default: cache }); });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 function context(origin = 'https://api.test') {
   const pending: Promise<unknown>[] = [];
   const ctx: WaitContext = { cacheOrigin: origin, metrics: requestMetrics(), waitUntil(promise) { pending.push(promise); } };

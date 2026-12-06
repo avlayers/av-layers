@@ -26,7 +26,7 @@ class EdgeCache {
 }
 let cache: EdgeCache;
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new EdgeCache(); vi.stubGlobal('caches', { default: cache }); });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 async function call(fixture: Fixture, path: string, options: { app?: ReturnType<typeof createApp>; cache?: 'off'; method?: string; deploymentId?: string } = {}): Promise<Response> {
   const owners = waitContext(), env = workerEnv(fixture.bucket, { AV_RESPONSE_CACHE: options.cache, AV_DEPLOYMENT_ID: options.deploymentId });

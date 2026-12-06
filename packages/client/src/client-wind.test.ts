@@ -137,7 +137,7 @@ function seedDescriptor(cache: WindDataCache, pinned: ReturnType<typeof build>, 
 const sources: WindDataSource[] = [];
 /** A source on the test API, disposed after the test. */
 const src = (options?: ConstructorParameters<typeof WindDataSource>[1]) => { const source = new WindDataSource(API, options); sources.push(source); return source; };
-afterEach(() => { for (const source of sources.splice(0)) source.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { for (const source of sources.splice(0)) source.dispose(); vi.useRealTimers(); });
 
 it('reads one shared layout for background frames, never waits on it in the foreground, and falls back when a build has none', async () => {
   const pinned = build(), [first, second] = pinned.manifest.frames.map(item => item.id) as [string, string];

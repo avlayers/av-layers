@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mountWindgram } from './windgram-dom.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
@@ -6,7 +6,6 @@ import { FakeElement, fixture, point } from './windgram-test-fixture.ts';
 import { add, dataNodes, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 
-afterEach(() => vi.unstubAllGlobals());
 
 describe('Windgram interaction', () => {
   it('snaps magnetically within 16px of Top of Lift, glides freely beyond 16px, and re-snaps via snapToTol', () => {

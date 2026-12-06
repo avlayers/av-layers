@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
+import { beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { canonicalGridJson, createSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
@@ -67,7 +67,6 @@ beforeEach(() => {
   fake.readLocal.mockImplementation(async () => Buffer.from(JSON.stringify(manifest)));
   fake.identity.mockImplementation(async () => ({ recipe: { hash: manifest.recipe.hash } }));
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 const quiet = (level: 'log' | 'error') => vi.spyOn(console, level).mockImplementation(() => {});
 const none = (...calls: Mock[]) => { for (const call of calls) expect(call).not.toHaveBeenCalled(); };

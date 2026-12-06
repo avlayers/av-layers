@@ -29,7 +29,6 @@ async function buildReceiptFixture() {
 let receiptFixture: Awaited<ReturnType<typeof buildReceiptFixture>>;
 beforeAll(async () => { receiptFixture = await buildReceiptFixture(); }, 60_000);
 afterEach(cleanupTemporaryRoots);
-afterEach(() => { vi.restoreAllMocks(); });
 afterAll(async () => { if (sealedRoot) await rm(sealedRoot, { recursive: true, force: true }); });
 
 it('uses persisted upload receipts and hashes when the record is missing', async () => {

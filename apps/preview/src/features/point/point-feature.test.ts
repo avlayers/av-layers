@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { GeoPoint, PinnedBuild, PointSeriesContext } from '@av/client';
 import { formatSitePlaceTime } from '@av/client/timezone';
@@ -9,7 +9,6 @@ vi.mock('../lazy', () => ({ createPointSession: lazy.createPointSession }));
 import { createPointFeature, type PointWind } from './point-feature';
 
 const point: GeoPoint = { lat: 40, lon: -100 };
-afterEach(() => vi.unstubAllGlobals());
 
 function expectedStamp(build: PinnedBuild, frame: string, target: GeoPoint = point): string {
   const validTime = build.manifest.frames.find(candidate => candidate.id === frame)!.validTime;

@@ -8,7 +8,7 @@ import { gate, rangeCalls, sha256Hex } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 type Fixture = ReturnType<typeof createV5Fixture>;
 function batch(fixture: Fixture, points: string, selection = '', signal?: AbortSignal) {
