@@ -145,7 +145,7 @@ export function RouteStrip(props: StripProps) {
           <SizeButton sheet={sheet} onSheet={actions.sheet} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
-            <div class="route-pop">
+            <div class="route-pop pop-body">
               <Speed kmh={props.speedKmh} units={units} onSpeed={actions.speed} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
@@ -182,7 +182,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
     <div class="route-hours" role="group" aria-label="Start time" data-stale={stale ? '' : undefined}>
       <details class="pop route-day">
         <summary class="route-day-button" title="Day">{day ? WEEKDAYS[day.weekday] : '…'}</summary>
-        <div class="route-day-pop">
+        <div class="route-day-pop pop-body">
           {hours.days.map(item => (
             <button key={item.key} type="button" aria-pressed={item === day} data-dismiss onClick={() => onStart(item.frame)}>{WEEKDAYS[item.weekday]}</button>
           ))}
@@ -217,7 +217,7 @@ function Download({ actions }: { actions: RouteActions }) {
   return (
     <details class="pop route-menu" onToggle={opened}>
       <summary class="route-tool" aria-label="Download or share" title="Download"><Glyph id="download" width={18} height={18} /></summary>
-      <div class="route-pop">
+      <div class="route-pop pop-body">
         <div class="route-row" role="group" aria-label="Download">
           {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
             <button key={format} type="button" title={`Download .${format}`} data-dismiss onClick={() => void saveAs(format, actions)}>{`.${format}`}</button>

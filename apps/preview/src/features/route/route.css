@@ -1,7 +1,7 @@
 @layer features {
 /* The route strip: above the dock on a desktop, above the Field row on a phone; nothing under it moves. */
 .route-strip {
-  position: absolute; z-index: 3;
+  position: absolute; z-index: var(--av-z-chrome);
   left: 50%; transform: translateX(-50%);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
   width: min(820px, calc(100% - 16px));
@@ -10,6 +10,7 @@
   background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
   color: var(--av-text); font-size: 12px;
 }
+.route-strip:has([open]) { z-index: var(--av-z-open); }
 @media (max-width: 760px) {
   .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); width: calc(100% - 16px); border-radius: 11px; }
 }
@@ -38,9 +39,8 @@
 @media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-hover); } }
 .route-menu { position: relative; }
 .route-pop {
-  position: absolute; z-index: 9; right: 0; bottom: calc(100% + 8px);
-  display: flex; flex-direction: column; min-width: 256px; max-height: min(75vh, 520px); overflow-y: auto; padding: 6px;
-  border: 1px solid var(--av-border); border-radius: 10px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
+  right: 0; bottom: calc(100% + 8px);
+  display: flex; flex-direction: column; min-width: 256px; max-height: min(520px, calc(100dvh - var(--dock-clearance, 0px) - 140px)); padding: 6px;
 }
 .route-pop > button, .route-pop-action {
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px;
@@ -141,8 +141,7 @@
 }
 .route-day-button::-webkit-details-marker { display: none; }
 .route-day-pop {
-  position: absolute; z-index: 9; left: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; min-width: 72px; padding: 4px;
-  border: 1px solid var(--av-border); border-radius: 10px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
+  left: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; min-width: 72px; max-height: min(320px, 50dvh); padding: 4px;
 }
 .route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: 650 13px/1 var(--av-font-sans); text-align: left; cursor: pointer; }
 .route-day-pop > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }

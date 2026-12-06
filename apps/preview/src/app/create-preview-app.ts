@@ -1,6 +1,6 @@
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
-import { publishDockClearance } from '../features/controls/dock-clearance';
+import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { createMap, createMapCamera } from '../features/map/map-controller';
@@ -285,7 +285,7 @@ export function createPreviewApp(options: {
 
     const signal = ctx.lifecycle.signal;
     const popovers = createDismissStack(document, signal);
-    publishDockClearance(root, signal);
+    publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
       point: { isOpen: point.isOpen, back: () => point.back() },

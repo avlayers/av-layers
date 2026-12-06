@@ -117,7 +117,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
         <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
           <Glyph id="more" width={18} height={4} />
         </summary>
-        <div class="more-pop glass" role="group" aria-label="More overlays and settings">
+        <div class="more-pop pop-body" role="group" aria-label="More overlays and settings">
           {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
           {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
           {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, convergenceIdle ?? (available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION), () => commands.setTerrainWave(!intent.terrainWave))}

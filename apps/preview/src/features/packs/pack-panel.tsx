@@ -154,7 +154,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
             <Glyph id="field" width={20} height={20} /><span class="packs-count">{held.length}</span>
             {overall !== null ? <progress class="packs-pass" aria-hidden="true" max={1} value={overall} /> : null}
           </summary>
-          <div class="packs-pop">
+          <div class="packs-pop pop-body">
             <ul class="packs-list">
               {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => (
                 <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>

@@ -75,7 +75,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
         <Glyph id="search" width={18} height={18} />
       </button>
       {open ? (
-        <div id="site-search-panel" class="site-search-panel glass">
+        <div id="site-search-panel" class="site-search-panel pop-body">
           <input
             ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"

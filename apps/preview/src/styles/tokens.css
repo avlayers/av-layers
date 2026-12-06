@@ -68,6 +68,16 @@
   --av-weight-strong: 700;
   --av-disabled: 0.45;
   --av-hit: 44px;
+  /*
+   * Stacking over the map, lowest first: chrome (top bar, right column, dock, route and download sheets), the point
+   * card, toasts, then chrome holding an open popover or hover card, whose body sits at `pop` inside it. So an open
+   * popover is never under the card or a toast, and a toast never under the card.
+   */
+  --av-z-chrome: 3;
+  --av-z-card: 6;
+  --av-z-toast: 7;
+  --av-z-open: 8;
+  --av-z-pop: 9;
 
   /* @av/windgram chrome, mapped onto the tokens above. */
   /* The Windgram's frame (its stable-air colour): the route profile's placeholder before the ground lands. */

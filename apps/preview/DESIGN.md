@@ -45,7 +45,7 @@ islands write the same markup. A primitive lands with its first caller.
 |---|---|---|---|
 | Glyph | `svg.glyph` from [`ui/glyphs.ts`](src/ui/glyphs.ts) | `width`, `height` | `aria-hidden` |
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
-| Popover | `details.pop` > `summary` + body | view places the body | `open` |
+| Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into; the wind slider brings its own surface | `open` |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
 | Pill | `span.pill` | — | `hidden` |
 
@@ -100,6 +100,12 @@ Document `keydown` and `pointerdown` listeners live only there and in
 [`app/shortcuts.ts`](src/app/shortcuts.ts), which also hands the open route
 planner its undo and delete keys.
 
+Stacking follows the `--av-z-*` ladder in
+[`tokens.css`](src/styles/tokens.css); chrome holding an open popover rises
+with `:has([open])`. Chrome keeps clear of the right column with
+`--rail-inset` and `--rail-clearance`, and of the dock with
+`--dock-clearance`.
+
 ## Models, views, commands
 
 - A model (`*-model.ts`) is pure and tested in Node: labels, lists, notes.
@@ -150,5 +156,5 @@ owns the rule and `pnpm lint` enforces its common patterns.
 ## Targets
 
 - Selector specificity at most `0,2,0`.
-- `font-size` (87 declarations), `border-radius` (76), `z-index` (45) and
+- `font-size` (87 declarations), `border-radius` (76), `z-index` (48) and
   transition durations (14) through `var(`; most values have one reader.
