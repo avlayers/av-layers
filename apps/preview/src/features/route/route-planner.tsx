@@ -17,6 +17,7 @@ import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
+import { readStored, writeStored } from '../../platform/storage';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;
@@ -32,17 +33,14 @@ const RECENT_NAME_M = 3000;
 /** Performance-timeline marks for the route's loads. */
 const mark = (name: 'av:route-profile' | 'av:route-hours' | 'av:route-winds') => { try { performance.mark(name); } catch { /* no timeline */ } };
 
-/** The saved value at `key`, or null where storage is blocked; a blocked write keeps the value for this visit only. */
-const stored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
-const store = (key: string, value: string): void => { try { localStorage.setItem(key, value); } catch { /* this visit only */ } };
 
-const readSpeed = (): number => { const value = Number(stored(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; };
+const readSpeed = (): number => { const value = Number(readStored(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; };
 
 const readRecent = (): string[] => {
-  try { const value: unknown = JSON.parse(stored(RECENT_KEY) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
+  try { const value: unknown = JSON.parse(readStored(RECENT_KEY) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
 };
 
-const readSheet = (): Sheet => { const value = stored(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; };
+const readSheet = (): Sheet => { const value = readStored(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; };
 /** A leg wind under this shows no arrow. */
 const CALM_MPS = 2;
 /** Export waits this long for ground heights, then sends the route without them. */
@@ -141,11 +139,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     fit() { fitRoute(host.map, points.value); },
     sheet(next: Sheet) {
       sheet.value = next; stepped = null;
-      store(SHEET_KEY, next);
+      writeStored(SHEET_KEY, next);
     },
     speed(kmh: number) {
       speedKmh.value = Math.max(5, Math.min(80, Math.round(kmh * 10) / 10));
-      store(SPEED_KEY, String(speedKmh.value));
+      writeStored(SPEED_KEY, String(speedKmh.value));
     },
     scrub(atM: number | null) {
       // One map update per frame however fast the finger moves.
@@ -167,10 +165,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     async waypoints() {
       const p = points.value, ready = profile.value?.points === p ? profile.value.turnpointGround : null;
       // Ground heights already loaded, or what arrives in time; a slow connection sends the route without them.
-      const controller = new AbortController(), timer = setTimeout(() => controller.abort(), GROUND_WAIT_MS);
-      const ground = ready ?? groundAlong(p, controller.signal).catch(() => p.map(() => NaN));
+      const ground = ready ?? groundAlong(p, AbortSignal.timeout(GROUND_WAIT_MS)).catch(() => p.map(() => NaN));
       const [heights, module] = await Promise.all([ground, import('./route-export')]);
-      clearTimeout(timer);
       return module.waypoints(p, Array.from(heights));
     }
   };
@@ -454,14 +450,14 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   /** The route on screen is the one the URL carries and the Route button reopens. */
   function remember(points: readonly Turnpoint[]): void {
     encodedNow = encodeRoute(points);
-    store(SAVED_KEY, encodedNow);
+    writeStored(SAVED_KEY, encodedNow);
   }
 
   function close(): void {
     settling();
     if (!planner) return;
     // The route closing joins the recent ones in ⋯.
-    if (encodedNow) store(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now())));
+    if (encodedNow) writeStored(RECENT_KEY, JSON.stringify(withRecent(readRecent(), encodedNow, Date.now())));
     ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
     planner.destroy();
     planner = null; encodedNow = null;
@@ -472,7 +468,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     toggle() {
       if (planner) { close(); ops.writeUrl('push'); return; }
       // The last route comes back only where the map already shows it: the button never moves the map.
-      const map = ctx.live.map, kept = stored(SAVED_KEY), last = kept ? decodeRoute(kept) : null;
+      const map = ctx.live.map, kept = readStored(SAVED_KEY), last = kept ? decodeRoute(kept) : null;
       open(map && last && inView(map, last) ? last : null, false, true);
       ops.writeUrl('push');
     },

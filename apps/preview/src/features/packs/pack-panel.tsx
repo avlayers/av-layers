@@ -13,6 +13,7 @@ import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs
 import { decodeRoute, ROUTE_KEY } from '../route/route-model';
 import { constrainedNetwork } from '../../platform/network';
 import './packs.css';
+import { readStored } from '../../platform/storage';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
 const MAX_SIDE_KM = 250, KM_PER_DEGREE = 111.2;
@@ -219,7 +220,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const saved = (): SavedPlaces => {
     const { saved: launches, recent } = deps.launches();
     let route: SavedPlaces['route'] = null;
-    try { const kept = localStorage.getItem(ROUTE_KEY); route = kept ? decodeRoute(kept) : null; } catch { /* private mode */ }
+    try { const kept = readStored(ROUTE_KEY); route = kept ? decodeRoute(kept) : null; } catch { /* a stale encoding */ }
     return { launches, recent, route };
   };
   /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */

@@ -150,7 +150,7 @@ export class RouteEditor implements MapChannel {
     if (this.selectedIndex === null) return;
     const doc = this.container.ownerDocument, bubble = doc.createElement('div');
     bubble.className = 'route-bubble';
-    bubble.setAttribute('role', 'toolbar');
+    bubble.setAttribute('role', 'group');
     bubble.setAttribute('aria-label', 'Turnpoint');
     bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
       + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');

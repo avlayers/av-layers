@@ -22,6 +22,19 @@ export function traceMark(name: TraceMark, detail: TraceDetail): void {
   if (name === 'av:uploaded' && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => traceMark('av:painted', detail)));
 }
 
+/** Resolves once the first forecast is on screen (`av:presented`, marked before or after the call), or after `timeoutMs`; never after `signal` aborts. */
+export function whenPresented(signal?: AbortSignal, timeoutMs?: number): Promise<void> {
+  return new Promise(resolve => {
+    const stop = () => { observer.disconnect(); clearTimeout(timer); };
+    const done = () => { stop(); resolve(); };
+    const observer = new PerformanceObserver(list => { if (list.getEntriesByName('av:presented').length) done(); });
+    const timer = timeoutMs === undefined ? undefined : setTimeout(done, timeoutMs);
+    signal?.addEventListener('abort', stop, { once: true });
+    // A browser that does not replay the mark to a late observer is answered from the timeline.
+    if (performance.getEntriesByName('av:presented').length) done(); else observer.observe({ type: 'mark', buffered: true });
+  });
+}
+
 interface TracedSelection { build: { manifest: { buildId: string } }; layer: string; frame: string }
 
 /** Marks each readiness stage once per selection and view; `av:presented` lands on the first `idle()` after `av:uploaded`. */

@@ -134,10 +134,7 @@ export function createPacks(env: Environment): Packs {
 
   /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
   async function syncOne(id: string, outer: AbortSignal): Promise<boolean> {
-    const deps = { ...env, store: await open() }, controller = current = new AbortController(), { signal } = controller;
-    const abort = () => controller.abort();
-    outer.addEventListener('abort', abort, { once: true });
-    if (outer.aborted) abort();
+    const deps = { ...env, store: await open() }, controller = current = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
     patch({ active: { id, done: 0, total: 0 } });
     try {
       let shown = 0;
@@ -155,7 +152,7 @@ export function createPacks(env: Environment): Packs {
       if (signal.aborted || (error instanceof Error && error.name === 'PackChangedError')) return true;
       patch({ failed: error instanceof PackQuotaError ? 'full' : 'network' });
       return false;
-    } finally { outer.removeEventListener('abort', abort); current = null; }
+    } finally { current = null; }
     return true;
   }
   const estimate = createEstimator(env);

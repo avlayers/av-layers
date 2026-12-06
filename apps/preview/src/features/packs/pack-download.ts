@@ -441,24 +441,20 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   // Forecast hours arrive in order, whatever their kind.
   work.push(...timed.sort((a, b) => a.at - b.at));
   // The first failure of either stops both at once, and is the one thrown.
-  const both = new AbortController(), stop = () => both.abort(signal.reason), taken = new Set<unknown>();
+  const failed = new AbortController(), both = AbortSignal.any([signal, failed.signal]), taken = new Set<unknown>();
   let failure: { error: unknown } | undefined;
   const run = async (item: typeof work[number], lane: AbortSignal) => {
     // The planner's data is offered to two pools: each piece runs once.
     if (taken.has(item)) return;
     taken.add(item);
-    try { await item.run(lane); } catch (error) { failure ??= { error }; both.abort(); throw error; }
+    try { await item.run(lane); } catch (error) { failure ??= { error }; failed.abort(); throw error; }
     for (let count = item.steps; count > 0; count--) step();
   };
   const lanes = { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) };
-  signal.addEventListener('abort', stop);
-  if (signal.aborted) stop();
-  try {
-    // Once the forecast hours are stored their lanes take what is left of the planner's data, so it never holds a run back.
-    await Promise.allSettled([pool(work, lanes, both.signal, run).then(() => pool(beside, lanes, both.signal, run)), pool(beside, EXTRA_LANES, both.signal, run)]);
-    signal.throwIfAborted();
-    if (failure) throw failure.error;
-  } finally { signal.removeEventListener('abort', stop); }
+  // Once the forecast hours are stored their lanes take what is left of the planner's data, so it never holds a run back.
+  await Promise.allSettled([pool(work, lanes, both, run).then(() => pool(beside, lanes, both, run)), pool(beside, EXTRA_LANES, both, run)]);
+  signal.throwIfAborted();
+  if (failure) throw failure.error;
 }
 
 /** Deletes the stored map files that `needed` does not name by key, under whichever address each is stored. The basemap document stays. */
@@ -573,11 +569,9 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     const step = () => { done++; onProgress({ done, total }); };
     onProgress({ done, total });
     // The basemap downloads beside the forecasts: its failure waits until they are stored, and theirs stops it.
-    const beside = new AbortController(), stop = () => beside.abort(signal.reason);
-    signal.addEventListener('abort', stop);
-    if (signal.aborted) stop();
+    const beside = new AbortController();
     let pointsMissed = false;
-    const basemap = assets?.basemap(step, beside.signal).then(() => undefined, (error: unknown) => error);
+    const basemap = assets?.basemap(step, AbortSignal.any([signal, beside.signal])).then(() => undefined, (error: unknown) => error);
     try {
       for (const plan of plans) {
         await downloadBuild(deps, plan, signal, step);
@@ -602,7 +596,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       // A full device is the failure to show, whichever download met it.
       const held = await basemap;
       throw held instanceof PackQuotaError && !signal.aborted ? held : error;
-    } finally { signal.removeEventListener('abort', stop); }
+    }
     // A launch forecast that failed leaves the pack short of whole: the next sync fetches it.
     await save(current => current, { whole: !pointsMissed, map: true });
     await sweepPackStore(deps.store, deps.caches, now());
