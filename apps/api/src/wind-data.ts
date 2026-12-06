@@ -1,7 +1,8 @@
 import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
-import { ensureLive, fail } from './http';
+import { ensureLive } from './http';
+import { fail } from './problem';
 import { binaryRead, ByteCache, perBucket, countCacheHit, mapBounded, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
@@ -167,7 +168,6 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
   if (into) {
-    if (into.at + bytes.length > into.body.length) return fail(503, 'publication-invalid', 'Wind pack size mismatch');
     into.body.set(bytes, into.at);
     return into.body.subarray(into.at, into.at + bytes.length) as Uint8Array<ArrayBuffer>;
   }

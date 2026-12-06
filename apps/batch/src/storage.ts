@@ -108,7 +108,7 @@ export async function assertBuildBucketLock(env: NodeJS.ProcessEnv, plan: ShardP
   if (!account || !token || !bucket) throw new Error('R2 bucket lock account, bucket and API token are required');
   const deadline = shardDeadline(plan), signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
   const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/r2/buckets/${encodeURIComponent(bucket)}/lock`;
-  // Network errors, 429, 5xx and per-attempt timeouts retry until the plan deadline.
+  // Any fetch rejection (per-attempt timeouts included), 429 and 5xx retry until the plan deadline; the body read does not.
   const transient = new WeakSet<object>();
   const { response, attempt } = await pRetry(async () => {
     const attempt = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);

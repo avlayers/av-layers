@@ -55,7 +55,9 @@ describe('declarative workflows', () => {
   });
 
   it('gates deploy on every CI job, smokes included', () => {
-    expect(record(record(workflow('deploy.yml').jobs).verify).uses).toBe('./.github/workflows/ci.yml');
+    const deploy = record(workflow('deploy.yml').jobs);
+    expect(record(deploy.verify).uses).toBe('./.github/workflows/ci.yml');
+    expect(record(deploy.deploy).needs).toBe('verify');
     const ci = record(workflow('ci.yml').jobs);
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
@@ -65,6 +67,10 @@ describe('declarative workflows', () => {
   });
 
   it('serializes forecast and maintenance per environment and model', () => {
+    // av-clock's cycle event (docs/extensions.md).
+    expect(record(workflow('forecast.yml').on).repository_dispatch).toEqual({ types: ['upstream-cycle-ready'] });
+    expect(steps(record(workflow('forecast.yml').jobs).select).find(step => step.id === 'dispatch'))
+      .toMatchObject({ if: "github.event_name == 'repository_dispatch'", run: 'node --import tsx scripts/forecast-dispatch.ts' });
     const caller = record(record(workflow('forecast.yml').jobs).forecast), lock = record(caller.concurrency);
     expect(workflow('forecast.yml').concurrency).toBeUndefined();
     expect(workflow('forecast-model.yml').concurrency).toBeUndefined();
@@ -141,6 +147,7 @@ describe('declarative workflows', () => {
     { label: 'defaults', environment: 'staging', flag: 'false', resume: '', build: '' },
     { label: 'set', environment: 'production', flag: 'true', resume: '123', build: '20261030T000000Z-00000000-0000-4000-8000-000000000000' }
   ])('passes every variable each operation reads ($label inputs)', ({ environment, flag, resume, build }) => {
+    const terrainCatalog = String(record(record(record(workflow('forecast-model.yml').jobs).prepare).env).TERRAIN_CATALOG_REF);
     const values: Record<string, string> = {
       '${{ inputs.environment }}': environment, "${{ inputs.environment || 'production' }}": environment, '${{ inputs.model }}': DEFAULT_MODEL,
       "${{ inputs.cycle || '' }}": '', "${{ inputs['allow-same-cycle'] || false }}": flag, "${{ inputs['resume-run-id'] || '' }}": resume,
@@ -148,7 +155,7 @@ describe('declarative workflows', () => {
       '${{ inputs.action }}': build ? 'rollback' : 'cleanup', "${{ inputs['build-id'] }}": build, '${{ matrix.shard.id }}': '0',
       '${{ vars.API_BASE_URL }}': 'https://api.example/', '${{ vars.PAGES_PROJECT_NAME }}': 'windy-av-preview',
       '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}': '0'.repeat(32), '${{ secrets.CLOUDFLARE_API_TOKEN }}': 'token', '${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}': 'ab'.repeat(32),
-      '${{ secrets.R2_ACCESS_KEY_ID }}': 'access', '${{ secrets.R2_SECRET_ACCESS_KEY }}': 'secret'
+      '${{ secrets.R2_ACCESS_KEY_ID }}': 'access', '${{ secrets.R2_SECRET_ACCESS_KEY }}': 'secret', [terrainCatalog]: '{}'
     };
     const runner = { GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1' };
     const checked = new Set<string>();

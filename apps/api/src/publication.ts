@@ -1,7 +1,8 @@
 import { getProduct } from '@av/contracts/models';
 import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
-import { Problem, fail, validateId, ensureLive } from './http';
+import { validateId, ensureLive } from './http';
+import { Problem, fail } from './problem';
 import { binaryRead, getR2Object, countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
 
 const POINTER_TTL_MS = 15_000;

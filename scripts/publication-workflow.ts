@@ -24,6 +24,8 @@ import pRetry from 'p-retry';
 import * as z from 'zod';
 
 const TERRAIN_ATTEMPTS = 3;
+// About a minute of `/healthz` retries (docs/operations.md).
+const HEALTH_RETRY = { retries: 11, delayMs: 5000 };
 
 const SUPERSEDED = 'This revision was superseded on main; rerun the latest revision';
 async function mainRevision(repository: string, signal?: AbortSignal): Promise<string> {
@@ -98,7 +100,7 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       await writeFile(join(dirname(path), 'performance.json'), JSON.stringify(budget, null, 2));
       if (!budget.passed) throw new Error(`Performance budget failed: ${budget.failures.join('; ')}`);
       // Main may have moved since this build started; the build publishes when the deployed API reads its format and product.
-      const health = await apiHealth(apiUrl, { signal, retries: 11, delayMs: 5000 });
+      const health = await apiHealth(apiUrl, { signal, ...HEALTH_RETRY });
       if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) {
         throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds; deploy it, then resume this build`);
       }
@@ -182,8 +184,7 @@ function configuredWholeDomain(model: string, env: NodeJS.ProcessEnv, store: Obj
   if (!product) throw new Error(`No forecast product for ${model}`);
   const factor = product.terrainSubdivisionFactor;
   if (factor === undefined || !Number.isSafeInteger(factor) || factor < 1) throw new Error(`Invalid terrain subdivision factor for ${model}`);
-  const catalog = env.TERRAIN_CATALOG_REF;
-  if (!catalog) throw new Error(`TERRAIN_CATALOG_REF is required for configured whole-domain ${model} build`);
+  const catalog = parseWorkflowEnv(['TERRAIN_CATALOG_REF'], env).TERRAIN_CATALOG_REF;
   return { catalogRef: parseJson(Buffer.from(catalog), terrainAssetSchema, 16 * 1024), storage: store };
 }
 
@@ -231,9 +232,9 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
   }, store);
 }
 
-/** True when the API at `baseUrl` advertises `capability`; an unreadable `/healthz` reads as false. */
+/** True when the API at `baseUrl` advertises `capability`; a `/healthz` unreadable after `HEALTH_RETRY` reads as false. */
 async function apiHasCapability(baseUrl: URL, capability: string, signal: AbortSignal): Promise<boolean> {
-  try { return (await apiHealth(baseUrl, { signal, retries: 0 })).capabilities?.includes(capability) ?? false; }
+  try { return (await apiHealth(baseUrl, { signal, ...HEALTH_RETRY })).capabilities?.includes(capability) ?? false; }
   catch (error) { signal.throwIfAborted(); console.warn(String(error)); return false; }
 }
 

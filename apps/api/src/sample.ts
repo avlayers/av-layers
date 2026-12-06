@@ -3,7 +3,8 @@ import { packedChannelCellsFromRange, planShardedPackedSample, planSample, publi
 import { resolveSparseCoverage } from './coverage';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, waitFor, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { servedSource } from './publication';
-import { cached, canonicalRequest, fail, json, response } from './http';
+import { cached, canonicalRequest, json, response } from './http';
+import { fail } from './problem';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { readCoordinatePair, readPointCoordinates, sampleChannelGroups, selectSampleFields } from './point-query';
 

@@ -152,7 +152,7 @@ it.each([
   const options = fake.plan.mock.calls.at(-1)![1];
   expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: undefined, coarseRaster: undefined, ...expected });
   expect(fake.health).toHaveBeenCalledTimes(probed ? 1 : 0);
-  if (probed) expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 0 });
+  if (probed) expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
 });
 it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
   validated(manifest); fake.health.mockReset().mockResolvedValue(healthy(digest));
@@ -287,7 +287,7 @@ it.each(MODEL_IDS)('requires a pinned catalog for configured %s dispatched and m
   for (const event of ['repository_dispatch', 'workflow_dispatch']) {
     vi.stubEnv('GITHUB_EVENT_NAME', event);
     vi.stubEnv('TERRAIN_CATALOG_REF', '');
-    await expect(planForecast()).rejects.toThrow('TERRAIN_CATALOG_REF is required');
+    await expect(planForecast()).rejects.toThrow('TERRAIN_CATALOG_REF: missing');
     expect(fake.plan).not.toHaveBeenCalled();
   }
 });

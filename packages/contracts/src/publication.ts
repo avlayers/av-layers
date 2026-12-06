@@ -118,7 +118,7 @@ const surfaceV5Schema = z.strictObject({
 export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
 /** Zoom levels a build with numeric map-data drops from its raster lift fallback; each level dropped removes about three quarters of the tiles. */
 export const RASTER_FALLBACK_ZOOM_DROP = 2;
-/** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; publishers wait for it before writing coarse builds. */
+/** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; planners read it to choose a coarse raster, and deploy ships only current main, which serves it. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 /**
  * The `/healthz` capability of an API that reads the stored formats this code writes. A forecast publishes when the deployed API

@@ -1,5 +1,5 @@
 import { getR2Object, countCacheHit, MaterializedReads, perBucket, type WaitContext, readBoundedStream, readObjectBytes, ResourceLimitError, StorageUnavailableError } from './resources';
-import { fail, Problem } from './http';
+import { fail, Problem } from './problem';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { Compression, EtagMismatch, PMTiles, ResolvedValueCache, TileType, type Header, type Entry, type RangeResponse, type Source } from 'pmtiles';
 

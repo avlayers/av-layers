@@ -88,7 +88,7 @@ function packingMetadata(field: GribField): { packing: number; packingError: num
   const { binaryScaleFactor: binaryScale, decimalScaleFactor: decimalScale, bitsPerValue, referenceValue } = header;
   const minimumLength = packing === 3 ? 49 : packing === 2 ? 47 : packing === 40 ? 23 : 21;
   if (field.section5.length < minimumLength) refuse('unsupported-packing', `Truncated Indexed GRIB packing template 5.${packing}`);
-  const numberOfGroups = packing === 2 || packing === 3 ? new DataView(field.section5.buffer, field.section5.byteOffset).getUint32(31) : null;
+  const numberOfGroups = packing === 2 || packing === 3 ? new DataView(field.section5.buffer, field.section5.byteOffset, field.section5.byteLength).getUint32(31) : null;
   const constant = numberOfGroups === 0 || (numberOfGroups === null && bitsPerValue === 0);
   // Zero is invariant under decimal scaling, including in decoders that ignore it for constants.
   if (decimalScale !== 0 && constant && referenceValue !== 0) {

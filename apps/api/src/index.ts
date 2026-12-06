@@ -26,7 +26,8 @@ import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
-import { Problem, asProblem, fail, query, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
+import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
+import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
 import { ROUTES, type Route } from './routes';
 import openApiDocument from './openapi-document.json';
@@ -103,7 +104,6 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
 };
 for (const path of ['sample', 'samples', 'profile', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
 for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
-
 
 function requiredParam(c: Context<Env>, name: string): string {
   const value = c.req.param(name);
@@ -538,7 +538,7 @@ return {
     }
     if (['/docs', '/openapi.json'].includes(url.pathname) && url.search) {
       metrics.route = url.pathname;
-      return complete(reject(new Problem(400, 'invalid-query', `Unknown query parameter: ${[...url.searchParams.keys()].join(', ')}`)));
+      return complete(reject(unknownQuery(url.searchParams.keys().next().value ?? '')));
     }
     const req = request.method === 'HEAD' ? new Request(request, { method: 'GET' }) : request;
     const observed = { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise), metrics, cacheOrigin: url.origin, responseCacheEnabled: env.AV_RESPONSE_CACHE !== 'off' };

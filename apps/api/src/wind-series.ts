@@ -2,7 +2,8 @@ import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contrac
 import { renderedFrames } from '@av/contracts/publication';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, seriesPrefix, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
-import { ensureLive, fail, Problem } from './http';
+import { ensureLive } from './http';
+import { fail, Problem } from './problem';
 import { binaryRead, ByteCache, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
 import { hexSlice, verified } from './wind-data';
 

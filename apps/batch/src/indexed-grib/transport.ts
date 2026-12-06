@@ -275,7 +275,6 @@ export async function selectIndexedGribRecord(
 ): Promise<{ selected: SelectedIdxRecord; bytes?: { bytes: Buffer; asset: SourceAssetReceipt }; duplicates?: IndexedGribDuplicateVerification }> {
   const matches = candidatesFor(index, spec);
   if (matches.length === 1) return { selected: matches[0]! };
-  if (matches.length > 8) throw new IndexedGribError('record-ambiguous', `Too many duplicate indexed GRIB records for ${spec.key}`);
   const candidates = [...matches].sort((a, b) => a.record.offset - b.record.offset);
   const length = candidates[0]!.record.length!;
   if (

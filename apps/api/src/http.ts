@@ -2,23 +2,10 @@ import type { Context } from 'hono';
 import fresh from 'fresh';
 import { CoverageError } from './coverage';
 import { sha256Hex } from '@av/contracts';
-import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, forkResponseForCache, transferBodyLease, estimateJsonBytes, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
+import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, forkResponseForCache, transferBodyLease, estimateJsonBytes, ObjectSizeError, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
+import { Problem, fail } from './problem';
 
 const IMMUTABLE_TTL = 86400;
-
-export class Problem extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    detail: string
-  ) {
-    super(detail);
-  }
-}
-
-export function fail(status: number, code: string, detail: string): never {
-  throw new Problem(status, code, detail);
-}
 
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export function validateId(value: string): string {
@@ -43,11 +30,16 @@ export function ensureLive(expiresAt: string): void {
   }
 }
 
+/** 400 `invalid-query` naming `key`, cut to 64 characters. */
+export function unknownQuery(key: string): Problem {
+  return new Problem(400, 'invalid-query', `Unknown query parameter: ${key.slice(0, 64)}`);
+}
+
 export function query(url: URL, allowed: string[]): void {
   const seen = new Set<string>();
   for (const key of url.searchParams.keys()) {
-    if (!allowed.includes(key)) fail(400, 'invalid-query', `Unknown query parameter: ${key}`);
-    if (seen.has(key)) fail(400, 'invalid-query', `Duplicate query parameter: ${key}`);
+    if (!allowed.includes(key)) throw unknownQuery(key);
+    if (seen.has(key)) fail(400, 'invalid-query', `Duplicate query parameter: ${key.slice(0, 64)}`);
     seen.add(key);
   }
 }
@@ -186,7 +178,7 @@ export function canceledRequest(request: Request, error: unknown): Response | un
 /** Seconds a client waits before retrying: the limiter's 10 s window, or one second for a transient 503. */
 const RETRY_AFTER: Record<string, string> = { 'rate-limit-exceeded': '10', 'resource-limit': '1', 'rate-limit-unavailable': '1', 'publication-unavailable': '1' };
 
-/** `error` as a Problem; a storage failure, budget or coverage error is 503 and anything else 500 `internal-error`. */
+/** `error` as a Problem; a storage failure, oversized object, budget or coverage error is 503 and anything else 500 `internal-error`. */
 export function asProblem(error: unknown): Problem {
   if (error instanceof Problem) return error;
   if (error instanceof StorageUnavailableError) {
@@ -194,6 +186,7 @@ export function asProblem(error: unknown): Problem {
     return new Problem(503, 'publication-unavailable', 'Publication or archive unavailable');
   }
   if (error instanceof CoverageError) return new Problem(503, 'coverage-unavailable', error.message);
+  if (error instanceof ObjectSizeError) return new Problem(503, 'publication-invalid', 'Stored object exceeds its byte budget');
   if (error instanceof ResourceLimitError) return new Problem(503, 'resource-limit', 'Serving resource budget exceeded');
   console.error('Worker request failed', error);
   return new Problem(500, 'internal-error', 'Internal server error');

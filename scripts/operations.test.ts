@@ -50,7 +50,7 @@ const base = { TARGET_ENV: 'staging', MODEL: DEFAULT_MODEL, CLOUDFLARE_ACCOUNT_I
 const shardPlan = () => ({ model: DEFAULT_MODEL, buildId: '20261104T190000Z-00000000-0000-4000-8000-000000000000', createdAt: new Date().toISOString(),
   deadlineAt: new Date(Date.now() + 30 * 60_000).toISOString() });
 // Every variable any operation reads, valid; each test overrides what it checks.
-const inputs = { ...base, R2_ACCESS_KEY_ID: 'access', R2_SECRET_ACCESS_KEY: 'secret', FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32), SHARD_ID: '0', ACTION: 'cleanup',
+const inputs = { ...base, R2_ACCESS_KEY_ID: 'access', R2_SECRET_ACCESS_KEY: 'secret', FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32), SHARD_ID: '0', ACTION: 'cleanup', TERRAIN_CATALOG_REF: '{}',
   GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1' };
 const stubEnv = (env: Record<string, string | undefined>) => { for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value); };
 const workflow = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123' };
@@ -96,9 +96,11 @@ it('treats an empty input as absent and admits only true or false for flags', ()
   expect(() => validateOperationInputs('maintenance', { ...inputs, BUILD_ID: '' })).not.toThrow();
 });
 
-it('reports every invalid variable at once', () => {
+it('reports every invalid variable at once, one line each', () => {
   expect(() => validateOperationInputs('forecast', { ...inputs, TARGET_ENV: 'preview', R2_ACCESS_KEY_ID: '', GITHUB_RUN_ID: '0' }))
-    .toThrow(/TARGET_ENV[\s\S]*R2_ACCESS_KEY_ID[\s\S]*GITHUB_RUN_ID/);
+    .toThrow(/^TARGET_ENV: .+\nR2_ACCESS_KEY_ID: missing\nGITHUB_RUN_ID: Must be a positive integer$/);
+  expect(() => validateOperationInputs('forecast-plan', { ...inputs, CLOUDFLARE_API_TOKEN: undefined, TERRAIN_CATALOG_REF: '' }))
+    .toThrow(/^TERRAIN_CATALOG_REF: missing\nCLOUDFLARE_API_TOKEN: missing$/);
 });
 
 it.each(['forecast', 'deploy', 'maintenance'])(
@@ -168,7 +170,7 @@ it('opens frozen shard storage after main advances using the validated plan and 
 it('seals the plan with the environment key only after the bucket lock and control upload', async () => {
   const plan = { ...shardPlan(), groups: [[1]], cycle: new Date().toISOString() };
   const root = mkdtempSync(join(tmpdir(), 'av-key-')), output = join(root, 'output'), key = 'ab'.repeat(32);
-  stubEnv({ ...base, ...workflow, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret', FORECAST_SHARD_CREDENTIAL_KEY: key,
+  stubEnv({ ...base, ...workflow, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret', FORECAST_SHARD_CREDENTIAL_KEY: key, TERRAIN_CATALOG_REF: '{}',
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: undefined });
   vi.mocked(planForecast).mockReset();
   vi.mocked(planForecast).mockResolvedValueOnce(plan as Awaited<ReturnType<typeof planForecast>>)

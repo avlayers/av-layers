@@ -1,5 +1,6 @@
 import { MAX_SAMPLE_RANGE_BYTES } from '@av/contracts';
-import { ensureLive, fail } from './http';
+import { ensureLive } from './http';
+import { fail } from './problem';
 import { binaryRead, mapBounded, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readVerifiedRange, type WaitContext } from './resources';
 
 interface ByteRange { offset: number; length: number }

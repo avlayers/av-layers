@@ -7,7 +7,7 @@ export function openApiDocument() {
   const problem = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() }).meta({ id: 'Problem' });
   // Named schemas (`.meta({ id })`) become components; every reference to one points there.
   const json = (schema: z.ZodType): unknown => {
-    const generated = z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any', io: 'output' });
+    const generated = z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any', io: 'input' });
     const { $schema: _, $defs, ...body } = JSON.parse(JSON.stringify(generated).replaceAll('"#/$defs/', '"#/components/schemas/')) as Record<string, unknown> & { $defs?: Record<string, unknown> };
     for (const [id, definition] of Object.entries($defs ?? {})) {
       if (id in schemas && JSON.stringify(schemas[id]) !== JSON.stringify(definition)) throw new Error(`Schema ${id} has two definitions`);

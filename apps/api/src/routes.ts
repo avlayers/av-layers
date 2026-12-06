@@ -5,8 +5,10 @@ import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 
 /**
- * The API's documented routes: method GET, a Hono `:param` path, the zod parameters the Worker checks and the responses
- * `docs/reference/openapi.json` lists. `pnpm docs:generate` writes the document from this table (`openapi.ts`).
+ * The API's documented routes: method GET, a Hono `:param` path, zod parameters and the responses
+ * `docs/reference/openapi.json` lists. `pnpm docs:generate` writes the document from this table (`openapi.ts`). The
+ * Worker checks parameters against these schemas only for routes registered through `get()` in `index.ts`; the rest
+ * check by hand and use the schemas for documentation.
  */
 export interface Route {
   path: string;

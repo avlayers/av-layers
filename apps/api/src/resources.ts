@@ -1,7 +1,7 @@
 import { LRUCache } from 'lru-cache';
 import pMap from 'p-map';
 import { DEFAULT_REQUEST_TIMEOUT_MS, MAX_PROVENANCE_BYTES, ResourceLimitError, sha256Hex } from '@av/contracts';
-import { fail, Problem } from './http';
+import { fail, Problem } from './problem';
 export { parseBoundedJson, ResourceLimitError } from '@av/contracts';
 
 /** R2 or a stored body failed in transit: 503 `publication-unavailable`, which clients retry. */
@@ -10,7 +10,7 @@ export class StorageUnavailableError extends Error {}
 export class ObjectSizeError extends ResourceLimitError {}
 
 /** `error` unless it is an abort reason, a Problem or a budget error, which pass through: then a `StorageUnavailableError`. */
-function storageFailure(error: unknown, signal?: AbortSignal): unknown {
+export function storageFailure(error: unknown, signal?: AbortSignal): unknown {
   if ((signal?.aborted && error === signal.reason) || error instanceof ResourceLimitError || error instanceof StorageUnavailableError || error instanceof Problem) return error;
   return new StorageUnavailableError('Storage read failed', { cause: error });
 }
@@ -289,7 +289,8 @@ export async function readVerifiedRange(bucket: R2Bucket, key: string, stored: {
     return fail(503, 'publication-invalid', 'Stored range differs from its publication');
   }
   const bytes = await readObjectBytes(object, length, true, ctx, signal);
-  return bytes.length === length ? bytes : fail(503, 'publication-invalid', 'Stored range is short');
+  if (bytes.length !== length) throw new StorageUnavailableError('Body ended before the range length');
+  return bytes;
 }
 
 interface VerifiedObjectRead {
@@ -354,9 +355,8 @@ export function transferBodyLease(from: ReadableStream<Uint8Array> | null, to: R
     bodyLeases.set(to, lease);
   }
 }
-/** 4× the body, for the payload and both Cache API tee branches, up to a quarter of the pool: one 4 MiB provenance body leaves room for others. */
 function reserveResponse(size: number): BodyLease {
-  const reserved = Math.min(Math.max(1, size) * 4, MAX_RESPONSE_BYTES / 4);
+  const reserved = Math.max(1, size) * 4;
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_PROVENANCE_BYTES || responseBytes + reserved > MAX_RESPONSE_BYTES) throw new ResourceLimitError('Outgoing response byte budget exceeded');
   responseBytes += reserved;
   let refs = 1;

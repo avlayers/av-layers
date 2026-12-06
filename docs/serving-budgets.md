@@ -151,10 +151,9 @@ combined work across all grids selected by a request.
   ranges. The 15 s deadline includes queue time.
 - **Memory & response pools:** 32 MiB shared stream/verification pool (provenance
   reserves from verified object length) and 16 MiB outgoing response pool (4×
-  body size, at most 4 MiB, reserved until client and Cache API streams settle).
-  Live provenance measured on 2026-12-06: run indexes 5–18 KB, frame receipts up
-  to about 0.3 MB (RRFS), so a receipt reserves about 1.2 MiB and a 512 KiB pack
-  2 MiB; only a body near the 4 MiB provenance cap reaches the 4 MiB ceiling.
+  body size reserved until client and Cache API streams settle). Live bodies
+  measured 2026-12-06: receipts ≤ ~0.3 MB, run indexes 5–18 KB, packs ≤ 512 KiB;
+  a body at the 4 MiB provenance cap would reserve the whole pool.
   Operations time out after 15 s.
   Requests exceeding any pool or concurrency limit return uncached HTTP 503.
 

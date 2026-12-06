@@ -105,7 +105,8 @@ export function forecastPlanReport(plan: Pick<BuildPlan, 'model' | 'cycle' | 'gr
 }
 
 const OPERATION_USAGE = `Usage: pnpm operations ${Object.keys(OPERATION_ENV).join('|')}`;
-const OPERATION_HELP = `${OPERATION_USAGE}\n\nEnvironment:\n${Object.entries(OPERATION_ENV).map(([name, variables]) => `  ${name.padEnd(16)} ${variables.join(' ')}`).join('\n')}`;
+const OPERATION_HELP = `${OPERATION_USAGE}\n\nEnvironment:\n${Object.entries(OPERATION_ENV).map(([name, variables]) => `  ${name.padEnd(16)} ${variables.join(' ')}`).join('\n')}
+\ngh reads GH_TOKEN for deploy, maintenance and forecast with RESUME_RUN_ID.`;
 /** Check every variable `command` reads before it starts, reporting all problems at once. */
 export function validateOperationInputs(command: string, env: NodeJS.ProcessEnv = process.env): asserts command is Operation {
   if (!Object.hasOwn(OPERATION_ENV, command)) throw new Error(OPERATION_USAGE);

@@ -185,10 +185,9 @@ it('holds outgoing body permits until consumption or cancellation', async () => 
 });
 
 it('sends JSON as UTF-8 bytes inside the outgoing response pool', async () => {
-  // A body reserves at most a quarter of the pool.
-  const holding = Array.from({ length: 4 }, () => response(new Uint8Array(4 * 1024 * 1024), 'application/octet-stream'));
+  const holding = response(new Uint8Array(4 * 1024 * 1024), 'application/octet-stream');
   try { expect(() => json({ text: 'A☃💨' })).toThrow('Outgoing response'); }
-  finally { await Promise.all(holding.map(item => item.body!.cancel())); }
+  finally { await holding.body!.cancel(); }
   const admitted = json({ text: 'A☃💨' });
   expect(admitted.headers.get('content-length')).toBe('19');
   expect(await admitted.json()).toEqual({ text: 'A☃💨' });

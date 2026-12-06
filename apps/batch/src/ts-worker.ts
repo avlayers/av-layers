@@ -53,6 +53,8 @@ export async function startWorkers<M extends object>(entry: URL, count: number, 
       worker.on('exit', code => { if (!closing) void fail(new Error(`${name} worker unexpectedly exited ${code}`)); });
       worker.on('message', (message: M | { ready: true }) => {
         if ('ready' in message) { starting.delete(reject); resolve(); return; }
+        // A closing pool rejects its waiters; a late result must not resolve one.
+        if (closing) return;
         try { options.onMessage(index, message, fail); } catch (error) { void fail(error); }
       });
     })));

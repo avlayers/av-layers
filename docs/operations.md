@@ -37,7 +37,8 @@ changes the rule. Keep the rule enabled throughout each build and its retention.
 
 `pnpm operations --help` lists each workflow operation and the variables it
 reads, owned by [workflow-env.ts](../scripts/workflow-env.ts). An operation
-reports every missing or invalid variable at once and exits 2.
+lists every missing or invalid variable by name, one line each, and exits 2.
+Deploy, maintenance and a resumed forecast also need `GH_TOKEN` for `gh`.
 
 For a new environment, [deploy the API and Pages](#deploy-the-api-and-clients)
 first, then run the Forecast workflow: publication waits for the deployed API's

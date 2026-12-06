@@ -481,9 +481,9 @@ describe('GFS idx and PDT admission', () => {
     await expect(select(text, { ...spec, key: '850.ugrd', variable: 'UGRD' })).rejects.toMatchObject({ code: 'record-missing' });
   });
 
-  it('rejects duplicate idx identities instead of skipping them', async () => {
-    const text = '1:0:d=2026080612:APCP:surface:0-3 hour acc fcst:\n2:100:d=2026080612:APCP:surface:0-3 hour acc fcst:';
-    await expect(select(text, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '0-3 hour acc fcst' })).rejects.toMatchObject({ code: 'record-missing' });
+  it('verifies duplicate idx identities by fetching their bytes', async () => {
+    const text = '1:0:d=2026080612:APCP:surface:0-3 hour acc fcst:\n2:100:d=2026080612:APCP:surface:0-3 hour acc fcst:\n3:200:d=2026080612:DUMMY:surface:0-3 hour acc fcst:';
+    await expect(select(text, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '0-3 hour acc fcst' })).rejects.toThrow('unexpected fetch');
   });
 
   it('rejects a discrete PDT 4.8 increment', async () => {

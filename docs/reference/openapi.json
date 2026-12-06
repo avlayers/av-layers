@@ -327,7 +327,6 @@
         "type": "object"
       },
       "Problem": {
-        "additionalProperties": false,
         "properties": {
           "detail": {
             "type": "string"
@@ -355,7 +354,6 @@
         "properties": {
           "artifacts": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "frame": {
                   "minLength": 1,
@@ -433,7 +431,6 @@
             "type": "string"
           },
           "descriptors": {
-            "additionalProperties": false,
             "properties": {
               "attribution": {
                 "maxLength": 2048,
@@ -470,7 +467,6 @@
               },
               "layers": {
                 "additionalProperties": {
-                  "additionalProperties": false,
                   "properties": {
                     "definition": {
                       "additionalProperties": {
@@ -780,7 +776,6 @@
               },
               "palettes": {
                 "items": {
-                  "additionalProperties": false,
                   "properties": {
                     "colors": {
                       "items": {
@@ -854,7 +849,6 @@
           },
           "frames": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "id": {
                   "minLength": 1,
@@ -949,7 +943,6 @@
             "type": "integer"
           },
           "method": {
-            "additionalProperties": false,
             "properties": {
               "hash": {
                 "pattern": "^[a-f0-9]{64}$",
@@ -986,7 +979,6 @@
             "type": "array"
           },
           "recipe": {
-            "additionalProperties": false,
             "properties": {
               "hash": {
                 "pattern": "^[a-f0-9]{64}$",
@@ -1002,7 +994,6 @@
                 "type": "string"
               },
               "source": {
-                "additionalProperties": false,
                 "properties": {
                   "configurationId": {
                     "minLength": 1,
@@ -1107,7 +1098,6 @@
                 "grid": {
                   "oneOf": [
                     {
-                      "additionalProperties": false,
                       "properties": {
                         "dx": {
                           "type": "number"
@@ -1159,7 +1149,6 @@
                       "type": "object"
                     },
                     {
-                      "additionalProperties": false,
                       "properties": {
                         "centralMeridianDeg": {
                           "maximum": 180,
@@ -1234,7 +1223,6 @@
                       "type": "object"
                     },
                     {
-                      "additionalProperties": false,
                       "properties": {
                         "dx": {
                           "exclusiveMinimum": 0,
@@ -2086,7 +2074,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
                   "properties": {
                     "capabilities": {
                       "items": {
@@ -2333,7 +2320,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
                   "properties": {
                     "deploymentId": {
                       "maxLength": 128,
@@ -2341,7 +2327,6 @@
                     },
                     "models": {
                       "items": {
-                        "additionalProperties": false,
                         "properties": {
                           "ageSeconds": {
                             "type": "number"
@@ -2387,7 +2372,6 @@
                             "type": "string"
                           },
                           "freshness": {
-                            "additionalProperties": false,
                             "properties": {
                               "ageSeconds": {
                                 "type": "number"
@@ -2718,10 +2702,8 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
                   "properties": {
                     "freshness": {
-                      "additionalProperties": false,
                       "properties": {
                         "ageSeconds": {
                           "type": "number"
@@ -2758,7 +2740,6 @@
                       "$ref": "#/components/schemas/PublishedManifest"
                     },
                     "pointer": {
-                      "additionalProperties": false,
                       "properties": {
                         "latestBuildId": {
                           "minLength": 1,
@@ -2770,7 +2751,6 @@
                         },
                         "retained": {
                           "items": {
-                            "additionalProperties": false,
                             "properties": {
                               "buildId": {
                                 "minLength": 1,
@@ -2901,14 +2881,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
                   "properties": {
                     "model": {
                       "type": "string"
                     },
                     "retained": {
                       "items": {
-                        "additionalProperties": false,
                         "properties": {
                           "buildId": {
                             "minLength": 1,
@@ -3592,7 +3570,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
                   "properties": {
                     "bounds": {
                       "items": {
@@ -3801,7 +3778,6 @@
                     },
                     "frames": {
                       "items": {
-                        "additionalProperties": false,
                         "properties": {
                           "derived": {
                             "additionalProperties": false,
@@ -4134,7 +4110,6 @@
                       "type": "number"
                     },
                     "method": {
-                      "additionalProperties": false,
                       "properties": {
                         "hash": {
                           "pattern": "^[a-f0-9]{64}$",
@@ -4401,7 +4376,6 @@
                           "type": "string"
                         },
                         "frame": {
-                          "additionalProperties": false,
                           "properties": {
                             "id": {
                               "minLength": 1,
@@ -4798,7 +4772,6 @@
                     },
                     "frames": {
                       "items": {
-                        "additionalProperties": false,
                         "properties": {
                           "id": {
                             "minLength": 1,
@@ -4886,7 +4859,6 @@
                       "type": "number"
                     },
                     "method": {
-                      "additionalProperties": false,
                       "properties": {
                         "hash": {
                           "pattern": "^[a-f0-9]{64}$",
@@ -5193,7 +5165,6 @@
                               },
                               "frames": {
                                 "items": {
-                                  "additionalProperties": false,
                                   "properties": {
                                     "id": {
                                       "minLength": 1,
@@ -5281,7 +5252,6 @@
                                 "type": "number"
                               },
                               "method": {
-                                "additionalProperties": false,
                                 "properties": {
                                   "hash": {
                                     "pattern": "^[a-f0-9]{64}$",
@@ -5733,7 +5703,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
                   "properties": {
                     "colors": {
                       "items": {

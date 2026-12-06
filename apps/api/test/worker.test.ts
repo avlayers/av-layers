@@ -278,6 +278,14 @@ describe('read-only worker', () => {
     expect((await response.arrayBuffer()).byteLength).toBe(receipt.bytes.byteLength);
   });
 
+  it('answers an oversized provenance sidecar as publication-invalid without Retry-After', async () => {
+    paddedSidecar(publication(primary), () => contracts.MAX_PROVENANCE_BYTES);
+    const response = await call(provenancePath());
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBeNull();
+    expect(await response.json()).toMatchObject({ title: 'publication-invalid', detail: 'Stored object exceeds its byte budget' });
+  });
+
   it('reports the current deployment marker without storage reads or caching, while supporting local runs', async () => {
     const local = await call('/healthz');
     expect(local.status).toBe(200);

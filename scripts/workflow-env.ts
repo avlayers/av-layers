@@ -27,6 +27,7 @@ const fields = {
   RESUME_RUN_ID: optional(z.string().regex(/^[1-9]\d{0,19}$/, 'resume-run-id must be numeric')),
   RETAIN_FULL_ARTIFACTS: flag,
   AV_NUMERIC_WIND: flag,
+  TERRAIN_CATALOG_REF: required,
   ACTION: z.enum(['rollback', 'cleanup']),
   BUILD_ID: optional(z.string().regex(/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/, 'Invalid rollback build ID')),
   GITHUB_SHA: z.string().regex(/^[a-f0-9]{40}$/, 'Must be a commit SHA'),
@@ -41,8 +42,8 @@ const run = ['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'] as const;
 /** The variables each `pnpm operations` command reads. */
 export const OPERATION_ENV = {
   deploy: ['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'PAGES_PROJECT_NAME', 'API_BASE_URL', ...run],
-  'forecast-terrain': [...publisher],
-  'forecast-plan': [...publisher, 'API_BASE_URL', 'FORECAST_SHARD_CREDENTIAL_KEY', 'CYCLE', 'ALLOW_SAME_CYCLE', 'AV_NUMERIC_WIND'],
+  'forecast-terrain': [...publisher, 'TERRAIN_CATALOG_REF'],
+  'forecast-plan': [...publisher, 'TERRAIN_CATALOG_REF', 'CLOUDFLARE_API_TOKEN', 'API_BASE_URL', 'FORECAST_SHARD_CREDENTIAL_KEY', 'CYCLE', 'ALLOW_SAME_CYCLE', 'AV_NUMERIC_WIND'],
   'forecast-shard': ['TARGET_ENV', 'MODEL', 'CLOUDFLARE_ACCOUNT_ID', 'FORECAST_SHARD_CREDENTIAL_KEY', 'SHARD_ID', 'RETAIN_FULL_ARTIFACTS'],
   forecast: [...publisher, 'API_BASE_URL', 'RESUME_RUN_ID', 'ALLOW_SAME_CYCLE', ...run],
   'forecast-series': [...publisher],
@@ -50,9 +51,13 @@ export const OPERATION_ENV = {
 } as const satisfies Record<string, readonly WorkflowVariable[]>;
 export type Operation = keyof typeof OPERATION_ENV;
 
-/** Parse `names` from `env`, reporting every missing or invalid variable at once. */
+/** Parse `names` from `env`, reporting every missing or invalid variable at once, one line each. */
 export function parseWorkflowEnv<K extends WorkflowVariable>(names: readonly K[], env: NodeJS.ProcessEnv = process.env): Pick<WorkflowEnv, K> {
   const result = z.object(Object.fromEntries(names.map(name => [name, fields[name]]))).safeParse(env);
-  if (!result.success) throw new Error(z.prettifyError(result.error));
-  return result.data as unknown as Pick<WorkflowEnv, K>;
+  if (result.success) return result.data as unknown as Pick<WorkflowEnv, K>;
+  const lines = new Map<string, string>();
+  for (const { path: [name], message } of result.error.issues) {
+    if (!lines.has(String(name))) lines.set(String(name), `${String(name)}: ${absent(env[String(name)]) === undefined ? 'missing' : message}`);
+  }
+  throw new Error([...lines.values()].join('\n'));
 }

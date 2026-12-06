@@ -1,8 +1,9 @@
 import { STATUS_MASK, STATUS_OUTSIDE, type LayerId, type ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { encodeRoutePack, joinRoutePacks, routePackBlocks, routePackCells, routePackDataBytes, routePackDays, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES } from '@av/contracts/route-pack';
-import { cached, canonicalRequest, edgeRevalidate, fail, finish, gzipOnSend, response } from './http';
-import { mapBounded, StorageUnavailableError, type WaitContext } from './resources';
+import { cached, canonicalRequest, edgeRevalidate, finish, gzipOnSend, response } from './http';
+import { fail } from './problem';
+import { mapBounded, storageFailure, type WaitContext } from './resources';
 import { readSampleValues } from './sample';
 
 /**
@@ -89,7 +90,7 @@ export async function serveRoutePacks(request: Request, bucket: R2Bucket, ctx: W
     const scoped = new Request(request, { signal: reads }), alone = canonicalRequest(new Request(single, { signal: reads }), single, { block: `${bx},${by}`, day: String(day) });
     const pack = await cachedRoutePack(scoped, bucket, ctx, m, grid, bx, by, day, span, alone);
     try { return new Uint8Array(await pack.arrayBuffer()); }
-    catch (error) { throw reads.aborted ? reads.reason : new StorageUnavailableError('Route pack body failed', { cause: error }); }
+    catch (error) { throw reads.aborted ? reads.reason : storageFailure(error); }
   });
   const canonical = wanted.map(block => block.join()).join(';');
   return gzipOnSend(edgeRevalidate(finish(request, response(joinRoutePacks(packs), 'application/octet-stream', m.expiresAt, `route-packs-v1-${m.buildId}-${canonical}-${day}`), m.expiresAt)));

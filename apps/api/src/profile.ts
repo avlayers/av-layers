@@ -14,7 +14,8 @@ import {
 } from '@av/soaring';
 import { resolveSparseCoverage } from './coverage';
 import { reserveAllocation, waitFor, type WaitContext } from './resources';
-import { cached, canonicalRequest, fail, response } from './http';
+import { cached, canonicalRequest, response } from './http';
+import { fail } from './problem';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { servedSource } from './publication';
 import { readPointCoordinates, sampleChannelGroups, selectSampleFields } from './point-query';
