@@ -4,10 +4,9 @@ import { MAX_MANIFEST_BYTES, MAX_PROVENANCE_BYTES } from '@av/contracts';
 import { MAX_V5_SHARD_BYTES } from '../apps/batch/src/capacity.js';
 import { runConcurrent } from '../apps/batch/src/concurrent.js';
 import { putImmutableReceipt } from '../apps/batch/src/immutable-upload.js';
-import { localPath, readLocalFile } from '../apps/batch/src/local-file.js';
+import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { parseForecastShardReceipt, type BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
-import { sha256 } from '../apps/batch/src/local-file.js';
 
 type ControlPlan = Pick<BuildPlan, 'model' | 'buildId' | 'createdAt' | 'deadlineAt' | 'groups'>;
 
