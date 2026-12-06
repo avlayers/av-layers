@@ -15,7 +15,7 @@ export function Toasts({ store, commands }: { store: PreviewStore; commands: Pre
         </p>
       ))}
       {/* The app offer renders itself here, after the first forecast (features/install). */}
-      <div id="install-host" />
+      <div id="install-host" role="status" />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { hasPacks } from '../packs/pack-flag';
 import { readStored, writeStored } from '../../platform/storage';
-import { COARSE_MEDIA } from '../../platform/layout';
+import { TOUCH_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import './install-offer.css';
 import { heldInstallEvent, type InstallEvent } from './capture';
@@ -24,7 +24,7 @@ export function homeScreenBrowser(ua: string, touchPoints: number): boolean {
 }
 
 /**
- * Offers the app in `host` on a returning day, at the first tap after the forecast is on screen:
+ * Offers the app in `host` on a returning day, after a tap once the forecast is on screen:
  * Chromium's install dialog, or iOS's Add to Home Screen. Ends for good on ✕, an install answer or an install.
  */
 export function startInstallOffer(host: HTMLElement, signal: AbortSignal): void {
@@ -39,7 +39,7 @@ export function startInstallOffer(host: HTMLElement, signal: AbortSignal): void 
   signal.addEventListener('abort', () => hide(false), { once: true });
   const today = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / DAY_MS), state = installState(readStored(KEY));
   if (state === null) writeStored(KEY, `${today}:0`);
-  if (state === null || state === 'off' || today <= state.first || state.shows >= MAX_SHOWS || !matchMedia(COARSE_MEDIA).matches) return;
+  if (state === null || state === 'off' || today <= state.first || state.shows >= MAX_SHOWS || !matchMedia(TOUCH_MEDIA).matches) return;
   const ios = homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints);
   // A home-screen app on iOS starts with empty storage: downloaded areas would not come with it.
   if (ios && hasPacks()) return;
@@ -54,7 +54,7 @@ export function startInstallOffer(host: HTMLElement, signal: AbortSignal): void 
     writeStored(KEY, `${state.first}:${state.shows + 1}`);
     timer = setTimeout(() => hide(false), SHOW_MS);
     render(
-      <p class="toast glass" data-tone="info" role="status">
+      <p class="toast glass" data-tone="info">
         <Glyph id={event ? 'install' : 'share'} class="toast-glyph" width={16} height={16} />
         <span class="toast-text">{event ? <button type="button" onClick={install}>Install app</button> : 'Add to Home Screen'}</span>
         <button type="button" class="install-close" aria-label="Close" onClick={() => hide(true)}><Glyph id="close" width={12} height={12} /></button>
@@ -62,10 +62,12 @@ export function startInstallOffer(host: HTMLElement, signal: AbortSignal): void 
       host
     );
   };
-  // The first tap after the forecast is on screen: the pilot's first look stays clear.
-  addEventListener('pointerdown', () => {
-    event = heldInstallEvent();
-    if (event || ios) show();
-    else addEventListener('beforeinstallprompt', late => { event = late as InstallEvent; show(); }, { signal, once: true });
-  }, { signal, once: true, capture: true });
+  // After the first tap that follows the forecast (and its click) once there is something to offer: the first look stays clear.
+  const onTap = () => {
+    event ??= heldInstallEvent();
+    if (!event && !ios) return;
+    removeEventListener('click', onTap, true);
+    setTimeout(show);
+  };
+  addEventListener('click', onTap, { signal, capture: true });
 }
