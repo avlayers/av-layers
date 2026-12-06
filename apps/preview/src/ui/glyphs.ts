@@ -75,6 +75,10 @@ const GLYPHS = {
   /** The add-point aim: open crosshair with a centre dot. */
   aim: glyph('0 0 44 44', { fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round' }, path('M22 4v12M22 28v12M4 22h12M28 22h12'), circle('22', '22', '2.4', { fill: 'currentColor', stroke: 'none' })),
   trash: glyph('0 0 24 24', stroke('2'), path('M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5')),
+  /** A phone taking the app in. */
+  install: glyph('0 0 24 24', stroke('1.9'), path('M8.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V5A1.5 1.5 0 0 0 17 3.5h-1.5'), path('M12 3v9.5M9 9.5l3 3 3-3M10.5 17.5h3')),
+  /** iOS's Share: an arrow up out of a box. */
+  share: glyph('0 0 24 24', stroke('1.9'), path('M12 14V3.5M8.5 7 12 3.5 15.5 7'), path('M8.5 10H6.5v10.5h11V10h-2')),
   ellipsis: glyph('0 0 24 24', stroke('2'), path('M5 12h.01M12 12h.01M19 12h.01')),
   qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),
   close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),

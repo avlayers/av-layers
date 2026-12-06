@@ -1,0 +1,72 @@
+import { render } from 'preact';
+import { hasPacks } from '../packs/pack-flag';
+import { readStored, writeStored } from '../../platform/storage';
+import { TOUCH_MEDIA } from '../../platform/layout';
+import { Glyph } from '../../ui/glyphs';
+import './install-offer.css';
+import { heldInstallEvent, type InstallEvent } from './capture';
+
+/** `off`, or the first visit's local day number and the times the offer showed: `20431:1`. */
+const KEY = 'av.install';
+const MAX_SHOWS = 2, SHOW_MS = 12_000, DAY_MS = 86_400_000;
+
+/** The stored offer state: null before the first visit. */
+export function installState(stored: string | null): 'off' | { first: number; shows: number } | null {
+  if (stored === 'off') return 'off';
+  const [first, shows] = (stored ?? '').split(':').map(Number);
+  return Number.isInteger(first) && Number.isInteger(shows) ? { first: first!, shows: shows! } : null;
+}
+
+/** iPhone and iPad browsers that have Add to Home Screen; in-app browsers (Facebook, Instagram, Google app) do not. */
+export function homeScreenBrowser(ua: string, touchPoints: number): boolean {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
+  return ios && /Safari\/|CriOS\/|FxiOS\//.test(ua) && !/FBAN|FBAV|Instagram|Line\/|GSA\//.test(ua);
+}
+
+/**
+ * Offers the app in `host` on a returning day, after a tap once the forecast is on screen:
+ * Chromium's install dialog, or iOS's Add to Home Screen. Ends for good on ✕, an install answer or an install.
+ */
+export function startInstallOffer(host: HTMLElement, signal: AbortSignal): void {
+  if (signal.aborted || !matchMedia('(display-mode: browser)').matches) return;
+  let event: InstallEvent | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  const hide = (off: boolean) => {
+    clearTimeout(timer);
+    render(null, host);
+    if (off) writeStored(KEY, 'off');
+  };
+  addEventListener('appinstalled', () => hide(true), { signal });
+  signal.addEventListener('abort', () => hide(false), { once: true });
+  const today = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / DAY_MS), state = installState(readStored(KEY));
+  if (state === null) writeStored(KEY, `${today}:0`);
+  if (state === null || state === 'off' || today <= state.first || state.shows >= MAX_SHOWS || !matchMedia(TOUCH_MEDIA).matches) return;
+  const ios = homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints);
+  // A home-screen app on iOS starts with empty storage: downloaded areas would not come with it.
+  if (ios && hasPacks()) return;
+  const install = () => {
+    const pending = event;
+    event = null;
+    hide(true);
+    void pending?.prompt().catch(() => {});
+  };
+  const show = () => {
+    if (signal.aborted || host.firstChild || document.querySelector('#toasts .toast:not([hidden])')) return;
+    removeEventListener('click', onTap, true);
+    writeStored(KEY, `${state.first}:${state.shows + 1}`);
+    timer = setTimeout(() => hide(false), SHOW_MS);
+    render(
+      <p class="toast glass" data-tone="info">
+        <Glyph id={event ? 'install' : 'share'} class="toast-glyph" width={16} height={16} />
+        <span class="toast-text">{event ? <button type="button" onClick={install}>Install app</button> : 'Add to Home Screen'}</span>
+        <button type="button" class="install-close" aria-label="Close install" onClick={() => hide(true)}><Glyph id="close" width={12} height={12} /></button>
+      </p>,
+      host
+    );
+  };
+  // After a tap's click, once the forecast is on screen and there is something to offer: the first look stays clear.
+  const onTap = () => {
+    event ??= heldInstallEvent();
+    if (event || ios) setTimeout(show);
+  };
+  addEventListener('click', onTap, { signal, capture: true });
+}

@@ -7,6 +7,8 @@ const PHONE_MEDIA = `(max-width: ${PHONE_MAX_WIDTH}px)`;
 export const LOUPE_HIDDEN_MEDIA = `${PHONE_MEDIA}, (max-height: 560px)`;
 /** A finger is the main pointer. */
 export const COARSE_MEDIA = '(pointer: coarse)';
+/** A finger is the only pointer: phones and tablets (DESIGN.md `touch`). */
+export const TOUCH_MEDIA = `(hover: none) and ${COARSE_MEDIA}`;
 /** A mouse or pen is the main pointer. */
 export const FINE_MEDIA = '(pointer: fine)';
 
