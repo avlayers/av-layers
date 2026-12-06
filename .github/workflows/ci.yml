@@ -25,6 +25,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          actionlint: 'true'
       - run: pnpm tools:pmtiles
       - name: Verify foundation
         run: pnpm verify:ci

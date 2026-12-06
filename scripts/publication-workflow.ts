@@ -24,7 +24,7 @@ import pRetry from 'p-retry';
 import * as z from 'zod';
 
 const TERRAIN_ATTEMPTS = 3;
-// About a minute of `/healthz` retries (docs/operations.md).
+// `/healthz`: 12 attempts, 5 s apart (docs/operations.md).
 const HEALTH_RETRY = { retries: 11, delayMs: 5000 };
 
 const SUPERSEDED = 'This revision was superseded on main; rerun the latest revision';
