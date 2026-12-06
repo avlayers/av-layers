@@ -22,6 +22,7 @@ import { apiHealth, verifyPublishedForecast } from './smoke-api.js';
 import { parseWorkflowEnv } from './workflow-env.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
 import pRetry from 'p-retry';
+import * as z from 'zod';
 
 const TERRAIN_ATTEMPTS = 3;
 
@@ -41,12 +42,12 @@ export async function downloadForecastArtifact(runId: string, root = 'output'): 
   const { repository } = workflowContext();
   if (!/^[1-9]\d{0,19}$/.test(runId)) throw new Error('Invalid source artifact run ID');
   const { stdout } = await promisify(execFile)('gh', ['api', `repos/${repository}/actions/runs/${runId}`], { timeout: 15_000, maxBuffer: 1024 * 1024 });
-  const run = JSON.parse(stdout) as { run_attempt?: unknown };
+  const run: unknown = JSON.parse(stdout);
   const revision = forecastArtifactRevision(run, repository, runId);
   await promisify(execFile)('gh', ['run', 'download', runId, '--repo', repository, '--name', `forecast-${workflowAuthority().model}-${runId}`, '--dir', root], { timeout: 5 * 60_000, maxBuffer: 1024 * 1024 });
   const identity = record(parseBoundedJson(await readLocalFile(join(root, 'workflow.json'), 4096)), 'Source workflow identity');
   const authority = workflowAuthority();
-  if (identity.runId !== runId || identity.attempt !== run.run_attempt || identity.model !== authority.model
+  if (identity.runId !== runId || identity.attempt !== sourceRunSchema.parse(run).run_attempt || identity.model !== authority.model
       || identity.environment !== authority.environment || identity.revision !== revision) throw new Error('Resume artifact workflow identity differs from the authorized run attempt');
   return revision;
 }
@@ -471,12 +472,14 @@ export async function resumePublication(sourceRevision: string, store?: ObjectSt
 }
 
 /** Artifact names alone do not establish that a build came from the authorized publisher. */
+const sourceRunSchema = z.object({
+  id: z.number().int(), path: z.literal('.github/workflows/forecast.yml'), head_branch: z.literal('main'), head_sha: z.string().regex(/^[a-f0-9]{40}$/),
+  event: z.enum(['workflow_dispatch', 'repository_dispatch']), status: z.literal('completed'), run_attempt: z.number().int().positive(),
+  repository: z.object({ full_name: z.string() }), head_repository: z.object({ full_name: z.string() })
+});
 export function forecastArtifactRevision(raw: unknown, repository: string, runId: string): string {
-  const object = (value: unknown): Record<string, unknown> | undefined => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-  const run = object(raw);
-  if (!run || !Number.isSafeInteger(run.id) || String(run.id) !== runId || !/^[1-9]\d*$/.test(runId)
-      || run.path !== '.github/workflows/forecast.yml' || run.head_branch !== 'main' || typeof run.head_sha !== 'string' || !/^[a-f0-9]{40}$/.test(run.head_sha)
-      || (run.event !== 'workflow_dispatch' && run.event !== 'repository_dispatch') || run.status !== 'completed' || !Number.isSafeInteger(run.run_attempt) || (run.run_attempt as number) < 1
-      || object(run.repository)?.full_name !== repository || object(run.head_repository)?.full_name !== repository) throw new Error('Source run is not a completed authorized main forecast');
-  return run.head_sha;
+  const run = sourceRunSchema.safeParse(raw);
+  if (!run.success || !/^[1-9]\d*$/.test(runId) || String(run.data.id) !== runId
+      || run.data.repository.full_name !== repository || run.data.head_repository.full_name !== repository) throw new Error('Source run is not a completed authorized main forecast');
+  return run.data.head_sha;
 }

@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import type { Environment } from '@av/contracts/models';
+import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { workflowAuthority } from '../apps/batch/src/authority.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
@@ -22,11 +23,13 @@ export interface PublicationEnvironment {
   r2AccessKeyId: string; r2SecretAccessKey: string;
 }
 
+const wranglerSchema = z.object({ env: z.record(z.string(), z.object({
+  name: z.string().optional(), r2_buckets: z.array(z.object({ binding: z.string(), bucket_name: z.string() })).optional() })).optional() });
+const pagesProjectSchema = z.object({ success: z.literal(true), result: z.object({ name: z.string(), production_branch: z.string(), subdomain: z.string() }) });
+
 /** Deployment and publication use the same checked-in destination definitions as Wrangler. */
 export function loadWranglerConfig(path = fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url))): WranglerConfig {
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
-    env?: Record<string, { name?: string; r2_buckets?: Array<{ binding?: string; bucket_name?: string }> }>;
-  };
+  const parsed = wranglerSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
   const read = (name: Environment) => {
     const value = parsed.env?.[name], bucket = value?.r2_buckets?.find(item => item.binding === 'BUCKET')?.bucket_name;
     if (!value?.name || !bucket) throw new Error(`Wrangler configuration is missing ${name} name or BUCKET binding`);
@@ -66,9 +69,9 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
     headers: { authorization: `Bearer ${env.apiToken}` }, signal: AbortSignal.timeout(30_000)
   });
   if (!response.ok) { await response.body?.cancel(); throw new Error(`Reading Pages project failed with status ${response.status}`); }
-  const body = JSON.parse(new TextDecoder().decode(await readResponseBytes(response))) as { success?: boolean; result?: { name?: string; production_branch?: string; subdomain?: string } };
-  const project = body.result;
-  if (body.success !== true || project?.name !== env.pagesProjectName || project.production_branch !== 'main' || typeof project.subdomain !== 'string' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/.test(project.subdomain)) throw new Error('Pages project must match the configured name, main branch and canonical pages.dev hostname');
+  const body = pagesProjectSchema.safeParse(JSON.parse(new TextDecoder().decode(await readResponseBytes(response))));
+  const project = body.data?.result;
+  if (!project || project.name !== env.pagesProjectName || project.production_branch !== 'main' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/.test(project.subdomain)) throw new Error('Pages project must match the configured name, main branch and canonical pages.dev hostname');
   return { url: `https://${project.subdomain}` };
 }
 
