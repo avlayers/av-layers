@@ -313,11 +313,6 @@ export function createPreviewApp(options: {
       singleKeys: singleKeysEnabled,
       route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false }
     });
-    const timeInput = root.querySelector<HTMLInputElement>('#time');
-    if (timeInput) {
-      timeInput.addEventListener('input', () => ops.selectIndex(Number(timeInput.value), 'none'), { signal });
-      timeInput.addEventListener('change', () => { ops.writeUrl('replace'); if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto(); }, { signal });
-    }
 
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);

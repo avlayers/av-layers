@@ -18,7 +18,7 @@ function initial(): PreviewInitialState {
     wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
     point: { open: false, location: '', busy: false, status: '', wind: '' },
     location: { message: '', detail: '', busy: false },
-    notices: { error: '', tileError: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', frameStatus: '', skyStatus: {}, overviewReady: 0, overviewTotal: 0, overviewFailed: 0, detailReady: 0, preparationLimited: false, scaleWidth: 1, scaleText: '' }
+    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', skyStatus: {}, scaleWidth: 1, scaleText: '' }
   };
 }
 
@@ -27,24 +27,24 @@ describe('preparedAxisReadiness', () => {
 
   it('intersects exact retained identities across every rendered day', () => {
     expect(preparedAxisReadiness(frames, new Set(['day1-am', 'day2-noon']), new Set(), new Set(['day2-noon', 'day3-pm'])))
-      .toEqual({ overviewReady: 1, overviewTotal: 4, detailReady: 0 });
+      .toEqual({ overviewReady: 1, overviewTotal: 4 });
   });
 
-  it('counts native images as usable previews and counts detail independently', () => {
+  it('counts native images as usable previews', () => {
     expect(preparedAxisReadiness(frames, new Set(['day1-am']), new Set(['day3-pm']), new Set(['day3-pm'])))
-      .toEqual({ overviewReady: 1, overviewTotal: 4, detailReady: 1 });
+      .toEqual({ overviewReady: 1, overviewTotal: 4 });
   });
 
   it('counts raster alone when wind is hidden and excludes identities outside the axis', () => {
     expect(preparedAxisReadiness(frames, new Set(['day1-am', 'unpublished']), new Set(['day4-am', 'unpublished']), null))
-      .toEqual({ overviewReady: 2, overviewTotal: 4, detailReady: 1 });
+      .toEqual({ overviewReady: 2, overviewTotal: 4 });
   });
 
   it('keeps the full denominator when selected-height wind or raster is missing', () => {
     expect(preparedAxisReadiness(frames, new Set(frames.map(frame => frame.id)), new Set(), new Set()))
-      .toEqual({ overviewReady: 0, overviewTotal: 4, detailReady: 0 });
+      .toEqual({ overviewReady: 0, overviewTotal: 4 });
     expect(preparedAxisReadiness(frames, new Set(), new Set(), new Set(frames.map(frame => frame.id))))
-      .toEqual({ overviewReady: 0, overviewTotal: 4, detailReady: 0 });
+      .toEqual({ overviewReady: 0, overviewTotal: 4 });
   });
 });
 

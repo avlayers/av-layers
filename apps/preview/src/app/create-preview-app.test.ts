@@ -6,6 +6,7 @@ import type { PointSessionOptions } from '../features/point/point-session';
 import type { WindControlsOptions } from '../features/wind/wind-controls';
 import type { OverlayState, RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
+import { overlayStatus } from '../features/controls/notices-model';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
 
@@ -511,7 +512,7 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
   expect(mocks.windShow).toHaveBeenLastCalledWith({ build: test.build, frame: f1.id });
   expect(mocks.rasterSelect).not.toHaveBeenCalled();
   expect(test.app.store.view.notices.value.error).toBe('');
-  expect(test.app.store.view.notices.value.frameStatus).toBe('Field hidden');
+  expect(overlayStatus(test.app.store.view).frameStatus).toBe('Field hidden');
 
   // Shown again before f1 loads, the Field still draws f0: every layer follows it, then the Field asks for f1.
   for (const show of [() => test.app.commands.toggleWeatherLayer('lift'), () => test.app.commands.selectLayer('lift')]) {

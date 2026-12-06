@@ -6,7 +6,7 @@ export default {
   rules: {
     // Layers and state attributes order the cascade; source-order specificity is not a signal here.
     'no-descending-specificity': null,
-    'declaration-property-value-allowed-list': { [`/${COLOUR.source}/`]: [/var\(/, /^url\(#/, /^(none|0|inherit)$/, /(^|\s)(transparent|currentcolor)$/i] },
+    'declaration-property-value-allowed-list': { [`/${COLOUR.source}/`]: [/var\(/, /^url\(#/, /^(none|0|inherit)$/, /(^|\s)(transparent|currentcolor|Highlight)$/i] },
     'color-no-hex': true,
     'color-named': 'never',
     'function-disallowed-list': ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color'],

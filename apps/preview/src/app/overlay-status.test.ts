@@ -1,16 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OverlayState } from '../features/raster/raster-overlay';
-import { overlayNotices, shownTimeNote } from './overlay-status';
-
-describe('overlayNotices', () => {
-  const idle = { displayed: null, requested: null } as unknown as OverlayState;
-  const ctx = { pendingModel: null, resolving: false, expired: false, timeZone: 'UTC' };
-
-  it('says loading while Auto resolves a first build, and nothing shown once it settles empty', () => {
-    expect(overlayNotices(idle, { ...ctx, resolving: true }).frameStatus).toBe('Loading forecast…');
-    expect(overlayNotices(idle, ctx).frameStatus).toBe('No forecast shown');
-  });
-});
+import { shownTimeNote } from './overlay-status';
 
 describe('shownTimeNote', () => {
   const build = { manifest: { frames: [{ id: 'a', validTime: '2026-11-26T13:00:00Z' }, { id: 'b', validTime: '2026-11-26T14:00:00Z' }, { id: 'c', validTime: '2026-11-27T14:00:00Z' }] } };

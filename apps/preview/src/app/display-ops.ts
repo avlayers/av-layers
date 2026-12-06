@@ -8,7 +8,7 @@ import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import type { PreviewContext } from './context';
 import { effect, untracked } from '@preact/signals';
-import { overlayNotices, shownTimeNote } from './overlay-status';
+import { shownTimeNote } from './overlay-status';
 import { traceMark } from '../platform/trace';
 
 /** The operations the wiring modules call on each other, resolved at call time. */
@@ -119,7 +119,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const previews = new Set(all ?? (compatible ? raster.previewReadyFrames ?? [] : []));
       const details = new Set(all ?? (compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []));
       const readiness = preparedAxisReadiness(frames, previews, details, live.wind?.readyFrames() ?? null);
-      writer.notices({ ...readiness, preparationLimited: Boolean(raster.limited || live.wind?.limited()) });
       live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, raster.viewLoading);
     },
 
@@ -234,11 +233,6 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
   const { writer, view } = ctx.store;
   const disposers = [
     effect(() => { root.dataset.chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light'; }),
-    effect(() => {
-      const { pendingModel, resolving, expired, timeZone } = view.forecast.value;
-      const notices = overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone, fieldHidden: !view.intent.value.liftVisible });
-      untracked(() => writer.notices(notices));
-    }),
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '' })); }),
     effect(() => {
       const note = shownTimeNote(view.overlay.value, view.forecast.value.timeZone);
