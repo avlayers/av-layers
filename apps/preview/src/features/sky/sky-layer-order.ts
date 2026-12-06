@@ -7,11 +7,6 @@ const FIRST_VECTOR_SYMBOL_ID = 'aero-strip';
 const FALLBACK_SYMBOL_ID = 'place-village';
 const FIRST_PEAK_LABEL_ID = 'peak-minor';
 
-interface ImageSourceInternal {
-  readonly image?: unknown;
-  readonly _imageDirty?: boolean;
-}
-
 /** Removes `layers`, then `sources`, where the style has them. */
 export function removeStyle(map: MapLibreMap, layers: readonly string[], sources: readonly string[]): void {
   for (const id of layers) if (map.getLayer(id)) map.removeLayer(id);
@@ -50,58 +45,4 @@ export function cloudRasterBeforeId(map: MapLibreMap): string | undefined {
 /** Inserts isobar line numbers and H/L pressure centers below wind streamlines and barbs. */
 export function isobarLabelBeforeId(map: MapLibreMap): string | undefined {
   return windInsertBefore(map);
-}
-
-/** Returns true if MapLibre's `ImageSource` still holds an un-uploaded reference to `bitmap`. */
-export function isBitmapPendingOnImageSource(map: MapLibreMap, sourceId: string, bitmap: ImageBitmap): boolean {
-  const src = map.getSource(sourceId) as ImageSourceInternal | undefined;
-  if (!src) return false;
-  return src.image === bitmap && src._imageDirty !== false;
-}
-
-/**
- * Retires `ImageBitmap` instances handed to `ImageSource.updateImage()` after MapLibre uploads
- * `this.image` on the next `Map._render()` frame.
- */
-export class OwnedImageBitmapRetirer {
-  private shown: ImageBitmap | null = null;
-  private readonly retired: ImageBitmap[] = [];
-  private renderHooked = false;
-
-  present(map: MapLibreMap, sourceId: string, next: ImageBitmap): void {
-    if (this.shown && this.shown !== next) {
-      this.retired.push(this.shown);
-    }
-    this.shown = next;
-    this.flushUploaded(map, sourceId);
-
-    if (this.retired.length > 0 && !this.renderHooked && typeof (map as { once?: unknown }).once === 'function') {
-      this.renderHooked = true;
-      map.once('render', () => {
-        this.renderHooked = false;
-        this.flushUploaded(map, sourceId);
-      });
-    }
-  }
-
-  flushUploaded(map: MapLibreMap, sourceId: string): void {
-    for (let i = this.retired.length - 1; i >= 0; i--) {
-      const candidate = this.retired[i]!;
-      if (candidate !== this.shown && !isBitmapPendingOnImageSource(map, sourceId, candidate)) {
-        this.retired.splice(i, 1);
-        candidate.close();
-      }
-    }
-  }
-
-  /** Call after `map.removeLayer` and `map.removeSource` have detached the WebGL source. */
-  releaseAllAfterSourceRemoved(): void {
-    if (this.shown) {
-      this.shown.close();
-      this.shown = null;
-    }
-    while (this.retired.length > 0) {
-      this.retired.pop()?.close();
-    }
-  }
 }

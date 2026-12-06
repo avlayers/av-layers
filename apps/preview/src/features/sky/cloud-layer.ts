@@ -1,11 +1,9 @@
-import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
 import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
 import { contourLines, type GeoPt } from './contours';
 import {
   cloudRasterBeforeId,
-  isBitmapPendingOnImageSource,
-  OwnedImageBitmapRetirer,
   removeStyle,
   weatherContourBeforeId
 } from './sky-layer-order';
@@ -21,9 +19,6 @@ import { invMercY, mercY } from '../map/mercator';
 import { lruGet } from '../../platform/lru';
 
 type Coordinates = [[number, number], [number, number], [number, number], [number, number]];
-interface ImageSourceLike {
-  updateImage?: (options: { image: ImageBitmap; coordinates: Coordinates }) => void;
-}
 interface GeoJsonSourceLike {
   setData?: (data: unknown) => void;
 }
@@ -38,7 +33,7 @@ const CLOUD_CANVAS_W = 352;
 const CLOUD_CANVAS_H = 256;
 const CONTOUR_GRID_W = 56;
 const CONTOUR_GRID_H = 40;
-const MAX_BITMAP_CACHE = 48;
+const MAX_IMAGE_CACHE = 48;
 const MAX_CONTOUR_CACHE = 64;
 const DEG = Math.PI / 180;
 
@@ -267,68 +262,35 @@ export function buildCloudContourGeoJson(field: SynopticField): CloudContourGeoJ
 }
 
 /**
- * Dedicated Cloud Cover renderer combining smooth zoom-adaptive billowy cloud/shadow bitmaps
+ * Dedicated Cloud Cover renderer combining smooth zoom-adaptive billowy cloud/shadow images
  * with razor-sharp WebGL vector nephanalysis/overcast contours placed strictly below map labels.
  */
 export class CloudLayerController {
-  private readonly canvas: OffscreenCanvas | null;
-  private readonly bitmaps = new Map<string, { bitmap: ImageBitmap; coordinates: Coordinates }>();
+  private readonly images = new Map<string, { image: ImageData; coordinates: Coordinates }>();
   private readonly contours = new Map<string, CloudContourGeoJson>();
-  private readonly evictedBitmaps = new OwnedImageBitmapRetirer();
-  private shownBitmap: ImageBitmap | null = null;
   private shownBitmapKey = '';
   private shownContourKey = '';
   private lastStyleKey = '';
   /** Over a Field the veil draws lighter (`skyOverField`). */
   private fade = 1;
 
-  constructor(private readonly map: MapLibreMap, supported: boolean) {
-    this.canvas = supported ? new OffscreenCanvas(CLOUD_CANVAS_W, CLOUD_CANVAS_H) : null;
-  }
+  constructor(private readonly map: MapLibreMap, private readonly supported: boolean) {}
 
   paint(field: SynopticField, styles: ChannelStyles, opacity: number, visible: boolean): void {
-    if (!this.canvas || !field.hasClouds) {
+    if (!this.supported || !field.hasClouds) {
       this.syncVisibilityAndStyle(styles, opacity, false);
       return;
     }
     const bmpKey = `${field.id}:${styles.cloudStyle}:${styles.darkChrome ? 'd' : 'l'}`;
-    let entry = this.bitmaps.get(bmpKey);
-    if (entry) {
-      this.bitmaps.delete(bmpKey);
-      this.bitmaps.set(bmpKey, entry);
-    } else {
-      const ctx = this.canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return;
-      const img = ctx.createImageData(CLOUD_CANVAS_W, CLOUD_CANVAS_H);
-      renderSmoothCloudRgba(field, styles.cloudStyle, styles.darkChrome, img.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H);
-      ctx.putImageData(img, 0, 0);
-      let bitmap: ImageBitmap;
-      try { bitmap = this.canvas.transferToImageBitmap(); }
-      catch { return; }
-      const coordinates: Coordinates = [
-        [field.west, field.north],
-        [field.east, field.north],
-        [field.east, field.south],
-        [field.west, field.south]
-      ];
-      if (this.bitmaps.size >= MAX_BITMAP_CACHE) {
-        for (const [oldKey, oldVal] of this.bitmaps) {
-          if (oldVal.bitmap === this.shownBitmap) continue;
-          this.bitmaps.delete(oldKey);
-          if (isBitmapPendingOnImageSource(this.map, CLOUD_SOURCE_ID, oldVal.bitmap)) {
-            this.evictedBitmaps.present(this.map, CLOUD_SOURCE_ID, oldVal.bitmap);
-          } else {
-            oldVal.bitmap.close();
-          }
-          break;
-        }
-      }
-      entry = { bitmap, coordinates };
-      this.bitmaps.set(bmpKey, entry);
-    }
+    // MapLibre uploads the pixels and keeps its own reference, so an evicted entry needs no release.
+    const entry = lruGet(this.images, bmpKey, MAX_IMAGE_CACHE, () => {
+      const image = new ImageData(CLOUD_CANVAS_W, CLOUD_CANVAS_H);
+      renderSmoothCloudRgba(field, styles.cloudStyle, styles.darkChrome, image.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H);
+      const coordinates: Coordinates = [[field.west, field.north], [field.east, field.north], [field.east, field.south], [field.west, field.south]];
+      return { image, coordinates };
+    });
 
-    const existing = this.map.getSource(CLOUD_SOURCE_ID) as ImageSourceLike | undefined;
-    if (!existing) {
+    if (!this.map.getSource(CLOUD_SOURCE_ID)) {
       this.shownBitmapKey = '';
       this.lastStyleKey = '';
       this.map.addSource(CLOUD_SOURCE_ID, { type: 'image', coordinates: entry.coordinates });
@@ -339,13 +301,8 @@ export class CloudLayerController {
       );
     }
     if (this.shownBitmapKey !== bmpKey) {
-      (this.map.getSource(CLOUD_SOURCE_ID) as ImageSourceLike | undefined)?.updateImage?.({
-        image: entry.bitmap,
-        coordinates: entry.coordinates
-      });
-      this.shownBitmap = entry.bitmap;
+      this.map.getSource<ImageSource>(CLOUD_SOURCE_ID)?.updateImage({ image: entry.image, coordinates: entry.coordinates });
       this.shownBitmapKey = bmpKey;
-      this.evictedBitmaps.flushUploaded(this.map, CLOUD_SOURCE_ID);
     }
 
     this.paintContours(field, styles, visible);
@@ -384,13 +341,10 @@ export class CloudLayerController {
 
   clear(): void {
     removeStyle(this.map, [CLOUD_CONTOUR_OVERCAST_ID, CLOUD_CONTOUR_BROKEN_ID, CLOUD_CONTOUR_HALO_ID, CLOUD_SOURCE_ID], [CLOUD_CONTOUR_SOURCE_ID, CLOUD_SOURCE_ID]);
-    this.shownBitmap = null;
     this.shownBitmapKey = '';
     this.shownContourKey = '';
     this.lastStyleKey = '';
-    this.evictedBitmaps.releaseAllAfterSourceRemoved();
-    for (const item of this.bitmaps.values()) item.bitmap.close();
-    this.bitmaps.clear();
+    this.images.clear();
     this.contours.clear();
   }
 

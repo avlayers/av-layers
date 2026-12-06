@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PinnedBuild } from '@av/client';
 import type { RasterCrop } from '../raster/raster-crop';
 import { RainFieldSource, ratesFromMosaic } from './rain-field-source';
 
-afterEach(() => { vi.restoreAllMocks(); });
 
 const build = { manifest: { buildId: 'b1' }, expiresAtMs: Date.now() + 3_600_000, templates: {} } as unknown as PinnedBuild;
 

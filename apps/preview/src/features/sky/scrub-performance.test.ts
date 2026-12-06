@@ -118,7 +118,8 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
     expect(lineSetData).toHaveBeenCalledTimes(0);
     expect(setPaintProperty.mock.calls.length).toBe(paintCalls);
     expect(setLayoutProperty.mock.calls.length).toBe(layoutCalls);
-    if (typeof OffscreenCanvas === 'function') {
+    {
+      vi.stubGlobal('ImageData', class { readonly data: Uint8ClampedArray; constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4); } });
       const clouds = new CloudLayerController(map, true);
       clouds.paint(field, styles, 0.7, true);
       const updateImg = sources.get('av-sky-clouds')?.updateImage, contourSetData = sources.get('av-cloud-contours')?.setData;
