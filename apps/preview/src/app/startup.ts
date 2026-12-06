@@ -1,9 +1,11 @@
 import { browserTimeZone, type UnitSystem } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
+import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode } from '@av/windgram';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import type { Site } from '../features/sites/site-catalog';
 import { previewQuery } from '../features/navigation/url-state';
+import { bareOpen, readStoredView, storeView, type StorageLike } from '../features/navigation/stored-view';
 import {
   parseWindPreferences,
   serializeWindPreferences,
@@ -18,11 +20,6 @@ import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../s
 import { initialModel, offlineFixture } from './services';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, rowField, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
-
-interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
 
 interface Preferences {
   units(): UnitSystem | null;
@@ -42,6 +39,8 @@ interface Preferences {
   setPointViewMode(mode: PointViewMode): void;
   setWind(state: WindControlState, fixedHeight: number): void;
   setFields(fields: StoredFields): void;
+  /** Stores the view a URL describes, which a bare open starts on (`stored-view.ts`). */
+  setView(params: URLSearchParams, auto: ModelId | null): void;
   setRecentSites(sites: readonly Site[]): void;
   setFavoriteSites(sites: readonly Site[]): void;
 }
@@ -103,6 +102,8 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
 
 interface StartupSnapshot {
   readonly query: PreviewQuery;
+  /** The camera the map opens on: the link's, or on a bare open the stored view's. `query.camera` alone marks a view link. */
+  readonly camera: PreviewQuery['camera'];
   readonly preferences: Preferences;
   readonly initial: PreviewInitialState;
   readonly browserZone: string;
@@ -135,9 +136,12 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
     setFavoriteSites(sites) { write('preview-favorite-sites', JSON.stringify(sites)); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); },
-    setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); }
+    setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); },
+    setView(params, auto) { storeView(storage, params, auto); }
   };
-  const query = previewQuery(search, offline), storedWind = preferences.wind(), display = resolveDisplay(query, preferences);
+  const query = previewQuery(search, offline);
+  const camera = query.camera ?? (bareOpen(new URLSearchParams(search), offline) ? readStoredView(storage)?.camera ?? null : null);
+  const storedWind = preferences.wind(), display = resolveDisplay(query, preferences);
   const model = initialModel(query.model, offline);
   const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';
   const initialFixedHeight = typeof display.windHeight === 'number' ? display.windHeight : storedWind?.fixedHeight ?? WIND_STOPS[0];
@@ -150,7 +154,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     },
     forecast: {
       build: null, selectedFrame: null, pendingModel: null, resolving: false, expired: false, mapReady: false, mapFailed: false, layers: [],
-      timeZone: browserZone, mapCenter: query.camera ? { lat: query.camera.center[1], lng: query.camera.center[0] } : null
+      timeZone: browserZone, mapCenter: camera ? { lat: camera.center[1], lng: camera.center[0] } : null
     },
     overlay: emptyOverlay,
     wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
@@ -158,9 +162,5 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     location: { message: '', detail: '', busy: false },
     notices: { error: '', tileError: '', horizon: '', hint: '', freshness: 'Loading latest run…', runAge: '', newRun: '', frameStatus: 'Loading forecast…', skyStatus: {}, overviewReady: 0, overviewTotal: 0, overviewFailed: 0, detailReady: 0, preparationLimited: false, scaleWidth: 1, scaleText: '' }
   };
-  return { query, preferences, initial, browserZone };
-}
-
-export function safeStorage(): StorageLike | null {
-  try { return window.localStorage; } catch { return null; }
+  return { query, camera, preferences, initial, browserZone };
 }

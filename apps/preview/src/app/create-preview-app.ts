@@ -81,7 +81,7 @@ export function createPreviewApp(options: {
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
     for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
-    const map = live.map = createMap({ container, offlineFixture, camera: startup.query.camera, theme: ctx.intent().theme, terrainHidden: true });
+    const map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true });
     // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
     let terrainTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => revealTerrain(), TERRAIN_WAIT_MS);
     const revealTerrain = () => {
@@ -94,7 +94,7 @@ export function createPreviewApp(options: {
     const openedAt = map.getCenter();
     const camera = live.camera = createMapCamera(map, {
       home: { lat: openedAt.lat, lng: openedAt.lng },
-      followsPlace: startup.query.camera !== null,
+      followsPlace: startup.camera !== null,
       browserTimeZone: startup.browserZone,
       loadZoneLookup: () => import('@av/client/timezone').then(module => module.mapClockTimeZone)
     });

@@ -50,7 +50,7 @@ and failing a request that stalls, where it used to hang, to 165,101 B (cap 165,
 
 Launch search rows show a launch wing that takes the map's wind marks for the
 hour on screen, read from the marks the map already holds: 475 B gzip on the
-first-forecast group (741,973 B, cap 742,050) and 106 B on the entry CSS
+first-forecast group (742,922 B with the faster startup, cap 743,000) and 106 B on the entry CSS
 (10,531 B, cap 10,550; first-forecast CSS 13,762 B, cap 13,800). No request,
 and one lookup per row while the box is open.
 
@@ -292,12 +292,13 @@ stalls, capacity errors, a blank map and unresponsive controls.
 
 [Preview build checks](../apps/preview/vite.config.ts) cap the gzip JavaScript
 and CSS of three chunk groups: the entry (services and the first discovery
-request, started before the map bundle loads; mostly `zod` and `@av/client`,
+requests, started before the map bundle loads; mostly `zod` and `@av/client`,
 without MapLibre GL), the first forecast (entry plus the dynamically imported
 app: MapLibre GL, the soaring basemap, raster previews, numeric wind and the
 pinned `@deck.gl/*`/`@luma.gl/*` renderer set), and the lazy chunks (the
 `@av/windgram` renderer, wind controls, the route planner and the download
-panel). The service worker has its own cap; only devices that hold a pack load it.
+panel). The HTML preloads only the first forecast's chunks; the rest load on use.
+The service worker has its own cap; only devices that hold a pack load it.
 
 ## Render quality and readiness marks
 
