@@ -85,7 +85,7 @@ export async function openTerrainSourceCache(options: {
       if (result) stats.downloadBytes += result.bytes.byteLength;
       job.signal.throwIfAborted();
       if (!result || result.bytes.byteLength !== job.asset.bytes || sha256(result.bytes) !== job.asset.sha256) throw new Error(`Terrain source asset integrity mismatch: ${job.asset.key}`);
-      await local.put(job.entry.key, result.bytes, { ifNoneMatch: '*' });
+      await local.put(job.entry.key, result.bytes, { ifNoneMatch: '*', signal: job.signal });
       present = true;
       proof = await local.head(job.entry.key, job.signal) ?? undefined;
       if (!proof || proof.size !== job.asset.bytes || proof.computedSha256 !== job.asset.sha256) throw new Error(`Terrain source cache integrity mismatch: ${job.asset.key}`);

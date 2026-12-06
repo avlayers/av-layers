@@ -134,7 +134,7 @@ describe('forecast hour-group builds', () => {
     expect(elapsedMs).toBeLessThanOrEqual(Date.now() - Date.parse(plan.createdAt));
     const phases = manifest.metrics.phasesMs as Record<string, number>;
     expect(phases.validateMs).toBeGreaterThanOrEqual(0);
-    for (const phase of ['acquireMs', 'deriveMs', 'renderMs']) expect(phases[phase]).toBe(workerMetrics.reduce((sum, worker) => sum + worker.phasesMs[phase], 0));
+    for (const phase of ['acquireMs', 'deriveMs', 'renderMs', 'uploadMs']) expect(phases[phase]).toBe(workerMetrics.reduce((sum, worker) => sum + worker.phasesMs[phase], 0));
     expect(phases.packMs).toBeGreaterThanOrEqual(workerMetrics.reduce((sum, worker) => sum + worker.phasesMs.packMs, 0));
   });
 

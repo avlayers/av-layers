@@ -7,6 +7,7 @@ import type { BuildPlan } from './parallel.js';
 import { pinnedSourcePrefix } from './source.js';
 import { getProduct } from '@av/contracts/models';
 import { readBoundedBody } from './http-body.js';
+import { retriable } from './retriable.js';
 
 const R2_BODY_TIMEOUT_MS = 30_000;
 /**
@@ -54,23 +55,20 @@ export function isTransientStorageError(error: unknown): boolean {
   return retryableRequestError(error, 0, true);
 }
 
-async function readBody(body: Readable, maximum: number, key: string, signal?: AbortSignal): Promise<Uint8Array> {
+/** Yields `body` until `maximum` bytes, a 30 s timeout or `signal`; destroys it on every exit. */
+async function* boundedChunks(body: Readable, maximum: number, key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
   if (signal) addAbortSignal(signal, body);
   const timer = setTimeout(() => body.destroy(Object.assign(new Error('R2 response body timed out'), { name: 'TimeoutError' })), R2_BODY_TIMEOUT_MS);
-  const chunks: Uint8Array[] = []; let length = 0;
+  let length = 0;
   try {
     for await (const chunk of body as AsyncIterable<Uint8Array>) {
       signal?.throwIfAborted();
       length += chunk.byteLength;
       if (length > maximum) throw new Error(`Object exceeds read byte budget: ${key}`);
-      chunks.push(chunk);
+      yield chunk;
     }
     signal?.throwIfAborted();
-    return Buffer.concat(chunks, length);
-  } catch (error) {
-    body.destroy();
-    throw error;
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); body.destroy(); }
 }
 
 interface ObjectReadIdentity { etag: string; bytes: number }
@@ -79,7 +77,8 @@ type ListedObject = { key: string; lastModified: Date; size?: number };
 export interface ObjectStorage {
   get(key: string, range?: { offset: number; length: number }, maxBytes?: number, signal?: AbortSignal, onRetry?: () => void, identity?: ObjectReadIdentity): Promise<{ bytes: Uint8Array; etag: string } | null>;
   head(key: string, signal?: AbortSignal): Promise<{ size: number; etag: string; metadata?: Record<string, string>; computedSha256?: string } | null>;
-  put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }, contentType?: string, contentMd5?: string, metadata?: Record<string, string>): Promise<void>;
+  /** `condition.signal` aborts the request and its retries; an aborted PUT may still have committed. */
+  put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*'; signal?: AbortSignal }, contentType?: string, contentMd5?: string, metadata?: Record<string, string>): Promise<void>;
   list(prefix: string, signal?: AbortSignal): Promise<ListedObject[]>;
   /** Each build prefix must be complete within one batch. */
   listBuilds?(prefix: string, signal?: AbortSignal): AsyncIterable<ListedObject[]>;
@@ -107,13 +106,22 @@ type ShardCredentials = { read: ShardCredential; write: ShardCredential };
 export async function assertBuildBucketLock(env: NodeJS.ProcessEnv, plan: ShardPlan, fetchImpl: typeof fetch = fetch): Promise<void> {
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, R2_BUCKET: bucket } = env;
   if (!account || !token || !bucket) throw new Error('R2 bucket lock account, bucket and API token are required');
-  const deadline = shardDeadline(plan);
-  const signal = AbortSignal.timeout(Math.max(1, Math.min(15_000, deadline - Date.now())));
-  const response = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/r2/buckets/${encodeURIComponent(bucket)}/lock`, {
-    headers: { authorization: `Bearer ${token}` }, signal
-  });
-  if (!response.ok) { void response.body?.cancel().catch(() => {}); throw new Error(`R2 bucket lock request failed: ${response.status}`); }
-  const body = JSON.parse((await readBoundedBody(response, 256 * 1024, () => new Error('R2 bucket lock response exceeds byte budget or is empty'), signal)).toString('utf8')) as { success?: unknown; result?: { rules?: unknown } };
+  const deadline = shardDeadline(plan), signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/r2/buckets/${encodeURIComponent(bucket)}/lock`;
+  // Network errors, 429, 5xx and per-attempt timeouts retry until the plan deadline.
+  const transient = new WeakSet<object>();
+  const { response, attempt } = await pRetry(async () => {
+    const attempt = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+    let response: Response;
+    try { response = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` }, signal: attempt }); }
+    catch (error) { const wrapped = retriable(error) as Error; transient.add(wrapped); throw wrapped; }
+    if (response.ok) return { response, attempt };
+    void response.body?.cancel().catch(() => {});
+    const error = new Error(`R2 bucket lock request failed: ${response.status}`);
+    if (response.status === 429 || response.status >= 500) transient.add(error);
+    throw error;
+  }, { retries: 4, minTimeout: 1_000, factor: 2, maxTimeout: 8_000, randomize: true, signal, shouldRetry: ({ error }) => transient.has(error) });
+  const body = JSON.parse((await readBoundedBody(response, 256 * 1024, () => new Error('R2 bucket lock response exceeds byte budget or is empty'), attempt)).toString('utf8')) as { success?: unknown; result?: { rules?: unknown } };
   const prefix = `builds/${plan.model}/${plan.buildId}/`;
   const rules = body?.result?.rules;
   const protectedBuild = body?.success === true && Array.isArray(rules) && rules.some((rule: unknown) => {
@@ -267,19 +275,7 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
               if (!(body instanceof Readable)) return result;
               const declared = Number(Object.entries(response.headers ?? {}).find(([name]) => name.toLowerCase() === 'content-length')?.[1]);
               if (Number.isFinite(declared) && declared > maximum) { body.destroy(); throw new Error(`Object exceeds read byte budget: ${key}`); }
-              response.body = Readable.from((async function* () {
-                const timer = setTimeout(() => body.destroy(Object.assign(new Error('R2 response body timed out'), { name: 'TimeoutError' })), R2_BODY_TIMEOUT_MS);
-                if (signal) addAbortSignal(signal, body);
-                let bytes = 0;
-                try {
-                  for await (const chunk of body as AsyncIterable<Uint8Array>) {
-                    signal?.throwIfAborted();
-                    bytes += chunk.byteLength;
-                    if (bytes > maximum) throw new Error(`Object exceeds read byte budget: ${key}`);
-                    yield chunk;
-                  }
-                } finally { clearTimeout(timer); body.destroy(); }
-              })());
+              response.body = Readable.from(boundedChunks(body, maximum, key, signal));
             }
             return result;
           }, { step: 'deserialize', priority: 'low', name: 'boundedR2ErrorBody' });
@@ -299,9 +295,10 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
             result.Body.destroy();
             throw new Error(`Object changed after admission: ${key}`);
           }
-          let bytes: Uint8Array;
-          try { bytes = await readBody(result.Body, maximum, key, signal); }
+          const chunks: Uint8Array[] = [];
+          try { for await (const chunk of boundedChunks(result.Body, maximum, key, signal)) chunks.push(chunk); }
           catch (error) { if (retryableBodyError(error)) transient.add(error as object); throw error; }
+          const bytes = Buffer.concat(chunks);
           if (bytes.length !== result.ContentLength) throw new Error(`Incorrect object response length for ${key}`);
           if (range && bytes.length !== range.length) throw new Error(`Incorrect range length for ${key}`);
           return { bytes, etag: result.ETag };
@@ -325,8 +322,9 @@ export function r2Storage(env: NodeJS.ProcessEnv = process.env): ObjectStorage {
         throw error;
       }
     },
-    async put(key, bytes, condition, contentType, contentMd5, metadata) {
-      await retried('put', key, () => client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: bytes, IfMatch: condition.ifMatch, IfNoneMatch: condition.ifNoneMatch, ContentType: contentType, ContentMD5: contentMd5, Metadata: metadata })));
+    async put(key, bytes, { ifMatch, ifNoneMatch, signal }, contentType, contentMd5, metadata) {
+      signal?.throwIfAborted();
+      await retried('put', key, () => client.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: bytes, IfMatch: ifMatch, IfNoneMatch: ifNoneMatch, ContentType: contentType, ContentMD5: contentMd5, Metadata: metadata }), { abortSignal: signal }), signal);
     },
     list: (prefix, signal) => collect(prefix, signal, { pages: 0 }),
     async *listBuilds(prefix, signal) {

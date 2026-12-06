@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { putImmutable } from '../immutable-upload.js';
+import { writeImmutable } from '../immutable-upload.js';
 import { TERRAIN_BATCH_POINTS, type TerrainStorage } from './contract.js';
 
 export const TERRAIN_CHECKPOINT_CELLS = TERRAIN_BATCH_POINTS * 16;
@@ -58,5 +58,5 @@ export async function writeTerrainCheckpoint(storage: TerrainStorage, window: Wi
   bytes.writeUInt32LE(window.firstCell, 40); bytes.writeUInt32LE(window.count, 44);
   bytes.set(source.heights, HEADER_BYTES); bytes.set(source.valid, HEADER_BYTES + window.count * 4);
   createHash('sha256').update(bytes.subarray(HEADER_BYTES)).digest().copy(bytes, 48);
-  await putImmutable(storage, objectKey, bytes, 'application/octet-stream', signal);
+  await writeImmutable(storage, objectKey, bytes, { contentType: 'application/octet-stream', signal });
 }

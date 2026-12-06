@@ -4,7 +4,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assertBuildBucketLock, r2ClientOptions, r2ShardStorage, r2Storage, sealShardCredentials } from './storage';
-import { putImmutable } from './immutable-upload';
+import { writeImmutable } from './immutable-upload';
 import { BUILD_BUDGETS } from './capacity';
 import { getProduct } from '@av/contracts/models';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from './source.js';
@@ -90,6 +90,12 @@ describe('R2 bucket lock preflight', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     await assertBuildBucketLock(lockEnv, futurePlan(), fetching(response([rule])));
     expect(timeout).toHaveBeenCalledWith(15_000);
+  });
+  it('retries network errors, 429 and 5xx', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(new Response('', { status: 503 })).mockResolvedValueOnce(new Response('', { status: 429 })).mockResolvedValue(response([rule]));
+    await withBackoff(() => assertBuildBucketLock(lockEnv, futurePlan(), fetchImpl));
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
   it('rejects absent, disabled, incomplete, narrow, short and failed rules', async () => {
     const current = futurePlan();
@@ -226,12 +232,12 @@ describe('R2 S3 client configuration', () => {
     const head = vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ size: bytes.length, etag: 'existing', metadata: { sha256: digest } });
     const get = vi.fn().mockResolvedValue({ bytes, etag: 'existing' });
     const put = vi.fn().mockRejectedValue(status('ObjectLockedByBucketPolicy', 409));
-    await expect(putImmutable({ head, get, put }, 'key', bytes, 'application/octet-stream', undefined, true)).resolves.toBeUndefined();
+    await expect(writeImmutable({ head, get, put }, 'key', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).resolves.toMatchObject({ bytes: bytes.byteLength });
     expect(put).toHaveBeenCalledOnce();
     expect(get).toHaveBeenCalledOnce();
     head.mockReset().mockResolvedValueOnce(null).mockResolvedValue({ size: bytes.length, etag: 'existing', metadata: { sha256: digest } });
     get.mockResolvedValue({ bytes: Buffer.from('different'), etag: 'existing' });
-    await expect(putImmutable({ head, get, put }, 'key', bytes, 'application/octet-stream', undefined, true)).rejects.toThrow('hash mismatch');
+    await expect(writeImmutable({ head, get, put }, 'key', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('hash mismatch');
   });
 
   it('fails a successful multi-delete response containing locked object errors', async () => {
@@ -498,6 +504,17 @@ describe('R2 S3 client configuration', () => {
     await s.put('shard', Uint8Array.of(1, 2), { ifNoneMatch: '*' }, 'application/octet-stream', undefined, metadata);
     expect(spy.mock.calls[0][0].input).toMatchObject({ Metadata: metadata, IfNoneMatch: '*' });
     expect(await s.head('shard')).toEqual({ size: 2, etag: 'etag', metadata });
+  });
+
+  it('aborts a put request and its retries with the caller signal', async () => {
+    const controller = new AbortController();
+    const spy = send().mockImplementation(async (_command, options) => {
+      expect((options as { abortSignal?: AbortSignal }).abortSignal).toBe(controller.signal);
+      controller.abort(new Error('Shard cancelled'));
+      throw status('SlowDown', 503);
+    });
+    await expect(store().put('shard', Uint8Array.of(1), { ifNoneMatch: '*', signal: controller.signal })).rejects.toThrow('Shard cancelled');
+    expect(spy).toHaveBeenCalledOnce();
   });
 
   it.each(['deadline', 'cancellation'])('preserves the %s reason when the SDK aborts a HEAD request', async kind => {
