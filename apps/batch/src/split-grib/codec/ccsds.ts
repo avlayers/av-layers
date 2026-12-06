@@ -39,54 +39,58 @@ const { SE_SUM, SE_BASE } = (() => {
   return { SE_SUM: sum, SE_BASE: base };
 })();
 
+/** MSB-first bit cursor over the payload; reads past the end throw. */
 class AecBitReader {
   private readonly bytes: Uint8Array;
-  private bytePos = 0;
-  private acc = 0;
-  private bitsLeft = 0;
+  private readonly bitLength: number;
+  private bit = 0;
 
   constructor(bytes: Uint8Array) {
     this.bytes = bytes;
+    this.bitLength = bytes.length * 8;
   }
 
-  private ensureBits(count: number): void {
-    while (this.bitsLeft < count) {
-      if (this.bytePos >= this.bytes.length) throw new Error('Truncated CCSDS payload');
-      // A read needs at most 32 bits; the final refill retains at most seven extra.
-      this.acc = this.acc * 256 + this.bytes[this.bytePos++]!;
-      this.bitsLeft += 8;
-    }
-  }
-
+  /** Read `count` (0..32) bits as an unsigned integer. */
   readBits(count: number): number {
     if (count === 0) return 0;
-    this.ensureBits(count);
-    this.bitsLeft -= count;
-    const scale = 1 << this.bitsLeft;
-    const value = Math.floor(this.acc / scale);
-    this.acc -= value * scale;
-    return value;
+    const start = this.bit, end = start + count;
+    if (end > this.bitLength) throw new Error('Truncated CCSDS payload');
+    this.bit = end;
+    const bytes = this.bytes;
+    let index = start >>> 3;
+    const available = 8 - (start & 7);
+    let value = bytes[index]! & (0xff >>> (start & 7));
+    if (count <= available) return value >>> (available - count);
+    let remaining = count - available;
+    // Multiplication keeps 25..32-bit reads exact past the int32 range.
+    for (; remaining >= 8; remaining -= 8) value = value * 256 + bytes[++index]!;
+    return remaining === 0 ? value : value * (1 << remaining) + (bytes[index + 1]! >>> (8 - remaining));
   }
 
-  readBit(): number {
-    return this.readBits(1);
-  }
-
-  /**
-   * Read a Fundamental Sequence (FS) codeword: count of 0 bits before a 1 bit.
-   */
+  /** Read a Fundamental Sequence codeword: the count of 0 bits before a 1 bit. */
   readFs(): number {
-    let zeros = 0;
-    while (this.readBit() === 0) {
-      zeros += 1;
+    const bytes = this.bytes, start = this.bit;
+    let index = start >>> 3;
+    if (index >= bytes.length) throw new Error('Truncated CCSDS payload');
+    const head = (bytes[index]! << (start & 7)) & 0xff;
+    if (head !== 0) {
+      const zeros = Math.clz32(head) - 24;
+      this.bit = start + zeros + 1;
+      return zeros;
     }
-    return zeros;
+    for (index += 1; index < bytes.length; index += 1) {
+      const byte = bytes[index]!;
+      if (byte !== 0) {
+        const end = index * 8 + Math.clz32(byte) - 24;
+        this.bit = end + 1;
+        return end - start;
+      }
+    }
+    throw new Error('Truncated CCSDS payload');
   }
 
   alignToByte(): void {
-    // Refills are byte-sized, so only the current byte's remainder can be buffered.
-    this.bitsLeft = 0;
-    this.acc = 0;
+    this.bit = (this.bit + 7) & ~7;
   }
 }
 
@@ -127,7 +131,8 @@ export function decodeCcsdsSamples(
   const padRsi = (flags & AEC_PAD_RSI) !== 0;
 
   const rsiCapacity = rsi * blockSize;
-  const rsiBuffer = new Uint32Array(rsiCapacity + blockSize);
+  // Preprocessed intervals decode into a scratch interval; raw samples go straight into `out`.
+  const buffer = preprocess ? new Uint32Array(rsiCapacity) : out;
   const xmax = bitsPerSample === 32 ? 0xffffffff : ((1 << bitsPerSample) - 1) >>> 0;
   const med = ((xmax >>> 1) + 1) >>> 0;
   const signBit = bitsPerSample === 32 ? 0x80000000 : (1 << (bitsPerSample - 1)) >>> 0;
@@ -137,6 +142,7 @@ export function decodeCcsdsSamples(
   while (outPos < sampleCount) {
     const remainingTotal = sampleCount - outPos;
     const rsiSamplesTarget = Math.min(rsiCapacity, remainingTotal);
+    const base = preprocess ? 0 : outPos;
     let rsiPos = 0;
 
     while (rsiPos < rsiSamplesTarget) {
@@ -148,7 +154,7 @@ export function decodeCcsdsSamples(
         // Uncompressed block: reads up to blockSize raw N-bit samples directly
         const count = Math.min(blockSize, rsiSamplesTarget - rsiPos);
         for (let i = 0; i < count; i += 1) {
-          rsiBuffer[rsiPos] = reader.readBits(bitsPerSample);
+          buffer[base + rsiPos] = reader.readBits(bitsPerSample);
           rsiPos += 1;
         }
       } else if (id >= 1) {
@@ -157,29 +163,29 @@ export function decodeCcsdsSamples(
         // followed by (blockSize - hasRef) k-bit LSBs, even for the trailing partial block.
         const k = id - 1;
         if (hasRef === 1 && rsiPos < rsiSamplesTarget) {
-          rsiBuffer[rsiPos] = reader.readBits(bitsPerSample);
+          buffer[base + rsiPos] = reader.readBits(bitsPerSample);
           rsiPos += 1;
         }
         const fullBlockCoded = blockSize - hasRef;
         const codedCount = Math.min(fullBlockCoded, rsiSamplesTarget - rsiPos);
-        const startIdx = rsiPos;
+        const startIdx = base + rsiPos;
         for (let i = 0; i < fullBlockCoded; i += 1) {
           const fs = reader.readFs();
           if (i < codedCount) {
-            rsiBuffer[startIdx + i] = k > 0 ? (fs << k) >>> 0 : fs >>> 0;
+            buffer[startIdx + i] = k > 0 ? (fs << k) >>> 0 : fs >>> 0;
           }
         }
         if (k > 0) {
           for (let i = 0; i < codedCount; i += 1) {
-            rsiBuffer[startIdx + i] = (rsiBuffer[startIdx + i]! + reader.readBits(k)) >>> 0;
+            buffer[startIdx + i] = (buffer[startIdx + i]! + reader.readBits(k)) >>> 0;
           }
         }
         rsiPos += codedCount;
       } else {
         // Low-entropy option (id === 0): read 1 bit to select zero-block (0) or second-extension (1)
-        const subId = reader.readBit();
+        const subId = reader.readBits(1);
         if (hasRef === 1 && rsiPos < rsiSamplesTarget) {
-          rsiBuffer[rsiPos] = reader.readBits(bitsPerSample);
+          buffer[base + rsiPos] = reader.readBits(bitsPerSample);
           rsiPos += 1;
         }
         if (subId === 1) {
@@ -193,12 +199,12 @@ export function decodeCcsdsSamples(
             const d2 = m - SE_BASE[m]!;
             if ((i & 1) === 0) {
               const d1 = SE_SUM[m]! - d2;
-              rsiBuffer[rsiPos] = d1 >>> 0;
+              buffer[base + rsiPos] = d1 >>> 0;
               rsiPos += 1;
               i += 1;
             }
             if (rsiPos < rsiSamplesTarget) {
-              rsiBuffer[rsiPos] = d2 >>> 0;
+              buffer[base + rsiPos] = d2 >>> 0;
               rsiPos += 1;
             }
             i += 1;
@@ -223,7 +229,7 @@ export function decodeCcsdsSamples(
             zeroBlocks * blockSize - hasRef,
             rsiSamplesTarget - rsiPos
           );
-          rsiBuffer.fill(0, rsiPos, rsiPos + zeroSamples);
+          buffer.fill(0, base + rsiPos, base + rsiPos + zeroSamples);
           rsiPos += zeroSamples;
         }
       }
@@ -232,10 +238,10 @@ export function decodeCcsdsSamples(
     // Postprocess (inverse DPCM mapper) for this RSI
     if (preprocess && rsiSamplesTarget > 0) {
       if (!signedData) {
-        let x = rsiBuffer[0]! >>> 0;
+        let x = buffer[0]! >>> 0;
         out[outPos] = x;
         for (let i = 1; i < rsiSamplesTarget; i += 1) {
-          const d = rsiBuffer[i]! >>> 0;
+          const d = buffer[i]! >>> 0;
           const lsb = d & 1;
           const half = ((d >>> 1) + lsb) >>> 0;
           const mask = (x & med) !== 0 ? xmax : 0;
@@ -246,7 +252,7 @@ export function decodeCcsdsSamples(
           out[outPos + i] = x;
         }
       } else {
-        let x = rsiBuffer[0]! >>> 0;
+        let x = buffer[0]! >>> 0;
         if ((x & signBit) !== 0) {
           x = ((x ^ signBit) - signBit) | 0;
         }
@@ -254,7 +260,7 @@ export function decodeCcsdsSamples(
         const sMax = (xmax >>> 1) | 0;
         const sMin = ~sMax;
         for (let i = 1; i < rsiSamplesTarget; i += 1) {
-          const d = rsiBuffer[i]! >>> 0;
+          const d = buffer[i]! >>> 0;
           const lsb = d & 1;
           const half = (d >>> 1) + lsb;
           const delta = (d >>> 1) ^ -lsb;
@@ -267,10 +273,6 @@ export function decodeCcsdsSamples(
           }
           out[outPos + i] = (x >>> 0) & xmax;
         }
-      }
-    } else {
-      for (let i = 0; i < rsiSamplesTarget; i += 1) {
-        out[outPos + i] = rsiBuffer[i]!;
       }
     }
 

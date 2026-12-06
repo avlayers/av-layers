@@ -6,6 +6,7 @@ import { recoverSplitGribFlux } from './acquire.js';
 import { decodeCcsdsSamples } from './codec/ccsds.js';
 import { decodeSplitGribField } from './grib.js';
 import { gribMessage, gribSection, signed16, type GribField } from '../../../../tests/sources-grib.js';
+import reference from './codec/ccsds-vectors.json' with { type: 'json' };
 
 // Exercise packing and donor extraction on a four-cell native mesh without allocating a full forecast.
 
@@ -15,6 +16,13 @@ const ccsdsPayload = Buffer.from('103e80a20010022807fffff8', 'hex');
 
 it('decodes a nonconstant libaec reference block without external fixture files', () => {
   expect([...decodeCcsdsSamples(ccsdsPayload, ccsdsOptions)]).toEqual([1000, 1002, 1001, 999, 1005, 1010, 1008, 1007, 1011]);
+});
+
+// libaec vectors: zero-block runs and ROS, second extension, multi-RSI with a partial last RSI, signed, restricted,
+// uncompressed, padded, 32-bit, and a real ECMWF IFS slice re-encoded with DWD's flags.
+it.each(reference.vectors)('decodes the libaec vector: $name', ({ options, payload, samples }) => {
+  const expected = Uint32Array.from(samples.flatMap(([value, run]) => Array<number>(run!).fill(value!)));
+  expect(decodeCcsdsSamples(Buffer.from(payload, 'hex'), options)).toEqual(expected);
 });
 
 it('reads full-width unsigned samples across bytes and padded intervals', () => {
