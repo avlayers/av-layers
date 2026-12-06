@@ -1,9 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { installShortcuts } from './shortcuts';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 
-afterEach(() => { vi.unstubAllGlobals(); });
 
 it('opens the point forecast at the map center with F or the button, and Escape on the card returns focus', () => {
   class Element extends EventTarget {

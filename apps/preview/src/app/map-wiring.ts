@@ -70,7 +70,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.intent().model === AUTO_MODEL_ID && pointCameraMove) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
     if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove) void ctx.forecastSession.loadAuto();
-    if (state.urlReady && !history.restoring()) ops.writeUrl('push');
+    // The camera replaces its entry: Back steps through choices (Field, model, time, site, route), not pans.
+    if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
     ops.refreshSeam();
   });
   map.on('error', (event: { error?: unknown }) => {

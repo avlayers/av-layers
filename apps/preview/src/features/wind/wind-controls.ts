@@ -5,8 +5,9 @@ import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
   WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS as STOPS,
   windStopLabel as stopLabel, windStopValue as stopValue,
-  type StoredWindPreferences, type WindControlState, type WindHeight, type WindStatus, type WindUnits
+  type WindControlState, type WindHeight, type WindStatus, type WindUnits
 } from './wind-model';
+import { readStored, writeStored } from '../../platform/storage';
 
 export type { WindControlState } from './wind-model';
 
@@ -34,12 +35,9 @@ type IconName = keyof typeof ICONS;
 
 const attr = (n: Element, map: Record<string, string | boolean>) => { for (const [k, v] of Object.entries(map)) n.setAttribute(k, String(v)); };
 
-function readStored(): StoredWindPreferences | null {
-  try { return parseWindPreferences(globalThis.localStorage?.getItem(STORAGE_KEY) ?? null); } catch { return null; }
-}
 
 const persist = (s: WindControlState, fixedHeight: number) => {
-  try { globalThis.localStorage?.setItem(STORAGE_KEY, serializeWindPreferences(s, fixedHeight)); } catch { /* ignore */ }
+  writeStored(STORAGE_KEY, serializeWindPreferences(s, fixedHeight));
 };
 
 function compactTickValue(v: number): string {
@@ -48,7 +46,7 @@ function compactTickValue(v: number): string {
 
 /** The wind height rail (top of lift, fixed heights, ground) and its status line; style and visibility live in the ⋯ menu. */
 export function createWindControls(parent: HTMLElement, options: WindControlsOptions): WindControls {
-  const doc = parent.ownerDocument, stored = readStored(), init = options.initial;
+  const doc = parent.ownerDocument, stored = parseWindPreferences(readStored(STORAGE_KEY)), init = options.initial;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const n = doc.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; return n;
   };

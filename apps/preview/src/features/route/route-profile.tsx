@@ -58,9 +58,13 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
     return () => { live = false; observer.disconnect(); };
   }, []);
 
-  const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
+  // The latest callback, read by effects that must not re-run when the parent passes a new closure.
+  const scrub = useRef(onScrub);
+  scrub.current = onScrub;
+  const { samples, cumulative } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
   useEffect(() => {
     if (!chart.current || !section) return;
+    const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, onScrub = scrub.current;
     if (width < 120 || height < 100) {
       // Folded away: the chart and its cursor go, and the map's mark with them.
       chart.current.replaceChildren(); mounted.current = null;
@@ -83,7 +87,7 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
     if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); onScrub(again.atM); }
     else if (held) { cursor.current = null; onScrub(null); }
   }, [section, profile, width, height, units, timeZone]);
-  useEffect(() => () => { if (cursor.current) onScrub(null); }, []);
+  useEffect(() => () => { if (cursor.current) scrub.current(null); }, []);
 
   const show = (pick: RoutePick | null, touch: boolean, pinned: boolean, announce = false) => {
     const made = mounted.current;

@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { maplibregl } from '../features/map/map-controller';
 import { hasPacks } from '../features/packs/pack-flag';
 import { constrainedNetwork } from '../platform/network';
+import { whenPresented } from '../platform/trace';
 
 /** For the rail button: whether the download panel is open, how far the running downloads are (0–1), whether one stopped short, and whether every area on the device is whole. */
 export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
@@ -55,20 +56,14 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const follows = () => (hasPacks() || deps.launches().saved.length > 0) && !constrainedNetwork();
   const sync = () => { if (!follows()) return; checked = Date.now(); void ready().then(packs => packs.sync(), () => {}); };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const observer = new PerformanceObserver(list => {
-    if (!list.getEntriesByName('av:presented').length) return;
-    observer.disconnect();
-    timer = setTimeout(sync, SYNC_DELAY_MS);
-  });
-  // A browser that does not replay the mark to a late observer is asked for it directly.
-  if (follows()) { if (performance.getEntriesByName('av:presented').length) timer = setTimeout(sync, SYNC_DELAY_MS); else observer.observe({ type: 'mark', buffered: true }); }
+  if (follows()) void whenPresented(deps.signal).then(() => { if (!deps.signal.aborted) timer = setTimeout(sync, SYNC_DELAY_MS); });
   // Back at the front: a download the phone's lock or another app cut short goes on at once; new runs are checked for after `REFRESH_MS`.
   const resumed = () => {
     if (document.visibilityState !== 'visible') return;
     if (Date.now() - checked > REFRESH_MS) sync(); else session?.resume();
   };
-  document.addEventListener('visibilitychange', resumed);
-  deps.signal.addEventListener('abort', () => { observer.disconnect(); clearTimeout(timer); document.removeEventListener('visibilitychange', resumed); }, { once: true });
+  document.addEventListener('visibilitychange', resumed, { signal: deps.signal });
+  deps.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,

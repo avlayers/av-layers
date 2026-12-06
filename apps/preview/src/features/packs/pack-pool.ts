@@ -13,18 +13,17 @@ const LANE_WINDOW_MS = 1_000, LANE_STEP = 2, LANE_GAIN = 1.1, LANE_HOLD = 5, LAN
  * The first failure stops the other lanes, and is thrown once they have all stopped.
  */
 export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<void>): Promise<void> {
-  const stop = new AbortController(), abort = () => stop.abort(signal.reason);
-  signal.addEventListener('abort', abort, { once: true });
-  if (signal.aborted) abort();
+  // A failure stops the other lanes; so does the caller.
+  const failed = new AbortController(), stop = AbortSignal.any([signal, failed.signal]);
   const range: Exclude<Lanes, number> = typeof lanes === 'number' ? { min: lanes, max: lanes } : lanes, clock = range.now ?? Date.now;
   let next = 0, failure: { error: unknown } | undefined, open = Math.min(range.start ?? range.min, items.length), running = 0;
   let windowStart = clock(), finished = 0, lastRate = 0, grew = false, hold = 0, slow = 0;
   const lane = async (index: number): Promise<void> => {
     running++;
     // A lane past the open count ends after its item: that is how the pool narrows.
-    while (index < open && next < items.length && !stop.signal.aborted) {
-      try { await work(items[next++]!, stop.signal); }
-      catch (error) { failure ??= { error }; stop.abort(); }
+    while (index < open && next < items.length && !stop.aborted) {
+      try { await work(items[next++]!, stop); }
+      catch (error) { failure ??= { error }; failed.abort(); }
       finished++;
       const elapsed = clock() - windowStart;
       // A window with few items finished measures noise: on a slow connection it runs on until each lane has finished a few.
@@ -47,11 +46,9 @@ export async function pool<T>(items: readonly T[], lanes: Lanes, signal: AbortSi
     running--;
   };
   const lanesRunning: Promise<void>[] = [];
-  try {
-    for (let index = 0; index < open; index++) lanesRunning.push(lane(index));
-    // Lanes added while waiting join the list.
-    for (let waited = 0; waited < lanesRunning.length; waited++) await lanesRunning[waited];
-  } finally { signal.removeEventListener('abort', abort); }
+  for (let index = 0; index < open; index++) lanesRunning.push(lane(index));
+  // Lanes added while waiting join the list.
+  for (let waited = 0; waited < lanesRunning.length; waited++) await lanesRunning[waited];
   signal.throwIfAborted();
   if (failure) throw failure.error;
 }

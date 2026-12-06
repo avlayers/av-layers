@@ -4,6 +4,7 @@ import { estimateAssetBytes } from './pack-assets';
 import { flagPacks } from './pack-flag';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { clearPackStore, openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { lonNear } from '../map/mercator';
 
 /** How often the stored bytes are measured while a download runs, and how often its progress is redrawn. */
 const USAGE_MS = 2_000, PROGRESS_MS = 100;
@@ -45,8 +46,8 @@ const ROUTE_PACK = 'route', launchPack = (point: PackPoint): string => `site:${p
 export const followsSaved = (pack: Pick<Pack, 'id'>): boolean => pack.id === ROUTE_PACK || pack.id.startsWith('site:');
 
 const around = (lat: number, lon: number, half: number): GeographicBounds => {
-  const wide = half / Math.max(0.2, Math.cos(lat * Math.PI / 180)), wrap = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
-  return [wrap(lon - wide), Math.max(-85, lat - half), wrap(lon + wide), Math.min(85, lat + half)];
+  const wide = half / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  return [lonNear(lon - wide, 0), Math.max(-85, lat - half), lonNear(lon + wide, 0), Math.min(85, lat + half)];
 };
 
 type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
@@ -134,10 +135,7 @@ export function createPacks(env: Environment): Packs {
 
   /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
   async function syncOne(id: string, outer: AbortSignal): Promise<boolean> {
-    const deps = { ...env, store: await open() }, controller = current = new AbortController(), { signal } = controller;
-    const abort = () => controller.abort();
-    outer.addEventListener('abort', abort, { once: true });
-    if (outer.aborted) abort();
+    const deps = { ...env, store: await open() }, controller = current = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
     patch({ active: { id, done: 0, total: 0 } });
     try {
       let shown = 0;
@@ -155,7 +153,7 @@ export function createPacks(env: Environment): Packs {
       if (signal.aborted || (error instanceof Error && error.name === 'PackChangedError')) return true;
       patch({ failed: error instanceof PackQuotaError ? 'full' : 'network' });
       return false;
-    } finally { outer.removeEventListener('abort', abort); current = null; }
+    } finally { current = null; }
     return true;
   }
   const estimate = createEstimator(env);

@@ -5,6 +5,7 @@ import type { Map } from 'maplibre-gl';
 import { scalarLayer, scalarScale } from '../../layers/registry';
 import { contourLines } from '../sky/contours';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
+import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 
 type Line = { type: 'Feature'; properties: { strong: boolean }; geometry: { type: 'LineString'; coordinates: [number, number][] } };
 interface LineCollection { type: 'FeatureCollection'; features: Line[] }
@@ -18,7 +19,7 @@ function unwrap(line: [number, number][]): [number, number][][] {
   for (const point of line) {
     const part = parts.at(-1)!, previous = part.at(-1);
     if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) { if (part.length) parts.push([]); continue; }
-    if (previous) point[0] -= 360 * Math.round((point[0] - previous[0]) / 360);
+    if (previous) point[0] = lonNear(point[0], previous[0]);
     part.push(point);
   }
   return parts.filter(part => part.length > 1);
@@ -40,7 +41,6 @@ function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, heig
 
 /** A drawn contour spans at least this far, in metres and in mosaic texels: a speck or a single small cell is not a line, and a piece of a line between showers still is. */
 const LINE_MIN_EXTENT_M = 6000, LINE_MIN_CELLS = 3;
-const METRES_PER_DEGREE = 111_195;
 
 /** Whether the contour `line` (lon/lat) spans `minExtentM` across the diagonal of its bounds, so a contour cut by the edge of the view never passes where the whole one would not. */
 function longEnough(line: [number, number][], minExtentM: number): boolean {

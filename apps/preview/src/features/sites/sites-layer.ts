@@ -6,6 +6,7 @@ import { removeStyle, sitesBeforeId } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
+import { metresPerPixel } from '../map/mercator';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on';
@@ -25,7 +26,7 @@ const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_bl
 /** Snap radius in metres: `px` CSS pixels at `lat` and `zoom` on MapLibre's 512 px world, at most 2 km, or 0 below z8. */
 export function snapRadius(lat: number, zoom: number, px: number): number {
   if (zoom < SITES_MIN_ZOOM) return 0;
-  return Math.min(px * 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (512 * 2 ** zoom), SNAP_MAX_M);
+  return Math.min(px * metresPerPixel(lat, zoom), SNAP_MAX_M);
 }
 
 const dotColour = (marker: string) => byFit(LAUNCH_GREEN, marker, marker, marker);

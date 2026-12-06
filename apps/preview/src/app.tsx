@@ -8,6 +8,11 @@ import { Toasts } from './features/controls/toasts';
 import { PointCard } from './features/point/point-card';
 import { PointPanel } from './features/point/point-panel';
 
+/** The run's freshness for screen readers; its own component, so a notices change re-renders only this line. */
+function Freshness({ store }: { store: PreviewStore }) {
+  return <p id="freshness" class="sr-only">{store.view.notices.value.freshness}</p>;
+}
+
 /** The page layout: each view reads its own slice of `store` and calls `commands`. */
 export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   return (
@@ -23,7 +28,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
       <RightRail store={store} commands={commands} />
       <BottomDock store={store} commands={commands} />
       <Toasts store={store} commands={commands} />
-      <p id="freshness" class="sr-only">{store.view.notices.value.freshness}</p>
+      <Freshness store={store} />
       <div id="route-host" />
       <div id="packs-host" />
       <PointCard store={store} commands={commands} />

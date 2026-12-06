@@ -1,12 +1,14 @@
+import { readStored, writeStored } from '../../platform/storage';
+
 /** Set while the device holds a pack, so a visit without one never loads the packs chunk. */
 const FLAG = 'av.packs';
 
 export function hasPacks(): boolean {
-  try { return localStorage.getItem(FLAG) === '1'; } catch { return false; }
+  return readStored(FLAG) === '1';
 }
 
 export function flagPacks(held: boolean): void {
-  try { if (held) localStorage.setItem(FLAG, '1'); else localStorage.removeItem(FLAG); } catch { /* private mode */ }
+  writeStored(FLAG, held ? '1' : null);
 }
 
 /** Whether this browser can hold packs: a production build's worker serves them, from its caches and database. */

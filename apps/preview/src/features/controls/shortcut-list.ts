@@ -1,3 +1,4 @@
+import { readStored, writeStored } from '../../platform/storage';
 /**
  * Every keyboard shortcut, as the `?` list shows it. `app/shortcuts.ts` acts on them; Field and
  * Layers buttons show their own key from `layers/channels.ts`, which uses the same letters.
@@ -32,9 +33,9 @@ const KEY = 'preview-single-keys';
 
 /** Whether single-character shortcuts are on: on unless the pilot turned them off on this device. */
 export function singleKeysEnabled(): boolean {
-  try { return globalThis.localStorage?.getItem(KEY) !== '0'; } catch { return true; }
+  return readStored(KEY) !== '0';
 }
 
 export function setSingleKeysEnabled(enabled: boolean): void {
-  try { globalThis.localStorage?.setItem(KEY, enabled ? '1' : '0'); } catch { /* the choice lasts this page only */ }
+  writeStored(KEY, enabled ? '1' : '0');
 }

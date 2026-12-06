@@ -1,7 +1,6 @@
 // The hover tile: a 204x74 grid of wind | climb over sky | weather cells.
 // Cell content rules live in `windgram-callout-tile-cells.ts` and `windgram-callout-tile-weather.ts`.
 
-import tile2x2Stylesheet from './styles/windgram-callout-tile.css?inline';
 import type { WindgramReading } from './scene-types.ts';
 import {
   paintClimbCell,
@@ -30,7 +29,6 @@ const TILE_HEIGHT = 74;
 const TILE_DIVIDER_X = 103;
 
 export const tile2x2Renderer = {
-  stylesheet: tile2x2Stylesheet,
   renderSvg(): string {
     const oktas = [0, 1, 2, 3, 4]
       .map((i) => `<rect x="${fmt(7 + i * 9.4)}" y="51" width="7.6" height="5.6" rx="1.2" data-tile-okta="${i}" class="wg-tile-okta"/>`)

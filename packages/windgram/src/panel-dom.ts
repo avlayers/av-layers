@@ -1,13 +1,6 @@
-// Element factory and document stylesheet shared by the point panels.
+// Element factory and stylesheet shared by the point panels.
 
-import { adoptDocumentStyleSheet } from './style-registry.ts';
-import windgramPanelCss from './styles/windgram-panel.css?inline';
-
-const STYLE_ID = 'av-windgram-document-style';
-
-export function adoptPanelStyles(owner: Document): void {
-  adoptDocumentStyleSheet(owner, STYLE_ID, windgramPanelCss);
-}
+import './styles/windgram-panel.css';
 
 /** Creates an element with an optional class and text. */
 export function elementFactory(owner: Document) {

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { DISPLAY_KNOTS_PER_MPS } from '@av/contracts/units';
 import { WindBarbAtlas } from './wind-barbs-atlas';
 
@@ -8,7 +8,6 @@ const context = {
 };
 const canvas = () => ({ width: 0, height: 0, getContext: () => context, toDataURL: () => 'data:image/png;base64,' });
 
-afterEach(() => { vi.unstubAllGlobals(); });
 
 it('builds calm, hemisphere, and full-range WMO barb icons without clamping', () => {
   vi.stubGlobal('document', { createElement: canvas });

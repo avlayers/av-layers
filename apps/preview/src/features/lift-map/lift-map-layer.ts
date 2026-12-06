@@ -6,7 +6,7 @@ import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { STOP_RAMP_SIZE } from '../raster/tile-remap-core';
 import { HATCH_WASH, type NumericPicture } from './lift-colour';
-import { MAX_LAT } from '../map/mercator';
+import { lonNear, MAX_LAT } from '../map/mercator';
 
 type MosaicPlacement = Pick<MosaicBox, 'stride' | 'originX' | 'originY' | 'width' | 'height'>;
 
@@ -64,7 +64,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
       const point = geometry!.gridToGeographic(fx, fy);
       if (!point) continue;
       reference ??= point.lon;
-      lon = reference + (((point.lon - reference + 180) % 360) + 360) % 360 - 180; lat = point.lat;
+      lon = lonNear(point.lon, reference); lat = point.lat;
     }
     valid[index] = 1;
     positions[index * 2] = lon; positions[index * 2 + 1] = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));

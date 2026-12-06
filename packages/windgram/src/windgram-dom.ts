@@ -1,8 +1,7 @@
-// Mounts one chart SVG: installs its stylesheet, renders the scene, adds the selected-hour marks (column, Top-of-Lift dot, playhead), and rebinds the inspector.
+// Mounts one chart SVG: renders the scene, adds the selected-hour marks (column, Top-of-Lift dot, playhead), and rebinds the inspector.
 
-import { adoptDocumentStyleSheet } from './style-registry.ts';
-import windgramChartCss from './styles/windgram-chart.css?inline';
-import { tile2x2Renderer } from './windgram-callout-tile.ts';
+import './styles/windgram-chart.css';
+import './styles/windgram-callout-tile.css';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
@@ -40,7 +39,6 @@ export type WindgramMount = ReturnType<typeof mountWindgram>;
 
 /** Owns one SVG host; callers own profiles, layout, routing and persisted state. */
 export function mountWindgram(host: HTMLElement, options: WindgramMountOptions & { view: WindgramView }) {
-  adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-chart-style', `${windgramChartCss}\n${tile2x2Renderer.stylesheet}`);
   let clearInspector: WindgramInspector | null = null;
   let disposed = false;
   let view = options.view;
@@ -52,7 +50,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     if (nextOffChartReadout !== undefined) offChartReadout = nextOffChartReadout;
     const index = findVisibleChartHourIndex(view, validAt);
     clearInspector?.select(index >= 0 ? index : null);
-    const cursor = host.querySelector<SVGRectElement>('[data-selected-hour]') ?? null;
+    const cursor = host.querySelector<SVGRectElement>('[data-selected-hour]');
     if (cursor) {
       cursor.setAttribute('visibility', index >= 0 ? 'visible' : 'hidden');
       if (index >= 0) {
@@ -69,12 +67,12 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
       }
     }
     // The map's playhead: the selected hour's dot on the time axis, as on the timeline rail.
-    const head = host.querySelector<SVGCircleElement>('[data-selected-head]') ?? null;
+    const head = host.querySelector<SVGCircleElement>('[data-selected-head]');
     if (head) {
       head.setAttribute('visibility', index >= 0 ? 'visible' : 'hidden');
       if (index >= 0) head.setAttribute('cx', String(fmt(view.hours[index]!.x)));
     }
-    const tolDot = host.querySelector<SVGCircleElement>('[data-selected-tol-dot]') ?? null;
+    const tolDot = host.querySelector<SVGCircleElement>('[data-selected-tol-dot]');
     if (tolDot) {
       const tolM = index >= 0 ? visibleTolM(view, index) : null;
       if (tolM !== null) {
@@ -85,7 +83,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         tolDot.setAttribute('visibility', 'hidden');
       }
     }
-    if (view.dayPanels?.length && typeof host.querySelectorAll === 'function') {
+    if (view.dayPanels?.length) {
       const rawIndex = index >= 0 ? index : (validAt ? view.hours.findIndex(hour => hour.validAt === validAt) : -1);
       const activePanel = rawIndex >= 0 ? panelContainingHour(view.dayPanels, rawIndex) : null;
       for (const el of host.querySelectorAll('[data-windgram-day]')) {
@@ -117,10 +115,10 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     clearInspector = null;
     view = next;
     host.innerHTML = renderWindgramSvg(view, { idPrefix: options.idPrefix });
-    const svg = host.querySelector<SVGSVGElement>('svg.windgram') ?? null;
-    const ownerDocument = host.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined);
-    if (svg && ownerDocument && typeof ownerDocument.createElementNS === 'function') {
-      const inspectorGroup = svg.querySelector('[data-windgram-cursor]') ?? null;
+    const svg = host.querySelector<SVGSVGElement>('svg.windgram');
+    const ownerDocument = host.ownerDocument;
+    if (svg) {
+      const inspectorGroup = svg.querySelector('[data-windgram-cursor]');
       const selected = ownerDocument.createElementNS(SVG_NS, 'rect');
       for (const [key, value] of Object.entries({
         y: view.top, height: view.plotHeight, width: view.columnWidth,

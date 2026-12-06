@@ -63,6 +63,7 @@ describe('point-camera', () => {
     const easeTo = vi.fn();
     const map = {
       project: () => ({ x: 195, y: 500 }),
+      getCenter: () => ({ lng: -79 }),
       easeTo,
       getContainer: () => ({
         getBoundingClientRect: () => ({ left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844 }),
@@ -88,5 +89,14 @@ describe('point-camera', () => {
     expect(opts.offset[1]).toBeLessThan(-150);
     expect(opts.duration).toBe(0);
     expect(eventData).toEqual({ pointCamera: true });
+  });
+
+  it('projects and centres a point across ±180° on the world copy under the camera', () => {
+    const easeTo = vi.fn(), project = vi.fn(() => ({ x: 1190, y: 790 }));
+    const map = { project, getCenter: () => ({ lng: 179 }), easeTo, getContainer: () => ({ clientWidth: 1200, clientHeight: 800 }) };
+    const root = { querySelector: () => null } as unknown as ParentNode;
+    easePointIntoClearView(map, root, { lat: 40, lon: -172 });
+    expect(project).toHaveBeenCalledWith([188, 40]);
+    expect(easeTo.mock.calls[0]![0].center).toEqual([188, 40]);
   });
 });

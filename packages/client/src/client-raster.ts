@@ -434,16 +434,14 @@ function createProtocol(baseUrl: string, options: RasterTileOptions, sourceRegis
       const tileUrl = validate(url, false);
       const controller = new AbortController(), priority: SourceGroup = { interactive: requestOptions.priority !== 'background' };
       const external = requestOptions.signal;
-      const abort = () => controller.abort(external?.reason);
-      if (external?.aborted) abort(); else external?.addEventListener('abort', abort, { once: true });
-      const response = subscribe(tileUrl, controller.signal, priority).then(value => {
+      const response = subscribe(tileUrl, external ? AbortSignal.any([external, controller.signal]) : controller.signal, priority).then(value => {
         try {
           const lease = reserve('raster-delivered', value.data.byteLength, priority.interactive);
           if (options.budget && !lease) throw new ForecastCapacityError('capacity', 'Raster delivery budget exhausted');
           try { return { data: value.data.slice(0), cacheControl: value.cacheControl, expires: value.expires, release() { lease?.release(); } }; }
           catch (error) { lease?.release(); throw error; }
         } finally { value.release(); }
-      }).finally(() => external?.removeEventListener('abort', abort));
+      });
       return {
         response,
         promote() {

@@ -1,7 +1,7 @@
 import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
 import { indexedSource } from './source.js';
 const profile = indexedSource(INDEXED_PRODUCT);
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { acquireIndexedGribFrame, createIndexedGribAcquisitionSession, estimateDecodeWorkingBytes } from './acquire.ts';
 import * as admission from './admission.ts';
 import { indexedGribCurrentSpecs } from './fields.ts';
@@ -15,7 +15,6 @@ import { useTempDirs } from '../../../../tests/sources-temp.js';
 const temp = useTempDirs();
 
 const cycle = '2026-10-30T00:00:00Z';
-afterEach(() => vi.restoreAllMocks());
 
 function source(configured = profile) {
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {

@@ -1,5 +1,3 @@
-import { formatZoneTime, type PinnedBuild } from '@av/client';
-import { renderedFrames } from '@av/contracts/publication';
 import type { LegendStop } from './legend-model';
 
 export function spectrumGradientCss(stops: readonly LegendStop[]): string {
@@ -16,16 +14,4 @@ export function legendRangeSummary(stops: readonly LegendStop[]): string {
   const labeled = stops.map(stop => stop.label.trim()).filter(Boolean);
   if (labeled.length >= 2) return `${labeled[0]}–${labeled.at(-1)}`;
   return labeled[0] ?? '';
-}
-
-/** The hidden time input's position and the screen-reader stamp for the selected frame on `forecast`'s clock. */
-export function timeReadout(forecast: { readonly build: PinnedBuild | null; readonly selectedFrame: string | null; readonly expired: boolean; readonly timeZone: string }): { index: number; count: number; stamp: string } {
-  const frames = forecast.build ? renderedFrames(forecast.build.manifest) : [];
-  const index = frames.findIndex(frame => frame.id === forecast.selectedFrame), selected = frames[index];
-  return {
-    index: Math.max(0, index),
-    count: frames.length,
-    stamp: !forecast.build || !selected ? (forecast.expired ? 'Forecast expired' : 'No frame selected')
-      : `Selected · ${formatZoneTime(Date.parse(selected.validTime), forecast.timeZone, 'stamp')}`
-  };
 }

@@ -1,5 +1,6 @@
 import type { GeoPoint } from '@av/client';
 import { SITE_TILES } from './site-tiles';
+import { EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
 
 /** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
 interface SiteSection {
@@ -61,19 +62,14 @@ export interface Site extends GeoPoint {
 export const TILE_ZOOM = 6;
 const N = 2 ** TILE_ZOOM;
 const PUBLISHED = new Set<number>(SITE_TILES.keys);
-const EARTH_RADIUS_M = 6_371_008.8;
 const RAD = Math.PI / 180;
 /** Tiles one view asks for, nearest the centre first. */
 const MAX_TILES = 24;
 const RETRY_MS = 60_000;
 
-const wrapLon = (lon: number) => ((lon + 180) % 360 + 360) % 360 - 180;
-const tileX = (lon: number) => Math.min(N - 1, Math.floor((wrapLon(lon) + 180) / 360 * N));
+const tileX = (lon: number) => Math.min(N - 1, Math.floor((lonNear(lon, 0) + 180) / 360 * N));
 /** Fractional tile row of `lat`. */
-function rowOf(lat: number): number {
-  const sin = Math.sin(Math.max(-85, Math.min(85, lat)) * RAD);
-  return (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * N;
-}
+const rowOf = (lat: number): number => worldY(lat, N);
 const tileY = (lat: number) => Math.min(N - 1, Math.max(0, Math.floor(rowOf(lat))));
 
 /** The z6 Web Mercator tile holding `lat`, `lon`, as `x * 64 + y`. */

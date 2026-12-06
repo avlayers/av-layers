@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
+const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
+
 const require = createRequire(import.meta.url);
 
 /** Preconnect to the API origin the app reads from `AV_API_BASE`; local origins need none. */
@@ -92,7 +94,7 @@ function serviceWorker(): Plugin {
         configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
         define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
-        build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: 'es2022', sourcemap: true,
+        build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
           lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
       });
     }
@@ -116,7 +118,7 @@ function swBudget(limit: number): Plugin {
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_400, firstForecast: 743_000, lazy: 165_500, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 10_550, firstForecast: 13_800, lazy: 6_400 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_400, firstForecast: 743_000, lazy: 160_500, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 10_700, firstForecast: 13_900, lazy: 11_100 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
@@ -126,7 +128,9 @@ export default defineConfig(({ mode }) => ({
   }, serviceWorker()],
   build: {
     minify: 'terser',
-    target: 'es2022',
+    // The browser floor in README.md; CSS is lowered to it too.
+    target: BROWSER_FLOOR,
+    cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     outDir: 'dist',
     rollupOptions: { input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }

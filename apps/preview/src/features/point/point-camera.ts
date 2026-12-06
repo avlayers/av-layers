@@ -1,6 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { PHONE_MAX_WIDTH, prefersReducedMotion } from '../../platform/layout';
-import { cardRoom, lastRightFit } from './point-anchor';
+import { lonNear } from '../map/mercator';
+import { cardEdges, cardRoom, lastRightFit, type Edges } from './point-anchor';
 
 interface ScreenBox {
   readonly left: number;
@@ -18,10 +19,13 @@ interface PointRevealGeometry {
   readonly rightClearancePx?: number;
   /** The desktop card sits beside the point (`point-anchor.ts`) instead of at `cardRect`. */
   readonly anchoredCard?: boolean;
+  /** The anchored card's side room (`cardEdges`). */
+  readonly edges?: Edges;
 }
 
 interface PannablePointMap {
   project(lngLat: [number, number]): { x: number; y: number };
+  getCenter(): { lng: number };
   easeTo(options: { center: [number, number]; offset: [number, number]; duration?: number }, eventData?: Record<string, unknown>): unknown;
   getContainer(): unknown;
 }
@@ -72,10 +76,10 @@ export function computePointRevealTarget(input: PointRevealGeometry): [number, n
   const maxY = Math.max(minY + 60, viewport.height - bottomClearance - 16);
   if (input.anchoredCard) {
     // The card opens beside the point; ease only when the point is near an edge or neither side has room for it.
-    const noRoom = cardRoom(pointPx.x, viewport.width) === null;
+    const noRoom = cardRoom(pointPx.x, viewport.width, input.edges) === null;
     const nearEdge = pointPx.x < minX || pointPx.x > maxX || pointPx.y < minY || pointPx.y > maxY;
     if (!noRoom && !nearEdge) return null;
-    const targetX = noRoom ? Math.max(minX + 16, lastRightFit(viewport.width) - 8) : clamp(pointPx.x, minX + 16, maxX - 16);
+    const targetX = noRoom ? Math.max(minX + 16, lastRightFit(viewport.width, input.edges) - 8) : clamp(pointPx.x, minX + 16, maxX - 16);
     const targetY = clamp(pointPx.y, minY + 16, maxY - 16);
     return Math.hypot(Math.round(pointPx.x - targetX), Math.round(pointPx.y - targetY)) < 10 ? null : [targetX, targetY];
   }
@@ -150,20 +154,22 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   const rawDock = measureElementBox(root.querySelector?.('#route-strip')) ?? measureElementBox(root.querySelector?.('#map-dock'));
   const bottomClearancePx = rawDock ? Math.max(0, height - (rawDock.top - originTop)) : undefined;
 
-  const projected = map.project([point.lon, point.lat]);
+  // The world copy under the camera: a point across ±180° otherwise projects a whole world away.
+  const lon = lonNear(point.lon, map.getCenter().lng);
+  const projected = map.project([lon, point.lat]);
   const target = computePointRevealTarget({
     pointPx: projected,
     viewport: { width, height },
     cardRect,
     topbarBottomPx,
     bottomClearancePx,
-    ...(collapsed && width > PHONE_MAX_WIDTH ? { anchoredCard: true } : {}),
+    ...(collapsed && width > PHONE_MAX_WIDTH ? { anchoredCard: true, edges: cardEdges(root, { left: originLeft, right: originLeft + width }) } : {}),
   });
   if (!target) return false;
 
   const ownerDoc = 'ownerDocument' in root ? root.ownerDocument : null;
   const reducedMotion = prefersReducedMotion(ownerDoc?.defaultView);
   const offset: [number, number] = [target[0] - Math.round(width / 2), target[1] - Math.round(height / 2)];
-  map.easeTo({ center: [point.lon, point.lat], offset, duration: reducedMotion ? 0 : 260 }, { pointCamera: true });
+  map.easeTo({ center: [lon, point.lat], offset, duration: reducedMotion ? 0 : 260 }, { pointCamera: true });
   return true;
 }

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { CELL_BYTES, SAMPLE_BLOCK_SIZE, STATUS_OUTSIDE, setBit, sparseCoverageFromDense, sparseCoverageLookup, type RegularLatLonGrid } from '@av/contracts';
 import { packedCellsFromRange, packedRecordsFromRange, profileRecordBytes, readProfileRecord, validateProfileRecord, writeProfileRecord, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES, type GridField } from '@av/forecast';
 import { createShardedSamplePackWriter, mergeShardedSamplePacks, samplePackAssemblyBufferBytes, samplePackWriterBufferBytes, sampleShardKey } from './sample-pack-v5.js';
@@ -10,7 +10,6 @@ import { localPath } from './local-file.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
 const tempRoot = temporaryRoots();
-afterEach(() => { vi.restoreAllMocks(); });
 
 const grid = (width: number, height: number, wrapLongitude: boolean): RegularLatLonGrid => ({
   kind: 'regular-latlon', width, height, wrapLongitude, earthRadiusM: 6371229, lon0: 0, lat0: height - 1, dx: 1, dy: -1

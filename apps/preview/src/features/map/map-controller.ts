@@ -5,6 +5,7 @@ import { formatNumber } from '@av/client';
 import { RASTER_PAN_TILES } from '../raster/raster-budget';
 import { compositeBasemapStyle } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
+import { lonNear, metresPerPixel } from './mercator';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -99,7 +100,7 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
     sync() {
       const center = map.getCenter();
       if (!follows) {
-        const moved = Math.abs(center.lat - options.home.lat) > 1e-4 || Math.abs(((center.lng - options.home.lng + 540) % 360) - 180) > 1e-4;
+        const moved = Math.abs(center.lat - options.home.lat) > 1e-4 || Math.abs(lonNear(center.lng - options.home.lng, 0)) > 1e-4;
         if (moved) follows = true;
       }
       let next = zone;
@@ -118,7 +119,7 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
       map.fitBounds([[bounds[0], bounds[1]], [east, bounds[3]]], { padding: 32, duration: 0 });
     },
     scale(units) {
-      const metres = 80 * 2 * Math.PI * 6371000 * Math.cos(Math.min(85, Math.abs(map.getCenter().lat)) * Math.PI / 180) / (512 * 2 ** map.getZoom());
+      const metres = 80 * metresPerPixel(map.getCenter().lat, map.getZoom());
       const distance = metres / (units === 'metric' ? 1000 : 1609.344);
       const magnitude = 10 ** Math.floor(Math.log10(distance)), value = ([10, 5, 2, 1].find(candidate => candidate * magnitude <= distance) ?? 1) * magnitude;
       return { width: Math.max(1, 80 * value / distance), text: `${formatNumber(value, Math.max(0, -Math.log10(magnitude)))} ${units === 'metric' ? 'km' : 'mi'}` };

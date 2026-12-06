@@ -1,7 +1,7 @@
 @layer features {
   /* The Key popover above the dock: opacity, AGL/MSL, the colour scale and the overlay keys. */
   .capsule-legend[hidden] { display: none; }
-  .ribbon-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .ribbon-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ribbon-scale { display: flex; height: 23px; padding-top: 2px; }
   .ribbon-stop { flex: 1 1 0; position: relative; min-width: 0; }
   .ribbon-stop span:first-child { display: block; height: 7px; background: var(--swatch-bg); }

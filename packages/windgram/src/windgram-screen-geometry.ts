@@ -7,11 +7,11 @@ export interface ScreenGeometry {
   readonly vh: number;
 }
 
-export function readScreenGeometry(host: HTMLElement, svg: SVGSVGElement | null, ownerDocument: Document | undefined): ScreenGeometry | null {
+export function readScreenGeometry(host: HTMLElement, svg: SVGSVGElement | null, ownerDocument: Document): ScreenGeometry | null {
   const matrix = svg?.getScreenCTM() ?? null;
-  if (!matrix || typeof host.getBoundingClientRect !== 'function') return null;
+  if (!matrix) return null;
   const { left, top, right, bottom } = host.getBoundingClientRect();
-  const viewport = ownerDocument?.defaultView;
+  const viewport = ownerDocument.defaultView;
   return {
     inverse: matrix.inverse(),
     bounds: { left, top, right, bottom },

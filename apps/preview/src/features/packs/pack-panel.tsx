@@ -13,9 +13,11 @@ import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs
 import { decodeRoute, ROUTE_KEY } from '../route/route-model';
 import { constrainedNetwork } from '../../platform/network';
 import './packs.css';
+import { readStored } from '../../platform/storage';
+import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
-const MAX_SIDE_KM = 250, KM_PER_DEGREE = 111.2;
+const MAX_SIDE_KM = 250, KM_PER_DEGREE = METRES_PER_DEGREE / 1000;
 /** How long the map rests before the frame's size is asked for. */
 const ESTIMATE_DELAY_MS = 350;
 const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held';
@@ -25,7 +27,6 @@ const ARMED_MS = 3_000;
 const MARK_ROOM = 44;
 
 const megabytes = (bytes: number): string => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
-const wrap = (lon: number): number => ((lon + 180) % 360 + 360) % 360 - 180;
 
 /** The frame's geographic box, or null when it is wider than a pack may be. */
 function frameBounds(map: maplibregl.Map, frame: HTMLElement): GeographicBounds | null {
@@ -34,7 +35,7 @@ function frameBounds(map: maplibregl.Map, frame: HTMLElement): GeographicBounds 
   const lons = corners.map(corner => corner.lng), lats = corners.map(corner => corner.lat);
   const west = Math.min(...lons), east = Math.max(...lons), south = Math.max(-85, Math.min(...lats)), north = Math.min(85, Math.max(...lats));
   const side = Math.max(north - south, (east - west) * Math.cos((south + north) / 2 * Math.PI / 180)) * KM_PER_DEGREE;
-  return box.width < 1 || !(north > south) || !(side > 0) || side > MAX_SIDE_KM ? null : [wrap(west), south, wrap(east), north];
+  return box.width < 1 || !(north > south) || !(side > 0) || side > MAX_SIDE_KM ? null : [lonNear(west, 0), south, lonNear(east, 0), north];
 }
 
 const outline = (packs: readonly Pack[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: packs.map(({ id, bounds: [west, south, east, north] }) => {
@@ -48,7 +49,7 @@ const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection =
 )) });
 
 const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']): string => {
-  const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = wrap(west + ((east < west ? east + 360 : east) - west) / 2);
+  const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = lonNear(west + ((east < west ? east + 360 : east) - west) / 2, 0);
   const name = launch({ lat, lon }, (north - south) * KM_PER_DEGREE * 500)?.name;
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
@@ -142,7 +143,9 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
     : bounds.value && covers(held.filter(pack => packWhole(pack, Date.now())).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
   const stopped = !busy && (failed !== null || held.some(pack => !packWhole(pack, Date.now())));
   // Ordered when the list opens or an area comes or goes: a row never moves under the finger as its download ends.
-  const order = useMemo(() => listed(held, state).map(pack => pack.id), [listOpen.value, held.map(pack => pack.id).join()]);
+  const ids = held.map(pack => pack.id).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ordered only on open or a change of areas, never on progress
+  const order = useMemo(() => listed(held, state).map(pack => pack.id), [listOpen.value, ids]);
   return (
     <>
       <div class="packs-frame" data-off={bounds.value ? undefined : ''} />
@@ -214,9 +217,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopFull = effect(() => { const now = packs.state.value.failed === 'full'; if (now && !full && asked) deps.hint('Storage full'); full = now; });
   const saved = (): SavedPlaces => {
     const { saved: launches, recent } = deps.launches();
-    let route: SavedPlaces['route'] = null;
-    try { const kept = localStorage.getItem(ROUTE_KEY); route = kept ? decodeRoute(kept) : null; } catch { /* private mode */ }
-    return { launches, recent, route };
+    const kept = readStored(ROUTE_KEY);
+    return { launches, recent, route: kept ? decodeRoute(kept) : null };
   };
   /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */
   const resume = () => {

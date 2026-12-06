@@ -1,5 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
+import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
 import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
@@ -57,7 +58,7 @@ describe('snapRadius', () => {
   it('caps the pixel radius at 2 km and turns off below z8', () => {
     expect(snapRadius(46, 7.9, 24)).toBe(0);
     expect(snapRadius(46, 8, 24)).toBe(2_000);
-    expect(snapRadius(46, 13, 24)).toBeCloseTo(24 * 40_075_016.686 * Math.cos(46 * Math.PI / 180) / (512 * 2 ** 13), 6);
+    expect(snapRadius(46, 13, 24)).toBeCloseTo(24 * metresPerPixel(46, 13), 6);
     expect(snapRadius(46, 13, 36)).toBeCloseTo(snapRadius(46, 13, 24) * 1.5, 6);
   });
 });

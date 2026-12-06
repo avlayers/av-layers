@@ -9,7 +9,8 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
-import { legendRangeSummary, spectrumGradientCss, timeReadout } from './bottom-dock-model';
+import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
+import { overlayStatus } from './notices-model';
 import { REFERENCE_OFF, rowField } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
@@ -39,14 +40,6 @@ interface DockProps {
   readonly scaleText: string;
   readonly frameStatus: string;
   readonly quality: string;
-  readonly windActive: boolean;
-  readonly overviewReady: number;
-  readonly overviewTotal: number;
-  readonly detailReady: number;
-  readonly preparationLimited: boolean;
-  readonly selectedIndex: number;
-  readonly frameCount: number;
-  readonly timestamp: string;
   readonly onReference: (reference: AltitudeReference) => void;
   readonly onPrepareLayer: (layer: 'lift' | LayerId) => void;
   readonly onOpacity: (value: number) => void;
@@ -303,7 +296,7 @@ function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (
 export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
-  const notes = fieldNotes(intent, forecast.build, fixture), time = timeReadout(forecast);
+  const notes = fieldNotes(intent, forecast.build, fixture);
   const props: DockProps = {
     build: displayed?.build ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
     liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
@@ -313,10 +306,7 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
     fieldNote: notes.field, ascentOnly: intent.ascentOnly, units: intent.units, reference: intent.reference,
     referenceOff: intent.customLayer !== null ? REFERENCE_OFF : null,
     onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,
-    scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: notices.frameStatus, quality: overlay.quality ?? 'none',
-    windActive: intent.windVisible && store.view.wind.value.supported,
-    overviewReady: notices.overviewReady, overviewTotal: notices.overviewTotal, detailReady: notices.detailReady, preparationLimited: notices.preparationLimited,
-    selectedIndex: time.index, frameCount: time.count, timestamp: time.stamp,
+    scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: overlayStatus(store.view).frameStatus, quality: overlay.quality ?? 'none',
     onReference: commands.selectReference, onPrepareLayer: commands.prepareLayer, onOpacity: commands.setOpacity,
     onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
   };
@@ -336,19 +326,8 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
         <DayViewSwitch mode={intent.pointViewMode} hidden={!expanded} onMode={commands.setPointViewMode} />
         <footer class="timebar">
           <div id="compact-timeline" class="compact-timeline-host" />
-          <input
-            id="time" class="sr-only" aria-hidden="true" type="range" min="0" max={Math.max(0, props.frameCount - 1)} step="1"
-            value={props.selectedIndex} aria-label="Forecast time" tabindex={-1}
-          />
-          <p id="timestamp" class="sr-only">{props.timestamp}</p>
         </footer>
-        <div class="timebar-status sr-only">
-          <p id="frame-status" role="status" aria-live="polite" data-quality={props.quality}>{props.frameStatus}</p>
-          <p id="timeline-status" aria-hidden="true" hidden={!props.overviewTotal} data-ready={props.overviewReady} data-total={props.overviewTotal} data-detail-ready={props.detailReady}>
-            Preview{props.windActive ? ' + wind' : ''} ready {props.overviewReady} / {props.overviewTotal}
-            {' · '}Detail ready {props.detailReady} / {props.overviewTotal}{props.preparationLimited ? ' · Capacity limited' : ''}
-          </p>
-        </div>
+        <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={props.quality}>{props.frameStatus}</p>
       </div>
     </div>
   );

@@ -271,14 +271,11 @@ export class PointTerrainCache {
     if (!contributors) return lruSet(this.points, pointKey, outside, MAX_POINT_TERRAIN_ENTRIES);
 
     const deadlineController = new AbortController();
-    const forwardAbort = () => deadlineController.abort(callerSignal?.reason);
-    callerSignal?.addEventListener('abort', forwardAbort, { once: true });
-    if (callerSignal?.aborted) forwardAbort();
     const timer = setTimeout(
       () => deadlineController.abort(new DOMException('Fine terrain deadline exceeded', 'TimeoutError')),
       deadlineMs,
     );
-    const signal = deadlineController.signal;
+    const signal = callerSignal ? AbortSignal.any([callerSignal, deadlineController.signal]) : deadlineController.signal;
 
     try {
       const root = `${baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/data/${encodeURIComponent(firstFrame)}`;
@@ -361,7 +358,6 @@ export class PointTerrainCache {
       return evaluated;
     } finally {
       clearTimeout(timer);
-      callerSignal?.removeEventListener('abort', forwardAbort);
       if (!deadlineController.signal.aborted) deadlineController.abort();
     }
   }

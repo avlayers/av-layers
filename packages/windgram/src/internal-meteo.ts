@@ -1,4 +1,4 @@
-import { isUtcZone, type PointFrame, type pointMapLift } from '@av/client';
+import { isUtcZone, zoneDateKey, type PointFrame, type pointMapLift } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import type { WindgramReading } from './scene-types.ts';
 import { METRES_PER_THOUSAND_FEET } from './windgram-format.ts';
@@ -79,25 +79,9 @@ export function lapseRateCPer1000Ft(
   return ((upper.temperatureC - lower.temperatureC) / dz) * METRES_PER_THOUSAND_FEET;
 }
 
-const dateFormats = new Map<string, Intl.DateTimeFormat>();
-const dateKeyCache = new Map<string, string>();
 /** Format an ISO timestamp as YYYY-MM-DD in the given IANA timeZone. */
 export function localDateKey(iso: string, timeZone: string): string {
-  const cacheKey = `${timeZone}|${iso}`;
-  const cached = dateKeyCache.get(cacheKey);
-  if (cached !== undefined) return cached;
-  let formatter = dateFormats.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-    if (dateFormats.size >= 64) dateFormats.clear();
-    dateFormats.set(timeZone, formatter);
-  }
-  const parts = formatter.formatToParts(new Date(iso));
-  const get = (type: string) => parts.find(p => p.type === type)?.value ?? '';
-  const result = `${get('year')}-${get('month')}-${get('day')}`;
-  if (dateKeyCache.size >= 1024) dateKeyCache.clear();
-  dateKeyCache.set(cacheKey, result);
-  return result;
+  return zoneDateKey(Date.parse(iso), timeZone);
 }
 
 /** Convert a local clock time to UTC milliseconds. */

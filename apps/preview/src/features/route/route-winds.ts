@@ -1,7 +1,8 @@
 import { windFromComponents, type PinnedBuild } from '@av/client';
 import { WindDataCache, WindDataSource } from '@av/client/wind';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
-import { lonNear, unwrapped, type RouteSample } from './route-model';
+import { lonNear } from '../map/mercator';
+import { unwrapped, type RouteSample } from './route-model';
 
 /** Wind at one height over one point of the route. */
 export interface RouteWind {

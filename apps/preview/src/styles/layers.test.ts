@@ -1,5 +1,4 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { adoptDocumentStyleSheet } from '@av/windgram';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -19,14 +18,10 @@ describe('cascade layers', () => {
     for (const path of ['./windgram-fixtures.css', ...views.map(path => `../${path}`)]) expect(firstRule(read(path)), path).toBe('@layer features ');
   });
 
-  it('adopts Windgram sheets into features, below utilities, on both install paths', () => {
-    class Sheet { text = ''; replaceSync(css: string) { this.text = css; } }
-    const adopted = { defaultView: { CSSStyleSheet: Sheet }, adoptedStyleSheets: [] as Sheet[] };
-    adoptDocumentStyleSheet(adopted as unknown as Document, 'layer-test', '.x{color:red}');
-    const style = { textContent: '' };
-    const fallback = { defaultView: null, head: { append() {} }, getElementById: () => null, createElement: () => style };
-    adoptDocumentStyleSheet(fallback as unknown as Document, 'layer-test', '.x{color:red}');
-    for (const text of [adopted.adoptedStyleSheets[0].text, style.textContent]) expect(text).toBe('@layer features {\n.x{color:red}\n}');
+  it('layers the Windgram package sheets in features, below utilities', () => {
+    const sheets = new URL('../../../../packages/windgram/src/styles/', import.meta.url);
+    for (const name of readdirSync(sheets)) expect(firstRule(readFileSync(new URL(name, sheets), 'utf8')), name).toBe('@layer features ');
     expect(order.indexOf('features')).toBeLessThan(order.indexOf('utilities'));
   });
+
 });

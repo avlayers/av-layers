@@ -28,7 +28,7 @@ function fixture(budget?: { reserve: () => unknown; used: number; onRelease: () 
   return { map, overlay, instance };
 }
 
-afterEach(() => { deck.instances.length = 0; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { deck.instances.length = 0; });
 
 it('installs retained data, forwards options, and releases replaced grids', () => {
   const first = { retain: vi.fn(() => vi.fn()) }, second = { retain: vi.fn(() => vi.fn()) };

@@ -6,12 +6,11 @@ import {
 import { normalizeLon, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planRasterCrop, type RasterCrop } from '../raster/raster-crop';
 import { precipFieldFromRates, type PrecipBounds, type PrecipField } from './precip-field';
-import { invMercY, MAX_LAT, mercY } from '../map/mercator';
+import { invMercY, MAX_LAT, mercY, METRES_PER_DEGREE } from '../map/mercator';
 import { alignedTo } from './lon-window';
 import type { ViewportBounds } from './synoptic-sampler';
 
 const RAIN_FIELD_SIZE = 224;
-const METRES_PER_DEGREE = 111_320;
 
 /** Something a decode started that its caller can cancel. */
 export interface CancellableLoad { cancel(): void }

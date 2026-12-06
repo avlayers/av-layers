@@ -13,7 +13,7 @@ const nz = autoBuild('wrf-nz-3km', REGION_B_BOUNDS, [1, 18, 36]);
 const models = [autoCatalogRow(global.manifest, 27_800), autoCatalogRow(regional.manifest, 6500), autoCatalogRow(regionA.manifest, 3000),
   autoCatalogRow(fine.manifest, 1000), autoCatalogRow(nz.manifest, 3000)];
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); });
 
 it('ranks live coverage by spacing within both advertised time bounds', () => {
   const select = (point: typeof REGION_A_POINT, hour: number, rows = models) => selectBestCatalogModel({ ...point, models: rows,
@@ -125,12 +125,6 @@ it('accepts older catalog rows through generated bounds and checks the pinned bu
 it.each(['latest', 'sample'] as const)('falls back to the coarser model after a finer %s deadline', async route => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(autoTime(0)));
-  // Native signal deadlines otherwise use a separate clock from Vitest's request timers.
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
-    const controller = new AbortController();
-    setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), milliseconds);
-    return controller.signal;
-  });
   const fetchImpl = vi.fn<typeof fetch>(async input => {
     const path = pathOf(input);
     if (path.endsWith('/catalog')) return Response.json({ models: [models[1]!, models[2]!] });

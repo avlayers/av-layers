@@ -60,7 +60,6 @@ function fixture({ held = false, bytes = 12, abortable = true, leased = false, .
     removeLayer: vi.fn((id: string) => layers.delete(id)), removeSource: vi.fn((id: string) => sources.delete(id)),
     setPaintProperty: vi.fn()
   };
-  const transport = { url: (url: string) => url, setInteractive: vi.fn(), dispose: vi.fn() };
   const requests: { url: string; signal: AbortSignal; resolve: (response: RasterTileResponse) => void; reject: (error: Error) => void }[] = [];
   const load = vi.fn(({ url }: { url: string }, controller: AbortController): Promise<RasterTileResponse> => new Promise((resolve, reject) => {
     requests.push({ url, signal: controller.signal, resolve, reject });
@@ -68,12 +67,13 @@ function fixture({ held = false, bytes = 12, abortable = true, leased = false, .
     if (!held) resolve({ data: new ArrayBuffer(bytes) });
   }));
   const handles: { url: string; promote: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> }[] = [];
-  const requestTile = leased ? vi.fn((url: string) => {
+  // `leased` responses carry a release the overview must call.
+  const requestTile = vi.fn((url: string) => {
     const controller = new AbortController(), promote = vi.fn(), release = vi.fn();
-    handles.push({ url, promote, release });
-    return { response: load({ url }, controller).then(value => ({ ...value, release })), promote, cancel: () => controller.abort() };
-  }) : undefined;
-  const protocol = { load, requestTile, createSource: vi.fn(() => transport), setBuildExpiry: vi.fn() };
+    if (leased) handles.push({ url, promote, release });
+    return { response: load({ url }, controller).then(value => leased ? { ...value, release } : value), promote, cancel: () => controller.abort() };
+  });
+  const protocol = { load, requestTile, setBuildExpiry: vi.fn() };
   const onReady = vi.fn(), overview = new RasterOverview(map as unknown as Map, protocol as unknown as RasterTileSourceProtocol, onReady, options);
   live.push(overview);
   const finish = (index: number, returnedBytes = bytes) => requests[index].resolve({ data: new ArrayBuffer(returnedBytes) });
@@ -90,7 +90,7 @@ function fixture({ held = false, bytes = 12, abortable = true, leased = false, .
       done = batch;
     }
   };
-  return { overview, map, sources, layers, requests, handles, protocol, transport, onReady, finish, drain,
+  return { overview, map, sources, layers, requests, handles, protocol, onReady, finish, drain,
     of: (frame: string) => requests.filter(request => request.url.includes(`/${frame}/`)),
     readyCount: (count: number) => until(() => expect(overview.state.ready).toBe(count)),
     view: (value: typeof bounds, valueZoom = zoom) => { bounds = value; zoom = valueZoom; } };
@@ -196,7 +196,6 @@ it('finishes destruction after a map source removal fails', async () => {
   f.map.removeLayer.mockImplementationOnce(() => { throw new Error('Layer removal failed'); });
   expect(() => f.overview.destroy()).toThrow('Layer removal failed');
   await vi.advanceTimersByTimeAsync(0);
-  expect(f.transport.dispose).toHaveBeenCalledOnce();
   expect(f.map.removeSource).toHaveBeenCalled();
   expect(canvases[0].width).toBe(0);
   expect(canvases[0].height).toBe(0);
@@ -499,7 +498,6 @@ it('waits for every preview tile before marking the frame ready', async () => {
   expect(f.overview.state).toEqual({ ready: 1, total: 1, failed: 0 });
   expect(canvases[0].context.drawImage).toHaveBeenCalled();
   expect(closedOnce(bitmaps.filter(image => image.kind === 'tile'))).toBe(true);
-  expect(f.protocol.createSource).toHaveBeenCalledWith(false);
 });
 
 it('uses at most two image sources and reuses decoded frames for timeline changes', async () => {
@@ -629,7 +627,7 @@ it('keeps an in-flight mosaic running when the selected frame is already decoded
   await until(() => expect(f.overview.ready(b, AGL, second.id)).toBe(true));
 });
 
-it('retains in-flight frames and the reserved transport across contexts', () => {
+it('retains in-flight frames across contexts', () => {
   const f = fixture({ held: true }), b = build(2), [first, second] = b.manifest.frames;
   f.overview.select(b, AGL, first.id);
   f.overview.select(b, AGL, first.id);
@@ -640,9 +638,6 @@ it('retains in-flight frames and the reserved transport across contexts', () => 
   const count = f.requests.length;
   f.overview.clear(); f.overview.select(b, MSL, second.id);
   expect(f.requests.length).toBeGreaterThan(count);
-  expect(f.protocol.createSource).toHaveBeenCalledOnce(); expect(f.transport.dispose).not.toHaveBeenCalled();
-  f.overview.destroy();
-  expect(f.transport.dispose).toHaveBeenCalledOnce();
 });
 
 it('closes late decoded images before allocating work for a new context', async () => {
@@ -701,7 +696,6 @@ it('rejects an uncovered viewport and disposes resident images on expiry', async
   expect(f.overview.state).toEqual({ ready: 0, total: 0, failed: 0 });
   expect(f.sources.size).toBe(0);
   expect(closedOnce(bitmaps)).toBe(true);
-  expect(f.transport.dispose).not.toHaveBeenCalled();
 });
 
 it('decodes every map frame of a rested context', async () => {
@@ -760,7 +754,7 @@ it('leaves unsupported browsers on the existing fine renderer without reserving 
   vi.stubGlobal('createImageBitmap', undefined);
   const f = fixture(), b = build();
   f.overview.select(b, AGL, b.manifest.frames[0].id);
-  expect(f.overview.supported).toBe(false); expect(f.protocol.createSource).not.toHaveBeenCalled();
+  expect(f.overview.supported).toBe(false);
   expect(f.overview.state).toEqual({ ready: 0, total: 0, failed: 0 });
 });
 

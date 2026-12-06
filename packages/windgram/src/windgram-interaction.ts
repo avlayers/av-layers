@@ -44,14 +44,14 @@ export function mountWindgramInspector(
   } = {},
 ): WindgramInspector {
   const system = view.unitSystem;
-  const svg = host.querySelector<SVGSVGElement>('svg.windgram') ?? null;
+  const svg = host.querySelector<SVGSVGElement>('svg.windgram');
   const visibleHours = view.dayPanels?.length
     ? visiblePanelHourIndices(view.dayPanels, view.hours)
     : visibleWindgramHourIndices(view, 0);
   if (!visibleHours.length) {
     return Object.assign(() => {}, { select: (_index: number | null) => {}, snapToTol: () => {} });
   }
-  const ownerDocument = host.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined);
+  const ownerDocument = host.ownerDocument;
   const cursorPainter = createCursorPainter(svg, view);
   const hideFloatingCursor = cursorPainter.hide;
 
@@ -186,7 +186,7 @@ export function mountWindgramInspector(
 
   const onMove = (event: PointerEvent) => {
     touchActive = event.pointerType === 'touch';
-    if (event.pointerType === 'touch' && event.pointerId !== undefined && activeTouches.has(event.pointerId)) {
+    if (event.pointerType === 'touch' && activeTouches.has(event.pointerId)) {
       activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (activeTouches.size === 2 && pinchStartSpan !== null && options.onZoomMode) {
         const pts = [...activeTouches.values()];
@@ -249,7 +249,7 @@ export function mountWindgramInspector(
 
   const onDown = (event: PointerEvent) => {
     touchActive = event.pointerType === 'touch';
-    if (event.pointerType === 'touch' && event.pointerId !== undefined) {
+    if (event.pointerType === 'touch') {
       activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (activeTouches.size === 2) {
         const pts = [...activeTouches.values()];
@@ -259,20 +259,16 @@ export function mountWindgramInspector(
       }
     }
     if (event.isPrimary === false) return;
-    if (event.button !== undefined && event.button !== 0) return;
+    if (event.button !== 0) return;
     if (dayBannerKey(event.target)) return;
     pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false };
-    if (typeof host.setPointerCapture === 'function' && event.pointerId !== undefined) {
-      try { host.setPointerCapture(event.pointerId); } catch { /* synthetic events may lack active pointerId */ }
-    }
+    try { host.setPointerCapture(event.pointerId); } catch { /* synthetic events may lack active pointerId */ }
   };
 
-  const releaseCapture = (pointerId: number | undefined) => {
-    if (pointerId !== undefined) activeTouches.delete(pointerId);
+  const releaseCapture = (pointerId: number) => {
+    activeTouches.delete(pointerId);
     if (activeTouches.size < 2) pinchStartSpan = null;
-    if (pointerId !== undefined && typeof host.releasePointerCapture === 'function') {
-      try { host.releasePointerCapture(pointerId); } catch { /* ignore */ }
-    }
+    try { host.releasePointerCapture(pointerId); } catch { /* ignore */ }
   };
 
   const onUp = (event: PointerEvent) => {

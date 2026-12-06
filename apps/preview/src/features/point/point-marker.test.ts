@@ -27,9 +27,10 @@ class StubContainer {
 describe('createPointMarker', () => {
   it('mounts a map dot when a windgram point opens, tracks camera projection, and removes on close', () => {
     const container = new StubContainer();
-    let panOffset = 0;
+    let panOffset = 0, centerLng = 44;
     const map = {
       getContainer: () => container,
+      getCenter: () => ({ lng: centerLng }),
       project: ([lon, lat]: [number, number]) => ({ x: (lon + 180) * 2 + panOffset, y: (90 - lat) * 2 })
     };
     const doc = { createElement: () => new StubElement() } as unknown as Document;
@@ -46,6 +47,11 @@ describe('createPointMarker', () => {
     marker.sync();
     expect(container.children).toHaveLength(1);
     expect(dot.style).toEqual({ transform: 'translate3d(484.2px, 99.5px, 0) translate(-50%, -50%)' });
+
+    // Panned east across the antimeridian, the dot moves to the world copy under the camera.
+    panOffset = 0; centerLng = 44 + 360;
+    marker.sync();
+    expect(dot.style).toEqual({ transform: 'translate3d(1169px, 99.5px, 0) translate(-50%, -50%)' });
 
     marker.clear();
     expect(container.children).toHaveLength(0);

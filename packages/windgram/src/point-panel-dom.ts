@@ -37,11 +37,6 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   snapTolBtn.hidden = true;
 
   const keyPop = node('details', 'av-windgram-key-pop');
-  keyPop.addEventListener('toggle', () => {
-    if (!keyPop.open) return;
-    const siblingInfo = container.parentElement?.querySelector<HTMLDetailsElement>('#point-settings[open]');
-    if (siblingInfo) siblingInfo.open = false;
-  });
   const keySummary = node('summary', 'av-windgram-key-btn');
   keySummary.ariaLabel = 'Windgram key';
   keySummary.title = 'Key';

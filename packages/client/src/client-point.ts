@@ -134,14 +134,12 @@ export function createPointSeriesLoader(
     load(horizon, signal, options) {
       active?.abort();
       const controller = new AbortController(); active = controller;
-      const abort = () => controller.abort(signal?.reason);
-      signal?.addEventListener('abort', abort, { once: true });
-      if (signal?.aborted) abort();
+      const live = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const previous = pending;
       const work = (async () => {
         await previous.catch(() => {});
         if (disposed) throw new Error('Point series is closed');
-        const assertActive = () => { controller.signal.throwIfAborted(); assertLive(); };
+        const assertActive = () => { live.throwIfAborted(); assertLive(); };
         assertActive();
         if (!layers.length) throw new Error('Point fields are unavailable');
         const frames = pointFrames(m, horizon);
@@ -183,7 +181,7 @@ export function createPointSeriesLoader(
         const terrainTask = needsTerrain
           ? (async () => {
               try {
-                const resolved = await readTerrain(controller.signal);
+                const resolved = await readTerrain(live);
                 assertActive();
                 // Keep transient unavailable tile outcomes retryable while latching authoritative null/valid/outside-domain.
                 siteTerrain = resolved?.status === 'unavailable' ? undefined : resolved;
@@ -210,7 +208,7 @@ export function createPointSeriesLoader(
             if (parallel && restPages.length > 1) {
               if (hasFirstPage) {
                 let firstResponse;
-                try { firstResponse = await source.read(requests[0]!, source.layers, controller.signal); }
+                try { firstResponse = await source.read(requests[0]!, source.layers, live); }
                 catch (cause) {
                   assertActive();
                   failure ??= { cause };
@@ -223,7 +221,7 @@ export function createPointSeriesLoader(
               }
               const restSettled = await Promise.allSettled(restPages.map(async ids => {
                 let response;
-                try { response = await source.read(ids, source.layers, controller.signal); }
+                try { response = await source.read(ids, source.layers, live); }
                 catch (cause) {
                   assertActive();
                   failure ??= { cause };
@@ -244,7 +242,7 @@ export function createPointSeriesLoader(
             for (const [index, ids] of requests.entries()) {
               const selectsLift = selectedLiftPending && source.ready === sampled;
               let response;
-              try { response = await source.read(ids, source.layers, controller.signal); }
+              try { response = await source.read(ids, source.layers, live); }
               catch (cause) {
                 assertActive();
                 failure ??= { cause };
@@ -272,7 +270,6 @@ export function createPointSeriesLoader(
       pending = work;
       return work.finally(() => {
         controller.abort();
-        signal?.removeEventListener('abort', abort);
         if (active === controller) active = null;
       });
     },

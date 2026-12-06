@@ -1,4 +1,5 @@
 import type { UnitSystem } from '@av/client';
+import { distanceM, lonNear } from '../map/mercator';
 
 /** A turnpoint; `name` is a launch's name when the point snapped to one. */
 export interface Turnpoint {
@@ -13,14 +14,7 @@ export const MAX_TURNPOINTS = 30;
 export const MAX_ROUTE_M = 500_000;
 export const DEFAULT_SPEED_KMH = 20;
 
-const EARTH_M = 6_371_008.8, RAD = Math.PI / 180;
-
-/** Great-circle distance in metres. */
-export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const dLat = (b.lat - a.lat) * RAD, dLon = (b.lon - a.lon) * RAD;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_M * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+const RAD = Math.PI / 180;
 
 /** Initial course from `a` to `b`, degrees clockwise from north. */
 export function bearingDeg(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
@@ -36,8 +30,6 @@ export function cumulativeM(points: readonly Turnpoint[]): number[] {
   return out;
 }
 
-/** `lon` moved by whole turns to within 180° of `near`, so a leg across ±180° stays short; `lonNear(lon, 0)` wraps it. */
-export const lonNear = (lon: number, near: number): number => lon - 360 * Math.round((lon - near) / 360);
 
 /** `points` as one unbroken line: each longitude within 180° of the one before, as a map draws across ±180°. */
 export const unwrapped = <T extends { lon: number }>(points: readonly T[]): T[] => {

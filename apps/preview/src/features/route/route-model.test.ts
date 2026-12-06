@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alongTrackMps, bearingDeg, cumulativeM, decodeRoute, distanceM, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
+  alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
   pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, nearestFrame,
   distanceAt, etaAt, flightMs, groundSpeedMps
 } from './route-model';
+import { distanceM } from '../map/mercator';
 
 const HOUR = 3_600_000;
 const frames = [0, 1, 2, 3, 4].map(h => ({ id: `f${h}`, validMs: h * HOUR }));

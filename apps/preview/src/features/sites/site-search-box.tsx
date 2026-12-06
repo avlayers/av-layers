@@ -59,9 +59,13 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
 
   // Searched again per keystroke and when more launches have loaded; other renders reuse the results.
   const typed = query.trim() !== '', from = !typed && mine && typeof mine === 'object' ? mine : undefined;
-  const groups = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from]), hits = groups.flatMap(group => group.hits);
+  // `loaded` re-runs the search when more launches arrive; `onFind` reads them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const groups = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from, onFind]), hits = groups.flatMap(group => group.hits);
   // Re-read when the map's marks change, only while open; a change never reruns the search.
-  const marks = useMemo(() => open ? onMarks() : null, [open, open ? siteMarksVersion.value : 0]);
+  const marksVersion = open ? siteMarksVersion.value : 0;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `marksVersion` re-reads marks that `onMarks` holds outside React
+  const marks = useMemo(() => open ? onMarks() : null, [open, marksVersion, onMarks]);
   const markOf = (hit: SiteHit) => hit.name && marks ? marks.mark(hit) : 0;
   const hourGroup = marks ? groups.find(group => group.hits.some(markOf)) : undefined;
   const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);

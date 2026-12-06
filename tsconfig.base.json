@@ -12,6 +12,8 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "types": ["node"],
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true
   }
 }

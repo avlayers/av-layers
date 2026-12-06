@@ -1,5 +1,5 @@
 import type { Map } from 'maplibre-gl';
-import { frameTileUrl, layerRasterMaxZoom, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileHandle, type RasterTileSourceProtocol, type RasterTileSourceTransport } from '@av/client';
+import { frameTileUrl, layerRasterMaxZoom, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileHandle, type RasterTileSourceProtocol } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { remapMaskFor } from '../../layers/registry';
@@ -29,6 +29,8 @@ interface Job {
   height: number;
   tiles: Tile[];
   failed: boolean;
+  /** Aborted with the job: its mask reads and worker remaps stop. */
+  readonly controller: AbortController;
   lease: PreparationLease | null;
   partial?: ImageBitmap;
 }
@@ -55,7 +57,6 @@ export class RasterOverview {
   readonly id = `av-overview-${crypto.randomUUID()}`;
   readonly supported: boolean;
   private readonly canvas: OffscreenCanvas | null;
-  private readonly transport: RasterTileSourceTransport | null;
   private readonly display: OverviewDisplay;
   private readonly previews = new globalThis.Map<string, Image>();
   private readonly attempts = new PreviewAttempts();
@@ -90,7 +91,6 @@ export class RasterOverview {
       ? new OffscreenCanvas(RASTER_TILE_SIZE, RASTER_TILE_SIZE) : null;
     this.supported = !!this.canvas?.getContext('2d') && typeof this.canvas.transferToImageBitmap === 'function';
     if (this.canvas) { this.canvas.width = 0; this.canvas.height = 0; }
-    this.transport = this.supported ? protocol.createSource(false) : null;
     this.unsubscribeBudget = options.budget?.onRelease(() => {
       if (this.disposed) return;
       if (this.deferred) this.select(this.deferred.build, this.deferred.layer, this.deferred.frame);
@@ -275,7 +275,7 @@ export class RasterOverview {
   destroy(): void {
     if (this.disposed) return;
     this.disposed = true; this.unsubscribeBudget?.();
-    try { this.clear(); } finally { this.transport?.dispose(); }
+    this.clear();
   }
 
   private ensureSelectedPreview(frame: string): void {
@@ -342,7 +342,7 @@ export class RasterOverview {
   private job(frame: string, crop: RasterCrop): Job {
     const scale = Math.min(1, 256 / Math.max(crop.width, crop.height));
     return { frame, crop, width: Math.max(1, Math.round(crop.width * scale)), height: Math.max(1, Math.round(crop.height * scale)),
-      tiles: crop.tiles.map(() => ({ state: 'waiting' })), failed: false, lease: null };
+      tiles: crop.tiles.map(() => ({ state: 'waiting' })), failed: false, controller: new AbortController(), lease: null };
   }
 
   private ownsJob(job: Job, context = this.context): boolean {
@@ -511,14 +511,8 @@ export class RasterOverview {
     tile.state = 'fetching'; this.fetching++;
     let response: Promise<{ data: ArrayBuffer; release?: () => void }>;
     try {
-      if (typeof this.protocol.requestTile === 'function') {
-        tile.handle = this.protocol.requestTile(url, { priority: job.frame === this.selected ? 'foreground' : 'background' });
-        response = tile.handle.response;
-      } else {
-        const controller = new AbortController();
-        response = this.protocol.load({ url: this.transport!.url(url) }, controller);
-        tile.handle = { response: response as RasterTileHandle['response'], promote() {}, cancel: () => controller.abort() };
-      }
+      tile.handle = this.protocol.requestTile(url, { priority: job.frame === this.selected ? 'foreground' : 'background' });
+      response = tile.handle.response;
     } catch {
       this.finishFetch(tile);
       this.fail(job);
@@ -550,14 +544,14 @@ export class RasterOverview {
     const prepareBitmap = async (): Promise<ImageBitmap | null> => {
       let maskData: ArrayBuffer | null = null;
       const mask = remapMaskFor(context.layer), maskTemplate = mask && context.build.templates[mask];
-      if (maskTemplate && typeof this.protocol.requestTile === 'function') {
+      if (maskTemplate) {
         const maskUrl = frameTileUrl(maskTemplate, job.frame)
           .replaceAll('{z}', String(location.z)).replaceAll('{x}', String(location.canonicalX)).replaceAll('{y}', String(location.y));
-        const maskRes = await this.protocol.requestTile(maskUrl, { priority }).response.catch(() => null);
+        const maskRes = await this.protocol.requestTile(maskUrl, { priority, signal: job.controller.signal }).response.catch(() => null);
         if (maskRes) { maskData = maskRes.data; maskRes.release(); }
       }
       if (!this.ownsJob(job, context)) return null;
-      return remapTileToBitmap(data, theme, maskData, { priority });
+      return remapTileToBitmap(data, theme, maskData, { priority, signal: job.controller.signal });
     };
     void Promise.resolve().then(() => {
       if (!this.ownsJob(job, context)) return null;
@@ -601,6 +595,7 @@ export class RasterOverview {
   private cancelJob(job: Job): void {
     if (job.failed) return;
     job.failed = true;
+    job.controller.abort();
     for (const tile of job.tiles) this.finishFetch(tile);
     if (this.composing === job) this.composing = null;
     for (const tile of job.tiles) {
