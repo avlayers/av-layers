@@ -1,5 +1,5 @@
 import type { UnitSystem } from '@av/client';
-import { distanceM } from '../map/mercator';
+import { distanceM, lonNear } from '../map/mercator';
 
 /** A turnpoint; `name` is a launch's name when the point snapped to one. */
 export interface Turnpoint {
@@ -30,8 +30,6 @@ export function cumulativeM(points: readonly Turnpoint[]): number[] {
   return out;
 }
 
-/** `lon` moved by whole turns to within 180° of `near`, so a leg across ±180° stays short; `lonNear(lon, 0)` wraps it. */
-export const lonNear = (lon: number, near: number): number => lon - 360 * Math.round((lon - near) / 360);
 
 /** `points` as one unbroken line: each longitude within 180° of the one before, as a map draws across ±180°. */
 export const unwrapped = <T extends { lon: number }>(points: readonly T[]): T[] => {

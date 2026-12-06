@@ -27,8 +27,8 @@ export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon
 export const metresPerPixel = (lat: number, zoom: number): number =>
   2 * Math.PI * EARTH_RADIUS_M * Math.cos(Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * DEG) / (512 * 2 ** zoom);
 
-/** `lon` moved by whole turns to the world copy nearest `centerLon`, so a point stays under the camera after it crosses the antimeridian. */
-export const nearestLon = (lon: number, centerLon: number): number => lon + 360 * Math.round((centerLon - lon) / 360);
+/** `lon` moved by whole turns to within 180° of `near`: the world copy under the camera, or a short leg across ±180°. `lonNear(lon, 0)` wraps it. */
+export const lonNear = (lon: number, near: number): number => lon - 360 * Math.round((lon - near) / 360);
 
 /** Pixel row of `lat` in a Mercator world `size` pixels square, north at 0. */
 export const worldY = (lat: number, size: number): number => (1 - mercY(lat) / Math.PI) / 2 * size;

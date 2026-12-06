@@ -1,5 +1,6 @@
 import type { GeoPoint } from '@av/client';
 import { PHONE_MAX_WIDTH, prefersReducedMotion } from '../../platform/layout';
+import { lonNear } from '../map/mercator';
 import { cardRoom, lastRightFit } from './point-anchor';
 
 interface ScreenBox {
@@ -22,6 +23,7 @@ interface PointRevealGeometry {
 
 interface PannablePointMap {
   project(lngLat: [number, number]): { x: number; y: number };
+  getCenter(): { lng: number };
   easeTo(options: { center: [number, number]; offset: [number, number]; duration?: number }, eventData?: Record<string, unknown>): unknown;
   getContainer(): unknown;
 }
@@ -150,7 +152,9 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   const rawDock = measureElementBox(root.querySelector?.('#route-strip')) ?? measureElementBox(root.querySelector?.('#map-dock'));
   const bottomClearancePx = rawDock ? Math.max(0, height - (rawDock.top - originTop)) : undefined;
 
-  const projected = map.project([point.lon, point.lat]);
+  // The world copy under the camera: a point across ±180° otherwise projects a whole world away.
+  const lon = lonNear(point.lon, map.getCenter().lng);
+  const projected = map.project([lon, point.lat]);
   const target = computePointRevealTarget({
     pointPx: projected,
     viewport: { width, height },
@@ -164,6 +168,6 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
   const ownerDoc = 'ownerDocument' in root ? root.ownerDocument : null;
   const reducedMotion = prefersReducedMotion(ownerDoc?.defaultView);
   const offset: [number, number] = [target[0] - Math.round(width / 2), target[1] - Math.round(height / 2)];
-  map.easeTo({ center: [point.lon, point.lat], offset, duration: reducedMotion ? 0 : 260 }, { pointCamera: true });
+  map.easeTo({ center: [lon, point.lat], offset, duration: reducedMotion ? 0 : 260 }, { pointCamera: true });
   return true;
 }
