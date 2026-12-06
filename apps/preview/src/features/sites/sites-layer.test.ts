@@ -87,7 +87,7 @@ describe('SitesChannel', () => {
 
   it('draws the tiles around a rested view as dots and truncated names', async () => {
     const { map } = await rested();
-    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 8, maxzoom: 11 });
+    expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 6, maxzoom: 11 });
     expect(map.layers['av-sites-icon']).toMatchObject({ minzoom: 10 });
     expect(map.images['av-site-wing']).toEqual({ ink: '#c2410c', halo: 'rgba(250, 248, 244, 0.90)' });
     expect(map.layers['av-sites-label']).toMatchObject({ minzoom: 11 });
@@ -151,6 +151,12 @@ describe('SitesChannel', () => {
     wind = { key, frame: 'f2', validMs: 2_000, sample: () => ({ mps: 4, fromDeg: 0 }) };
     channel.refit();
     expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_ON });
+    // Zoomed out to z6 the dots still show the fit; below it every launch is plain.
+    map.zoom = 6; map.fire('moveend');
+    expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_ON });
+    map.zoom = 5.9; map.fire('moveend');
+    expect(map.states).toEqual({ 0: 0, 1: 0 });
+    map.zoom = 9; map.fire('moveend');
     channel.update(view({ windVisible: false }));
     expect(map.states).toEqual({ 0: 0, 1: 0 });
   });

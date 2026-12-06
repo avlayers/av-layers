@@ -14,8 +14,8 @@ const WING = 'av-site-wing', WING_ON = 'av-site-wing-on';
 const OFF_OPACITY = 0.4;
 const FIT = ['coalesce', ['feature-state', 'fit'], FIT_PLAIN] as ExpressionSpecification;
 const byFit = (on: unknown, cross: unknown, off: unknown, plain: unknown) => ['match', FIT, FIT_ON, on, FIT_CROSS, cross, FIT_OFF, off, plain] as ExpressionSpecification;
-/** Dots draw, and clicks snap to them, from z8; wing icons replace the dots at z10. Tiles load from z5 so they are ready on the way in. */
-const SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
+/** Dots draw, and show the wind's fit, from z6; clicks snap to them from z8; wing icons replace the dots at z10. Tiles load from z5 so they are ready on the way in. */
+const DOT_MIN_ZOOM = 6, SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
 /** Dots fade out over this much zoom past z10, covering the icons' fade-in. */
 const DOT_FADE = 0.3;
 const LAYERS = [DOT, DISC, ICON, ICON_ON, LABEL];
@@ -179,11 +179,11 @@ export class SitesChannel implements MapChannel {
     this.map.addImage(WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN), { pixelRatio: 4 });
     const shown = byFit(1, 1, OFF_OPACITY, 1);
     this.map.addLayer({
-      id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },
+      id: DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },
       paint: {
         'circle-color': dotColour(marker), 'circle-stroke-color': halo,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], SITES_MIN_ZOOM, 2.5, ICON_MIN_ZOOM, 3.5],
-        'circle-stroke-width': 1.25,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], DOT_MIN_ZOOM, 2, SITES_MIN_ZOOM, 3, ICON_MIN_ZOOM, 3.75],
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], DOT_MIN_ZOOM, 1, SITES_MIN_ZOOM, 1.25],
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0],
         'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0]
       }
@@ -223,10 +223,10 @@ export class SitesChannel implements MapChannel {
   /**
    * Classifies the launches in view against the map's wind for the hour on screen, writing each change as feature-state.
    * A new hour keeps the previous marks until its wind gives a verdict; with the wind layer off, while peeking or below
-   * z8, every launch returns to plain.
+   * z6, every launch returns to plain.
    */
   readonly refit = (): void => {
-    const wind = this.windVisible && !this.peeking && this.map.getZoom() >= SITES_MIN_ZOOM ? this.wind() : null;
+    const wind = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
     const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
     const bounds = this.map.getBounds();
     let changed = false;
