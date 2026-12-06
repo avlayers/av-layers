@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
+import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles } from '@av/client/pack-plan';
 import { routePackReads } from '../../../../../packages/client/src/client-route';
@@ -48,8 +49,11 @@ function cacheStorage() {
 /** The byte a chunk of a frame is filled with. */
 const chunkFill = (frame: number, tile: number): number => (frame * 37 + tile) % 251;
 
+/** A route pack of no layers that names its run, block and day. */
+const routePackBytes = (buildId: string, block: string, day: string): Uint8Array<ArrayBuffer> => encodeRoutePack({ version: 1, buildId, block: block.split(',').map(Number) as [number, number], columns: 1, rows: 1, frames: [`day-${day}`], layers: [], scales: [], values: new Int16Array(0), flags: new Uint8Array(0) }) as Uint8Array<ArrayBuffer>;
+
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
-function network(state: { buildId: string; packs?: boolean; series?: number; area?: { bounds: GeographicBounds; detail: GeographicBounds[] }; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+function network(state: { buildId: string; packs?: boolean; series?: number; routePacks?: boolean | 'swapped'; area?: { bounds: GeographicBounds; detail: GeographicBounds[] }; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
   const seen: string[] = [], past: string[] = [];
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -98,6 +102,19 @@ function network(state: { buildId: string; packs?: boolean; series?: number; are
     const chunk = /\/data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
     if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, chunk[2]!, Number(chunk[3]), Number(chunk[4] ?? chunk[3])) as Uint8Array<ArrayBuffer>);
     if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
+    // Route packs, alone and (`state.routePacks`) several of a day together, at most 8, each as its length and its bytes.
+    const routePack = (block: string, day: string) => routePackBytes(state.buildId, block, day);
+    const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)$/.exec(url), together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)$/.exec(url);
+    if (state.routePacks !== undefined && url.startsWith(root) && alone) return new Response(routePack(alone[1]!, alone[2]!));
+    if (state.routePacks && url.startsWith(root) && together) {
+      const blocks = together[1]!.split(';');
+      // The API's limits: 8 different blocks, of 512 KiB of values together.
+      const grid = routePackSurface(manifest.surfaces)!.grid, count = routePackDays(manifest.frames, grid)[Number(together[2])]![1], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
+      const bytes = blocks.reduce((sum, block) => { const [across, down] = routePackCells(grid, block.split(',').map(Number) as [number, number]); return sum + routePackDataBytes(layers, count, across * down); }, 0);
+      if (blocks.length > 8 || new Set(blocks).size !== blocks.length || bytes > ROUTE_PACKS_MAX_BYTES) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
+      if (state.routePacks === 'swapped') blocks.reverse();
+      return new Response(joinRoutePacks(blocks.map(block => routePack(block, together[2]!))));
+    }
     if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample(fixtureBuild({ buildId: state.buildId, mapData: { sha256: sha, bytes: 100 } }, API), url));
     if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
     if (url.startsWith(API)) return new Response(null, { status: 404 });
@@ -480,12 +497,16 @@ it('reads neighbouring chunks as one run, and native wind for a detail area fram
   expect(framed.length).toBeGreaterThan(0);
   for (const url of framed) expect(url).toMatch(/wind[:/]/);
   expect(framed.join()).not.toMatch(/fine|lift|overview|field/);
-  // A request asks for no more than a frame pack does, and a run never crosses a page of chunks.
+  // A request asks for no more than the API allows, some for more than a frame pack's half of it, and a run never crosses a page of chunks.
+  let largest = 0;
   for (const url of series) {
     const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':') as [string, string, string]);
-    expect(runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
-      return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0)).toBeLessThanOrEqual(256 * 1024);
+    const bytes = runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
+      return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0);
+    expect(bytes).toBeLessThanOrEqual(512 * 1024);
+    largest = Math.max(largest, bytes);
   }
+  expect(largest).toBeGreaterThan(256 * 1024);
   expect(Math.max(...progress)).toBe(1);
   expect(progress.at(-1)).toBe(1);
   for (const [index, frame] of manifest.frames.entries()) for (const tile of tiles) expect([...new Set(await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))], `${frame.id} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]);
@@ -543,6 +564,27 @@ it('asks a busy API again, and gives up on one that stays busy', async () => {
   } finally { vi.useRealTimers(); }
 }, 20_000);
 
+it('reads the requests a busy series copy refused frame by frame, and keeps the copy for the rest', async () => {
+  // Every series request is refused until the first has used all its tries; the copy answers from then on.
+  let first = '', tries = 0;
+  const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [BOUNDS] };
+  const net = network({ buildId: A, series: 1, area, status: url => {
+    if (!url.includes('/series/pack') || tries >= 4) return undefined;
+    if ((first ||= url) === url) tries++;
+    return 503;
+  } }), pack = await createPack(db, { id: 'wide', name: 'Wide', ...area }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(net.fetchImpl), pack.id, live);
+    for (let turn = 0; turn < 60; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect((await result).whole).toBe(true);
+  } finally { vi.useRealTimers(); }
+  const gaveUp = net.seen.map((url, index) => url === first ? index : -1).filter(index => index >= 0)[3]!;
+  // The refused request's chunks came by frame pack, and requests first made after it gave up still read the copy.
+  expect(net.seen.some(url => /\/data\/[^/]+\/pack\?spans=[^w]/.test(url))).toBe(true);
+  expect(net.seen.filter((url, index) => index > gaveUp && url.includes('/series/pack') && net.seen.indexOf(url) === index).length).toBeGreaterThan(0);
+}, 20_000);
+
 it('fails a download whose request stalls, and never cuts an answer that keeps arriving', async () => {
   // One span's request never answers: without a limit the download would hang for good.
   const never = network({ buildId: A }), stuck = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/pack?')
@@ -571,6 +613,51 @@ it('fails a download whose request stalls, and never cuts an answer that keeps a
     expect(await again).toBe(true);
   } finally { vi.useRealTimers(); }
 }, 60_000);
+
+it('asks for the planner\'s data several packs at a time, stores each under its own URL, and one at a time from an API that cannot', async () => {
+  const stored = async (caches: ReturnType<typeof cacheStorage>, urls: string[]) => { const cache = await caches.open(buildCache(A)); return Promise.all(urls.map(async url => { const hit = await cache.match(url); return hit ? [...new Uint8Array(await hit.arrayBuffer())] : null; })); };
+  const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [] as GeographicBounds[] }, wide = { id: 'wide', name: 'Wide', bounds: area.bounds };
+  const net = network({ buildId: A, routePacks: true, area }), env = deps(net.fetchImpl), pack = await createPack(db, wide, NOW);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  const together = net.seen.filter(url => url.includes('/route-packs?')), blocks = together.flatMap(url => { const [, list, day] = /blocks=([\d,;]+)&day=(\d+)$/.exec(url)!; return list!.split(';').map(block => `${API}/v1/models/gfs/runs/${A}/route-pack?block=${block}&day=${day}`); });
+  // Every request for several names at least two, and only the one left over of the run's day is asked for alone.
+  expect(together.length).toBeGreaterThan(0);
+  expect(blocks.length).toBeGreaterThanOrEqual(together.length * 2);
+  const left = net.seen.filter(url => url.includes('/route-pack?'));
+  expect(left.length).toBeLessThanOrEqual(1);
+  blocks.push(...left);
+  expect(new Set(blocks).size).toBe(blocks.length);
+  // What the planner asks for by one block and day is what the API answers for it alone.
+  const bodies = blocks.map(url => { const [, block, day] = /block=(\d+,\d+)&day=(\d+)$/.exec(url)!; return [...routePackBytes(A, block!, day!)]; });
+  expect(await stored(env.caches, blocks)).toEqual(bodies);
+  // A second download asks for none of it.
+  const again = network({ buildId: A, routePacks: true, area });
+  await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live);
+  expect(again.seen.filter(url => url.includes('route-pack'))).toEqual([]);
+  await deletePack(env, pack.id);
+  // An API without the route is asked once, then for each pack alone: the same packs are stored.
+  const old = network({ buildId: A, routePacks: false, area }), older = deps(old.fetchImpl), second = await createPack(db, wide, NOW);
+  expect((await syncPack(older, second.id, live)).whole).toBe(true);
+  expect(old.seen.filter(url => url.includes('/route-packs?')).length).toBeLessThanOrEqual(16);
+  expect(new Set(old.seen.filter(url => url.includes('/route-pack?')))).toEqual(new Set(blocks));
+  expect(await stored(older.caches, blocks)).toEqual(bodies);
+  // A busy API is not read as one without the route: each request it refused is asked for pack by pack, the next together again.
+  await deletePack(older, second.id);
+  let refused = 0;
+  const busy = network({ buildId: A, routePacks: true, area, status: url => url.includes('/route-packs?') && refused < 4 && ++refused ? 503 : undefined }), busied = deps(busy.fetchImpl), third = await createPack(db, wide, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(busied, third.id, live);
+    for (let turn = 0; turn < 60; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect((await result).whole).toBe(true);
+  } finally { vi.useRealTimers(); }
+  expect(await stored(busied.caches, blocks)).toEqual(bodies);
+  expect(busy.seen.filter(url => url.includes('/route-packs?')).length).toBeGreaterThan(4);
+  // An answer whose packs are not the blocks asked for, in their order, is not stored.
+  await deletePack(busied, third.id);
+  const wrong = network({ buildId: A, routePacks: 'swapped', area }), fourth = await createPack(db, wide, NOW);
+  await expect(syncPack(deps(wrong.fetchImpl), fourth.id, live)).rejects.toThrow('Wrong route pack');
+}, 30_000);
 
 it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];

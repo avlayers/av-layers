@@ -92,10 +92,13 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (ctx.mapFailed()) return;
       live.timeline?.cancelGesture();
       if (ctx.intent().model === AUTO_MODEL_ID) history.cancelRestore();
-      void ctx.forecastSession.load(model);
-      // A model that covers the view keeps it; one that doesn't brings its region into view.
-      ops.focusRegion(model, true);
+      // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region.
+      const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
+      // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
+      void ctx.forecastSession.load(model).finally(model === AUTO_MODEL_ID ? undefined : release);
+      if (away) ops.focusRegion(model);
     },
+    modelInView: model => ops.inView(model),
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
     selectReference(reference) { showLayer({ reference }); },
     selectLayer(selected) {
@@ -212,6 +215,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
       // and give focus a visible home because the notice holding the Update button hides.
       const point = live.point?.feature.current?.point, before = ctx.build(), shown = live.point?.shownAs() ?? 'card';
+      live.point?.hold(null);
       void ctx.forecastSession.updateRun().then(async () => {
         if (point && live.point && ctx.build() !== before) await live.point.open(point, shown);
         if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) focusPointOr(live.map?.getCanvas());

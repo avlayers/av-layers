@@ -14,6 +14,8 @@ type WeatherChannel = WeatherChannelKey;
 
 export interface PreviewCommands {
   selectModel(model: ModelId): void;
+  /** Whether `model` draws any of the camera's view or the open point; picking one that doesn't takes the map to its region. */
+  modelInView(model: ModelId): boolean;
   /** Adopts the newer run the catalog advertises. */
   updateRun(): void;
   /** Opens the point forecast at the map center (the keyboard route to a point) and focuses it. */

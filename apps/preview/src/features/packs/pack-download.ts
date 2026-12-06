@@ -1,7 +1,7 @@
 import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
-import { ROUTE_PACK_SIDE, routePackDays, routePackSurface } from '@av/contracts/route-pack';
+import { decodeRoutePack, ROUTE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { pool } from './pack-pool';
@@ -70,7 +70,7 @@ interface BuildPlan {
   /** Responses the worker replays whole: the layout and each frame's descriptor. */
   readonly documents: readonly string[];
   /** Responses a run may lack: the route planner's packs for the grid blocks the area touches. */
-  readonly extras: readonly string[];
+  readonly extras: readonly RoutePackRead[];
   readonly frames: readonly string[];
   readonly spans: readonly PackSpan[];
   readonly latest: Response;
@@ -103,11 +103,13 @@ const MAX_ROUTE_PACKS = 240;
 /** Steps a box side and a grid cell of route are sampled at to find the grid blocks under them. */
 const BOX_STEPS = 8, LINE_STEPS_PER_CELL = 2;
 
+/** A route pack the planner reads: the URL it is stored under, its block and day, and its value and flag bytes. */
+interface RoutePackRead { readonly url: string; readonly block: string; readonly day: number; readonly bytes: number }
 /**
- * The route-pack URLs the planner reads inside the pack, for each local day of the run that has not ended:
+ * The route packs the planner reads inside the pack, for each local day of the run that has not ended:
  * the grid blocks along the pack's route, or every block its area touches.
  */
-function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number): string[] {
+function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number): RoutePackRead[] {
   const grid: Grid | undefined = routePackSurface(manifest.surfaces)?.grid;
   if (!grid) return [];
   try {
@@ -157,10 +159,13 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
       const xs = cells.map(at => at[0]), ys = cells.map(at => at[1]);
       add(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys));
     }
-    const urls: string[] = [];
+    const urls: RoutePackRead[] = [], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
     routePackDays(manifest.frames, grid).forEach(([first, count], day) => {
       if (Date.parse(manifest.frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS || urls.length + blocks.size > MAX_ROUTE_PACKS) return;
-      for (const block of blocks) urls.push(`${root}/route-pack?block=${block}&day=${day}`);
+      for (const block of blocks) {
+        const [across, down] = routePackCells(grid, block.split(',').map(Number) as [number, number]);
+        urls.push({ url: `${root}/route-pack?block=${block}&day=${day}`, block, day, bytes: routePackDataBytes(layers, count, across * down) });
+      }
     });
     return urls;
   } catch { return []; }
@@ -223,6 +228,13 @@ const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * spa
  * (the API holds each response several times over, and every lane asks at once), and a query its 2,048-character limit takes.
  */
 const PACK_SPANS = 24, PACK_BYTES = WIND_PACK_MAX_BYTES / 2, PACK_QUERY = 1_800;
+/**
+ * What one request to the series copy asks for: all the API allows. Its time is the storage read's wait, not its length:
+ * production sent the same fresh chunks 1.7 times as fast two fine cells a request as one (docs/preview-performance.md).
+ * The API holds a response only while the edge takes it, so sixteen lanes of these met no busy answer there; one that
+ * does is asked again, then read frame by frame.
+ */
+const SERIES_BYTES = WIND_PACK_MAX_BYTES;
 /** A busy API (503, 429) is asked again after this long, then four times as long, `BUSY_TRIES` times in all. */
 const BUSY_MS = 400, BUSY_TRIES = 4;
 
@@ -277,14 +289,44 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     if (!response.ok) throw new Error(`${response.status} ${url}`);
     await cache.put(url, response).catch(quota);
   } }));
-  // The planner's data: one small stored object a request, so it downloads beside the forecast hours, not ahead of them.
+  // The planner's data: small stored objects, so it downloads beside the forecast hours, not ahead of them. A request
+  // waits on its storage reads however many packs it names, so the packs of a day go as many together as the API takes.
   const beside: typeof work = [];
-  for (const url of plan.extras) beside.push({ steps: 1, run: async lane => {
+  const alone = async (url: string, lane: AbortSignal) => {
     if (await cache.match(url)) return;
     const response = await ask(deps, url, lane);
     if (response.ok) await cache.put(url, response).catch(quota);
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${url}`);
-  } });
+  };
+  let together = true;
+  for (let from = 0; from < plan.extras.length;) {
+    let to = from, bytes = 0;
+    while (to < plan.extras.length && to - from < ROUTE_PACKS_MAX && plan.extras[to]!.day === plan.extras[from]!.day && (to === from || bytes + plan.extras[to]!.bytes <= ROUTE_PACKS_MAX_BYTES)) bytes += plan.extras[to++]!.bytes;
+    const group = plan.extras.slice(from, to);
+    from = to;
+    beside.push({ steps: group.length, run: async lane => {
+      const missing: RoutePackRead[] = [];
+      for (const pack of group) if (!await cache.match(pack.url)) missing.push(pack);
+      if (missing.length > 1 && together) {
+        const response = await ask(deps, `${plan.root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}`, lane);
+        if (response.ok) {
+          const packs = splitRoutePacks(new Uint8Array(await response.arrayBuffer()), missing.length);
+          // Each pack is stored under the URL the planner asks for it by: it must be that block's, of this run.
+          for (const [index, pack] of missing.entries()) {
+            const { buildId: of, block } = decodeRoutePack(packs[index]!);
+            if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
+            await cache.put(pack.url, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(quota);
+          }
+          return;
+        }
+        void response.body?.cancel().catch(() => {});
+        // An API without the route, or one that will not take these together: one pack a request from here on. A busy
+        // one says nothing of the route: these packs are asked for alone, each with its own tries.
+        if (response.status < 500 && response.status !== 429) together = false;
+      }
+      for (const pack of missing) await alone(pack.url, lane);
+    } });
+  }
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
     const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, lane);
@@ -356,7 +398,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
         let last: Batch | undefined;
         for (let tile = span.first; tile <= span.last; tile++) {
           if (!take.some(frame => lacks(frame, kind, tile))) continue;
-          const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= PACK_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile && tile % WIND_INDEX_ENTRIES > 0; };
+          const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= SERIES_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile && tile % WIND_INDEX_ENTRIES > 0; };
           last = last && fits(last) && joins(last) ? last : batches.find(batch => fits(batch) && (joins(batch) || batch.runs.length < PACK_SPANS));
           if (!last) batches.push(last = { at, steps: 0, bytes: 0, runs: [] });
           if (last.runs.length && joins(last)) last.runs[last.runs.length - 1] = { ...last.runs.at(-1)!, last: tile };
@@ -384,10 +426,10 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       await writeFrame(deps.store, buildId, '', tiles).catch(quota);
       return;
     }
-    // The copy went, is not what its index says, or the API will not serve it now: these chunks, and those of every
-    // request after, frame by frame.
+    // The copy went or is not what its index says: these chunks, and those of every request after, frame by frame.
+    // An API still busy after `ask`'s tries says nothing of the copy: only these chunks go frame by frame.
     void response?.body?.cancel().catch(() => {});
-    copy = false;
+    if (response?.status !== 503 && response?.status !== 429) copy = false;
     for (const frame of plan.frames) for (const item of packs(frame, runs.filter(run => run.frames.includes(frame)))) await item.run(lane);
   } });
   const rest = plan.spans.filter(span => !kinds.some(kind => kind.kind === span.kind && kind.chunkBytes === span.bytes));

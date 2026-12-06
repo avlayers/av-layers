@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { multiPointSampleResponseSchema, type LayerId } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { decodeRoutePack, ROUTE_LAYERS, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
+import { decodeRoutePack, ROUTE_LAYERS, routePackBlocks, routePackSurface, splitRoutePacks, type RoutePack } from '@av/contracts/route-pack';
 import { routePackReads, routePackValues, routeSampleValues, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { serveSamples } from '../src/sample';
-import { serveRoutePack } from '../src/route-pack';
+import { serveRoutePack, serveRoutePacks } from '../src/route-pack';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -99,5 +99,35 @@ describe('route packs', () => {
     await expect(pack(f, '9,0')).rejects.toMatchObject({ status: 400 });
     await expect(pack(f, '0,0', 5)).rejects.toMatchObject({ status: 400 });
     await expect(pack(f, '0')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('answers several blocks of a day at once, each as its own pack, and keeps to its limits', async () => {
+    const f = fixture(), [across, down] = routePackBlocks(routePackSurface(f.manifest.surfaces)!.grid);
+    const packs = async (blocks: string, day = '0') => {
+      const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-packs?blocks=${blocks}&day=${day}`);
+      return serveRoutePacks(new Request(url), f.bucket, ctx, f.manifest, url);
+    };
+    // Every block of the grid, in an order that is not the grid's.
+    const all = Array.from({ length: across * down }, (_, i) => `${i % across},${Math.floor(i / across)}`).reverse();
+    expect(all.length).toBeGreaterThan(2);
+    const asked = all.slice(0, 8), response = await packs(asked.join(';'));
+    expect(response.status).toBe(200);
+    const parts = splitRoutePacks(new Uint8Array(await response.arrayBuffer()), asked.length);
+    for (const [index, block] of asked.entries()) {
+      const single = new Uint8Array(await (await pack(f, block)).arrayBuffer());
+      expect(parts[index]).toEqual(single);
+      expect(decodeRoutePack(parts[index]!).block.join(',')).toBe(block);
+    }
+    const again = new Uint8Array(await (await packs(asked.join(';'))).arrayBuffer());
+    expect(() => splitRoutePacks(again.subarray(0, again.length - 1), asked.length)).toThrow('cut short');
+    expect(() => splitRoutePacks(again, asked.length - 1)).toThrow('cut short');
+    // A block twice, a block off the grid, a day past the run, none, and more than the limit.
+    for (const bad of [`${asked[0]};${asked[0]}`, `${across},0`, '', '0,0;', Array.from({ length: 9 }, () => '0,0').join(';')]) await expect(packs(bad)).rejects.toMatchObject({ status: 400 });
+    await expect(packs('0,0', '9')).rejects.toMatchObject({ status: 400 });
+    // A full day's packs: two fit the byte budget, three do not.
+    const long = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), sampleGroupFrames: 24 });
+    const day = async (blocks: string) => { const url = new URL(`https://api.test/v1/models/gfs/runs/${long.buildId}/route-packs?blocks=${blocks}&day=1`); return serveRoutePacks(new Request(url), long.bucket, ctx, long.manifest, url); };
+    expect(splitRoutePacks(new Uint8Array(await (await day('0,0;1,0')).arrayBuffer()), 2).map(part => decodeRoutePack(part).frames.length)).toEqual([24, 24]);
+    await expect(day('0,0;1,0;2,0')).rejects.toMatchObject({ status: 400 });
   });
 });

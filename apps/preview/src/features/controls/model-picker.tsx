@@ -1,16 +1,23 @@
+import { useState } from 'preact/hooks';
+import type { ModelId } from '@av/contracts/publication';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { modelChip, modelChoices } from './topbar-model';
 
-/** The model chip and its list of models; choosing one closes the list. */
+/** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
 export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge;
   const chip = modelChip(intent.model, forecast.build && !forecast.expired ? forecast.build : null, fixture);
+  const choices = modelChoices(chip, fixture);
+  const [away, setAway] = useState<ReadonlySet<ModelId>>(new Set());
+  // Read as the list opens (the click lands before it draws) and when the pointer comes back to it, in case the map moved meanwhile.
+  const measure = () => setAway(new Set(choices.filter(choice => !commands.modelInView(choice.modelId)).map(choice => choice.modelId)));
+  const opened = (event: Event) => { if ((event.currentTarget as HTMLDetailsElement).open) measure(); };
   return (
-    <details id="model-picker" class="model-picker pop">
-      <summary class="model-selected glass" data-model={chip.emblem} data-auto={chip.auto ? '' : undefined} title={chip.km ? `${chip.name} · ${chip.km}` : chip.name}>
+    <details id="model-picker" class="model-picker pop" onToggle={opened}>
+      <summary class="model-selected glass" onClick={measure} data-model={chip.emblem} data-auto={chip.auto ? '' : undefined} title={chip.km ? `${chip.name} · ${chip.km}` : chip.name}>
         {chip.auto ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
         <span class="model-copy">
           <span class="model-name">{chip.name}</span>
@@ -19,10 +26,11 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
         {chip.km ? <span class="model-res-badge" aria-label={`Approximate resolution ${chip.km}`}>{chip.km}</span> : null}
         <span class="model-caret" aria-hidden="true">▾</span>
       </summary>
-      <div id="models" class="models pop-body" role="toolbar" aria-label="Forecast model">
-        {modelChoices(chip, fixture).map(choice => (
+      <div id="models" class="models pop-body" role="toolbar" aria-label="Forecast model" onPointerEnter={measure} onFocusIn={measure}>
+        {choices.map(choice => (
           <button
             key={choice.modelId} type="button" class="model-button" value={choice.modelId} data-dismiss
+            data-away={away.has(choice.modelId) ? '' : undefined}
             aria-pressed={fixture !== null || choice.modelId === intent.model}
             disabled={forecast.mapFailed || forecast.pendingModel !== null}
             onClick={() => commands.selectModel(choice.modelId)}
@@ -34,7 +42,10 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
                 {choice.subtitle ? <span class="model-choice-sub">{choice.subtitle}</span> : null}
               </span>
             </span>
-            {choice.km ? <span class="model-choice-km">{choice.km}</span> : null}
+            <span class="model-choice-end">
+              {away.has(choice.modelId) ? <span class="model-go-to" role="img" aria-label="Go there">↗</span> : null}
+              {choice.km ? <span class="model-choice-km">{choice.km}</span> : null}
+            </span>
           </button>
         ))}
       </div>

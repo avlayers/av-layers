@@ -322,6 +322,37 @@ it('closes the point when Auto resolves a new build', async () => {
   expect(mocks.point!.current).toBeNull();
 });
 
+it('keeps the point, as it shows, across a switch to a model that covers it', async () => {
+  const test = await harness();
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  test.app.commands.pointAction('windgram');
+  const next = liveBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
+  test.app.commands.selectModel('auto' as never);
+  test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+  await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 40, lon: -100 } }));
+  expect(test.app.store.view.point.value).toMatchObject({ open: true, expanded: true });
+});
+
+it('closes the point when the new model leaves it out, and when the pilot closes it while the model loads', async () => {
+  const test = await harness();
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  const europe = liveBuild({ model: 'icon-eu', buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
+  test.app.commands.selectModel('auto' as never);
+  test.requests.at(-1)!.resolve({ build: europe, frame: europe.manifest.frames[0] });
+  await until(() => expect(test.app.store.view.forecast.value.build).toBe(europe));
+  expect(mocks.point!.current).toBeNull();
+
+  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  await until(() => expect(mocks.point!.current).toBeTruthy());
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  const next = liveBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000002' });
+  test.app.commands.selectModel('auto' as never);
+  test.app.commands.closePoint();
+  test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+  await until(() => expect(test.app.store.view.forecast.value.build).toBe(next));
+  expect(mocks.point!.current).toBeNull();
+});
+
 it('withholds map wind until the displayed raster matches the installed wind frame', async () => {
   const test = await harness();
   const displayed = test.frames[0]!, selected = test.frames[2]!, layer = 'usable-lift-agl' as const;

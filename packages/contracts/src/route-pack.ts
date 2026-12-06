@@ -24,6 +24,38 @@ const ROUTE_PACK_FRAMES = 24;
 const ROUTE_PACK_DAY_START_HOUR = 3;
 /** A pack's bytes before compression stay under this. */
 export const MAX_ROUTE_PACK_BYTES = 1 << 20;
+/**
+ * `…/route-packs?blocks=x,y;x,y&day=n` answers several packs of one day in one response: at most this many, of at most
+ * this many value and flag bytes together, each as its length (`u32`, little-endian) and its bytes, in the order asked.
+ * A request's time is the wait for its storage reads, which run together, so a download asks for as many as fit.
+ */
+export const ROUTE_PACKS_MAX = 8, ROUTE_PACKS_MAX_BYTES = 512 * 1024;
+/** The value and flag bytes of a pack of `layers` layers over `frames` frames of `cells` grid cells. */
+export const routePackDataBytes = (layers: number, frames: number, cells: number): number => layers * frames * cells * 3;
+/** Grid cells in the pack at `block`: `ROUTE_PACK_SIDE` a side except at the grid's edge. */
+export function routePackCells(grid: Pick<Grid, 'width' | 'height'>, block: readonly [number, number]): [number, number] {
+  return [Math.min(ROUTE_PACK_SIDE, grid.width - block[0] * ROUTE_PACK_SIDE), Math.min(ROUTE_PACK_SIDE, grid.height - block[1] * ROUTE_PACK_SIDE)];
+}
+/** A `route-packs` response from its packs' bytes. */
+export function joinRoutePacks(packs: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(packs.reduce((sum, pack) => sum + 4 + pack.byteLength, 0)), view = new DataView(out.buffer);
+  let at = 0;
+  for (const pack of packs) { view.setUint32(at, pack.byteLength, true); out.set(pack, at + 4); at += 4 + pack.byteLength; }
+  return out;
+}
+/** The packs' bytes in a `route-packs` response; throws when it is not `count` whole packs. */
+export function splitRoutePacks(bytes: Uint8Array, count: number): Uint8Array[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), packs: Uint8Array[] = [];
+  let at = 0;
+  while (at + 4 <= bytes.byteLength && packs.length < count) {
+    const length = view.getUint32(at, true);
+    if (at + 4 + length > bytes.byteLength) break;
+    packs.push(bytes.subarray(at + 4, at + 4 + length));
+    at += 4 + length;
+  }
+  if (packs.length !== count || at !== bytes.byteLength) throw new RangeError('Route packs are cut short');
+  return packs;
+}
 /** Value that stands for no value. */
 export const ROUTE_PACK_NULL = -32768;
 const MAGIC = 0x50525641; // "AVRP" little-endian
