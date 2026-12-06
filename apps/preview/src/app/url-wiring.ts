@@ -42,6 +42,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? state.pendingSite,
         route: live.route?.encoded() ?? null
       }, mode, true);
+      ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
     },
 
     async applyHistory() {

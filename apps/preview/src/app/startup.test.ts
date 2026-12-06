@@ -74,3 +74,18 @@ describe('resolveDisplay', () => {
     }
   });
 });
+
+describe('createStartup camera', () => {
+  const view = memoryStorage({ 'av.view.v1': JSON.stringify({ lat: '45.86', lon: '6.21', z: '10', auto: 'icon-eu' }) });
+  it('opens a bare URL on the stored view, which counts as no link', () => {
+    const startup = createStartup('', view, false);
+    expect(startup.camera).toEqual({ center: [6.21, 45.86], zoom: 10 });
+    expect(startup.query.camera).toBeNull();
+    expect(startup.initial.forecast.mapCenter).toEqual({ lat: 45.86, lng: 6.21 });
+  });
+  it('a link opens on its own camera, and a model, site or route link has none', () => {
+    expect(createStartup('?lat=1&lon=2&z=3', view, false).camera).toEqual({ center: [2, 1], zoom: 3 });
+    for (const search of ['?model=gfs', '?site=45.8,6.2', '?route=abcd']) expect(createStartup(search, view, false).camera).toBeNull();
+    expect(createStartup('', memoryStorage({}), false).camera).toBeNull();
+  });
+});

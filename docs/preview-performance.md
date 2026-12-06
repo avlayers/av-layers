@@ -286,12 +286,13 @@ stalls, capacity errors, a blank map and unresponsive controls.
 
 [Preview build checks](../apps/preview/vite.config.ts) cap the gzip JavaScript
 and CSS of three chunk groups: the entry (services and the first discovery
-request, started before the map bundle loads; mostly `zod` and `@av/client`,
+requests, started before the map bundle loads; mostly `zod` and `@av/client`,
 without MapLibre GL), the first forecast (entry plus the dynamically imported
 app: MapLibre GL, the soaring basemap, raster previews, numeric wind and the
 pinned `@deck.gl/*`/`@luma.gl/*` renderer set), and the lazy chunks (the
 `@av/windgram` renderer, wind controls, the route planner and the download
-panel). The service worker has its own cap; only devices that hold a pack load it.
+panel). The HTML preloads only the first forecast's chunks; the rest load on use.
+The service worker has its own cap; only devices that hold a pack load it.
 
 ## Render quality and readiness marks
 
