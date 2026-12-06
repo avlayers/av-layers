@@ -26,6 +26,7 @@ import { LiftRouter } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
 import { installExclusivePanels } from './exclusive-panels';
+import { packsOpen } from './pack-wiring';
 import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
@@ -178,7 +179,7 @@ export function createPreviewApp(options: {
     // The last model's picture, held while the next one loads, reads nothing: its coverage is not the model shown.
     const readShown = (lat: number, lon: number) => { const reading = overlay.readAt(lat, lon); return reading?.build === ctx.build() ? reading : null; };
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
-    readout = installMapReadout(map, { read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking, hazards });
+    readout = installMapReadout(map, { read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking, hazards });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
@@ -311,7 +312,8 @@ export function createPreviewApp(options: {
       },
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
-      route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false }
+      route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
+      downloading: () => packsOpen.peek()
     });
     const timeInput = root.querySelector<HTMLInputElement>('#time');
     if (timeInput) {
@@ -328,19 +330,19 @@ export function createPreviewApp(options: {
         closePoint: () => { if (store.view.point.value.open) point.close(); }
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
-      installExclusivePanels(store, point, route, () => ops.writeUrl('replace'), signal);
       // A shared route opens with the sender's view, or fits the map when the link has none.
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
     }
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
+    installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);
     reticle = installMapReticle(map, {
       read: readShown, hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
       height: () => ctx.intent().windHeight,
       units: () => ctx.intent().units,
-      enabled: () => !ctx.mapFailed() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
+      enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
       open(lat, lon) {
         state.pendingSite = null; state.arriving = false;
         const at = normalizePoint(lat, lon);

@@ -8,6 +8,7 @@ import type { PreviewOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
 import { convergenceLayer, rowField } from '../features/controls/field-overlays';
+import { packsOpen } from './pack-wiring';
 
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the ⋯ settings. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
@@ -17,6 +18,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const site = state.pendingSite;
       if (!site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return;
       state.pendingSite = null;
+      // A site that lands while downloading is dropped: the download view opens no forecast over itself.
+      if (packsOpen.peek()) { state.arriving = false; return; }
       if (state.arriving) {
         state.arriving = false;
         const build = ctx.build()!, frames = renderedFrames(build.manifest);

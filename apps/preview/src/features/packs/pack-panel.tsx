@@ -187,7 +187,7 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
           onClick={status === 'stopped' ? onRetry : status ? undefined : onDownload}>
           {status === 'active' ? percent(active!) : status ? <Glyph id={status === 'whole' ? 'check' : status === 'waiting' ? 'busy' : 'retry'} width={20} height={20} /> : 'Download'}
         </button>
-        <button type="button" class="packs-tool packs-close" aria-label="Close downloads" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
+        <button type="button" class="packs-tool packs-close" aria-label="Close downloads" title="Close (Esc)" onClick={onClose}><Glyph id="close" width={16} height={16} /></button>
       </section>
     </>
   );

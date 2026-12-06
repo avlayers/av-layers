@@ -2,13 +2,13 @@
   /* The area a download takes: fixed on the screen, the map moves under it. */
   .packs-frame {
     position: absolute; z-index: 1; pointer-events: none;
-    top: 76px; left: 16px; right: 76px; bottom: calc(var(--dock-clearance, 160px) + 80px);
+    top: calc(env(safe-area-inset-top, 0px) + 16px); left: max(16px, env(safe-area-inset-left, 0px) + 8px); right: calc(var(--rail-inset) + 8px); bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
     border: 2px solid var(--av-accent); border-radius: 10px; box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--av-scrim) 55%, transparent);
   }
   .packs-frame[data-off] { border-style: dashed; border-color: var(--av-text-muted); }
   .packs-sheet {
     position: absolute; z-index: var(--av-z-chrome); left: 50%; transform: translateX(-50%);
-    bottom: calc(var(--dock-clearance, 160px) + 8px); width: min(420px, calc(100% - 16px));
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); width: min(420px, calc(100% - 16px));
     display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 6px;
     border: 1px solid var(--av-border); border-radius: 13px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     color: var(--av-text); font-size: 13px;
@@ -61,12 +61,12 @@
   .packs-menu { position: relative; }
   /* No area yet: the slot stays, so nothing moves when the first lands. */
   .packs-menu[data-empty] { visibility: hidden; }
-  .packs-close { margin-left: 8px; }
+  .packs-close { margin-left: 8px; border-radius: 50%; background: var(--av-surface-hover); }
   .packs-size[data-stale] { opacity: var(--av-disabled); }
   .packs-size[data-tone="warn"] { color: var(--av-text-warn); }
   .packs-pop {
     left: 0; bottom: calc(100% + 10px);
-    display: flex; flex-direction: column; gap: 4px; width: min(300px, calc(100vw - 32px)); max-height: min(420px, calc(100dvh - var(--dock-clearance, 160px) - 82px)); padding: 6px;
+    display: flex; flex-direction: column; gap: 4px; width: min(300px, calc(100vw - 32px)); max-height: min(420px, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 96px)); padding: 6px;
   }
   .packs-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
   .packs-list > li { display: flex; align-items: center; gap: 6px; min-height: 44px; }
@@ -110,11 +110,10 @@
   .packs-mark[data-tone="warn"] { background: var(--av-text-warn); box-shadow: none; }
   .packs-mark[data-status="stopped"] { padding: 0; box-shadow: 0 0 0 1px currentColor; color: var(--av-text-warn); pointer-events: auto; cursor: pointer; }
   .packs-mark[data-status="stopped"]::before { content: ""; position: absolute; inset: -12px; }
-  @media (max-width: 760px) {
-    /* Download focus: the frame takes the map; the dock, Field row and top bar come back when it closes. */
-    .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-    [data-packs] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
-    .packs-frame { top: calc(env(safe-area-inset-top, 0px) + 16px); bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
-    .packs-sheet { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
-  }
+  /*
+   * The download view is for downloading only: the frame takes the map, with search and locate to find the area and the
+   * pressed download button to leave. The forecast's chrome comes back when it closes.
+   */
+  .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }
+  [data-packs] :is(.map-controls, .topbar, .peek-button, .wind-height, .route-button, .shortcut-help) { display: none; }
 }

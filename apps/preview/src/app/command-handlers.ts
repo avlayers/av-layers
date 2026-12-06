@@ -1,3 +1,4 @@
+import { packsOpen } from './pack-wiring';
 import { convergenceLayer, overlaysOf, rowField, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
@@ -269,11 +270,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const map = live.map;
       if (!map || ctx.mapFailed() || !live.point) return;
       const at = { lat: site.lat, lon: site.lon };
-      live.point.close();
-      state.pendingSite = at; state.arriving = true;
+      // The download view only frames the site: no forecast opens over it.
+      const downloading = packsOpen.peek();
+      if (!downloading) { live.point.close(); state.pendingSite = at; state.arriving = true; }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
-      if (ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+      if (!downloading && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id === 'models'); return; }
