@@ -223,6 +223,13 @@ const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * spa
  * (the API holds each response several times over, and every lane asks at once), and a query its 2,048-character limit takes.
  */
 const PACK_SPANS = 24, PACK_BYTES = WIND_PACK_MAX_BYTES / 2, PACK_QUERY = 1_800;
+/**
+ * What one request to the series copy asks for: all the API allows. Its time is the storage read's wait, not its length:
+ * production sent the same fresh chunks 1.7 times as fast two fine cells a request as one (docs/preview-performance.md).
+ * The API holds a response only while the edge takes it, so sixteen lanes of these met no busy answer there; one that
+ * does is asked again, then read frame by frame.
+ */
+const SERIES_BYTES = WIND_PACK_MAX_BYTES;
 /** A busy API (503, 429) is asked again after this long, then four times as long, `BUSY_TRIES` times in all. */
 const BUSY_MS = 400, BUSY_TRIES = 4;
 
@@ -356,7 +363,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
         let last: Batch | undefined;
         for (let tile = span.first; tile <= span.last; tile++) {
           if (!take.some(frame => lacks(frame, kind, tile))) continue;
-          const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= PACK_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile && tile % WIND_INDEX_ENTRIES > 0; };
+          const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= SERIES_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile && tile % WIND_INDEX_ENTRIES > 0; };
           last = last && fits(last) && joins(last) ? last : batches.find(batch => fits(batch) && (joins(batch) || batch.runs.length < PACK_SPANS));
           if (!last) batches.push(last = { at, steps: 0, bytes: 0, runs: [] });
           if (last.runs.length && joins(last)) last.runs[last.runs.length - 1] = { ...last.runs.at(-1)!, last: tile };
@@ -384,10 +391,10 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       await writeFrame(deps.store, buildId, '', tiles).catch(quota);
       return;
     }
-    // The copy went, is not what its index says, or the API will not serve it now: these chunks, and those of every
-    // request after, frame by frame.
+    // The copy went or is not what its index says: these chunks, and those of every request after, frame by frame.
+    // An API still busy after `ask`'s tries says nothing of the copy: only these chunks go frame by frame.
     void response?.body?.cancel().catch(() => {});
-    copy = false;
+    if (response?.status !== 503 && response?.status !== 429) copy = false;
     for (const frame of plan.frames) for (const item of packs(frame, runs.filter(run => run.frames.includes(frame)))) await item.run(lane);
   } });
   const rest = plan.spans.filter(span => !kinds.some(kind => kind.kind === span.kind && kind.chunkBytes === span.bytes));

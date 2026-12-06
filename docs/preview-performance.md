@@ -117,6 +117,21 @@ answered 200 fresh 240 KiB series requests in 7.5 s at 16 in parallel and
 response pool. The pool now starts at 12, still between 6 and 16: 188 fresh
 series requests in 10.8 s at 10 to 16 lanes, 17 a second.
 
+6 December 2026: a series request's time is the wait for its storage reads,
+which run in parallel, not its length. 240 fresh fine chunks of icon-eu, each
+240 KiB for a six-hour window, took 8.1 and 8.5 s one a request at 16 in
+parallel and 4.7 and 5.2 s two a request, none refused. The app now fills a
+series request to the API's 512 KiB; frame packs stay at 256 KiB. Eight
+512 KiB responses fill one isolate's response pool if held together, but a
+response is held only while the edge takes it: a 480 KiB body read at
+16 KB/s arrived whole after 30 s, past the API's 15 s body deadline, and 160
+such requests at 24 in parallel met no refusal. A series request still
+refused after its tries is read frame by frame, and the copy stays in use. A planner
+route pack is two storage reads and almost no computing (worker time equals
+its R2 time), so a stored copy of route packs would gain nothing, and eight
+planner lanes beside the forecast's only slowed the forecast (12.5 and 15.1 s
+against 8.0 and 9.2 s for icon-eu).
+
 ## 3 December 2026 pan and zoom
 
 A pan past the loaded box, or a zoom past a 25% scale change, dropped all 40

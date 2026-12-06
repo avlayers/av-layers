@@ -480,12 +480,16 @@ it('reads neighbouring chunks as one run, and native wind for a detail area fram
   expect(framed.length).toBeGreaterThan(0);
   for (const url of framed) expect(url).toMatch(/wind[:/]/);
   expect(framed.join()).not.toMatch(/fine|lift|overview|field/);
-  // A request asks for no more than a frame pack does, and a run never crosses a page of chunks.
+  // A request asks for no more than the API allows, some for more than a frame pack's half of it, and a run never crosses a page of chunks.
+  let largest = 0;
   for (const url of series) {
     const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':') as [string, string, string]);
-    expect(runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
-      return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0)).toBeLessThanOrEqual(256 * 1024);
+    const bytes = runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
+      return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0);
+    expect(bytes).toBeLessThanOrEqual(512 * 1024);
+    largest = Math.max(largest, bytes);
   }
+  expect(largest).toBeGreaterThan(256 * 1024);
   expect(Math.max(...progress)).toBe(1);
   expect(progress.at(-1)).toBe(1);
   for (const [index, frame] of manifest.frames.entries()) for (const tile of tiles) expect([...new Set(await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))], `${frame.id} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]);
@@ -541,6 +545,27 @@ it('asks a busy API again, and gives up on one that stays busy', async () => {
     for (let turn = 0; turn < 200; turn++) await vi.advanceTimersByTimeAsync(1_000);
     expect(await result).toContain('429');
   } finally { vi.useRealTimers(); }
+}, 20_000);
+
+it('reads the requests a busy series copy refused frame by frame, and keeps the copy for the rest', async () => {
+  // Every series request is refused until the first has used all its tries; the copy answers from then on.
+  let first = '', tries = 0;
+  const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [BOUNDS] };
+  const net = network({ buildId: A, series: 1, area, status: url => {
+    if (!url.includes('/series/pack') || tries >= 4) return undefined;
+    if ((first ||= url) === url) tries++;
+    return 503;
+  } }), pack = await createPack(db, { id: 'wide', name: 'Wide', ...area }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(net.fetchImpl), pack.id, live);
+    for (let turn = 0; turn < 60; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect((await result).whole).toBe(true);
+  } finally { vi.useRealTimers(); }
+  const gaveUp = net.seen.map((url, index) => url === first ? index : -1).filter(index => index >= 0)[3]!;
+  // The refused request's chunks came by frame pack, and requests first made after it gave up still read the copy.
+  expect(net.seen.some(url => /\/data\/[^/]+\/pack\?spans=[^w]/.test(url))).toBe(true);
+  expect(net.seen.filter((url, index) => index > gaveUp && url.includes('/series/pack') && net.seen.indexOf(url) === index).length).toBeGreaterThan(0);
 }, 20_000);
 
 it('fails a download whose request stalls, and never cuts an answer that keeps arriving', async () => {
