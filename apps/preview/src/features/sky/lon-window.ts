@@ -1,4 +1,4 @@
-import { MAX_LAT } from '../map/mercator';
+import { lonNear, MAX_LAT } from '../map/mercator';
 
 /**
  * Longitude windows for sky fields: one coherent span with its centre in [-180, 180), so a window
@@ -23,7 +23,7 @@ export function lonWindow(west: number, south: number, east: number, north: numb
   if (span >= WORLD_SPAN) return { west: -180, south: s, east: 180, north: n };
   const width = Math.max(MIN_SPAN, span);
   // MapLibre image sources need their centre inside [-180, 180).
-  const centre = ((west + width / 2 + 180) % 360 + 360) % 360 - 180;
+  const centre = lonNear(west + width / 2, 0);
   return { west: centre - width / 2, south: s, east: centre + width / 2, north: n };
 }
 

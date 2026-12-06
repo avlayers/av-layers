@@ -25,6 +25,7 @@ export function traceMark(name: TraceMark, detail: TraceDetail): void {
 /** Resolves once the first forecast is on screen (`av:presented`, marked before or after the call), or after `timeoutMs`; never after `signal` aborts. */
 export function whenPresented(signal?: AbortSignal, timeoutMs?: number): Promise<void> {
   return new Promise(resolve => {
+    if (signal?.aborted) return;
     const stop = () => { observer.disconnect(); clearTimeout(timer); };
     const done = () => { stop(); resolve(); };
     const observer = new PerformanceObserver(list => { if (list.getEntriesByName('av:presented').length) done(); });

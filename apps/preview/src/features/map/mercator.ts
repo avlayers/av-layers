@@ -15,6 +15,8 @@ export function invMercY(my: number): number {
 
 /** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every distance and scale here uses. */
 export const EARTH_RADIUS_M = 6_371_008.8;
+/** Ground metres per degree of latitude (and of longitude at the equator). */
+export const METRES_PER_DEGREE = EARTH_RADIUS_M * DEG;
 
 /** Great-circle distance in metres. */
 export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {

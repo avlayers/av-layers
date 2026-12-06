@@ -220,6 +220,7 @@ export class ApiClient {
       return result;
     } finally {
       clearTimeout(timer);
+      deadline.abort(); // Releases the combined signal from a caller signal that outlives the request.
       try {
         this.onMetric?.({ route, attempts, elapsedMs: performance.now() - started,
           outcome: signal?.aborted && outcome === 'failure' ? 'aborted' : outcome });

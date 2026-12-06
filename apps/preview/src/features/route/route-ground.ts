@@ -1,4 +1,5 @@
 import { DEM_MAX_ZOOM, DEM_TILES } from '../map/basemap';
+import { lruSet } from '../../platform/lru';
 
 /** Decoded tiles kept between edits; each is 256 KB. Dropped with `releaseGround`. */
 const MAX_TILES = 16;
@@ -60,8 +61,7 @@ function tile(key: string, signal: AbortSignal): Promise<Float32Array | null> {
     for (let i = 0; i < heights.length; i++) heights[i] = Math.max(0, rgba[i * 4]! * 256 + rgba[i * 4 + 1]! + rgba[i * 4 + 2]! / 256 - 32768);
     return heights;
   }).catch(() => { tiles.delete(key); return null; });
-  tiles.set(key, load);
-  while (tiles.size > MAX_TILES) tiles.delete(tiles.keys().next().value!);
+  lruSet(tiles, key, load, MAX_TILES);
   if (signal.aborted) return Promise.resolve(null);
   return load;
 }

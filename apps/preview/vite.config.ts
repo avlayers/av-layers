@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
+const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
+
 const require = createRequire(import.meta.url);
 
 /** Preconnect to the API origin the app reads from `AV_API_BASE`; local origins need none. */
@@ -88,7 +90,7 @@ function serviceWorker(): Plugin {
         configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
         define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
-        build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: 'es2022', sourcemap: true,
+        build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
           lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
       });
     }
@@ -122,7 +124,9 @@ export default defineConfig(({ mode }) => ({
   }, serviceWorker()],
   build: {
     minify: 'terser',
-    target: 'es2022',
+    // The browser floor in README.md; CSS is lowered to it too.
+    target: BROWSER_FLOOR,
+    cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     outDir: 'dist',
     rollupOptions: { input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }

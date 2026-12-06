@@ -14,9 +14,10 @@ import { decodeRoute, ROUTE_KEY } from '../route/route-model';
 import { constrainedNetwork } from '../../platform/network';
 import './packs.css';
 import { readStored } from '../../platform/storage';
+import { METRES_PER_DEGREE } from '../map/mercator';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
-const MAX_SIDE_KM = 250, KM_PER_DEGREE = 111.2;
+const MAX_SIDE_KM = 250, KM_PER_DEGREE = METRES_PER_DEGREE / 1000;
 /** How long the map rests before the frame's size is asked for. */
 const ESTIMATE_DELAY_MS = 350;
 const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held';
@@ -219,9 +220,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopFull = effect(() => { const now = packs.state.value.failed === 'full'; if (now && !full && asked) deps.hint('Storage full'); full = now; });
   const saved = (): SavedPlaces => {
     const { saved: launches, recent } = deps.launches();
-    let route: SavedPlaces['route'] = null;
-    try { const kept = readStored(ROUTE_KEY); route = kept ? decodeRoute(kept) : null; } catch { /* a stale encoding */ }
-    return { launches, recent, route };
+    const kept = readStored(ROUTE_KEY);
+    return { launches, recent, route: kept ? decodeRoute(kept) : null };
   };
   /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */
   const resume = () => {

@@ -8,6 +8,7 @@ import type { PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
 import type { Site } from '../features/sites/site-catalog';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
+import { lonNear } from '../features/map/mercator';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -38,7 +39,7 @@ export const RECENT_SITES = 8;
 const RECENT_SHOWN = 3, NEARBY_SITES = 5, NEAR_ME_SITES = 8, NEAR_ME_M = 200_000;
 
 /** `-45.03121, 168.66270`: decimal degrees, latitude first, as Google, Apple and OSM maps and most flight apps paste them. */
-export const pointCoordsText = (at: GeoPoint): string => `${at.lat.toFixed(5)}, ${(((at.lon + 540) % 360) - 180).toFixed(5)}`;
+export const pointCoordsText = (at: GeoPoint): string => `${at.lat.toFixed(5)}, ${lonNear(at.lon, 0).toFixed(5)}`;
 
 const sameSpot = (a: GeoPoint, b: GeoPoint) => a.lat === b.lat && a.lon === b.lon;
 /** `list` with `site` first, as stored: name and coordinates. */

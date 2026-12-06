@@ -5,7 +5,7 @@ import { formatNumber } from '@av/client';
 import { RASTER_PAN_TILES } from '../raster/raster-budget';
 import { compositeBasemapStyle } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
-import { metresPerPixel } from './mercator';
+import { lonNear, metresPerPixel } from './mercator';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -100,7 +100,7 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
     sync() {
       const center = map.getCenter();
       if (!follows) {
-        const moved = Math.abs(center.lat - options.home.lat) > 1e-4 || Math.abs(((center.lng - options.home.lng + 540) % 360) - 180) > 1e-4;
+        const moved = Math.abs(center.lat - options.home.lat) > 1e-4 || Math.abs(lonNear(center.lng - options.home.lng, 0)) > 1e-4;
         if (moved) follows = true;
       }
       let next = zone;

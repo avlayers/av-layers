@@ -2,6 +2,7 @@ import { timeZoneOffsetMinutesAt, zoneDateKey } from '@av/client';
 import { buildDayScale, DAY_MS, localDayGroups, localTimeFromMs, type DayGroup, type DayScale, type NightBounds } from './day-scale';
 import { solarMinuteBounds, solarRibbonStops } from './solar-day';
 import type { TimelineFrame } from './timeline-model';
+import { lruSet } from '../../platform/lru';
 
 /**
  * The frames the timeline offers, grouped into local days, with the selected frame, the frame last
@@ -120,8 +121,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       const start = localMidnight(day, timeZone), end = localMidnight(nextDay(day), timeZone);
       const offset = timeZoneOffsetMinutesAt(start + DAY_MS / 2, timeZone);
       const solar = { stops: onLocalClock(solarRibbonStops(latitude, longitude, start, end), start, end, timeZone), bounds: solarMinuteBounds(latitude, longitude, day, offset) };
-      solarCache.set(key, solar);
-      if (solarCache.size > SOLAR_CACHE_DAYS) solarCache.delete(solarCache.keys().next().value!);
+      lruSet(solarCache, key, solar, SOLAR_CACHE_DAYS);
       return solar;
     },
     liveScale(width) {

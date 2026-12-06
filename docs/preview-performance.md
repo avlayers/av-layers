@@ -47,6 +47,11 @@ from the forecasts, in each row and in the estimate, and routes stored across a 
 brought the lazy group to 164,082 B; reading a run's series copy window by
 window, with the frame-pack path kept as its fallback, brings it to 164,831 B,
 and failing a request that stalls, where it used to hang, to 165,101 B (cap 165,500).
+The front-end audit moved the Windgram's styles from strings in its JavaScript
+to CSS files in the `features` layer: the lazy group fell to 159,679 B (cap 160,500)
+and the lazy CSS rose to 11,001 B (cap 11,100). Entry and first-forecast CSS are
+10,531 B and 13,760 B (caps 10,600 and 13,800). `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build`
+prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the

@@ -4,6 +4,7 @@ import { estimateAssetBytes } from './pack-assets';
 import { flagPacks } from './pack-flag';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { clearPackStore, openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { lonNear } from '../map/mercator';
 
 /** How often the stored bytes are measured while a download runs, and how often its progress is redrawn. */
 const USAGE_MS = 2_000, PROGRESS_MS = 100;
@@ -45,8 +46,8 @@ const ROUTE_PACK = 'route', launchPack = (point: PackPoint): string => `site:${p
 export const followsSaved = (pack: Pick<Pack, 'id'>): boolean => pack.id === ROUTE_PACK || pack.id.startsWith('site:');
 
 const around = (lat: number, lon: number, half: number): GeographicBounds => {
-  const wide = half / Math.max(0.2, Math.cos(lat * Math.PI / 180)), wrap = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
-  return [wrap(lon - wide), Math.max(-85, lat - half), wrap(lon + wide), Math.min(85, lat + half)];
+  const wide = half / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  return [lonNear(lon - wide, 0), Math.max(-85, lat - half), lonNear(lon + wide, 0), Math.min(85, lat + half)];
 };
 
 type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;

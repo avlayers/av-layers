@@ -47,7 +47,6 @@ export interface WindWiring {
   readonly session: WindSession;
   /** Frames whose wind field is ready at the selected height, or null when wind is off. */
   readyFrames(): Set<string> | null;
-  readonly limited: () => boolean;
   /** Bytes the raster overlay keeps free for the wind horizon. */
   protectedBytes(): number;
   /** Mounts the controls and installs wind once the build carries map wind data. */
@@ -195,7 +194,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   return {
     overlay, session, protectedBytes, syncReservation, syncHostVisibility, set,
     readyFrames: () => wanted() ? readyAtHeight() : null,
-    limited: () => wanted() && (session.preparation.limited || overlay.displayMemory.limited),
     syncSupport() {
       const supported = Boolean(build()?.manifest.mapData);
       syncHostVisibility();

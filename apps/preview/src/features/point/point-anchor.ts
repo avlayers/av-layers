@@ -7,7 +7,7 @@ const CARD_WIDTH = 350;
 /** The gap between the point and the card's tail. */
 const GAP = 18;
 /** Room the card leaves at each side: the left margin, and the right rail's column (both grow by the safe-area insets). */
-interface Edges { readonly left: number; readonly right: number }
+export interface Edges { readonly left: number; readonly right: number }
 const EDGES: Edges = { left: 12, right: 64 };
 
 interface AnchorMap {
@@ -25,7 +25,16 @@ export function cardRoom(x: number, width: number, edges: Edges = EDGES): CardSi
 }
 
 /** The rightmost `x` whose card still fits on the right. */
-export const lastRightFit = (width: number): number => width - EDGES.right - GAP - CARD_WIDTH;
+export const lastRightFit = (width: number, edges: Edges = EDGES): number => width - edges.right - GAP - CARD_WIDTH;
+
+/** The card's side room inside the map `box`: the chrome already sits inside the safe area, so its edges bound the card. */
+export function cardEdges(root: ParentNode, box: { left: number; right: number }): Edges {
+  const topbar = root.querySelector?.<HTMLElement>('#topbar'), rail = root.querySelector?.<HTMLElement>('#right-rail');
+  return {
+    left: topbar ? topbar.getBoundingClientRect().left - box.left : EDGES.left,
+    right: rail ? box.right - rail.getBoundingClientRect().left + 4 : EDGES.right
+  };
+}
 
 /** Where the card sits beside the point: its box and the tail's height inside it; null while the point is off screen. */
 export function cardPlacement(point: { x: number; y: number }, side: CardSide, view: { width: number; height: number; top: number; bottom: number }, cardHeight: number) {
@@ -51,12 +60,8 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     }
     const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight, box = container.getBoundingClientRect();
     const projected = map.project([lonNear(point.lon, map.getCenter().lng), point.lat]);
-    const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock'), rail = root.querySelector<HTMLElement>('#right-rail');
-    // The chrome already sits inside the safe area, so its edges bound the card.
-    side ??= cardRoom(projected.x, width, {
-      left: topbar ? topbar.getBoundingClientRect().left - box.left : EDGES.left,
-      right: rail ? box.right - rail.getBoundingClientRect().left + 4 : EDGES.right
-    }) ?? 'right';
+    const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock');
+    side ??= cardRoom(projected.x, width, cardEdges(root, box)) ?? 'right';
     const top = (topbar ? topbar.getBoundingClientRect().bottom - box.top : 0) + 8;
     const bottom = (dock ? dock.getBoundingClientRect().top - box.top : height) - 8;
     const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 106);
