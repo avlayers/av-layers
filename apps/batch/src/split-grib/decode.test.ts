@@ -67,6 +67,15 @@ function isolated(body: string) {
   const source = ["import assert from 'node:assert/strict';", ...imports, body].join('\n');
   return () => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { timeout: 5000, stdio: 'pipe' });
 }
+/** Runs `decode` while every Float32Array or Float64Array construction passes through `check`. */
+function guardAllocations(check: (length: unknown) => void, decode: () => unknown) {
+  const saved = { Float32Array: globalThis.Float32Array, Float64Array: globalThis.Float64Array };
+  for (const name of ['Float32Array', 'Float64Array'] as const) {
+    globalThis[name] = new Proxy(saved[name], { construct(target, args) { check(args[0]); return Reflect.construct(target, args); } }) as never;
+  }
+  try { return decode(); } finally { Object.assign(globalThis, saved); }
+}
+const noValueAllocation = () => { throw new Error('unexpected value allocation before validation'); };
 /** Replaces the typed-array constructors so that any value allocation before validation throws. */
 const noAllocation = (stage: string) => `for (const name of ['Float32Array', 'Float64Array']) globalThis[name] = new Proxy(globalThis[name], {
   construct() { throw new Error('unexpected value allocation before ${stage} validation'); } });`;
@@ -133,9 +142,7 @@ it('validates native mesh identity and layout before decoding values', () => {
 it('rejects oversized native point counts before allocation', () => {
   const message = simpleField(8, [300, 301, 280, 281], { drt: 42, codedCount: 0xffffffff });
   new DataView(message.buffer).setUint32(SECTION_3 + 6, 0xffffffff);
-  expect(isolated(`${nativeProfile(message)}
-    ${noAllocation('native grid')}
-    assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)), /native grid identity mismatch/);`)).not.toThrow();
+  expect(() => guardAllocations(noValueAllocation, () => decodeSplitGribField(profile, message, Uint32Array.of(0)))).toThrow(/native grid identity mismatch/);
 });
 
 it('rejects unsupported native packing before allocating or entering complex group loops', () => {
@@ -205,15 +212,11 @@ it('applies bitmap and active-index order, preserving a valid sentinel-like valu
 });
 
 it('rejects huge CCSDS counts before allocating their advertised output', () => {
+  const source = splitSource(SPLIT_PRODUCT), pointCount = source.upstream.nativeGrid!.pointCount;
   const message = simpleField(8, [300, 301, 280, 281], { drt: 42, codedCount: 0xffffffff });
-  expect(isolated(`const profile = splitSource(SPLIT_PRODUCT), pointCount = profile.upstream.nativeGrid.pointCount;
-    const bytes = Buffer.from(${JSON.stringify([...message])});
-    new DataView(bytes.buffer, bytes.byteOffset + ${SECTION_3}, 35).setUint32(6, pointCount);
-    globalThis.Float32Array = new Proxy(Float32Array, { construct(target, args) {
-      assert.ok(typeof args[0] !== 'number' || args[0] <= pointCount, 'unexpected oversized allocation');
-      return Reflect.construct(target, args);
-    } });
-    assert.throws(() => decodeSplitGribField(profile, bytes, Uint32Array.of(0)), /coded value count exceeds grid point count/);`)).not.toThrow();
+  new DataView(message.buffer, message.byteOffset + SECTION_3, 35).setUint32(6, pointCount);
+  const bounded = (length: unknown) => { if (typeof length === 'number' && length > pointCount) throw new Error('unexpected oversized allocation'); };
+  expect(() => guardAllocations(bounded, () => decodeSplitGribField(source, message, Uint32Array.of(0)))).toThrow(/coded value count exceeds grid point count/);
 });
 
 it.each([0, 42] as const)('requires coded counts to match grid or bitmap coverage for template %s', drt => {
