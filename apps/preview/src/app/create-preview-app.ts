@@ -185,7 +185,7 @@ export function createPreviewApp(options: {
       return response.json();
     }));
     // A point opened before its site's tile arrived takes the site's name once it does.
-    sites = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units), () => wind.launchWind());
+    sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units), () => wind.launchWind());
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
