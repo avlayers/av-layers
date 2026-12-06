@@ -1,6 +1,6 @@
 # 0002. Libraries for generic infrastructure, and what stays in the repository
 
-**Status:** accepted, 2026-11-24; updated 2026-11-25
+**Status:** accepted, 2026-11-24; updated 2026-12-06
 
 ## Context
 
@@ -30,7 +30,9 @@ Kept, with the gap that blocks the library:
 | R2 `listing()` in `apps/batch/src/storage.ts` | `paginateListObjectsV2` | The paginator sends each page itself, so a page cannot take the p-retry predicate and backoff every other R2 request uses; the loop also bounds pages and rejects a repeated token |
 | `apps/batch/src/concurrent.ts` | `p-map` | `p-map` rejects while other tasks still run; callers rely on every in-flight task settling first |
 | Raster and derive worker pools | `piscina` | Raster tiles stay on a fixed worker to keep its geometry cache warm; derive jobs go to every partition worker. Both start workers through `apps/batch/src/ts-worker.ts` |
-| Small browser `Map` caches evicting `keys().next()` | `lru-cache` | 4 to 24 entries, most disposing GPU or decoded data on eviction; the library costs about 6 KB gzip per bundle. The Node-only caches in `apps/batch/src/validate.ts` and `terrain/local-store.ts` use it |
+| Small browser `Map` caches through `apps/preview/src/platform/lru.ts` (`lruGet`, `lruSet`) | `lru-cache` | 4 to 256 entries, most disposing GPU or decoded data on eviction; the library costs about 6 KB gzip per bundle. The Node-only caches in `apps/batch/src/validate.ts` and `terrain/local-store.ts` use it |
+| `apps/preview/src/app/dismiss-stack.ts`, one stack for Escape and tap-away over `<details>` popovers | Popover API (`popover`, light dismiss) | Placing a popover beside its button needs CSS anchor positioning, which is newer than the preview's browser floor; `<details>` keeps the popovers in flow |
+| `apps/preview/src/features/packs/pack-pool.ts`, download lanes that widen while throughput rises | `p-limit`, `p-queue` | Both run a fixed concurrency; offline packs need the count to follow the connection and stop on the first failure |
 | `features/sky/contours.ts`, one marching-squares routine for map isobars, cloud and rain edges | `d3-contour` | `d3-contour` emits closed polygons with border artefacts for lines and has no validity mask or centre-based saddle choice |
 | `packages/windgram/src/windgram-isobands.ts`, filled bands on the windgram's uneven time axis | `d3-contour` plus a coordinate transform | No gap for filled bands. Not moved yet: the swap changes the chart's SVG, so it needs its own visual review |
 
