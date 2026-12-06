@@ -1,3 +1,4 @@
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 // UI copy is glanced at, not read: no disclaimers and no "X, not Y" contrasts (AGENTS.md, UI text).
@@ -18,6 +19,12 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }]
     }
+  },
+  {
+    // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
+    files: ['apps/preview/src/**/*.tsx'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' }
   },
   {
     files: ['packages/**/*.ts', 'packages/**/*.tsx'],

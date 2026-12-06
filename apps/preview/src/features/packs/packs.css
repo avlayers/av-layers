@@ -35,10 +35,10 @@
   .packs-download {
     height: 44px; padding: 0 16px; border: 1px solid var(--av-accent-border); border-radius: 8px;
     background: var(--av-accent); color: var(--av-accent-on); font: 750 13px/1 var(--av-font-sans); cursor: pointer;
+    /* Pressed, the button keeps its box and shows the download: a fill behind the percent, a waiting mark, a check, or retry. */
+    display: inline-flex; align-items: center; justify-content: center; min-width: 104px; font-variant-numeric: tabular-nums;
   }
   .packs-download:disabled { opacity: var(--av-disabled); cursor: default; }
-  /* Pressed, the button keeps its box and shows the download: a fill behind the percent, a waiting mark, a check, or retry. */
-  .packs-download { display: inline-flex; align-items: center; justify-content: center; min-width: 104px; font-variant-numeric: tabular-nums; }
   .packs-download[data-status] { border-width: 2px; background: transparent; color: var(--av-text); font-size: 15px; cursor: default; }
   .packs-download[data-status="active"] {
     background: linear-gradient(to right, color-mix(in srgb, var(--av-accent) 50%, transparent) calc(var(--progress, 0) * 100%), var(--av-surface-subtle) 0);

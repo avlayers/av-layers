@@ -144,7 +144,9 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
     : bounds.value && covers(held.filter(pack => packWhole(pack, Date.now())).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
   const stopped = !busy && (failed !== null || held.some(pack => !packWhole(pack, Date.now())));
   // Ordered when the list opens or an area comes or goes: a row never moves under the finger as its download ends.
-  const order = useMemo(() => listed(held, state).map(pack => pack.id), [listOpen.value, held.map(pack => pack.id).join()]);
+  const ids = held.map(pack => pack.id).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ordered only on open or a change of areas, never on progress
+  const order = useMemo(() => listed(held, state).map(pack => pack.id), [listOpen.value, ids]);
   return (
     <>
       <div class="packs-frame" data-off={bounds.value ? undefined : ''} />

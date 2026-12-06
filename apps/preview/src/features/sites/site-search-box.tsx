@@ -52,7 +52,9 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onLocate, onOpe
 
   // Searched again per keystroke and when more launches have loaded; other renders reuse the results.
   const typed = query.trim() !== '', from = !typed && mine && typeof mine === 'object' ? mine : undefined;
-  const groups = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from]), hits = groups.flatMap(group => group.hits);
+  // `loaded` re-runs the search when more launches arrive; `onFind` reads them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const groups = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from, onFind]), hits = groups.flatMap(group => group.hits);
   const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);
   const pick = (index: number) => {
     const hit = hits[index];

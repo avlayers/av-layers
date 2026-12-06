@@ -84,6 +84,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
           return sum + (asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0);
         }, 0);
         const sizes = { entry: cssBytes(css.entry), firstForecast: cssBytes(css.firstForecast), lazy: cssBytes(css.lazy) };
+        if (process.env.AV_BUNDLE_REPORT) console.log("BUNDLE", JSON.stringify({ entryBytes, firstBytes, lazyBytes, css: sizes }));
         if (sizes.entry > limits.css.entry || sizes.firstForecast > limits.css.firstForecast || sizes.lazy > limits.css.lazy) {
           this.error(`Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);
         }
