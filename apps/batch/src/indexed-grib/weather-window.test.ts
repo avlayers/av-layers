@@ -17,19 +17,18 @@ import { decodePackedWindChunk, normalizedWindColumn, samplePackedWindColumns } 
 import { normalizedFixtureFrame } from '../../../../scripts/fixtures/normalized-provider.js';
 import { createWindDataWriter } from '../wind-data.js';
 import type { WholeDomainPrepared } from '../whole-domain/prepare.js';
-import { parseIdx } from '@azohra/meteo.grib';
 import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { indexedGribCompanionSpecs, indexedGribCurrentSpecs } from './fields.ts';
 import { indexedGribWindowStart } from './intervals.ts';
 import { indexedSource } from './source.ts';
 import { createIndexedGribProvider } from './provider.ts';
-import { selectUniqueRecord } from './transport.ts';
+import { IndexedGribTransport, parseNoaaIndex, selectIndexedGribRecord } from './transport.ts';
 import { splitSource } from '../split-grib/source.ts';
 
 const temp = useTempDirs();
 function index(lines: string[]) {
   const text = [...lines, `${lines.length + 1}:1000:d=2026111600:DUMMY:surface:other:`].join('\n');
-  return { text, records: parseIdx(text) };
+  return { records: parseNoaaIndex(text, '2026111600', 'https://example.test/a.idx'), asset: { url: 'https://example.test/a.idx', range: null, sha256: '', size: text.length, file: null } };
 }
 
 function pick<T>(fields: Readonly<Record<string, T>> | undefined, keys: readonly string[]): Record<string, T> | undefined {
@@ -221,18 +220,19 @@ describe('weather source selection', () => {
     expect(() => indexedSource({ ...gfs, upstream: { ...upstream, auxSurface: { ...(upstream.auxSurface as object), cloudTotalPct: fraction } } } as ModelDefinition)).toThrow(/units/);
   });
 
-  it('selects instantaneous cloud and the trailing precipitation window', () => {
+  it('selects instantaneous cloud and the trailing precipitation window', async () => {
+    const transport = new IndexedGribTransport({ fetchImpl: async () => { throw new Error('unexpected fetch'); } });
     const source = indexedSource(gfs);
     const current = indexedGribCurrentSpecs(source, 27);
     expect(current.find(spec => spec.key === 'precipitation')!.forecast).toBe('24-27 hour acc fcst');
     expect(indexedGribCompanionSpecs(source, 27).find(spec => spec.key === 'precipitation')!.forecast).toBe('24-26 hour acc fcst');
     expect(current.find(spec => spec.key === 'auxSurface.cloudTotalPct')!.forecast).toBe('27 hour fcst');
     const cloud = index(['1:0:d=2026111600:TCDC:entire atmosphere:0-27 hour ave fcst:', '2:100:d=2026111600:TCDC:entire atmosphere:27 hour fcst:']);
-    expect(selectUniqueRecord(cloud.records, cloud.text, { key: 'cloud', variable: 'TCDC', level: 'entire atmosphere', forecast: '27 hour fcst' }).record.offset).toBe(100);
+    expect((await selectIndexedGribRecord(transport, 'https://example.test/a', cloud, { key: 'cloud', variable: 'TCDC', level: 'entire atmosphere', forecast: '27 hour fcst' })).selected.record.offset).toBe(100);
     const rrfsSource = indexedSource(rrfs);
     expect(indexedGribCurrentSpecs(rrfsSource, 4).find(spec => spec.key === 'precipitation')!.forecast).toBe('3-4 hour acc fcst');
     const precip = index(['1:0:d=2026111600:APCP:surface:0-4 hour acc fcst:', '2:80:d=2026111600:APCP:surface:3-4 hour acc fcst:']);
-    expect(selectUniqueRecord(precip.records, precip.text, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '3-4 hour acc fcst' }).record.offset).toBe(80);
+    expect((await selectIndexedGribRecord(transport, 'https://example.test/a', precip, { key: 'precipitation', variable: 'APCP', level: 'surface', forecast: '3-4 hour acc fcst' })).selected.record.offset).toBe(80);
   });
 
   it('recovers the f027 one-hour rate and multiplies a rate by its own duration', () => {

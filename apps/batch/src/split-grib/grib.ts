@@ -10,6 +10,7 @@ import type { J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { normalizeLon } from '@av/contracts';
 import { MAX_SPLIT_OBJECT_BYTES, type SplitSource } from './source.js';
 import { decodeCcsdsSamples } from './codec/ccsds.js';
+import { readPackingHeader, readStatisticalWindow } from '../grib-metadata.js';
 
 export interface DecodedSplitGribField {
   readonly discipline: number;
@@ -70,11 +71,6 @@ const TIME_UNIT_HOURS: Readonly<Record<number, number>> = {
   13: 1 / 3600 // seconds
 };
 
-function readSigned16(view: DataView, byteOffset: number): number {
-  const raw = view.getUint16(byteOffset, false);
-  return (raw & 0x8000) !== 0 ? -(raw & 0x7fff) : raw;
-}
-
 function parseSection4Metadata(
   section4: Uint8Array,
   referenceTimeIso: string
@@ -82,7 +78,6 @@ function parseSection4Metadata(
   if (section4.byteLength < 34) {
     throw new Error(`Truncated GRIB2 Section 4 (${section4.byteLength} bytes)`);
   }
-  const view = new DataView(section4.buffer, section4.byteOffset, section4.byteLength);
   const parsed = parseProduct(section4);
   const coordinateValueCount = parsed.numberOfCoordinateValues;
   const templateNumber = parsed.productDefinitionTemplateNumber;
@@ -131,37 +126,24 @@ function parseSection4Metadata(
   }
 
   // Template 4.8: Average, accumulation, extreme values
-  if (section4.byteLength !== 58 + 4 * coordinateValueCount || view.getUint8(41) !== 1) {
+  if (section4.byteLength !== 58 + 4 * coordinateValueCount || section4[41] !== 1) {
     throw new Error('Split GRIB statistical product requires exactly one time range');
   }
-  if (view.getUint32(42, false) !== 0) throw new Error('Split GRIB statistical interval contains missing samples');
-  const endYear = view.getUint16(34, false);
-  const endMonth = view.getUint8(36);
-  const endDay = view.getUint8(37);
-  const endHourUtc = view.getUint8(38);
-  const endMinute = view.getUint8(39);
-  const endSecond = view.getUint8(40);
-  const endMs = Date.UTC(endYear, endMonth - 1, endDay, endHourUtc, endMinute, endSecond);
-  const end = new Date(endMs);
-  if (end.getUTCFullYear() !== endYear || end.getUTCMonth() + 1 !== endMonth ||
-      end.getUTCDate() !== endDay || end.getUTCHours() !== endHourUtc ||
-      end.getUTCMinutes() !== endMinute || end.getUTCSeconds() !== endSecond) {
-    throw new Error('Invalid Split GRIB statistical interval date');
-  }
-  const validTimeIso = end.toISOString();
-  if (view.getUint8(47) !== 2 || view.getUint32(54, false) !== 0 ||
-      (view.getUint8(53) !== 255 && TIME_UNIT_HOURS[view.getUint8(53)] === undefined)) {
+  const window = readStatisticalWindow(section4);
+  if (window.missingCount !== 0) throw new Error('Split GRIB statistical interval contains missing samples');
+  if (Number.isNaN(window.endMs)) throw new Error('Invalid Split GRIB statistical interval date');
+  const validTimeIso = new Date(window.endMs).toISOString();
+  if (window.incrementType !== 2 || window.increment !== 0 ||
+      (window.incrementUnit !== 255 && TIME_UNIT_HOURS[window.incrementUnit] === undefined)) {
     throw new Error('Unsupported Split GRIB statistical increment');
   }
-  const statisticalProcessCode = view.getUint8(46);
-  const statUnitCode = view.getUint8(48);
-  const statUnitHours = TIME_UNIT_HOURS[statUnitCode];
+  const statisticalProcessCode = window.process;
+  const statUnitHours = TIME_UNIT_HOURS[window.rangeUnit];
   if (statUnitHours === undefined) {
-    throw new Error(`Unsupported GRIB2 statistical time unit code ${statUnitCode}`);
+    throw new Error(`Unsupported GRIB2 statistical time unit code ${window.rangeUnit}`);
   }
-  const rangeLengthRaw = view.getUint32(49, false);
-  const durationHours = rangeLengthRaw * statUnitHours;
-  const endHour = (endMs - refMs) / 3_600_000;
+  const durationHours = window.rangeLength * statUnitHours;
+  const endHour = (window.endMs - refMs) / 3_600_000;
   const startHour = endHour - durationHours;
   if (durationHours <= 0 || Math.abs(startHour - startOrValidHours) > 1e-6) {
     throw new Error('Split GRIB statistical endpoints and range length differ');
@@ -277,83 +259,83 @@ function prepareSplitGribDecode(
     throw new Error(`Truncated GRIB2 Section 5 (${s5.byteLength} bytes)`);
   }
   const s5View = new DataView(s5.buffer, s5.byteOffset, s5.byteLength);
-  const codedValueCount = s5View.getUint32(5, false);
+  const { codedValueCount, template: drt, referenceValue, binaryScaleFactor, decimalScaleFactor, bitsPerValue, binaryScale, decimalScale } = readPackingHeader(s5);
   if (codedValueCount > pointCount) throw new Error('GRIB2 coded value count exceeds grid point count');
-  const drt = s5View.getUint16(9, false);
-  const referenceValue = s5View.getFloat32(11, false);
-  const binaryScaleFactor = readSigned16(s5View, 15);
-  const decimalScaleFactor = readSigned16(s5View, 17);
-  const bitsPerValue = s5View.getUint8(19);
-  const binaryScale = 2 ** binaryScaleFactor;
-  const decimalScale = 10 ** -decimalScaleFactor;
   const packingError = bitsPerValue === 0 ? 0 : 0.5 * binaryScale * decimalScale;
   if (!Number.isFinite(referenceValue) || !Number.isFinite(binaryScale) || !Number.isFinite(decimalScale) || !Number.isFinite(packingError) || packingError < 0) {
     throw new Error('Invalid Split GRIB Section 5 scaling factors');
   }
 
-  const s6 = field.section6 as Uint8Array | null | undefined;
-  let hasBitmap = false;
-  let bitmapBytes: Uint8Array | null = null;
-  if (s6 instanceof Uint8Array && s6.byteLength > 0) {
-    if (s6.byteLength >= 6 && s6[4] === 6) {
-      const bitmapIndicator = s6[5]!;
-      if (bitmapIndicator !== 255 && bitmapIndicator !== 0) {
-        throw new Error(`Unsupported GRIB2 Section 6 bitmap indicator ${bitmapIndicator}`);
-      }
-      hasBitmap = bitmapIndicator === 0;
-      bitmapBytes = hasBitmap ? s6.subarray(6) : null;
-    } else {
-      hasBitmap = true;
-      bitmapBytes = s6;
-    }
+  const bitmapIndicator = field.section6?.[5] ?? 255;
+  if (bitmapIndicator !== 255 && bitmapIndicator !== 0) {
+    throw new Error(`Unsupported GRIB2 Section 6 bitmap indicator ${bitmapIndicator}`);
   }
-  if (hasBitmap && bitmapBytes!.byteLength < Math.ceil(pointCount / 8)) {
-    throw new Error('Truncated GRIB2 Section 6 bitmap');
-  }
-  let presentCount = pointCount;
-  if (hasBitmap) {
-    presentCount = 0;
-    for (let i = 0; i < pointCount; i += 1) presentCount += (bitmapBytes![i >> 3]! >> (7 - (i & 7))) & 1;
+  const bitmap = bitmapIndicator === 0 ? field.section6!.subarray(6) : null;
+  // Cumulative present-bit count before each bitmap byte: the coded rank of a present cell.
+  let ranks: Uint32Array | null = null, presentCount = pointCount;
+  if (bitmap) {
+    const fullBytes = pointCount >> 3, tailBits = pointCount & 7;
+    if (bitmap.byteLength < fullBytes + (tailBits ? 1 : 0)) throw new Error('Truncated GRIB2 Section 6 bitmap');
+    ranks = new Uint32Array(fullBytes + 1);
+    for (let i = 0; i < fullBytes; i += 1) ranks[i + 1] = ranks[i]! + POPCOUNT[bitmap[i]!]!;
+    presentCount = ranks[fullBytes]! + (tailBits ? POPCOUNT[bitmap[fullBytes]! & (0xff00 >> tailBits) & 0xff]! : 0);
   }
   if (codedValueCount !== presentCount) throw new Error('GRIB2 coded value count differs from grid/bitmap coverage');
 
-  const retainPrecise = !target && product.templateNumber === 8;
-  const allocValues = (length: number): Float64Array | Float32Array => retainPrecise ? new Float64Array(length) : new Float32Array(length);
   return {
-    field, grid, pointCount, product, s5, s5View, drt, codedValueCount, bitsPerValue,
-    referenceValue, binaryScaleFactor, decimalScaleFactor, binaryScale, decimalScale,
-    packingError, hasBitmap, bitmapBytes, allocValues
+    field, grid, product, s5, s5View, drt, codedValueCount, bitsPerValue, referenceValue, binaryScaleFactor,
+    decimalScaleFactor, binaryScale, decimalScale, packingError, bitmap, ranks,
+    precise: !target && product.templateNumber === 8
   };
 }
 
-function normalizeSentinels(sentinel: number | readonly number[] | undefined): readonly number[] | undefined {
-  if (sentinel === undefined) return undefined;
-  return typeof sentinel === 'number' ? [sentinel] : sentinel.length ? sentinel : undefined;
+const POPCOUNT = Uint8Array.from({ length: 256 }, (_, byte) => {
+  let count = 0;
+  for (let bits = byte; bits; bits &= bits - 1) count += 1;
+  return count;
+});
+
+type Prepared = ReturnType<typeof prepareSplitGribDecode>;
+
+/** Present cells of a bitmap field map to their coded rank; absent cells map to -1. */
+function codedRank(bitmap: Uint8Array, ranks: Uint32Array, gridIndex: number): number {
+  const byte = bitmap[gridIndex >> 3]!, bit = 0x80 >> (gridIndex & 7);
+  return byte & bit ? ranks[gridIndex >> 3]! + POPCOUNT[byte & ~((bit << 1) - 1) & 0xff]! : -1;
 }
 
-function finishSplitGribDecode(
-  prepared: ReturnType<typeof prepareSplitGribDecode>,
-  gribBytes: Uint8Array,
-  activeIndices: Uint32Array,
-  target: { values: Float32Array; missing: Uint8Array } | undefined,
-  sentinelOpt: number | readonly number[] | undefined,
-  sampleAt: (slot: number, gridIndex: number) => { value: number; masked: boolean }
-): DecodedSplitGribField {
-  const outValues = target?.values ?? prepared.allocValues(activeIndices.length);
-  const outMissing = target?.missing ?? new Uint8Array(activeIndices.length);
-  const sentinels = normalizeSentinels(sentinelOpt);
-  const sentinelTolerance = Math.min(0.25, Math.max(prepared.packingError, 1e-5));
-  for (let i = 0; i < activeIndices.length; i += 1) {
-    const { value, masked } = sampleAt(i, activeIndices[i]!);
-    const isSentinel = sentinels !== undefined && sentinels.some(s => Math.abs(value - s) <= sentinelTolerance);
-    if (!masked && Number.isFinite(value) && !isSentinel) {
-      outValues[i] = value;
-      outMissing[i] = 0;
-    } else {
-      outValues[i] = NaN;
-      outMissing[i] = 1;
+/** Writes masked, non-finite and sentinel values as missing; the sentinel test sees the value before it is stored. */
+class SplitGribOutput {
+  readonly values: Float32Array | Float64Array;
+  readonly missing: Uint8Array;
+  private readonly sentinels: readonly number[];
+  private readonly tolerance: number;
+
+  constructor(prepared: Prepared, length: number, target: { values: Float32Array; missing: Uint8Array } | undefined,
+    sentinel: number | readonly number[] | undefined) {
+    this.values = target?.values ?? (prepared.precise ? new Float64Array(length) : new Float32Array(length));
+    this.missing = target?.missing ?? new Uint8Array(length);
+    this.sentinels = sentinel === undefined ? [] : typeof sentinel === 'number' ? [sentinel] : sentinel;
+    this.tolerance = Math.min(0.25, Math.max(prepared.packingError, 1e-5));
+  }
+
+  put(slot: number, value: number): void {
+    let keep = Number.isFinite(value);
+    for (let i = 0; keep && i < this.sentinels.length; i += 1) keep = Math.abs(value - this.sentinels[i]!) > this.tolerance;
+    this.values[slot] = keep ? value : NaN;
+    this.missing[slot] = keep ? 0 : 1;
+  }
+
+  /** Puts the reference value, or missing where the bitmap is unset. */
+  putConstant(prepared: Prepared, activeIndices: Uint32Array, value: number): void {
+    const { bitmap } = prepared;
+    for (let i = 0; i < activeIndices.length; i += 1) {
+      const gridIndex = activeIndices[i]!;
+      this.put(i, bitmap && !(bitmap[gridIndex >> 3]! & (0x80 >> (gridIndex & 7))) ? NaN : value);
     }
   }
+}
+
+function splitGribResult(prepared: Prepared, gribBytes: Uint8Array, output: SplitGribOutput): DecodedSplitGribField {
   return {
     discipline: prepared.field.discipline,
     identification: prepared.field.identification,
@@ -369,87 +351,53 @@ function finishSplitGribDecode(
       packingError: prepared.packingError
     },
     expandedBytes: gribBytes.byteLength,
-    values: outValues,
-    missing: outMissing
+    values: output.values,
+    missing: output.missing
   };
 }
 
 function decodePreparedSplitGribField(
-  prepared: ReturnType<typeof prepareSplitGribDecode>,
+  prepared: Prepared,
   gribBytes: Uint8Array,
   activeIndices: Uint32Array,
   target?: { values: Float32Array; missing: Uint8Array },
   sentinel?: number | readonly number[]
 ): DecodedSplitGribField {
-  const {
-    field, pointCount, s5, s5View, drt, codedValueCount, bitsPerValue,
-    referenceValue, binaryScale, decimalScale, hasBitmap, bitmapBytes, allocValues
-  } = prepared;
+  const { field, s5, s5View, drt, codedValueCount, bitsPerValue, referenceValue, binaryScale, decimalScale, bitmap, ranks, precise } = prepared;
   if (drt !== 0 && drt !== 42) throw new Error(`Unsupported Split GRIB data representation template 5.${drt}`);
   if (drt === 42 && s5.byteLength < 25) throw new Error(`Truncated GRIB2 Section 5.42 (${s5.byteLength} bytes)`);
+  const output = new SplitGribOutput(prepared, activeIndices.length, target, sentinel);
   if (bitsPerValue === 0) {
     // ecCodes treats zero-bit 5.0/5.42 fields as the unscaled reference value.
-    return finishSplitGribDecode(prepared, gribBytes, activeIndices, target, sentinel, (_slot, gridIndex) => ({
-      value: referenceValue,
-      masked: hasBitmap && !(bitmapBytes![gridIndex >> 3]! & (0x80 >> (gridIndex & 7)))
-    }));
+    output.putConstant(prepared, activeIndices, referenceValue);
+    return splitGribResult(prepared, gribBytes, output);
   }
-  let fullValues: Float64Array | Float32Array;
+  let coded: Uint8Array | Uint32Array | undefined;
   if (drt === 42) {
     const flags = s5View.getUint8(21);
     const blockSize = s5View.getUint8(22);
     const rsi = s5View.getUint16(23, false);
-    if (rsi * blockSize + blockSize > Math.max(pointCount, 4096) + 256) {
+    if (rsi * blockSize + blockSize > Math.max(prepared.grid.numberOfDataPoints, 4096) + 256) {
       throw new Error('Split GRIB CCSDS reference sample interval exceeds grid size');
     }
-    const payload = field.section7.subarray(5);
-
-    const decodedCoded = allocValues(codedValueCount);
-    if (codedValueCount > 0) {
-      const rawSamples = decodeCcsdsSamples(payload, {
-        bitsPerSample: bitsPerValue,
-        blockSize,
-        rsi,
-        flags,
-        sampleCount: codedValueCount
-      });
-      for (let i = 0; i < codedValueCount; i += 1) {
-        decodedCoded[i] = (referenceValue + rawSamples[i]! * binaryScale) * decimalScale;
-      }
-    }
-
-    if (!hasBitmap) {
-      fullValues = decodedCoded;
-    } else {
-      const expanded = allocValues(pointCount);
-      let codedIdx = 0;
-      for (let i = 0; i < pointCount; i += 1) {
-        const present = (bitmapBytes![i >> 3]! & (0x80 >> (i & 7))) !== 0;
-        if (present) {
-          expanded[i] = decodedCoded[codedIdx]!;
-          codedIdx += 1;
-        } else {
-          expanded[i] = NaN;
-        }
-      }
-      fullValues = expanded;
-    }
-  } else if (drt === 0 && !hasBitmap && bitsPerValue === 8) {
-    const payload = field.section7.subarray(5);
-    if (payload.byteLength < codedValueCount) throw new Error('Truncated GRIB2 simple-packing payload');
-    const decoded = allocValues(pointCount);
-    for (let i = 0; i < pointCount; i += 1) {
-      decoded[i] = (referenceValue + payload[i]! * binaryScale) * decimalScale;
-    }
-    fullValues = decoded;
-  } else {
-    fullValues = decodeFieldValues(field, { missingValue: NaN }).values;
+    coded = codedValueCount === 0 ? new Uint32Array(0)
+      : decodeCcsdsSamples(field.section7.subarray(5), { bitsPerSample: bitsPerValue, blockSize, rsi, flags, sampleCount: codedValueCount });
+  } else if (!bitmap && bitsPerValue === 8) {
+    coded = field.section7.subarray(5);
+    if (coded.byteLength < codedValueCount) throw new Error('Truncated GRIB2 simple-packing payload');
   }
-
-  return finishSplitGribDecode(prepared, gribBytes, activeIndices, target, sentinel, (_slot, gridIndex) => ({
-    value: fullValues[gridIndex]!,
-    masked: false
-  }));
+  if (coded) {
+    // Scale only gathered samples; Float32 outputs see the rounded value, as a Float32 field would hold it.
+    for (let i = 0; i < activeIndices.length; i += 1) {
+      const gridIndex = activeIndices[i]!, rank = bitmap ? codedRank(bitmap, ranks!, gridIndex) : gridIndex;
+      const value = rank < 0 ? NaN : (referenceValue + coded[rank]! * binaryScale) * decimalScale;
+      output.put(i, precise ? value : Math.fround(value));
+    }
+  } else {
+    const values = decodeFieldValues(field, { missingValue: NaN }).values;
+    for (let i = 0; i < activeIndices.length; i += 1) output.put(i, values[activeIndices[i]!]!);
+  }
+  return splitGribResult(prepared, gribBytes, output);
 }
 
 /** Decode selected native mesh or structured grid cells into caller-owned targets. @internal */
@@ -491,19 +439,16 @@ export async function decodeSplitGribFieldAsync(source: SplitSource,
   if (prepared.s5.byteLength < 23) {
     throw new Error(`Truncated GRIB2 Section 5.40 (${prepared.s5.byteLength} bytes)`);
   }
+  const output = new SplitGribOutput(prepared, activeIndices.length, target, options.sentinel);
   if (prepared.bitsPerValue === 0) {
-    return finishSplitGribDecode(prepared, gribBytes, activeIndices, target, options.sentinel, (_slot, gridIndex) => ({
-      value: prepared.referenceValue * prepared.decimalScale,
-      masked: prepared.hasBitmap && !(prepared.bitmapBytes![gridIndex >> 3]! & (0x80 >> (gridIndex & 7)))
-    }));
+    output.putConstant(prepared, activeIndices, prepared.referenceValue * prepared.decimalScale);
+    return splitGribResult(prepared, gribBytes, output);
   }
   const pool = typeof options.j2kPool === 'function' ? await options.j2kPool() : options.j2kPool;
   const sampled = await sampleFieldValuesAsync(prepared.field, activeIndices, {
     missingValue: NaN,
     ...j2kSamplingOptions(pool, activeIndices.length)
   });
-  return finishSplitGribDecode(prepared, gribBytes, activeIndices, target, options.sentinel, slot => ({
-    value: sampled.values[slot]!,
-    masked: sampled.missingMask?.[slot] === 1
-  }));
+  for (let i = 0; i < activeIndices.length; i += 1) output.put(i, sampled.missingMask?.[i] === 1 ? NaN : sampled.values[i]!);
+  return splitGribResult(prepared, gribBytes, output);
 }

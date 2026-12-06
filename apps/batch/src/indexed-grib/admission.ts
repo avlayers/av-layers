@@ -5,6 +5,7 @@ import { IndexedGribError } from './errors.ts';
 import { indexedGribFirstFixedSurface } from './fields.ts';
 import { readIndexedGribStatisticalInterval, receiptInterval, validAt, type IndexedGribInterval } from './intervals.ts';
 import { sha256 } from '../local-file.js';
+import { readPackingHeader } from '../grib-metadata.ts';
 import type { DecodedFieldReceipt, IndexedGribFieldSpec } from './types.ts';
 
 const SUPPORTED_PACKING = new Set([0, 2, 3, 40]);
@@ -80,23 +81,14 @@ function scalarLevel(product: ProductDefinition): number | null {
 
 function packingMetadata(field: GribField): { packing: number; packingError: number; codedCount: number } {
   if (field.section5.length < 21) refuse('unsupported-packing', 'Truncated Indexed GRIB section 5');
-  const view = new DataView(field.section5.buffer, field.section5.byteOffset, field.section5.byteLength);
-  const packing = view.getUint16(9);
-  const codedCount = view.getUint32(5);
+  const header = readPackingHeader(field.section5), packing = header.template, codedCount = header.codedValueCount;
   if (!SUPPORTED_PACKING.has(packing)) {
     refuse('unsupported-packing', `Unsupported Indexed GRIB packing template 5.${packing}`);
   }
-  const signedMagnitude = (offset: number) => {
-    const value = view.getUint16(offset);
-    return (value & 0x8000 ? -1 : 1) * (value & 0x7fff);
-  };
-  const binaryScale = signedMagnitude(15);
-  const decimalScale = signedMagnitude(17);
+  const { binaryScaleFactor: binaryScale, decimalScaleFactor: decimalScale, bitsPerValue, referenceValue } = header;
   const minimumLength = packing === 3 ? 49 : packing === 2 ? 47 : packing === 40 ? 23 : 21;
   if (field.section5.length < minimumLength) refuse('unsupported-packing', `Truncated Indexed GRIB packing template 5.${packing}`);
-  const bitsPerValue = view.getUint8(19);
-  const numberOfGroups = packing === 2 || packing === 3 ? view.getUint32(31) : null;
-  const referenceValue = view.getFloat32(11);
+  const numberOfGroups = packing === 2 || packing === 3 ? new DataView(field.section5.buffer, field.section5.byteOffset).getUint32(31) : null;
   const constant = numberOfGroups === 0 || (numberOfGroups === null && bitsPerValue === 0);
   // Zero is invariant under decimal scaling, including in decoders that ignore it for constants.
   if (decimalScale !== 0 && constant && referenceValue !== 0) {
@@ -106,7 +98,7 @@ function packingMetadata(field: GribField): { packing: number; packingError: num
       encodingSha256: sha256(field.section5),
     });
   }
-  const packingError = 0.5 * Math.pow(2, binaryScale) * Math.pow(10, -decimalScale);
+  const packingError = 0.5 * header.binaryScale * header.decimalScale;
   if (!Number.isFinite(packingError) || packingError < 0) {
     throw new IndexedGribError('unsupported-packing', 'Invalid Indexed GRIB packing error');
   }
