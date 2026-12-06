@@ -1,8 +1,8 @@
 import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type PinnedBuild, type UnitSystem } from '@av/client';
-import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { localMinuteOfDay } from '../features/timeline/arrival-hour';
+import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { DEFAULT_OVERLAYS, overlayIntent, type RowField } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
@@ -34,7 +34,10 @@ export interface PreviewOps {
   prepareFrame(frameId: string, channel?: 'clouds' | 'rain' | 'isobars'): void;
   prepareFrameIndex(index: number): void;
   selectIndex(index: number, mode: 'none' | 'push' | 'replace', fromTimeline?: boolean): void;
-  focusRegion(model: ModelId, keepView?: boolean): void;
+  /** Fits the map to `model`'s region. */
+  focusRegion(model: ModelId): void;
+  /** Whether `model` draws any of the camera's view or the open point. */
+  inView(model: ModelId): boolean;
   setUnits(units: UnitSystem): void;
   writeUrl(mode: 'push' | 'replace'): void;
   applyHistory(): Promise<void>;
@@ -204,8 +207,11 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       }
     },
 
-    focusRegion(model, keepView) {
-      live.camera?.focusRegion(MODEL_OPTIONS.find(choice => choice.modelId === model)?.bounds, keepView);
+    focusRegion(model) { live.camera?.focusRegion(regionBounds(model)); },
+
+    inView(model) {
+      const view = live.map?.getBounds();
+      return !view || modelInView(model, [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()], live.point?.at());
     },
 
     setUnits(units) {

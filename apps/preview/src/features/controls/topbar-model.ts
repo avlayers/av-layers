@@ -1,4 +1,5 @@
 import { AUTO_MODEL_ID, type PinnedBuild } from '@av/client';
+import { boundsOverlap, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { ModelId } from '@av/contracts/publication';
 import { WIND_STYLE_LABELS, type WindStyle } from '../wind/wind-model';
@@ -37,6 +38,18 @@ const MODEL_REGION_SUBTITLES: Readonly<Record<ConfiguredModelId, string>> = {
 
 export function modelRegionSubtitle(modelId: string | null | undefined): string | undefined {
   return modelId && modelId in MODEL_REGION_SUBTITLES ? MODEL_REGION_SUBTITLES[modelId as ConfiguredModelId] : undefined;
+}
+
+/** A regional model's domain, which the camera fits to bring it into view; undefined for Auto and global models. */
+export function regionBounds(model: ModelId): GeographicBounds | undefined {
+  const bounds = MODEL_OPTIONS.find(option => option.modelId === model)?.bounds;
+  return bounds && bounds[2] - bounds[0] < 360 ? bounds as GeographicBounds : undefined;
+}
+
+/** Whether `model` draws any of `view` or the open `point`; picking one that doesn't takes the map to its region. */
+export function modelInView(model: ModelId, view: GeographicBounds, point?: { readonly lat: number; readonly lon: number } | null): boolean {
+  const bounds = regionBounds(model);
+  return !bounds || boundsOverlap(view, bounds) || (!!point && withinGeographicBounds(point.lat, point.lon, bounds));
 }
 
 /** The display name of `modelId`: its configured label, or the id itself. */

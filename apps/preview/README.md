@@ -55,6 +55,10 @@ overlay flag; a view link without them shows the defaults. Clouds and rain draw
 lighter over a drawn Field. The wind chip in the right column shows the wind
 height and drops its slider down over the map.
 
+Picking a model that draws any of the map view keeps the view, and an open
+point it covers stays open as it was, redrawn by that model. A model with
+nothing in view shows ↗ in the list; picking it moves the map to its region.
+
 Auto selects the finest available forecast covering the map center and time, falling back to models covering at least 15% of the camera viewport when the center is over water or outside a regional domain, and clamping out-of-range timestamps to the nearest available frame.
 A globe view, or a map without a location, selects GFS immediately without a center sample when that build is available.
 Builds with numeric wind render GPU particles through the in-house

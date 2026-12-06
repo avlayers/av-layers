@@ -175,8 +175,10 @@ export function createPreviewApp(options: {
     });
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     // A hatched star cell's hazards are the one reading that asks, once the pointer rests on it.
+    // The last model's picture, held while the next one loads, reads nothing: its coverage is not the model shown.
+    const readShown = (lat: number, lon: number) => { const reading = overlay.readAt(lat, lon); return reading?.build === ctx.build() ? reading : null; };
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
-    readout = installMapReadout(map, { read: (lat, lon) => overlay.readAt(lat, lon), units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking, hazards });
+    readout = installMapReadout(map, { read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !ctx.intent().peeking, hazards });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
@@ -334,7 +336,7 @@ export function createPreviewApp(options: {
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
     reticle = installMapReticle(map, {
-      read: (lat, lon) => overlay.readAt(lat, lon), hazards,
+      read: readShown, hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
       height: () => ctx.intent().windHeight,
       units: () => ctx.intent().units,

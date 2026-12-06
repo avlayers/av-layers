@@ -24,8 +24,8 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
     },
     mapFailed: ctx.mapFailed, aborted: ctx.aborted, now: () => Date.now(),
     hooks: {
-      onLoading() {
-        live.wind?.session.clear(); live.point?.close();
+      onLoading(model) {
+        live.wind?.session.clear(); live.point?.loading(model);
         writer.notices({ horizon: '', error: '', freshness: 'Loading latest run…', runAge: '' });
         ops.updateTimeUi();
       },

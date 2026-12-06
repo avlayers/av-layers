@@ -1,6 +1,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { formatAltitude, type ApiClient, type PinnedBuild, type PointHorizon, type PointSeriesController, type UnitSystem } from '@av/client';
+import { formatAltitude, samePoint, type ApiClient, type PinnedBuild, type PointHorizon, type PointSeriesController, type UnitSystem } from '@av/client';
+import { withinGeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
+import { regionBounds } from '../features/controls/topbar-model';
 import type { ModelComparison } from '../features/point/model-compare';
 import { easePointIntoClearView } from '../features/point/point-camera';
 import { createPointFeature, type PointFeature, type PointWind } from '../features/point/point-feature';
@@ -76,7 +78,11 @@ export interface PointWiring {
   cancelEase(): void;
   /** Leaves the Models view of the point card, if it is open. */
   closeModels(): void;
-  /** Reopens the point a comparison row switched models from, in the Models view, once the new build is in; null (the load failed) drops the request. */
+  /** Holds the open point across a switch to `model` when its region holds the point (null holds nothing); the returned call, once the load settles, drops a hold it left unused and closes a point still waiting. */
+  hold(model: ModelId | null): () => void;
+  /** `model` is loading: the point held for it waits in place, any other closes. */
+  loading(model: ModelId): void;
+  /** Reopens a held point as it shows now when `build` covers it, else closes it; null (the load failed) drops the hold. */
   buildChanged(build: PinnedBuild | null): void;
 }
 
@@ -112,11 +118,13 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       if (!options.destroyed() && ease === token && view.point.value.open) easePointIntoClearView(map, root, token.point);
     });
   };
-  // The Models view of the point card. Nothing loads until it is shown; it stays open across the
-  // model switch one of its rows asks for, and closes with the point or when another point opens.
-  let comparison: ModelComparison | null = null, comparing = false, keepComparing = false;
+  // The Models view of the point card. Nothing loads until it is shown; it stays open across a
+  // model switch that holds the point, and closes with the point or when another point opens.
+  let comparison: ModelComparison | null = null, comparing = false;
+  /** The next open restores a held point: the camera stays, and the Models view if it showed. */
+  let reopen: { point: Coords; comparing: boolean } | null = null;
   let shown: { host: HTMLElement; days: readonly string[]; timeZone: string } | null = null;
-  let reopenAt: { point: Coords; model: ModelId; comparing: boolean; view: PointOpenView } | null = null;
+  let held: { point: Coords; model: ModelId; comparing: boolean; waiting: boolean } | null = null;
   const stopComparing = (): void => {
     comparing = false; shown = null;
     comparison?.close();
@@ -137,16 +145,23 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
           currentModel: () => options.build()?.manifest.model ?? null,
           selectModel: model => {
             // The model on the map already shows this point; reloading it would only close the card.
-            if (model === options.build()?.manifest.model) return;
-            reopenAt = coords && { point: coords, model, comparing, view: shownAs() }; options.selectModel(model);
+            if (model !== options.build()?.manifest.model) options.selectModel(model);
           }
         });
         if (comparing && shown && !options.destroyed()) comparison.show(shown.host, shown.days, shown.timeZone);
       }, () => { /* A later show retries the lazy import. */ });
     }
   };
+  const pointBody = () => root.querySelector<HTMLElement>('#point-body');
+  /** Keeps the Windgram's height while a held point waits for the next model, so the panel does not jump. */
+  const keepHeight = (px: number | null): void => {
+    const card = root.querySelector<HTMLElement>('#point-card');
+    if (!card) return;
+    card.style.setProperty('--point-wait', px ? `${px}px` : '');
+    card.toggleAttribute('data-wait', Boolean(px));
+  };
   const forget = (): void => {
-    stopComparing();
+    stopComparing(); held = null; keepHeight(null);
     ease = null; coords = null; elevation = { metres: null, reference: null };
     syncSite();
     options.timeline()?.setHighlightedDays?.(null);
@@ -175,22 +190,24 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     compare: compareView,
     publish: {
       open: point => {
-        ease = { point, settled: false };
+        const again = reopen && samePoint(reopen.point, point) ? reopen : null;
+        reopen = null;
+        ease = again ? null : { point, settled: false };
         coords = point;
         syncSite();
         elevation = { metres: null, reference: null };
         marker.show(point); anchor.show(point);
-        // Switching models closes the point first, so a reopen for the switch restores the view.
-        if (keepComparing) comparing = true; else stopComparing();
-        keepComparing = false; reopenAt = null;
+        if (again?.comparing) comparing = true; else stopComparing();
+        held = null;
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), site: siteView() });
-        easeAfterLayout(ease);
+        if (ease) easeAfterLayout(ease);
       },
       close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, status: '', wind: '', site: null, card: null, validMs: null, failed: false, elevationM: null }); },
       card: ({ values, validMs, failed }) => writer.point({ card: values, validMs, failed }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
+        if (!busy) keepHeight(null);
         if (ease && !ease.settled && root.querySelector('#point-body .av-point-series')) {
           ease.settled = true;
           easeAfterLayout(ease);
@@ -239,6 +256,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
   }
   function open(point: Coords, mode: PointOpenView = 'card'): Promise<void> {
+    // A point picked while a model loads ends the hold: the held point closes.
+    if (held) wiring.close();
     const was = { direct, expanded: view.point.value.expanded ?? false };
     direct = mode === 'windgram';
     writer.point({ expanded: mode !== 'card' });
@@ -247,18 +266,18 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     return feature.open(point).then(restore, error => { restore(); throw error; });
   }
 
-  return {
+  const wiring: PointWiring = {
     feature, marker, relabel, site: () => linked, expand, collapse,
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     back() {
       if (view.point.value.expanded && !direct) collapse();
-      else this.close();
+      else wiring.close();
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
     close() {
-      ease = null;
+      ease = null; held = null;
       options.timeline()?.setHighlightedDays?.(null);
       const doc = typeof document === 'undefined' ? null : document, active = doc?.activeElement;
       marker.clear(); anchor.clear();
@@ -268,14 +287,40 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     },
     cancelEase() { ease = null; },
     closeModels() { if (comparing) stopComparing(); },
+    hold(model) {
+      const bounds = model && regionBounds(model);
+      const mine = held = model && coords && view.point.value.open && (!bounds || withinGeographicBounds(coords.lat, coords.lon, bounds)) ? { point: coords, model, comparing: false, waiting: false } : null;
+      return () => {
+        if (!mine || held !== mine) return;
+        held = null;
+        if (mine.waiting) wiring.close();
+      };
+    },
+    loading(model) {
+      if (held?.model !== model || !view.point.value.open) { wiring.close(); return; }
+      // The panel and marker stay; the old model's Windgram goes.
+      held.waiting = true; held.comparing = comparing;
+      keepHeight(pointBody()?.offsetHeight ?? null);
+      // Focus on a control the suspend removes stays in the panel.
+      const refocus = focusIn('#point-body');
+      stopComparing(); feature.suspend();
+      if (refocus) pointBody()?.focus();
+      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false });
+    },
     buildChanged(build) {
-      // Only the build the comparison switched to reopens the point; any other build drops the request.
-      const at = reopenAt;
-      reopenAt = null;
-      if (!at || !build || at.model !== build.manifest.model || options.destroyed()) return;
-      keepComparing = at.comparing;
-      // An open that never reaches the card must not carry the view to the next point.
-      void open(at.point, at.view).finally(() => { keepComparing = false; });
+      const at = held;
+      held = null;
+      // A build that leaves the point in place (Auto settling on the one shown) drops the hold; a failed load closes the point.
+      if (!at?.waiting || !build || options.destroyed()) return;
+      if (!withinGeographicBounds(at.point.lat, at.point.lon, build.manifest.descriptors.bounds)) { wiring.close(); return; }
+      reopen = { point: at.point, comparing: at.comparing };
+      // An open that never reaches the card must not carry the reopen to the next point.
+      void open(at.point, shownAs()).finally(() => {
+        const bailed = reopen && !feature.current && !feature.pending;
+        reopen = null;
+        if (bailed) wiring.close();
+      });
     }
   };
+  return wiring;
 }

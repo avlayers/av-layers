@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { AUTO_MODEL_ID } from '@av/client';
+import type { ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import {
   formatModelResolutionKm,
   modelApproxKm,
   modelChip,
   modelChoices,
+  modelInView,
   modelRegionSubtitle
 } from './topbar-model';
 import { LAYER_IDS } from '@av/contracts/layers';
@@ -51,4 +54,17 @@ it('lists Auto first, badged with its resolved grid, then every model', () => {
   expect(modelChoices(modelChip('gfs', null, null), null)[0]!.km).toBe('Finest');
   expect(choices.slice(1).map(choice => choice.modelId)).toContain('icon-eu');
   expect(modelChoices(modelChip('auto', null, 'gfs'), 'gfs')).toEqual([{ modelId: 'gfs', label: 'Synthetic fixture', km: null }]);
+});
+
+it('keeps the view for a model that draws any of the camera', () => {
+  const woodstock = [-74.3, 41.9, -73.9, 42.2] as const, atlantic = [-90, 10, 20, 65] as const;
+  expect(modelInView('rrfs', woodstock)).toBe(true);
+  expect(modelInView('icon-eu', woodstock)).toBe(false);
+  expect(modelInView('icon-eu', atlantic)).toBe(true);
+  // Global and Auto cover everywhere; ICON's region meets a view across the dateline.
+  expect(modelInView('gfs', [10, 80, 20, 85])).toBe(true);
+  expect(modelInView(AUTO_MODEL_ID as ModelId, woodstock)).toBe(true);
+  expect(modelInView('icon', [175, -45, 190, -35])).toBe(true);
+  // An open point the model covers keeps the view, wherever the camera went.
+  expect(modelInView('rrfs', [0, 0, 1, 1], { lat: 42.04, lon: -74.12 })).toBe(true);
 });
