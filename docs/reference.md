@@ -1523,7 +1523,7 @@ Raster worker limits ([source](../apps/batch/src/raster-pool.ts)):
 
 ## API reference
 
-The checked-in [OpenAPI document](reference/openapi.json) is generated from the Worker’s `GET /openapi.json` route and served interactively at `/docs`.
+The checked-in [OpenAPI document](reference/openapi.json) is generated from the [route table](../apps/api/src/routes.ts); the Worker serves it at `/openapi.json` and interactively at `/docs`.
 
 - `GET /docs`.
 - `GET /healthz`.

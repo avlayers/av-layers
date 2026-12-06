@@ -25,6 +25,7 @@ Kept, with the gap that blocks the library:
 | Code | Candidate | Gap |
 |---|---|---|
 | `cached()`/`finish()` in `apps/api/src/http.ts` | `hono/cache`, `hono/etag` | `hono/cache` skips HEAD, clones the whole body and returns hits before our freshness, expiry and metrics checks. `hono/etag` answers 304 without releasing the original body and its memory reservation, and drops the CORS headers |
+| Route table `apps/api/src/routes.ts`, checked by `get()` in `index.ts`; `openapi.ts` writes the document through zod's `z.toJSONSchema` | `@hono/zod-openapi` | It calls `extendZodWithOpenApi(z)` at load, which keeps all of zod and its 64 locales in the Worker: 338 KB more minified bundle and 22 ms more Node import time |
 | `apps/api/src/storage-cache.ts` | Cache API alone | Keeps the millisecond deadline and source ETag beside each entry, and checks each hit's SHA-256 so a poisoned or torn entry is refetched rather than served. The check costs about 3.6 ms per 4 MiB entry |
 | `client-request-scheduler.ts` | `p-queue` | Admission is weighted by bytes and held until the body is read; the queue is bounded and promotes requests in place |
 | R2 `listing()` in `apps/batch/src/storage.ts` | `paginateListObjectsV2` | The paginator sends each page itself, so a page cannot take the p-retry predicate and backoff every other R2 request uses; the loop also bounds pages and rejects a repeated token |

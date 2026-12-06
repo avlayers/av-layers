@@ -339,7 +339,7 @@ describe('read-only worker', () => {
       expect(paths[path]!.get).toBeDefined();
     }
     expect(sample.parameters.map(p => p.name)).toEqual(expect.arrayContaining(['lat', 'lon', 'frame', 'layers']));
-    expect(sample.responses['200']!.content?.['application/json']!.schema).toHaveProperty('properties.version.enum', [5]);
+    expect(sample.responses['200']!.content?.['application/json']!.schema).toHaveProperty('properties.version.const', 5);
     expect(paths[webp]!.get.responses['200']!.content?.['image/webp']).toBeDefined();
     expect(sample.responses['429']).toBeDefined();
   });

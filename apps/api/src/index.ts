@@ -1,24 +1,14 @@
-import { OpenAPIHono, createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import type { Context, MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { routePath } from 'hono/route';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import {
   type ProductDefinition,
   LAYER_IDS,
   PALETTES,
-  catalogSchema,
   computeFreshness,
   isPaletteId,
   isTileCovered,
-  clientLatestSchema,
-  manifestV5Schema,
   modelPointerSchema,
-  paletteSchema,
-  provenanceSchema,
-  frameProvenanceSchema,
-  sampleResponseV5Schema,
-  multiPointSampleResponseSchema,
-  profileResponseSchema,
   renderedLayers,
   ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY, readerDigest, sha256Hex,
   type CatalogModelEntry,
@@ -32,13 +22,14 @@ import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
-import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, windFrameSchema, frameLayoutSchema } from '@av/contracts/wind-data';
+import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
-import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { Problem, fail, query, response, json, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
+import { ROUTES, type Route } from './routes';
+import openApiDocument from './openapi-document.json';
 
 type Env = {
   Bindings: {
@@ -81,11 +72,7 @@ const modelId = (c: Context<Env>): ModelId => {
   if (metrics) metrics.model = value;
   return value;
 };
-const app = new OpenAPIHono<Env>({
-  defaultHook: result => {
-    if (!result.success) fail(400, 'invalid-parameter', 'Invalid request parameters');
-  }
-});
+const app = new Hono<Env>();
 
 app.use('*', (c, next) => {
   const metrics = (c.executionCtx as WaitContext).metrics;
@@ -117,16 +104,6 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
 for (const path of ['sample', 'samples', 'profile', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
 for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
-const problemSchema = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() });
-const problemResponses = {
-  400: { description: 'Invalid request', content: { 'application/problem+json': { schema: problemSchema } } },
-  404: { description: 'Unknown or not-retained resource', content: { 'application/problem+json': { schema: problemSchema } } },
-  409: { description: 'Product unavailable in this retained build', content: { 'application/problem+json': { schema: problemSchema } } },
-  429: { description: 'Sample selection or request rate exceeds limits', content: { 'application/problem+json': { schema: problemSchema } } },
-  503: { description: 'Publication, coverage, archive or rate limiter unavailable', content: { 'application/problem+json': { schema: problemSchema } } }
-};
-const param = z.string().min(1).max(128);
-const manifestResponseSchema = manifestV5Schema.meta({ id: 'PublishedManifest' });
 
 function requiredParam(c: Context<Env>, name: string): string {
   const value = c.req.param(name);
@@ -134,48 +111,25 @@ function requiredParam(c: Context<Env>, name: string): string {
   return value;
 }
 
-function registerJsonRoute(
-  path: string,
-  params: Record<string, z.ZodTypeAny>,
-  queries: Record<string, z.ZodTypeAny>,
-  schema: z.ZodTypeAny,
-  handler: (c: Context<Env>, url: URL) => Promise<Response> | Response
-): void {
-  const paramValidator = z.object(params);
-  const queryValidator = z.object(queries);
-  const route: RouteConfig = createRoute({
-    method: 'get',
-    path,
-    request: { params: paramValidator, query: queryValidator },
-    responses: {
-      200: { description: 'Successful response', content: { 'application/json': { schema } } },
-      ...problemResponses
-    }
-  });
-  app.openapi(route, async c => {
+/** Registers `route`'s handler after its query, then its path parameters, pass their schemas and no other query key is present. */
+function get(route: Route, handler: (c: Context<Env>, url: URL) => Promise<Response> | Response): void {
+  app.get(route.path, c => {
     const url = new URL(c.req.url);
-    query(url, Object.keys(queries));
+    const values = Object.fromEntries(Object.entries(c.req.queries()).map(([key, list]) => [key, list.length === 1 ? list[0] : list]));
+    if (!route.query.safeParse(values).success || !route.params.safeParse(c.req.param()).success) fail(400, 'invalid-parameter', 'Invalid request parameters');
+    query(url, Object.keys(route.query.shape));
     return handler(c, url);
   });
 }
 
 let readers: Promise<Record<string, string>> | undefined;
-registerJsonRoute('/healthz', {}, {}, z.object({ ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional(),
-  readers: z.record(z.string(), z.string()).optional() }), async c =>
+get(ROUTES.health, async c =>
   json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY],
     readers: await (readers ??= Promise.all(Object.entries(products).map(async ([model, product]) => [model, await readerDigest(product)] as const)).then(Object.fromEntries)) }));
 
 // Counts browser fallbacks from the numeric lift map to raster tiles; one log line per report, no storage.
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/events/lift-fallback',
-    request: { query: z.object({ model: param, layer: param, scope: z.enum(['frame', 'build', 'device']), raster: z.enum(['coarse', 'full']) }) },
-    responses: { 204: { description: 'Fallback report logged' }, ...problemResponses }
-  })
-);
-app.use('/v1/events/lift-fallback', rateLimit('Sample'));
-app.get('/v1/events/lift-fallback', c => {
+app.use(ROUTES.liftFallback.path, rateLimit('Sample'));
+app.get(ROUTES.liftFallback.path, c => {
   const url = new URL(c.req.url);
   query(url, ['model', 'layer', 'scope', 'raster']);
   const { model, layer, scope, raster } = Object.fromEntries(url.searchParams);
@@ -195,11 +149,8 @@ function unavailableCatalogModel(model: string, error: string): CatalogModelEntr
   return { ...catalogMetadata.get(model)!, available: false, error };
 }
 
-registerJsonRoute(
-  '/v1/catalog',
-  {},
-  {},
-  catalogSchema,
+get(
+  ROUTES.catalog,
   async c => {
     const results = await Promise.all(
       Object.entries(products).map(async ([model, product]): Promise<{ row: CatalogModelEntry; observed: ModelPointer | Problem }> => {
@@ -245,11 +196,8 @@ registerJsonRoute(
   }
 );
 
-registerJsonRoute(
-  '/v1/models/{model}/latest',
-  { model: param },
-  { expand: z.enum(['manifest']).optional() },
-  clientLatestSchema.extend({ manifest: manifestResponseSchema.optional() }),
+get(
+  ROUTES.latest,
   async (c, url) => {
     const model = modelId(c);
     const signal = c.req.raw.signal;
@@ -270,11 +218,8 @@ registerJsonRoute(
   }
 );
 
-registerJsonRoute(
-  '/v1/models/{model}/runs',
-  { model: param },
-  {},
-  z.object({ model: z.string(), retained: modelPointerSchema.shape.retained }),
+get(
+  ROUTES.runs,
   async c => {
     const model = modelId(c);
     const ptr = await pointer(c.env.BUCKET, model, false, c.executionCtx, c.req.raw.signal);
@@ -283,11 +228,8 @@ registerJsonRoute(
   }
 );
 
-registerJsonRoute(
-  '/v1/models/{model}/runs/{buildId}',
-  { model: param, buildId: param },
-  {},
-  manifestResponseSchema,
+get(
+  ROUTES.build,
   async (c, url) => {
     const { manifest: m } = await pinnedBuild(c);
     const served = publicManifest(m, url.origin);
@@ -295,11 +237,8 @@ registerJsonRoute(
   }
 );
 
-registerJsonRoute(
-  '/v1/models/{model}/runs/{buildId}/provenance',
-  { model: param, buildId: param },
-  { frame: param.optional() },
-  z.union([provenanceSchema, frameProvenanceSchema]),
+get(
+  ROUTES.provenance,
   async (c, url) => {
     const m = await pinnedManifest(c);
     const reference = provenanceReference(m);
@@ -315,18 +254,8 @@ registerJsonRoute(
   }
 );
 
-registerJsonRoute(
-  '/v1/models/{model}/runs/{buildId}/layers/{layer}/{frame}/tilejson.json',
-  { model: param, buildId: param, layer: param, frame: param },
-  {},
-  z.object({
-    tilejson: z.literal('3.0.0'),
-    name: z.string(),
-    tiles: z.array(z.string()),
-    minzoom: z.number(),
-    maxzoom: z.number(),
-    bounds: z.array(z.number())
-  }),
+get(
+  ROUTES.tileJson,
   async (c, url) => {
     const layer = layerId(requiredParam(c, 'layer'));
     const frame = requiredParam(c, 'frame');
@@ -360,51 +289,7 @@ async function pinnedBuild(c: Context<Env>) {
 }
 const pinnedManifest = async (c: Context<Env>) => (await pinnedBuild(c)).manifest;
 
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/data/{frame}',
-    request: { params: z.object({ model: param, buildId: param, frame: param }), query: z.object({}) },
-    responses: {
-      200: { description: 'Numeric wind frame descriptor', content: { 'application/json': { schema: windFrameSchema.meta({ id: 'WindFrameDescriptor' }) } } },
-      ...problemResponses
-    }
-  })
-);
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}',
-    request: { params: z.object({ model: param, buildId: param, frame: param, kind: param, tile: param }), query: z.object({}) },
-    responses: {
-      200: { description: 'Verified numeric wind, fine, overview, lift or scalar field chunk (single tile or start-end span)', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
-      ...problemResponses
-    }
-  })
-);
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/data/{frame}/pack',
-    request: { params: z.object({ model: param, buildId: param, frame: param }), query: z.object({ spans: z.string() }) },
-    responses: {
-      200: { description: 'The named chunk spans of one frame (`kind:first-last`, comma separated), verified and joined in order', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
-      ...problemResponses
-    }
-  })
-);
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/data-layout',
-    request: { params: z.object({ model: param, buildId: param }), query: z.object({}) },
-    responses: {
-      200: { description: 'Numeric frame layout shared by every frame of the build', content: { 'application/json': { schema: frameLayoutSchema.meta({ id: 'NumericFrameLayout' }) } } },
-      ...problemResponses
-    }
-  })
-);
-app.get('/v1/models/:model/runs/:buildId/data-layout', async c => {
+app.get(ROUTES.dataLayout.path, async c => {
   query(new URL(c.req.url), []);
   const { entry, manifest: m } = await pinnedBuild(c);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
@@ -412,7 +297,7 @@ app.get('/v1/models/:model/runs/:buildId/data-layout', async c => {
     return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await sha256Hex(bytes));
   }));
 });
-app.get('/v1/models/:model/runs/:buildId/data/:frame', async c => {
+app.get(ROUTES.dataFrame.path, async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame'));
   const { entry, manifest: m } = await pinnedBuild(c);
@@ -441,7 +326,7 @@ const PACK_RANGE_BYTES = 256 * 1024;
  * joined in the order asked. A download reads a frame in one request, and the frame's descriptor and indexes once.
  * 404 when any chunk is absent: the caller reads that frame span by span.
  */
-app.get('/v1/models/:model/runs/:buildId/data/:frame/pack', async c => {
+app.get(ROUTES.dataPack.path, async c => {
   const url = new URL(c.req.url);
   query(url, ['spans']);
   const frame = validateId(requiredParam(c, 'frame')), named = url.searchParams.get('spans') ?? '', list = named.split(',');
@@ -478,7 +363,7 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/pack', async c => {
   })));
 });
 
-app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
+app.get(ROUTES.dataChunk.path, async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame')), { kind, start, count } = chunkSpan(requiredParam(c, 'kind'), requiredParam(c, 'tile'));
   const { entry, manifest: m } = await pinnedBuild(c);
@@ -492,30 +377,19 @@ app.get('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', async c => {
  * `GET …/series`: whether the build has a series copy, the map data stored again with a chunk's forecast hours side by
  * side for downloads, and how it is addressed. 404 for a build without one, which may gain it minutes after it publishes.
  */
-registerJsonRoute('/v1/models/{model}/runs/{buildId}/series', { model: param, buildId: param }, {}, windSeriesLayoutSchema.meta({ id: 'NumericSeriesLayout' }), async c => {
+get(ROUTES.series, async c => {
   const { entry, manifest: m } = await pinnedBuild(c);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const { index } = await seriesIndex(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal);
     return json({ frames: index.frames, kinds: index.kinds.map(kind => ({ kind: kind.kind, chunkBytes: kind.chunkBytes, window: kind.window, chunks: kind.pages.reduce((sum, page) => sum + page.count, 0) })) }, m.expiresAt);
   }));
 });
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/series/pack',
-    request: { params: z.object({ model: param, buildId: param }), query: z.object({ runs: z.string() }) },
-    responses: {
-      200: { description: 'The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window in order, verified and joined as asked', content: { 'application/octet-stream': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
-      ...problemResponses
-    }
-  })
-);
 /**
  * `GET …/series/pack?runs=kind:window:first-last,…`: chunks of the build's series copy, each as one window of frames,
  * so a download reads many forecast hours of a tile in one stored range. Bounded as a frame pack is. 404 when the build
  * has no copy or the copy lacks a chunk: the caller reads those frames by frame pack.
  */
-app.get('/v1/models/:model/runs/:buildId/series/pack', async c => {
+app.get(ROUTES.seriesPack.path, async c => {
   const url = new URL(c.req.url);
   query(url, ['runs']);
   const named = url.searchParams.get('runs') ?? '', list = named.split(',');
@@ -533,89 +407,36 @@ app.get('/v1/models/:model/runs/:buildId/series/pack', async c => {
   })));
 });
 
-registerJsonRoute(
-  '/v1/models/{model}/runs/{buildId}/sample',
-  { model: param, buildId: param },
-  { lat: z.string(), lon: z.string(), frame: z.string().optional(), layers: z.string().optional() },
-  sampleResponseV5Schema,
+get(
+  ROUTES.sample,
   async (c, url) => {
     const m = await pinnedManifest(c);
     return serveSample(c.req.raw, c.env.BUCKET, c.executionCtx, m, url);
   }
 );
 
-registerJsonRoute(
-  '/v1/models/{model}/runs/{buildId}/samples',
-  { model: param, buildId: param },
-  { points: z.string(), frame: z.string().optional(), layers: z.string().optional() },
-  multiPointSampleResponseSchema,
+get(
+  ROUTES.samples,
   async (c, url) => serveSamples(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
 );
 
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/route-pack',
-    request: { params: z.object({ model: param, buildId: param }), query: z.object({ block: z.string(), day: z.string() }) },
-    responses: {
-      200: { description: 'Route layers for one 16 × 16 block of route grid cells over one local day of frames; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
-      ...problemResponses
-    }
-  })
-);
-app.get('/v1/models/:model/runs/:buildId/route-pack', async c => {
+app.get(ROUTES.routePack.path, async c => {
   const url = new URL(c.req.url);
   query(url, ['block', 'day']);
   return serveRoutePack(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
 });
 
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/models/{model}/runs/{buildId}/route-packs',
-    request: { params: z.object({ model: param, buildId: param }), query: z.object({ blocks: z.string(), day: z.string() }) },
-    responses: {
-      200: { description: 'The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
-      ...problemResponses
-    }
-  })
-);
-app.get('/v1/models/:model/runs/:buildId/route-packs', async c => {
+app.get(ROUTES.routePacks.path, async c => {
   const url = new URL(c.req.url);
   query(url, ['blocks', 'day']);
   return serveRoutePacks(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
 });
 
-registerJsonRoute(
-  '/v1/models/{model}/runs/{buildId}/profile',
-  { model: param, buildId: param },
-  { lat: z.string(), lon: z.string(), frame: z.string().optional(), layers: z.string().optional() },
-  profileResponseSchema,
+get(
+  ROUTES.profile,
   async (c, url) => serveProfile(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
 );
 
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/palettes/{id}.json',
-    request: { params: z.object({ id: param }), query: z.object({}) },
-    responses: {
-      200: { description: 'Palette metadata', content: { 'application/json': { schema: paletteSchema } } },
-      ...problemResponses
-    }
-  })
-);
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/v1/palettes/{id}.svg',
-    request: { params: z.object({ id: param }), query: z.object({}) },
-    responses: {
-      200: { description: 'Palette legend SVG', content: { 'image/svg+xml': { schema: z.string() } } },
-      ...problemResponses
-    }
-  })
-);
 const paletteAssets = new Map<string, { bytes: Uint8Array; etag: string }>();
 app.get('/v1/palettes/:asset', async c => {
   const url = new URL(c.req.url);
@@ -636,25 +457,13 @@ app.get('/v1/palettes/:asset', async c => {
   return response(asset.bytes, format === 'json' ? 'application/json; charset=utf-8' : 'image/svg+xml', expiry, asset.etag, false);
 });
 
-const tileParamSchema = z.object({ model: param, buildId: param, layer: param, frame: param, z: param, x: param, y: param });
-app.openAPIRegistry.registerPath(
-  createRoute({
-    method: 'get',
-    path: '/tiles/{model}/{buildId}/{layer}/{frame}/{z}/{x}/{y}.webp',
-    request: { params: tileParamSchema, query: z.object({}) },
-    responses: {
-      200: { description: 'Rendered lossless WebP tile', content: { 'image/webp': { schema: z.string().openapi({ type: 'string', format: 'binary' }) } } },
-      ...problemResponses
-    }
-  })
-);
 app.get('/tiles/:model/:buildId/:layer/:frame/:z/:x/:filename', async c => {
   const url = new URL(c.req.url);
   query(url, []);
   const match = /^([0-9]+)\.webp$/.exec(c.req.param('filename'));
   if (!match) fail(400, 'invalid-tile', 'Invalid tile filename');
   const p = { ...c.req.param(), y: match[1] };
-  if (!tileParamSchema.safeParse(p).success) fail(400, 'invalid-parameter', 'Invalid request parameters');
+  if (!ROUTES.tile.params.safeParse(p).success) fail(400, 'invalid-parameter', 'Invalid request parameters');
   const m = await pinnedManifest(c);
   const layer = layerId(p.layer);
   const a = artifact(m, layer, p.frame);
@@ -673,16 +482,12 @@ app.get('/tiles/:model/:buildId/:layer/:frame/:z/:x/:filename', async c => {
   return edgeRevalidate(finish(c.req.raw, response(data, 'image/webp', m.expiresAt, `${a.tilesSha256}-${z}-${x}-${y}`), m.expiresAt));
 });
 
-app.openAPIRegistry.registerPath({ method: 'get', path: '/openapi.json', responses: { 200: { description: 'OpenAPI 3.1 document' } } });
-app.openAPIRegistry.registerPath({ method: 'get', path: '/docs', responses: { 200: { description: 'Interactive API documentation' } } });
 let openApi: Uint8Array | undefined;
-app.get('/openapi.json', () => {
-  openApi ??= new TextEncoder().encode(JSON.stringify(app.getOpenAPIDocument({
-    openapi: '3.1.0', info: { title: 'Aviation Forecast Layers API', version: '1.0.0' }
-  })));
+app.get(ROUTES.openApi.path, () => {
+  openApi ??= new TextEncoder().encode(JSON.stringify(openApiDocument));
   return response(openApi, 'application/json; charset=utf-8');
 });
-app.get('/docs', apiDocs);
+app.get(ROUTES.docs.path, apiDocs);
 app.notFound(() => {
   throw new Problem(404, 'not-found', 'Route not found');
 });

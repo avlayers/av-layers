@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { gridSchema } from './grid-schema.js';
 import { normalizeLon, prepareGridGeometry, type Grid } from './geometry.js';
 import { MAX_NATIVE_ZOOM, MAX_SAMPLE_VALUES, MAX_FORECAST_SHARDS } from './format.js';

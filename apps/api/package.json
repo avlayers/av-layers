@@ -6,12 +6,11 @@
   "scripts": {
     "dev": "wrangler dev --local --var AV_LOCAL_DEVELOPMENT:true",
     "test": "vitest run",
-    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist"
+    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist && node -e \"const bytes = require('node:fs').statSync('dist/index.js').size; if (bytes > 850000) { console.error('Worker bundle ' + bytes + ' B exceeds 850000 B (docs/serving-budgets.md)'); process.exit(1); }\""
   },
   "dependencies": {
     "@av/contracts": "workspace:*",
     "@av/forecast": "workspace:*",
-    "@hono/zod-openapi": "1.6.3",
     "fresh": "2.0.0",
     "hono": "4.13.19",
     "lru-cache": "11.5.3",

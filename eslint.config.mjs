@@ -26,6 +26,16 @@ export default tseslint.config(
     }
   },
   {
+    // `import * as z` lets the Worker bundle drop zod's locales (docs/decisions/0002-libraries-and-kept-infrastructure.md).
+    files: ['packages/**/*.ts', 'apps/api/**/*.ts', 'scripts/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: "ImportDeclaration[source.value='zod'] > :matches(ImportDefaultSpecifier, ImportSpecifier[imported.name='z'])",
+        message: "Use import * as z from 'zod'."
+      }]
+    }
+  },
+  {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
     files: ['apps/preview/src/**/*.tsx'],
     plugins: { 'react-hooks': reactHooks },

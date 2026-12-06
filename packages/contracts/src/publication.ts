@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { LAYER_IDS, layerSurface, renderedLayers, type LayerId } from './layers.js';
 import { layerDescriptorSchema, layerIdSchema, paletteSchema, sampleStatusSchema } from './layer-schemas.js';
 import { methodDescriptorSchema, methodIdSchema } from './method-schemas.js';

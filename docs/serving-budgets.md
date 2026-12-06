@@ -223,6 +223,10 @@ cache; full Worker memory measurements for this configuration remain pending.
 - 8 MiB transient parsed metadata and directory structures
 - 22 MiB Worker runtime and stack headroom
 
+The Worker bundle is 464 KB minified (132 KB gzip) and loads in Node with
+5.6 MiB of heap. `pnpm --filter @av/api build` fails above 850,000 B of
+unminified `dist/index.js` (804 KB measured).
+
 ## Runtime and load checks
 
 `pnpm test:integration apps/api` includes a local `workerd` coalescing test verifying that 8

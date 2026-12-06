@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import type { Grid } from './geometry.ts';
 import type { LayerId } from './layers.ts';

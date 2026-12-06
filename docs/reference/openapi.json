@@ -1,6 +1,5 @@
 {
   "components": {
-    "parameters": {},
     "schemas": {
       "NumericFrameLayout": {
         "additionalProperties": false,
@@ -43,9 +42,8 @@
                   "type": "integer"
                 },
                 "scale": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 1000000,
-                  "minimum": 0,
                   "type": "number"
                 },
                 "shards": {
@@ -53,15 +51,13 @@
                     "additionalProperties": false,
                     "properties": {
                       "bytes": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 268435456,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "count": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 512,
-                        "minimum": 0,
                         "type": "integer"
                       }
                     },
@@ -93,15 +89,13 @@
               "additionalProperties": false,
               "properties": {
                 "bytes": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 268435456,
-                  "minimum": 0,
                   "type": "integer"
                 },
                 "count": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 512,
-                  "minimum": 0,
                   "type": "integer"
                 }
               },
@@ -121,9 +115,7 @@
             "type": "string"
           },
           "fineTileSize": {
-            "enum": [
-              64
-            ],
+            "const": 64,
             "type": "number"
           },
           "levels": {
@@ -145,15 +137,13 @@
                     "additionalProperties": false,
                     "properties": {
                       "bytes": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 268435456,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "count": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 512,
-                        "minimum": 0,
                         "type": "integer"
                       }
                     },
@@ -192,15 +182,13 @@
                     "additionalProperties": false,
                     "properties": {
                       "bytes": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 268435456,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "count": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 512,
-                        "minimum": 0,
                         "type": "integer"
                       }
                     },
@@ -237,15 +225,11 @@
           "version": {
             "anyOf": [
               {
-                "enum": [
-                  4
-                ],
+                "const": 4,
                 "type": "number"
               },
               {
-                "enum": [
-                  5
-                ],
+                "const": 5,
                 "type": "number"
               }
             ]
@@ -255,15 +239,13 @@
               "additionalProperties": false,
               "properties": {
                 "bytes": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 268435456,
-                  "minimum": 0,
                   "type": "integer"
                 },
                 "count": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 512,
-                  "minimum": 0,
                   "type": "integer"
                 }
               },
@@ -309,21 +291,21 @@
               "additionalProperties": false,
               "properties": {
                 "chunkBytes": {
-                  "exclusiveMinimum": true,
-                  "minimum": 0,
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
                   "type": "integer"
                 },
                 "chunks": {
-                  "exclusiveMinimum": true,
-                  "minimum": 0,
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
                   "type": "integer"
                 },
                 "kind": {
                   "type": "string"
                 },
                 "window": {
-                  "exclusiveMinimum": true,
-                  "minimum": 0,
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
                   "type": "integer"
                 }
               },
@@ -344,11 +326,36 @@
         ],
         "type": "object"
       },
+      "Problem": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "type": "object"
+      },
       "PublishedManifest": {
         "additionalProperties": false,
         "properties": {
           "artifacts": {
             "items": {
+              "additionalProperties": false,
               "properties": {
                 "frame": {
                   "minLength": 1,
@@ -417,13 +424,16 @@
           },
           "createdAt": {
             "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "type": "string"
           },
           "cycle": {
             "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "type": "string"
           },
           "descriptors": {
+            "additionalProperties": false,
             "properties": {
               "attribution": {
                 "maxLength": 2048,
@@ -431,20 +441,27 @@
                 "type": "string"
               },
               "bounds": {
-                "items": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "maximum": 90,
-                      "minimum": -90,
-                      "type": "number"
-                    }
-                  ]
-                },
+                "items": false,
                 "maxItems": 4,
                 "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 90,
+                    "minimum": -90,
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 90,
+                    "minimum": -90,
+                    "type": "number"
+                  }
+                ],
                 "type": "array"
               },
               "coverageDescription": {
@@ -453,6 +470,7 @@
               },
               "layers": {
                 "additionalProperties": {
+                  "additionalProperties": false,
                   "properties": {
                     "definition": {
                       "additionalProperties": {
@@ -481,9 +499,7 @@
                           "type": "string"
                         },
                         "version": {
-                          "enum": [
-                            1
-                          ],
+                          "const": 1,
                           "type": "number"
                         }
                       },
@@ -536,9 +552,7 @@
                       "type": "string"
                     },
                     "kind": {
-                      "enum": [
-                        "scalar"
-                      ],
+                      "const": "scalar",
                       "type": "string"
                     },
                     "label": {
@@ -550,8 +564,10 @@
                       "type": "string"
                     },
                     "noLiftSampleValue": {
-                      "nullable": true,
-                      "type": "number"
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     },
                     "palette": {
                       "enum": [
@@ -615,12 +631,14 @@
                   ],
                   "type": "object"
                 },
+                "propertyNames": {
+                  "type": "string"
+                },
                 "type": "object"
               },
               "maxSampleValues": {
-                "exclusiveMinimum": true,
+                "exclusiveMinimum": 0,
                 "maximum": 256,
-                "minimum": 0,
                 "type": "integer"
               },
               "methods": {
@@ -700,6 +718,10 @@
                         ],
                         "type": "object"
                       },
+                      "propertyNames": {
+                        "pattern": "^[a-z][A-Za-z0-9_-]{0,63}$",
+                        "type": "string"
+                      },
                       "type": "object"
                     },
                     "outputs": {
@@ -714,6 +736,10 @@
                     "parameters": {
                       "additionalProperties": {
                         "type": "number"
+                      },
+                      "propertyNames": {
+                        "pattern": "^[a-z][A-Za-z0-9_]{0,63}$",
+                        "type": "string"
                       },
                       "type": "object"
                     },
@@ -746,10 +772,15 @@
                   ],
                   "type": "object"
                 },
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9._-]{0,127}$",
+                  "type": "string"
+                },
                 "type": "object"
               },
               "palettes": {
                 "items": {
+                  "additionalProperties": false,
                   "properties": {
                     "colors": {
                       "items": {
@@ -818,10 +849,12 @@
           },
           "expiresAt": {
             "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "type": "string"
           },
           "frames": {
             "items": {
+              "additionalProperties": false,
               "properties": {
                 "id": {
                   "minLength": 1,
@@ -829,14 +862,17 @@
                 },
                 "intervalEnd": {
                   "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                   "type": "string"
                 },
                 "intervalStart": {
                   "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                   "type": "string"
                 },
                 "validTime": {
                   "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                   "type": "string"
                 }
               },
@@ -892,9 +928,8 @@
             "additionalProperties": false,
             "properties": {
               "bytes": {
-                "exclusiveMinimum": true,
+                "exclusiveMinimum": 0,
                 "maximum": 1048576,
-                "minimum": 0,
                 "type": "integer"
               },
               "sha256": {
@@ -909,12 +944,12 @@
             "type": "object"
           },
           "mapFrameCount": {
-            "exclusiveMinimum": true,
+            "exclusiveMinimum": 0,
             "maximum": 9007199254740991,
-            "minimum": 0,
             "type": "integer"
           },
           "method": {
+            "additionalProperties": false,
             "properties": {
               "hash": {
                 "pattern": "^[a-f0-9]{64}$",
@@ -932,8 +967,9 @@
             "type": "object"
           },
           "metrics": {
-            "additionalProperties": {
-              "nullable": true
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
             },
             "type": "object"
           },
@@ -950,6 +986,7 @@
             "type": "array"
           },
           "recipe": {
+            "additionalProperties": false,
             "properties": {
               "hash": {
                 "pattern": "^[a-f0-9]{64}$",
@@ -965,6 +1002,7 @@
                 "type": "string"
               },
               "source": {
+                "additionalProperties": false,
                 "properties": {
                   "configurationId": {
                     "minLength": 1,
@@ -1006,9 +1044,7 @@
             "type": "object"
           },
           "source": {
-            "additionalProperties": {
-              "nullable": true
-            },
+            "additionalProperties": {},
             "properties": {
               "provenanceKey": {
                 "minLength": 1,
@@ -1071,6 +1107,7 @@
                 "grid": {
                   "oneOf": [
                     {
+                      "additionalProperties": false,
                       "properties": {
                         "dx": {
                           "type": "number"
@@ -1079,20 +1116,16 @@
                           "type": "number"
                         },
                         "earthRadiusM": {
-                          "exclusiveMinimum": true,
-                          "minimum": 0,
+                          "exclusiveMinimum": 0,
                           "type": "number"
                         },
                         "height": {
-                          "exclusiveMinimum": true,
+                          "exclusiveMinimum": 0,
                           "maximum": 2147483647,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "kind": {
-                          "enum": [
-                            "regular-latlon"
-                          ],
+                          "const": "regular-latlon",
                           "type": "string"
                         },
                         "lat0": {
@@ -1104,9 +1137,8 @@
                           "type": "number"
                         },
                         "width": {
-                          "exclusiveMinimum": true,
+                          "exclusiveMinimum": 0,
                           "maximum": 2147483647,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "wrapLongitude": {
@@ -1127,6 +1159,7 @@
                       "type": "object"
                     },
                     {
+                      "additionalProperties": false,
                       "properties": {
                         "centralMeridianDeg": {
                           "maximum": 180,
@@ -1140,53 +1173,40 @@
                           "type": "number"
                         },
                         "earthRadiusM": {
-                          "exclusiveMinimum": true,
-                          "minimum": 0,
+                          "exclusiveMinimum": 0,
                           "type": "number"
                         },
                         "height": {
-                          "exclusiveMinimum": true,
+                          "exclusiveMinimum": 0,
                           "maximum": 2147483647,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "kind": {
-                          "enum": [
-                            "lambert-conformal"
-                          ],
+                          "const": "lambert-conformal",
                           "type": "string"
                         },
                         "latitudeOfOriginDeg": {
-                          "exclusiveMaximum": true,
-                          "exclusiveMinimum": true,
-                          "maximum": 90,
-                          "minimum": -90,
+                          "exclusiveMaximum": 90,
+                          "exclusiveMinimum": -90,
                           "type": "number"
                         },
                         "standardParallel1Deg": {
-                          "exclusiveMaximum": true,
-                          "exclusiveMinimum": true,
-                          "maximum": 90,
-                          "minimum": -90,
+                          "exclusiveMaximum": 90,
+                          "exclusiveMinimum": -90,
                           "type": "number"
                         },
                         "standardParallel2Deg": {
-                          "exclusiveMaximum": true,
-                          "exclusiveMinimum": true,
-                          "maximum": 90,
-                          "minimum": -90,
+                          "exclusiveMaximum": 90,
+                          "exclusiveMinimum": -90,
                           "type": "number"
                         },
                         "width": {
-                          "exclusiveMinimum": true,
+                          "exclusiveMinimum": 0,
                           "maximum": 2147483647,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "wrapLongitude": {
-                          "enum": [
-                            false
-                          ],
+                          "const": false,
                           "type": "boolean"
                         },
                         "x0M": {
@@ -1214,32 +1234,27 @@
                       "type": "object"
                     },
                     {
+                      "additionalProperties": false,
                       "properties": {
                         "dx": {
-                          "exclusiveMinimum": true,
-                          "minimum": 0,
+                          "exclusiveMinimum": 0,
                           "type": "number"
                         },
                         "dy": {
-                          "exclusiveMinimum": true,
-                          "minimum": 0,
+                          "exclusiveMinimum": 0,
                           "type": "number"
                         },
                         "earthRadiusM": {
-                          "exclusiveMinimum": true,
-                          "minimum": 0,
+                          "exclusiveMinimum": 0,
                           "type": "number"
                         },
                         "height": {
-                          "exclusiveMinimum": true,
+                          "exclusiveMinimum": 0,
                           "maximum": 2147483647,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "kind": {
-                          "enum": [
-                            "rotated-latlon"
-                          ],
+                          "const": "rotated-latlon",
                           "type": "string"
                         },
                         "lat0": {
@@ -1253,10 +1268,8 @@
                           "type": "number"
                         },
                         "southPoleLatDeg": {
-                          "exclusiveMaximum": true,
-                          "exclusiveMinimum": true,
-                          "maximum": 90,
-                          "minimum": -90,
+                          "exclusiveMaximum": 90,
+                          "exclusiveMinimum": -90,
                           "type": "number"
                         },
                         "southPoleLonDeg": {
@@ -1265,15 +1278,12 @@
                           "type": "number"
                         },
                         "width": {
-                          "exclusiveMinimum": true,
+                          "exclusiveMinimum": 0,
                           "maximum": 2147483647,
-                          "minimum": 0,
                           "type": "integer"
                         },
                         "wrapLongitude": {
-                          "enum": [
-                            false
-                          ],
+                          "const": false,
                           "type": "boolean"
                         }
                       },
@@ -1349,15 +1359,12 @@
                   "additionalProperties": false,
                   "properties": {
                     "blockCount": {
-                      "exclusiveMinimum": true,
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     },
                     "blockSize": {
-                      "enum": [
-                        16
-                      ],
+                      "const": 16,
                       "type": "number"
                     },
                     "coverageHash": {
@@ -1365,9 +1372,7 @@
                       "type": "string"
                     },
                     "format": {
-                      "enum": [
-                        "native-column-profile-v1"
-                      ],
+                      "const": "native-column-profile-v1",
                       "type": "string"
                     },
                     "groups": {
@@ -1380,9 +1385,8 @@
                             "type": "integer"
                           },
                           "frameCount": {
-                            "exclusiveMinimum": true,
+                            "exclusiveMinimum": 0,
                             "maximum": 9007199254740991,
-                            "minimum": 0,
                             "type": "integer"
                           },
                           "shards": {
@@ -1390,15 +1394,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "blockCount": {
-                                  "exclusiveMinimum": true,
+                                  "exclusiveMinimum": 0,
                                   "maximum": 9007199254740991,
-                                  "minimum": 0,
                                   "type": "integer"
                                 },
                                 "bytes": {
-                                  "exclusiveMinimum": true,
+                                  "exclusiveMinimum": 0,
                                   "maximum": 67108864,
-                                  "minimum": 0,
                                   "type": "integer"
                                 },
                                 "firstBlock": {
@@ -1415,9 +1417,8 @@
                                   "type": "string"
                                 },
                                 "storedCells": {
-                                  "exclusiveMinimum": true,
+                                  "exclusiveMinimum": 0,
                                   "maximum": 9007199254740991,
-                                  "minimum": 0,
                                   "type": "integer"
                                 }
                               },
@@ -1448,21 +1449,18 @@
                       "type": "array"
                     },
                     "levelCount": {
-                      "exclusiveMinimum": true,
+                      "exclusiveMinimum": 0,
                       "maximum": 256,
-                      "minimum": 0,
                       "type": "integer"
                     },
                     "recordBytes": {
-                      "exclusiveMinimum": true,
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     },
                     "storedCells": {
-                      "exclusiveMinimum": true,
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     }
                   },
@@ -1482,27 +1480,21 @@
                   "additionalProperties": false,
                   "properties": {
                     "blockCount": {
-                      "exclusiveMinimum": true,
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     },
                     "blockSize": {
-                      "enum": [
-                        16
-                      ],
+                      "const": 16,
                       "type": "number"
                     },
                     "channelCount": {
-                      "exclusiveMinimum": true,
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     },
                     "channelOrder": {
-                      "enum": [
-                        "frame-then-layer"
-                      ],
+                      "const": "frame-then-layer",
                       "type": "string"
                     },
                     "coverageHash": {
@@ -1510,9 +1502,7 @@
                       "type": "string"
                     },
                     "format": {
-                      "enum": [
-                        "frame-group-block-shards-v1"
-                      ],
+                      "const": "frame-group-block-shards-v1",
                       "type": "string"
                     },
                     "shards": {
@@ -1520,9 +1510,8 @@
                         "additionalProperties": false,
                         "properties": {
                           "blockCount": {
-                            "exclusiveMinimum": true,
+                            "exclusiveMinimum": 0,
                             "maximum": 9007199254740991,
-                            "minimum": 0,
                             "type": "integer"
                           },
                           "blockShard": {
@@ -1531,9 +1520,8 @@
                             "type": "integer"
                           },
                           "bytes": {
-                            "exclusiveMinimum": true,
+                            "exclusiveMinimum": 0,
                             "maximum": 67108864,
-                            "minimum": 0,
                             "type": "integer"
                           },
                           "firstBlock": {
@@ -1547,9 +1535,8 @@
                             "type": "integer"
                           },
                           "frameCount": {
-                            "exclusiveMinimum": true,
+                            "exclusiveMinimum": 0,
                             "maximum": 9007199254740991,
-                            "minimum": 0,
                             "type": "integer"
                           },
                           "group": {
@@ -1566,9 +1553,8 @@
                             "type": "string"
                           },
                           "storedCells": {
-                            "exclusiveMinimum": true,
+                            "exclusiveMinimum": 0,
                             "maximum": 9007199254740991,
-                            "minimum": 0,
                             "type": "integer"
                           }
                         },
@@ -1591,9 +1577,8 @@
                       "type": "array"
                     },
                     "storedCells": {
-                      "exclusiveMinimum": true,
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     }
                   },
@@ -1629,9 +1614,7 @@
                       "type": "string"
                     },
                     "layoutVersion": {
-                      "enum": [
-                        1
-                      ],
+                      "const": 1,
                       "type": "number"
                     },
                     "sha256": {
@@ -1678,20 +1661,14 @@
             "type": "array"
           },
           "tool": {
-            "additionalProperties": {
-              "nullable": true
-            },
+            "additionalProperties": {},
             "properties": {
               "profileDewpointReference": {
-                "enum": [
-                  "liquid-vapor-pressure"
-                ],
+                "const": "liquid-vapor-pressure",
                 "type": "string"
               },
               "useStoredMslNoLift": {
-                "enum": [
-                  true
-                ],
+                "const": true,
                 "type": "boolean"
               }
             },
@@ -1701,9 +1678,7 @@
             "type": "object"
           },
           "version": {
-            "enum": [
-              5
-            ],
+            "const": 5,
             "type": "number"
           }
         },
@@ -1769,9 +1744,8 @@
                   "type": "integer"
                 },
                 "scale": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 1000000,
-                  "minimum": 0,
                   "type": "number"
                 },
                 "shards": {
@@ -1779,15 +1753,13 @@
                     "additionalProperties": false,
                     "properties": {
                       "bytes": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 268435456,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "count": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 512,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "indexSha256": {
@@ -1829,15 +1801,13 @@
               "additionalProperties": false,
               "properties": {
                 "bytes": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 268435456,
-                  "minimum": 0,
                   "type": "integer"
                 },
                 "count": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 512,
-                  "minimum": 0,
                   "type": "integer"
                 },
                 "indexSha256": {
@@ -1867,9 +1837,7 @@
             "type": "string"
           },
           "fineTileSize": {
-            "enum": [
-              64
-            ],
+            "const": 64,
             "type": "number"
           },
           "frame": {
@@ -1894,15 +1862,13 @@
                     "additionalProperties": false,
                     "properties": {
                       "bytes": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 268435456,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "count": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 512,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "indexSha256": {
@@ -1951,15 +1917,13 @@
                     "additionalProperties": false,
                     "properties": {
                       "bytes": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 268435456,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "count": {
-                        "exclusiveMinimum": true,
+                        "exclusiveMinimum": 0,
                         "maximum": 512,
-                        "minimum": 0,
                         "type": "integer"
                       },
                       "indexSha256": {
@@ -2006,15 +1970,11 @@
           "version": {
             "anyOf": [
               {
-                "enum": [
-                  4
-                ],
+                "const": 4,
                 "type": "number"
               },
               {
-                "enum": [
-                  5
-                ],
+                "const": 5,
                 "type": "number"
               }
             ]
@@ -2024,15 +1984,13 @@
               "additionalProperties": false,
               "properties": {
                 "bytes": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 268435456,
-                  "minimum": 0,
                   "type": "integer"
                 },
                 "count": {
-                  "exclusiveMinimum": true,
+                  "exclusiveMinimum": 0,
                   "maximum": 512,
-                  "minimum": 0,
                   "type": "integer"
                 },
                 "indexSha256": {
@@ -2098,6 +2056,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": false,
                   "properties": {
                     "capabilities": {
                       "items": {
@@ -2113,6 +2072,9 @@
                     },
                     "readers": {
                       "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
                         "type": "string"
                       },
                       "type": "object"
@@ -2131,27 +2093,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2161,27 +2103,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2191,27 +2113,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2221,27 +2123,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2251,27 +2133,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2379,27 +2241,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2409,27 +2251,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2439,27 +2261,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2469,27 +2271,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2499,27 +2281,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2535,6 +2297,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": false,
                   "properties": {
                     "deploymentId": {
                       "maxLength": 128,
@@ -2542,6 +2305,7 @@
                     },
                     "models": {
                       "items": {
+                        "additionalProperties": false,
                         "properties": {
                           "ageSeconds": {
                             "type": "number"
@@ -2550,22 +2314,31 @@
                             "type": "boolean"
                           },
                           "bounds": {
-                            "items": {
-                              "anyOf": [
-                                {
-                                  "maximum": 180,
-                                  "minimum": -180,
-                                  "type": "number"
-                                },
-                                {
-                                  "maximum": 90,
-                                  "minimum": -90,
-                                  "type": "number"
-                                }
-                              ]
-                            },
+                            "items": false,
                             "maxItems": 4,
                             "minItems": 4,
+                            "prefixItems": [
+                              {
+                                "maximum": 180,
+                                "minimum": -180,
+                                "type": "number"
+                              },
+                              {
+                                "maximum": 90,
+                                "minimum": -90,
+                                "type": "number"
+                              },
+                              {
+                                "maximum": 180,
+                                "minimum": -180,
+                                "type": "number"
+                              },
+                              {
+                                "maximum": 90,
+                                "minimum": -90,
+                                "type": "number"
+                              }
+                            ],
                             "type": "array"
                           },
                           "cycle": {
@@ -2578,6 +2351,7 @@
                             "type": "string"
                           },
                           "freshness": {
+                            "additionalProperties": false,
                             "properties": {
                               "ageSeconds": {
                                 "type": "number"
@@ -2624,8 +2398,8 @@
                             "type": "string"
                           },
                           "nominalDxMeters": {
-                            "exclusiveMinimum": true,
-                            "minimum": 0,
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
                             "type": "integer"
                           },
                           "surfaces": {
@@ -2750,27 +2524,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2780,27 +2534,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2810,27 +2544,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2840,27 +2554,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2870,27 +2564,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2956,27 +2630,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -2986,27 +2640,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3016,27 +2650,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3046,27 +2660,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3076,27 +2670,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3135,8 +2709,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": false,
                   "properties": {
                     "freshness": {
+                      "additionalProperties": false,
                       "properties": {
                         "ageSeconds": {
                           "type": "number"
@@ -3173,6 +2749,7 @@
                       "$ref": "#/components/schemas/PublishedManifest"
                     },
                     "pointer": {
+                      "additionalProperties": false,
                       "properties": {
                         "latestBuildId": {
                           "minLength": 1,
@@ -3184,6 +2761,7 @@
                         },
                         "retained": {
                           "items": {
+                            "additionalProperties": false,
                             "properties": {
                               "buildId": {
                                 "minLength": 1,
@@ -3191,10 +2769,12 @@
                               },
                               "cycle": {
                                 "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                                 "type": "string"
                               },
                               "expiresAt": {
                                 "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                                 "type": "string"
                               },
                               "manifestKey": {
@@ -3215,9 +2795,7 @@
                           "type": "array"
                         },
                         "version": {
-                          "enum": [
-                            1
-                          ],
+                          "const": 1,
                           "type": "number"
                         }
                       },
@@ -3231,6 +2809,9 @@
                     },
                     "templates": {
                       "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
                         "type": "string"
                       },
                       "type": "object"
@@ -3250,27 +2831,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3280,27 +2841,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3310,27 +2851,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3340,27 +2861,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3370,27 +2871,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3418,12 +2899,14 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": false,
                   "properties": {
                     "model": {
                       "type": "string"
                     },
                     "retained": {
                       "items": {
+                        "additionalProperties": false,
                         "properties": {
                           "buildId": {
                             "minLength": 1,
@@ -3431,10 +2914,12 @@
                           },
                           "cycle": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           },
                           "expiresAt": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           },
                           "manifestKey": {
@@ -3469,27 +2954,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3499,27 +2964,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3529,27 +2974,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3559,27 +2984,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3589,27 +2994,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3657,27 +3042,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3687,27 +3052,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3717,27 +3062,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3747,27 +3072,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3777,27 +3082,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3845,27 +3130,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3875,27 +3140,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3905,27 +3150,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3935,27 +3160,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -3965,27 +3170,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4043,27 +3228,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4073,27 +3238,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4103,27 +3248,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4133,27 +3258,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4163,27 +3268,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4250,27 +3335,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4280,27 +3345,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4310,27 +3355,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4340,27 +3365,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4370,27 +3375,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4469,27 +3454,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4499,27 +3464,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4529,27 +3474,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4559,27 +3484,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4589,27 +3494,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4667,6 +3552,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": false,
                   "properties": {
                     "bounds": {
                       "items": {
@@ -4684,9 +3570,7 @@
                       "type": "string"
                     },
                     "tilejson": {
-                      "enum": [
-                        "3.0.0"
-                      ],
+                      "const": "3.0.0",
                       "type": "string"
                     },
                     "tiles": {
@@ -4714,27 +3598,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4744,27 +3608,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4774,27 +3618,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4804,27 +3628,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4834,27 +3638,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -4930,125 +3714,172 @@
                       "type": "string"
                     },
                     "cell": {
-                      "additionalProperties": false,
-                      "nullable": true,
-                      "properties": {
-                        "index": {
-                          "minimum": 0,
-                          "type": "integer"
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "index": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lat": {
+                              "maximum": 90,
+                              "minimum": -90,
+                              "type": "number"
+                            },
+                            "lon": {
+                              "maximum": 180,
+                              "minimum": -180,
+                              "type": "number"
+                            },
+                            "surfaceId": {
+                              "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "index",
+                            "lat",
+                            "lon",
+                            "surfaceId"
+                          ],
+                          "type": "object"
                         },
-                        "lat": {
-                          "maximum": 90,
-                          "minimum": -90,
-                          "type": "number"
-                        },
-                        "lon": {
-                          "maximum": 180,
-                          "minimum": -180,
-                          "type": "number"
-                        },
-                        "surfaceId": {
-                          "pattern": "^[a-z][a-z0-9-]{0,63}$",
-                          "type": "string"
+                        {
+                          "type": "null"
                         }
-                      },
-                      "required": [
-                        "index",
-                        "lat",
-                        "lon",
-                        "surfaceId"
-                      ],
-                      "type": "object"
+                      ]
                     },
                     "createdAt": {
                       "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                       "type": "string"
                     },
                     "cycle": {
                       "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                       "type": "string"
                     },
                     "expiresAt": {
                       "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                       "type": "string"
                     },
                     "frames": {
                       "items": {
+                        "additionalProperties": false,
                         "properties": {
                           "derived": {
                             "additionalProperties": false,
                             "properties": {
                               "blMeanWindDirDeg": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "blMeanWindSpeedMps": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "blTopWindDirDeg": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "blTopWindSpeedMps": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "blWindShearMps": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "buoyancyShearRatio": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "cloudCapped": {
-                                "nullable": true,
-                                "type": "boolean"
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
                               },
                               "cuPotentialM": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "cumulus": {
-                                "nullable": true,
-                                "type": "boolean"
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
                               },
                               "dryHcritM": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "effectiveCloudLimitM": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "hcritWxtoflyM": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "mixedLayerLclM": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "odPotentialM": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "overdeveloped": {
-                                "nullable": true,
-                                "type": "boolean"
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
                               },
                               "usableLiftTopV2M": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "wind10mDirDeg": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "wind10mSpeedMps": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
@@ -5079,10 +3910,12 @@
                           },
                           "intervalEnd": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           },
                           "intervalStart": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           },
                           "layers": {
@@ -5104,6 +3937,8 @@
                                   "type": "string"
                                 },
                                 "support": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
                                   "type": "integer"
                                 },
                                 "surfaceId": {
@@ -5111,8 +3946,10 @@
                                   "type": "string"
                                 },
                                 "value": {
-                                  "nullable": true,
-                                  "type": "number"
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -5124,6 +3961,9 @@
                               ],
                               "type": "object"
                             },
+                            "propertyNames": {
+                              "type": "string"
+                            },
                             "type": "object"
                           },
                           "profile": {
@@ -5134,34 +3974,51 @@
                                   "additionalProperties": false,
                                   "properties": {
                                     "dewPointC": {
-                                      "nullable": true,
-                                      "type": "number"
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
                                     },
                                     "heightM": {
-                                      "nullable": true,
-                                      "type": "number"
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
                                     },
                                     "omegaPaS": {
-                                      "nullable": true,
-                                      "type": "number"
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
                                     },
                                     "pressureHpa": {
-                                      "exclusiveMinimum": true,
-                                      "minimum": 0,
-                                      "nullable": true,
-                                      "type": "number"
+                                      "anyOf": [
+                                        {
+                                          "exclusiveMinimum": 0,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     },
                                     "temperatureC": {
-                                      "nullable": true,
-                                      "type": "number"
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
                                     },
                                     "uWindMps": {
-                                      "nullable": true,
-                                      "type": "number"
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
                                     },
                                     "vWindMps": {
-                                      "nullable": true,
-                                      "type": "number"
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -5179,8 +4036,10 @@
                                 "type": "array"
                               },
                               "modelTerrainM": {
-                                "nullable": true,
-                                "type": "number"
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               },
                               "status": {
                                 "enum": [
@@ -5191,10 +4050,15 @@
                                 "type": "string"
                               },
                               "surfacePressureHpa": {
-                                "exclusiveMinimum": true,
-                                "minimum": 0,
-                                "nullable": true,
-                                "type": "number"
+                                "anyOf": [
+                                  {
+                                    "exclusiveMinimum": 0,
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -5207,6 +4071,7 @@
                           },
                           "validTime": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           }
                         },
@@ -5236,6 +4101,7 @@
                       "type": "number"
                     },
                     "method": {
+                      "additionalProperties": false,
                       "properties": {
                         "hash": {
                           "pattern": "^[a-f0-9]{64}$",
@@ -5257,9 +4123,7 @@
                       "type": "string"
                     },
                     "source": {
-                      "additionalProperties": {
-                        "nullable": true
-                      },
+                      "additionalProperties": {},
                       "properties": {
                         "provenanceKey": {
                           "minLength": 1,
@@ -5282,9 +4146,7 @@
                       "type": "object"
                     },
                     "version": {
-                      "enum": [
-                        1
-                      ],
+                      "const": 1,
                       "type": "number"
                     }
                   },
@@ -5312,27 +4174,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5342,27 +4184,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5372,27 +4194,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5402,27 +4204,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5432,27 +4214,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5510,6 +4272,7 @@
                         },
                         "cycle": {
                           "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                           "type": "string"
                         },
                         "frames": {
@@ -5517,9 +4280,8 @@
                             "additionalProperties": false,
                             "properties": {
                               "bytes": {
-                                "exclusiveMinimum": true,
+                                "exclusiveMinimum": 0,
                                 "maximum": 4194304,
-                                "minimum": 0,
                                 "type": "integer"
                               },
                               "frame": {
@@ -5527,8 +4289,8 @@
                                 "type": "string"
                               },
                               "hour": {
-                                "exclusiveMinimum": true,
-                                "minimum": 0,
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
                                 "type": "integer"
                               },
                               "key": {
@@ -5567,9 +4329,7 @@
                           "type": "string"
                         },
                         "version": {
-                          "enum": [
-                            2
-                          ],
+                          "const": 2,
                           "type": "number"
                         }
                       },
@@ -5591,9 +4351,11 @@
                         },
                         "cycle": {
                           "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                           "type": "string"
                         },
                         "frame": {
+                          "additionalProperties": false,
                           "properties": {
                             "id": {
                               "minLength": 1,
@@ -5601,14 +4363,17 @@
                             },
                             "intervalEnd": {
                               "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                               "type": "string"
                             },
                             "intervalStart": {
                               "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                               "type": "string"
                             },
                             "validTime": {
                               "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                               "type": "string"
                             }
                           },
@@ -5621,24 +4386,18 @@
                           "type": "object"
                         },
                         "hour": {
-                          "exclusiveMinimum": true,
-                          "minimum": 0,
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
                           "type": "integer"
                         },
-                        "intervals": {
-                          "nullable": true
-                        },
+                        "intervals": {},
                         "model": {
                           "pattern": "^[a-z][a-z0-9-]{0,63}$",
                           "type": "string"
                         },
-                        "receipt": {
-                          "nullable": true
-                        },
+                        "receipt": {},
                         "version": {
-                          "enum": [
-                            1
-                          ],
+                          "const": 1,
                           "type": "number"
                         }
                       },
@@ -5648,7 +4407,9 @@
                         "buildId",
                         "cycle",
                         "frame",
-                        "hour"
+                        "hour",
+                        "intervals",
+                        "receipt"
                       ],
                       "type": "object"
                     }
@@ -5662,27 +4423,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5692,27 +4433,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5722,27 +4443,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5752,27 +4453,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5782,27 +4463,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5866,27 +4527,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5896,27 +4537,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5926,27 +4547,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5956,27 +4557,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -5986,27 +4567,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6070,27 +4631,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6100,27 +4641,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6130,27 +4651,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6160,27 +4661,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6190,27 +4671,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6290,6 +4751,7 @@
                     },
                     "frames": {
                       "items": {
+                        "additionalProperties": false,
                         "properties": {
                           "id": {
                             "minLength": 1,
@@ -6297,10 +4759,12 @@
                           },
                           "intervalEnd": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           },
                           "intervalStart": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           },
                           "layers": {
@@ -6322,6 +4786,8 @@
                                   "type": "string"
                                 },
                                 "support": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
                                   "type": "integer"
                                 },
                                 "surfaceId": {
@@ -6329,8 +4795,10 @@
                                   "type": "string"
                                 },
                                 "value": {
-                                  "nullable": true,
-                                  "type": "number"
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -6342,10 +4810,14 @@
                               ],
                               "type": "object"
                             },
+                            "propertyNames": {
+                              "type": "string"
+                            },
                             "type": "object"
                           },
                           "validTime": {
                             "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           }
                         },
@@ -6367,6 +4839,7 @@
                       "type": "number"
                     },
                     "method": {
+                      "additionalProperties": false,
                       "properties": {
                         "hash": {
                           "pattern": "^[a-f0-9]{64}$",
@@ -6387,9 +4860,7 @@
                       "type": "string"
                     },
                     "source": {
-                      "additionalProperties": {
-                        "nullable": true
-                      },
+                      "additionalProperties": {},
                       "properties": {
                         "provenanceKey": {
                           "minLength": 1,
@@ -6510,9 +4981,7 @@
                       "type": "array"
                     },
                     "version": {
-                      "enum": [
-                        5
-                      ],
+                      "const": 5,
                       "type": "number"
                     }
                   },
@@ -6538,27 +5007,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6568,27 +5017,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6598,27 +5027,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6628,27 +5037,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6658,27 +5047,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -6747,6 +5116,7 @@
                     },
                     "expiresAt": {
                       "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                       "type": "string"
                     },
                     "model": {
@@ -6773,6 +5143,7 @@
                               },
                               "frames": {
                                 "items": {
+                                  "additionalProperties": false,
                                   "properties": {
                                     "id": {
                                       "minLength": 1,
@@ -6780,10 +5151,12 @@
                                     },
                                     "intervalEnd": {
                                       "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                                       "type": "string"
                                     },
                                     "intervalStart": {
                                       "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                                       "type": "string"
                                     },
                                     "layers": {
@@ -6805,6 +5178,8 @@
                                             "type": "string"
                                           },
                                           "support": {
+                                            "maximum": 9007199254740991,
+                                            "minimum": -9007199254740991,
                                             "type": "integer"
                                           },
                                           "surfaceId": {
@@ -6812,8 +5187,10 @@
                                             "type": "string"
                                           },
                                           "value": {
-                                            "nullable": true,
-                                            "type": "number"
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -6825,10 +5202,14 @@
                                         ],
                                         "type": "object"
                                       },
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
                                       "type": "object"
                                     },
                                     "validTime": {
                                       "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                                       "type": "string"
                                     }
                                   },
@@ -6850,6 +5231,7 @@
                                 "type": "number"
                               },
                               "method": {
+                                "additionalProperties": false,
                                 "properties": {
                                   "hash": {
                                     "pattern": "^[a-f0-9]{64}$",
@@ -6870,9 +5252,7 @@
                                 "type": "string"
                               },
                               "source": {
-                                "additionalProperties": {
-                                  "nullable": true
-                                },
+                                "additionalProperties": {},
                                 "properties": {
                                   "provenanceKey": {
                                     "minLength": 1,
@@ -6993,9 +5373,7 @@
                                 "type": "array"
                               },
                               "version": {
-                                "enum": [
-                                  5
-                                ],
+                                "const": 5,
                                 "type": "number"
                               }
                             },
@@ -7025,9 +5403,7 @@
                       "type": "array"
                     },
                     "version": {
-                      "enum": [
-                        1
-                      ],
+                      "const": 1,
                       "type": "number"
                     }
                   },
@@ -7048,27 +5424,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7078,27 +5434,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7108,27 +5444,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7138,27 +5454,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7168,27 +5464,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7236,27 +5512,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7266,27 +5522,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7296,27 +5532,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7326,27 +5542,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7356,27 +5552,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7433,27 +5609,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7463,27 +5619,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7493,27 +5629,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7523,27 +5639,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7553,27 +5649,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7601,6 +5677,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": false,
                   "properties": {
                     "colors": {
                       "items": {
@@ -7659,27 +5736,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7689,27 +5746,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7719,27 +5756,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7749,27 +5766,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7779,27 +5776,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7837,27 +5814,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7867,27 +5824,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7897,27 +5834,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7927,27 +5844,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -7957,27 +5854,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "properties": {
-                    "detail": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "title",
-                    "status",
-                    "detail"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },

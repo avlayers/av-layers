@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import configuration from '../config/models.json' with { type: 'json' };
 import { MAX_SAMPLE_VALUES } from './format.js';
 import { defineProduct, parallelismSchema, type ModelDefinition } from './product.js';

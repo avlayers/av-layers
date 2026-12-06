@@ -1,6 +1,6 @@
 import { getBit } from './bits.js';
 export { getBit, setBit } from './bits.js';
-import { z } from 'zod';
+import * as z from 'zod';
 import { gridSchema } from './grid-schema.js';
 import type { Grid } from './geometry.js';
 import type { CoverageMask } from './coverage-query.js';
