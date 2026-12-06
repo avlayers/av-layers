@@ -26,7 +26,7 @@ import {
   type ModelId,
   type ModelPointer } from '@av/contracts';
 import { serveSample, serveSamples } from './sample';
-import { serveRoutePack } from './route-pack';
+import { serveRoutePack, serveRoutePacks } from './route-pack';
 import { serveProfile } from './profile';
 import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
@@ -114,7 +114,7 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   if (!allowed.success) fail(429, 'rate-limit-exceeded', `${kind} request rate exceeded`);
   await next();
 };
-for (const path of ['sample', 'samples', 'profile', 'route-pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
+for (const path of ['sample', 'samples', 'profile', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
 for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 const problemSchema = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() });
@@ -567,6 +567,23 @@ app.get('/v1/models/:model/runs/:buildId/route-pack', async c => {
   const url = new URL(c.req.url);
   query(url, ['block', 'day']);
   return serveRoutePack(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
+});
+
+app.openAPIRegistry.registerPath(
+  createRoute({
+    method: 'get',
+    path: '/v1/models/{model}/runs/{buildId}/route-packs',
+    request: { params: z.object({ model: param, buildId: param }), query: z.object({ blocks: z.string(), day: z.string() }) },
+    responses: {
+      200: { description: 'The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`', content: { 'application/octet-stream': { schema: z.string() } } },
+      ...problemResponses
+    }
+  })
+);
+app.get('/v1/models/:model/runs/:buildId/route-packs', async c => {
+  const url = new URL(c.req.url);
+  query(url, ['blocks', 'day']);
+  return serveRoutePacks(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
 });
 
 registerJsonRoute(
