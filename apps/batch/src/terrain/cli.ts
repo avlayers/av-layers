@@ -106,7 +106,7 @@ export async function runTerrain(args = process.argv.slice(2)): Promise<void> {
       const result = { dataId: catalog.dataId, bounds: numbers, windows, metrics: reader.stats() };
       await writeJson(values.out, result);
       console.log(JSON.stringify(result));
-    } finally { await reader.close(); }
+    } finally { reader.close(); }
   } finally { process.off('SIGINT', stop); process.off('SIGTERM', stop); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

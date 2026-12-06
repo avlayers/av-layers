@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import type { ArrayMetadata } from 'zarrita';
 import { modelIdSchema, type ModelDefinition } from '@av/contracts';
 import { assertWrfWeatherDefinitions } from '@av/forecast/direct-scalars';

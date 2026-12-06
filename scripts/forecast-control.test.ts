@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES } from '@av/contracts';
 import { expect, it, vi } from 'vitest';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from '../apps/batch/src/capacity.js';
-import { putImmutableReceipt, type ObjectReceipt } from '../apps/batch/src/immutable-upload.js';
+import { writeImmutable, type ObjectReceipt } from '../apps/batch/src/immutable-upload.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
@@ -77,10 +77,10 @@ function payloadReceipt(plan: BuildPlan, objects: readonly ObjectReceipt[]) {
 async function payloadFixture() {
   const store = new ControlStorage(), signal = new AbortController().signal, plan = testPlan([[1]]);
   const prefix = `builds/${plan.model}/${plan.buildId}`;
-  const objects = [await putImmutableReceipt(store, `${prefix}/usable-lift-agl/f001.pmtiles`, Uint8Array.of(1, 2), 'application/octet-stream', signal),
-    await putImmutableReceipt(store, `${prefix}/provenance/f001.json`, Buffer.from('{"ok":true}'), 'application/json', signal)];
+  const objects = [await writeImmutable(store, `${prefix}/usable-lift-agl/f001.pmtiles`, Uint8Array.of(1, 2), { contentType: 'application/octet-stream', signal, requireDigestMetadata: true }),
+    await writeImmutable(store, `${prefix}/provenance/f001.json`, Buffer.from('{"ok":true}'), { contentType: 'application/json', signal, requireDigestMetadata: true })];
   const receipt = payloadReceipt(plan, objects);
-  const seed = (value = receipt) => putImmutableReceipt(store, `${prefix}/_control/shards/0/receipt.json`, Buffer.from(JSON.stringify(value)), 'application/json', signal);
+  const seed = (value = receipt) => writeImmutable(store, `${prefix}/_control/shards/0/receipt.json`, Buffer.from(JSON.stringify(value)), { contentType: 'application/json', signal, requireDigestMetadata: true });
   return { store, plan, objects, receipt, signal, seed };
 }
 
@@ -106,7 +106,7 @@ it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloa
   const { store, plan, receipt, signal, seed } = await payloadFixture();
   const prefix = `builds/${plan.model}/${plan.buildId}/map-data`;
   const numeric = await Promise.all(['f001.json', 'f001/wind/0.idx', 'f001/wind/0.bin'].map((path, i) =>
-    putImmutableReceipt(store, `${prefix}/${path}`, Uint8Array.of(i + 1), 'application/octet-stream', signal)));
+    writeImmutable(store, `${prefix}/${path}`, Uint8Array.of(i + 1), { contentType: 'application/octet-stream', signal, requireDigestMetadata: true })));
   const objects = numeric.map(object => mode === 'missing-etag' ? { ...object, etag: undefined }
     : mode === 'oversize' ? { ...object, bytes: MAX_V5_SHARD_BYTES + 1 } : object);
   const destination = join(root, 'receipt.json');

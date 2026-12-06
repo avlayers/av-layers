@@ -20,7 +20,11 @@
     "terrain": "node --import tsx apps/batch/src/terrain/cli.ts",
     "lint": "eslint . && stylelint \"apps/preview/src/**/*.css\"",
     "knip": "knip --no-progress && knip --production --no-progress",
-    "typecheck": "tsc && tsc -p apps/preview && tsc -p apps/api",
+    "lint:actions": "node scripts/setup-tool.mjs actionlint && .tools/actionlint -shellcheck= -pyflakes=",
+    "typecheck": "pnpm run \"/^typecheck:/\"",
+    "typecheck:root": "tsc",
+    "typecheck:preview": "tsc -p apps/preview",
+    "typecheck:api": "tsc -p apps/api",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "build": "pnpm --parallel --filter @av/preview --filter @av/api build",
@@ -30,7 +34,7 @@
     "sample-preview": "node --import tsx scripts/sample-preview.ts",
     "dev": "node --import tsx scripts/dev-fixture.ts",
     "masks:build": "uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/build_masks.py",
-    "tools:pmtiles": "node scripts/setup-pmtiles.mjs",
+    "tools:pmtiles": "node scripts/setup-tool.mjs pmtiles",
     "docs:generate": "node --import tsx scripts/generate-reference.ts",
     "docs:check": "node --import tsx scripts/generate-reference.ts --check",
     "operations": "node --import tsx scripts/operations.ts",
@@ -43,7 +47,7 @@
     "health": "node --import tsx scripts/monitor-health.ts",
     "sites:build": "node --import tsx scripts/sites.ts",
     "verify": "pnpm run verify:ci && vitest run --project integration",
-    "verify:ci": "node scripts/setup-pmtiles.mjs --check && pnpm run \"/^(lint|typecheck|knip|docs:check|build)$/\" && vitest run --project unit && git diff --check",
+    "verify:ci": "node scripts/setup-tool.mjs pmtiles --check && pnpm run \"/^(lint|lint:actions|typecheck:.+|knip|docs:check|build)$/\" && vitest run --project unit && git diff --check",
     "visual-check": "node --import tsx scripts/visual-check.ts",
     "preview:screens": "node --import tsx scripts/visual-check.ts --screens",
     "api-golden": "node --import tsx scripts/api-golden.ts"
@@ -76,6 +80,7 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "wrangler": "catalog:",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "zod": "catalog:"
   }
 }

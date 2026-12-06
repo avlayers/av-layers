@@ -2,12 +2,11 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LIFT_STEP_RENDER_STYLE, liftRenderStyle, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { LIFT_STEP_RENDER_STYLE, liftRenderStyle, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition, MAX_FORECAST_SHARDS } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild, validateBuild } from './validate.js';
 import { localPath } from './local-file.js';

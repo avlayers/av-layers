@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { gridSchema, sameGrid, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SAMPLE_VALUES, parseBoundedJson, sourceIntervalHours, type ModelDefinition } from '@av/contracts';
 import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { forecastSourcePinSchema, type ForecastSourcePin, type ForecastSourceStore } from '../provider.js';

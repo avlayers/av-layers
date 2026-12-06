@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import type { ObjectStorage } from '../storage.js';
 import { sha256 } from '../local-file.js';
 

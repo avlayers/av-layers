@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCRIPTOR_BYTES, prepareGridGeometry, sameGrid, SAMPLE_BLOCK_SIZE, sparseCoverageDescriptorSchema, type Grid, type SparseCoverage } from '@av/contracts';
 import { writeImmutable } from '../immutable-upload.js';
 import { ASSET_MAX_BYTES, encodeJson, parseJson, TERRAIN_BATCH_POINTS, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';

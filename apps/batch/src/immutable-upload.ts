@@ -76,10 +76,6 @@ export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' |
   return { key, bytes: head.size, sha256: sha, etag: head.etag };
 }
 
-export function putImmutableReceipt(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>, key: string, bytes: Uint8Array, contentType: string, signal?: AbortSignal): Promise<ObjectReceipt> {
-  return writeImmutable(store, key, bytes, { contentType, signal, requireDigestMetadata: true });
-}
-
 /** Reservations include the file and an SDK/transport copy; stop admission and drain on failure. */
 export async function uploadBounded<T extends { size: number }>(items: readonly T[], limitBytes: number, run: (item: T) => Promise<void>, concurrency = MAX_UPLOAD_OPERATIONS): Promise<void> {
   if (!Number.isSafeInteger(limitBytes) || limitBytes < 1) throw new Error('Invalid upload byte budget');

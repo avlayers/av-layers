@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SamplePayload } from './client-types.ts';
+import type { SamplePayload, PinnedBuild } from './client-types.ts';
 import { ApiClient } from './client-api.ts';
 import { fieldSeriesPages } from './client-point.ts';
-import type { PinnedBuild } from './client-types.ts';
 
 describe('field series pages', () => {
   it('pages the frame axis inside the sample budget and preserves order', () => {

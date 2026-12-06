@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { isConvergenceLayer, MAX_GRID_CELLS, regularLatLonGridSchema, rotatedLatLonGridSchema, type ModelDefinition } from '@av/contracts';
 import { AUX_SURFACE_UNITS, AUX_LEVEL_UNITS } from '@av/forecast/inputs';
 import { DEFAULT_NATIVE_MAPPING_DISTANCE_M } from './native-grid.js';

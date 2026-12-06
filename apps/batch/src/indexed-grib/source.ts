@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { isConvergenceLayer, lambertConformalGridSchema, normalizeLon, prepareGridGeometry, regularLatLonGridSchema, validGridCellCount, validLambertProjection, type ModelDefinition } from '@av/contracts';
 import { AUX_SURFACE_UNITS, AUX_LEVEL_UNITS } from '@av/forecast/inputs';
 import { assertIndexedWeatherBindings, requiredAuxiliaryFields, selectConfiguredFields, type AuxiliaryRequirements } from '@av/forecast/direct-scalars';

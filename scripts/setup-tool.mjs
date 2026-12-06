@@ -1,3 +1,5 @@
+// Install a pinned binary into .tools after checking its archive sha256 and its reported version.
+// Usage: node scripts/setup-tool.mjs pmtiles|actionlint [--check] [--force]
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,14 +7,20 @@ import { basename, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pmtiles from '../apps/batch/pmtiles.json' with { type: 'json' };
+import actionlint from './actionlint.json' with { type: 'json' };
 
-const { version: VERSION, targets: TARGETS } = pmtiles;
-const RELEASE = `https://github.com/protomaps/go-pmtiles/releases/download/v${VERSION}`;
+const TOOLS = {
+  pmtiles: { ...pmtiles, override: 'PMTILES_BIN', versionArgs: ['version'], versionOf: output => output.split(/[\s,]+/)[1],
+    release: `https://github.com/protomaps/go-pmtiles/releases/download/v${pmtiles.version}` },
+  actionlint: { ...actionlint, versionArgs: ['-version'], versionOf: output => output.split('\n')[0],
+    release: `https://github.com/rhysd/actionlint/releases/download/v${actionlint.version}` }
+};
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const toolsDir = join(root, '.tools');
-const binaryPath = join(toolsDir, 'pmtiles');
-const force = process.argv.includes('--force');
+const name = process.argv[2];
+const tool = Object.hasOwn(TOOLS, name ?? '') ? TOOLS[name] : undefined;
+const binaryPath = join(toolsDir, name ?? '');
 
 function fail(message) {
   throw new Error(message);
@@ -22,7 +30,7 @@ function hostTarget() {
   const platform = process.platform;
   const arch = process.arch;
   if ((platform !== 'darwin' && platform !== 'linux') || (arch !== 'arm64' && arch !== 'x64')) {
-    fail(`unsupported platform ${platform}-${arch}; pinned targets: ${Object.keys(TARGETS).join(', ')}`);
+    fail(`unsupported platform ${platform}-${arch}; pinned targets: ${Object.keys(tool.targets).join(', ')}`);
   }
   return `${platform}-${arch}`;
 }
@@ -31,9 +39,13 @@ function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+function reported(path) {
+  return execFileSync(path, tool.versionArgs, { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
 function installedVersion(path = binaryPath) {
   try {
-    return execFileSync(path, ['version'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim().split(/[\s,]+/)[1];
+    return tool.versionOf(reported(path));
   } catch {
     return null;
   }
@@ -41,8 +53,8 @@ function installedVersion(path = binaryPath) {
 
 function verifyBinary(path) {
   chmodSync(path, 0o755);
-  const output = execFileSync(path, ['version'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  if (output.split(/[\s,]+/)[1] !== VERSION) fail(`installed binary reported "${output}", expected version ${VERSION}`);
+  const output = reported(path);
+  if (tool.versionOf(output) !== tool.version) fail(`installed binary reported "${output}", expected version ${tool.version}`);
   return output;
 }
 
@@ -60,55 +72,55 @@ function extract(archive, destination) {
   } else {
     execFileSync('tar', ['-xzf', archive, '-C', destination], { stdio: 'inherit', timeout: 120_000 });
   }
-  const candidate = join(destination, 'pmtiles');
-  if (!existsSync(candidate)) fail('archive does not contain a pmtiles binary at its root');
+  const candidate = join(destination, name);
+  if (!existsSync(candidate)) fail(`archive does not contain a ${name} binary at its root`);
   return candidate;
 }
 
 async function main() {
+  if (!tool) fail(`Usage: node scripts/setup-tool.mjs ${Object.keys(TOOLS).join('|')} [--check] [--force]`);
   if (process.argv.includes('--check')) {
-    const override = process.env.PMTILES_BIN;
-    if (installedVersion(override || binaryPath) === VERSION) return;
-    if (override) fail(`PMTILES_BIN must point to a working PMTiles ${VERSION} executable.`);
-    fail(`PMTiles ${VERSION} is required. Run pnpm tools:pmtiles or copy .tools/pmtiles from a prepared worktree.`);
+    const override = tool.override && process.env[tool.override];
+    if (installedVersion(override || binaryPath) === tool.version) return;
+    if (override) fail(`${tool.override} must point to a working ${name} ${tool.version} executable.`);
+    fail(`${name} ${tool.version} is required. Run pnpm tools:${name} or copy .tools/${name} from a prepared worktree.`);
   }
-  const target = hostTarget();
-  const spec = TARGETS[target];
-  const asset = spec.asset.replace('{version}', VERSION);
-  if (!force && installedVersion() === VERSION) {
-    console.log(`pmtiles ${VERSION} already installed at ${binaryPath}`);
+  const spec = tool.targets[hostTarget()];
+  const asset = spec.asset.replace('{version}', tool.version);
+  if (!process.argv.includes('--force') && installedVersion() === tool.version) {
+    console.log(`${name} ${tool.version} already installed at ${binaryPath}`);
     return;
   }
 
   mkdirSync(toolsDir, { recursive: true });
-  const workDir = mkdtempSync(join(tmpdir(), 'pmtiles-setup-'));
+  const workDir = mkdtempSync(join(tmpdir(), `${name}-setup-`));
   const archivePath = join(workDir, basename(asset));
   const extractDir = join(workDir, 'extract');
   mkdirSync(extractDir);
 
   try {
     console.log(`downloading ${asset}`);
-    const bytes = await download(`${RELEASE}/${asset}`);
+    const bytes = await download(`${tool.release}/${asset}`);
     const actual = sha256(bytes);
     if (actual !== spec.sha256) fail(`checksum mismatch for ${asset}: got ${actual}, expected ${spec.sha256}`);
     console.log(`checksum verified sha256:${actual}`);
     writeFileSync(archivePath, bytes);
 
     const candidate = extract(archivePath, extractDir);
-    if (!statSync(candidate).isFile()) fail('extracted pmtiles entry is not a regular file');
+    if (!statSync(candidate).isFile()) fail(`extracted ${name} entry is not a regular file`);
     const version = verifyBinary(candidate);
     console.log(`verified binary version ${version}`);
 
     copyFileSync(candidate, binaryPath);
     chmodSync(binaryPath, 0o755);
     verifyBinary(binaryPath);
-    console.log(`installed pinned pmtiles ${VERSION} at ${binaryPath}`);
+    console.log(`installed pinned ${name} ${tool.version} at ${binaryPath}`);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
 }
 
 main().catch(error => {
-  console.error(`setup-pmtiles: ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`setup-tool: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 });

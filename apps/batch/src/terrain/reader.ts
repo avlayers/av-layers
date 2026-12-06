@@ -152,7 +152,7 @@ export async function createTerrainReader(options: {
         }
       } finally { stats.readBytesBound -= reserved - actual; }
       class StorageClient extends BaseClient {
-        async request(request?: RequestInit) {
+        override async request(request?: RequestInit) {
           signal.throwIfAborted();
           const range = new Headers(request?.headers).get('Range');
           const match = range?.match(/^bytes=(\d+)-(\d+)$/);
@@ -168,9 +168,9 @@ export async function createTerrainReader(options: {
           if (!result || result.bytes.length !== length || result.etag !== expectedEtag) throw new Error(`Missing or changed terrain range: ${key}`);
           const data = result.bytes.buffer.slice(result.bytes.byteOffset, result.bytes.byteOffset + result.bytes.byteLength) as ArrayBuffer;
           return new class extends BaseResponse {
-            get status() { return 206; }
-            getHeader(name: string) { return name.toLowerCase() === 'content-range' ? `bytes ${offset}-${end}/${tile.asset.bytes}` : undefined; }
-            async getData() { return data; }
+            override get status() { return 206; }
+            override getHeader(name: string) { return name.toLowerCase() === 'content-range' ? `bytes ${offset}-${end}/${tile.asset.bytes}` : undefined; }
+            override async getData() { return data; }
           }();
         }
       }

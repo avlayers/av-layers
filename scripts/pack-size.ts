@@ -4,22 +4,23 @@
 // Fetches `--frames` frames spread over the run per model (0 = every frame) and scales to the whole run.
 // Prints one row per model and kind: requests, wire bytes and stored bytes for the run.
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { parseFrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles } from '../packages/client/src/client-pack-plan.ts';
 
 const run = promisify(execFile);
-const arg = (name: string): string | undefined => { const index = process.argv.indexOf(`--${name}`); return index < 0 ? undefined : process.argv[index + 1]; };
+const { values: args } = parseArgs({ strict: true, options: { bbox: { type: 'string' }, models: { type: 'string' }, detail: { type: 'string' }, frames: { type: 'string', default: '5' }, api: { type: 'string' } } });
 const box = (value: string | undefined): GeographicBounds | undefined => {
   if (value === undefined) return undefined;
   const parts = value.split(',').map(Number);
   if (parts.length !== 4 || !parts.every(Number.isFinite)) throw new Error(`Invalid box ${value}`);
   return parts as unknown as GeographicBounds;
 };
-const api = (arg('api') ?? 'https://windy-av-api-production.jdorrance.workers.dev').replace(/\/+$/, '');
-const bounds = box(arg('bbox')), detail = box(arg('detail')), sample = Number(arg('frames') ?? 5);
+const api = (args.api ?? 'https://windy-av-api-production.jdorrance.workers.dev').replace(/\/+$/, '');
+const bounds = box(args.bbox), detail = box(args.detail), sample = Number(args.frames);
+if (!Number.isSafeInteger(sample) || sample < 0) throw new Error(`Invalid --frames ${args.frames}`);
 if (!bounds) throw new Error('Pass --bbox west,south,east,north');
 
 const body = async (url: string): Promise<Uint8Array> => new Uint8Array((await run('curl', ['-sf', '--compressed', url], { encoding: 'buffer', maxBuffer: 64 << 20 })).stdout);
@@ -38,7 +39,7 @@ async function pool<T, R>(items: readonly T[], size: number, work: (item: T) => 
 }
 
 const catalog = JSON.parse(new TextDecoder().decode(await body(`${api}/v1/catalog`))) as { models: Array<{ model: string }> };
-const models = arg('models')?.split(',') ?? catalog.models.map(model => model.model);
+const models = args.models?.split(',') ?? catalog.models.map(model => model.model);
 const rows: Array<Record<string, string | number>> = [];
 for (const model of models) {
   const latest = JSON.parse(new TextDecoder().decode(await body(`${api}/v1/models/${model}/latest?expand=manifest`))) as { manifest: unknown };

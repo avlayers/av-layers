@@ -1,45 +1,36 @@
 import { appendFileSync, readFileSync } from 'node:fs';
-import { mkdir, open, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { getProduct } from '@av/contracts/models';
-import { MAX_FORECAST_SHARDS } from '@av/contracts';
+import type { Environment } from '@av/contracts/models';
+import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { workflowAuthority } from '../apps/batch/src/authority.js';
+import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { assertCurrentMain, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { availableModels, readResponseBytes, retryProbe, validateApiBaseUrl, verifyApiDeployment, type RetryOptions } from './smoke-api.js';
+import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, type RetryOptions } from './smoke-api.js';
+import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
-export type EnvironmentName = 'staging' | 'production';
-export type WranglerConfig = Record<EnvironmentName, { name: string; bucket: string }>;
+export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
 export interface CiEnvironment {
-  targetEnv: EnvironmentName; accountId: string; apiToken: string;
+  targetEnv: Environment; accountId: string; apiToken: string;
   pagesProjectName: string; apiBaseUrl: string;
 }
 export interface PublicationEnvironment {
-  targetEnv: EnvironmentName; accountId: string; r2Bucket: string;
+  targetEnv: Environment; accountId: string; r2Bucket: string;
   r2AccessKeyId: string; r2SecretAccessKey: string;
 }
-const required = (env: NodeJS.ProcessEnv, name: string): string => {
-  const value = env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
-};
-function environment(env: NodeJS.ProcessEnv): { targetEnv: EnvironmentName; accountId: string } {
-  const targetEnv = env.TARGET_ENV;
-  if (targetEnv !== 'staging' && targetEnv !== 'production') throw new Error('TARGET_ENV must be staging or production');
-  const accountId = required(env, 'CLOUDFLARE_ACCOUNT_ID');
-  if (!/^[0-9a-f]{32}$/i.test(accountId)) throw new Error('CLOUDFLARE_ACCOUNT_ID must be a 32 character hex account ID');
-  return { targetEnv, accountId };
-}
+
+const wranglerSchema = z.object({ env: z.record(z.string(), z.object({
+  name: z.string().optional(), r2_buckets: z.array(z.object({ binding: z.string(), bucket_name: z.string() })).optional() })).optional() });
+const pagesProjectSchema = z.object({ success: z.literal(true), result: z.object({ name: z.string(), production_branch: z.string(), subdomain: z.string() }) });
 
 /** Deployment and publication use the same checked-in destination definitions as Wrangler. */
 export function loadWranglerConfig(path = fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url))): WranglerConfig {
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
-    env?: Record<string, { name?: string; r2_buckets?: Array<{ binding?: string; bucket_name?: string }> }>;
-  };
-  const read = (name: EnvironmentName) => {
+  const parsed = wranglerSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+  const read = (name: Environment) => {
     const value = parsed.env?.[name], bucket = value?.r2_buckets?.find(item => item.binding === 'BUCKET')?.bucket_name;
     if (!value?.name || !bucket) throw new Error(`Wrangler configuration is missing ${name} name or BUCKET binding`);
     return { name: value.name, bucket };
@@ -48,34 +39,28 @@ export function loadWranglerConfig(path = fileURLToPath(new URL('../apps/api/wra
 }
 
 export function validateCiEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): CiEnvironment {
-  const common = environment(env), apiToken = required(env, 'CLOUDFLARE_API_TOKEN');
-  const pagesProjectName = required(env, 'PAGES_PROJECT_NAME');
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(pagesProjectName)) throw new Error('PAGES_PROJECT_NAME must be a lowercase project slug');
-  const url = validateApiBaseUrl(env.API_BASE_URL);
-  const workerName = config[common.targetEnv].name;
+  const { TARGET_ENV: targetEnv, CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: apiToken, PAGES_PROJECT_NAME: pagesProjectName, API_BASE_URL: url }
+    = parseWorkflowEnv(['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'PAGES_PROJECT_NAME', 'API_BASE_URL'], env);
+  const workerName = config[targetEnv].name;
   if (url.hostname.endsWith('.workers.dev') && !url.hostname.startsWith(`${workerName}.`)) throw new Error(`API_BASE_URL must name Worker ${workerName}`);
-  return { ...common, apiToken, pagesProjectName, apiBaseUrl: url.origin };
+  return { targetEnv, accountId, apiToken, pagesProjectName, apiBaseUrl: url.origin };
 }
 
 export function validatePublicationEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): PublicationEnvironment {
-  const common = environment(env);
-  return { ...common, r2Bucket: config[common.targetEnv].bucket,
-    r2AccessKeyId: required(env, 'R2_ACCESS_KEY_ID'), r2SecretAccessKey: required(env, 'R2_SECRET_ACCESS_KEY') };
+  const { TARGET_ENV: targetEnv, CLOUDFLARE_ACCOUNT_ID: accountId, R2_ACCESS_KEY_ID: r2AccessKeyId, R2_SECRET_ACCESS_KEY: r2SecretAccessKey }
+    = parseWorkflowEnv(['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'], env);
+  return { targetEnv, accountId, r2Bucket: config[targetEnv].bucket, r2AccessKeyId, r2SecretAccessKey };
 }
 
-function forecastCredentialKey(env: NodeJS.ProcessEnv): string {
-  const key = required(env, 'FORECAST_SHARD_CREDENTIAL_KEY');
-  if (!/^[a-f0-9]{64}$/i.test(key)) throw new Error('FORECAST_SHARD_CREDENTIAL_KEY must be 32 bytes encoded as hex');
-  return key;
-}
-
-export function validateShardEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): { targetEnv: EnvironmentName; accountId: string; r2Bucket: string; credentialKey: string } {
-  const common = environment(env);
-  const credentialKey = forecastCredentialKey(env);
-  for (const name of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SESSION_TOKEN', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN', ...Object.keys(env).filter(name => /^FORECAST_.+_SHARD_CREDENTIAL_KEY$/.test(name))]) {
+const SHARD_DENIED = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SESSION_TOKEN', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY',
+  'CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'];
+export function validateShardEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): { targetEnv: Environment; accountId: string; r2Bucket: string; credentialKey: string } {
+  const { TARGET_ENV: targetEnv, CLOUDFLARE_ACCOUNT_ID: accountId, FORECAST_SHARD_CREDENTIAL_KEY: credentialKey }
+    = parseWorkflowEnv(['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'FORECAST_SHARD_CREDENTIAL_KEY'], env);
+  for (const name of [...SHARD_DENIED, ...Object.keys(env).filter(name => /^FORECAST_.+_SHARD_CREDENTIAL_KEY$/.test(name))]) {
     if (env[name]) throw new Error(`${name} must not be present in shard environment`);
   }
-  return { ...common, r2Bucket: config[common.targetEnv].bucket, credentialKey };
+  return { targetEnv, accountId, r2Bucket: config[targetEnv].bucket, credentialKey };
 }
 
 /** Query the canonical Pages hostname, including Cloudflare's possible collision suffix. */
@@ -84,9 +69,9 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
     headers: { authorization: `Bearer ${env.apiToken}` }, signal: AbortSignal.timeout(30_000)
   });
   if (!response.ok) { await response.body?.cancel(); throw new Error(`Reading Pages project failed with status ${response.status}`); }
-  const body = JSON.parse(new TextDecoder().decode(await readResponseBytes(response))) as { success?: boolean; result?: { name?: string; production_branch?: string; subdomain?: string } };
-  const project = body.result;
-  if (body.success !== true || project?.name !== env.pagesProjectName || project.production_branch !== 'main' || typeof project.subdomain !== 'string' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/.test(project.subdomain)) throw new Error('Pages project must match the configured name, main branch and canonical pages.dev hostname');
+  const body = pagesProjectSchema.safeParse(JSON.parse(new TextDecoder().decode(await readResponseBytes(response))));
+  const project = body.data?.result;
+  if (!project || project.name !== env.pagesProjectName || project.production_branch !== 'main' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/.test(project.subdomain)) throw new Error('Pages project must match the configured name, main branch and canonical pages.dev hostname');
   return { url: `https://${project.subdomain}` };
 }
 
@@ -119,23 +104,15 @@ export function forecastPlanReport(plan: Pick<BuildPlan, 'model' | 'cycle' | 'gr
   return { shards, summary: `## ${plan.model}\n\nCycle: ${plan.cycle}\n\n| Batch | Forecast hours | Valid times (UTC) |\n| --- | --- | --- |\n${rows.join('\n')}\n` };
 }
 
-const OPERATIONS = ['deploy', 'forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series', 'maintenance'] as const;
-type Operation = typeof OPERATIONS[number];
-const OPERATION_USAGE = `Usage: pnpm operations ${OPERATIONS.join('|')}`;
+const OPERATION_USAGE = `Usage: pnpm operations ${Object.keys(OPERATION_ENV).join('|')}`;
+const OPERATION_HELP = `${OPERATION_USAGE}\n\nEnvironment:\n${Object.entries(OPERATION_ENV).map(([name, variables]) => `  ${name.padEnd(16)} ${variables.join(' ')}`).join('\n')}`;
+/** Check every variable `command` reads before it starts, reporting all problems at once. */
 export function validateOperationInputs(command: string, env: NodeJS.ProcessEnv = process.env): asserts command is Operation {
-  if (!(OPERATIONS as readonly string[]).includes(command)) throw new Error(OPERATION_USAGE);
-  if (!['staging', 'production'].includes(env.TARGET_ENV ?? '')) throw new Error('TARGET_ENV must be staging or production');
-  if ((command !== 'deploy' || env.MODEL !== undefined) && !getProduct(required(env, 'MODEL'))) throw new Error('Unknown forecast model');
-  if (command.startsWith('forecast') && env.RESUME_RUN_ID) {
-    if (command !== 'forecast') throw new Error('Only forecast accepts resume-run-id');
-    if (!/^[1-9]\d{0,19}$/.test(env.RESUME_RUN_ID)) throw new Error('resume-run-id must be numeric');
-  }
-  if (command === 'forecast-shard' && (!/^(0|[1-9]\d*)$/.test(env.SHARD_ID ?? '') || Number(env.SHARD_ID) >= MAX_FORECAST_SHARDS)) throw new Error(`SHARD_ID must identify one of at most ${MAX_FORECAST_SHARDS} forecast shards`);
-  if (command === 'maintenance') {
-    if (env.ACTION !== 'rollback' && env.ACTION !== 'cleanup') throw new Error('Maintenance action must be rollback or cleanup');
-    if (env.ACTION === 'rollback' && !/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(env.BUILD_ID ?? '')) throw new Error('Invalid rollback build ID');
-    if (env.ACTION === 'cleanup' && env.BUILD_ID) throw new Error('Only rollback accepts a build ID');
-  }
+  if (!Object.hasOwn(OPERATION_ENV, command)) throw new Error(OPERATION_USAGE);
+  const parsed: { RESUME_RUN_ID?: string; ACTION?: 'rollback' | 'cleanup'; BUILD_ID?: string } = parseWorkflowEnv(OPERATION_ENV[command as Operation], env);
+  if (command.startsWith('forecast') && command !== 'forecast' && env.RESUME_RUN_ID) throw new Error('Only forecast accepts resume-run-id');
+  if (parsed.ACTION === 'rollback' && !parsed.BUILD_ID) throw new Error('Rollback requires BUILD_ID');
+  if (parsed.ACTION === 'cleanup' && parsed.BUILD_ID) throw new Error('Only rollback accepts a build ID');
 }
 
 /** Each child is a normal package command; cancellation stops its complete process group. */
@@ -160,6 +137,7 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env): Promi
 
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
+  const run = () => parseWorkflowEnv(['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']);
   // A new build runs on the revision it started from; publication checks that the deployed API reads it. Resume, deploy and
   // maintenance need current main. The series copy changes nothing published, so it follows whichever build it comes after.
   if (['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-series'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
@@ -168,35 +146,22 @@ export async function runOperation(command: string): Promise<void> {
     const config = validateShardEnvironment(process.env);
     const plan = await readBuildPlan('output/plan.json');
     if (plan.model !== process.env.MODEL) throw new Error('Forecast plan differs from the workflow model');
-    const file = await open('output/shard-credentials.json', 'r');
-    let envelope: Buffer;
-    try {
-      const bytes = Buffer.alloc(16 * 1024 + 1);
-      let length = 0;
-      while (length < bytes.length) {
-        const { bytesRead } = await file.read(bytes, length, bytes.length - length, length);
-        if (!bytesRead) break;
-        length += bytesRead;
-      }
-      if (length > 16 * 1024) throw new Error('Shard credential envelope exceeds byte budget');
-      envelope = bytes.subarray(0, length);
-    } finally { await file.close(); }
+    const envelope = await readLocalFile('output/shard-credentials.json', 16 * 1024);
     const store = r2ShardStorage({ CLOUDFLARE_ACCOUNT_ID: config.accountId, R2_BUCKET: config.r2Bucket,
       FORECAST_SHARD_CREDENTIAL_KEY: config.credentialKey }, plan, envelope);
     delete process.env.FORECAST_SHARD_CREDENTIAL_KEY;
     await pnpm(['tools:pmtiles']);
-    await runForecastShard(Number(process.env.SHARD_ID), store);
+    await runForecastShard(parseWorkflowEnv(['SHARD_ID']).SHARD_ID, store);
     return;
   }
   if (command !== 'deploy') {
-    const model = required(process.env, 'MODEL');
+    const { MODEL: model } = parseWorkflowEnv(['MODEL']);
     const config = validatePublicationEnvironment(process.env);
     const store = r2Storage({ ...process.env, R2_BUCKET: config.r2Bucket });
     if (command === 'forecast-terrain') {
       await prepareForecastTerrain(store);
     } else if (command === 'forecast-plan') {
-      validateApiBaseUrl(process.env.API_BASE_URL);
-      const key = forecastCredentialKey(process.env);
+      const key = parseWorkflowEnv(['FORECAST_SHARD_CREDENTIAL_KEY']).FORECAST_SHARD_CREDENTIAL_KEY;
       const plan = await planForecast(store);
       if (plan) {
         if (plan.model !== model) throw new Error('Forecast plan differs from the workflow model');
@@ -208,17 +173,17 @@ export async function runOperation(command: string): Promise<void> {
       const { shards, summary } = forecastPlanReport(plan, model);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
       if (process.env.GITHUB_OUTPUT) {
-        const artifact = `forecast-plan-${model}-${required(process.env, 'GITHUB_RUN_ID')}-${required(process.env, 'GITHUB_RUN_ATTEMPT')}`;
+        const { GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = run();
+        const artifact = `forecast-plan-${model}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}`;
         appendFileSync(process.env.GITHUB_OUTPUT, `ready=${plan !== null}\nshards=${JSON.stringify(shards)}\nartifact=${artifact}\n`);
       }
     } else if (command === 'forecast') {
       const downloadStarted = process.env.FORECAST_ARTIFACT_DOWNLOAD_STARTED_AT ? Number(process.env.FORECAST_ARTIFACT_DOWNLOAD_STARTED_AT) : Date.now();
       if (!Number.isSafeInteger(downloadStarted) || downloadStarted < 0 || downloadStarted > Date.now()) throw new Error('Invalid artifact download start time');
       const sourceRevision = process.env.RESUME_RUN_ID ? await downloadForecastArtifact(process.env.RESUME_RUN_ID) : undefined;
-      const runId = required(process.env, 'GITHUB_RUN_ID'), attempt = required(process.env, 'GITHUB_RUN_ATTEMPT');
-      if (!/^[1-9]\d*$/.test(runId) || !/^[1-9]\d*$/.test(attempt)) throw new Error('Invalid workflow run identity');
+      const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt, GITHUB_SHA: revision } = run();
       await mkdir('output', { recursive: true });
-      await writeFile('output/workflow.json', JSON.stringify({ runId, attempt: Number(attempt), model, environment: config.targetEnv, revision: required(process.env, 'GITHUB_SHA'), artifactDownloadWallMs: Date.now() - downloadStarted }));
+      await writeFile('output/workflow.json', JSON.stringify({ runId, attempt: Number(attempt), model, environment: config.targetEnv, revision, artifactDownloadWallMs: Date.now() - downloadStarted }));
       if (sourceRevision) await resumePublication(sourceRevision, store);
       else await finalizeAndPublish(store);
     } else if (command === 'forecast-series') {
@@ -228,12 +193,14 @@ export async function runOperation(command: string): Promise<void> {
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Series copy ${outcome.status}${outcome.reason ? ` (${outcome.reason})` : ''}: ${outcome.objects} objects, ${(outcome.bytes / 2 ** 30).toFixed(2)} GiB written, ${outcome.deleted} old objects removed\n`);
     } else {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
-      console.log(JSON.stringify(await maintenanceWorkflow({ action: process.env.ACTION as 'rollback' | 'cleanup', model, buildId: process.env.BUILD_ID || undefined, authority: workflowAuthority(), store })));
+      const { ACTION: action, BUILD_ID: buildId } = parseWorkflowEnv(['ACTION', 'BUILD_ID']);
+      console.log(JSON.stringify(await maintenanceWorkflow({ action, model, buildId, authority: workflowAuthority(), store })));
     }
     return;
   }
   const cloud = validateCiEnvironment(process.env);
-  const deploymentId = `${required(process.env, 'GITHUB_SHA')}-${required(process.env, 'GITHUB_RUN_ID')}-${required(process.env, 'GITHUB_RUN_ATTEMPT')}`;
+  const { GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = run();
+  const deploymentId = `${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}`;
   deploymentMarker(deploymentId);
   const pages = await verifyPagesProduction(cloud);
   await pnpm(['--filter', '@av/preview', 'build'], { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId });
@@ -248,6 +215,15 @@ export async function runOperation(command: string): Promise<void> {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.length !== 3) { console.error(OPERATION_USAGE); process.exitCode = 1; }
-  else runOperation(process.argv[2]!).catch(error => { console.error(error); process.exitCode = 1; });
+  const command = process.argv.length === 3 ? process.argv[2]! : '';
+  if (command === '--help') console.log(OPERATION_HELP);
+  else {
+    try {
+      validateOperationInputs(command);
+      runOperation(command).catch(error => { console.error(error); process.exitCode = 1; });
+    } catch (error) {
+      console.error((error as Error).message === OPERATION_USAGE ? OPERATION_HELP : (error as Error).message);
+      process.exitCode = 2;
+    }
+  }
 }

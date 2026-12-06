@@ -1,13 +1,11 @@
 import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures.js';
-import { loadCoverage } from './coverage.js';
+import { loadCoverage, describeCoverage } from './coverage.js';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, validateSampleFlags, type CoverageMask, type ProductDefinition } from '@av/contracts';
-import { prepareShardedSamplePackLayout, resolveProductFrameHours, sampleGrid } from '@av/forecast';
+import { prepareShardedSamplePackLayout, resolveProductFrameHours, sampleGrid, deriveFrame } from '@av/forecast';
 import { packCells, unpackCells } from '../../../tests/science-fixtures.js';
-import { deriveFrame } from '@av/forecast';
-import { describeCoverage } from './coverage.js';
 import type { NormalizedFrame } from '@av/forecast';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 import { forecastFrame } from './frame-build.js';

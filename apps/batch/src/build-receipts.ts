@@ -1,14 +1,13 @@
-import z from 'zod';
+import * as z from 'zod';
 import { encodeBoundedJson, getProvenanceReference, mapFrameCount, MAX_MANIFEST_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS,
   parseBoundedJson, parseProvenance, sameJsonValue, sourceIntervalHours, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { runConcurrent } from './concurrent.js';
 import { forecastFrame } from './frame-build.js';
 import { hashRemoteObject, type ObjectReceipt } from './immutable-upload.js';
-import { readLocalFile } from './local-file.js';
+import { readLocalFile, localPath, sha256 } from './local-file.js';
 import type { BuildPlan, WholeDomainReceipt } from './parallel.js';
 import { servingSampleShards, type HourSamplePart } from './serving-groups.js';
 import type { ObjectStorage } from './storage.js';
-import { localPath, sha256 } from './local-file.js';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from './capacity.js';
 

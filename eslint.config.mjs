@@ -22,12 +22,13 @@ export default tseslint.config(
   {
     files: ['**/*.ts', '**/*.tsx'],
     rules: {
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }]
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }]
     }
   },
   {
     // `import * as z` lets the Worker bundle drop zod's locales (docs/decisions/0002-libraries-and-kept-infrastructure.md).
-    files: ['packages/**/*.ts', 'apps/api/**/*.ts', 'scripts/**/*.ts'],
+    files: ['packages/**/*.ts', 'apps/api/**/*.ts', 'apps/batch/**/*.ts', 'scripts/**/*.ts'],
     rules: {
       'no-restricted-syntax': ['error', {
         selector: "ImportDeclaration[source.value='zod'] > :matches(ImportDefaultSpecifier, ImportSpecifier[imported.name='z'])",

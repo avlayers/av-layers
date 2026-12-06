@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
-import { open, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MODEL, MODEL_IDS } from '@av/contracts/models';
 import { workflowAuthority } from '../apps/batch/src/authority.js';
 import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
+import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
@@ -18,7 +19,11 @@ import { forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOper
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...original, open: vi.fn(), writeFile: vi.fn(original.writeFile) };
+  return { ...original, writeFile: vi.fn(original.writeFile) };
+});
+vi.mock('../apps/batch/src/local-file.js', async importOriginal => {
+  const original = await importOriginal<typeof import('../apps/batch/src/local-file.js')>();
+  return { ...original, readLocalFile: vi.fn(original.readLocalFile) };
 });
 vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   const original = await importOriginal<typeof import('../apps/batch/src/storage.js')>();
@@ -40,10 +45,13 @@ const config: WranglerConfig = {
 const otherModel = MODEL_IDS.find(model => model !== DEFAULT_MODEL)!;
 const credentialName = (model: string) => `FORECAST_${model.toUpperCase().replaceAll('-', '_')}_SHARD_CREDENTIAL_KEY`;
 const namedKeys = MODEL_IDS.map(credentialName);
-const parentCredentials = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SESSION_TOKEN', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN'];
+const parentCredentials = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SESSION_TOKEN', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'];
 const base = { TARGET_ENV: 'staging', MODEL: DEFAULT_MODEL, CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: 'token', PAGES_PROJECT_NAME: pages, API_BASE_URL: 'https://api-staging.example.com' };
 const shardPlan = () => ({ model: DEFAULT_MODEL, buildId: '20261104T190000Z-00000000-0000-4000-8000-000000000000', createdAt: new Date().toISOString(),
   deadlineAt: new Date(Date.now() + 30 * 60_000).toISOString() });
+// Every variable any operation reads, valid; each test overrides what it checks.
+const inputs = { ...base, R2_ACCESS_KEY_ID: 'access', R2_SECRET_ACCESS_KEY: 'secret', FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32), SHARD_ID: '0', ACTION: 'cleanup',
+  GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1' };
 const stubEnv = (env: Record<string, string | undefined>) => { for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value); };
 const workflow = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123' };
 
@@ -51,41 +59,51 @@ it('requires an explicit registered model for forecast writes and maintenance', 
   const context = { ...workflow, TARGET_ENV: 'staging' };
   for (const MODEL of MODEL_IDS) {
     for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'maintenance']) {
-      expect(() => validateOperationInputs(command, { ...base, MODEL, SHARD_ID: '0', ACTION: 'cleanup' })).not.toThrow();
+      expect(() => validateOperationInputs(command, { ...inputs, MODEL })).not.toThrow();
     }
     expect(workflowAuthority({ ...context, MODEL })).toMatchObject({ model: MODEL, group: `forecast-staging-${MODEL}` });
   }
   for (const MODEL of [undefined, '', 'all', 'unknown', 'constructor']) {
     for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'maintenance']) {
-      expect(() => validateOperationInputs(command, { ...base, MODEL, SHARD_ID: '0', ACTION: 'cleanup' })).toThrow(/MODEL|model/);
+      expect(() => validateOperationInputs(command, { ...inputs, MODEL })).toThrow(/MODEL|model/);
     }
     expect(() => workflowAuthority({ ...context, MODEL })).toThrow('serialized');
   }
-  expect(() => validateOperationInputs('deploy', { ...base, MODEL: undefined })).not.toThrow();
-  expect(() => validateOperationInputs('deploy', { ...base, MODEL: 'unknown' })).toThrow('Unknown forecast model');
+  expect(() => validateOperationInputs('deploy', { ...inputs, MODEL: undefined })).not.toThrow();
 });
 
 it('accepts explicit operations without ceremonial confirmation and rejects ambiguous write targets', () => {
-  expect(() => validateOperationInputs('deploy', base)).not.toThrow();
-  const maintenance = { ...base, ACTION: 'rollback', BUILD_ID: '20261030T000000Z-00000000-0000-4000-8000-000000000000' };
+  expect(() => validateOperationInputs('deploy', inputs)).not.toThrow();
+  const maintenance = { ...inputs, ACTION: 'rollback', BUILD_ID: '20261030T000000Z-00000000-0000-4000-8000-000000000000' };
   expect(() => validateOperationInputs('maintenance', maintenance)).not.toThrow();
   expect(() => validateOperationInputs('maintenance', { ...maintenance, ACTION: 'cleanup', BUILD_ID: '' })).not.toThrow();
   for (const patch of [{ ACTION: 'unknown' }, { ACTION: 'cleanup' }, { MODEL: 'unknown' }, { MODEL: 'constructor' }, { TARGET_ENV: 'preview' }, { BUILD_ID: '../other' }]) expect(() => validateOperationInputs('maintenance', { ...maintenance, ...patch })).toThrow();
-  expect(() => validateOperationInputs('forecast', { ...base, RESUME_RUN_ID: '123' })).not.toThrow();
-  expect(() => validateOperationInputs('forecast', { ...base, RESUME_RUN_ID: '123; command' })).toThrow();
-  expect(() => validateOperationInputs('bootstrap', base)).toThrow('Usage');
+  expect(() => validateOperationInputs('forecast', { ...inputs, RESUME_RUN_ID: '123' })).not.toThrow();
+  expect(() => validateOperationInputs('forecast', { ...inputs, RESUME_RUN_ID: '123; command' })).toThrow();
+  expect(() => validateOperationInputs('bootstrap', inputs)).toThrow('Usage');
 });
 
 it('admits explicit forecast commands and bounded worker identities', () => {
-  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast', 'forecast-series']) expect(() => validateOperationInputs(command, base)).not.toThrow();
-  for (const SHARD_ID of ['0', '1', '11', '12', String(MAX_FORECAST_SHARDS - 1)]) expect(() => validateOperationInputs('forecast-shard', { ...base, SHARD_ID })).not.toThrow();
-  for (const SHARD_ID of ['', '-1', String(MAX_FORECAST_SHARDS), '0.5', '01', '1; command']) expect(() => validateOperationInputs('forecast-shard', { ...base, SHARD_ID })).toThrow('SHARD_ID');
-  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-series']) expect(() => validateOperationInputs(command, { ...base, SHARD_ID: '0', RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
+  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast', 'forecast-series']) expect(() => validateOperationInputs(command, inputs)).not.toThrow();
+  for (const SHARD_ID of ['0', '1', '11', '12', String(MAX_FORECAST_SHARDS - 1)]) expect(() => validateOperationInputs('forecast-shard', { ...inputs, SHARD_ID })).not.toThrow();
+  for (const SHARD_ID of ['', '-1', String(MAX_FORECAST_SHARDS), '0.5', '01', '1; command']) expect(() => validateOperationInputs('forecast-shard', { ...inputs, SHARD_ID })).toThrow('SHARD_ID');
+  for (const command of ['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-series']) expect(() => validateOperationInputs(command, { ...inputs, RESUME_RUN_ID: '123' })).toThrow('Only forecast accepts');
+});
+
+it('treats an empty input as absent and admits only true or false for flags', () => {
+  for (const value of ['', undefined, 'true', 'false']) expect(() => validateOperationInputs('forecast-plan', { ...inputs, CYCLE: '', ALLOW_SAME_CYCLE: value, AV_NUMERIC_WIND: value })).not.toThrow();
+  for (const value of ['1', 'TRUE', 'yes']) expect(() => validateOperationInputs('forecast-plan', { ...inputs, AV_NUMERIC_WIND: value })).toThrow('AV_NUMERIC_WIND');
+  expect(() => validateOperationInputs('maintenance', { ...inputs, BUILD_ID: '' })).not.toThrow();
+});
+
+it('reports every invalid variable at once', () => {
+  expect(() => validateOperationInputs('forecast', { ...inputs, TARGET_ENV: 'preview', R2_ACCESS_KEY_ID: '', GITHUB_RUN_ID: '0' }))
+    .toThrow(/TARGET_ENV[\s\S]*R2_ACCESS_KEY_ID[\s\S]*GITHUB_RUN_ID/);
 });
 
 it.each(['forecast', 'deploy', 'maintenance'])(
   'requires current main before resume, deployment or maintenance: %s', async command => {
-    stubEnv({ ...base, ACTION: 'cleanup', RESUME_RUN_ID: command === 'forecast' ? '100' : undefined });
+    stubEnv({ ...inputs, RESUME_RUN_ID: command === 'forecast' ? '100' : undefined });
     vi.mocked(assertCurrentMain).mockReset().mockRejectedValueOnce(new Error('superseded'));
     try {
       await expect(runOperation(command)).rejects.toThrow('superseded');
@@ -95,7 +113,7 @@ it.each(['forecast', 'deploy', 'maintenance'])(
 );
 
 it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series'])('requires workflow authority, not current main, before new %s work', async command => {
-  stubEnv({ ...base, ...workflow, SHARD_ID: '0', RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });
+  stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });
   vi.mocked(assertCurrentMain).mockClear();
   try {
     await expect(runOperation(command)).rejects.toThrow('serialized');
@@ -124,11 +142,7 @@ it('opens frozen shard storage after main advances using the validated plan and 
   vi.mocked(readBuildPlan).mockResolvedValue(plan as Awaited<ReturnType<typeof readBuildPlan>>);
   const shardEnv = { CLOUDFLARE_ACCOUNT_ID: account, R2_BUCKET: config.staging.bucket, FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32) };
   const envelope = Buffer.from(sealShardCredentials({ ...shardEnv, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret' }, plan as Parameters<typeof sealShardCredentials>[1]));
-  vi.mocked(open).mockResolvedValue({ read: async (buffer: Buffer, offset: number, length: number, position: number) => {
-    const bytesRead = Math.min(length, Math.max(0, envelope.length - position), 50);
-    envelope.copy(buffer, offset, position, position + bytesRead);
-    return { bytesRead, buffer };
-  }, close: async () => {} } as never);
+  vi.mocked(readLocalFile).mockResolvedValue(envelope);
   stubEnv({ ...base, ...workflow, SHARD_ID: '1', RESUME_RUN_ID: undefined, FORECAST_SHARD_CREDENTIAL_KEY: shardEnv.FORECAST_SHARD_CREDENTIAL_KEY });
   for (const key of [...parentCredentials, ...namedKeys]) vi.stubEnv(key, undefined);
   vi.mocked(assertCurrentMain).mockReset().mockRejectedValue(new Error('superseded'));
@@ -140,6 +154,7 @@ it('opens frozen shard storage after main advances using the validated plan and 
     const [shard, store] = vi.mocked(runForecastShard).mock.calls[0]!;
     expect(shard).toBe(1);
     expect(process.env.FORECAST_SHARD_CREDENTIAL_KEY).toBeUndefined();
+    expect(readLocalFile).toHaveBeenCalledWith('output/shard-credentials.json', 16 * 1024);
     expect(r2ShardStorage).toHaveBeenCalledWith(shardEnv, plan, envelope);
     expect(store).toBe(vi.mocked(r2ShardStorage).mock.results[0]!.value);
     await expect(store!.list('')).rejects.toThrow('cannot list');
@@ -147,7 +162,7 @@ it('opens frozen shard storage after main advances using the validated plan and 
     vi.mocked(readBuildPlan).mockResolvedValueOnce({ ...plan, model: otherModel } as Awaited<ReturnType<typeof readBuildPlan>>);
     await expect(runOperation('forecast-shard')).rejects.toThrow('differs from the workflow model');
     expect(runForecastShard).toHaveBeenCalledOnce();
-  } finally { vi.unstubAllEnvs(); vi.mocked(open).mockReset(); vi.mocked(runForecastShard).mockReset(); vi.mocked(readBuildPlan).mockReset(); vi.mocked(r2ShardStorage).mockClear(); vi.mocked(assertCurrentMain).mockReset(); }
+  } finally { vi.unstubAllEnvs(); vi.mocked(readLocalFile).mockReset(); vi.mocked(runForecastShard).mockReset(); vi.mocked(readBuildPlan).mockReset(); vi.mocked(r2ShardStorage).mockClear(); vi.mocked(assertCurrentMain).mockReset(); }
 });
 
 it('seals the plan with the environment key only after the bucket lock and control upload', async () => {

@@ -11,6 +11,6 @@ runs:
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: .tools
-        key: pmtiles-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/batch/pmtiles.json') }}
+        key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/batch/pmtiles.json', 'scripts/actionlint.json') }}
     - run: pnpm install --frozen-lockfile
       shell: bash

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import z from 'zod';
+import * as z from 'zod';
 import { writeImmutable } from '../immutable-upload.js';
 import { ASSET_MAX_BYTES, CATALOG_MAX_BYTES, TERRAIN_PACKING, TERRAIN_SOURCE, dataIdentity, encodeJson, parseJson, terrainCatalogSchema, terrainGeometrySchema, terrainInventorySchema, terrainTileSchema, type TerrainAsset, type TerrainInventory, type TerrainStorage, type TerrainTile, type TerrainTileSource } from './contract.js';
 import { sha256 } from '../local-file.js';

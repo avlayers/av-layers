@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { catalogSchema, clientLatestSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
+import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
   profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
@@ -30,9 +30,6 @@ const located = z.object({ lat: z.string(), lon: z.string(), frame: z.string().o
 const ok = (schema: z.ZodType, description = 'Successful response', type = 'application/json') => ({ status: 200 as const, description, type, schema });
 const route = (path: string, params: z.ZodObject, query: z.ZodObject, success: Route['ok'], problems: Route['problems'], etag = true): Route =>
   ({ path, params, query, ok: success, problems, etag });
-
-const healthSchema = z.object({ ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional(),
-  readers: z.record(z.string(), z.string()).optional() });
 
 export const ROUTES = {
   health: route('/healthz', none, none, ok(healthSchema), base, false),

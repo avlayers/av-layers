@@ -26,6 +26,29 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm tools:pmtiles
+      - name: Verify foundation
+        run: pnpm verify:ci
+        # Builds against production's API address, so budgets and the preconnect check what deploy ships.
+        env:
+          AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
+  # The smokes build their own fixture stack, so they run beside verify.
+  smoke:
+    # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+      && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')
+      && 'ubuntu-24.04'
+      || format('runs-on={0}/runner=4cpu-linux-x64/spot={1}/image=ubuntu24-full-x64/extras=s3-cache', github.run_id, github.event_name == 'pull_request') }}
+    timeout-minutes: 30
+    steps:
+      - uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1
+        if: runner.environment != 'github-hosted'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm tools:pmtiles
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: '0.8.17'
@@ -34,11 +57,6 @@ jobs:
             scripts/masks/*.py
             apps/batch/src/terrain/*.py
             .github/workflows/ci.yml
-      - name: Verify foundation
-        run: pnpm verify:ci
-        # Builds against production's API address, so budgets and the preconnect check what deploy ships.
-        env:
-          AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
       - name: Ensure browser for wind smoke
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
       - name: Smoke numeric wind preview and Python checks

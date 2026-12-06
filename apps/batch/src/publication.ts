@@ -4,13 +4,12 @@ import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSc
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
-import { localPath, sha256 } from './local-file.js';
+import { localPath, sha256, readLocalFile } from './local-file.js';
 import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './capacity.js';
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { assertAuthority, type PublicationAuthority } from './authority.js';
 import { hashRemoteObject, uploadBounded, writeImmutable, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
-import { readLocalFile } from './local-file.js';
 import { readLocalProvenance } from './frame-provenance.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData, parseWindRoot, windFrameObjects } from './wind-data.js';
